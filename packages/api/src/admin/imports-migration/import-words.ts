@@ -1,7 +1,6 @@
-import type { ImportPlanProblem } from "@asym/lib/import/text";
-
-import type { PersonRefusal } from "./import-owners";
-import type { ImportKind, ImportStatus } from "./import-records";
+import type { MatchReason, PersonRefusal } from "./import-owners";
+import type { ImportKind, ImportStatus, ProblemCode } from "./import-records";
+import type { ReviewGroup, RowChoice } from "./plan-groups";
 
 export const KIND_WORDS: Readonly<Record<ImportKind, string>> = {
   people_import: "People import",
@@ -24,10 +23,7 @@ export const IMPORT_WORDS = {
 } as const;
 
 export const PROBLEM_WORDS: Readonly<
-  Record<
-    ImportPlanProblem["code"],
-    { readonly happened: string; readonly nextStep: string }
-  >
+  Record<ProblemCode, { readonly happened: string; readonly nextStep: string }>
 > = {
   conflicting_value: {
     happened: "Two columns give different values for the same field.",
@@ -49,7 +45,79 @@ export const PROBLEM_WORDS: Readonly<
     happened: "A required value is missing.",
     nextStep: "Add the value to your file.",
   },
+  totals_row: {
+    happened: "This row looks like a total, not a person.",
+    nextStep: "Remove this row from your file.",
+  },
+  value_not_accepted: {
+    happened: "This value can't be used in Asym.",
+    nextStep: "Correct the value in your file.",
+  },
 };
+
+export const GROUP_WORDS: Readonly<Record<ReviewGroup, string>> = {
+  needs_fixing: "Needs fixing",
+  needs_decision: "Needs your decision",
+  new: "New",
+  fill_in: "Will be filled in",
+  no_change: "No change",
+  kept: "Changed in Asym since: kept",
+  left_out: "Left out",
+  held: "Held for review",
+};
+
+export const REASON_WORDS: Readonly<
+  Record<MatchReason, { readonly happened: string; readonly nextStep: string }>
+> = {
+  first_name_differs: {
+    happened: "A person in Asym has the same details with another first name.",
+    nextStep: "Decide if this is the same person.",
+  },
+  shared_mailbox: {
+    happened: "More than one person uses this email address.",
+    nextStep: "Decide if this person is already in Asym.",
+  },
+  email_in_use: {
+    happened: "Another person in Asym already uses this email address.",
+    nextStep: "Decide if this is the same person.",
+  },
+  uncertain_match: {
+    happened: "This person may already be in Asym.",
+    nextStep: "Decide if this is the same person.",
+  },
+};
+
+export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
+  add_as_new: "Add as a new person",
+  use_match: "Use the person in Asym",
+  leave_out: "Leave out",
+};
+
+export const MATCHED_BY_WORDS = {
+  source_id: "Same source ID",
+  owner_rule: "Same details",
+} as const;
+
+export const CHANGE_WORDS = {
+  now: "Now",
+  inYourFile: "In your file",
+  result: "Result",
+} as const;
+
+export const CHECK_STOPPED_WORDS = {
+  authority_lost: {
+    happened: "The person who started this check no longer has permission.",
+    nextStep: "Check the rows again.",
+  },
+  changed_elsewhere: {
+    happened: "The file changed while we checked it.",
+    nextStep: "Check the rows again.",
+  },
+  check_out_of_date: {
+    happened: "Something changed while we checked the rows.",
+    nextStep: "Check the rows again.",
+  },
+} as const;
 
 export const REFUSAL_WORDS: Readonly<
   Record<
@@ -135,6 +203,7 @@ export const COLUMN_WORDS = {
   confirmEach: "Confirm each column first.",
   next: "Check the rows",
   checking: "Checking the rows…",
+  inBackground: "We're checking your rows. You can leave this page.",
 } as const;
 
 export const REVIEW_WORDS = {

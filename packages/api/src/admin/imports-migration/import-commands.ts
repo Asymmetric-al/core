@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
+
 import type { Json, RpcClient } from "@asym/database/types";
 import { assertPlanCurrent } from "@asym/lib/import/text";
-import type { ImportTextOptions } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import { createDataToolsAccess } from "./data-tools-access";
@@ -9,16 +10,12 @@ import type { DataToolsKey } from "./data-tools-levels";
 import {
   acceptFile,
   openCleanFile,
-  planFile,
+  optionsOf,
   readColumns,
-  readerRefusal,
+  requiredKeys,
 } from "./import-files";
-import { LIVE_IMPORT_OWNERS } from "./import-owners";
-import type {
-  ImportOwners,
-  PeopleField,
-  PeopleFieldCatalog,
-} from "./import-owners";
+import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
+import type { ImportOwners, PeopleField } from "./import-owners";
 import {
   createImportRecords,
   IMPORT_KINDS,
@@ -32,6 +29,8 @@ import type {
   Saved,
 } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
+import { ROW_CHOICES } from "./plan-groups";
+import { seenRows } from "./record-sight";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { parseStoredPlan } from "./stored-plan";
@@ -53,7 +52,9 @@ export interface ImportCaller {
 
 export type CommandResult = Saved | Refused;
 
-export type ConfirmResult =
+export type DecidedResult = (Saved & { readonly decided: number }) | Refused;
+
+export type JobResult =
   | (Saved & { readonly job: Parameters<typeof sendJob>[0] | undefined })
   | Refused;
 
@@ -94,6 +95,23 @@ const columnsSchema = z.strictObject({
 
 const planSchema = z.strictObject(edit);
 
+const decisionFields = {
+  operationId: z.guid(),
+  importId: z.guid(),
+  planRevision: z.int().positive(),
+  choice: z.enum(ROW_CHOICES),
+};
+
+const rowDecisionSchema = z.strictObject({
+  ...decisionFields,
+  row: z.int().positive(),
+});
+
+const reasonDecisionSchema = z.strictObject({
+  ...decisionFields,
+  reason: z.enum(MATCH_REASONS),
+});
+
 const confirmSchema = z.strictObject({
   operationId: z.guid(),
   importId: z.guid(),
@@ -119,24 +137,27 @@ function takeIn(body: AsyncIterable<Uint8Array>, sizeBytes: number) {
   };
 }
 
+const DECIDED_AT_ONCE = 1000;
+
+const partOf = (operationId: string, rows: readonly number[]) => {
+  const digest = createHash("sha256")
+    .update(JSON.stringify([operationId, rows]))
+    .digest("hex");
+
+  return [
+    digest.slice(0, 8),
+    digest.slice(8, 12),
+    `8${digest.slice(13, 16)}`,
+    `8${digest.slice(17, 20)}`,
+    digest.slice(20, 32),
+  ].join("-");
+};
+
 const plain = (text: string) =>
   text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ").toLowerCase();
 
 const sameName = (fields: readonly PeopleField[], header: string) =>
   fields.find(({ label }) => plain(label) === plain(header))?.key ?? null;
-
-const optionsOf = ({
-  separator,
-  headerRow,
-  encoding,
-}: Omit<ImportMapping, "version">): ImportTextOptions => ({
-  separator,
-  headerRow,
-  encoding,
-});
-
-const requiredKeys = ({ fields }: PeopleFieldCatalog) =>
-  fields.flatMap(({ key, required }) => (required ? [key] : []));
 
 function decided(
   columns: readonly ImportColumn[],
@@ -180,34 +201,39 @@ interface Found {
   readonly mapping: ImportMapping | null;
 }
 
-async function storeRows(
-  records: ImportRecords,
-  importId: string,
-  planRevision: number,
-  rows: Awaited<ReturnType<typeof planFile>> & { readonly ok: true },
-): Promise<Refused | undefined> {
-  let position = 1;
+type Requested = Exclude<
+  Awaited<ReturnType<ImportRecords["requestPlan"]>>,
+  Refused
+>;
 
-  for await (const group of rows.value.rows()) {
-    if (!group.ok) {
-      return readerRefusal(group.code);
-    }
-
-    const staged = await records.stageRows(
-      importId,
-      planRevision,
-      position,
-      group.value,
-    );
-
-    if (staged.outcome === "refused") {
-      return staged;
-    }
-
-    position += group.value.length;
-  }
-
-  return undefined;
+function withJob(
+  { import: record, outcome, request_id: requestId }: Requested,
+  subject:
+    | {
+        readonly type: "import" | "import_plan";
+        readonly planRevision: number;
+        readonly personId: string;
+      }
+    | undefined,
+): Exclude<JobResult, Refused> {
+  return {
+    outcome,
+    import: record,
+    job:
+      requestId === null || subject === undefined
+        ? undefined
+        : {
+            workflowName: "workflows/chunk.requested",
+            tenantId: identifier(record.tenantId),
+            subject: { type: subject.type, id: identifier(record.id) },
+            dispatchRequestId: identifier(requestId),
+            facts: {
+              planRevision: subject.planRevision,
+              chunk: 1,
+              actorId: identifier(subject.personId),
+            },
+          },
+  };
 }
 
 export function createImportCommands({
@@ -496,7 +522,7 @@ export function createImportCommands({
       });
     },
 
-    async buildPlan(caller: ImportCaller, given: Json): Promise<CommandResult> {
+    async buildPlan(caller: ImportCaller, given: Json): Promise<JobResult> {
       const opened = await openImport(
         caller,
         "imports.prepare",
@@ -509,65 +535,158 @@ export function createImportCommands({
       }
 
       const { request, records, found, owners: ports } = opened;
-      const { mapping } = found;
 
-      if (found.import.confirmed) {
-        const repeated = await records.openPlan(request, "{}");
+      if (!found.import.confirmed) {
+        if (found.mapping?.confirmed !== true) {
+          return refuse("columns_not_confirmed");
+        }
 
-        return repeated.outcome === "opened"
-          ? refuse("changed_elsewhere")
-          : repeated;
+        const file = await openCleanFile(ports, found.import, []);
+
+        if ("outcome" in file) {
+          return file;
+        }
       }
 
-      if (mapping?.confirmed !== true) {
-        return refuse("columns_not_confirmed");
-      }
+      const requested = await records.requestPlan(request);
 
-      const catalog = await ports.peopleFields(caller.subject);
-      const file = await openCleanFile(ports, found.import, catalog.fields);
-
-      if ("outcome" in file) {
-        return file;
-      }
-
-      const planned = await planFile(file, optionsOf(mapping), {
-        mapping: {
-          version: `${mapping.version}`,
-          columns: mapping.columns.map(({ column, field }) => ({
-            column,
-            field,
-          })),
-        },
-        requiredFields: requiredKeys(catalog),
-        revisions: {
-          catalog: catalog.catalogRevision,
-          policy: catalog.policyRevision,
-        },
-      });
-
-      if (!planned.ok) {
-        return readerRefusal(planned.code);
-      }
-
-      const plan = await records.openPlan(
-        request,
-        JSON.stringify(planned.value.plan),
-      );
-
-      if (plan.outcome !== "opened") {
-        return plan;
-      }
-
-      const { importId, operationId } = request;
-      const { plan_revision: planRevision } = plan;
-
-      return (
-        (await storeRows(records, importId, planRevision, planned)) ??
-        (await records.finishPlan(operationId, importId, planRevision))
-      );
+      return requested.outcome === "refused"
+        ? requested
+        : withJob(
+            requested,
+            requested.import.check && {
+              type: "import_plan",
+              planRevision: requested.import.check.revision,
+              personId: requested.import.check.personId,
+            },
+          );
     },
 
-    async confirm(caller: ImportCaller, given: Json): Promise<ConfirmResult> {
+    async decideRow(caller: ImportCaller, given: Json): Promise<DecidedResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        rowDecisionSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { operationId, importId, planRevision, row, choice } =
+        opened.request;
+
+      const { records, owners: ports } = opened;
+
+      const read = await records.readRows({
+        importId,
+        planRevision,
+        afterRow: row - 1,
+        limit: 1,
+      });
+
+      if (read.outcome === "refused") {
+        return read;
+      }
+
+      const [wanted] = read.rows;
+
+      if (wanted?.row !== row || wanted.reason_code === null) {
+        return refuse("changed_elsewhere");
+      }
+
+      const [seen] = await seenRows(ports, caller.subject, [wanted]);
+
+      if (seen === undefined && choice !== "leave_out") {
+        return refuse("record_not_visible");
+      }
+
+      const saved = await records.decideRows(operationId, {
+        importId,
+        planRevision,
+        choice,
+        reason: wanted.reason_code,
+        rows: [row],
+      });
+
+      return saved.outcome === "refused" ? saved : { ...saved, decided: 1 };
+    },
+
+    async decideReason(
+      caller: ImportCaller,
+      given: Json,
+    ): Promise<DecidedResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        reasonDecisionSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { operationId, importId, planRevision, reason, choice } =
+        opened.request;
+
+      const { records, owners: ports, found } = opened;
+      let count = 0;
+      let record: Saved = { outcome: "existing", import: found.import };
+      let afterRow = 0;
+
+      for (;;) {
+        const read = await records.readRows({
+          importId,
+          planRevision,
+          group: "needs_decision",
+          reason,
+          afterRow,
+          limit: DECIDED_AT_ONCE,
+        });
+
+        if (read.outcome === "refused") {
+          return read;
+        }
+
+        const seen = await seenRows(ports, caller.subject, read.rows);
+
+        const rows = seen
+          .filter(
+            ({ record_id: recordId }) =>
+              choice !== "use_match" || recordId !== null,
+          )
+          .map(({ row }) => row);
+
+        if (rows.length > 0) {
+          const saved = await records.decideRows(partOf(operationId, rows), {
+            importId,
+            planRevision,
+            choice,
+            reason,
+            rows,
+          });
+
+          if (saved.outcome === "refused") {
+            return saved;
+          }
+
+          record = saved;
+          count += rows.length;
+        }
+
+        const last = read.rows.at(-1)?.row;
+
+        if (last === undefined || read.rows.length < DECIDED_AT_ONCE) {
+          return { ...record, decided: count };
+        }
+
+        afterRow = last;
+      }
+    },
+
+    async confirm(caller: ImportCaller, given: Json): Promise<JobResult> {
       const opened = await openImport(
         caller,
         "imports.run",
@@ -600,27 +719,14 @@ export function createImportCommands({
         return confirmed;
       }
 
-      const { import: record, outcome, request_id: requestId } = confirmed;
-      const { actingPersonId } = record;
+      const { actingPersonId: personId } = confirmed.import;
 
-      return {
-        outcome,
-        import: record,
-        job:
-          requestId === null || actingPersonId === undefined
-            ? undefined
-            : {
-                workflowName: "workflows/chunk.requested",
-                tenantId: identifier(record.tenantId),
-                subject: { type: "import", id: identifier(record.id) },
-                dispatchRequestId: identifier(requestId),
-                facts: {
-                  planRevision,
-                  chunk: 1,
-                  actorId: identifier(actingPersonId),
-                },
-              },
-      };
+      return withJob(
+        confirmed,
+        personId === undefined
+          ? undefined
+          : { type: "import", planRevision, personId },
+      );
     },
   };
 }

@@ -12,14 +12,25 @@ import type {
   FileUpload,
   ImportedPerson,
   ImportOwners,
+  MatchAnswer,
   PersonAnswer,
+  PersonToMatch,
+  PersonToValidate,
   PeopleField,
+  RecordSight,
+  ValidationAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
+import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-migration/import-plan-job";
+import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { Saved } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import type { Refused } from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
-import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import {
+  identifier,
+  sendJob,
+} from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { drain, outbox } from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
 import { clientOf, REGISTRY, switchOn } from "../issue-2552/harness";
@@ -85,7 +96,10 @@ export async function* bodyOf(content: string | Uint8Array) {
 }
 
 interface OwnerAnswers {
-  next?: (person: ImportedPerson) => PersonAnswer | undefined;
+  next?: ((person: ImportedPerson) => PersonAnswer | undefined) | undefined;
+  match?: ((person: PersonToMatch) => MatchAnswer) | undefined;
+  validate?: ((person: PersonToValidate) => ValidationAnswer) | undefined;
+  sight?: ((recordId: string, viewer: string) => RecordSight) | undefined;
 }
 
 export function ownerDoubles() {
@@ -97,6 +111,7 @@ export function ownerDoubles() {
   let policyRevision = "policy-1";
   const asked: ImportedPerson[] = [];
   const people = new Map<string, string>();
+  const matched: PersonToMatch[] = [];
 
   const answers: OwnerAnswers = {};
 
@@ -148,6 +163,29 @@ export function ownerDoubles() {
         policyRevision,
         fields,
       }),
+    match: async ({ people: wanted }) => {
+      matched.push(...wanted);
+      await Promise.resolve();
+
+      return wanted.map(
+        (person) => answers.match?.(person) ?? { match: "none" },
+      );
+    },
+    validate: async ({ people: wanted }) => {
+      await Promise.resolve();
+
+      return wanted.map(
+        (person) =>
+          answers.validate?.(person) ?? { outcome: "accepted", changes: [] },
+      );
+    },
+    sightOf: async ({ personId }, recordIds) => {
+      await Promise.resolve();
+
+      return recordIds.map(
+        (id) => answers.sight?.(id, personId) ?? { sight: "hidden" },
+      );
+    },
     addPerson: async (person) => {
       asked.push(person);
       await Promise.resolve();
@@ -170,6 +208,7 @@ export function ownerDoubles() {
     owners,
     calls,
     asked,
+    matched,
     people,
     answers,
     say(verdict: CustodyVerdict["state"]) {
@@ -227,11 +266,20 @@ export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
   };
 
   const commands = createImportCommands(ports);
+  const box = outbox();
+
+  const planJob = createImportPlanJob({
+    owners: doubles.owners,
+    access: module12.ports,
+    registry: REGISTRY,
+  });
 
   return {
     world,
     ...doubles,
     ports,
+    planBox: box,
+    planJob,
     commands,
     queries: createImportQueries(ports),
     caller,
@@ -247,6 +295,47 @@ export function saved(result: Saved | Refused): Saved["import"] {
   }
 
   return result.import;
+}
+
+export async function readImport(
+  { caller }: Pick<Stage, "caller">,
+  importId: string,
+  tenantId?: string,
+): Promise<Saved["import"]> {
+  const { client, subject } = caller(tenantId);
+
+  const found = await createImportRecords(client, subject.tenantId).read(
+    importId,
+  );
+
+  if (found.outcome === "refused") {
+    throw new Error(found.code);
+  }
+
+  return found.import;
+}
+
+export async function startCheck(
+  { commands, caller, planBox }: Stage,
+  request: Json,
+) {
+  const requested = await commands.buildPlan(caller(), request);
+  const record = saved(requested);
+
+  if (!("job" in requested) || requested.job === undefined) {
+    throw new Error("The request gave no job");
+  }
+
+  await sendJob(requested.job, planBox.dispatcher);
+
+  return record;
+}
+
+export async function checkRows(world: Stage, request: Json) {
+  const { id } = await startCheck(world, request);
+  await drain(world.world.work, world.planJob, world.planBox);
+
+  return await readImport(world, id);
 }
 
 export const target = (record: Saved["import"]) => ({
@@ -313,14 +402,16 @@ export async function toReview(
   headerRow = 2,
   columns: Json[] = MATCHES,
 ) {
-  const { commands, caller } = world;
   const mapped = await toColumns(world, content, headerRow);
 
   const confirmed = saved(
-    await commands.confirmColumns(caller(), { ...target(mapped), columns }),
+    await world.commands.confirmColumns(world.caller(), {
+      ...target(mapped),
+      columns,
+    }),
   );
 
-  return saved(await commands.buildPlan(caller(), target(confirmed)));
+  return await checkRows(world, target(confirmed));
 }
 
 export const turnOn = async (world: World, tenantId = world.A) => {

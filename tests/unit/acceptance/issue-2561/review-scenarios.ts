@@ -1,0 +1,1065 @@
+import { randomUUID } from "node:crypto";
+
+import type { Json, JsonObject } from "@asym/database/types";
+import {
+  array,
+  assert as assertProperty,
+  asyncProperty,
+  constantFrom,
+} from "fast-check";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-migration/import-plan-job";
+import type { RowsView } from "../../../../packages/api/src/admin/imports-migration/import-queries";
+import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
+import { REVIEW_GROUPS } from "../../../../packages/api/src/admin/imports-migration/plan-groups";
+import type { ReviewGroup } from "../../../../packages/api/src/admin/imports-migration/plan-groups";
+import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { recordedTelemetry } from "../issue-2545/harness";
+import { deliver, drain, recover } from "../issue-2547/harness";
+import type { World as WorkflowWorld } from "../issue-2547/harness";
+import { change, REGISTRY } from "../issue-2552/harness";
+import {
+  checkRows,
+  confirmHeader,
+  MATCHES,
+  readImport,
+  saved,
+  stage,
+  startCheck,
+  target,
+  toColumns,
+  toReview,
+  turnOn,
+  upload,
+} from "../issue-2557/harness";
+import type { Stage, World } from "../issue-2557/harness";
+import {
+  fileOf,
+  KIND_NAMES,
+  KINDS,
+  knownPeople,
+  NOW_VALUE,
+  personName,
+} from "./people";
+import type { KindName } from "./people";
+
+const refused = (code: OutcomeCode) => ({ outcome: "refused", code });
+
+const CHUNK_ROWS = 100;
+const LAST_ATTEMPT = 4;
+
+const nameAt = (kinds: readonly KindName[], row: number) =>
+  personName(kinds[row - 2] ?? "Fresh", row);
+
+const many = (kind: KindName, count: number) =>
+  Array.from({ length: count }, () => kind);
+
+const found = (answer: Awaited<ReturnType<Stage["queries"]["readRows"]>>) => {
+  if (answer.outcome === "refused") {
+    throw new Error(answer.code);
+  }
+
+  return answer;
+};
+
+const nextEvent = ({ planBox }: Stage) => {
+  const event = planBox.events.shift();
+
+  if (event === undefined) {
+    throw new Error("No event was sent");
+  }
+
+  return event;
+};
+
+export function describeReview(
+  title: string,
+  makeWorld: () => Promise<World> | World,
+  { files }: { readonly files: number },
+) {
+  describe(title, () => {
+    let world: World;
+
+    beforeEach(async () => {
+      world = await makeWorld();
+      await turnOn(world);
+      await turnOn(world, world.B);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const reviewed = async (kinds: readonly KindName[]) => {
+      const s = stage(world);
+      const people = knownPeople(s);
+      const record = await toReview(s, fileOf(kinds), 1);
+
+      return { s, people, record, id: record.id };
+    };
+
+    const mapped = async (kinds: readonly KindName[]) => {
+      const s = stage(world);
+      const people = knownPeople(s);
+
+      const confirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(await toColumns(s, fileOf(kinds), 1)),
+          columns: MATCHES,
+        }),
+      );
+
+      return { s, people, confirmed, id: confirmed.id };
+    };
+
+    const readPage = async (
+      s: Stage,
+      importId: string,
+      asked: JsonObject,
+      planRevision = 1,
+    ) =>
+      await s.queries.readRows(s.caller(), {
+        importId,
+        planRevision,
+        ...asked,
+      });
+
+    const allRows = async (
+      s: Stage,
+      importId: string,
+      asked: JsonObject,
+      planRevision = 1,
+    ) => {
+      const rows: RowsView["rows"][number][] = [];
+      let afterRow: number | undefined = 0;
+
+      while (afterRow !== undefined) {
+        const page: RowsView = found(
+          await readPage(s, importId, { ...asked, afterRow }, planRevision),
+        );
+
+        rows.push(...page.rows);
+        afterRow = page.nextAfterRow;
+      }
+
+      return rows;
+    };
+
+    const numbersIn = async (
+      s: Stage,
+      importId: string,
+      group: ReviewGroup,
+      planRevision = 1,
+    ) => {
+      const rows = await allRows(s, importId, { group }, planRevision);
+
+      return rows.map(({ row }) => row);
+    };
+
+    const view = async (s: Stage, importId: string) => {
+      const answer = await s.queries.readImport(s.caller(), importId);
+
+      if (answer.outcome === "refused") {
+        throw new Error(answer.code);
+      }
+
+      return answer;
+    };
+
+    const decision = (importId: string, planRevision = 1) => ({
+      operationId: randomUUID(),
+      importId,
+      planRevision,
+    });
+
+    const confirm = async (s: Stage, importId: string, planRevision = 1) =>
+      await s.commands.confirm(s.caller(), decision(importId, planRevision));
+
+    const runImport = async (
+      s: Stage,
+      confirmed: Awaited<ReturnType<typeof confirm>>,
+    ) => {
+      if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+        throw new Error("The import did not start");
+      }
+
+      await sendJob(confirmed.job, s.planBox.dispatcher);
+      await drain(
+        world.work,
+        createPeopleImportJob({
+          owners: s.owners,
+          access: s.ports.access,
+          registry: REGISTRY,
+        }),
+        s.planBox,
+      );
+    };
+
+    describe("the eight groups", () => {
+      it("puts each row of any file in exactly one group, and the counts add up to the file's rows", async () => {
+        await assertProperty(
+          asyncProperty(
+            array(constantFrom(...KIND_NAMES), {
+              minLength: 1,
+              maxLength: 40,
+            }),
+            async (kinds) => {
+              const { s, id } = await reviewed(kinds);
+              const { groups, plan } = await view(s, id);
+              const seen: [number, ReviewGroup][] = [];
+
+              for (const { group, rows } of groups) {
+                const numbers = await numbersIn(s, id, group);
+                expect(numbers).toHaveLength(rows);
+                seen.push(
+                  ...numbers.map((row): [number, ReviewGroup] => [row, group]),
+                );
+              }
+
+              expect(groups.map(({ group }) => group)).toEqual(REVIEW_GROUPS);
+              expect(plan?.rows).toBe(kinds.length);
+              expect(seen.toSorted(([one], [other]) => one - other)).toEqual(
+                kinds.map((kind, index) => [index + 2, KINDS[kind].group]),
+              );
+            },
+          ),
+          { numRuns: files, seed: 2561 },
+        );
+      });
+
+      it("names each group for the reader, and gives every viewer the same counts", async () => {
+        const { s, people, id } = await reviewed(KIND_NAMES);
+        const before = await view(s, id);
+
+        expect(before.groups.map(({ label, rows }) => [label, rows])).toEqual([
+          ["Needs fixing", 4],
+          ["Needs your decision", 3],
+          ["New", 1],
+          ["Will be filled in", 1],
+          ["No change", 1],
+          ["Changed in Asym since: kept", 1],
+          ["Left out", 0],
+          ["Held for review", 1],
+        ]);
+
+        for (const [index, kind] of KIND_NAMES.entries()) {
+          people.hide(personName(kind, index + 2));
+        }
+
+        s.take("imports.prepare");
+        s.take("imports.run");
+        const restricted = await view(s, id);
+
+        expect(restricted.groups).toEqual(before.groups);
+      });
+
+      it("asks the owner's rules with the source ID and the values of each good row only", async () => {
+        const s = stage(world);
+        const id = "source";
+
+        const SOURCE = {
+          key: id,
+          label: "Source ID",
+          cardinality: "single",
+          kind: "source_id",
+          required: false,
+        } as const;
+
+        const { fields } = await s.owners.peopleFields(s.caller().subject);
+        s.offer([...fields, SOURCE]);
+
+        await toReview(
+          s,
+          "First name,Last Name,Source ID\nAna,Reyes, D-7 \nBen,,D-8\nTotal,,2\nCy,Lind,",
+          1,
+          [
+            { column: 1, field: "first_name" },
+            { column: 2, field: "last_name" },
+            { column: 3, field: id },
+          ],
+        );
+
+        expect(
+          s.matched.map(({ row, sourceId, values }) => [
+            row,
+            sourceId,
+            values.map(({ value }) => value.trim()),
+          ]),
+        ).toEqual([
+          [2, "D-7", ["Ana", "Reyes", "D-7"]],
+          [5, undefined, ["Cy", "Lind"]],
+        ]);
+        expect(s.asked).toEqual([]);
+      });
+
+      it("says what happened to a row that needs fixing, and one next step", async () => {
+        const { s, id } = await reviewed(["Bare", "Sum", "Refused", "Fresh"]);
+
+        const rows = await allRows(s, id, { group: "needs_fixing" });
+
+        expect(
+          rows.map(({ row, problems, cells }) => [
+            row,
+            problems,
+            cells?.map(({ value }) => value),
+          ]),
+        ).toEqual([
+          [
+            2,
+            [
+              {
+                label: "Last name",
+                happened: "A required value is missing.",
+                nextStep: "Add the value to your file.",
+              },
+            ],
+            ["Bare2x"],
+          ],
+          [
+            3,
+            [
+              {
+                label: "First name",
+                happened: "This row looks like a total, not a person.",
+                nextStep: "Remove this row from your file.",
+              },
+            ],
+            ["Total", "120"],
+          ],
+          [
+            4,
+            [
+              {
+                label: "Email",
+                happened: "This value can't be used in Asym.",
+                nextStep: "Correct the value in your file.",
+              },
+            ],
+            ["Refused4x", "Reyes", "refused4x@file.example.org"],
+          ],
+        ]);
+
+        await expect(
+          allRows(s, id, { group: "needs_fixing", problem: "totals_row" }),
+        ).resolves.toMatchObject([{ row: 3 }]);
+      });
+    });
+
+    describe("the check", () => {
+      it("shows Checking file while it runs, and lets the person leave and come back", async () => {
+        const { s, confirmed, id } = await mapped(
+          many("Fresh", CHUNK_ROWS + 1),
+        );
+
+        await startCheck(s, target(confirmed));
+
+        const during = {
+          status: { code: "checking_file", label: "Checking file" },
+          check: { state: "running" },
+          plan: undefined,
+          groups: [],
+          confirm: undefined,
+        };
+
+        await expect(view(s, id)).resolves.toMatchObject(during);
+        await deliver(world.work, s.planJob, s.planBox, nextEvent(s));
+        await expect(view(s, id)).resolves.toMatchObject(during);
+        await expect(confirm(s, id)).resolves.toEqual(
+          refused("changed_elsewhere"),
+        );
+        await expect(readPage(s, id, { group: "new" })).resolves.toEqual(
+          refused("changed_elsewhere"),
+        );
+
+        const back = { ...s, ...stage(world), answers: s.answers };
+        await drain(world.work, s.planJob, s.planBox);
+
+        await expect(view(back, id)).resolves.toMatchObject({
+          status: { code: "ready_to_review" },
+          check: undefined,
+          confirm: `Add ${CHUNK_ROWS + 1} people`,
+        });
+        expect(s.asked).toEqual([]);
+      });
+
+      it("carries identifiers only, and leaves no cell in a request, log, trace or answer", async () => {
+        const telemetry = recordedTelemetry();
+        const { s, confirmed, id } = await mapped(KIND_NAMES);
+
+        const job = createImportPlanJob({
+          owners: s.owners,
+          access: s.ports.access,
+          registry: REGISTRY,
+          telemetry: telemetry.ports,
+        });
+
+        await startCheck(s, target(confirmed));
+        const sent = structuredClone(s.planBox.events);
+        const down = s.answers.match;
+        const thrown: string[] = [];
+
+        s.answers.match = ({ values }) => {
+          throw new Error(`${JSON.stringify(values)} is down`);
+        };
+
+        try {
+          await drain(world.work, job, s.planBox);
+        } catch (error) {
+          thrown.push(
+            error instanceof Error
+              ? `${error.message}${error.stack}${String(error.cause)}`
+              : String(error),
+          );
+        }
+
+        s.answers.match = down;
+        await world.work.expireLeases();
+        await recover(world.work, s.planBox);
+        sent.push(...structuredClone(s.planBox.events));
+        const answers = await drain(world.work, job, s.planBox);
+
+        await expect(view(s, id)).resolves.toMatchObject({
+          status: { code: "ready_to_review" },
+        });
+        expect(thrown).toHaveLength(1);
+
+        expect(z.object({ data: z.json() }).parse(sent[0]).data).toMatchObject({
+          tenantId: world.A,
+          subject: { type: "import_plan", id },
+          context: {
+            planRevision: 1,
+            chunk: 1,
+            actorId: world.personOf(world.A),
+          },
+        });
+
+        const captured = JSON.stringify([
+          sent,
+          answers,
+          thrown,
+          telemetry.emitted,
+          await world.work.requests(),
+          await world.work.leases(),
+        ]);
+
+        expect(captured).toContain(id);
+
+        for (const word of ["Reyes", "file.example.org", "Fresh2x", "Total"]) {
+          expect(captured).not.toContain(word);
+        }
+      });
+
+      it.each([
+        ["before its first part", 0],
+        ["between two parts", 1],
+      ])(
+        "stops without effect when a newer check took over %s",
+        async (_, partsRun) => {
+          const { s, confirmed, id } = await mapped(
+            many("Fresh", CHUNK_ROWS + 1),
+          );
+
+          await startCheck(s, target(confirmed));
+
+          for (let part = 0; part < partsRun; part += 1) {
+            await deliver(world.work, s.planJob, s.planBox, nextEvent(s));
+          }
+
+          const older = nextEvent(s);
+          await startCheck(s, target(await readImport(s, id)));
+          const before = await world.recorded();
+
+          await expect(
+            deliver(world.work, s.planJob, s.planBox, older),
+          ).resolves.toEqual({
+            outcome: "stopped",
+            reason: "changed_elsewhere",
+          });
+          await expect(world.recorded()).resolves.toEqual(before);
+
+          await drain(world.work, s.planJob, s.planBox);
+          await expect(readImport(s, id)).resolves.toMatchObject({
+            plan: { revision: 2, new: CHUNK_ROWS + 1 },
+          });
+        },
+      );
+
+      it("stores nothing when a newer check takes over in the middle of a part", async () => {
+        const { s, confirmed, id } = await mapped(["Fresh", "Same"]);
+        await startCheck(s, target(confirmed));
+        await deliver(world.work, s.planJob, s.planBox, nextEvent(s));
+
+        const taken: Json[] = [];
+
+        const slow: WorkflowWorld = {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name === "record_import_plan_rows" && taken.length === 0) {
+              await startCheck(s, target(await readImport(s, id)));
+              taken.push(await world.recorded());
+            }
+
+            return await world.work.rpc(name, args);
+          },
+        };
+
+        const older = nextEvent(s);
+
+        await expect(
+          deliver(slow, s.planJob, s.planBox, older),
+        ).resolves.toMatchObject({ outcome: "completed", next: "none" });
+        await expect(world.recorded()).resolves.toEqual(taken[0]);
+      });
+
+      it("ends without effect when the file is replaced while it runs", async () => {
+        const { s, confirmed, id } = await mapped(["Fresh"]);
+        await startCheck(s, target(confirmed));
+        const during = await readImport(s, id);
+        saved(await upload(s, during, fileOf(["Bare"])));
+
+        await expect(
+          drain(world.work, s.planJob, s.planBox),
+        ).resolves.toMatchObject([{ outcome: "stopped" }]);
+        await expect(view(s, id)).resolves.toMatchObject({
+          check: undefined,
+          plan: undefined,
+          status: { code: "checking_file" },
+        });
+      });
+
+      it.each([
+        [
+          "the person may no longer prepare imports",
+          "The person who started this check no longer has permission.",
+          async (s: Stage) => {
+            await Promise.resolve();
+            s.take("imports.prepare");
+          },
+        ],
+        [
+          "the kind is switched off",
+          "This isn't switched on for your ministry.",
+          async () => {
+            await change(world, world.A, "people_import", false);
+          },
+        ],
+        [
+          "the file turns out to be unsafe",
+          "This file didn't pass our safety check.",
+          async (s: Stage) => {
+            await Promise.resolve();
+            s.say("refused");
+          },
+        ],
+      ])("stops and says why when %s", async (_, happened, lose) => {
+        const { s, confirmed, id } = await mapped(["Fresh"]);
+        await startCheck(s, target(confirmed));
+        await lose(s);
+        await drain(world.work, s.planJob, s.planBox);
+
+        const { check, plan } = await view(s, id);
+
+        expect(plan).toBeUndefined();
+        expect(check).toMatchObject({ state: "stopped", happened });
+
+        expect(s.asked).toEqual([]);
+      });
+
+      it("tries a part again when the owner is down, and keeps what was already checked", async () => {
+        const { s, confirmed, id } = await mapped([
+          ...many("Fresh", CHUNK_ROWS),
+          "Same",
+        ]);
+
+        const known = s.answers.match;
+        await startCheck(s, target(confirmed));
+
+        s.answers.match = (person) => {
+          if (person.row === CHUNK_ROWS + 2) {
+            throw new Error("The owner is down");
+          }
+
+          return known?.(person) ?? { match: "none" };
+        };
+
+        await expect(drain(world.work, s.planJob, s.planBox)).rejects.toThrow(
+          "unexpected_failure",
+        );
+        await expect(view(s, id)).resolves.toMatchObject({
+          check: { state: "running" },
+        });
+
+        s.answers.match = known;
+        s.matched.length = 0;
+        await world.work.expireLeases();
+        await recover(world.work, s.planBox);
+        await drain(world.work, s.planJob, s.planBox);
+
+        expect(s.matched.map(({ row }) => row)).toEqual([CHUNK_ROWS + 2]);
+        await expect(readImport(s, id)).resolves.toMatchObject({
+          plan: { new: CHUNK_ROWS, groups: { no_change: 1 } },
+        });
+      });
+
+      it("waits while no owner is connected", async () => {
+        const { s, confirmed, id } = await mapped(["Fresh"]);
+        await startCheck(s, target(confirmed));
+
+        const { access } = s.ports;
+
+        const waiting = createImportPlanJob({
+          ...(access && { access }),
+          registry: REGISTRY,
+        });
+
+        await expect(
+          deliver(world.work, waiting, s.planBox, nextEvent(s), LAST_ATTEMPT),
+        ).resolves.toEqual({ outcome: "paused" });
+        await expect(view(s, id)).resolves.toMatchObject({
+          check: { state: "running" },
+        });
+      });
+    });
+
+    describe("decisions", () => {
+      const QUESTIONS: readonly KindName[] = [
+        "Mailbox",
+        "Mailbox",
+        "Taken",
+        "Loose",
+        "Fresh",
+      ];
+
+      it("decides one row at a time, and lets Confirm through when none is left", async () => {
+        const { s, id } = await reviewed(QUESTIONS);
+
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: undefined,
+        });
+        await expect(confirm(s, id)).resolves.toEqual(
+          refused("rows_need_decision"),
+        );
+
+        for (const [row, choice, group] of [
+          [2, "add_as_new", "new"],
+          [3, "use_match", "fill_in"],
+          [4, "leave_out", "left_out"],
+        ] as const) {
+          await expect(
+            s.commands.decideRow(s.caller(), {
+              ...decision(id),
+              row,
+              choice,
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded", decided: 1 });
+          await expect(numbersIn(s, id, group)).resolves.toContain(row);
+          await expect(confirm(s, id)).resolves.toEqual(
+            refused("rows_need_decision"),
+          );
+        }
+
+        await expect(
+          s.commands.decideRow(s.caller(), {
+            ...decision(id),
+            row: 5,
+            choice: "use_match",
+          }),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+        await expect(
+          s.commands.decideRow(s.caller(), {
+            ...decision(id),
+            row: 6,
+            choice: "leave_out",
+          }),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+
+        saved(
+          await s.commands.decideRow(s.caller(), {
+            ...decision(id),
+            row: 5,
+            choice: "leave_out",
+          }),
+        );
+
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: "Add 2 people",
+          plan: {
+            rows: 5,
+            groups: { new: 2, fill_in: 1, left_out: 2, needs_decision: 0 },
+          },
+        });
+
+        const confirmed = await confirm(s, id);
+        await runImport(s, confirmed);
+
+        expect(s.asked.map(({ origin }) => origin.row)).toEqual([2, 6]);
+        await expect(view(s, id)).resolves.toMatchObject({
+          status: { code: "needs_attention" },
+          outcomes: { written: 2, notWritten: 0 },
+        });
+      });
+
+      it("lets a decision be changed until Confirm", async () => {
+        const { s, id } = await reviewed(["Mailbox", "Fresh"]);
+
+        for (const choice of ["leave_out", "add_as_new"]) {
+          saved(
+            await s.commands.decideRow(s.caller(), {
+              ...decision(id),
+              row: 2,
+              choice,
+            }),
+          );
+        }
+
+        await expect(numbersIn(s, id, "new")).resolves.toEqual([2, 3]);
+        saved(await confirm(s, id));
+        await expect(
+          s.commands.decideRow(s.caller(), {
+            ...decision(id),
+            row: 2,
+            choice: "leave_out",
+          }),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+      });
+
+      it("decides every row of one reason, and no row of another", async () => {
+        const { s, id } = await reviewed([
+          ...many("Mailbox", 1003),
+          "Taken",
+          "Loose",
+        ]);
+
+        await expect(
+          s.commands.decideReason(s.caller(), {
+            ...decision(id),
+            reason: "shared_mailbox",
+            choice: "use_match",
+          }),
+        ).resolves.toMatchObject({ outcome: "recorded", decided: 1003 });
+        await expect(numbersIn(s, id, "needs_decision")).resolves.toEqual([
+          1005, 1006,
+        ]);
+        await expect(
+          s.commands.decideReason(s.caller(), {
+            ...decision(id),
+            choice: "leave_out",
+          }),
+        ).resolves.toEqual(refused("request_refused"));
+      });
+
+      it("counts a repeated decision once", async () => {
+        const { s, id } = await reviewed(["Mailbox", "Fresh"]);
+        const press = { ...decision(id), row: 2, choice: "add_as_new" };
+
+        const first = saved(await s.commands.decideRow(s.caller(), press));
+        const before = await world.recorded();
+
+        await expect(
+          s.commands.decideRow(s.caller(), press),
+        ).resolves.toMatchObject({ outcome: "existing", import: first });
+        await expect(world.recorded()).resolves.toEqual(before);
+      });
+
+      it("keeps a decision through a new check only while the row and the record are the same", async () => {
+        const { s, people, id } = await reviewed(QUESTIONS);
+
+        for (const reason of [
+          "shared_mailbox",
+          "email_in_use",
+          "uncertain_match",
+        ]) {
+          saved(
+            await s.commands.decideReason(s.caller(), {
+              ...decision(id),
+              reason,
+              choice: "add_as_new",
+            }),
+          );
+        }
+
+        await expect(numbersIn(s, id, "needs_decision")).resolves.toEqual([]);
+
+        const uploaded = saved(
+          await upload(
+            s,
+            await readImport(s, id),
+            fileOf(QUESTIONS).replace("mailbox3x@", "other@"),
+          ),
+        );
+
+        const columns = saved(await confirmHeader(s, uploaded, 1));
+
+        const again = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(columns),
+            columns: MATCHES,
+          }),
+        );
+
+        people.changeRecord(nameAt(QUESTIONS, 4));
+        await checkRows(s, target(again));
+
+        await expect(numbersIn(s, id, "needs_decision", 2)).resolves.toEqual([
+          3, 4,
+        ]);
+        await expect(numbersIn(s, id, "new", 2)).resolves.toEqual([2, 5, 6]);
+        await expect(
+          s.commands.decideRow(s.caller(), {
+            ...decision(id, 1),
+            row: 3,
+            choice: "add_as_new",
+          }),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+      });
+
+      it("adds nobody when every row is matched, and does not call that an import", async () => {
+        const { s, id } = await reviewed(["Same", "Edited"]);
+
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: undefined,
+        });
+        await expect(confirm(s, id)).resolves.toEqual(
+          refused("nothing_to_add"),
+        );
+      });
+
+      it("ends as Done when the other rows need no change", async () => {
+        const { s, id } = await reviewed(["Same", "Fresh", "Edited"]);
+
+        await runImport(s, await confirm(s, id));
+        expect(s.asked.map(({ origin }) => origin.row)).toEqual([3]);
+        await expect(view(s, id)).resolves.toMatchObject({
+          status: { code: "done" },
+          outcomes: { written: 1, notWritten: 0 },
+        });
+      });
+    });
+
+    describe("who sees what", () => {
+      const MATCHED: readonly KindName[] = ["Filled", "Edited", "Mailbox"];
+
+      it("shows Now, In your file and Result, the person and how the row was matched", async () => {
+        const { s, id } = await reviewed(MATCHED);
+
+        await expect(allRows(s, id, { group: "fill_in" })).resolves.toEqual([
+          {
+            row: 2,
+            group: "fill_in",
+            cells: [
+              { column: 1, label: "First name", value: "Filled2x" },
+              { column: 2, label: "Last name", value: "Reyes" },
+              {
+                column: 3,
+                label: "Email",
+                value: "filled2x@file.example.org",
+              },
+            ],
+            problems: [],
+            reason: undefined,
+            match: {
+              record: expect.stringMatching(/^Person /) as unknown,
+              how: "Same details",
+            },
+            changes: [
+              {
+                label: "Email",
+                now: NOW_VALUE,
+                inYourFile: "filled2x@file.example.org",
+                result: "result@asym.example.org",
+              },
+            ],
+            decision: undefined,
+          },
+        ]);
+        await expect(allRows(s, id, { group: "kept" })).resolves.toMatchObject([
+          { changes: [{ now: NOW_VALUE, result: NOW_VALUE }] },
+        ]);
+        await expect(
+          allRows(s, id, { group: "needs_decision" }),
+        ).resolves.toMatchObject([
+          {
+            row: 4,
+            reason: {
+              code: "shared_mailbox",
+              happened: "More than one person uses this email address.",
+            },
+          },
+        ]);
+      });
+
+      it("shows a row of a person the viewer may not see without anything Asym knows", async () => {
+        const { s, people, id } = await reviewed([...MATCHED, "Mailbox"]);
+
+        for (const [index, kind] of MATCHED.entries()) {
+          people.hide(personName(kind, index + 2), {
+            sight: "alias",
+            alias: "Protected person 7",
+          });
+        }
+
+        for (const [group, row] of [
+          ["fill_in", 2],
+          ["kept", 3],
+          ["needs_decision", 4],
+        ] as const) {
+          const [shown] = await allRows(s, id, { group });
+
+          expect(shown).toMatchObject({
+            row,
+            reason: undefined,
+            match: undefined,
+            changes: undefined,
+            decision: undefined,
+          });
+          expect(JSON.stringify(shown)).not.toMatch(
+            /asym\.example|Protected|mailbox\b/,
+          );
+        }
+
+        await expect(
+          allRows(s, id, { group: "needs_decision", reason: "shared_mailbox" }),
+        ).resolves.toMatchObject([{ row: 5 }]);
+      });
+
+      it("never tells by a filter that a hidden row was skipped", async () => {
+        const kinds = many("Mailbox", 250);
+        const { s, people, id } = await reviewed(kinds);
+
+        for (let row = 2; row <= 240; row += 1) {
+          people.hide(nameAt(kinds, row));
+        }
+
+        await expect(
+          readPage(s, id, {
+            group: "needs_decision",
+            reason: "shared_mailbox",
+          }),
+        ).resolves.toMatchObject({
+          rows: { length: 11, 0: { row: 241 } },
+          nextAfterRow: undefined,
+        });
+        await expect(
+          s.commands.decideReason(s.caller(), {
+            ...decision(id),
+            reason: "shared_mailbox",
+            choice: "leave_out",
+          }),
+        ).resolves.toMatchObject({ decided: 11 });
+        await expect(
+          s.commands.decideRow(s.caller(), {
+            ...decision(id),
+            row: 2,
+            choice: "use_match",
+          }),
+        ).resolves.toEqual(refused("record_not_visible"));
+        await expect(
+          s.commands.decideRow(s.caller(), {
+            ...decision(id),
+            row: 2,
+            choice: "leave_out",
+          }),
+        ).resolves.toMatchObject({ decided: 1 });
+      });
+
+      it("searches the whole group in the file's own words, and never in what Asym knows", async () => {
+        const kinds = [...many("Fresh", 130), ...many("Filled", 2)];
+        const { s, people, id } = await reviewed(kinds);
+        people.hide(nameAt(kinds, 132));
+
+        await expect(
+          readPage(s, id, { group: "new", search: "FRESH125x" }),
+        ).resolves.toMatchObject({ rows: [{ row: 125 }] });
+        await expect(
+          readPage(s, id, { group: "fill_in", search: "filled132x" }),
+        ).resolves.toMatchObject({ rows: [{ row: 132, changes: undefined }] });
+
+        for (const search of [NOW_VALUE, "result@asym", "Person", "%", "_"]) {
+          await expect(
+            readPage(s, id, { group: "fill_in", search }),
+            search,
+          ).resolves.toEqual({
+            outcome: "found",
+            rows: [],
+            nextAfterRow: undefined,
+          });
+        }
+      });
+
+      it("gives a viewer who may not prepare imports no cell, no file name and no search", async () => {
+        const { s, people, id } = await reviewed(KIND_NAMES);
+
+        people.hide(personName("Filled", 8), {
+          sight: "alias",
+          alias: "Protected person 7",
+        });
+        s.take("imports.prepare");
+
+        const shown = [
+          await view(s, id),
+          ...(await Promise.all(
+            REVIEW_GROUPS.map(async (group) => await allRows(s, id, { group })),
+          )),
+        ];
+
+        const text = JSON.stringify(shown);
+
+        for (const value of [
+          "file.example.org",
+          "Reyes",
+          "Fresh2x",
+          "people of may",
+          NOW_VALUE,
+        ]) {
+          expect(text).not.toContain(value);
+        }
+
+        expect(text).toContain("Protected person 7");
+
+        for (const asked of [{ search: "Reyes" }, { problem: "totals_row" }]) {
+          await expect(
+            readPage(s, id, { group: "new", ...asked }),
+          ).resolves.toEqual(refused("access_refused"));
+        }
+
+        s.take("imports.view");
+        await expect(readPage(s, id, { group: "new" })).resolves.toEqual(
+          refused("access_refused"),
+        );
+      });
+
+      it("answers another ministry as if the import never existed", async () => {
+        const { s, id } = await reviewed(["Mailbox"]);
+        const other: Stage = { ...s, caller: () => s.caller(world.B) };
+
+        await expect(
+          readPage(other, id, { group: "needs_decision" }),
+        ).resolves.toEqual(refused("import_not_found"));
+        await expect(
+          other.commands.decideRow(other.caller(), {
+            ...decision(id),
+            row: 2,
+            choice: "leave_out",
+          }),
+        ).resolves.toEqual(refused("import_not_found"));
+      });
+
+      it.each([
+        { group: "other" },
+        { group: "new", reason: "other" },
+        { group: "new", planRevision: "1" },
+        { group: "new", tenantId: "x" },
+        { group: "new", search: "x".repeat(201) },
+      ])("refuses a question it does not know: %o", async (asked) => {
+        const { s, id } = await reviewed(["Fresh"]);
+
+        await expect(readPage(s, id, asked)).resolves.toEqual(
+          refused("request_refused"),
+        );
+      });
+    });
+  });
+}

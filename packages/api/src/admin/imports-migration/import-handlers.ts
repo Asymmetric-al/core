@@ -13,22 +13,30 @@ import {
   separatorSchema,
 } from "./import-answers";
 import type {
+  DecidedAnswer,
   FileStartAnswer,
   ImportAnswer,
   KindsAnswer,
   OutcomesAnswer,
   ProblemsAnswer,
+  RowsAnswer,
   SavedAnswer,
 } from "./import-answers";
 import { createImportCommands } from "./import-commands";
 import type {
   CommandResult,
-  ConfirmResult,
+  DecidedResult,
   ImportCaller,
   ImportCommandPorts,
+  JobResult,
 } from "./import-commands";
 import { createImportQueries } from "./import-queries";
-import type { ImportView, OutcomeView, ProblemView } from "./import-queries";
+import type {
+  ImportView,
+  OutcomeView,
+  ProblemView,
+  RowsView,
+} from "./import-queries";
 import type { FileStart } from "./import-files";
 import { refusal } from "./outcome-codes";
 import type { Refused } from "./source-binding-ports";
@@ -73,10 +81,12 @@ const fileTypeSchema = z.enum(["csv", "tsv", "txt", "xlsx"]);
 
 type Refusable =
   | CommandResult
-  | ConfirmResult
+  | DecidedResult
+  | JobResult
   | ImportView
   | FileStart
   | ProblemView
+  | RowsView
   | OutcomeView;
 
 const isRefused = (answer: Refusable): answer is Refused =>
@@ -136,7 +146,7 @@ function savedAs(result: CommandResult): NextResponse {
 }
 
 function shownImport(
-  { outcome: _, prepared, kind, plan, ...view }: ImportView,
+  { outcome: _, prepared, kind, plan, groups, check, ...view }: ImportView,
   hidden: boolean,
 ): ImportAnswer {
   const shown = (text: string | null) => (hidden ? null : text);
@@ -146,7 +156,17 @@ function shownImport(
     hidden,
     name: shown(view.name),
     kind: kind.label,
-    plan: plan ?? null,
+    check: check ?? null,
+    groups: [...groups],
+    plan:
+      plan === undefined
+        ? null
+        : {
+            revision: plan.revision,
+            rows: plan.rows,
+            new: plan.new,
+            needsFixing: plan.needsFixing,
+          },
     confirm: view.confirm ?? null,
     notice: view.notice ?? null,
     prepared:
@@ -162,6 +182,37 @@ function shownImport(
   };
 }
 
+const shownRow =
+  (hidden: boolean) =>
+  ({
+    cells,
+    match,
+    changes,
+    reason,
+    decision,
+    problems,
+    ...row
+  }: RowsView["rows"][number]): RowsAnswer["rows"][number] => ({
+    ...row,
+    cells: hidden || cells === undefined ? null : [...cells],
+    problems: problems.map((problem) => ({ ...problem })),
+    reason: reason ?? null,
+    match:
+      hidden || match === undefined
+        ? null
+        : { record: match.record, how: match.how ?? null },
+    changes:
+      hidden || changes === undefined
+        ? null
+        : changes.map(({ label, now, inYourFile, result }) => ({
+            label,
+            now: now ?? null,
+            inYourFile: inYourFile ?? null,
+            result: result ?? null,
+          })),
+    decision: decision ?? null,
+  });
+
 export function createImportHandlers({
   hidesValues,
   later,
@@ -172,7 +223,7 @@ export function createImportHandlers({
   const queries = createImportQueries(ports);
 
   const change =
-    (command: "confirmHeader" | "confirmColumns" | "buildPlan") =>
+    (command: "confirmHeader" | "confirmColumns") =>
     async (asked: ImportRequest): Promise<NextResponse> => {
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
@@ -180,6 +231,28 @@ export function createImportHandlers({
       return savedAs(
         await commands[command](callerOf(asked), { ...given, importId }),
       );
+    };
+
+  const startJob =
+    (command: "buildPlan" | "confirm") =>
+    async (asked: ImportRequest): Promise<NextResponse> => {
+      const importId = foundImport(asked.request);
+      const given = await givenIn(asked.request);
+
+      const started = await commands[command](callerOf(asked), {
+        ...given,
+        importId,
+      });
+
+      requireAccepted(started);
+
+      const { job } = started;
+
+      if (job !== undefined) {
+        later(async () => await sendJob(job, dispatch));
+      }
+
+      return savedAs(started);
     };
 
   return {
@@ -285,7 +358,6 @@ export function createImportHandlers({
 
     headerRow: change("confirmHeader"),
     columns: change("confirmColumns"),
-    plan: change("buildPlan"),
 
     async problems(asked: ImportRequest): Promise<NextResponse> {
       const page = await queries.readProblems(callerOf(asked), {
@@ -304,25 +376,54 @@ export function createImportHandlers({
       } satisfies ProblemsAnswer);
     },
 
-    async confirm(asked: ImportRequest): Promise<NextResponse> {
+    async rows(asked: ImportRequest): Promise<NextResponse> {
+      const caller = callerOf(asked);
+      const importId = foundImport(asked.request);
+      const { searchParams } = asked.request.nextUrl;
+      const hidden = await hidesValues(asked.request, caller.subject);
+
+      if (hidden && searchParams.has("search")) {
+        throw refusal("search_hidden");
+      }
+
+      const page = await queries.readRows(caller, {
+        ...Object.fromEntries(searchParams),
+        importId,
+        planRevision: Number(searchParams.get("planRevision")),
+        afterRow: afterRowOf(asked.request),
+      });
+
+      requireAccepted(page);
+
+      return answerWith({
+        hidden,
+        rows: page.rows.map(shownRow(hidden)),
+        nextAfterRow: page.nextAfterRow ?? null,
+      } satisfies RowsAnswer);
+    },
+
+    async decide(asked: ImportRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
 
-      const confirmed = await commands.confirm(callerOf(asked), {
-        ...given,
-        importId,
-      });
+      const decision = { ...given, importId };
 
-      requireAccepted(confirmed);
+      const result =
+        given.row === undefined
+          ? await commands.decideReason(callerOf(asked), decision)
+          : await commands.decideRow(callerOf(asked), decision);
 
-      const { job } = confirmed;
+      requireAccepted(result);
 
-      if (job !== undefined) {
-        later(async () => await sendJob(job, dispatch));
-      }
-
-      return savedAs(confirmed);
+      return answerWith({
+        importId: result.import.id,
+        revision: result.import.revision,
+        decided: result.decided,
+      } satisfies DecidedAnswer);
     },
+
+    plan: startJob("buildPlan"),
+    confirm: startJob("confirm"),
 
     async outcomes(asked: ImportRequest): Promise<NextResponse> {
       const page = await queries.readOutcomes(callerOf(asked), {

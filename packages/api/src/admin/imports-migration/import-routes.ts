@@ -50,6 +50,16 @@ export const problems = withImportsOperation(
     await handlers().problems({ auth, request, client: sessionClient }),
 );
 
+export const rows = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().rows({ auth, request, client: sessionClient }),
+);
+
+export const decide = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().decide({ auth, request, client: sessionClient }),
+);
+
 export const confirm = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().confirm({ auth, request, client: sessionClient }),

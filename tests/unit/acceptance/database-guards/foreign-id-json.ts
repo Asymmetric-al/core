@@ -118,6 +118,10 @@ const jsonArguments = {
   "checkout_giving_config.targets": {
     names: (organization) => [{ fund_id: idOf(organization, "public.funds") }],
   },
+  "decide_data_import_rows.rows": {
+    namesNoRow: "Row numbers of the import's own file",
+    value: [1],
+  },
   "close_eve_launch_canary.results": {
     namesNoRow: "Six named true or false results, and other keys are refused",
     value: {

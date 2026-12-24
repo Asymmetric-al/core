@@ -17,10 +17,13 @@ import {
   deliver,
   drain,
   LEASE_LOST,
-  outbox,
   recover,
 } from "../issue-2547/harness";
-import type { SentEvent, World as WorkflowWorld } from "../issue-2547/harness";
+import type {
+  outbox,
+  SentEvent,
+  World as WorkflowWorld,
+} from "../issue-2547/harness";
 import { change, REGISTRY } from "../issue-2552/harness";
 import { FILE, saved, stage, toReview, turnOn } from "./harness";
 import type { World } from "./harness";
@@ -113,7 +116,7 @@ export async function confirmedImport(
   headerRow = 2,
 ) {
   const s = stage(world);
-  const box = outbox();
+  const box = s.planBox;
   const telemetry = recordedTelemetry();
   const reviewed = await toReview(s, content, headerRow);
 
@@ -244,8 +247,10 @@ export function describeImportJob(
         .object({ id: z.string() })
         .parse(
           requests.find(
-            ({ subject_id: subject, context }) =>
-              subject === importId && context.chunk === chunk,
+            ({ subject_id: subject, subject_type: type, context }) =>
+              type === "import" &&
+              subject === importId &&
+              context.chunk === chunk,
           ),
         ).id;
     };
@@ -344,7 +349,10 @@ export function describeImportJob(
 
       expect(
         leases
-          .filter(({ subject_id: subject }) => subject === s.id)
+          .filter(
+            ({ subject_id: subject, subject_type: type }) =>
+              type === "import" && subject === s.id,
+          )
           .map(({ chunk_size: size, actor_id: actor }) => [size, actor]),
       ).toEqual(
         Array.from({ length: 3 }, () => [CHUNK_ROWS, world.personOf(world.A)]),
@@ -362,7 +370,7 @@ export function describeImportJob(
       expect(s.box.events).toEqual([]);
 
       s.box.state.down = false;
-      await expect(s.scan()).resolves.toMatchObject({ dispatched: 1 });
+      await expect(s.scan()).resolves.toMatchObject({ dispatched: 2 });
       await s.drain();
 
       await expect(s.view()).resolves.toMatchObject({
@@ -387,7 +395,12 @@ export function describeImportJob(
       await s.drain();
 
       expect(s.asked).toHaveLength(3);
-      await expect(world.work.requests()).resolves.toHaveLength(1);
+
+      const requests = await world.work.requests();
+
+      expect(
+        requests.filter(({ subject_type: type }) => type === "import"),
+      ).toHaveLength(1);
     });
 
     it("stores a safe code for a row the owner refuses, and then needs attention", async () => {
@@ -776,7 +789,7 @@ export function describeImportJob(
         const telemetry = recordedTelemetry();
         const s = stage(world);
         s.offer(FIELDS);
-        const box = outbox();
+        const box = s.planBox;
         const answers: unknown[] = [];
         const thrown: unknown[] = [];
 

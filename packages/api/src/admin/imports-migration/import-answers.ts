@@ -50,6 +50,21 @@ const mappingSchema = z.object({
   ),
 });
 
+export const groupSchema = z.enum([
+  "needs_fixing",
+  "needs_decision",
+  "new",
+  "fill_in",
+  "no_change",
+  "kept",
+  "left_out",
+  "held",
+]);
+
+const choiceSchema = z.enum(["add_as_new", "use_match", "leave_out"]);
+
+const adviceSchema = z.object({ happened: z.string(), nextStep: z.string() });
+
 export const importAnswer = z.object({
   id: z.guid(),
   hidden: z.boolean(),
@@ -58,6 +73,15 @@ export const importAnswer = z.object({
   status: z.object({ code: statusSchema, label: z.string() }),
   revision: row,
   confirmed: z.boolean(),
+  check: z
+    .discriminatedUnion("state", [
+      z.object({ state: z.literal("running"), startedAt: z.string() }),
+      adviceSchema.extend({ state: z.literal("stopped") }),
+    ])
+    .nullable(),
+  groups: z.array(
+    z.object({ group: groupSchema, label: z.string(), rows: count }),
+  ),
   plan: z
     .object({ revision: row, rows: count, new: count, needsFixing: count })
     .nullable(),
@@ -108,6 +132,44 @@ export const problemsAnswer = z.object({
 });
 
 export type ProblemsAnswer = z.output<typeof problemsAnswer>;
+
+export const rowsAnswer = z.object({
+  hidden: z.boolean(),
+  rows: z.array(
+    z.object({
+      row,
+      group: groupSchema,
+      cells: z
+        .array(z.object({ column: row, label: z.string(), value: z.string() }))
+        .nullable(),
+      problems: z.array(adviceSchema.extend({ label: z.string() })),
+      reason: adviceSchema.extend({ code: z.string() }).nullable(),
+      match: z
+        .object({ record: z.string(), how: z.string().nullable() })
+        .nullable(),
+      changes: z
+        .array(
+          z.object({
+            label: z.string(),
+            now: z.string().nullable(),
+            inYourFile: z.string().nullable(),
+            result: z.string().nullable(),
+          }),
+        )
+        .nullable(),
+      decision: z
+        .object({ choice: choiceSchema, label: z.string() })
+        .nullable(),
+    }),
+  ),
+  nextAfterRow: row.nullable(),
+});
+
+export type RowsAnswer = z.output<typeof rowsAnswer>;
+
+export const decidedAnswer = savedAnswer.extend({ decided: count });
+
+export type DecidedAnswer = z.output<typeof decidedAnswer>;
 
 export const outcomesAnswer = z.object({
   rows: z.array(

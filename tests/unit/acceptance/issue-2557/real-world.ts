@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { z } from "zod";
 
-import { databaseWorld, LEDGER, TABLE } from "../issue-2547/database-world";
+import {
+  asServiceWithin,
+  databaseWorld,
+  LEDGER,
+  TABLE,
+} from "../issue-2547/database-world";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
 import {
@@ -18,6 +23,7 @@ export const RECORDS = [
   "mapping_versions",
   "plan_revisions",
   "staged_rows",
+  "plan_decisions",
   "row_outcomes",
 ].map((name) => `public.imports_migration_${name}`);
 
@@ -253,6 +259,7 @@ export async function realWorld(
     return answer;
   };
 
+  const { world: work } = databaseWorld(db, A, B);
   let last: Promise<unknown> = Promise.resolve();
 
   return {
@@ -260,7 +267,12 @@ export async function realWorld(
     B,
     operatorId,
     requests: new Map(),
-    work: databaseWorld(db, A, B).world,
+    work: commits
+      ? work
+      : {
+          ...work,
+          rpc: async (name, args) => await asServiceWithin(db, name, args),
+        },
     outcomes: async (importId) => {
       const { rows } = await db.query(
         `select row_number, outcome, reason_code, added_record_id

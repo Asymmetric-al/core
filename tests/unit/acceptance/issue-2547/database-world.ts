@@ -14,6 +14,8 @@ export const failureSchema = z.object({
   message: z.string(),
 });
 
+const JSON_ARGUMENTS = new Set(["p_result", "p_outcomes", "p_rows"]);
+
 export const call = async (
   client: pg.Client,
   name: string,
@@ -25,9 +27,7 @@ export const call = async (
   const values = names.map((key) => {
     const value = args[key];
 
-    return key === "p_result" || key === "p_outcomes"
-      ? JSON.stringify(value)
-      : value;
+    return JSON_ARGUMENTS.has(key) ? JSON.stringify(value) : value;
   });
 
   const result = await client.query(
@@ -53,6 +53,27 @@ export const asService = async (
     return { data };
   } catch (error) {
     await client.query("rollback");
+
+    return failureSchema.parse(error);
+  }
+};
+
+export const asServiceWithin = async (
+  client: pg.Client,
+  name: string,
+  args: JsonObject,
+): Promise<Answer> => {
+  await client.query("savepoint service");
+
+  try {
+    await client.query("set local role service_role");
+    const data = await call(client, name, args);
+    await client.query("reset role");
+    await client.query("release savepoint service");
+
+    return { data };
+  } catch (error) {
+    await client.query("rollback to savepoint service");
 
     return failureSchema.parse(error);
   }

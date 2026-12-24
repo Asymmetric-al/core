@@ -268,6 +268,18 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
           p_plan_revision: 1,
         },
       ],
+      ["request_data_import_plan", edit],
+      [
+        "decide_data_import_rows",
+        {
+          p_operation_id: randomUUID(),
+          p_import_id: id,
+          p_plan_revision: 1,
+          p_choice: "leave_out",
+          p_reason_code: "shared_mailbox",
+          p_rows: [3],
+        },
+      ],
       [
         "confirm_data_import",
         {
@@ -285,6 +297,19 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     [
       "read_data_import_problems",
       { p_import_id: id, p_after_row: 0, p_limit: 10 },
+    ],
+    [
+      "read_data_import_rows",
+      {
+        p_import_id: id,
+        p_plan_revision: 1,
+        p_group: null,
+        p_reason_code: null,
+        p_problem_code: null,
+        p_search: null,
+        p_after_row: 0,
+        p_limit: 10,
+      },
     ],
     [
       "read_data_import_outcomes",
@@ -318,13 +343,20 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
         "file_recorded",
         "header_confirmed",
         "columns_confirmed",
+        undefined,
         "plan_built",
         "import_confirmed",
-      ].map((step, index) => ({
-        step,
-        revision: index + 1,
-        actor_id: member.user,
-      })),
+      ].flatMap((step, index) =>
+        step === undefined
+          ? []
+          : [
+              {
+                step,
+                revision: index + 1,
+                actor_id: member.user,
+              },
+            ],
+      ),
     );
   });
 
@@ -449,9 +481,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     );
 
     expect(rows).toEqual([
-      { holder: "anon", any: false, every: false, functions: 22 },
-      { holder: "authenticated", any: true, every: true, functions: 22 },
-      { holder: "service_role", any: false, every: false, functions: 22 },
+      { holder: "anon", any: false, every: false, functions: 28 },
+      { holder: "authenticated", any: true, every: true, functions: 28 },
+      { holder: "service_role", any: false, every: false, functions: 28 },
     ]);
   });
 
@@ -702,7 +734,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       plan_revision: 1,
       file_sha256: createHash("sha256").update(FILE).digest("hex"),
       plan_sha256: plan.content_sha256,
-      schema_version: 2,
+      schema_version: 3,
       profile_id: "staff-import",
       profile_version: "1",
       mapped_fields: [
@@ -836,6 +868,12 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
   it("stores no record without its retention class, and none with another one", async () => {
     const { world, id } = await confirmed();
     await expect(addOutcome(id, world.A, 3)).resolves.toBe("");
+    await db.query(
+      `insert into public.imports_migration_plan_decisions
+         (tenant_id, environment, import_id, plan_revision, row_number, revision, choice, reason_code, actor_id, operation_id, retention_class)
+       values ($1, 'preview', $2, 1, 3, 1, 'leave_out', 'shared_mailbox', $3, $3, 'run_staging')`,
+      [world.A, id, randomUUID()],
+    );
 
     for (const table of RECORDS) {
       const { rows } = await db.query(

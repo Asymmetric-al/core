@@ -172,6 +172,21 @@ export const OUTCOMES = {
     reason: "Some rows need fixing before this can start.",
     nextStep: "Correct those rows in your file.",
   },
+  rows_need_decision: {
+    status: 409,
+    reason: "Some rows still need your decision.",
+    nextStep: "Decide each of those rows.",
+  },
+  record_not_visible: {
+    status: 409,
+    reason: "This row belongs to a record you can't open.",
+    nextStep: "Leave the row out.",
+  },
+  search_hidden: {
+    status: 409,
+    reason: "You can't search while values are hidden.",
+    nextStep: "Switch Hide values off to search.",
+  },
   nothing_to_add: {
     status: 409,
     reason: "This file has no rows to add.",

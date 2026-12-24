@@ -11,6 +11,7 @@ export {
 export type {
   ImportColumnDecision,
   ImportPlan,
+  ImportPlanCell,
   ImportPlanEffect,
   ImportPlanInParts,
   ImportPlanInputs,

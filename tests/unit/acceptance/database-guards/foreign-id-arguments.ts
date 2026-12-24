@@ -279,6 +279,10 @@ const NEW_ROW_ID = new Map(
       "public.imports_migration_import_steps:operation_id",
     "finish_data_import_plan.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "request_data_import_plan.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "decide_data_import_rows.operation_id":
+      "public.imports_migration_import_steps:operation_id",
     "confirm_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
   }),
