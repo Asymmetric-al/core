@@ -1,0 +1,775 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import { toJsonObject } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import { addFund } from "../issue-1055/fund-mapping-harness";
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  attempt,
+  inTx,
+  role,
+} from "../issue-2681/wp8a-rest2a-harness";
+import {
+  INTENTS,
+  LINES,
+  UNITS,
+  copyWithTermsOwner,
+} from "./accounting-effects-harness";
+import type { Books } from "./accounting-effects-harness";
+import {
+  EVIDENCE,
+  NOTHING,
+  RELEASES,
+  RELEASE_GIFTS,
+  TABLES,
+  giftIn,
+  keptBooks,
+  release,
+  releasing,
+  reviewOf,
+  storedReleases,
+} from "./accounting-release-harness";
+
+const GRAPH = [
+  INTENTS,
+  LINES,
+  UNITS,
+  RELEASES,
+  RELEASE_GIFTS,
+  EVIDENCE,
+] as const;
+
+type Table = (typeof GRAPH)[number];
+
+type Graph = Record<Table, JsonObject[]>;
+
+const sha256 = (text: string) =>
+  createHash("sha256").update(text, "utf-8").digest("hex");
+
+const first = (rows: JsonObject[]) => {
+  const [row] = rows;
+
+  if (!row) {
+    throw new Error("Expected a row");
+  }
+
+  return row;
+};
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-1063: the database refuses a release that is not whole, for every writer",
+  () => {
+    let copy: Awaited<ReturnType<typeof copyWithTermsOwner>>;
+    let db: Client;
+
+    beforeAll(async () => {
+      copy = await copyWithTermsOwner();
+      db = new Client({ connectionString: copy.url });
+      await db.connect();
+    }, 300_000);
+
+    afterAll(async () => {
+      await db.end();
+      await copy.drop();
+    }, 60_000);
+
+    const rows = async (sql: string, args: unknown[] = []) => {
+      await role(db, null);
+
+      return readRows((await db.query(sql, args)).rows);
+    };
+
+    const rowsOf = async (table: Table, tenant: string) =>
+      (
+        await rows(
+          `SELECT to_jsonb(t) AS r FROM ${table} AS t WHERE tenant_id = $1`,
+          [tenant],
+        )
+      ).map(({ r }) => toJsonObject(readRow(r)));
+
+    async function wholeRelease(): Promise<{ org: Books; graph: Graph }> {
+      const org = await keptBooks(db);
+      const other = await addFund(db, org, "Water wells");
+      await giftIn(
+        db,
+        org,
+        -1,
+        [{ amount: 5000 }, { amount: 900, fund: other }],
+        5,
+      );
+      await giftIn(db, org, -1, [{ amount: 700 }], 6);
+      await rows("SET CONSTRAINTS ALL IMMEDIATE");
+      await rows("SET CONSTRAINTS ALL DEFERRED");
+      await rows("SAVEPOINT before_release");
+
+      const answer = await release(
+        db,
+        org,
+        releasing(org, await reviewOf(db, org)),
+      );
+
+      if (!("outcome" in answer) || answer.outcome !== "applied") {
+        throw new Error(`Expected a release: ${JSON.stringify(answer)}`);
+      }
+
+      const graph: Graph = {
+        [INTENTS]: await rowsOf(INTENTS, org.tenant),
+        [LINES]: await rowsOf(LINES, org.tenant),
+        [UNITS]: await rowsOf(UNITS, org.tenant),
+        [RELEASES]: await rowsOf(RELEASES, org.tenant),
+        [RELEASE_GIFTS]: await rowsOf(RELEASE_GIFTS, org.tenant),
+        [EVIDENCE]: await rowsOf(EVIDENCE, org.tenant),
+      };
+
+      await rows("ROLLBACK TO SAVEPOINT before_release");
+
+      return { org, graph };
+    }
+
+    const plant = async (table: Table, planted: JsonObject[]) =>
+      await attempt(
+        db,
+        `INSERT INTO ${table} SELECT * FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb)`,
+        [JSON.stringify(planted)],
+      );
+
+    async function commitOf(graph: Graph, { evidence = "worked out" } = {}) {
+      await role(db, null);
+
+      for (const table of GRAPH) {
+        if (table === EVIDENCE && evidence === "worked out") {
+          const { id, tenant_id: tenant } = first(graph[RELEASES]);
+          await rows(
+            `INSERT INTO ${EVIDENCE} (tenant_id, release_id, content, content_sha256)
+             SELECT $1, $2, e.content, encode(sha256(convert_to(e.content, 'UTF8')), 'hex')
+               FROM private.accounting_release_evidence($1, $2) AS e(content)`,
+            [tenant, id],
+          );
+        } else {
+          const planted = await plant(table, graph[table]);
+
+          if (!planted.ok) {
+            return planted.message;
+          }
+        }
+      }
+
+      const done = await attempt(db, "SET CONSTRAINTS ALL IMMEDIATE");
+      await rows("SET CONSTRAINTS ALL DEFERRED");
+
+      return done.ok ? "committed" : done.message;
+    }
+
+    const withText = (
+      row: JsonObject,
+      column: "review" | "mapping_coverage",
+      edit: (content: JsonObject) => JsonObject,
+    ): JsonObject => {
+      const content = JSON.stringify(
+        edit(
+          toJsonObject(readRow(JSON.parse(readText(row[`${column}_content`])))),
+        ),
+      );
+
+      return {
+        ...row,
+        [`${column}_content`]: content,
+        [`${column}_sha256`]: sha256(content),
+      };
+    };
+
+    const objectAt = (content: JsonObject, name: string) =>
+      toJsonObject(readRow(content[name]));
+
+    const listAt = (content: JsonObject, name: string) => {
+      const value = content[name];
+
+      return readRows(Array.isArray(value) ? value : []).map((row) =>
+        toJsonObject(row),
+      );
+    };
+
+    const onRelease = (
+      graph: Graph,
+      edit: (row: JsonObject) => JsonObject,
+    ): Graph => ({ ...graph, [RELEASES]: [edit(first(graph[RELEASES]))] });
+
+    const INCOMPLETE = "accounting_release_incomplete";
+
+    it("takes the same rows again when nothing about them changed", () =>
+      inTx(db, async () => {
+        const { graph } = await wholeRelease();
+        await expect(commitOf(graph)).resolves.toBe("committed");
+      }));
+
+    it.each<[string, string, (graph: Graph, org: Books) => Graph]>([
+      [
+        "a release without gifts",
+        INCOMPLETE,
+        (graph) => ({
+          ...graph,
+          [INTENTS]: [],
+          [LINES]: [],
+          [UNITS]: [],
+          [RELEASE_GIFTS]: [],
+        }),
+      ],
+      [
+        "an admitted gift without its release",
+        "accounting_intent_without_release",
+        (graph) => ({
+          ...graph,
+          [RELEASES]: [],
+          [RELEASE_GIFTS]: [],
+          [EVIDENCE]: [],
+        }),
+      ],
+      [
+        "a count of gifts that differs",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) => ({
+            ...withText(row, "review", (content) => ({
+              ...content,
+              totals: { ...objectAt(content, "totals"), gifts: 3 },
+            })),
+            gift_count: 3,
+          })),
+      ],
+      [
+        "an amount that differs from its gifts",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) => ({
+            ...withText(row, "review", (content) => ({
+              ...content,
+              totals: { ...objectAt(content, "totals"), amount: 6601 },
+            })),
+            amount: 6601,
+          })),
+      ],
+      [
+        "totals that differ from what was reviewed",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "review", (content) => ({
+              ...content,
+              totals: { gifts: 2, amount: 1 },
+            })),
+          ),
+      ],
+      [
+        "gifts that differ from what was reviewed",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "review", (content) => ({
+              ...content,
+              gifts: listAt(content, "gifts").toReversed(),
+            })),
+          ),
+      ],
+      [
+        "a month its gifts are not in",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) => ({
+            ...withText(row, "review", (content) => ({
+              ...content,
+              period: { ...objectAt(content, "period"), start: "2020-01-01" },
+            })),
+            period_start: "2020-01-01",
+          })),
+      ],
+      [
+        "Funds that differ from the mapping",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "mapping_coverage", (content) => ({
+              ...content,
+              units: listAt(content, "units").map((unit) => ({
+                ...unit,
+                fund_id: randomUUID(),
+              })),
+            })),
+          ),
+      ],
+      [
+        "a mapping that leaves a line out",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "mapping_coverage", (content) => ({
+              ...content,
+              units: [...listAt(content, "units"), {}],
+            })),
+          ),
+      ],
+      [
+        "a mapping that does not cover everything",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "mapping_coverage", (content) => ({
+              ...content,
+              outcome: "needs_mapping",
+            })),
+          ),
+      ],
+      [
+        "a mapping coverage of other gifts",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "mapping_coverage", (content) => ({
+              ...content,
+              sources: listAt(content, "sources").slice(1),
+            })),
+          ),
+      ],
+      [
+        "a mapping other than the one reviewed",
+        INCOMPLETE,
+        (graph) =>
+          onRelease(graph, (row) =>
+            withText(row, "mapping_coverage", (content) => ({
+              ...content,
+              mapping: { ...objectAt(content, "mapping"), sha256: "0" },
+            })),
+          ),
+      ],
+      [
+        "a gift in an order nobody reviewed",
+        INCOMPLETE,
+        (graph) => ({
+          ...graph,
+          [RELEASE_GIFTS]: graph[RELEASE_GIFTS].map((row) => ({
+            ...row,
+            ordinal: Number(row.ordinal) + 1,
+          })),
+        }),
+      ],
+      [
+        "a gift added after its release was made",
+        "accounting_release_closed",
+        (graph) =>
+          onRelease(graph, (row) => ({
+            ...row,
+            released_at: "2026-01-01T00:00:00Z",
+          })),
+      ],
+    ])("refuses %s", (_, message, tamper) =>
+      inTx(db, async () => {
+        const { org, graph } = await wholeRelease();
+        await expect(
+          commitOf(tamper(graph, org), {
+            evidence:
+              message === "accounting_intent_without_release"
+                ? "given"
+                : "worked out",
+          }),
+        ).resolves.toBe(message);
+      }),
+    );
+
+    it("refuses a gap in the order that hides a missing gift", () =>
+      inTx(db, async () => {
+        const { graph } = await wholeRelease();
+
+        const edited = onRelease(graph, (row) => ({
+          ...withText(row, "review", (content) => ({
+            ...content,
+            totals: { ...objectAt(content, "totals"), gifts: 3 },
+          })),
+          gift_count: 3,
+        }));
+
+        await expect(
+          commitOf({
+            ...edited,
+            [RELEASE_GIFTS]: graph[RELEASE_GIFTS].map((row) => ({
+              ...row,
+              ordinal: Number(row.ordinal) === 2 ? 3 : (row.ordinal ?? null),
+            })),
+          }),
+        ).resolves.toBe(INCOMPLETE);
+      }));
+
+    it.each(["policy", "mapping"] as const)(
+      "refuses a %s version other than the one its gifts were admitted under, replication included",
+      (kind) =>
+        inTx(db, async () => {
+          const { graph } = await wholeRelease();
+          await rows("SET LOCAL session_replication_role = replica");
+          await expect(
+            commitOf(
+              onRelease(graph, (row) => ({
+                ...withText(row, "review", (content) => ({
+                  ...content,
+                  [kind]: { ...objectAt(content, kind), version: 2 },
+                })),
+                [`${kind}_version`]: 2,
+              })),
+            ),
+          ).resolves.toBe(INCOMPLETE);
+        }),
+    );
+
+    it("refuses a gift that was admitted before its release", () =>
+      inTx(db, async () => {
+        const { graph } = await wholeRelease();
+
+        for (const table of [LINES, UNITS]) {
+          await rows(`ALTER TABLE ${table} DISABLE TRIGGER USER`);
+        }
+
+        await expect(
+          commitOf({
+            ...graph,
+            [INTENTS]: graph[INTENTS].map((row) => ({
+              ...row,
+              admitted_at: "2026-01-01T00:00:00Z",
+            })),
+          }),
+        ).resolves.toBe(INCOMPLETE);
+      }));
+
+    it("refuses a release whose evidence is missing or says something else", () =>
+      inTx(db, async () => {
+        const { graph } = await wholeRelease();
+        await rows("SAVEPOINT whole");
+        await expect(
+          commitOf({ ...graph, [EVIDENCE]: [] }, { evidence: "given" }),
+        ).resolves.toBe(INCOMPLETE);
+        await rows("ROLLBACK TO SAVEPOINT whole");
+        const content = "{}";
+        await expect(
+          commitOf(
+            {
+              ...graph,
+              [EVIDENCE]: [
+                {
+                  ...first(graph[EVIDENCE]),
+                  content,
+                  content_sha256: sha256(content),
+                },
+              ],
+            },
+            { evidence: "given" },
+          ),
+        ).resolves.toBe(INCOMPLETE);
+      }));
+
+    const withEffect = (
+      graph: Graph,
+      edit: (lines: JsonObject[], effect: JsonObject) => JsonObject,
+    ): Graph => {
+      const both = graph[INTENTS].find(({ amount }) => Number(amount) === 5900);
+
+      if (!both) {
+        throw new Error("Expected the gift to two Funds");
+      }
+
+      const content = toJsonObject(
+        readRow(JSON.parse(readText(both.effect_content))),
+      );
+
+      const effect = edit(listAt(content, "lines"), content);
+      const effectText = JSON.stringify(effect);
+
+      const coverageText = JSON.stringify({
+        ...readRow(JSON.parse(readText(both.coverage_content))),
+        effect_sha256: sha256(effectText),
+      });
+
+      const mine = listAt(effect, "lines").map((line): JsonObject => ({
+        tenant_id: both.tenant_id ?? null,
+        posting_intent_id: both.id ?? null,
+        currency: "usd",
+        ordinal: line.ordinal ?? null,
+        line_key: line.line_key ?? null,
+        account_role: line.account_role ?? null,
+        activity: line.activity ?? null,
+        purpose: line.purpose ?? null,
+        fund_id: line.fund_id ?? null,
+        donor_restriction: line.donor_restriction ?? null,
+        support_condition: line.support_condition ?? null,
+        debit_amount: line.side === "debit" ? (line.amount ?? null) : null,
+        credit_amount: line.side === "credit" ? (line.amount ?? null) : null,
+      }));
+
+      return {
+        ...graph,
+        [INTENTS]: [
+          {
+            ...both,
+            effect_content: effectText,
+            effect_sha256: sha256(effectText),
+            coverage_content: coverageText,
+            coverage_sha256: sha256(coverageText),
+          },
+        ],
+        [LINES]: mine,
+        [UNITS]: graph[UNITS].filter(
+          ({ posting_intent_id: intent }) => intent === both.id,
+        ),
+        [RELEASES]: [],
+        [RELEASE_GIFTS]: [],
+        [EVIDENCE]: [],
+      };
+    };
+
+    const effectCheck = async (graph: Graph) => {
+      await rows(
+        `ALTER TABLE ${INTENTS} DISABLE TRIGGER accounting_posting_intents_released`,
+      );
+
+      return await commitOf(graph, { evidence: "given" });
+    };
+
+    it.each<
+      [string, string, (lines: JsonObject[], effect: JsonObject) => JsonObject]
+    >([
+      ["the lines as they were", "committed", (_, effect) => effect],
+      [
+        "debits that match in total and not within each Fund",
+        "accounting_effect_incomplete",
+        (lines, effect) => ({
+          ...effect,
+          lines: lines.map((line, index) =>
+            index < 2 ? { ...line, amount: index === 0 ? 4900 : 1000 } : line,
+          ),
+        }),
+      ],
+      [
+        "a debit without a Fund",
+        "accounting_effect_incomplete",
+        (lines, effect) => ({
+          ...effect,
+          lines: lines.map((line, index) =>
+            index === 0 ? { ...line, fund_id: null } : line,
+          ),
+        }),
+      ],
+      [
+        "a Fund on the debit of an effect that names no destination",
+        "accounting_effect_incomplete",
+        (_, { destination: _destination, ...effect }) => ({
+          ...effect,
+          builder_version: 1,
+        }),
+      ],
+      [
+        "a destination nobody knows",
+        "accounting_effect_incomplete",
+        (_, effect) => ({ ...effect, destination: "elsewhere" }),
+      ],
+      [
+        "a destination in the old version",
+        "accounting_effect_incomplete",
+        (_, effect) => ({ ...effect, builder_version: 1 }),
+      ],
+    ])("judges an effect with %s", (_, message, edit) =>
+      inTx(db, async () => {
+        const { graph } = await wholeRelease();
+        await expect(effectCheck(withEffect(graph, edit))).resolves.toBe(
+          message,
+        );
+      }),
+    );
+
+    it("refuses a release that holds an effect in the shape of other books", () =>
+      inTx(db, async () => {
+        const { graph } = await wholeRelease();
+        const one = graph[INTENTS].find(({ amount }) => Number(amount) === 700);
+
+        if (!one) {
+          throw new Error("Expected the gift to one Fund");
+        }
+
+        const { destination: _destination, ...effect } = toJsonObject(
+          readRow(JSON.parse(readText(one.effect_content))),
+        );
+
+        const lines = listAt(effect, "lines").map((line) =>
+          line.side === "debit" ? { ...line, fund_id: null } : line,
+        );
+
+        const effectText = JSON.stringify({
+          ...effect,
+          builder_version: 1,
+          lines,
+        });
+
+        const coverageText = JSON.stringify({
+          ...readRow(JSON.parse(readText(one.coverage_content))),
+          effect_sha256: sha256(effectText),
+        });
+
+        const digests = {
+          effect_sha256: sha256(effectText),
+          coverage_sha256: sha256(coverageText),
+        };
+
+        const edited = onRelease(graph, (row) =>
+          withText(
+            withText(row, "review", (content) => ({
+              ...content,
+              gifts: listAt(content, "gifts").map((gift) =>
+                gift.posted_gift_id === one.posted_gift_id
+                  ? { ...gift, effect_sha256: digests.effect_sha256 }
+                  : gift,
+              ),
+            })),
+            "mapping_coverage",
+            (content) => ({
+              ...content,
+              sources: listAt(content, "sources").map((source) =>
+                source.posting_intent_id === one.id
+                  ? { ...source, ...digests }
+                  : source,
+              ),
+            }),
+          ),
+        );
+
+        await expect(
+          commitOf({
+            ...edited,
+            [INTENTS]: graph[INTENTS].map((intent) =>
+              intent === one
+                ? {
+                    ...one,
+                    ...digests,
+                    effect_content: effectText,
+                    coverage_content: coverageText,
+                  }
+                : intent,
+            ),
+            [LINES]: graph[LINES].map((line) =>
+              line.posting_intent_id === one.id && line.debit_amount !== null
+                ? { ...line, fund_id: null }
+                : line,
+            ),
+          }),
+        ).resolves.toBe(INCOMPLETE);
+      }));
+
+    it.each([...GRAPH, "public.audit_logs"])(
+      "leaves nothing behind when writing %s fails",
+      (table) =>
+        inTx(db, async () => {
+          const org = await keptBooks(db);
+          await giftIn(db, org, -1);
+          const command = releasing(org, await reviewOf(db, org));
+          await role(db, null);
+          await db.query(
+            `CREATE FUNCTION private.fixture_fault() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'fixture_fault' USING ERRCODE = 'XX000'; END $$`,
+          );
+          await db.query(
+            "GRANT EXECUTE ON FUNCTION private.fixture_fault() TO tenant_guard",
+          );
+          await db.query(
+            `CREATE TRIGGER fixture_fault AFTER INSERT ON ${table}
+             FOR EACH ROW EXECUTE FUNCTION private.fixture_fault()`,
+          );
+          await expect(release(db, org, command)).resolves.toEqual({
+            error: "XX000",
+          });
+          await expect(storedReleases(db, org.tenant)).resolves.toEqual(
+            NOTHING,
+          );
+          await role(db, null);
+          await db.query(`DROP TRIGGER fixture_fault ON ${table}`);
+          await expect(release(db, org, command)).resolves.toMatchObject({
+            outcome: "applied",
+          });
+        }),
+    );
+
+    it("keeps one gift in one release", () =>
+      inTx(db, async () => {
+        const { graph } = await wholeRelease();
+        const [gift, ...others] = graph[RELEASE_GIFTS];
+        await expect(
+          commitOf({
+            ...graph,
+            [RELEASE_GIFTS]: [gift ?? {}, ...others, { ...gift, ordinal: 3 }],
+          }),
+        ).resolves.toMatch(/accounting_release_gifts_intent_key/u);
+      }));
+
+    it.each(TABLES)(
+      "lets nobody change, remove or empty %s, replication included",
+      (table) =>
+        inTx(db, async () => {
+          const { org, graph } = await wholeRelease();
+          await expect(commitOf(graph)).resolves.toBe("committed");
+
+          for (const mode of ["origin", "replica"]) {
+            await rows(`SET LOCAL session_replication_role = ${mode}`);
+
+            for (const sql of [
+              `UPDATE ${table} SET tenant_id = tenant_id WHERE tenant_id = '${org.tenant}'`,
+              `DELETE FROM ${table} WHERE tenant_id = '${org.tenant}'`,
+              `TRUNCATE ${table} CASCADE`,
+            ]) {
+              await expect(attempt(db, sql)).resolves.toMatchObject({
+                ok: false,
+                message: "posted_fact_immutable",
+              });
+            }
+          }
+        }),
+    );
+
+    it.each(TABLES)(
+      "keeps %s from every request and from other tenants",
+      (table) =>
+        inTx(db, async () => {
+          const { org, graph } = await wholeRelease();
+          await expect(commitOf(graph)).resolves.toBe("committed");
+
+          for (const caller of ["anon", "authenticated", "service_role"]) {
+            await role(db, caller);
+            await expect(
+              attempt(db, `SELECT 1 FROM ${table}`),
+            ).resolves.toMatchObject({ ok: false, code: "42501" });
+            await expect(
+              attempt(db, `INSERT INTO ${table} (tenant_id) VALUES ($1)`, [
+                org.tenant,
+              ]),
+            ).resolves.toMatchObject({ ok: false, code: "42501" });
+          }
+
+          const seen = async (tenant: string) => {
+            await role(db, null);
+            await db.query(
+              "SELECT set_config('app.current_tenant_id', $1, true)",
+              [tenant],
+            );
+            await role(db, "tenant_guard");
+            const { rows: found } = await db.query(`SELECT 1 FROM ${table}`);
+
+            return found.length;
+          };
+
+          await expect(seen(org.tenant)).resolves.toBeGreaterThan(0);
+          await expect(seen(randomUUID())).resolves.toBe(0);
+          await role(db, null);
+        }),
+    );
+  },
+);

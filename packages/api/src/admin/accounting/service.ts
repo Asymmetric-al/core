@@ -52,6 +52,18 @@ import {
   setupNotStartedRow,
 } from "./policy-rows";
 
+import {
+  booksNotStartedRow,
+  monthNotFoundRow,
+  nothingPostedRow,
+  releaseBlockedRow,
+  releaseCreatedRow,
+  releaseDetailRow,
+  releaseListRow,
+  releaseRefusedRow,
+  releaseReviewRow,
+} from "./releases-rows";
+
 import type { Json } from "@asym/database/types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type {
@@ -82,6 +94,14 @@ import type {
   PeriodChanged,
   PeriodRefusal,
 } from "./periods-answer";
+import type {
+  ReleaseBlock,
+  ReleaseCreated,
+  ReleaseDetail,
+  ReleaseList,
+  ReleaseRefusal,
+  ReleaseReview,
+} from "./releases-answer";
 
 export interface AccountingContext {
   readonly tenantId: string;
@@ -147,12 +167,16 @@ export type AccountingBooksResult =
   | NotFound
   | Unavailable;
 
-export type ChangeResult<Changed, Refusal extends string> =
+export type ChangeResult<
+  Changed,
+  Refusal extends string,
+  Block extends string = PolicyBlock,
+> =
   | Changed
   | { readonly outcome: "stale" }
   | SemanticConflict
   | { readonly outcome: "invalid"; readonly reason?: Refusal }
-  | PolicyBlocked
+  | { readonly outcome: "blocked"; readonly reason: Block }
   | NotFound
   | Unavailable
   | Unconfirmed;
@@ -191,6 +215,32 @@ export type AccountingPeriodsResult =
   | Unavailable;
 
 export type ChangePeriodResult = ChangeResult<PeriodChanged, PeriodRefusal>;
+
+export type ReleaseReviewResult =
+  | { readonly outcome: "found"; readonly review: ReleaseReview }
+  | { readonly outcome: "books_not_started" }
+  | { readonly outcome: "nothing_posted"; readonly openingDate: string }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type ReleaseListResult =
+  | { readonly outcome: "found"; readonly list: ReleaseList }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type ReleaseDetailResult =
+  | { readonly outcome: "found"; readonly release: ReleaseDetail }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type CreateReleaseResult = ChangeResult<
+  ReleaseCreated,
+  ReleaseRefusal,
+  ReleaseBlock
+>;
 
 const SETUP_NOT_STARTED: PolicyBlocked = {
   outcome: "blocked",
@@ -302,6 +352,28 @@ const periodCommandSchema = z.object({
   reason: z.string(),
   commandId: z.uuid(),
 });
+
+const releaseCommandSchema = z.object({
+  postedGiftIds: z
+    .array(z.guid())
+    .min(1)
+    .max(1000)
+    .refine((ids) => new Set(ids).size === ids.length),
+  reviewSha256: sha256Schema,
+  reason: z.string(),
+  commandId: z.uuid(),
+});
+
+const reviewScopeSchema = scopeSchema.extend({
+  periodStart: z.iso.date().optional(),
+  after: z.guid().optional(),
+});
+
+const releasesScopeSchema = scopeSchema.extend({
+  before: z.coerce.number().int().positive().optional(),
+});
+
+const releaseScopeSchema = scopeSchema.extend({ releaseId: z.guid() });
 
 const nativeChoicesQuery = z
   .string()
@@ -458,6 +530,19 @@ function changeOf<Changed, Refusal extends string>(
     ? changed.data
     : { outcome: "unconfirmed", cause: changed.error };
 }
+
+function readFailureOf(error: {
+  code: string;
+  hint: string;
+}): NotFound | Unavailable {
+  return error.code === "42501" && !error.hint
+    ? NOT_FOUND
+    : { outcome: "unavailable", cause: error };
+}
+
+const setupRefusalOf = (data: Json) =>
+  refusalOf(data) ??
+  (setupNotStartedRow.safeParse(data).success ? SETUP_NOT_STARTED : null);
 
 const booksChangeOf = (data: Json) =>
   changeOf(data, booksRefusedRow, booksChangedRow);
@@ -1082,6 +1167,151 @@ export function createAccountingOperationsService(
       return error
         ? failureOf(error)
         : changeOf(data, periodRefusedRow, periodChangedRow);
+    },
+
+    async getReleaseReview(input: Json): Promise<ReleaseReviewResult> {
+      const scope = reviewScopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc(
+        "read_accounting_release_review",
+        {
+          p_tenant_id: context.tenantId,
+          p_legal_entity_id: scope.data.legalEntityId ?? null,
+          p_period_start: scope.data.periodStart ?? null,
+          p_after_posted_gift_id: scope.data.after ?? null,
+        },
+      );
+
+      if (error) {
+        return readFailureOf(error);
+      }
+
+      const refusal = setupRefusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      if (monthNotFoundRow.safeParse(data).success) {
+        return NOT_FOUND;
+      }
+
+      if (booksNotStartedRow.safeParse(data).success) {
+        return { outcome: "books_not_started" };
+      }
+
+      const empty = nothingPostedRow.safeParse(data);
+
+      if (empty.success) {
+        return {
+          outcome: "nothing_posted",
+          openingDate: empty.data.opening_date,
+        };
+      }
+
+      const row = releaseReviewRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", review: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async getReleases(input: Json): Promise<ReleaseListResult> {
+      const scope = releasesScopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc("read_accounting_releases", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: scope.data.legalEntityId ?? null,
+        p_before_sequence: scope.data.before ?? null,
+      });
+
+      if (error) {
+        return readFailureOf(error);
+      }
+
+      const refusal = setupRefusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      const row = releaseListRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", list: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async getRelease(input: Json): Promise<ReleaseDetailResult> {
+      const scope = releaseScopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc("read_accounting_release", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: scope.data.legalEntityId ?? null,
+        p_release_id: scope.data.releaseId,
+      });
+
+      if (error) {
+        return readFailureOf(error);
+      }
+
+      const refusal = setupRefusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      const row = releaseDetailRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", release: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async createRelease(input: Json): Promise<CreateReleaseResult> {
+      const asked = commandOf(
+        releaseCommandSchema,
+        Object.keys(releaseCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { command } = asked;
+
+      const { data, error } = await database.rpc("create_accounting_release", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: asked.entity,
+        p_posted_gift_ids: command.postedGiftIds,
+        p_review_sha256: command.reviewSha256,
+        p_reason: command.reason,
+        p_command_id: command.commandId,
+        p_correlation_id: context.correlationId,
+      });
+
+      if (error) {
+        return failureOf(error);
+      }
+
+      const held = releaseBlockedRow.safeParse(data);
+
+      return held.success
+        ? held.data
+        : changeOf(data, releaseRefusedRow, releaseCreatedRow);
     },
   };
 }
