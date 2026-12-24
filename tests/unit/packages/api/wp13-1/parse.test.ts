@@ -168,3 +168,192 @@ describe("imported donor type", () => {
     ).toBe("invalid_row");
   });
 });
+
+describe("the explanation of a row the parser rejects", () => {
+  const gift = {
+    kind: "gift",
+    source: "src",
+    external_id: "G",
+    donor_ref: "ext:A",
+    gift_date: "2026-05-31",
+    currency: "usd",
+    amount: "500",
+    is_anonymous: false,
+    lines: [{ kind: "fund", target_ref: "ext:F", amount: "500" }],
+  };
+
+  const fund = {
+    kind: "fund",
+    source: "src",
+    external_id: "F",
+    name: "Water",
+    restriction_class: "unrestricted",
+  };
+
+  const worker = {
+    kind: "worker",
+    source: "src",
+    external_id: "W",
+    legal_name: "Ana Example",
+  };
+
+  function parseText(raw: string) {
+    const [row] = parseImportChunk(claim, {
+      bytes: Buffer.from(`${raw}\n`),
+      eof: true,
+    }).p_rows;
+
+    return row;
+  }
+
+  const explain = (row: unknown) => {
+    const parsed = parseText(JSON.stringify(row));
+
+    return [parsed?.code, parsed?.detail];
+  };
+
+  it.each([
+    [
+      "a field this kind of row can't have",
+      { ...donor, phone: "555" },
+      { field: "phone", reason: "unknown_field" },
+    ],
+    [
+      "a field a gift's second line can't have",
+      { ...gift, lines: [gift.lines[0], { ...gift.lines[0], note: "x" }] },
+      { field: "lines.2.note", reason: "unknown_field" },
+    ],
+    [
+      "a missing field",
+      { ...gift, gift_date: undefined },
+      { field: "gift_date", reason: "missing" },
+    ],
+    [
+      "a missing field of a line",
+      { ...gift, lines: [{ kind: "fund", target_ref: "ext:F" }] },
+      { field: "lines.1.amount", reason: "missing" },
+    ],
+    [
+      "a value outside the list",
+      { ...fund, restriction_class: "permanent" },
+      {
+        field: "restriction_class",
+        reason: "not_allowed",
+        value: "permanent",
+      },
+    ],
+    [
+      "a number where text belongs",
+      { ...gift, amount: 500 },
+      { field: "amount", reason: "wrong_type" },
+    ],
+    [
+      "text where true or false belongs",
+      { ...gift, is_anonymous: "false" },
+      { field: "is_anonymous", reason: "wrong_type" },
+    ],
+    [
+      "an empty field where text belongs",
+      { ...donor, name: null },
+      { field: "name", reason: "wrong_type" },
+    ],
+    [
+      "a gift with no lines",
+      { ...gift, lines: [] },
+      { field: "lines", reason: "count" },
+    ],
+    [
+      "a gift with 21 lines",
+      { ...gift, lines: Array.from({ length: 21 }, () => gift.lines[0]) },
+      { field: "lines", reason: "count" },
+    ],
+    [
+      "a kind Core doesn't know",
+      { ...donor, kind: "person" },
+      { field: "kind", reason: "not_allowed", value: "person" },
+    ],
+    [
+      "a missing kind",
+      { ...donor, kind: undefined },
+      { field: "kind", reason: "missing" },
+    ],
+    [
+      "a kind that isn't text",
+      { ...donor, kind: 7 },
+      { field: "kind", reason: "wrong_type" },
+    ],
+    ["a row that is a list", [donor], { reason: "wrong_type" }],
+  ])("names %s", (_label, row, detail) => {
+    expect(explain(row)).toEqual(["invalid_row", detail]);
+  });
+
+  it("names a donor's type and keeps its own code", () => {
+    expect(explain({ ...donor, type: "household" })).toEqual([
+      "invalid_donor_type",
+      { field: "type", reason: "not_allowed", value: "household" },
+    ]);
+    expect(explain({ ...donor, type: 7 })).toEqual([
+      "invalid_donor_type",
+      { field: "type", reason: "not_allowed" },
+    ]);
+  });
+
+  it("names the field that appears twice", () => {
+    const row = parseText(
+      `${json.slice(0, -1)},"email":"a@example.test","email":"b@example.test"}`,
+    );
+
+    expect([row?.code, row?.detail]).toEqual([
+      "duplicate_field",
+      { field: "email", reason: "repeated" },
+    ]);
+  });
+
+  it("adds nothing to an accepted row, or to a row it can't read at all", () => {
+    expect(parseText(json)).not.toHaveProperty("detail");
+    expect(parseText("{")).toMatchObject({ code: "invalid_json" });
+    expect(parseText("{")).not.toHaveProperty("detail");
+    expect(parseText(`${atLimit}  `)).not.toHaveProperty("detail");
+  });
+
+  it("leaves out text the database can't store, and never cuts a character in half", () => {
+    const nul = "a\u0000b";
+    const lone = "a\uD800b";
+
+    expect(explain({ ...donor, name: nul })).toEqual([
+      "invalid_row",
+      { field: "name", reason: "characters" },
+    ]);
+    expect(explain({ ...donor, [nul]: "x" })).toEqual([
+      "invalid_row",
+      { reason: "unknown_field" },
+    ]);
+    expect(explain({ ...donor, [lone]: "x" })).toEqual([
+      "invalid_row",
+      { reason: "unknown_field" },
+    ]);
+    expect(explain({ ...donor, type: nul })).toEqual([
+      "invalid_donor_type",
+      { field: "type", reason: "not_allowed" },
+    ]);
+    expect(explain({ ...donor, type: lone })).toEqual([
+      "invalid_donor_type",
+      { field: "type", reason: "not_allowed" },
+    ]);
+    expect(explain({ ...donor, type: `${"a".repeat(63)}\u{1F600}` })).toEqual([
+      "invalid_donor_type",
+      { field: "type", reason: "not_allowed" },
+    ]);
+    expect(explain({ ...donor, type: "b".repeat(80) })).toEqual([
+      "invalid_donor_type",
+      { field: "type", reason: "not_allowed", value: "b".repeat(64) },
+    ]);
+  });
+
+  it("never sends a value from a worker's row", () => {
+    expect(explain({ ...worker, security_level: "Ana Example" })).toEqual([
+      "invalid_row",
+      { field: "security_level", reason: "not_allowed" },
+    ]);
+  });
+});

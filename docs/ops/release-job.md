@@ -3507,6 +3507,45 @@ For a release that carries it:
 - Its committed-check, its locks, its Recovery and its Down are in the file's
   header.
 
+### Import explanations and gifts dated in the future (AL-2671: `20270357335000`)
+
+`20270357335000_al2671_import_explanations.sql` adds
+`private.import_rows.detail`, two functions that only `tenant_guard` executes,
+and replaces `tenant_guard.stage_import_chunk` and
+`tenant_guard.import_batch_status` in place. It rewrites no row and sets
+`lock_timeout` to `5s`.
+
+The apps and the database can ship in either order. The running release ignores
+the added keys, and a file check that the running release's worker carries out
+stores the explanations the database can give by itself. The new app shows a
+general sentence for a row without an explanation, and a short ID for a legal
+entity without a name.
+
+From this migration on, the file check refuses a new gift dated after today in
+its legal entity's tax time zone. A file that was checked before the migration
+and not yet imported is not checked again when it is imported. Before the
+release, run this read-only query as a role that bypasses row security. For
+each import it lists, ask the organization to check the file again instead of
+importing it:
+
+```sql
+SELECT r.tenant_id, r.batch_id, count(*) AS future_gifts
+  FROM private.import_batches AS b
+  JOIN private.import_rows AS r ON r.tenant_id = b.tenant_id AND r.batch_id = b.id
+ WHERE b.state = 'ready' AND r.kind = 'gift'
+   AND (r.payload->>'gift_date')::date > (now() AT TIME ZONE 'UTC' + INTERVAL '14 hours')::date
+ GROUP BY 1, 2;
+```
+
+If the connection is lost, follow `Recovery` in the file's header. A second run
+stops at its first check and changes nothing.
+
+`rollback_20270357335000_al2671_import_explanations.sql`, run as role
+`postgres`, restores both functions and drops the column and the two new
+functions. Explanations are lost; rows, codes, digests and states are not. It
+can run while the apps serve requests, and the forward file can be applied
+again after it.
+
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 
 To pause deferred refund reduction, run
