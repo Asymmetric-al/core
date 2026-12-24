@@ -11,6 +11,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -55,6 +56,10 @@ function status(overrides: Partial<Status> = {}): Status {
     discard_at: null,
     discarded: false,
     purge_problem: null,
+    source: "old-crm",
+    created_at: "2026-12-22T15:00:00Z",
+    legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
+    reversal: null,
     ...overrides,
   };
 }
@@ -437,9 +442,8 @@ describe("AL-2686 the import screen", () => {
     expect(screen.queryByText("Written to Core")).toBeNull();
   });
 
-  it("retires the reversal form at its deadline without waiting for another batch read", () => {
+  it("retires the reversal, and its open dialog, at the deadline without waiting for another batch read", () => {
     vi.useFakeTimers();
-    const reverse = "Reason for reversing";
     const now = Date.now();
     const deadline = 30 * 24 * 60 * 60 * 1000;
 
@@ -454,15 +458,20 @@ describe("AL-2686 the import screen", () => {
         />
       </QueryProvider>,
     );
-    expect(screen.getByLabelText(reverse)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Prepare reversal" }));
+    expect(screen.getByLabelText("Reason")).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(deadline - 1);
     });
-    expect(screen.getByLabelText(reverse)).toBeTruthy();
+    expect(screen.getByLabelText("Reason")).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(screen.queryByLabelText(reverse)).toBeNull();
+    expect(screen.queryByLabelText("Reason")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Prepare reversal" }),
+    ).toBeNull();
   });
 
   it("shows a failed refresh and retries it instead of presenting a stale ready action", async () => {
@@ -524,7 +533,9 @@ describe("AL-2686 the import screen", () => {
     expect(alert.textContent).toMatch(/check.*amounts.*existing gifts/i);
     expect(alert.textContent).toMatch(/check the file again/i);
     expect(screen.queryByRole("table", { name: "Rejected rows" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /import|resume/i })).toBeNull();
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Copy import ID"]);
   });
 
   it("warns that earlier gifts stay posted if a total reaches its limit during import", () => {
@@ -545,7 +556,9 @@ describe("AL-2686 the import screen", () => {
     expect(alert.textContent).toMatch(/existing gifts.*resume or stop/i);
     expect(screen.queryByText(/nothing was posted/i)).toBeNull();
     expect(screen.getByLabelText("Reason for resuming")).toBeTruthy();
-    expect(screen.getByLabelText("Reason for stopping")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Stop this import" }),
+    ).toBeTruthy();
   });
 
   it("names the row and the field when a donor's type is refused (AL-3544)", () => {
@@ -555,7 +568,17 @@ describe("AL-2686 the import screen", () => {
           status={status({
             state: "rejected",
             rejected: 1,
-            errors: [{ row_no: 7, code: "invalid_donor_type" }],
+            errors: [
+              {
+                row_no: 7,
+                code: "invalid_donor_type",
+                detail: {
+                  field: "type",
+                  reason: "not_allowed",
+                  value: "household",
+                },
+              },
+            ],
           })}
         />
       </QueryProvider>,
@@ -564,7 +587,9 @@ describe("AL-2686 the import screen", () => {
     expect(
       within(screen.getByRole("table", { name: "Rejected rows" })).getByRole(
         "row",
-        { name: /^7 invalid_donor_type.*invalid donor type$/ },
+        {
+          name: '7 "type" must be one of: individual, church, foundation, organization. In the file: household invalid_donor_type',
+        },
       ),
     ).toBeTruthy();
   });
@@ -573,6 +598,7 @@ describe("AL-2686 the import screen", () => {
     const entries = Array.from({ length: 51 }, (_, i) => ({
       row_no: i + 1,
       code: "invalid_row",
+      detail: { field: `extra_${i + 1}`, reason: "unknown_field" },
     }));
 
     const rejected = status({
@@ -603,7 +629,7 @@ describe("AL-2686 the import screen", () => {
       screen.getByRole("button", { name: "Show more rejected rows" }),
     );
     await expect(
-      within(table).findByRole("row", { name: /^51 invalid_row/ }),
+      within(table).findByRole("row", { name: /^51 "extra_51" isn't a field/ }),
     ).resolves.toBeTruthy();
     expect(within(table).getAllByRole("row")).toHaveLength(52);
     expect(
@@ -723,10 +749,20 @@ describe("AL-2686 the import screen", () => {
     await expect(
       screen.findByLabelText("Reason for resuming"),
     ).resolves.toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Reason for stopping"), {
+    fireEvent.click(screen.getByRole("button", { name: "Stop this import" }));
+
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Stop this import for good?",
+    });
+
+    expect(dialog.textContent).toContain("It can't be resumed.");
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "The fund was closed" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Stop this import" }));
+    expect(calls.filter((call) => call.method === "POST")).toEqual([]);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Stop import" }),
+    );
 
     await waitFor(() => {
       expect(calls.filter((call) => call.method === "POST")).toEqual([
@@ -767,15 +803,21 @@ describe("AL-2686 the import screen", () => {
       </QueryProvider>,
     );
 
-    fireEvent.change(await screen.findByLabelText("Reason for stopping"), {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Stop this import" }),
+    );
+    fireEvent.change(screen.getByLabelText("Reason"), {
       target: { value: "Stop before applying" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Stop this import" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop import" }));
 
-    await expect(
-      screen.findByLabelText("Reason for reversing"),
-    ).resolves.toHaveProperty("value", "");
-    expect(screen.queryByLabelText("Reason for stopping")).toBeNull();
+    const prepare = await screen.findByRole("button", {
+      name: "Prepare reversal",
+    });
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(prepare);
+    expect(screen.getByLabelText("Reason")).toHaveProperty("value", "");
     expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
 
@@ -813,6 +855,376 @@ describe("AL-2686 the import screen", () => {
 
     await expect(screen.findByText("Stopped")).resolves.toBeTruthy();
     expect(screen.getByText(/This import was stopped/)).toBeTruthy();
-    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Copy import ID"]);
+  });
+});
+
+describe("AL-2671 FR-73: the import screen explains itself", () => {
+  const COMMITTED = {
+    state: "committed",
+    actual: SUMMARY,
+    reverse_until: "2099-01-01T00:00:00Z",
+  } as const;
+
+  const show = (overrides: Partial<Status>) =>
+    render(
+      <QueryProvider>
+        <ImportBatchPanel status={status(overrides)} />
+      </QueryProvider>,
+    );
+
+  const posts = (calls: ReturnType<typeof serve>) =>
+    calls.filter((call) => call.method === "POST");
+
+  function useClipboard(writeText: (value: string) => Promise<void>) {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "clipboard");
+    vi.restoreAllMocks();
+  });
+
+  async function openReversal(answerPost: () => Response | Promise<Response>) {
+    const calls: { method: string; body: unknown }[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
+        calls.push({
+          method,
+          body:
+            method === "POST"
+              ? JSON.parse(z.string().parse(init?.body))
+              : input,
+        });
+
+        if (method === "POST") {
+          return await answerPost();
+        }
+
+        return answer(
+          input.includes("active=true")
+            ? { batch_id: "55555555-5555-4555-8555-555555555555" }
+            : status(COMMITTED),
+        );
+      }),
+    );
+    render(
+      <QueryProvider>
+        <Batch />
+      </QueryProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Prepare reversal" }),
+    );
+
+    return { calls, dialog: screen.getByRole("alertdialog") };
+  }
+
+  it("shows the sentence, the value and the code of a rejected row as visible text", () => {
+    show({
+      state: "rejected",
+      rejected: 3,
+      errors: [
+        {
+          row_no: 5,
+          code: "allocation_sum",
+          detail: {
+            field: "amount",
+            reason: "lines_differ",
+            value: "1000",
+            total: "900",
+          },
+        },
+        {
+          row_no: 7,
+          code: "invalid_gift",
+          detail: { field: "amount", reason: "amount_format", value: "-500" },
+        },
+        {
+          row_no: 9,
+          code: "invalid_email",
+          detail: { field: "email", reason: "format" },
+        },
+      ],
+    });
+
+    const table = screen.getByRole("table", { name: "Rejected rows" });
+
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) =>
+          within(row)
+            .getAllByRole("cell")
+            .map((cell) => cell.textContent),
+        ),
+    ).toEqual([
+      [
+        "5",
+        "The lines add up to 900, but the gift amount is 1000.allocation_sum",
+      ],
+      [
+        "7",
+        '"amount" must be a whole number of the smallest currency unit, such as cents, above zero.In the file: -500invalid_gift',
+      ],
+      [
+        "9",
+        "This isn't a complete email address.The value isn't shown here. Look at row 9 in your file.invalid_email",
+      ],
+    ]);
+    expect(table.querySelector('.sr-only, [aria-hidden="true"]')).toBeNull();
+    expect(screen.getByText(/more than one problem/).textContent).toContain(
+      "check the file again after you fix it",
+    );
+  });
+
+  it("names a legal entity, and falls back to its short ID", () => {
+    show({
+      expected: {
+        ...SUMMARY,
+        totals: {
+          [`${ENTITY_ID}/usd`]: "15000",
+          "44444444-4444-4444-8444-444444444444/usd": "100",
+          "55555555-5555-4555-8555-555555555555/usd": "200",
+          "66666666-6666-4666-8666-666666666666/usd": "300",
+        },
+      },
+      legal_entities: {
+        [ENTITY_ID]: "Hope Missions Inc.",
+        "44444444-4444-4444-8444-444444444444": "Hope Canada",
+        "55555555-5555-4555-8555-555555555555": "Hope Canada",
+      },
+    });
+
+    expect(
+      screen.getAllByText(/^Gift total/).map((term) => term.textContent),
+    ).toEqual([
+      "Gift total, Hope Missions Inc.",
+      "Gift total, Hope Canada 44444444",
+      "Gift total, Hope Canada 55555555",
+      "Gift total, legal entity 66666666",
+    ]);
+  });
+
+  it("is titled by its source and start day, and copies its ID instead of showing it", async () => {
+    vi.spyOn(toast, "success");
+    vi.spyOn(toast, "error");
+    const writeText = vi.fn(async (_value: string) => undefined);
+    useClipboard(writeText);
+    const { container, rerender } = show(COMMITTED);
+
+    expect(screen.getByText("Import from old-crm")).toBeTruthy();
+    expect(screen.getByText("Started December 22, 2026")).toBeTruthy();
+    expect(container.textContent).not.toContain(BATCH_ID);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy import ID" }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Import ID copied"),
+    );
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(BATCH_ID);
+
+    writeText.mockRejectedValueOnce(new Error("Refused"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy import ID" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Could not copy to clipboard"),
+    );
+
+    rerender(
+      <QueryProvider>
+        <ImportBatchPanel status={status({ source: null, created_at: null })} />
+      </QueryProvider>,
+    );
+    expect(screen.getByText("Import", { exact: true })).toBeTruthy();
+    expect(screen.queryByText(/^Started/)).toBeNull();
+  });
+
+  it("changes nothing until the reversal is confirmed with a reason, and sends it once", async () => {
+    const reply = Promise.withResolvers<Response>();
+    const { calls, dialog } = await openReversal(() => reply.promise);
+
+    expect(dialog.textContent).toContain(
+      "Archive the people this import added?",
+    );
+    expect(dialog.textContent).toContain("Gifts and funds stay.");
+    expect(
+      within(dialog).queryByRole("button", { name: /revers|undo/i }),
+    ).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Prepare reversal" }));
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Prepare reversal" }));
+
+    const confirm = screen.getByRole("button", {
+      name: "Archive untouched people",
+    });
+
+    fireEvent.click(confirm);
+    expect(
+      screen.getByText("Give a reason. It is kept with the import's record."),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "   " },
+    });
+    fireEvent.click(confirm);
+    expect(posts(calls)).toEqual([]);
+
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "Wrong file " },
+    });
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    expect(screen.getByLabelText("Reason")).toHaveProperty(
+      "value",
+      "Wrong file ",
+    );
+
+    await act(async () => {
+      reply.resolve(
+        answer(status({ state: "reversing", phase: "reverse", cursor: 0 })),
+      );
+      await reply.promise;
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(posts(calls)).toEqual([
+      {
+        method: "POST",
+        body: {
+          method: "reverse_import",
+          args: {
+            p_batch_id: BATCH_ID,
+            p_action: "reverse",
+            p_reason: "Wrong file",
+          },
+        },
+      },
+    ]);
+  });
+
+  it("keeps a refusal in the dialog, with the link to the import that is still open", async () => {
+    const { dialog } = await openReversal(() =>
+      answer({ error: "Import request refused." }, 409),
+    );
+
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "Wrong file" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Archive untouched people" }),
+    );
+
+    await expect(
+      within(dialog).findByText("Import request refused."),
+    ).resolves.toBeTruthy();
+    expect(
+      (
+        await within(dialog).findByRole("link", { name: "Open current import" })
+      ).getAttribute("href"),
+    ).toBe("/crm/imports?batch=55555555-5555-4555-8555-555555555555");
+    expect(within(dialog).getByLabelText("Reason")).toHaveProperty(
+      "value",
+      "Wrong file",
+    );
+  });
+
+  it.each(["reversed", "stopped"] as const)(
+    "shows what a %s import undid above what it had brought in",
+    (state) => {
+      show({
+        state,
+        actual: SUMMARY,
+        reversal: {
+          people_archived: 2,
+          people_kept: 1,
+          gifts_stay: 3,
+          funds_stay: 0,
+        },
+      });
+
+      expect(
+        screen
+          .getAllByRole("table")
+          .map((table) => table.getAttribute("aria-label")),
+      ).toEqual([
+        "What happened to its records",
+        "What this import had brought in",
+      ]);
+      expect(
+        within(
+          screen.getByRole("table", { name: "What happened to its records" }),
+        )
+          .getAllByRole("row")
+          .slice(1)
+          .map((row) => row.textContent),
+      ).toEqual([
+        "People archived2",
+        "People kept1",
+        "Gifts that stay3",
+        "Funds that stay0",
+      ]);
+      expect(
+        screen.getByText(
+          "Kept people have been used or changed in Core since the import. A gift from this same file counts.",
+        ),
+      ).toBeTruthy();
+    },
+  );
+
+  it("counts people while a reversal runs, and says nothing of gifts until it ends", () => {
+    const reversal = {
+      people_archived: 2,
+      people_kept: 0,
+      gifts_stay: null,
+      funds_stay: null,
+    };
+
+    show({
+      state: "reversing",
+      phase: "reverse",
+      cursor: 2,
+      actual: SUMMARY,
+      reversal,
+    });
+
+    expect(screen.getByRole("status").textContent).toBe(
+      "In progress: 2 people records checked so far. 2 archived, 0 kept.",
+    );
+    cleanup();
+
+    show({ state: "paused", phase: "reverse", actual: SUMMARY, reversal });
+    expect(
+      within(
+        screen.getByRole("table", { name: "What happened to its records" }),
+      )
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.textContent),
+    ).toEqual(["People archived2", "People kept0"]);
+    expect(screen.queryByText(/^Kept people/)).toBeNull();
+  });
+
+  it("has no reversal table before a reversal", () => {
+    show(COMMITTED);
+
+    expect(
+      screen
+        .getAllByRole("table")
+        .map((table) => table.getAttribute("aria-label")),
+    ).toEqual(["What the file holds"]);
   });
 });
