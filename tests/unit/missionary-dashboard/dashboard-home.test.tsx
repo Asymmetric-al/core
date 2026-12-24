@@ -29,6 +29,7 @@ import {
 } from "../apps/missionary/task-server";
 import type { Task } from "@asym/lib/hooks/use-tasks";
 import { PENDING_FOLLOW_REQUESTS_QUERY_KEY as followers } from "../../../packages/database/hooks/missionary-portal";
+import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/missionary-portal";
 
 function session(id: string) {
   const email = "staff@example.test";
@@ -278,7 +279,10 @@ type DashboardData = Omit<typeof snapshot, "support" | "recentGifts"> & {
     recurringCurrency: string | null;
     recurringMonthlyCents: number | null;
     monthlyPartnerCount?: number;
-  };
+  } & Pick<
+      NonNullable<MissionaryPortalSnapshot["support"]>,
+      "pausedSupport" | "uncollectedSupport"
+    >;
   recentGifts: (Omit<(typeof snapshot.recentGifts)[number], "currency"> & {
     currency: string | null;
   })[];
