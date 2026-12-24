@@ -99,10 +99,39 @@ function OutcomeRows({
   );
 }
 
+function OtherRows({ groups }: Pick<ImportAnswer, "groups">) {
+  const id = useId();
+
+  if (groups.length === 0) {
+    return null;
+  }
+
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <h4 id={id} className="font-medium">
+        {RESULT_WORDS.others}
+      </h4>
+      <ul className="flex max-w-md flex-col divide-y text-sm">
+        {groups.map(({ group, label, rows }) => (
+          <li key={group} className="flex justify-between gap-4 py-2">
+            <span className="min-w-0 wrap-anywhere">{label}</span>
+            <span className="tabular-nums">{rows.toLocaleString("en-US")}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function Results({ view }: { view: ImportAnswer }) {
   const announce = useStatusAnnouncer();
   const { outcomes, plan, status, notice } = view;
-  const rows = plan?.rows ?? 0;
+  const rows = plan?.new ?? 0;
+
+  const others = view.groups.filter(
+    ({ group, rows: count }) => group !== "new" && count > 0,
+  );
+
   const finished = outcomes.written + outcomes.notWritten;
   const progress = rowsFinished(finished, rows);
 
@@ -148,6 +177,7 @@ export function Results({ view }: { view: ImportAnswer }) {
         title={RESULT_WORDS.added}
         count={outcomes.written}
       />
+      <OtherRows groups={others} />
     </div>
   );
 }
