@@ -11,7 +11,10 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 DROP FUNCTION public.close_monthly_follow_up(uuid, uuid, text, text);
+
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.close_monthly_follow_up(uuid, uuid, text, text);
+RESET ROLE;
 
 DROP TRIGGER monthly_task_attention_group ON public.recurring_groups;
 DROP TRIGGER monthly_task_attention_op ON public.recurring_provider_ops;
