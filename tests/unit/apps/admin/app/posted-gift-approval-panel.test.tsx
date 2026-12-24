@@ -1413,6 +1413,45 @@ test("sends a refund above the amount as a request, never as a direct refund", a
   expect(body).not.toHaveProperty("execute");
 });
 
+test("asks for a new confirmation when the policy turns a confirmed request into a direct refund", async () => {
+  const fetcher = show(vi.fn(), governed);
+  await chooseRefund("200.01");
+  fireEvent.change(screen.getByLabelText("Request reason"), {
+    target: { value: "Donor asked" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Confirm this request" }),
+  );
+  expect(
+    screen
+      .getByRole("button", { name: "Submit for approval" })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+
+  await act(async () => {
+    getQueryClient().setQueriesData(
+      { queryKey: ["posted-gift-requests"] },
+      (known: typeof governed | undefined) =>
+        known && {
+          ...known,
+          approval: { ...governed.approval, secondApproverAmountCents: null },
+        },
+    );
+  });
+
+  const refund = await screen.findByRole("button", { name: "Queue refund" });
+  const form = refund.closest("form");
+  assert.isNotNull(form);
+  expect(refund.hasAttribute("disabled")).toBe(true);
+  expect(
+    screen
+      .getByRole("checkbox", { name: "Confirm this refund" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
+  fireEvent.submit(form);
+  expect(postedBodies(fetcher)).toEqual([]);
+});
+
 test("tells a person who can neither act nor ask what to do, and who can change the rule", async () => {
   show(vi.fn(), {
     ...governed,
