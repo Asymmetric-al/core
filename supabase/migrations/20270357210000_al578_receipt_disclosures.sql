@@ -36,9 +36,8 @@
 -- Nothing is backfilled and no issued version changes.
 --
 -- Locks. No table is rewritten: the new columns are nullable or have a constant
--- default. Validating the three new constraints reads public.gift_receipt_facts,
--- which has one row for each receipt version, while this transaction holds its
--- lock; every present row passes, because it has the default and no pin.
+-- default. The three new constraints are NOT VALID here and hold for every new
+-- version; 20270357215000 reads the present rows after this lock is gone.
 -- lock_timeout = '5s' bounds the wait for each lock.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the next
@@ -235,9 +234,6 @@ BEGIN
   END IF;
 END;
 $$;
-ALTER TABLE public.gift_receipt_facts VALIDATE CONSTRAINT gift_receipt_facts_disclosure_check;
-ALTER TABLE public.gift_receipt_facts VALIDATE CONSTRAINT gift_receipt_facts_dating_pin_check;
-ALTER TABLE public.gift_receipt_facts VALIDATE CONSTRAINT gift_receipt_facts_dating_fact_fk;
 
 COMMENT ON COLUMN public.gift_receipt_facts.disclosure IS
   'Whether this version''s receipt states what the donor received (stated), waits for that answer (waiting), has nothing to state (none), or is from before the statement (older) (AL-578).';
