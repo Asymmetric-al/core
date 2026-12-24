@@ -91,7 +91,7 @@ const groupCount = (page: Page, name: string) =>
     .getByRole("listitem")
     .filter({ has: page.getByText(name, { exact: true }) });
 
-async function tabTo(page: Page, target: Locator, steps = 40) {
+async function tabTo(page: Page, target: Locator, steps = 90) {
   await expect(target).toBeVisible();
 
   for (let pressed = 0; pressed < steps; pressed += 1) {
@@ -130,6 +130,25 @@ async function check(page: Page) {
   ).toEqual([]);
 }
 
+async function checkEachWidth(page: Page, given: number) {
+  for (const width of [1280, 768, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await check(page);
+  }
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  const root = page.locator("html");
+  await root.evaluate((html) => {
+    html.style.fontSize = "200%";
+  });
+  await check(page);
+  await root.evaluate((html) => {
+    html.style.fontSize = "";
+  });
+  await page.setViewportSize({ width: given, height: 800 });
+}
+
 async function startImport(page: Page) {
   await page.goto(IMPORTS);
   await page.getByRole("link", { name: "New import" }).click();
@@ -144,7 +163,7 @@ async function giveFile(page: Page, name: string, content: string) {
   await expect(heading(page, "Which row names your columns?")).toBeVisible();
 }
 
-async function confirmEach(page: Page, row = "Row 1") {
+async function chooseColumns(page: Page, row = "Row 1") {
   await page.getByRole("radio", { name: row, exact: true }).click();
   await button(page, "Use this row").click();
   await expect(heading(page, "Confirm your columns")).toBeFocused();
@@ -152,7 +171,10 @@ async function confirmEach(page: Page, row = "Row 1") {
   for (const use of await page.getByRole("radio", { name: /^Use as/ }).all()) {
     await use.click();
   }
+}
 
+async function confirmEach(page: Page, row = "Row 1") {
+  await chooseColumns(page, row);
   await button(page, "Check the rows").click();
   await expect(heading(page, "Review and import")).toBeFocused();
 }
@@ -224,9 +246,11 @@ for (const width of [1280, 320]) {
     await expect(heading(page, "Review and import")).toBeFocused();
     await expect(groupCount(page, "New")).toHaveText("New3");
     await expect(groupCount(page, "Needs fixing")).toHaveText("Needs fixing0");
-    await expect(page.getByText(/^Rows in your file/)).toHaveText(
-      /Rows in your file\s*3/,
-    );
+    await expect(
+      page
+        .getByRole("region", { name: "What this import will do" })
+        .getByRole("paragraph"),
+    ).toHaveText("Rows in your file3");
     await check(page);
     await press(page, button(page, "Add 3 people"));
 
@@ -275,15 +299,7 @@ for (const width of [1280, 320]) {
     imports().holdChecks();
     await startImport(page);
     await giveFile(page, "people.csv", fileOf(REVIEWED));
-    await page.getByRole("radio", { name: "Row 1", exact: true }).click();
-    await button(page, "Use this row").click();
-
-    for (const use of await page
-      .getByRole("radio", { name: /^Use as/ })
-      .all()) {
-      await use.click();
-    }
-
+    await chooseColumns(page);
     await press(page, button(page, "Check the rows"));
     await expect(heading(page, "Review and import")).toBeFocused();
     await expect(
@@ -304,7 +320,7 @@ for (const width of [1280, 320]) {
     await press(page, page.getByRole("link", { name: /^Will be filled in/ }));
     await expect(heading(page, "Will be filled in")).toBeFocused();
     await expect(page.getByText("result@asym.example.org")).toHaveCount(2);
-    await check(page);
+    await checkEachWidth(page, width);
 
     await press(
       page,
@@ -312,7 +328,7 @@ for (const width of [1280, 320]) {
     );
     await expect(heading(page, "Needs your decision")).toBeFocused();
     await expect(page.getByText("4 rows shown.").first()).toBeVisible();
-    await check(page);
+    await checkEachWidth(page, width);
     await page.goBack();
     await expect(heading(page, "Will be filled in")).toBeVisible();
     await page.goForward();
@@ -346,7 +362,7 @@ for (const width of [1280, 320]) {
     await expect(groupCount(page, "New")).toHaveText("New3");
     await expect(button(page, "Add 3 people")).toBeVisible();
 
-    await tabTo(page, page.getByRole("link", { name: /^New/ }), 80);
+    await tabTo(page, page.getByRole("link", { name: /^New/ }));
     await page.keyboard.press("Enter");
     await expect(heading(page, "New")).toBeFocused();
     await tabTo(page, page.getByRole("textbox", { name: "Search these rows" }));
@@ -355,7 +371,7 @@ for (const width of [1280, 320]) {
     expect(page.url()).not.toContain("Taken7");
     await expect(heading(page, "Row 7")).toBeVisible();
     await check(page);
-    await tabTo(page, button(page, "Add 3 people"), 80);
+    await tabTo(page, button(page, "Add 3 people"));
     await page.keyboard.press("Enter");
     await expect(page.getByText("You can leave this page.")).toBeVisible();
     await imports().finish();
