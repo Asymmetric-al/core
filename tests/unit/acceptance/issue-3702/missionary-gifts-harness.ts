@@ -240,6 +240,25 @@ type Table = (typeof GRAPH)[number];
 
 export type Graph = Record<Table, JsonObject[]>;
 
+export function graphFrom(text: string): Graph {
+  const read: unknown = JSON.parse(text);
+  const tables = readRow(read);
+
+  const rowsOf = (table: Table) =>
+    listOf(tables[table]).map((row) => toJsonObject(row));
+
+  return {
+    [INTENTS]: rowsOf(INTENTS),
+    [LINES]: rowsOf(LINES),
+    [UNITS]: rowsOf(UNITS),
+    [RELEASES]: rowsOf(RELEASES),
+    [RELEASE_GIFTS]: rowsOf(RELEASE_GIFTS),
+    [EVIDENCE]: rowsOf(EVIDENCE),
+    [ENTRIES]: rowsOf(ENTRIES),
+    [ENTRY_LINES]: rowsOf(ENTRY_LINES),
+  };
+}
+
 export async function wholeRelease(db: Client, org: Books): Promise<Graph> {
   await role(db, null);
   await db.query("SET CONSTRAINTS ALL IMMEDIATE");

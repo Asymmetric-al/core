@@ -71,6 +71,7 @@ import {
   effectLinesOf,
   entryLinesOf,
   givingOf,
+  graphFrom,
   missionBooks,
   settleTerms,
   statesOf,
@@ -837,21 +838,18 @@ describe.skipIf(!ADMIN_URL)(
           [ENTRIES, "content", "content_sha256"],
           [EVIDENCE, "content", "content_sha256"],
         ] as const) {
-          const now: Graph = JSON.parse(text);
-          const row = only(now[table]);
+          const row = only(graphFrom(text)[table]);
           text = text.replaceAll(
             readText(row[digest]),
             await digestOf(readText(row[name])),
           );
         }
 
-        const whole: Graph = JSON.parse(text);
-
-        return whole;
+        return graphFrom(text);
       };
 
-      const swapped = (graph: Graph, from: string, to: string): Graph =>
-        JSON.parse(JSON.stringify(graph).replaceAll(from, to));
+      const swapped = (graph: Graph, from: string, to: string) =>
+        graphFrom(JSON.stringify(graph).replaceAll(from, to));
 
       async function graphOf() {
         const mission = await missionBooks(db);
