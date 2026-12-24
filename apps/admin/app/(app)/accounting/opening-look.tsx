@@ -1,0 +1,207 @@
+"use client";
+
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@asym/ui/components/shadcn/table";
+import { useId } from "react";
+
+import { inDollars } from "./amounts";
+import { counted } from "./bank-words";
+import { accountTitle, balanceWords, excessWords } from "./opening-words";
+
+import type { OpeningReview } from "@asym/api/admin/accounting/opening-answer";
+
+interface LookProps {
+  review: OpeningReview;
+  nameOf: (fundId: string) => string;
+}
+
+function Row({
+  title,
+  debit,
+  credit,
+}: {
+  title: string;
+  debit: number;
+  credit: number;
+}) {
+  return (
+    <TableRow>
+      <TableHead scope="row">
+        <div className="font-normal whitespace-normal wrap-anywhere">
+          {title}
+        </div>
+        {debit === credit ? null : (
+          <div className="font-normal whitespace-normal text-destructive">
+            {excessWords(debit - credit)}
+          </div>
+        )}
+      </TableHead>
+      {[debit, credit].map((amount, index) => (
+        <TableCell key={index === 0 ? "debit" : "credit"}>
+          <div className="text-right tabular-nums">{inDollars(amount)}</div>
+        </TableCell>
+      ))}
+    </TableRow>
+  );
+}
+
+function AgainstOldBooks({ review }: { review: OpeningReview }) {
+  const headingId = useId();
+
+  const different = review.lines.filter(
+    ({ balance, closingBalance }) => balance !== closingBalance,
+  );
+
+  const same = review.lines.length - different.length;
+
+  const closing = review.lines.reduce(
+    (sum, { closingBalance }) => sum + (closingBalance ?? 0),
+    0,
+  );
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <h4 id={headingId} className="text-sm font-medium">
+        Against your old books
+      </h4>
+      <p className="text-sm">
+        {counted(same, "line opens", "lines open")} with the balance the old
+        books closed with.{" "}
+        {counted(different.length, "line differs", "lines differ")}.
+      </p>
+      {different.length > 0 ? (
+        <ul
+          aria-labelledby={headingId}
+          className="flex list-disc flex-col gap-1 pl-5 text-sm"
+        >
+          {different.map((line) => (
+            <li key={line.line} className="wrap-anywhere">
+              Line {line.line}, {accountTitle(line)}: closed at{" "}
+              {line.closingBalance === null
+                ? "no amount yet"
+                : balanceWords(line.closingBalance)}
+              , opens at{" "}
+              {line.balance === null
+                ? "no amount yet"
+                : balanceWords(line.balance)}
+              . {line.reason ? `Why: ${line.reason}` : "No reason yet."}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="text-sm">
+        In the closing balances of the old books:{" "}
+        {closing === 0
+          ? "debits and credits are equal."
+          : excessWords(closing).replace(/^./u, (first) => first.toLowerCase())}
+      </p>
+    </section>
+  );
+}
+
+export function OpeningLook({ review, nameOf }: LookProps) {
+  const headingId = useId();
+
+  if (review.lines.length === 0) {
+    return null;
+  }
+
+  const sidesOf = (lines: OpeningReview["lines"]) => ({
+    debit: lines.reduce((sum, line) => sum + Math.max(line.balance ?? 0, 0), 0),
+    credit: lines.reduce(
+      (sum, line) => sum + Math.max(-(line.balance ?? 0), 0),
+      0,
+    ),
+  });
+
+  const withoutFund = review.lines.filter(({ fundId }) => fundId === null);
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+      <h3 id={headingId} className="text-sm font-medium">
+        The whole opening
+      </h3>
+      <Table>
+        <TableCaption className="sr-only">
+          The opening balances of each fund, and in total
+        </TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Fund</TableHead>
+            <TableHead>
+              <div className="text-right">Debit</div>
+            </TableHead>
+            <TableHead>
+              <div className="text-right">Credit</div>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {review.funds.map((fund) => (
+            <Row
+              key={fund.fundId}
+              title={nameOf(fund.fundId)}
+              debit={fund.debitAmount}
+              credit={fund.creditAmount}
+            />
+          ))}
+          {withoutFund.length > 0 ? (
+            <Row title="No fund yet" {...sidesOf(withoutFund)} />
+          ) : null}
+        </TableBody>
+        <TableFooter>
+          <Row title="Total" {...sidesOf(review.lines)} />
+        </TableFooter>
+      </Table>
+      {review.outsideBooks === "exist" ? (
+        <AgainstOldBooks review={review} />
+      ) : null}
+    </section>
+  );
+}
+
+export function GiftsBefore({ review, nameOf }: LookProps) {
+  const headingId = useId();
+
+  if (review.giftsBefore.length === 0) {
+    return null;
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1">
+        <h3 id={headingId} className="text-sm font-medium">
+          Gifts Asym holds from before the opening
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Asym doesn’t add these for you. They belong in the opening only as far
+          as your balances already include them.
+        </p>
+      </div>
+      <ul
+        aria-labelledby={headingId}
+        className="flex flex-col divide-y divide-border text-sm"
+      >
+        {review.giftsBefore.map(({ fundId, gifts, amount }) => (
+          <li
+            key={fundId}
+            className="flex flex-wrap justify-between gap-x-4 py-2"
+          >
+            <span className="min-w-0 wrap-anywhere">{nameOf(fundId)}</span>
+            <span className="tabular-nums">
+              {counted(gifts, "gift")}, {inDollars(amount)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

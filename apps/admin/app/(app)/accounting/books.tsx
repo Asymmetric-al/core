@@ -31,6 +31,7 @@ import {
 } from "./books-preparation";
 import { NOT_ALLOWED, stateWords } from "./books-words";
 import { Day, Moment } from "./moment";
+import { Opening } from "./opening";
 import { ChartStatus, useChart } from "./use-chart";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -88,8 +89,12 @@ function fateOf({ action, body }: BooksChange, books: AccountingBooks): Fate {
       return "unknown";
     }
 
+    const { openingPackage: _package, ...sent } = booksAnswersSchema.parse(
+      body.answers,
+    );
+
     return JSON.stringify(booksAnswersSchema.parse(next.answers)) ===
-      JSON.stringify(booksAnswersSchema.parse(body.answers))
+      JSON.stringify(sent)
       ? "stored"
       : "overtaken";
   }
@@ -202,13 +207,16 @@ function Started({ books }: { books: AccountingBooks }) {
     ({ decision }) => decision?.outcome === "approved",
   );
 
+  const withBalances = approved?.path === "opening_package";
+
   return (
     <div className="flex flex-col gap-4 text-sm">
       {approved?.decision ? (
         <div className="flex flex-col gap-0.5">
           <p className="wrap-anywhere">
-            Opened at zero on <Day on={approved.answers.openingDate} />,
-            approved <Moment at={approved.decision.decidedAt} />
+            {withBalances ? "Opened with your balances" : "Opened at zero"} on{" "}
+            <Day on={approved.answers.openingDate} />, approved{" "}
+            <Moment at={approved.decision.decidedAt} />
             {approved.decision.decidedByName
               ? ` by ${approved.decision.decidedByName}`
               : null}
@@ -223,14 +231,19 @@ function Started({ books }: { books: AccountingBooks }) {
           <AlertCircle aria-hidden="true" />
           <AlertTitle>Gifts from before the opening</AlertTitle>
           <AlertDescription>
-            Asym holds gifts dated before the opening. The books opened at zero,
-            so the opening includes none of them.
+            {withBalances
+              ? "Asym holds gifts dated before the opening. The books hold them only as far as the opening balances include them."
+              : "Asym holds gifts dated before the opening. The books opened at zero, so the opening includes none of them."}
           </AlertDescription>
         </Alert>
       ) : null}
     </div>
   );
 }
+
+const mayOpenWithBalances = ({ refusal, earlierActivity }: AccountingBooks) =>
+  refusal === null ||
+  (refusal === "earlier_activity" && !earlierActivity.includes("books"));
 
 function NothingChosen({
   books,
@@ -239,13 +252,32 @@ function NothingChosen({
 }: {
   books: AccountingBooks;
   canManage: boolean;
-  onPrepare: () => void;
+  onPrepare: (withBalances: boolean) => void;
 }) {
+  const withBalances =
+    canManage && mayOpenWithBalances(books) ? (
+      <div className="flex flex-col gap-3">
+        <p className="text-sm">
+          If it already has books elsewhere, or balances to begin with, you can
+          prepare opening balances. You can stop and go on later, and a
+          colleague can take over.
+        </p>
+        <Button
+          variant="outline"
+          className="self-start"
+          onClick={() => onPrepare(true)}
+        >
+          Prepare opening balances
+        </Button>
+      </div>
+    ) : null;
+
   if (books.refusal) {
     return canManage ? (
       <div className="flex flex-col gap-6">
         <p className="text-sm">{BOOKS_REFUSED[books.refusal]}</p>
         <EarlierRecords found={books.earlierActivity} />
+        {withBalances}
       </div>
     ) : null;
   }
@@ -259,7 +291,11 @@ function NothingChosen({
           : " Asym can prepare them now, but it can’t start them yet."}
       </p>
       {canManage ? (
-        <Button variant="outline" className="self-start" onClick={onPrepare}>
+        <Button
+          variant="outline"
+          className="self-start"
+          onClick={() => onPrepare(false)}
+        >
           Prepare books in Asym
         </Button>
       ) : (
@@ -268,6 +304,7 @@ function NothingChosen({
           them.
         </p>
       )}
+      {withBalances}
     </div>
   );
 }
@@ -302,7 +339,9 @@ function BooksContent({
   canManage: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
-  const [preparing, setPreparing] = useState(false);
+  const [preparing, setPreparing] = useState<"at_zero" | "balances" | null>(
+    null,
+  );
 
   const [deciding, setDeciding] = useState<{
     preparation: number;
@@ -310,7 +349,7 @@ function BooksContent({
   } | null>(null);
 
   const close = () => {
-    setPreparing(false);
+    setPreparing(null);
     setDeciding(null);
   };
 
@@ -367,39 +406,50 @@ function BooksContent({
   }
 
   if (open) {
+    const shared = {
+      books,
+      preparation: open,
+      canManage,
+      pending: change.isPending,
+      deciding:
+        deciding?.preparation === open.preparation ? deciding.how : null,
+      onDeciding: (how: Deciding) => {
+        change.reset();
+        setDeciding({ preparation: open.preparation, how });
+      },
+      onChange: (next: BooksChange) => change.mutate(next),
+      onLeave: leave,
+    };
+
+    const OpenOne = open.path === "opening_package" ? Opening : OpenPreparation;
+
     return (
       <>
-        <OpenPreparation
-          key={open.preparation}
-          books={books}
-          preparation={open}
-          canManage={canManage}
-          pending={change.isPending}
-          deciding={
-            deciding?.preparation === open.preparation ? deciding.how : null
-          }
-          onDeciding={(how) => {
-            change.reset();
-            setDeciding({ preparation: open.preparation, how });
-          }}
-          onChange={(next) => change.mutate(next)}
-          onLeave={leave}
+        <OpenOne
+          key={open.path === "opening_package" ? open.path : open.preparation}
+          {...shared}
         >
           {savedUnseen}
           {problem}
-        </OpenPreparation>
+        </OpenOne>
         {past}
       </>
     );
   }
 
+  const formOpen =
+    preparing === "balances"
+      ? mayOpenWithBalances(books)
+      : preparing !== null && !books.refusal;
+
   return (
     <>
-      {preparing && canManage && !books.refusal ? (
+      {canManage && formOpen ? (
         <>
           <Limits />
           <PrepareBooks
             books={books}
+            withBalances={preparing === "balances"}
             pending={change.isPending}
             onPrepare={(next) => change.mutate(next)}
             onCancel={leave}
@@ -414,9 +464,9 @@ function BooksContent({
           <NothingChosen
             books={books}
             canManage={canManage}
-            onPrepare={() => {
+            onPrepare={(withBalances) => {
               change.reset();
-              setPreparing(true);
+              setPreparing(withBalances ? "balances" : "at_zero");
               heading.current?.focus();
             }}
           />

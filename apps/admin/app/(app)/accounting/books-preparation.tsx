@@ -56,8 +56,13 @@ export function Limits() {
   );
 }
 
-function Answered({ preparation }: { preparation: BooksPreparation }) {
-  const headingId = useId();
+export function Answered({
+  headingId,
+  preparation,
+}: {
+  headingId: string;
+  preparation: BooksPreparation;
+}) {
   const { dateTimeFormat } = useLocaleFormat();
   const { answers } = preparation;
 
@@ -69,7 +74,10 @@ function Answered({ preparation }: { preparation: BooksPreparation }) {
     [
       "Opening",
       <>
-        At zero on <Day on={answers.openingDate} />
+        {preparation.path === "opening_package"
+          ? "With your own balances on "
+          : "At zero on "}
+        <Day on={answers.openingDate} />
       </>,
     ],
     ["Fiscal year", `Starts in ${month}`],
@@ -81,7 +89,11 @@ function Answered({ preparation }: { preparation: BooksPreparation }) {
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <h3 id={headingId} className="text-sm font-medium">
+      <h3
+        id={headingId}
+        tabIndex={-1}
+        className="text-sm font-medium outline-none"
+      >
         What was prepared
       </h3>
       <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
@@ -92,20 +104,22 @@ function Answered({ preparation }: { preparation: BooksPreparation }) {
           </div>
         ))}
       </dl>
-      <figure className="flex flex-col gap-1 border-l-2 border-border pl-4 text-sm">
-        <blockquote>{preparation.attestation}</blockquote>
-        <figcaption className="text-muted-foreground wrap-anywhere">
-          Stated <Moment at={preparation.attestedAt} />
-          {preparation.attestedByName
-            ? ` by ${preparation.attestedByName}`
-            : null}
-        </figcaption>
-      </figure>
+      {preparation.attested ? (
+        <figure className="flex flex-col gap-1 border-l-2 border-border pl-4 text-sm">
+          <blockquote>{preparation.attestation}</blockquote>
+          <figcaption className="text-muted-foreground wrap-anywhere">
+            Stated <Moment at={preparation.attestedAt} />
+            {preparation.attestedByName
+              ? ` by ${preparation.attestedByName}`
+              : null}
+          </figcaption>
+        </figure>
+      ) : null}
     </section>
   );
 }
 
-function PreparedChart({
+export function PreparedChart({
   entries,
   reading,
 }: {
@@ -161,8 +175,12 @@ export function EarlierRecords({
   );
 }
 
-function WaitingFor({ preparation }: { preparation: BooksPreparation }) {
-  const [first, ...others] = preparation.waitingFor;
+export function WaitingFor({
+  reasons,
+}: {
+  reasons: BooksPreparation["waitingFor"];
+}) {
+  const [first, ...others] = reasons;
 
   if (!first) {
     return null;
@@ -185,7 +203,7 @@ function WaitingFor({ preparation }: { preparation: BooksPreparation }) {
       <AlertDescription>
         {others.length > 0 ? (
           <ul className="flex list-disc flex-col gap-1 pl-5">
-            {preparation.waitingFor.map((reason) => (
+            {reasons.map((reason) => (
               <li key={reason}>{BOOKS_REFUSED[reason]}</li>
             ))}
           </ul>
@@ -337,17 +355,7 @@ function DecisionForm({
 
 export type Deciding = "approve" | "abandon";
 
-export function OpenPreparation({
-  books,
-  preparation,
-  canManage,
-  pending,
-  deciding,
-  onDeciding,
-  onChange,
-  onLeave,
-  children,
-}: {
+interface DecisionProps {
   books: AccountingBooks;
   preparation: BooksPreparation;
   canManage: boolean;
@@ -357,87 +365,116 @@ export function OpenPreparation({
   onChange: (change: BooksChange) => void;
   onLeave: () => void;
   children?: ReactNode;
-}) {
+}
+
+export function Decisions({
+  books,
+  preparation,
+  canManage,
+  canApprove,
+  pending,
+  deciding,
+  onDeciding,
+  onChange,
+  onLeave,
+  children,
+}: DecisionProps & { canApprove: boolean }) {
   const ready = preparation.waitingFor.length === 0;
-  const reading = useChart();
 
   const target = {
     legalEntityId: books.legalEntityId,
     preparation: preparation.preparation,
   };
 
+  if (!canManage) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Finance staff and administrators of this organization can{" "}
+        {ready ? "approve or abandon" : "abandon"} this.
+      </p>
+    );
+  }
+
+  if (deciding === "abandon") {
+    return (
+      <DecisionForm
+        title="Abandon this preparation?"
+        description="It stays on record, and you can prepare these books again."
+        reasonLabel="Why are you abandoning it?"
+        acceptance={null}
+        submitLabel="Abandon preparation"
+        pendingLabel="Abandoning…"
+        pending={pending}
+        destructive
+        onDecide={(reason) =>
+          onChange({ action: "abandon", body: { ...target, reason } })
+        }
+        onCancel={onLeave}
+      >
+        {children}
+      </DecisionForm>
+    );
+  }
+
+  if (deciding === "approve") {
+    return (
+      <DecisionForm
+        title="Start these books in Asym?"
+        description="From then on, Asym keeps the books of this legal entity. You can’t undo this."
+        reasonLabel="Why are you starting them?"
+        acceptance={{
+          text: preparation.acceptance,
+          sha256: preparation.contentSha256,
+        }}
+        submitLabel="Approve and start"
+        pendingLabel="Starting…"
+        pending={pending}
+        onDecide={(reason, accepted) =>
+          onChange({
+            action: "approve",
+            body: {
+              ...target,
+              contentSha256: accepted,
+              accepted: true,
+              reason,
+            },
+          })
+        }
+        onCancel={onLeave}
+      >
+        {children}
+      </DecisionForm>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {ready && canApprove ? (
+        <Button onClick={() => onDeciding("approve")}>Approve and start</Button>
+      ) : null}
+      <Button variant="outline" onClick={() => onDeciding("abandon")}>
+        Abandon preparation
+      </Button>
+    </div>
+  );
+}
+
+export function OpenPreparation({ children, ...props }: DecisionProps) {
+  const { books, preparation, deciding } = props;
+  const headingId = useId();
+  const reading = useChart();
+
   return (
     <div className="flex flex-col gap-6">
       {deciding === null ? children : null}
-      <WaitingFor preparation={preparation} />
-      <Answered preparation={preparation} />
+      <WaitingFor reasons={preparation.waitingFor} />
+      <Answered headingId={headingId} preparation={preparation} />
       <PreparedChart entries={preparation.answers.chart} reading={reading} />
       <EarlierRecords found={books.earlierActivity} />
       <Limits />
-      {canManage && deciding === null ? (
-        <div className="flex flex-wrap gap-2">
-          {ready && reading.chart ? (
-            <Button onClick={() => onDeciding("approve")}>
-              Approve and start
-            </Button>
-          ) : null}
-          <Button variant="outline" onClick={() => onDeciding("abandon")}>
-            Abandon preparation
-          </Button>
-        </div>
-      ) : null}
-      {canManage && deciding === "abandon" ? (
-        <DecisionForm
-          title="Abandon this preparation?"
-          description="It stays on record, and you can prepare these books again."
-          reasonLabel="Why are you abandoning it?"
-          acceptance={null}
-          submitLabel="Abandon preparation"
-          pendingLabel="Abandoning…"
-          pending={pending}
-          destructive
-          onDecide={(reason) =>
-            onChange({ action: "abandon", body: { ...target, reason } })
-          }
-          onCancel={onLeave}
-        >
-          {children}
-        </DecisionForm>
-      ) : null}
-      {canManage && deciding === "approve" ? (
-        <DecisionForm
-          title="Start these books in Asym?"
-          description="From then on, Asym keeps the books of this legal entity. You can’t undo this."
-          reasonLabel="Why are you starting them?"
-          acceptance={{
-            text: preparation.acceptance,
-            sha256: preparation.contentSha256,
-          }}
-          submitLabel="Approve and start"
-          pendingLabel="Starting…"
-          pending={pending}
-          onDecide={(reason, accepted) =>
-            onChange({
-              action: "approve",
-              body: {
-                ...target,
-                contentSha256: accepted,
-                accepted: true,
-                reason,
-              },
-            })
-          }
-          onCancel={onLeave}
-        >
-          {children}
-        </DecisionForm>
-      ) : null}
-      {canManage ? null : (
-        <p className="text-sm text-muted-foreground">
-          Finance staff and administrators of this organization can{" "}
-          {ready ? "approve or abandon" : "abandon"} this.
-        </p>
-      )}
+      <Decisions {...props} canApprove={reading.chart !== null}>
+        {children}
+      </Decisions>
     </div>
   );
 }

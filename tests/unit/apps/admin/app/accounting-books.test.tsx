@@ -63,11 +63,17 @@ const nothing: AccountingBooks = {
   refusal: null,
   canStart: false,
   attestation: { text: STATEMENT, sha256: "a".repeat(64) },
+  packageAttestations: {
+    none: { text: "These are all its balances.", sha256: "c".repeat(64) },
+    exist: { text: "The old books are closed.", sha256: "d".repeat(64) },
+  },
   preparations: [],
 };
 
 const prepared: BooksPreparation = {
   preparation: 1,
+  path: "from_nothing",
+  attested: true,
   answers: {
     outsideBooks: "none",
     basis: "accrual",
@@ -422,7 +428,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     expect(openingDates("2026-07-01", 7)).toEqual(["2026-07-01", "2027-07-01"]);
   });
 
-  it("shows why an entity with gifts can't open from nothing, with no control", async () => {
+  it("shows why an entity with gifts can't open from nothing, and offers its own balances instead", async () => {
     answers.books = json(
       found({ earlierActivity: ["gifts"], refusal: "earlier_activity" }),
     );
@@ -434,7 +440,9 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     expect(view.getByText("Deposits").nextElementSibling?.textContent).toBe(
       "None",
     );
-    expect(view.queryByRole("button")).toBeNull();
+    expect(
+      view.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Prepare opening balances"]);
     expect(view.queryByRole("note")).toBeNull();
     expect(view.queryByRole("alert")).toBeNull();
   });

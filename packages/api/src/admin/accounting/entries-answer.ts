@@ -270,6 +270,7 @@ export const entryRefusalSchema = z.enum([
   "entry_unknown",
   "entry_already_corrected",
   "entry_from_source",
+  "entry_is_opening",
   "reversal_before_original",
 ]);
 
@@ -327,6 +328,8 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
     "This entry was already corrected. Correct the newest entry instead.",
   entry_from_source:
     "This entry comes from a record elsewhere in Asym, such as a gift in Contributions, so you can’t correct it here. These books don’t record refunds or corrections of a gift yet.",
+  entry_is_opening:
+    "This entry opened the books. Asym can’t correct an opening yet.",
   reversal_before_original:
     "A reversal can’t have an earlier date than the entry it reverses.",
 };

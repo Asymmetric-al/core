@@ -1771,13 +1771,15 @@ DECLARE
   v_digest TEXT;
   v_today DATE;
   v_year_start DATE;
-  v_package BOOLEAN := COALESCE(pg_catalog.jsonb_exists(p_answers, 'package'), FALSE);
+  v_package BOOLEAN;
   v_replaces private.accounting_native_preparations;
-  v_attestation TEXT := CASE WHEN v_package
-    THEN private.native_package_attestation(p_answers ->> 'outside_books')
-    ELSE private.native_books_attestation() END;
+  v_attestation TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.manage_setup');
+  v_package := COALESCE(pg_catalog.jsonb_exists(p_answers, 'package'), FALSE);
+  v_attestation := CASE WHEN v_package
+    THEN private.native_package_attestation(p_answers ->> 'outside_books')
+    ELSE private.native_books_attestation() END;
 
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required'
@@ -1932,11 +1934,10 @@ BEGIN
       'assignment_id', v_ctx.assignment_id,
       'preparation', p_expected_preparation + 1,
       'content_sha256', v_digest,
-      'attested', p_attested,
-      'replaces', v_replaces.preparation,
       'command_id', p_command_id,
       'correlation_id', p_correlation_id
-    )
+    ) || CASE WHEN v_package THEN pg_catalog.jsonb_build_object(
+      'attested', p_attested, 'replaces', v_replaces.preparation) ELSE '{}'::JSONB END
   );
 
   RETURN pg_catalog.jsonb_build_object(
@@ -2151,10 +2152,10 @@ BEGIN
       'assignment_id', v_ctx.assignment_id,
       'preparation', p_preparation,
       'content_sha256', v_open.content_sha256,
-      'opening_entry_id', v_posted ->> 'entry_id',
       'command_id', p_command_id,
       'correlation_id', p_correlation_id
-    )
+    ) || CASE WHEN v_package THEN pg_catalog.jsonb_build_object(
+      'opening_entry_id', v_posted ->> 'entry_id') ELSE '{}'::JSONB END
   );
 
   RETURN pg_catalog.jsonb_build_object(
@@ -2374,10 +2375,11 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_entity UUID;
   v_problem TEXT;
-  v_label TEXT := pg_catalog.btrim(p_label);
+  v_label TEXT;
   v_held private.accounting_opening_files;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.manage_setup');
+  v_label := pg_catalog.btrim(p_label);
 
   IF p_file_id IS NULL OR p_correlation_id IS NULL
      OR (p_shows IN ('donor_terms', 'accountant_schedule', 'unpaid_bills',

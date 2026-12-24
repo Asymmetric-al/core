@@ -5,6 +5,7 @@ import {
   chartEntrySchema,
   nativeChoicesSchema,
 } from "./native-choices";
+import { OPENING_LINE_LIMIT, openingPackageSchema } from "./opening-package";
 
 export const ACCOUNTING_AUTHORITIES = [
   { authority: "source_records", status: "not_available" },
@@ -264,6 +265,7 @@ export const booksAnswersSchema = z.strictObject({
   fiscalYearFirstMonth: z.number().int().min(1).max(12),
   openingDate: z.iso.date(),
   chart: z.array(chartEntrySchema).max(CHART_LIMIT),
+  openingPackage: openingPackageSchema.optional(),
 });
 
 export type BooksAnswers = z.infer<typeof booksAnswersSchema>;
@@ -284,6 +286,9 @@ export const booksRefusalSchema = z.enum([
   "account_number_taken",
   "role_needs_account",
   "role_has_account",
+  "package_malformed",
+  "package_too_long",
+  "package_unfinished",
   "attestation_missing",
   "preparation_open",
   "native_books_started",
@@ -291,6 +296,7 @@ export const booksRefusalSchema = z.enum([
   "earlier_activity",
   "preparation_out_of_date",
   "opening_date_not_reached",
+  "gifts_since_opening",
   "second_person_needed",
   "policy_not_confirmed",
   "policy_usd_not_confirmed",
@@ -306,7 +312,7 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
   answers_malformed:
     "These answers can’t be used. Reload the page and try again.",
   existing_books:
-    "This legal entity already has books, so its books in Asym must open with the closing balances of those books. Asym can’t do that yet. You’ll need a final trial balance and a list of what’s still open.",
+    "This legal entity already has books, so its books in Asym must open with the closing balances of those books. Prepare opening balances instead.",
   basis_not_accrual:
     "Asym will keep books on the accrual basis only. Keep these books where they are.",
   currency_not_usd:
@@ -330,6 +336,10 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
   role_needs_account: "Something your books record has no account yet.",
   role_has_account:
     "Something your books keep in one account has more than one.",
+  package_malformed:
+    "These opening balances can’t be used. Reload the page and try again.",
+  package_too_long: `An opening can have ${OPENING_LINE_LIMIT} lines at most.`,
+  package_unfinished: "The opening balances aren’t finished yet.",
   attestation_missing: "Tick the box to confirm this.",
   preparation_open:
     "These books are already being prepared. Finish or abandon that first.",
@@ -337,10 +347,12 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
   external_books_current:
     "This legal entity’s books are kept in other accounting software. Asym can’t move them yet.",
   earlier_activity:
-    "Asym already holds gifts or earlier books for this legal entity, so its books can’t open at zero. They’ll need an opening prepared from those records, and Asym can’t do that yet.",
+    "Asym already holds gifts or earlier books for this legal entity, so its books can’t open at zero. They need opening balances, worked out from your records.",
   preparation_out_of_date:
     "What Asym asks has changed since this was prepared. Abandon it and prepare the books again.",
   opening_date_not_reached: "The opening date hasn’t come yet.",
+  gifts_since_opening:
+    "Asym holds gifts dated on or after the opening date. It can’t open these books until it can add those gifts to them.",
   second_person_needed:
     "Your organization asks for two people. Someone other than the person who prepared these books must approve them.",
   policy_not_confirmed:
@@ -354,6 +366,11 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
   reason_too_long: `Keep the reason to ${BOOKS_REASON_LIMIT} characters or fewer.`,
 };
 
+export const BOOKS_BLOCKED: Record<PolicyBlock, string> = {
+  ...BLOCKED,
+  setup_not_started: "Start accounting setup before you prepare any books.",
+};
+
 export const BOOKS_CHANGED =
   "These books changed since you opened this page. Check them again before you continue.";
 
@@ -364,7 +381,9 @@ export const booksActivitySchema = z.enum(["gifts", "releases", "books"]);
 
 const booksPreparationSchema = z.object({
   preparation: z.number().int().positive(),
-  answers: booksAnswersSchema,
+  path: z.enum(["from_nothing", "opening_package"]),
+  attested: z.boolean(),
+  answers: booksAnswersSchema.omit({ openingPackage: true }),
   attestation: z.string().min(1),
   acceptance: z.string().min(1),
   contentSha256: z.string().length(64),
@@ -383,6 +402,11 @@ const booksPreparationSchema = z.object({
 
 export type BooksPreparation = z.infer<typeof booksPreparationSchema>;
 
+const attestationSchema = z.object({
+  text: z.string().min(1),
+  sha256: z.string().length(64),
+});
+
 export const accountingBooksSchema = z.object({
   legalEntityId: z.string(),
   state: z.enum(BOOKS_STATES),
@@ -392,9 +416,10 @@ export const accountingBooksSchema = z.object({
   earlierActivity: z.array(booksActivitySchema),
   refusal: booksRefusalSchema.nullable(),
   canStart: z.boolean(),
-  attestation: z.object({
-    text: z.string().min(1),
-    sha256: z.string().length(64),
+  attestation: attestationSchema,
+  packageAttestations: z.object({
+    none: attestationSchema,
+    exist: attestationSchema,
   }),
   preparations: z.array(booksPreparationSchema),
 });
