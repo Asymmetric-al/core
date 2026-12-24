@@ -1,4 +1,4 @@
--- Drops the two functions 20270357300000 added. The admin release that calls
+-- Drops the two functions 20270357330000 added. The admin release that calls
 -- them must be rolled back first; while it runs without them, Web Studio says
 -- it couldn't check.
 
