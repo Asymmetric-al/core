@@ -7,6 +7,10 @@ import {
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
+import {
+  toApiHttpError,
+  toErrorResponse,
+} from "../../../../../packages/api/src/shared/http-errors";
 
 const GIFT = "00000000-0000-4000-8000-000000000001";
 const UPDATE = "00000000-0000-4000-8000-000000000002";
@@ -90,19 +94,21 @@ const ASSIGNMENT = {
   isTenantAdmin: false,
 } as const;
 
-function home(
-  failing?: string,
-  failure?: () => Response,
+type Answer = () => Response | Promise<Response>;
+
+function homeWith(
+  failures: ReadonlyMap<string, Answer>,
   assignment?: typeof ASSIGNMENT,
 ) {
   const sessionClient = createFakeSupabaseClient(async (input) => {
-    const read = defined(postgrestRequestUrl(input).pathname.split("/").at(-1));
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const read = defined(pathname.split("/").at(-1));
+    const record = searchParams.get("record_type")?.replace("eq.", ":") ?? "";
 
-    if (read === failing && failure) {
-      return failure();
-    }
+    const answer =
+      failures.get(`${read}${record}`) ?? failures.get(read) ?? READS.get(read);
 
-    return READS.get(read)?.() ?? Response.json([]);
+    return (await answer?.()) ?? Response.json([]);
   });
 
   return getMissionaryPortalSnapshot({
@@ -115,6 +121,13 @@ function home(
   });
 }
 
+const home = (
+  failing?: string,
+  failure?: Answer,
+  assignment?: typeof ASSIGNMENT,
+) =>
+  homeWith(new Map(failing && failure ? [[failing, failure]] : []), assignment);
+
 const databaseError = (code: string, status: number, hint?: string) => () =>
   Response.json(
     { code, message: "no", details: null, hint: hint ?? null },
@@ -122,6 +135,26 @@ const databaseError = (code: string, status: number, hint?: string) => () =>
   );
 
 const timeout = databaseError("57014", 500);
+const refused = databaseError("42501", 403);
+
+const late = (answer: Answer) => async () => {
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
+
+  return await answer();
+};
+
+const PART_READS = [
+  "missionary_own_legacy_gifts",
+  "missionary_posted_gift_history",
+  "missionary_own_partners",
+  "field_policies:donors",
+  "field_policies:missionaries",
+  "missionary_task_page",
+  "posts",
+  "missionary_monthly_support",
+];
 
 const shown = (snapshot: Awaited<ReturnType<typeof home>>) => ({
   gifts: snapshot.recentGifts?.map((gift) => gift.id) ?? null,
@@ -216,6 +249,55 @@ describe("one failed read on Home", () => {
       await expect(home(read, refusal), read).rejects.toMatchObject(expected);
     }
   });
+
+  it.each(["field_policies:donors", "field_policies:missionaries"])(
+    "still ends the page when %s is refused, and tells nothing about the database",
+    async (read) => {
+      const answers = [];
+
+      for (const code of ["42501", "PGRST301"]) {
+        const refusal = () =>
+          Response.json(
+            {
+              code,
+              message: "permission denied for table field_policies",
+              details: "role authenticated",
+              hint: "grant select",
+            },
+            { status: 403 },
+          );
+
+        const response = await home(read, refusal, ASSIGNMENT)
+          .then(() => new Response(null, { status: 200 }))
+          .catch((error: unknown) => toErrorResponse(error));
+
+        answers.push([response.status, await response.text()]);
+      }
+
+      expect(answers).toEqual([
+        [403, '{"error":"You do not have permission to perform this action."}'],
+        [500, '{"error":"Internal error"}'],
+      ]);
+    },
+  );
+
+  it.each(
+    PART_READS.flatMap((read) => [
+      { read, order: "last", refusal: late(refused), failure: timeout },
+      { read, order: "first", refusal: refused, failure: late(timeout) },
+    ]),
+  )(
+    "ends the page when $read is refused and answers $order, whatever else fails",
+    async ({ read, refusal, failure }) => {
+      const failures = new Map<string, Answer>(
+        PART_READS.map((other) => [other, failure]),
+      ).set(read, refusal);
+
+      await expect(homeWith(failures, ASSIGNMENT)).rejects.toSatisfy(
+        (error) => toApiHttpError(error).status === 403,
+      );
+    },
+  );
 
   it.each(["profiles", "missionary_own_workspace_record"])(
     "still ends the page when %s, which says whose page it is, fails",

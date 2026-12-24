@@ -16772,7 +16772,7 @@
   {
     "file": "tests/unit/packages/api/field-policies/reader.test.ts",
     "scope": "test",
-    "line": 31,
+    "line": 32,
     "column": 23,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17468,7 +17468,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/home-read-failures.test.ts",
     "scope": "test",
-    "line": 98,
+    "line": 103,
     "column": 25,
     "kind": "call",
     "name": "createFakeSupabaseClient",

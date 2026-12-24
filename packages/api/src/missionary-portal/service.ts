@@ -283,6 +283,24 @@ async function readPart<T>(part: string, read: PromiseLike<T>) {
   }
 }
 
+async function readTogether<T extends readonly Promise<unknown>[]>(
+  reads: readonly [...T],
+): Promise<{ [K in keyof T]: Awaited<T[K]> }> {
+  await Promise.all(
+    reads.map(async (read) => {
+      try {
+        await read;
+      } catch (error) {
+        if (isCallerRefusal(toApiHttpError(error))) {
+          throw error;
+        }
+      }
+    }),
+  );
+
+  return await Promise.all(reads);
+}
+
 export type MissionaryPortalContext = {
   profile: MissionaryPortalProfileRow;
   missionary: MissionaryPortalMissionaryRow;
@@ -343,15 +361,22 @@ export async function resolveMissionaryPortalContext(
   };
 }
 
+async function readLegacyGifts(input: PortalOwner) {
+  return assertArrayResult(
+    await input.sessionClient
+      .rpc("missionary_own_legacy_gifts")
+      .select(DONATION_SELECT)
+      .eq("tenant_id", input.tenantId)
+      .order("gift_date", { ascending: false })
+      .limit(250),
+    "Unable to load missionary gifts",
+  ).map(ownLegacyGiftNet);
+}
+
 async function readGiving(input: PortalOwner) {
-  const [donationsResult, postedLines, donorsResult, donorPolicies] =
-    await Promise.all([
-      input.sessionClient
-        .rpc("missionary_own_legacy_gifts")
-        .select(DONATION_SELECT)
-        .eq("tenant_id", input.tenantId)
-        .order("gift_date", { ascending: false })
-        .limit(250),
+  const [legacyDonations, postedLines, donorsResult, donorPolicies] =
+    await readTogether([
+      readLegacyGifts(input),
       loadMissionaryPostedGiftHistory(input.sessionClient),
       readAllAfterId(async (afterId, pageSize) => {
         let query = input.sessionClient
@@ -375,11 +400,6 @@ async function readGiving(input: PortalOwner) {
         ? loadPortalFieldPolicy(input.sessionClient, "missionary", "donors")
         : Promise.resolve(null),
     ]);
-
-  const legacyDonations = assertArrayResult(
-    donationsResult,
-    "Unable to load missionary gifts",
-  ).map(ownLegacyGiftNet);
 
   const postedByGift = new Map<string, MissionaryPortalDonationRow>();
 
