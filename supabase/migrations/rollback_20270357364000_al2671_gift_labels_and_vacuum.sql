@@ -24,9 +24,25 @@ DECLARE
                       JOIN public.posted_gift_entries AS e
                         ON e.tenant_id = g.tenant_id
                        AND e.posted_gift_id = g.id
-                       AND e.posted_gift_line_id = pl.id
                        AND e.entry_kind = 'correction_delta'
                      WHERE g.donation_id = l.donation_id
+                       AND (e.posted_gift_line_id = pl.id
+                            OR (e.posted_gift_line_id IS NULL
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                    FROM public.posted_gift_lines AS earlier
+                                   WHERE earlier.tenant_id = pl.tenant_id
+                                     AND earlier.posted_gift_id = pl.posted_gift_id
+                                     AND earlier.line_number < pl.line_number
+                                )
+                                AND NOT EXISTS (
+                                  SELECT 1
+                                    FROM public.posted_gift_successors AS s
+                                   WHERE s.tenant_id = e.tenant_id
+                                     AND s.posted_gift_id = e.posted_gift_id
+                                     AND s.action = 'imported_void'
+                                     AND s.id::text = e.source_key
+                                )))
                   ))
 $old$;
   after CONSTANT text := $new$             pg_catalog.to_jsonb(l) - 'donation_id'
