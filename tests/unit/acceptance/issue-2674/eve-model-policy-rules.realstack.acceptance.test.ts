@@ -595,6 +595,19 @@ describe.skipIf(!ADMIN_URL)(
         await expect(answer(commands.budgetOverride[0], first)).resolves.toBe(
           "accepted",
         );
+        await expect(state()).resolves.toContainEqual(
+          expect.objectContaining({
+            kind: "override",
+            row: expect.objectContaining({
+              policy_id: first,
+              scope_type: "role",
+              scope_id: "agent",
+              additional_requests: 1,
+              reason: "Incident",
+              created_by_profile_id: operator.user,
+            }),
+          }),
+        );
       }));
 
     it.each([
