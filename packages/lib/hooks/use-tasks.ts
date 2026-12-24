@@ -1,6 +1,11 @@
 "use client";
 
 import {
+  createCommandKeys,
+  isFinalAnswer,
+  UNKNOWN_ANSWER_MESSAGE,
+} from "@asym/database/command-keys";
+import {
   useMissionaryTaskCache,
   useMissionaryTaskCounts,
   useMissionaryTaskView,
@@ -9,6 +14,7 @@ import type { MissionaryTaskCache } from "@asym/database/hooks";
 import {
   isBoardStatus,
   loadedTasks,
+  markTaskVersion,
   moveCard,
   removeTask,
   settleTask,
@@ -16,17 +22,23 @@ import {
 import type {
   TaskDay,
   TaskLane,
+  TaskPlace,
   TaskViewRequest,
 } from "@asym/database/missionary-task-views";
 import type { TaskCounts, TaskStatus } from "@asym/database/missionary-tasks";
-import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
+import {
+  answeredCode,
+  isWorkerRecordNotSetUpError,
+} from "@asym/database/worker-record-state";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { useAskAgainWhile } from "./use-ask-again-while";
 import { useAuth } from "./use-auth";
 import { calendarStart, useCalendarNow } from "./use-calendar-now";
 import { fetchJsonResult } from "../http/fetch-result";
+import type { FetchFailure } from "../http/fetch-result";
 
 export type {
   Task,
@@ -87,40 +99,140 @@ export function useTaskCounts({ enabled = true }: { enabled?: boolean } = {}) {
   return useCounts(useTaskDay(), undefined, enabled);
 }
 
+type TaskWrite =
+  | { method: "PATCH"; change: { status: TaskStatus; place?: TaskPlace } }
+  | { method: "DELETE"; change?: undefined };
+
+const storedTaskAnswer = z.object({
+  task: z.object({
+    row_version: z.number(),
+    completed_at: z.string().nullish(),
+  }),
+});
+
+type StoredTask = z.infer<typeof storedTaskAnswer>["task"];
+
 type TaskWriteResult =
   | { saved: true }
-  | { saved: false; refused: boolean; message: string };
+  | {
+      saved: false;
+      reason: "not_set_up" | "changed" | "failed";
+      message: string;
+    };
+
+const commandKeys = createCommandKeys();
+
+async function sendTaskWrite(
+  taskId: string,
+  { method, change }: TaskWrite,
+  expectedVersion: number | undefined,
+) {
+  const body = JSON.stringify({ ...change, expectedVersion });
+  const command = `${method} ${taskId} ${body}`;
+
+  const result = await fetchJsonResult(
+    `/api/missionary/tasks/${encodeURIComponent(taskId)}`,
+    {
+      method,
+      body,
+      credentials: "same-origin",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "Idempotency-Key": commandKeys.keyFor(command),
+      },
+    },
+  );
+
+  if (
+    result.ok ||
+    (result.error.kind === "http" && isFinalAnswer(result.error.status))
+  ) {
+    commandKeys.answered(command);
+  }
+
+  return result;
+}
+
+function failureOf(error: FetchFailure): TaskWriteResult {
+  if (isWorkerRecordNotSetUpError(error)) {
+    return { saved: false, reason: "not_set_up", message: error.message };
+  }
+
+  if (error.kind !== "http") {
+    return {
+      saved: false,
+      reason: "failed",
+      message: UNKNOWN_ANSWER_MESSAGE,
+    };
+  }
+
+  return {
+    saved: false,
+    reason:
+      answeredCode(error.payload) === "task_changed" ? "changed" : "failed",
+    message: error.message,
+  };
+}
 
 function useTaskWrites(cache: MissionaryTaskCache, refuse: () => void) {
   const writes = useRef({ open: 0, readAfter: false });
 
+  const lastVersion = useRef(new Map<string, Promise<number | undefined>>());
+
   return useCallback(
     async (
       taskId: string,
-      init: { method: "PATCH" | "DELETE"; body?: string },
-      settle: (saved: boolean) => void,
+      write: TaskWrite,
+      settle: (saved: boolean, stored?: StoredTask) => void,
     ): Promise<TaskWriteResult> => {
       writes.current.open += 1;
+      const seen = cache.find(taskId)?.row_version;
+      const before = lastVersion.current.get(taskId);
 
-      const result = await fetchJsonResult(
-        `/api/missionary/tasks/${encodeURIComponent(taskId)}`,
-        {
-          ...init,
-          credentials: "same-origin",
-          headers: init.body
-            ? {
-                Accept: "application/json",
-                "Content-Type": "application/json",
-              }
-            : { Accept: "application/json" },
-        },
-      );
+      const run = async () => {
+        const version = before ? ((await before) ?? seen) : seen;
+        const answer = await sendTaskWrite(taskId, write, version);
+
+        const parsed = storedTaskAnswer.safeParse(
+          answer.ok ? answer.data : undefined,
+        );
+
+        const stored = parsed.success ? parsed.data.task : undefined;
+
+        const failure = answer.ok ? null : failureOf(answer.error);
+
+        const seenNext =
+          failure && !failure.saved && failure.reason === "changed"
+            ? undefined
+            : (stored?.row_version ?? version);
+
+        return { answer, stored, failure, seenNext };
+      };
+
+      const running = run();
+      const ownVersion = running.then(({ seenNext }) => seenNext);
+      lastVersion.current.set(taskId, ownVersion);
+
+      const { answer, stored, failure } = await running;
 
       writes.current.open -= 1;
       await cache.cancelReads();
-      settle(result.ok);
 
-      const refused = !result.ok && isWorkerRecordNotSetUpError(result.error);
+      if (stored) {
+        cache.changeEvery((view) =>
+          markTaskVersion(view, taskId, stored.row_version),
+        );
+      }
+
+      settle(answer.ok, stored);
+
+      if (lastVersion.current.get(taskId) === ownVersion) {
+        lastVersion.current.delete(taskId);
+      }
+
+      const refused =
+        failure !== null && !failure.saved && failure.reason === "not_set_up";
 
       if (refused) {
         refuse();
@@ -133,15 +245,40 @@ function useTaskWrites(cache: MissionaryTaskCache, refuse: () => void) {
         cache.readAgain().catch(() => undefined);
       }
 
-      if (result.ok) {
-        return { saved: true };
+      if (!answer.ok) {
+        console.error("Task request error:", answer.error);
       }
 
-      console.error("Task request error:", result.error);
-
-      return { saved: false, refused, message: result.error.message };
+      return failure ?? { saved: true };
     },
     [cache, refuse],
+  );
+}
+
+function useOneAtATime() {
+  const running = useRef(new Map<string, Promise<TaskWriteResult>>());
+
+  return useCallback(
+    async (
+      action: string,
+      run: () => Promise<TaskWriteResult>,
+    ): Promise<{ result: TaskWriteResult; repeated: boolean }> => {
+      const same = running.current.get(action);
+
+      if (same) {
+        return { result: await same, repeated: true };
+      }
+
+      const started = run();
+      running.current.set(action, started);
+
+      try {
+        return { result: await started, repeated: false };
+      } finally {
+        running.current.delete(action);
+      }
+    },
+    [],
   );
 }
 
@@ -208,6 +345,7 @@ function useTaskSource(
   useAskAgainWhile(refusalStands && askAgain, refresh);
 
   const write = useTaskWrites(cache, refuse);
+  const once = useOneAtATime();
 
   const changeStatus = useCallback(
     async (
@@ -215,10 +353,8 @@ function useTaskSource(
       status: "completed" | "not_started",
       saved: string,
     ): Promise<boolean> => {
-      const result = await write(
-        taskId,
-        { method: "PATCH", body: JSON.stringify({ status }) },
-        (ok) => {
+      const { result, repeated } = await once(`${status} ${taskId}`, () =>
+        write(taskId, { method: "PATCH", change: { status } }, (ok, stored) => {
           const task = cache.find(taskId);
 
           if (ok && task) {
@@ -226,23 +362,29 @@ function useTaskSource(
               ...task,
               status,
               completed_at:
-                status === "completed" ? new Date().toISOString() : null,
+                status === "completed"
+                  ? (stored?.completed_at ?? new Date().toISOString())
+                  : null,
             };
 
             cache.changeEvery((view) => settleTask(view, changed));
           }
-        },
+        }),
       );
+
+      if (repeated) {
+        return result.saved;
+      }
 
       if (result.saved) {
         toast.success(saved);
-      } else if (!result.refused) {
+      } else if (result.reason !== "not_set_up") {
         toast.error(result.message);
       }
 
       return result.saved;
     },
-    [cache, write],
+    [cache, once, write],
   );
 
   const completeTask = useCallback(
@@ -256,28 +398,34 @@ function useTaskSource(
   );
 
   const deleteTask = useCallback(
-    async (taskId: string): Promise<boolean | "not_set_up"> => {
-      const result = await write(taskId, { method: "DELETE" }, (ok) => {
-        if (ok) {
-          cache.changeEvery((view) => removeTask(view, taskId));
-        }
-      });
+    async (taskId: string): Promise<boolean | "not_set_up" | "changed"> => {
+      const { result, repeated } = await once(`delete ${taskId}`, () =>
+        write(taskId, { method: "DELETE" }, (ok) => {
+          if (ok) {
+            cache.changeEvery((view) => removeTask(view, taskId));
+          }
+        }),
+      );
 
       if (result.saved) {
-        toast.success("Task deleted");
+        if (!repeated) {
+          toast.success("Task deleted");
+        }
 
         return true;
       }
 
-      if (result.refused) {
+      if (result.reason === "not_set_up") {
         return "not_set_up";
       }
 
-      toast.error(result.message);
+      if (!repeated) {
+        toast.error(result.message);
+      }
 
-      return false;
+      return result.reason === "changed" ? "changed" : false;
     },
-    [cache, write],
+    [cache, once, write],
   );
 
   const moveTask = useCallback(
@@ -285,7 +433,7 @@ function useTaskSource(
       taskId: string,
       status: TaskStatus,
       index: number,
-    ): Promise<boolean> => {
+    ): Promise<boolean | "changed"> => {
       if (!request || !isBoardStatus(status)) {
         return false;
       }
@@ -306,7 +454,7 @@ function useTaskSource(
         taskId,
         {
           method: "PATCH",
-          body: JSON.stringify({ status, place: moved.place }),
+          change: { status, place: moved.place },
         },
         (ok) => {
           if (!ok) {
@@ -315,7 +463,11 @@ function useTaskSource(
         },
       );
 
-      return result.saved;
+      if (result.saved) {
+        return true;
+      }
+
+      return result.reason === "changed" ? "changed" : false;
     },
     [cache, request, write],
   );

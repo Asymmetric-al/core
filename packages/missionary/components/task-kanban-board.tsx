@@ -621,7 +621,7 @@ interface TaskKanbanBoardProps {
     taskId: string,
     newStatus: TaskStatus,
     newIndex: number,
-  ) => Promise<boolean>;
+  ) => Promise<boolean | "changed">;
   onEditTask: (task: Task) => void;
   onCompleteTask: ((task: Task) => void) | ((task: Task) => Promise<boolean>);
   onDeleteTask: (task: Task) => void;
@@ -849,13 +849,10 @@ export function TaskKanbanBoard({
     showDraft(moveOnce(draft, event));
   }
 
-  function reportMoveError() {
-    moveErrorToastId.current = toast.error(
-      "Task move failed. Please try again.",
-      {
-        id: moveErrorToastId.current,
-      },
-    );
+  function reportMoveError(message = "Task move failed. Please try again.") {
+    moveErrorToastId.current = toast.error(message, {
+      id: moveErrorToastId.current,
+    });
   }
 
   async function handleDragEnd(event: DragEndEvent) {
@@ -896,7 +893,13 @@ export function TaskKanbanBoard({
     const pending = event.suspend();
 
     try {
-      if (!(await onMoveTask(activeId, status, index))) {
+      const moved = await onMoveTask(activeId, status, index);
+
+      if (moved === "changed") {
+        reportMoveError(
+          "This task was changed in the meantime. It was not moved.",
+        );
+      } else if (!moved) {
         reportMoveError();
       } else if (
         keyboardSourceId.current === activeId &&

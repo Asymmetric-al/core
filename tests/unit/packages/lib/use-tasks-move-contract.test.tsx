@@ -97,7 +97,7 @@ test.each<{
       {
         method: "PATCH",
         path: "/api/missionary/tasks/a",
-        body: { status, place },
+        body: { status, place, expectedVersion: 1 },
       },
     ]);
 
@@ -224,6 +224,7 @@ test.each<{ filter: string; query: TaskQuery }>([
     expect(server.writes[0]?.body).toEqual({
       status: "waiting",
       place: { before_id: "c", after_id: "d" },
+      expectedVersion: 1,
     });
     await act(async () => {
       server.heldWrites[0]?.answer();
@@ -256,6 +257,7 @@ test("a move to the end of a column that has more tasks than are loaded names no
   expect(server.writes[0]?.body).toEqual({
     status: "waiting",
     place: { before_id: "w24", after_id: null },
+    expectedVersion: 1,
   });
   expect(total("waiting")).toBe(31);
   await act(async () => {

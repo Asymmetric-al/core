@@ -190,6 +190,23 @@ export function removeTask(
   return changeLanes(view, (lane) => without(lane, taskId));
 }
 
+export function markTaskVersion(
+  view: LoadedTaskView,
+  taskId: string,
+  row_version: number,
+): LoadedTaskView {
+  return changeLanes(view, (lane) =>
+    lane.tasks.some(({ id }) => id === taskId)
+      ? {
+          ...lane,
+          tasks: lane.tasks.map((task) =>
+            task.id === taskId ? { ...task, row_version } : task,
+          ),
+        }
+      : lane,
+  );
+}
+
 export function settleTask(view: LoadedTaskView, task: Task): LoadedTaskView {
   const shown = loadedTasks(view).some(({ id }) => id === task.id);
 

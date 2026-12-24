@@ -510,10 +510,10 @@ export function DonorTasksView({
         if (deleted === true) {
           deleteReturnFocus.current = null;
           setTaskToDelete(null);
-        } else if (deleted === "not_set_up") {
-          setTaskToDelete(null);
-        } else {
+        } else if (deleted === false) {
           setDeleteError("Could not delete this task. Please try again.");
+        } else {
+          setTaskToDelete(null);
         }
       } catch {
         setDeleteError("Could not delete this task. Please try again.");
@@ -650,6 +650,9 @@ export function DonorTasksView({
           }}
           onSuccess={handleTaskSuccess}
           onNotSetUp={onNotSetUp}
+          onOutOfDate={() => {
+            Promise.resolve(refresh()).catch(() => undefined);
+          }}
           trigger={
             <Button
               ref={addTaskRef}

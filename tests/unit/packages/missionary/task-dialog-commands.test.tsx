@@ -1,0 +1,204 @@
+// @vitest-environment jsdom
+
+import { serveWorkspace } from "../../apps/missionary/layout-shell";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { toast } from "sonner";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
+import type { Task } from "../../../../packages/missionary/types";
+
+const CHANGED =
+  "This task was changed in the meantime. Nothing of yours was saved.";
+
+const task: Task = {
+  id: "task-1",
+  title: "Call Ana",
+  description: "First note",
+  task_type: "call",
+  status: "not_started",
+  priority: "none",
+  sort_key: 1,
+  row_version: 2,
+  is_auto_generated: false,
+  created_at: "2026-12-03T00:00:00Z",
+  updated_at: "2026-12-03T00:00:00Z",
+};
+
+const newest: Task = {
+  ...task,
+  title: "Call Ana and Ben",
+  description: "Second note",
+  row_version: 7,
+};
+
+type Sent = { method: string; key: string | null; body: unknown };
+
+let answers: (() => Response)[] = [];
+let sent: Sent[] = [];
+
+async function answer(init: RequestInit) {
+  sent.push({
+    method: init.method ?? "GET",
+    key: new Headers(init.headers).get("idempotency-key"),
+    body: await new Response(init.body).json(),
+  });
+
+  return (answers.shift() ?? (() => Response.json({ task })))();
+}
+
+beforeEach(() => {
+  answers = [];
+  sent = [];
+  vi.spyOn(toast, "error");
+  vi.spyOn(toast, "success");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  serveWorkspace("missionary-1", (path, init) => {
+    if (path === "/api/missionary/donors?limit=100&offset=0") {
+      return Response.json({ donors: [], hasMore: false, nextOffset: null });
+    }
+
+    return path.startsWith("/api/missionary/tasks") ? answer(init) : undefined;
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function open(editing?: Task) {
+  const props = {
+    onOpenChange: vi.fn<(open: boolean) => void>(),
+    onSuccess: vi.fn<(saved: Task) => void>(),
+    onOutOfDate: vi.fn<() => void>(),
+  };
+
+  await act(async () => {
+    render(<TaskDialog open task={editing} {...props} />);
+  });
+
+  return props;
+}
+
+const title = () => screen.getByRole("textbox", { name: /Title/ });
+
+const type = (value: string) =>
+  fireEvent.change(title(), { target: { value } });
+
+async function save(name: "Create Task" | "Update Task") {
+  const before = sent.length;
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name }));
+  await waitFor(() => expect(sent).toHaveLength(before + 1));
+  await screen.findByRole("button", { name });
+}
+
+test("a create whose answer was lost is sent again with its key, and the next task gets its own", async () => {
+  const { onSuccess, onOutOfDate } = await open();
+  answers = [
+    () => new Response("cut off", { status: 201 }),
+    () => Response.json({ error: "Not now" }, { status: 503 }),
+  ];
+  type("Call Ana");
+  await save("Create Task");
+  expect(toast.error).toHaveBeenLastCalledWith(
+    "We couldn’t tell whether this was saved. Try again: it won’t be saved twice.",
+  );
+  expect(onOutOfDate).toHaveBeenCalledOnce();
+  expect(title()).toHaveProperty("value", "Call Ana");
+  await save("Create Task");
+  expect(onSuccess).not.toHaveBeenCalled();
+  await save("Create Task");
+  expect(onSuccess).toHaveBeenCalledOnce();
+  type("Call Ana");
+  await save("Create Task");
+
+  const keys = sent.map(({ key }) => key);
+  expect(keys[0]).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  expect(keys.slice(1, 3)).toEqual([keys[0], keys[0]]);
+  expect(keys[3]).not.toBe(keys[0]);
+});
+
+test("a refused save starts a new command when it is sent again", async () => {
+  await open();
+  answers = [() => Response.json({ error: "Too long" }, { status: 400 })];
+  type("Call Ana");
+  await save("Create Task");
+  expect(toast.error).toHaveBeenLastCalledWith("Too long");
+  await save("Create Task");
+  expect(sent[1]?.key).not.toBe(sent[0]?.key);
+});
+
+test("keeps what was typed when the task was changed in the meantime, and shows the newest version on request", async () => {
+  const { onSuccess, onOutOfDate } = await open(task);
+  answers = [
+    () =>
+      Response.json(
+        { code: "task_changed", error: CHANGED, task: newest },
+        { status: 409 },
+      ),
+  ];
+  type("Call Ana on Friday");
+  await save("Update Task");
+
+  expect((await screen.findByRole("alert")).textContent).toContain(CHANGED);
+  expect(title()).toHaveProperty("value", "Call Ana on Friday");
+  expect(onSuccess).not.toHaveBeenCalled();
+  expect(onOutOfDate).toHaveBeenCalledOnce();
+  expect(sent[0]?.body).toMatchObject({ expectedVersion: 2 });
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Show the newest version" }),
+  );
+  await waitFor(() =>
+    expect(title()).toHaveProperty("value", "Call Ana and Ben"),
+  );
+  expect(screen.getByRole("textbox", { name: "Description" })).toHaveProperty(
+    "value",
+    "Second note",
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("dialog").querySelector("form"),
+    ),
+  );
+
+  type("Call Ana and Ben on Friday");
+  await save("Update Task");
+  expect(sent[1]?.body).toMatchObject({
+    title: "Call Ana and Ben on Friday",
+    expectedVersion: 7,
+  });
+  expect(sent[1]?.body).not.toHaveProperty("description");
+  expect(sent[1]?.key).not.toBe(sent[0]?.key);
+  expect(onSuccess).toHaveBeenCalledOnce();
+});
+
+test("says so when the task it created has been deleted since", async () => {
+  const { onOpenChange, onSuccess, onOutOfDate } = await open();
+  answers = [() => Response.json({ task: null }, { status: 201 })];
+  type("Call Ana");
+  await save("Create Task");
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).toHaveBeenLastCalledWith(
+    "This task was saved, and has been deleted since.",
+  );
+  expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  expect(onOutOfDate).toHaveBeenCalledOnce();
+  expect(onSuccess).not.toHaveBeenCalled();
+});

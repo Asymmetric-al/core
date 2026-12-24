@@ -310,6 +310,9 @@ function TasksPageActions({
           Promise.resolve(refresh()).catch(() => undefined);
         }}
         onNotSetUp={onNotSetUp}
+        onOutOfDate={() => {
+          Promise.resolve(refresh()).catch(() => undefined);
+        }}
         trigger={
           <Button ref={addTaskRef} disabled={paused}>
             <Plus aria-hidden data-icon="inline-start" />
@@ -1064,11 +1067,11 @@ function useTasksPageController(
           deletionSucceeded.current = true;
           setDeleteDialogOpen(false);
           setTaskToDelete(null);
-        } else if (deleted === "not_set_up") {
+        } else if (deleted === false) {
+          setDeleteError("Could not delete this task. Please try again.");
+        } else {
           setDeleteDialogOpen(false);
           setTaskToDelete(null);
-        } else {
-          setDeleteError("Could not delete this task. Please try again.");
         }
       } catch {
         setDeleteError("Could not delete this task. Please try again.");
