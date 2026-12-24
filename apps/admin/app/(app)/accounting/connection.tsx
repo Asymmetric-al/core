@@ -36,7 +36,7 @@ function Problem({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">{title}</AlertTitle>
+      <AlertTitle>{title}</AlertTitle>
       <AlertDescription>{children}</AlertDescription>
     </Alert>
   );
@@ -91,6 +91,10 @@ function ConnectionContent({
   const { candidate, connection, legalEntityId, legalEntityName } = answer;
   const returned = result ? resultWords(result, answer) : null;
   const leaving = begin.isPending || begin.isSuccess;
+  const problemsId = useId();
+  const confirmProblem = connection ? null : confirm.error;
+  const hasProblem = Boolean(returned || begin.error || confirmProblem);
+  const describedBy = hasProblem ? problemsId : undefined;
 
   const start = () => {
     onStep();
@@ -98,8 +102,8 @@ function ConnectionContent({
     begin.mutate(legalEntityId);
   };
 
-  const problems = (
-    <>
+  const problems = hasProblem ? (
+    <div id={problemsId} className="flex flex-col gap-4">
       {returned ? (
         <Problem title={returned.title}>{returned.description}</Problem>
       ) : null}
@@ -108,19 +112,19 @@ function ConnectionContent({
           {isNotAllowed(begin.error) ? NOT_ALLOWED : begin.error.message}
         </Problem>
       ) : null}
-      {confirm.error && !connection ? (
+      {confirmProblem ? (
         <Problem
           title={
-            isUnknownOutcome(confirm.error)
+            isUnknownOutcome(confirmProblem)
               ? "The connection isn’t confirmed"
               : "The company wasn’t connected"
           }
         >
-          {isNotAllowed(confirm.error) ? NOT_ALLOWED : confirm.error.message}
+          {isNotAllowed(confirmProblem) ? NOT_ALLOWED : confirmProblem.message}
         </Problem>
       ) : null}
-    </>
-  );
+    </div>
+  ) : null;
 
   if (connection) {
     return (
@@ -181,6 +185,7 @@ function ConnectionContent({
                   attemptId: candidate.attemptId,
                 });
               }}
+              aria-describedby={describedBy}
               disabled={confirm.isPending || leaving}
               focusableWhenDisabled
             >
@@ -189,6 +194,7 @@ function ConnectionContent({
             <Button
               variant="outline"
               onClick={start}
+              aria-describedby={describedBy}
               disabled={confirm.isPending || leaving}
               focusableWhenDisabled
             >
@@ -227,6 +233,7 @@ function ConnectionContent({
         <Button
           className="self-start"
           onClick={start}
+          aria-describedby={describedBy}
           disabled={leaving}
           focusableWhenDisabled
         >

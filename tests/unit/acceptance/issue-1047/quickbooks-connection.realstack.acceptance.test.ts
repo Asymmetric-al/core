@@ -22,10 +22,7 @@ import {
   role,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
-import {
-  insertOutsideBooks,
-  rowsOf,
-} from "../issue-3702/native-books-harness";
+import { insertOutsideBooks, rowsOf } from "../issue-3702/native-books-harness";
 import {
   leftovers,
   removeTenantsAndLogins,
@@ -241,9 +238,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(first.outcome).toBe("applied");
 
         for (const again of [command, confirming(candidate.attemptId)]) {
-          await expect(
-            world.service.confirmConnection(again),
-          ).resolves.toEqual({ ...first, outcome: "exact_replay" });
+          await expect(world.service.confirmConnection(again)).resolves.toEqual(
+            { ...first, outcome: "exact_replay" },
+          );
         }
 
         await expect(
@@ -495,7 +492,11 @@ describe.skipIf(!ADMIN_URL)(
           world.intuit,
         );
 
-        const review = await reviewed({ service, intuit: world.intuit }, second);
+        const review = await reviewed(
+          { service, intuit: world.intuit },
+          second,
+        );
+
         await expect(
           service.confirmConnection(confirming(review.candidate.attemptId)),
         ).resolves.toMatchObject({ outcome: "applied" });
@@ -519,7 +520,12 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it.each(["lost_answer", "refuses_code", "company_down", "unreadable"] as const)(
+    it.each([
+      "lost_answer",
+      "refuses_code",
+      "company_down",
+      "unreadable",
+    ] as const)(
       "ends the sign-in when the provider fails with %s, and never tries the code twice",
       async (trouble) => {
         await inWorld(async (world) => {
@@ -585,9 +591,10 @@ describe.skipIf(!ADMIN_URL)(
         await expect(world.service.beginConnection({})).resolves.toEqual(
           refused("books_exist"),
         );
-        await expect(
-          connectionEffects(db, [world.tenant]),
-        ).resolves.toEqual({ ...NOTHING, destinations: 1 });
+        await expect(connectionEffects(db, [world.tenant])).resolves.toEqual({
+          ...NOTHING,
+          destinations: 1,
+        });
       });
     });
 
@@ -617,9 +624,11 @@ describe.skipIf(!ADMIN_URL)(
         await expect(connectionEffects(db, [other.tenant])).resolves.toEqual(
           NOTHING,
         );
-        await expect(rowsOf(db, ATTEMPTS, [other.tenant])).resolves.toMatchObject(
-          [{ status: "failed", sealed_credentials: null }],
-        );
+        await expect(
+          rowsOf(db, ATTEMPTS, [other.tenant]),
+        ).resolves.toMatchObject([
+          { status: "failed", sealed_credentials: null },
+        ]);
 
         const told = JSON.stringify(await auditActions(db, other));
 
@@ -683,6 +692,79 @@ describe.skipIf(!ADMIN_URL)(
         await expect(connectionEffects(db, [world.tenant])).resolves.toEqual(
           NOTHING,
         );
+      });
+    });
+
+    it("refuses a return after connecting is switched off, before anyone asks QuickBooks", async () => {
+      await inWorld(async (world) => {
+        const realm = world.intuit.addCompany({ name: "Hope Mission" });
+        const answer = world.intuit.allow(await begun(world.service), realm);
+        const before = await attemptsOf(world);
+        await letBooksConnect(db, false);
+
+        await expect(world.service.finishConnection(answer)).resolves.toEqual(
+          refused("not_available"),
+        );
+        expect(world.intuit.calls).toEqual([]);
+        await expect(attemptsOf(world)).resolves.toEqual(before);
+      });
+    });
+
+    it("keeps nothing when connecting is switched off while QuickBooks answers", async () => {
+      await inWorld(async (world) => {
+        const realm = world.intuit.addCompany({ name: "Hope Mission" });
+        const answer = world.intuit.allow(await begun(world.service), realm);
+
+        const { provider } = world.intuit;
+
+        const interrupted = connectionServiceFor(db, world.signedIn, {
+          ...world.intuit,
+          provider: {
+            ...provider,
+            readCompany: async (...asked) => {
+              const company = await provider.readCompany(...asked);
+              await letBooksConnect(db, false);
+
+              return company;
+            },
+          },
+        });
+
+        await expect(interrupted.finishConnection(answer)).resolves.toEqual(
+          refused("not_available"),
+        );
+        const [row] = await attemptsOf(world);
+        expect(row).toMatchObject({
+          external_id: null,
+          sealed_credentials: null,
+        });
+        await expect(connectionEffects(db, [world.tenant])).resolves.toEqual(
+          NOTHING,
+        );
+      });
+    });
+
+    it("does not answer another person's repeat of a confirmation", async () => {
+      await inWorld(async (world) => {
+        const realm = world.intuit.addCompany({ name: "Hope Mission" });
+        const { candidate } = await reviewed(world, realm);
+        const command = confirming(candidate.attemptId);
+        await expect(
+          world.service.confirmConnection(command),
+        ).resolves.toMatchObject({ outcome: "applied" });
+
+        const colleague = await staff(db, world, "finance");
+        await grantAllEntities(db, colleague);
+
+        const other = connectionServiceFor(
+          db,
+          await signIn(db, colleague),
+          world.intuit,
+        );
+
+        await expect(other.confirmConnection(command)).resolves.toEqual({
+          outcome: "semantic_conflict",
+        });
       });
     });
 

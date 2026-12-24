@@ -264,12 +264,22 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
       window,
       Object.assign(new Event("pageshow"), { persisted: true }),
     );
-    await expect(view.findByRole("button", { name: SIGN_IN })).resolves.toBeTruthy();
+    await expect(
+      view.findByRole("button", { name: SIGN_IN }),
+    ).resolves.toBeTruthy();
   });
 
   it.each([
-    ["the route's own sentence", () => refused("not_available", "Not yet.", 409), "Not yet."],
-    ["that nothing was connected when the answer is lost", () => lost, /Nothing was connected/u],
+    [
+      "the route's own sentence",
+      () => refused("not_available", "Not yet.", 409),
+      /Not yet\./u,
+    ],
+    [
+      "that nothing was connected when the answer is lost",
+      () => lost,
+      /Nothing was connected/u,
+    ],
     [
       "who can help when the right is missing",
       () => json({ error: "Forbidden" }, { status: 403 }),
@@ -284,7 +294,9 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     expect(alert.getByText("The sign-in didn’t start")).toBeTruthy();
     expect(alert.getByText(words)).toBeTruthy();
     expect(left).not.toHaveBeenCalled();
-    expect(view.getByRole("button", { name: SIGN_IN })).toBeTruthy();
+    expect(
+      view.getByRole("button", { name: SIGN_IN, description: words }),
+    ).toBeTruthy();
   });
 
   it("tells a person without the right who can connect it", async () => {
@@ -321,7 +333,9 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     answers.connection = found(connected);
     press(view, CONNECT);
 
-    await expect(view.findByText("Connected, setup not finished")).resolves.toBeTruthy();
+    await expect(
+      view.findByText("Connected, setup not finished"),
+    ).resolves.toBeTruthy();
     await focused();
     expect(view.getByText("Live company")).toBeTruthy();
     expect(view.getByText(/isn’t ready for accounting yet/u)).toBeTruthy();
@@ -341,7 +355,9 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     answers.confirm = lost;
     const view = await section();
     press(view, CONNECT);
-    await expect(view.findByText("The connection isn’t confirmed")).resolves.toBeTruthy();
+    await expect(
+      view.findByText("The connection isn’t confirmed"),
+    ).resolves.toBeTruthy();
     await focused();
 
     answers.confirm = usual.confirm;
@@ -356,7 +372,9 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     const view = await section();
     answers.connection = found(connected);
     press(view, CONNECT);
-    await expect(view.findByText("Connected, setup not finished")).resolves.toBeTruthy();
+    await expect(
+      view.findByText("Connected, setup not finished"),
+    ).resolves.toBeTruthy();
     expect(view.queryByRole("alert")).toBeNull();
   });
 
@@ -370,7 +388,9 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     const view = await section();
     answers.connection = found(open);
     press(view, CONNECT);
-    await expect(view.findByText(CONNECTION_REFUSED.destination_conflict)).resolves.toBeTruthy();
+    await expect(
+      view.findByText(CONNECTION_REFUSED.destination_conflict),
+    ).resolves.toBeTruthy();
     expect(view.getByRole("button", { name: SIGN_IN })).toBeTruthy();
   });
 

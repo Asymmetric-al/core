@@ -31,7 +31,7 @@ export function resultWords(
 
   if (result === "review") {
     return {
-      title: "The sign-in isn’t waiting for you any more",
+      title: "This sign-in is over",
       description: "It ended or was replaced by a later one. Start again.",
     };
   }

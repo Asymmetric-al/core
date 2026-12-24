@@ -839,7 +839,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expectNoSidewaysScroll(page);
     await funds.getByRole("button", { name: "Use this mapping" }).click();
     await expect(
-      funds.getByRole("alert").filter({ hasText: "Something is missing" }),
+      funds.getByRole("alert").filter({ hasText: "Check the reason" }),
     ).toBeFocused();
     await expectAccessible(page);
     await capture(page, "mapping-reason-missing", funds);
@@ -955,7 +955,9 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(
       quickbooks.getByText("Test company, not your real books"),
     ).toBeVisible();
-    await expect(quickbooks.getByText(entity.name, { exact: true })).toBeVisible();
+    await expect(
+      quickbooks.getByText(entity.name, { exact: true }),
+    ).toBeVisible();
 
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: 800 });
