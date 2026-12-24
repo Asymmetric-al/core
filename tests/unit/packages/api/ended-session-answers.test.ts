@@ -274,6 +274,33 @@ describe.each(ROUTES)(
 );
 
 describe("the shared resolver on a refused scope (AL-2671, FR-158)", () => {
+  it("names the ended session when the page names its organization and no assignment", async () => {
+    await expect(
+      toldBy(await ask(readNotes, { "x-asym-assignment": "" })),
+    ).resolves.toEqual({
+      status: 401,
+      refused: null,
+      code: "SESSION_EXPIRED",
+      cookies: [expect.stringMatching(MARKER)],
+    });
+  });
+
+  it("does not call the scope refused as well when it names the ended session", async () => {
+    const response = await ask(async (request) =>
+      Response.json(await getAuthContext(request)),
+    );
+
+    const context = z
+      .object({
+        assignmentDenial: z.string(),
+        scopeRefused: z.boolean().optional(),
+      })
+      .parse(await response.json());
+
+    expect(context.assignmentDenial).toBe("session_ended");
+    expect(context.scopeRefused ?? false).toBe(false);
+  });
+
   it("keeps the scope refused when the row it can still see is another kind of membership, although the session ended", async () => {
     database.rows = [row(CARE_ROW, TENANT, "donor")];
 

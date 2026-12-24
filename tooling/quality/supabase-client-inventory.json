@@ -1012,7 +1012,7 @@
   {
     "file": "packages/api/src/auth/activity.ts",
     "scope": "production",
-    "line": 45,
+    "line": 48,
     "column": 36,
     "kind": "call",
     "name": "createClient",
