@@ -500,7 +500,10 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           fieldAccountsFor(db, org.finance).service.getDoorway({}),
         ).resolves.toMatchObject({ outcome: "found" });
-        await db.query(insideOneTransaction(NEXT_MIGRATION));
+
+        for (const later of LATER_MIGRATIONS.toReversed()) {
+          await db.query(insideOneTransaction(later));
+        }
       });
     });
   },
