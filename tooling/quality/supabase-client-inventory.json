@@ -10409,6 +10409,33 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2683/second-copy.localstack.test.ts",
+    "scope": "test",
+    "line": 169,
+    "column": 33,
+    "kind": "call",
+    "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2683/second-copy.localstack.test.ts",
+    "scope": "test",
+    "line": 291,
+    "column": 26,
+    "kind": "call",
+    "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2683/second-copy.localstack.test.ts",
+    "scope": "test",
+    "line": 453,
+    "column": 26,
+    "kind": "call",
+    "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2685/al2671-unconfirmed-monthly-requests.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 101,
