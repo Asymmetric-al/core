@@ -58,7 +58,6 @@ import {
   rowsOf,
   setTaxTimeZone,
   start,
-  startedSide,
   whileBooksCanStart,
   withTwoBookSessions,
 } from "./native-books-harness";
@@ -70,18 +69,15 @@ import {
   callOpenings,
   carried,
   changeOfGift,
-  disputeOf,
   findingsOf,
   giftToFund,
   keep,
   kept,
-  onlineGift,
   open,
   opened,
   openingOrg,
   packageAt,
   packageOf,
-  refundOf,
   rowsIn,
   sampleOpening,
   save,
@@ -328,23 +324,130 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("forgets who worked on balances that were given up", async () => {
-        await inTx(db, async () => {
-          const { org, fund } = await openingOrg(db);
-          const admin = await staff(db, org, "admin");
-          expect((await asCaller(db, admin, SEPARATE)).ok).toBe(true);
-          const colleague = await staff(db, org, "finance");
+      const threePeople = async () => {
+        const { org, fund } = await openingOrg(db);
+        const admin = await staff(db, org, "admin");
+        expect((await asCaller(db, admin, SEPARATE)).ok).toBe(true);
 
-          const first = await saved(db, org, simple(fund), {
-            who: colleague,
-          });
+        const [writer, other, third] = [
+          await staff(db, org, "finance"),
+          await staff(db, org, "finance"),
+          await staff(db, org, "finance"),
+        ];
 
+        const givenUp = async (who: typeof writer, lines: JsonObject[]) => {
+          const preparation = await saved(db, org, lines, { who });
           await expect(
-            abandon(db, org, { p_preparation: first }),
+            abandon(db, org, { p_preparation: preparation }, who),
           ).resolves.toMatchObject({ data: { outcome: "applied" } });
+        };
+
+        const approves = async (who: typeof writer) => {
+          await db.query("SAVEPOINT unopened");
+          const { data } = await open(db, org, {}, who);
+          await role(db, null);
+          await db.query("ROLLBACK TO SAVEPOINT unopened");
+
+          return data;
+        };
+
+        return { org, fund, writer, other, third, givenUp, approves };
+      };
+
+      const SECOND = refused("opening_second_person_needed");
+
+      it("counts who wrote the balances after they were given up and somebody else brought them in again", async () => {
+        await inTx(db, async () => {
+          const { org, fund, writer, other, third, givenUp, approves } =
+            await threePeople();
+
+          await givenUp(writer, simple(fund));
+          await saved(db, org, simple(fund), { attested: true, who: other });
+
+          await expect(approves(writer)).resolves.toEqual(SECOND);
+          await expect(approves(other)).resolves.toEqual(SECOND);
+          await expect(approves(third)).resolves.toMatchObject({
+            outcome: "applied",
+          });
+        });
+      });
+
+      it("counts one line somebody wrote, however many others are new", async () => {
+        await inTx(db, async () => {
+          const { org, fund, writer, other, givenUp, approves } =
+            await threePeople();
+
+          await givenUp(writer, simple(fund));
+          await givenUp(other, simple(fund, 300));
+          await saved(
+            db,
+            org,
+            [
+              carried(BANK, fund, 100_000),
+              carried("1050", fund, 5),
+              carried(NET_ASSETS, fund, -100_005),
+            ],
+            { attested: true },
+          );
+
+          await expect(approves(writer)).resolves.toEqual(SECOND);
+          await expect(approves(other)).resolves.toMatchObject({
+            outcome: "applied",
+          });
+        });
+      });
+
+      it("doesn't count somebody who only carried another person's lines along", async () => {
+        await inTx(db, async () => {
+          const { org, fund, writer, other, givenUp, approves } =
+            await threePeople();
+
+          await saved(db, org, simple(fund), { who: writer });
+          await givenUp(other, [...simple(fund), carried("1050", fund, 5)]);
           await saved(db, org, simple(fund), { attested: true });
-          await expect(open(db, org, {}, colleague)).resolves.toMatchObject({
-            data: { outcome: "applied" },
+
+          await expect(approves(other)).resolves.toMatchObject({
+            outcome: "applied",
+          });
+          await expect(approves(writer)).resolves.toEqual(SECOND);
+        });
+      });
+
+      it("leaves a new start free: other numbers, another Fund, another side, or nothing at all", async () => {
+        await inTx(db, async () => {
+          const { org, fund, writer, givenUp, approves } = await threePeople();
+          const wells = await addFund(db, org);
+
+          const noBalance = {
+            ...carried("1050", fund, 0),
+            closing_balance: 5,
+            reason: "Closed last year.",
+          };
+
+          await givenUp(writer, [
+            carried(BANK, fund, -100_000),
+            carried(NET_ASSETS, fund, 100_000),
+            carried(BANK, wells, 70_000),
+            noBalance,
+          ]);
+          await saved(
+            db,
+            org,
+            [
+              ...simple(fund),
+              ...simple(wells, 80_000),
+              noBalance,
+              {
+                ...carried("1300", fund, 0),
+                closing_balance: -5,
+                reason: "Closed last year.",
+              },
+            ],
+            { attested: true },
+          );
+
+          await expect(approves(writer)).resolves.toMatchObject({
+            outcome: "applied",
           });
         });
       });
@@ -398,126 +501,28 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      const LAST_MOMENT_BEFORE = `${OPENING}T04:59:59Z`;
-
-      const FIRST_MOMENT = `${OPENING}T05:00:00Z`;
-
-      const inNewYork = async () => {
-        const { org, side } = await startedSide(db);
-        const { fund } = await ready({}, org);
-        await setTaxTimeZone(db, org.entity, "America/New_York");
-        const gift = await onlineGift(db, side, org, fund, "2025-06-30");
-
-        return { org, side, gift };
-      };
-
-      type Changed = Awaited<ReturnType<typeof inNewYork>>;
-
-      const answersAround = async (
-        change: (at: string, changed: Changed) => Promise<void>,
-      ) => {
-        const changed = await inNewYork();
-        await db.query("SAVEPOINT unchanged");
-        await change(FIRST_MOMENT, changed);
-        const { data: since } = await open(db, changed.org);
-        await role(db, null);
-        await db.query("ROLLBACK TO SAVEPOINT unchanged");
-        await change(LAST_MOMENT_BEFORE, changed);
-        const { data: before } = await open(db, changed.org);
-
-        return { since, before };
-      };
-
-      const STOPS_ONLY_SINCE = {
-        since: refused("gift_changes_since_opening"),
-        before: { outcome: "applied" },
-      };
-
       it.each([
-        ["refund_reversal", -100],
-        ["refund_reinstatement", 100],
-        ["dispute_reversal", -100],
-        ["dispute_reinstatement", 100],
         ["correction_delta", 100],
         ["void", -100],
         ["write_off", -100],
       ] as const)(
-        "refuses while an earlier gift has a %s since the opening, and not for one the day before",
+        "refuses while staff made a %s on an earlier gift since the opening, and not for one the day before (written by hand, as Giving dates it today)",
         async (kind, amount) => {
           await inTx(db, async () => {
-            await expect(
-              answersAround(async (at, { gift }) => {
-                await changeOfGift(db, gift.gift, kind, amount, at);
-              }),
-            ).resolves.toMatchObject(STOPS_ONLY_SINCE);
-          });
-        },
-      );
-
-      it.each(["open", "lost", "won"] as const)(
-        "refuses while a dispute that is %s came up since the opening, and not for one the day before",
-        async (status) => {
-          await inTx(db, async () => {
-            await expect(
-              answersAround(async (at, { side, gift }) => {
-                await disputeOf(db, side, gift, status, { from: at });
-              }),
-            ).resolves.toMatchObject(STOPS_ONLY_SINCE);
-          });
-        },
-      );
-
-      it.each(["lost", "won"] as const)(
-        "refuses while an earlier dispute was %s since the opening",
-        async (status) => {
-          await inTx(db, async () => {
-            const { org, side, gift } = await inNewYork();
-            await disputeOf(db, side, gift, status, {
-              from: LAST_MOMENT_BEFORE,
-              until: FIRST_MOMENT,
+            const { org, fund } = await ready();
+            await setTaxTimeZone(db, org.entity, "America/New_York");
+            const gift = await giftToFund(db, org, fund, "2025-06-30");
+            await db.query("SAVEPOINT unchanged");
+            await changeOfGift(db, gift, kind, amount, `${OPENING}T05:00:00Z`);
+            expect((await open(db, org)).data).toEqual(
+              refused("gift_changes_since_opening"),
+            );
+            await role(db, null);
+            await db.query("ROLLBACK TO SAVEPOINT unchanged");
+            await changeOfGift(db, gift, kind, amount, `${OPENING}T04:59:59Z`);
+            expect((await open(db, org)).data).toMatchObject({
+              outcome: "applied",
             });
-            await expect(open(db, org)).resolves.toMatchObject({
-              data: refused("gift_changes_since_opening"),
-            });
-          });
-        },
-      );
-
-      it("opens while an earlier dispute is still open, however new its last message is", async () => {
-        await inTx(db, async () => {
-          const { org, side, gift } = await inNewYork();
-          await disputeOf(db, side, gift, "open", {
-            from: LAST_MOMENT_BEFORE,
-            until: FIRST_MOMENT,
-          });
-          await expect(open(db, org)).resolves.toMatchObject({
-            data: { outcome: "applied" },
-          });
-        });
-      });
-
-      it.each(["warning", "closed"] as const)(
-        "doesn't count a dispute that is only %s",
-        async (status) => {
-          await inTx(db, async () => {
-            const { org, side, gift } = await inNewYork();
-            await disputeOf(db, side, gift, status, { from: FIRST_MOMENT });
-            await expect(open(db, org)).resolves.toMatchObject({
-              data: { outcome: "applied" },
-            });
-          });
-        },
-      );
-
-      it.each(["pending", "confirmed"] as const)(
-        "refuses while a refund since the opening is %s and not yet on the gift",
-        async (state) => {
-          await inTx(db, async () => {
-            await expect(
-              answersAround(async (at, { side, gift }) => {
-                await refundOf(db, side, gift, state, at);
-              }),
-            ).resolves.toMatchObject(STOPS_ONLY_SINCE);
           });
         },
       );
@@ -525,6 +530,7 @@ describe.skipIf(!ADMIN_URL)(
       it.each([
         ["accounting_gift_disputes", "$1, $2"],
         ["accounting_gift_changes_since", "$1, $2, DATE '2026-01-01'"],
+        ["accounting_gift_changes_unfinished", "$1, $2, DATE '2026-01-01'"],
         ["accounting_gifts_left", "$1, $2, DATE '2026-01-01', NULL"],
       ])(
         "answers %s only for the organization that is entered",
@@ -546,16 +552,6 @@ describe.skipIf(!ADMIN_URL)(
           });
         },
       );
-
-      it("doesn't count a refund that failed", async () => {
-        await inTx(db, async () => {
-          const { org, side, gift } = await inNewYork();
-          await refundOf(db, side, gift, "failed", FIRST_MOMENT);
-          await expect(open(db, org)).resolves.toMatchObject({
-            data: { outcome: "applied" },
-          });
-        });
-      });
 
       it("refuses books that have been kept elsewhere through a connection", async () => {
         await inTx(db, async () => {

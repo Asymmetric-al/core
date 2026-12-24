@@ -32,7 +32,6 @@ import {
   booksOf,
   prepare,
   rowsOf,
-  startedSide,
 } from "./native-books-harness";
 import {
   BANK,
@@ -43,12 +42,10 @@ import {
   callOpenings,
   carried,
   changeOfGift,
-  disputeOf,
   findingsOf,
   giftToFund,
   keep,
   kept,
-  onlineGift,
   open,
   opened,
   openingOrg,
@@ -414,7 +411,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
 
     const LAST_DAY = `${LAST_OPENING.slice(0, 4)}-12-31T12:00:00Z`;
 
-    it("refuses more than what is left of the gift in that Fund", async () => {
+    it("refuses more than what is left of the gift in that Fund (corrections by hand, as Giving dates them today)", async () => {
       await inTx(db, async () => {
         const { org, fund } = await openingOrg(db);
         const gift = await giftToFund(db, org, fund, YEAR_BEFORE, 50_000);
@@ -436,13 +433,13 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
         await changeOfGift(
           db,
           gift,
-          "refund_reversal",
+          "correction_delta",
           -20_000,
           `${OPENING}T12:00:00Z`,
         );
         await expect(naming(-50_000)).resolves.toEqual([]);
 
-        await changeOfGift(db, gift, "refund_reversal", -20_000, LAST_DAY);
+        await changeOfGift(db, gift, "correction_delta", -20_000, LAST_DAY);
         await expect(naming(-30_000)).resolves.toEqual([]);
         await expect(naming(-30_001)).resolves.toEqual([
           { reason: "gift_amount_too_large", line: 2, amount: 1 },
@@ -450,22 +447,17 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
       });
     });
 
-    it("counts what went back in one Fund against that Fund alone", async () => {
+    it("counts a correction in one Fund against that Fund alone (by hand, as Giving dates it today)", async () => {
       await inTx(db, async () => {
         const { org, fund } = await openingOrg(db);
         const wells = await addFund(db, org);
 
-        const gift = await giftToFund(
-          db,
-          org,
-          fund,
-          YEAR_BEFORE,
-          50_000,
-          null,
-          { fund: wells, amount: 30_000 },
-        );
+        const gift = await giftToFund(db, org, fund, YEAR_BEFORE, 50_000, {
+          fund: wells,
+          amount: 30_000,
+        });
 
-        await changeOfGift(db, gift, "refund_reversal", -20_000, LAST_DAY);
+        await changeOfGift(db, gift, "correction_delta", -20_000, LAST_DAY);
 
         const naming = async (of: string, balance: number) =>
           await findingsOf(db, org, [
@@ -481,7 +473,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
       });
     });
 
-    it("refuses any balance on a gift that went back in full", async () => {
+    it("refuses any balance on a gift that was voided (by hand, as Giving dates it today)", async () => {
       await inTx(db, async () => {
         const { org, fund } = await openingOrg(db);
         const gift = await giftToFund(db, org, fund, YEAR_BEFORE, 100_000);
@@ -816,85 +808,28 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
       });
     });
 
-    it("takes off what went back before the opening", async () => {
+    it("takes off what staff corrected before the opening (by hand, as Giving dates it today)", async () => {
       await inTx(db, async () => {
         const { org, fund } = await openingOrg(db);
         const other = await addFund(db, org);
         const part = await giftToFund(db, org, fund, YEAR_BEFORE, 700);
         const whole = await giftToFund(db, org, other, YEAR_BEFORE, 300);
         const at = `${YEAR_BEFORE}T12:00:00Z`;
-        await changeOfGift(db, part, "refund_reversal", -200, at);
+        await changeOfGift(db, part, "correction_delta", -200, at);
         await changeOfGift(
           db,
           part,
-          "refund_reversal",
+          "correction_delta",
           -50,
           `${OPENING}T12:00:00Z`,
         );
-        await changeOfGift(db, whole, "refund_reversal", -300, at);
+        await changeOfGift(db, whole, "correction_delta", -300, at);
         const preparation = await saved(db, org, []);
         await expect(packageAt(db, org, preparation)).resolves.toMatchObject({
           gifts_before: [
             { fund_id: fund, fund_name: "Clean water", gifts: 1, amount: 500 },
           ],
         });
-      });
-    });
-
-    it("lists the open disputes on earlier gifts that no line names", async () => {
-      await inTx(db, async () => {
-        const { org: started, side } = await startedSide(db);
-        const { org, fund } = await openingOrg(db, {}, started);
-        const early = `${YEAR_BEFORE}T12:00:00Z`;
-
-        const given = async (date = YEAR_BEFORE) =>
-          await onlineGift(db, side, org, fund, date);
-
-        const [first, second, won, late, since] = [
-          await given(),
-          await given(),
-          await given(),
-          await given(),
-          await given(OPENING),
-        ];
-
-        await disputeOf(db, side, first, "open", { from: early });
-        await disputeOf(db, side, second, "open", { from: early });
-        await disputeOf(db, side, won, "won", { from: early });
-        await disputeOf(db, side, late, "open", {
-          from: `${OPENING}T12:00:00Z`,
-        });
-        await disputeOf(db, side, since, "open", { from: early });
-
-        const disputesWith = async (lines: JsonObject[]) =>
-          rowsIn(
-            (await packageAt(db, org, await saved(db, org, lines)))
-              .open_disputes,
-          );
-
-        const listed = ({ gift, amount }: typeof first) => ({
-          gift_id: gift,
-          gift_date: YEAR_BEFORE,
-          amount,
-        });
-
-        const naming = (gift_id: string, account = DISPUTED) =>
-          carried(account, fund, 100, { gift_id });
-
-        const all = await disputesWith([]);
-        expect(all).toHaveLength(2);
-        expect(all).toEqual(
-          expect.arrayContaining([listed(first), listed(second)]),
-        );
-        await expect(disputesWith([naming(first.gift)])).resolves.toEqual([
-          listed(second),
-        ]);
-        await expect(
-          disputesWith([naming(first.gift), naming(second.donation)]),
-        ).resolves.toEqual([]);
-        await expect(
-          disputesWith([naming(first.gift, HELD)]),
-        ).resolves.toHaveLength(2);
       });
     });
 

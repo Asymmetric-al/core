@@ -17,7 +17,12 @@ import { inDollars } from "./amounts";
 import { counted } from "./bank-words";
 import { Day } from "./moment";
 import { disputesId } from "./opening-missing";
-import { accountTitle, balanceWords, excessWords } from "./opening-words";
+import {
+  accountTitle,
+  balanceWords,
+  disputeWords,
+  excessWords,
+} from "./opening-words";
 
 import type { OpeningReview } from "@asym/api/admin/accounting/opening-answer";
 
@@ -218,6 +223,32 @@ export function GiftsBefore({ review, nameOf }: LookProps) {
   );
 }
 
+function DisputedGift({
+  giftId,
+  giftDate,
+  reference,
+}: OpeningReview["openDisputes"][number]) {
+  return giftId === null ? (
+    <>
+      <p>
+        A gift of <Day on={giftDate} /> that isn’t posted yet
+      </p>
+      <p className="text-muted-foreground">
+        It has no page in Asym yet. On the line, answer that the gift is only in
+        your own records, and put this reference into its name:
+      </p>
+      <p className="select-all">{reference}</p>
+    </>
+  ) : (
+    <Link
+      href={`/contributions/${giftId}`}
+      className="underline underline-offset-4"
+    >
+      Open the gift of <Day on={giftDate} />
+    </Link>
+  );
+}
+
 export function OpenDisputes({
   id,
   review: { openDisputes },
@@ -239,32 +270,30 @@ export function OpenDisputes({
           tabIndex={-1}
           className="text-sm font-medium outline-none"
         >
-          Open disputes that no line names
+          Open disputes that your balances don’t hold in full
         </h3>
         <p className="text-sm text-muted-foreground">
           Asym knows of these open disputes on gifts from before the opening.
           Check whether your balances hold the money each one keeps back, and
-          name the gift on that line. Asym doesn’t add it for you.
+          name the gift on that line. Asym doesn’t add it for you, and lists it
+          here until your lines hold the whole amount.
         </p>
       </div>
       <ul
         aria-labelledby={headingId}
         className="flex flex-col divide-y divide-border text-sm"
       >
-        {openDisputes.map(({ giftId, giftDate, amount }, index) => (
+        {openDisputes.map((dispute, index) => (
           <li
-            key={`${giftId}-${index}`}
+            key={`${dispute.reference}-${index}`}
             className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2"
           >
-            <span className="min-w-0 wrap-anywhere">
-              <Link
-                href={`/contributions/${giftId}`}
-                className="underline underline-offset-4"
-              >
-                Open the gift of <Day on={giftDate} />
-              </Link>
+            <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+              <DisputedGift {...dispute} />
+            </div>
+            <span className="tabular-nums wrap-anywhere">
+              {disputeWords(dispute)}
             </span>
-            <span className="tabular-nums">{inDollars(amount)} disputed</span>
           </li>
         ))}
       </ul>

@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { JsonObject } from "@asym/database/types";
 import type { Client } from "pg";
 
+import { effectsKit } from "../issue-1041/accounting-effects-harness";
+import type { Books } from "../issue-1041/accounting-effects-harness";
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
 import { storedFile } from "../issue-1086/bank-evidence-harness";
 import {
@@ -13,9 +15,8 @@ import {
 } from "../issue-2681/postgres-result";
 import {
   asCaller,
-  giftIntake,
-  paymentIntent,
-  recordReference,
+  claimEvent,
+  outcomeOf,
   role,
   storeEvent,
 } from "../issue-2681/wp8a-rest2a-harness";
@@ -313,7 +314,6 @@ export async function giftToFund(
   fund: string,
   date: string,
   amount = 5000,
-  donation: string | null = null,
   second: { fund: string; amount: number } | null = null,
 ) {
   const donor = await addDonor(db, org.tenant);
@@ -321,8 +321,8 @@ export async function giftToFund(
   await db.query(
     `INSERT INTO public.posted_gifts
        (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
-        amount, fee_cover_amount_cents, currency, gift_date, receipt_eligibility, posted_by_mode, donation_id)
-     VALUES ($1, $2, $3, 'manual', $4, $5, $7, 0, 'usd', $6, 'eligible', 'human', $8)`,
+        amount, fee_cover_amount_cents, currency, gift_date, receipt_eligibility, posted_by_mode)
+     VALUES ($1, $2, $3, 'manual', $4, $5, $7, 0, 'usd', $6, 'eligible', 'human')`,
     [
       gift,
       org.tenant,
@@ -331,7 +331,6 @@ export async function giftToFund(
       org.entity,
       date,
       amount + (second?.amount ?? 0),
-      donation,
     ],
   );
   await db.query(
@@ -372,96 +371,130 @@ export async function changeOfGift(
   );
 }
 
-export async function onlineGift(
-  db: Client,
-  side: Side,
-  org: Org,
-  fund: string,
-  date: string,
-) {
-  const { donationId, amount } = await giftIntake(db, side);
-  const pi = paymentIntent();
-  await recordReference(db, donationId, pi);
-  await db.query(
-    "UPDATE public.donations SET status = 'completed', gift_date = $2 WHERE id = $1",
-    [donationId, date],
-  );
-  const gift = await giftToFund(db, org, fund, date, amount, donationId);
+export const secondsAt = (at: string) => Math.floor(Date.parse(at) / 1000);
 
-  return { gift, donation: donationId, pi, amount };
-}
+export type Told = {
+  status: string;
+  cents: number;
+  at: string;
+  created?: string;
+  id?: string;
+  worked?: boolean;
+};
 
-type OnlineGift = Awaited<ReturnType<typeof onlineGift>>;
+export function givingKit(db: Client) {
+  let now = "2025-06-30T12:00:00Z";
+  const kit = effectsKit(db, () => secondsAt(now));
 
-const secondsAt = (at: string) => Math.floor(Date.parse(at) / 1000);
+  async function given(
+    org: Books,
+    at: string,
+    lines = [{ amount: 10_000, fund: org.fund }],
+  ) {
+    now = at;
+    const stage = await kit.stage(org, org.admin, { lines });
+    await kit.clearHolds(org.admin, stage.stageId);
 
-export async function disputeOf(
-  db: Client,
-  side: Side,
-  { donation, pi, amount }: OnlineGift,
-  status: "warning" | "closed" | "open" | "lost" | "won",
-  { from, until = from }: { from: string; until?: string },
-) {
-  const event = await storeEvent(db, side, {
-    pi,
-    amount,
-    type: "charge.dispute.updated",
-    created: secondsAt(until),
-    payload: (base) => ({
-      ...base,
-      data: { object: { object: "dispute", created: secondsAt(from) } },
-    }),
-  });
+    return stage;
+  }
 
-  await role(db, null);
-  await db.query(
-    `INSERT INTO public.gift_disputes
-       (tenant_id, donation_id, provider_account_ref, livemode, payment_intent_id, dispute_id,
-        amount_cents, currency, status, last_event_id, observed_at)
-     VALUES ($1, $2, $3, false, $4, $5, $6, 'usd', $7, $8, $9)`,
-    [
-      side.tenant,
-      donation,
-      side.account,
-      pi,
-      `dp_${randomUUID().replaceAll("-", "")}`,
-      amount,
+  type Stage = Awaited<ReturnType<typeof given>>;
+
+  async function postedAt(
+    org: Books,
+    at: string,
+    lines?: { amount: number; fund: string }[],
+  ) {
+    const stage = await given(org, at, lines);
+
+    return { stage, gift: (await kit.approve(stage)).posted_gift_id };
+  }
+
+  async function workedOff(kind: "refund" | "dispute", event: string) {
+    const claimed = await claimEvent(db, event);
+    await kit.machine("select public.defer_payment_event($1,$2) r", [
+      event,
+      claimed.attempt,
+    ]);
+
+    const job = await kit.machine(
+      `select public.claim_deferred_${kind}($1) r`,
+      [event],
+    );
+
+    const { outcome } = await kit.machine(
+      `select public.reduce_deferred_${kind}($1,$2) r`,
+      [event, job.attempt],
+    );
+
+    return outcome;
+  }
+
+  async function heard(
+    side: Side,
+    kind: "refund" | "dispute",
+    pi: string,
+    { status, cents, at, created, id, worked = true }: Told,
+  ) {
+    const object: JsonObject & { id: string } = {
+      id:
+        id ??
+        `${kind === "refund" ? "re" : "dp"}_${randomUUID().replaceAll("-", "")}`,
+      object: kind,
       status,
-      event.id,
-      until,
-    ],
-  );
-}
+      amount: cents,
+      currency: "usd",
+      livemode: false,
+      payment_intent: pi,
+    };
 
-export async function refundOf(
-  db: Client,
-  side: Side,
-  { donation, pi, amount }: OnlineGift,
-  state: "pending" | "confirmed" | "failed",
-  at: string,
-) {
-  const event = await storeEvent(db, side, {
-    pi,
-    amount,
-    type: "refund.created",
-    created: secondsAt(at),
-  });
+    if (created) {
+      object.created = secondsAt(created);
+    }
 
-  await role(db, null);
-  await db.query(
-    `INSERT INTO private.gift_refunds
-       (tenant_id, donation_id, account, livemode, refund_id, amount, currency, state,
-        first_event_id, last_event_id)
-     VALUES ($1, $2, $3, false, $4, 100, 'usd', $5, $6, $6)`,
-    [
-      side.tenant,
-      donation,
-      side.account,
-      `re_${randomUUID().replaceAll("-", "")}`,
-      state,
-      event.id,
-    ],
-  );
+    const refundType = status === "failed" ? "refund.failed" : "refund.updated";
+
+    const event = await storeEvent(db, side, {
+      type: kind === "dispute" ? "charge.dispute.updated" : refundType,
+      created: secondsAt(at),
+      payload: (base) => ({ ...base, data: { object } }),
+    });
+
+    const outcome = worked ? await workedOff(kind, event.id) : null;
+
+    return { id: object.id, event: event.id, outcome };
+  }
+
+  const refund = (org: Side, { pi }: Pick<Stage, "pi">, told: Told) =>
+    heard(org, "refund", pi, told);
+
+  const dispute = (org: Side, { pi }: Pick<Stage, "pi">, told: Told) =>
+    heard(org, "dispute", pi, told);
+
+  async function refundByStaff(org: Books, gift: string, cents: number) {
+    await kit.rows(
+      "insert into private.staff_refund_activation(tenant_id) values($1)",
+      [org.tenant],
+    );
+    outcomeOf(
+      await asCaller(
+        db,
+        org.admin,
+        "select public.set_contribution_approval_policy('no_approval_required','{}','{}','Reviewed',true) r",
+      ),
+    );
+
+    return outcomeOf(
+      await asCaller(
+        db,
+        org.admin,
+        "select public.request_gift_refund($1,$2,null,$3,'Asked by the donor',true) r",
+        [gift, cents, randomUUID()],
+      ),
+    );
+  }
+
+  return { ...kit, given, posted: postedAt, refund, dispute, refundByStaff };
 }
 
 export const BANK = "1000";

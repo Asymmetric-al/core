@@ -50,6 +50,7 @@ export const OPENING_FINDINGS = [
   "gift_of_other_fund",
   "gift_repeated",
   "gift_amount_too_large",
+  "gift_owed_too_much",
   "lines_missing",
   "fund_unbalanced",
   "closing_unbalanced",
@@ -117,9 +118,11 @@ export const openingReviewSchema = z.object({
   ),
   openDisputes: z.array(
     z.object({
-      giftId: z.string(),
+      giftId: z.string().nullable(),
+      reference: z.string(),
       giftDate: z.string(),
       amount: cents,
+      carried: z.number().int(),
     }),
   ),
   version: z.number().int().positive(),

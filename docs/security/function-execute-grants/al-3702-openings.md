@@ -3,10 +3,13 @@
 | Function                                                             | Security | EXECUTE grantees (exact)                |
 | -------------------------------------------------------------------- | -------- | --------------------------------------- |
 | `private.accounting_gift_changes_since(uuid, uuid, date)`            | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_gift_changes_unfinished(uuid, uuid, date)`       | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_gift_disputes(uuid, uuid)`                       | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_gifts_held(uuid, uuid, date, date)`              | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_gifts_left(uuid, uuid, date, uuid[])`            | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_opening_complete()`                              | DEFINER  | `postgres` (owner)                      |
+| `private.gift_change_happened_at(public.posted_gift_entries)`        | INVOKER  | `postgres` (owner)                      |
+| `private.gift_refund_made_at(private.gift_refunds)`                  | INVOKER  | `postgres` (owner)                      |
 | `private.native_books_path_refusal(uuid, uuid, boolean)`             | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.native_entry_request_within(jsonb, integer)`                | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.native_opening_lines(jsonb)`                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
@@ -31,9 +34,11 @@ The last three are the file commands of the private file store for the kind `ope
 
 No request role reads `private.accounting_opening_files`, the service role included. Its rows never change and are never removed, for every role.
 
-`private.accounting_gifts_held` answers yes or no: whether the entered organization holds a gift for one Legal Entity in a range of dates. It and `private.accounting_earlier_activity`, which now asks it, never say which gift. `private.accounting_gift_changes_since` answers yes or no in the same way: whether a refund, a dispute or another change of a gift is dated on or after a day. All of these, and the two below, read the entered organization only and refuse another one.
+`private.accounting_gifts_held` answers yes or no: whether the entered organization holds a gift for one Legal Entity in a range of dates. It and `private.accounting_earlier_activity`, which now asks it, never say which gift. `private.accounting_gift_changes_since` answers yes or no in the same way: whether a refund, a dispute or another change of a gift happened on or after a day. `private.accounting_gift_changes_unfinished` answers yes or no too: whether Core knows of a refund that staff started, or of a message about a refund or a dispute since that day, and has not finished it. All of these, and the two below, read the entered organization only and refuse another one.
 
 `private.accounting_gifts_left` gives what is left of earlier gifts by Fund, and `private.accounting_gift_disputes` the disputes on them: IDs, dates, states and amounts, no donor, no worker and nothing of a provider. `read_opening_package` shows a part of both. The reasons, references and labels a person writes leave the database only through `read_opening_package`; no audit row and no error holds them. A Fund that serves one worker comes back without its name.
+
+`private.gift_change_happened_at` and `private.gift_refund_made_at` give the day the payment provider made a refund or decided a dispute. Only `postgres` may call them, so only the definers above do, for rows of the organization that is entered.
 
 `private.accounting_opening_complete()` is a trigger function and nobody may call it. When a transaction commits it refuses, for every role that writes, approved books whose opening entry is missing or differs from their package, and an opening entry without an approved package.
 

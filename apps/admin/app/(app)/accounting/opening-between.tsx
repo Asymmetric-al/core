@@ -52,6 +52,7 @@ export function Between({
   pending,
   onAgree,
   hint,
+  agreeing = "Save mine anyway",
   children,
 }: {
   id: string;
@@ -61,6 +62,7 @@ export function Between({
   pending: boolean;
   onAgree: () => void;
   hint?: string;
+  agreeing?: string;
   children?: ReactNode;
 }) {
   if (review.preparation === opened) {
@@ -104,7 +106,7 @@ export function Between({
                   focusableWhenDisabled
                   onClick={onAgree}
                 >
-                  Save mine anyway
+                  {agreeing}
                 </Button>
               </>
             ))}

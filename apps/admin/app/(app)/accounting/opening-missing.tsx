@@ -73,7 +73,7 @@ function NothingMissing({
           problems={[
             {
               id: disputesId(id),
-              message: `Asym knows of ${counted(disputes, "open dispute")} that no line names`,
+              message: `Asym knows of ${counted(disputes, "open dispute")} that your balances don’t hold in full`,
             },
           ]}
         />

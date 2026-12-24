@@ -64,6 +64,8 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
   gift_repeated: "Another line already names this gift for this fund.",
   gift_amount_too_large:
     "This is more than what was left of the gift in this fund before the opening.",
+  gift_owed_too_much:
+    "Together with another line, more is owed on this gift in this fund than was left of it before the opening.",
   lines_missing: "Add the balances.",
   fund_unbalanced: "Debits and credits must be equal within this fund.",
   closing_unbalanced:
@@ -102,7 +104,10 @@ export function findingWords(
     return `It opens ${balanceWords(amount)} away from the old books. ${words}`;
   }
 
-  if (reason === "gift_amount_too_large" && amount !== null) {
+  if (
+    (reason === "gift_amount_too_large" || reason === "gift_owed_too_much") &&
+    amount !== null
+  ) {
     return `${words} It is ${inDollars(amount)} too much.`;
   }
 
@@ -110,6 +115,27 @@ export function findingWords(
     amount === null || amount === 0 ? words : `${words} ${excessWords(amount)}`;
 
   return fundId === null ? said : `${fundNameOf(fundId)}: ${said}`;
+}
+
+export function disputeWords({
+  amount,
+  carried,
+}: OpeningReview["openDisputes"][number]) {
+  const disputed = `${inDollars(amount)} disputed`;
+
+  if (carried === 0) {
+    return `${disputed}, on no line yet`;
+  }
+
+  if (carried < 0) {
+    return `${disputed}, on the wrong side of your lines`;
+  }
+
+  const difference = inDollars(Math.abs(amount - carried));
+
+  return `${disputed}, ${inDollars(carried)} on your lines: ${difference} ${
+    carried < amount ? "missing" : "too much"
+  }`;
 }
 
 const STARTS_AT_ZERO = new Set([

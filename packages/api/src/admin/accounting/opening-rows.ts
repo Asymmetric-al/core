@@ -147,14 +147,18 @@ export const openingReviewRow = z
     open_disputes: z.array(
       z
         .object({
-          gift_id: z.string(),
+          gift_id: z.string().nullable(),
+          reference: z.string(),
           gift_date: z.string(),
           amount: z.number(),
+          carried: z.number(),
         })
         .transform((row) => ({
           giftId: row.gift_id,
+          reference: row.reference,
           giftDate: row.gift_date,
           amount: row.amount,
+          carried: row.carried,
         })),
     ),
     version: z.number(),

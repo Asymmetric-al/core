@@ -59,6 +59,7 @@ import {
   linesOf,
   packageOf,
   sameAnswers,
+  sameKind,
   sameLines,
   samePackage,
 } from "./opening-merge";
@@ -126,22 +127,67 @@ type Starting =
   | { kind: "answers" | "import" | "add" }
   | { kind: "line" | "remove"; line: number };
 
+const partOf = ({ kind }: Editing): Part =>
+  kind === "answers" ? "answers" : "lines";
+
 function LineNow({
   line,
   review,
+  title = "It",
 }: {
   line: OpeningReviewLine;
   review: OpeningReview;
+  title?: string;
 }) {
   return (
     <div className="flex flex-col wrap-anywhere">
       <p>
-        It now says: {accountTitle(line)},{" "}
+        {title} now says: {accountTitle(line)},{" "}
         {line.fundId === null ? "no fund yet" : fundNames(review)(line.fundId)},{" "}
         {line.balance === null ? "no amount yet" : balanceWords(line.balance)}.
       </p>
       <Facts line={line} files={review.files} />
     </div>
+  );
+}
+
+function LineGone({
+  opened,
+  review,
+  line,
+  adds,
+}: {
+  opened: OpeningReview;
+  review: OpeningReview;
+  line: number;
+  adds: boolean;
+}) {
+  const others = sameKind(opened, review, line);
+
+  const whatStands =
+    others.length > 0
+      ? "These lines now stand for the same account and fund."
+      : "No line stands for the same account and fund now.";
+
+  const beside = others.length > 0 ? " beside them" : "";
+
+  return (
+    <>
+      <p>This line isn’t here any more, or it says something else now.</p>
+      <p>
+        {adds
+          ? `${whatStands} If you save yours, it is added as a new line${beside}.`
+          : whatStands}
+      </p>
+      {others.map((other) => (
+        <LineNow
+          key={other.line}
+          line={other}
+          review={review}
+          title={`Line ${other.line}`}
+        />
+      ))}
+    </>
   );
 }
 
@@ -166,7 +212,12 @@ function clashOf(
     return line ? (
       <LineNow line={line} review={review} />
     ) : (
-      <p>This line isn’t here any more, or it says something else now.</p>
+      <LineGone
+        opened={opened.review}
+        review={review}
+        line={editing.line}
+        adds={editing.kind === "line"}
+      />
     );
   }
 
@@ -268,8 +319,10 @@ function OpeningContent({
   }, [review.preparation]);
 
   const close = () => {
-    setEditing(null);
-    between.forget();
+    if (editing !== null && partOf(editing) === savedAt) {
+      setEditing(null);
+      between.forget();
+    }
 
     if (savedAt === "old_books") {
       setOldBooksSaved((count) => count + 1);
@@ -352,7 +405,7 @@ function OpeningContent({
   const problemAt = (part: Part) => (savedAt === part ? problem : null);
   const clash = clashOf(editing, shown);
 
-  const notice = (action?: ReactNode) =>
+  const notice = (action?: ReactNode, agreeing?: string) =>
     editing === null ? null : (
       <Between
         id={`${id}-between`}
@@ -362,6 +415,7 @@ function OpeningContent({
         pending={sending.pending}
         onAgree={between.agree}
         hint="To leave it like that, cancel."
+        agreeing={agreeing}
       >
         {action}
       </Between>
@@ -471,7 +525,9 @@ function OpeningContent({
         </div>
       ) : (
         <OpeningLineForm
-          title={`Change line ${target ?? editing.line}`}
+          title={
+            target === null ? "Your changed line" : `Change line ${target}`
+          }
           line={before}
           review={review}
           chart={answers.chart}
@@ -492,7 +548,7 @@ function OpeningContent({
           onCancel={leave}
         >
           {problemAt("lines")}
-          {notice()}
+          {notice(null, target === null ? "Add mine as a new line" : undefined)}
         </OpeningLineForm>
       );
 
@@ -591,6 +647,7 @@ function OpeningContent({
           review={review}
           canManage={mayEdit}
           pending={sending.pending}
+          waits={editing !== null}
           onSave={(oldBooksAfterOpening) =>
             sendPackage("old_books", `${id}-old-books`, {
               oldBooksAfterOpening,
@@ -707,7 +764,10 @@ function OpeningContent({
       <GiftsBefore review={review} nameOf={nameOf} />
       <PreparedChart entries={answers.chart} reading={reading} />
       {decisions ? <Limits /> : null}
-      {mayEdit && review.findings.length === 0 && !review.attested ? (
+      {mayEdit &&
+      editing === null &&
+      review.findings.length === 0 &&
+      !review.attested ? (
         <Statement
           key={review.contentSha256}
           id={id}

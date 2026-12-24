@@ -26,12 +26,14 @@ function OldBooksForm({
   id,
   review,
   pending,
+  waits,
   onSave,
   children,
 }: {
   id: string;
   review: OpeningReview;
   pending: boolean;
+  waits: boolean;
   onSave: (answer: OldBooksAnswer) => void;
   children: ReactNode;
 }) {
@@ -64,7 +66,13 @@ function OldBooksForm({
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!pending && problems.check() && answer && !between.holds(says)) {
+    if (
+      !pending &&
+      !waits &&
+      problems.check() &&
+      answer &&
+      !between.holds(says)
+    ) {
       onSave(answer);
     }
   };
@@ -94,22 +102,30 @@ function OldBooksForm({
           review={review}
           opened={chosen.preparation}
           says={says}
-          pending={pending}
+          pending={pending || waits}
           onAgree={between.agree}
         />
       ) : null}
       {answer !== null && answer === now ? (
         <p className="text-muted-foreground">This is what your team said.</p>
       ) : (
-        <Button
-          type="submit"
-          variant="outline"
-          className="self-start"
-          disabled={pending}
-          focusableWhenDisabled
-        >
-          {pending ? "Saving…" : "Save answer"}
-        </Button>
+        <>
+          {waits ? (
+            <p id={`${id}-old-books-waits`} className="text-muted-foreground">
+              First save or cancel what you have open below.
+            </p>
+          ) : null}
+          <Button
+            type="submit"
+            variant="outline"
+            className="self-start"
+            disabled={pending || waits}
+            focusableWhenDisabled
+            aria-describedby={waits ? `${id}-old-books-waits` : undefined}
+          >
+            {pending ? "Saving…" : "Save answer"}
+          </Button>
+        </>
       )}
     </form>
   );

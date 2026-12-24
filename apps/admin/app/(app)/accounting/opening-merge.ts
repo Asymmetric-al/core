@@ -77,6 +77,19 @@ export function lineNow(
   return { place: null, instead: lines.length === before.length ? line : null };
 }
 
+export function sameKind(
+  opened: OpeningReview,
+  now: OpeningReview,
+  line: number,
+) {
+  const before = opened.lines[line - 1];
+
+  return now.lines.filter(
+    ({ account, fundId }) =>
+      account === before?.account && fundId === before.fundId,
+  );
+}
+
 export function alreadyAdded(
   opened: OpeningReview,
   now: OpeningReview,

@@ -1424,6 +1424,88 @@ describe("AL-3702: a change to an opening that didn't end well", () => {
   });
 });
 
+describe("AL-3702: only one thing is saved at a time", () => {
+  const QUESTION =
+    "Do the old books hold anything dated on or after the opening?";
+
+  const withOldBooks = async () => {
+    keep(
+      { ...COMPLETE, oldBooksAfterOpening: "none" },
+      { outsideBooks: "exist" },
+    );
+
+    return await opening();
+  };
+
+  it.each(["Change line 1", "Add a line", "Bring lines from a spreadsheet"])(
+    "asks for no statement and saves no answer about the old books after “%s”",
+    async (start) => {
+      const view = await withOldBooks();
+      expect(view.getByRole("button", { name: "Save statement" })).toBeTruthy();
+      choose(view, QUESTION, "Yes, they do");
+      click(view, start);
+      expect(view.queryByRole("button", { name: "Save statement" })).toBeNull();
+      expect(
+        view.getByText("First save or cancel what you have open below."),
+      ).toBeTruthy();
+      click(view, "Save answer");
+      expect(sent).toHaveLength(0);
+      click(view, "Cancel");
+      expect(view.getByRole("button", { name: "Save statement" })).toBeTruthy();
+      click(view, "Save answer");
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(lastSent().answers.openingPackage.oldBooksAfterOpening).toBe(
+        "exist",
+      );
+    },
+  );
+
+  const slowly = () => {
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const response = await answer(url, init);
+
+      if (init?.method === "POST") {
+        await promise;
+      }
+
+      return response;
+    });
+
+    return async () => {
+      await act(async () => {
+        resolve(undefined);
+        await promise;
+      });
+      await waitFor(() => expect(sent).toHaveLength(1));
+      await reload();
+    };
+  };
+
+  it("keeps a line open that was opened while the answer about the old books was being saved", async () => {
+    const view = await withOldBooks();
+    const arrive = slowly();
+    choose(view, QUESTION, "Yes, they do");
+    click(view, "Save answer");
+    click(view, "Change line 1");
+    await arrive();
+    await view.findByText("Version 2 came in between");
+    expect(view.getByRole("button", { name: "Save line" })).toBeTruthy();
+  });
+
+  it("keeps a line open that was opened while the statement was being saved", async () => {
+    keep(COMPLETE);
+    const view = await opening();
+    const arrive = slowly();
+    fireEvent.click(view.getByRole("checkbox", { name: STATEMENTS.none.text }));
+    click(view, "Save statement");
+    click(view, "Change line 1");
+    await arrive();
+    await view.findByText("Version 2 came in between");
+    expect(view.getByRole("button", { name: "Save line" })).toBeTruthy();
+  });
+});
+
 describe("AL-3702: a colleague saves while a person types", () => {
   const TWO = { ...BANK, balance: 200_000 };
   const OTHER = { ...RESERVES, balance: -90_000 };
@@ -1494,11 +1576,48 @@ describe("AL-3702: a colleague saves while a person types", () => {
     await colleagueSaves({ lines: [RESERVES] });
     expect(typedDebit(view)).toBe("2000");
     expect(view.getByText(/isn’t here any more/u)).toBeTruthy();
+    expect(
+      view.getByText(
+        "No line stands for the same account and fund now. If you save yours, it is added as a new line.",
+      ),
+    ).toBeTruthy();
     click(view, "Save line");
     expect(sent).toHaveLength(0);
-    click(view, "Save mine anyway");
+    click(view, "Add mine as a new line");
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(linesSent()).toEqual([RESERVES, TWO]);
+  });
+
+  it("shows what stands for the same account and fund when the line can't be found, and says that saving adds a line", async () => {
+    const view = await typing();
+    const wells = line({ fundId: WELLS, balance: 5 });
+
+    await colleagueSaves({
+      lines: [wells, { ...BANK, balance: 110_000 }, RESERVES],
+    });
+    expect(typedDebit(view)).toBe("2000");
+    expect(
+      view.getByText(
+        "These lines now stand for the same account and fund. If you save yours, it is added as a new line beside them.",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        /^Line 2 now says: 1000 Bank account, General, \$1,100\.00/u,
+      ),
+    ).toBeTruthy();
+    expect(view.queryByText(/^Line [13] now says/u)).toBeNull();
+    click(view, "Save line");
+    await focused(/Version 2 came in between/u);
+    expect(sent).toHaveLength(0);
+    click(view, "Add mine as a new line");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(linesSent()).toEqual([
+      wells,
+      { ...BANK, balance: 110_000 },
+      RESERVES,
+      TWO,
+    ]);
   });
 
   it("removes the line the person chose, not the one that stands in its place now", async () => {
@@ -1681,26 +1800,96 @@ describe("AL-3702: a colleague saves while a person types", () => {
 });
 
 describe("AL-3702: what the page says about an opening", () => {
+  const disputeOn = (
+    given: Partial<OpeningReview["openDisputes"][number]> = {},
+  ): OpeningReview["openDisputes"][number] => ({
+    giftId: GIFT,
+    reference: LETTER,
+    giftDate: "2025-11-03",
+    amount: 7500,
+    carried: 0,
+    ...given,
+  });
+
   it("lists the open disputes that no line names, and doesn't call the balances complete", async () => {
     keep(COMPLETE);
     world.review = {
-      openDisputes: [{ giftId: GIFT, giftDate: "2025-11-03", amount: 7500 }],
+      openDisputes: [disputeOn()],
     };
     const view = await opening();
     expect(view.queryByText("The balances are complete")).toBeNull();
     expect(view.getByText("Check the open disputes")).toBeTruthy();
     fireEvent.click(
       view.getByRole("link", {
-        name: "Asym knows of 1 open dispute that no line names",
+        name: "Asym knows of 1 open dispute that your balances don’t hold in full",
       }),
     );
-    await focused("Open disputes that no line names");
-    expect(view.getByText("$75.00 disputed")).toBeTruthy();
+    await focused("Open disputes that your balances don’t hold in full");
+    expect(view.getByText("$75.00 disputed, on no line yet")).toBeTruthy();
     expect(
       view
         .getByRole("link", { name: "Open the gift of November 3, 2025" })
         .getAttribute("href"),
     ).toBe(`/contributions/${GIFT}`);
+  });
+
+  it("doesn't offer a gift that isn't posted as one to name, and says how a line can name it", async () => {
+    keep(COMPLETE);
+    world.review = { openDisputes: [disputeOn({ giftId: null })] };
+    const view = await opening();
+    expect(view.getByText(/that isn’t posted yet/u).textContent).toBe(
+      "A gift of November 3, 2025 that isn’t posted yet",
+    );
+    expect(view.queryByRole("link", { name: /^Open the gift/u })).toBeNull();
+    expect(
+      view.getByText(
+        "It has no page in Asym yet. On the line, answer that the gift is only in your own records, and put this reference into its name:",
+      ),
+    ).toBeTruthy();
+    expect(view.getByText(LETTER)).toBeTruthy();
+  });
+
+  it.each([
+    [1, "$75.00 disputed, $0.01 on your lines: $74.99 missing"],
+    [8000, "$75.00 disputed, $80.00 on your lines: $5.00 too much"],
+    [-7500, "$75.00 disputed, on the wrong side of your lines"],
+  ])(
+    "says how far a line of %s cents is from what is disputed",
+    async (carried, words) => {
+      keep(COMPLETE);
+      world.review = { openDisputes: [disputeOn({ carried })] };
+      const view = await opening();
+      expect(view.getByText(words)).toBeTruthy();
+      expect(view.queryByText("The balances are complete")).toBeNull();
+    },
+  );
+
+  it("says how much more is owed on one gift than is left of it", async () => {
+    keep({ lines: [{ ...BANK, giftId: GIFT }] });
+    world.review = {
+      findings: [finding("gift_owed_too_much", { line: 1, amount: 2550 })],
+    };
+    const view = await opening();
+    expect(
+      view.getAllByText(
+        /more is owed on this gift in this fund than was left of it.*It is \$25\.50 too much\./u,
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("says where staff finish a refund that Asym hasn't finished", async () => {
+    keep(COMPLETE, { attested: true });
+    const now = booksNow();
+    world.books = {
+      preparations: now.preparations.map((one) => ({
+        ...one,
+        waitingFor: ["gift_changes_unfinished"],
+      })),
+    };
+    const view = await opening();
+    expect(view.getByText(/payment review/u).textContent).toBe(
+      BOOKS_REFUSED.gift_changes_unfinished,
+    );
   });
 
   it("puts what belongs to the whole opening first, and never leaves it out", async () => {

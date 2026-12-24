@@ -1,9 +1,10 @@
 {
   "reasons": [
-    "AL-3702: opening books with an organization's own balances asks whether Core holds a gift in a range of dates or a later change of one, what is left of earlier gifts, which disputes they have, why this way to start is closed, whether a package can be stored, what it still lacks, and which lines its entry gets, and reads an entry of up to 500 lines, all through postgres-owned private helpers that write nothing. Each reads the entered organization only, or no rows at all, and answers yes or no, codes, places, dates, gift IDs, amounts or the lines it was given."
+    "AL-3702: opening books with an organization's own balances asks whether Core holds a gift in a range of dates or a later change of one, whether it knows of a refund or a dispute it has not finished, what is left of earlier gifts, which disputes they have, why this way to start is closed, whether a package can be stored, what it still lacks, and which lines its entry gets, and reads an entry of up to 500 lines, all through postgres-owned private helpers that write nothing. Each reads the entered organization only, or no rows at all, and answers yes or no, codes, places, dates, gift IDs, amounts or the lines it was given."
   ],
   "entries": [
     "private.accounting_gift_changes_since(uuid,uuid,date) EXECUTE",
+    "private.accounting_gift_changes_unfinished(uuid,uuid,date) EXECUTE",
     "private.accounting_gift_disputes(uuid,uuid) EXECUTE",
     "private.accounting_gifts_held(uuid,uuid,date,date) EXECUTE",
     "private.accounting_gifts_left(uuid,uuid,date,uuid[]) EXECUTE",

@@ -40,9 +40,16 @@
 --    approval of a package is refused while Core holds a gift dated on or after the
 --    opening date (gifts_since_opening), or a refund, a dispute or another change of an
 --    earlier gift since then (gift_changes_since_opening): the balances can't hold it
---    and no entry would. Task 6.2 books them with the approval and removes both.
+--    and no entry would. Task 6.2 books them with the approval and removes both. It is
+--    refused as well while Core knows of a refund or a dispute since the opening and
+--    has not finished it (gift_changes_unfinished); staff finish it in Contributions.
+--    What counts is the day something happened (private.gift_change_happened_at), not
+--    the day Core wrote it down: a refund of December that Core works off in January
+--    belongs to December.
 -- 10. Where an organization wants two persons, everyone who saved a version of a package
 --    is the first one, not only the last. The version before it can hold the same lines.
+--    Giving a package up doesn't change who wrote its numbers: whoever brought a line
+--    into it counts as well while the package being approved holds that line too.
 --
 -- jit is off where an answer reads the lines: compiling took a second longer than the
 -- reading for sixteen lines.
@@ -52,8 +59,8 @@
 --
 -- Gifts dated before the opening never create it and never fill in a line. The page
 -- shows their number and total by Fund beside the lines, without what went back before
--- the opening (private.accounting_gifts_left), and the open disputes no line names. No
--- answer, audit row or error
+-- the opening (private.accounting_gifts_left), and the open disputes whose amount no
+-- line carries. No answer, audit row or error
 -- holds the name of a donor or a worker. Reasons, references and labels are free text:
 -- they are in the package and in no audit row or error.
 --
@@ -354,6 +361,110 @@ GRANT EXECUTE ON FUNCTION private.accounting_gift_disputes(UUID, UUID) TO tenant
 COMMENT ON FUNCTION private.accounting_gift_disputes(UUID, UUID) IS
   'The disputes Core knows of on the gifts of a Legal Entity, open, lost or won, with the days they began and last changed in its time zone (AL-3702).';
 
+CREATE FUNCTION private.gift_refund_made_at(p_refund private.gift_refunds)
+RETURNS TIMESTAMPTZ
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  -- The provider says when it made a refund. Without that, the first message that spoke
+  -- of it is the earliest day known. A refund found by asking the provider has no message,
+  -- only the answer kept with the request of staff.
+  SELECT LEAST(
+           CASE
+             WHEN pg_catalog.jsonb_typeof(o.refund -> 'created') = 'number'
+              AND o.refund ->> 'created' ~ '^[1-9][0-9]{0,10}$'
+             THEN pg_catalog.to_timestamp((o.refund ->> 'created')::DOUBLE PRECISION)
+           END, o.told_at)
+    FROM (
+      SELECT CASE WHEN e.event_type = 'charge.refunded' THEN (
+               SELECT m.refund
+                 FROM pg_catalog.jsonb_array_elements(
+                        CASE WHEN pg_catalog.jsonb_typeof(
+                               e.raw_payload #> '{data,object,refunds,data}') = 'array'
+                             THEN e.raw_payload #> '{data,object,refunds,data}'
+                             ELSE '[]'::JSONB END) AS m(refund)
+                WHERE m.refund ->> 'id' = p_refund.refund_id
+                LIMIT 1
+             ) ELSE e.raw_payload #> '{data,object}' END AS refund,
+             e.event_created_at AS told_at
+        FROM public.stripe_connect_events AS e
+       WHERE e.tenant_id = p_refund.tenant_id
+         AND e.id = p_refund.first_event_id
+      UNION ALL
+      SELECT v.read_answer -> 'refund', NULL
+        FROM private.posted_refund_reservations AS v
+       WHERE p_refund.first_event_id IS NULL
+         AND v.tenant_id = p_refund.tenant_id
+         AND v.donation_id = p_refund.donation_id
+         AND v.refund_id = p_refund.refund_id
+    ) AS o
+   LIMIT 1;
+$$;
+
+ALTER FUNCTION private.gift_refund_made_at(private.gift_refunds) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.gift_refund_made_at(private.gift_refunds)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION private.gift_refund_made_at(private.gift_refunds) IS
+  'When the payment provider made a refund, or NULL when it never said so. Not when Core heard of it (AL-3702).';
+
+CREATE FUNCTION private.gift_change_happened_at(p_entry public.posted_gift_entries)
+RETURNS TIMESTAMPTZ
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  -- effective_at is when Core wrote the entry down. That is the day of what staff
+  -- corrected. A refund or a dispute happened at the provider, on its day.
+  SELECT LEAST(p_entry.effective_at, CASE
+    WHEN p_entry.entry_kind IN ('refund_reversal', 'refund_reinstatement') THEN (
+      SELECT CASE p_entry.entry_kind
+               WHEN 'refund_reversal' THEN private.gift_refund_made_at(r)
+               ELSE (SELECT e.event_created_at FROM public.stripe_connect_events AS e
+                      WHERE e.tenant_id = r.tenant_id AND e.id = r.last_event_id
+                        AND r.state = 'failed')
+             END
+        FROM public.posted_gifts AS g
+        JOIN private.gift_refunds AS r
+          ON r.tenant_id = g.tenant_id AND r.donation_id = g.donation_id
+       WHERE g.tenant_id = p_entry.tenant_id
+         AND g.id = p_entry.posted_gift_id
+         AND r.refund_id = pg_catalog.split_part(p_entry.source_key, '/', 1)
+    )
+    WHEN p_entry.entry_kind IN ('dispute_reversal', 'dispute_reinstatement') THEN (
+      SELECT CASE
+               WHEN p_entry.entry_kind = 'dispute_reinstatement' OR c.status = 'lost'
+               THEN c.observed_at
+               -- The case itself keeps only the day it was won.
+               ELSE (SELECT pg_catalog.min(e.event_created_at)
+                       FROM public.stripe_connect_events AS e
+                      WHERE e.tenant_id = c.tenant_id
+                        AND e.provider_account_id = c.provider_account_ref
+                        AND e.livemode = c.livemode
+                        AND e.event_type LIKE 'charge.dispute.%'
+                        AND e.raw_payload #>> '{data,object,id}' = c.dispute_id
+                        AND e.raw_payload #>> '{data,object,status}' = 'lost')
+             END
+        FROM public.posted_gifts AS g
+        JOIN public.gift_disputes AS c
+          ON c.tenant_id = g.tenant_id AND c.donation_id = g.donation_id
+       WHERE g.tenant_id = p_entry.tenant_id
+         AND g.id = p_entry.posted_gift_id
+         AND c.dispute_id = pg_catalog.split_part(p_entry.source_key, '/', 1)
+    )
+  END);
+$$;
+
+ALTER FUNCTION private.gift_change_happened_at(public.posted_gift_entries) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.gift_change_happened_at(public.posted_gift_entries)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION private.gift_change_happened_at(public.posted_gift_entries) IS
+  'When what an entry of a gift records happened: a refund or a dispute at the payment provider, anything else when Core wrote it down. Never later than that (AL-3702).';
+
 CREATE FUNCTION private.accounting_gift_changes_since(
   p_tenant_id UUID,
   p_legal_entity_id UUID,
@@ -383,26 +494,58 @@ BEGIN
            SELECT 1 FROM public.posted_gift_entries AS e
             WHERE e.tenant_id = p_tenant_id
               AND e.legal_entity_id = p_legal_entity_id
-              AND (e.effective_at AT TIME ZONE v_zone)::DATE >= p_from
+              AND CASE WHEN (e.effective_at AT TIME ZONE v_zone)::DATE >= p_from
+                    THEN (private.gift_change_happened_at(e) AT TIME ZONE v_zone)::DATE >= p_from
+                  END
          ) OR EXISTS (
            SELECT 1
              FROM private.accounting_gift_disputes(p_tenant_id, p_legal_entity_id) AS c
             WHERE c.opened_on >= p_from
                OR (c.status IN ('lost', 'won') AND c.last_change_on >= p_from)
          ) OR EXISTS (
-           -- A refund that has no entry on its gift yet. One without any message of the
-           -- provider has no date and counts as new.
+           -- A refund that has no entry on a gift: the gift isn't posted, or never will be.
+           -- One the provider gave no day for counts as new.
            SELECT 1
              FROM private.gift_refunds AS r
              JOIN public.donations AS d
                ON d.tenant_id = r.tenant_id AND d.id = r.donation_id
-             LEFT JOIN public.stripe_connect_events AS e
-               ON e.tenant_id = r.tenant_id AND e.id = COALESCE(r.first_event_id, r.last_event_id)
             WHERE r.tenant_id = p_tenant_id
-              AND (r.state = 'pending' OR (r.state = 'confirmed' AND NOT r.posted))
               AND COALESCE(d.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
-              AND (COALESCE(e.event_created_at, pg_catalog.now())
+              AND (r.state = 'pending' OR (r.state = 'confirmed' AND (NOT r.posted OR NOT EXISTS (
+                SELECT 1 FROM public.posted_gifts AS g
+                 WHERE g.tenant_id = r.tenant_id AND g.donation_id = r.donation_id))))
+              AND (COALESCE(private.gift_refund_made_at(r), pg_catalog.now())
                     AT TIME ZONE v_zone)::DATE >= p_from
+         ) OR EXISTS (
+           -- The money of such a refund came back.
+           SELECT 1
+             FROM public.payment_observations AS o
+             JOIN public.donations AS d
+               ON d.tenant_id = o.tenant_id AND d.id = o.donation_id
+            WHERE o.tenant_id = p_tenant_id
+              AND o.effect_kind = 'refund_failed'
+              AND COALESCE(d.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
+              AND (o.provider_created_at AT TIME ZONE v_zone)::DATE >= p_from
+              AND NOT EXISTS (
+                SELECT 1 FROM public.posted_gifts AS g
+                 WHERE g.tenant_id = o.tenant_id AND g.donation_id = o.donation_id)
+         ) OR EXISTS (
+           -- Staff refunded a gift that isn't posted, and no message about it came yet.
+           SELECT 1
+             FROM public.contribution_refund_attempts AS a
+             JOIN public.donations AS d
+               ON d.tenant_id = a.tenant_id AND d.id = a.donation_id
+            WHERE a.tenant_id = p_tenant_id
+              AND a.state = 'finalized'
+              AND COALESCE(a.provider_outcome ->> 'status', '')
+                  NOT IN ('failed', 'canceled', 'pending', 'requires_action')
+              AND COALESCE(d.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
+              AND (a.finalized_at AT TIME ZONE v_zone)::DATE >= p_from
+              AND NOT EXISTS (
+                SELECT 1 FROM private.gift_refunds AS r
+                 WHERE r.tenant_id = a.tenant_id
+                   AND r.donation_id = a.donation_id
+                   AND r.refund_id = a.provider_reference_id)
          );
 END;
 $$;
@@ -413,7 +556,116 @@ REVOKE ALL ON FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE)
 GRANT EXECUTE ON FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE) TO tenant_guard;
 
 COMMENT ON FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE) IS
-  'Whether Core holds a refund, a dispute or another change of a gift of a Legal Entity dated on or after a day in its time zone (AL-3702).';
+  'Whether a refund, a dispute or another change of a gift of a Legal Entity that Core holds happened on or after a day in its time zone (AL-3702).';
+
+CREATE FUNCTION private.accounting_gift_changes_unfinished(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_from DATE
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_zone TEXT;
+BEGIN
+  IF p_tenant_id IS NULL OR p_tenant_id::TEXT IS DISTINCT FROM
+     pg_catalog.current_setting('app.current_tenant_id', TRUE) THEN
+    RAISE EXCEPTION 'accounting_gift_changes_unfinished: another organization is entered'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT le.tax_time_zone INTO v_zone
+    FROM public.legal_entities AS le
+   WHERE le.tenant_id = p_tenant_id AND le.id = p_legal_entity_id;
+  v_zone := COALESCE(v_zone, 'UTC');
+
+  RETURN EXISTS (
+           SELECT 1
+             FROM private.posted_refund_reservations AS v
+             JOIN public.posted_gifts AS g
+               ON g.tenant_id = v.tenant_id AND g.id = v.posted_gift_id
+            WHERE v.tenant_id = p_tenant_id
+              AND v.state = 'held'
+              AND g.legal_entity_id = p_legal_entity_id
+         ) OR EXISTS (
+           SELECT 1
+             FROM public.contribution_refund_attempts AS a
+             JOIN public.donations AS d
+               ON d.tenant_id = a.tenant_id AND d.id = a.donation_id
+            WHERE a.tenant_id = p_tenant_id
+              AND (a.state = 'claimed'
+                   OR a.provider_outcome ->> 'status' IN ('pending', 'requires_action'))
+              AND COALESCE(d.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
+              AND NOT EXISTS (
+                SELECT 1 FROM private.gift_refunds AS r
+                 WHERE r.tenant_id = a.tenant_id
+                   AND r.donation_id = a.donation_id
+                   AND r.refund_id = a.provider_reference_id)
+         ) OR EXISTS (
+           -- A message about a refund or a dispute that Giving hasn't worked off. It
+           -- belongs to the entity of its gift, else to that of its payment account,
+           -- else to every one. It is finished as well when Giving has recorded the same
+           -- or something later of that refund or dispute, and when staff closed its
+           -- payment review: some of these messages are never worked off by themselves.
+           SELECT 1
+             FROM public.stripe_connect_events AS e
+            CROSS JOIN LATERAL (SELECT e.raw_payload #> '{data,object}' AS told) AS o
+             LEFT JOIN public.donations AS d
+               ON d.tenant_id = e.tenant_id
+              AND d.provider_account_ref = e.provider_account_id
+              AND d.livemode = e.livemode
+              AND d.stripe_payment_intent_id = o.told ->> 'payment_intent'
+             LEFT JOIN public.payment_provider_accounts AS a
+               ON a.tenant_id = e.tenant_id
+              AND a.provider_account_id = e.provider_account_id
+              AND a.livemode = e.livemode
+            WHERE e.tenant_id = p_tenant_id
+              AND e.processing_status NOT IN ('processed', 'ignored')
+              AND (e.event_type LIKE 'charge.refund%' OR e.event_type LIKE 'refund.%'
+                   OR e.event_type LIKE 'charge.dispute.%')
+              AND COALESCE(d.legal_entity_id, a.legal_entity_id, p_legal_entity_id)
+                  = p_legal_entity_id
+              AND (e.event_created_at AT TIME ZONE v_zone)::DATE >= p_from
+              AND NOT EXISTS (
+                SELECT 1 FROM private.gift_refunds AS r
+                  LEFT JOIN public.stripe_connect_events AS l
+                    ON l.tenant_id = r.tenant_id AND l.id = r.last_event_id
+                 WHERE r.tenant_id = e.tenant_id
+                   AND r.account = e.provider_account_id
+                   AND r.livemode = e.livemode
+                   AND r.refund_id = o.told ->> 'id'
+                   AND (l.event_created_at >= e.event_created_at
+                        OR r.state = CASE o.told ->> 'status'
+                             WHEN 'succeeded' THEN 'confirmed'
+                             WHEN 'failed' THEN 'failed'
+                             WHEN 'canceled' THEN 'failed' END))
+              AND NOT EXISTS (
+                SELECT 1 FROM public.gift_disputes AS c
+                 WHERE c.tenant_id = e.tenant_id
+                   AND c.provider_account_ref = e.provider_account_id
+                   AND c.livemode = e.livemode
+                   AND c.dispute_id = o.told ->> 'id'
+                   AND c.observed_at >= e.event_created_at)
+              AND NOT EXISTS (
+                SELECT 1 FROM public.mission_control_tasks AS t
+                 WHERE t.tenant_id = e.tenant_id
+                   AND t.id::TEXT = e.processing_outcome ->> 'task_id'
+                   AND t.status IN ('completed', 'dismissed'))
+         );
+END;
+$$;
+
+ALTER FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID, DATE) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID, DATE)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID, DATE) TO tenant_guard;
+
+COMMENT ON FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID, DATE) IS
+  'Whether Core knows of a refund that staff started, or of a message about a refund or a dispute since a day, for a Legal Entity, and has not finished it (AL-3702).';
 
 CREATE FUNCTION private.accounting_gifts_left(
   p_tenant_id UUID,
@@ -455,7 +707,9 @@ BEGIN
         FROM gift
         JOIN public.posted_gift_entries AS e
           ON e.tenant_id = p_tenant_id AND e.posted_gift_id = gift.id
-       WHERE (e.effective_at AT TIME ZONE v_zone)::DATE < p_before
+       WHERE CASE WHEN (e.effective_at AT TIME ZONE v_zone)::DATE < p_before THEN TRUE
+               ELSE (private.gift_change_happened_at(e) AT TIME ZONE v_zone)::DATE < p_before
+             END
        GROUP BY e.posted_gift_id, e.posted_gift_line_id
     ), whole AS (
       SELECT gift.id, gift.amount + COALESCE(pg_catalog.sum(c.delta), 0) AS amount
@@ -769,7 +1023,10 @@ AS $$
            pg_catalog.count(*) FILTER (WHERE l.of_gift AND l.balance <> 0) OVER (
              PARTITION BY l.account_role, l.fund_id,
                           COALESCE(g.id::TEXT, pg_catalog.lower(l.gift_reference))
-           ) AS same_gift
+           ) AS same_gift,
+           pg_catalog.sum(-l.balance) FILTER (
+             WHERE l.account_role IN ('conditional_gift_liability', 'agent_gift_liability')
+           ) OVER (PARTITION BY l.fund_id, g.id) AS owed_on_gift
       FROM line AS l
      CROSS JOIN rule AS r
       LEFT JOIN private.accounting_opening_files AS f
@@ -843,10 +1100,17 @@ AS $$
              WHEN c.gift_id IS NOT NULL AND c.gift_left IS NULL THEN 'gift_of_other_fund'
              WHEN c.same_gift > 1 THEN 'gift_repeated'
              WHEN pg_catalog.abs(c.balance) > c.gift_left THEN 'gift_amount_too_large'
+             -- What is held under a condition and what is held for someone else are parts
+             -- of one gift. What the provider keeps back in a dispute is not.
+             WHEN c.account_role <> 'processor_dispute_receivable'
+               AND c.owed_on_gift > c.gift_left THEN 'gift_owed_too_much'
            END END, CASE WHEN c.same_gift = 1 AND c.gift_date < c.opening_date
              AND pg_catalog.num_nonnulls(c.gift_id, c.gift_reference) = 1
-             AND pg_catalog.abs(c.balance) > c.gift_left
-             THEN pg_catalog.abs(c.balance) - c.gift_left END)
+             THEN NULLIF(GREATEST(0, CASE
+               WHEN pg_catalog.abs(c.balance) > c.gift_left
+                 OR c.account_role = 'processor_dispute_receivable'
+               THEN pg_catalog.abs(c.balance) ELSE c.owed_on_gift END - c.gift_left), 0)::BIGINT
+           END)
      ) AS x(place, reason, amount)
     UNION ALL
     SELECT 2, NULL, 1, 'lines_missing', NULL, NULL
@@ -1047,10 +1311,14 @@ AS $$
                    p_tenant_id, p_legal_entity_id, p.opening_date, NULL)
              THEN 'gifts_since_opening' END,
            CASE WHEN pg_catalog.jsonb_exists(p.content::JSONB -> 'answers', 'package')
+                 AND private.accounting_gift_changes_unfinished(
+                   p_tenant_id, p_legal_entity_id, p.opening_date)
+             THEN 'gift_changes_unfinished' END,
+           CASE WHEN pg_catalog.jsonb_exists(p.content::JSONB -> 'answers', 'package')
                  AND private.accounting_gift_changes_since(
                    p_tenant_id, p_legal_entity_id, p.opening_date)
              THEN 'gift_changes_since_opening' END,
-           CASE WHEN EXISTS (
+           CASE WHEN (EXISTS (
              -- Whoever saved a version of a package worked on it, the last one or not.
              SELECT 1 FROM private.accounting_native_preparations AS q
               WHERE q.tenant_id = p.tenant_id
@@ -1067,7 +1335,45 @@ AS $$
                        AND d.preparation < p.preparation
                        AND d.outcome <> 'replaced'
                   ), 0)))
-           ) AND EXISTS (
+           ) OR EXISTS (
+             -- Giving a package up doesn't change who wrote its numbers. A line that this
+             -- package holds too counts for the person who brought it in: it is in a
+             -- version they saved and not in the version before that one.
+             SELECT 1 FROM private.accounting_native_preparations AS q
+              WHERE pg_catalog.jsonb_exists(p.content::JSONB -> 'answers', 'package')
+                AND q.tenant_id = p.tenant_id
+                AND q.legal_entity_id = p.legal_entity_id
+                AND q.attested_by = p_approver
+                AND q.preparation < p.preparation
+                AND q.preparation > COALESCE((
+                  SELECT pg_catalog.max(d.preparation)
+                    FROM private.accounting_native_decisions AS d
+                   WHERE d.tenant_id = p.tenant_id
+                     AND d.legal_entity_id = p.legal_entity_id
+                     AND d.outcome = 'approved'
+                ), 0)
+                AND EXISTS (
+                  (SELECT l.account, l.fund_id, l.balance
+                     FROM private.native_package_lines(q.content::JSONB -> 'answers') AS l
+                    WHERE l.balance <> 0
+                   EXCEPT
+                   SELECT l.account, l.fund_id, l.balance
+                     FROM private.accounting_native_preparations AS b
+                    CROSS JOIN LATERAL private.native_package_lines(
+                      b.content::JSONB -> 'answers') AS l
+                    WHERE b.tenant_id = q.tenant_id
+                      AND b.legal_entity_id = q.legal_entity_id
+                      AND b.preparation = (
+                        SELECT pg_catalog.max(e.preparation)
+                          FROM private.accounting_native_preparations AS e
+                         WHERE e.tenant_id = q.tenant_id
+                           AND e.legal_entity_id = q.legal_entity_id
+                           AND e.preparation < q.preparation))
+                  INTERSECT
+                  SELECT l.account, l.fund_id, l.balance
+                    FROM private.native_package_lines(p.content::JSONB -> 'answers') AS l
+                )
+           )) AND EXISTS (
              SELECT 1 FROM public.contribution_approval_policies AS c
               WHERE c.tenant_id = p_tenant_id
                 AND c.ownership_mode = 'separation_of_duties'
@@ -2566,19 +2872,27 @@ BEGIN
     ),
     'open_disputes', CASE WHEN v_outcome IS NULL THEN (
       SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-               'gift_id', COALESCE(c.posted_gift_id, c.donation_id),
+               'gift_id', c.posted_gift_id,
+               'reference', c.donation_id,
                'gift_date', c.gift_date,
-               'amount', c.amount) ORDER BY c.gift_date, c.donation_id), '[]'::JSONB)
+               'amount', c.amount,
+               'carried', n.carried) ORDER BY c.gift_date, c.donation_id), '[]'::JSONB)
         FROM private.accounting_gift_disputes(v_ctx.tenant_id, v_entity) AS c
+       CROSS JOIN LATERAL (
+         -- A gift that isn't posted has no address a line could give, so a person's own
+         -- words name it when they hold the reference shown here.
+         SELECT COALESCE(pg_catalog.sum(l.balance), 0)::BIGINT AS carried
+           FROM private.native_package_lines(v_answers) AS l
+          WHERE l.account_role = 'processor_dispute_receivable'
+            AND (l.gift_id IN (c.posted_gift_id, c.donation_id)
+                 OR pg_catalog.strpos(
+                      pg_catalog.lower(l.gift_reference), c.donation_id::TEXT) > 0
+                 OR pg_catalog.lower(l.gift_reference) = c.posted_gift_id::TEXT)
+       ) AS n
        WHERE c.status = 'open'
          AND c.gift_date < v_shown.opening_date
          AND c.opened_on < v_shown.opening_date
-         AND NOT EXISTS (
-           SELECT 1 FROM private.native_package_lines(v_answers) AS l
-            WHERE l.account_role = 'processor_dispute_receivable'
-              AND COALESCE(l.gift_id::TEXT, pg_catalog.lower(l.gift_reference))
-                  IN (c.posted_gift_id::TEXT, c.donation_id::TEXT)
-         )
+         AND n.carried <> c.amount
     ) ELSE '[]'::JSONB END,
     'version', v_shown.preparation - v_first + 1,
     'versions', (
