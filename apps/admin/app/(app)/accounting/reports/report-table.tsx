@@ -4,10 +4,12 @@ import type {
   ColumnRow,
   Columns,
   Figure,
+  Side,
 } from "@asym/api/admin/accounting/reports-figures";
 import type { ReportAccount } from "@asym/api/admin/accounting/reports-answer";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { ScrollArea } from "@asym/ui/components/shadcn/scroll-area";
 import {
   Table,
   TableBody,
@@ -26,7 +28,11 @@ import { RESTRICTION_COLUMNS, accountName, inSentence } from "./report-words";
 export interface Opened {
   label: string;
   figure: Figure;
+  side?: Side;
 }
+
+export const shownCents = ({ figure, side }: Pick<Opened, "figure" | "side">) =>
+  side ? Math.abs(figure.cents) : figure.cents;
 
 export const OpenFigure = createContext<(opened: Opened) => void>(
   () => undefined,
@@ -53,25 +59,17 @@ export function PlainCell({ cents }: { cents: number }) {
   );
 }
 
-export function FigureCell({
-  figure,
-  label,
-  cents = figure.cents,
-}: Opened & { cents?: number }) {
+export function FigureCell(opened: Opened) {
   const open = use(OpenFigure);
 
   return (
     <TableCell>
       <div className="flex justify-end tabular-nums">
-        <Button
-          variant="link"
-          size="sm"
-          onClick={() => open({ label, figure })}
-        >
+        <Button variant="link" size="sm" onClick={() => open(opened)}>
           <span className="border-b font-normal text-foreground print:border-0">
-            <Amount cents={cents} />
+            <Amount cents={shownCents(opened)} />
           </span>
-          <span className="sr-only">, show the lines of {label}</span>
+          <span className="sr-only">, show the lines of {opened.label}</span>
         </Button>
       </div>
     </TableCell>
@@ -141,11 +139,20 @@ export function AccountHead({ account }: { account: ReportAccount }) {
   );
 }
 
-export function AccountColumns({ account, columns }: ColumnRow) {
+export function AccountColumns({
+  account,
+  columns,
+  purpose,
+}: ColumnRow & { purpose?: string }) {
+  const name = accountName(account);
+
   return (
     <TableRow>
       <AccountHead account={account} />
-      <ColumnCells columns={columns} label={accountName(account)} />
+      <ColumnCells
+        columns={columns}
+        label={purpose ? `${name}, ${purpose}` : name}
+      />
     </TableRow>
   );
 }
@@ -183,9 +190,14 @@ export function ReportTable({
   children: ReactNode;
 }) {
   return (
-    <section
-      aria-label={caption}
-      className="overflow-x-auto print:overflow-visible *:data-[slot=table-container]:overflow-visible"
+    <ScrollArea
+      className="shrink-0 [&_[data-slot=table-container]]:overflow-visible print:[&_[data-slot=scroll-area-scrollbar]]:hidden"
+      scrollbars="horizontal"
+      viewportProps={{
+        role: "region",
+        "aria-label": caption,
+        className: "print:overflow-visible!",
+      }}
     >
       <Table>
         <TableCaption className="sr-only">{caption}</TableCaption>
@@ -205,7 +217,7 @@ export function ReportTable({
         </TableHeader>
         {children}
       </Table>
-    </section>
+    </ScrollArea>
   );
 }
 

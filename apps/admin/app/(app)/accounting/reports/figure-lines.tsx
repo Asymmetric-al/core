@@ -43,6 +43,7 @@ import {
   PlainCell,
   ReportTable,
   RowHead,
+  shownCents,
 } from "./report-table";
 import type { Opened } from "./report-table";
 import { entriesInWords, lineFundName, linesInWords } from "./report-words";
@@ -92,6 +93,12 @@ function LineRow({ line, onOpen }: { line: ReportLine; onOpen: () => void }) {
   );
 }
 
+const ReadAgain = ({ onReadAgain }: { onReadAgain: () => void }) => (
+  <Button type="button" variant="outline" size="sm" onClick={onReadAgain}>
+    Read the report again
+  </Button>
+);
+
 function Lines({
   report,
   opened: { label, figure },
@@ -103,10 +110,8 @@ function Lines({
   onOpen: (entryId: string) => void;
   onReadAgain: () => void;
 }) {
-  const { first, lines, error, more, loadingMore, loadMore, retry } = useLines(
-    report,
-    figure.behind,
-  );
+  const { first, newer, lines, error, more, loadingMore, loadMore, retry } =
+    useLines(report, figure.behind);
 
   if (isReportChanged(error)) {
     return (
@@ -115,14 +120,7 @@ function Lines({
         <AlertTitle>Your books changed</AlertTitle>
         <AlertDescription>
           <p>They changed since this report was read.</p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onReadAgain}
-          >
-            Read the report again
-          </Button>
+          <ReadAgain onReadAgain={onReadAgain} />
         </AlertDescription>
       </Alert>
     );
@@ -165,12 +163,14 @@ function Lines({
           </AlertDescription>
         </Alert>
       )}
-      {first.newer > 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {entriesInWords(first.newer)} came in since the report was read. This
-          list leaves {first.newer === 1 ? "it" : "them"} out, as the figure
-          does.
-        </p>
+      {newer > 0 ? (
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-sm text-muted-foreground">
+            {entriesInWords(newer)} came in since the report was read. This list
+            leaves {newer === 1 ? "it" : "them"} out, as the figure does.
+          </p>
+          <ReadAgain onReadAgain={onReadAgain} />
+        </div>
       ) : null}
       {lines.length > 0 ? (
         <ReportTable
@@ -285,7 +285,8 @@ export function FigureLines({
               </SheetTitle>
               <SheetDescription>
                 <span className="font-medium text-foreground tabular-nums">
-                  <Amount cents={opened.figure.cents} />
+                  <Amount cents={shownCents(opened)} />
+                  {opened.side ? ` ${opened.side}` : null}
                 </span>{" "}
                 {about}
               </SheetDescription>

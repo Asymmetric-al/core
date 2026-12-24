@@ -140,7 +140,7 @@ function ShownReport({
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
-  const [open, setOpen] = useState(false);
+  const [openIn, setOpenIn] = useState<AccountingReport | null>(null);
   const monthName = useMonthName();
   const dayName = useDayName();
   const period = usePeriodWords(report, address);
@@ -153,13 +153,16 @@ function ShownReport({
   const about = [period, fundName].filter(Boolean).join(", ");
   const caption = `${title}. ${about}`;
 
-  const openFigure = useCallback((next: Opened) => {
-    setOpened(next);
-    setOpen(true);
-  }, []);
+  const openFigure = useCallback(
+    (next: Opened) => {
+      setOpened(next);
+      setOpenIn(report);
+    },
+    [report],
+  );
 
   const readAgain = () => {
-    setOpen(false);
+    setOpenIn(null);
     heading.current?.focus();
     onReadAgain();
   };
@@ -231,9 +234,9 @@ function ShownReport({
       <FigureLines
         report={report}
         opened={opened}
-        open={open}
+        open={openIn === report}
         about={about}
-        onClose={() => setOpen(false)}
+        onClose={() => setOpenIn(null)}
         onReadAgain={readAgain}
       />
     </article>
@@ -353,7 +356,12 @@ function Reports({
         {!current && !error ? <ReportSkeleton /> : null}
         {current?.state === "found" ? (
           <ShownReport
-            key={`${name}-${fund ?? ""}`}
+            key={[
+              name,
+              fund,
+              current.report.firstMonth,
+              current.report.lastMonth,
+            ].join("-")}
             report={current.report}
             address={address}
             organization={organization}

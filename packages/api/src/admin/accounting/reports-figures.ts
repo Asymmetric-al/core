@@ -43,7 +43,7 @@ const NET_ASSETS: readonly AccountClass[] = ["net_assets", ...ACTIVITY];
 
 type Span = "before" | "within" | "through";
 
-type Side = "debit" | "credit";
+export type Side = "debit" | "credit";
 
 type Asked = Omit<Behind, "firstDay" | "lastDay">;
 
@@ -269,7 +269,11 @@ export function financialPosition(report: AccountingReport, fundId?: string) {
     accountRoles: loanRoles,
   });
 
-  const assetsShown = whole ? [...assetRoles, LOANS_OWING] : assetRoles;
+  const loansCancel = whole && unmatchedLoans.cents === 0;
+
+  const assetsShown = loansCancel
+    ? assetRoles.filter((one) => one !== LOANS_OWED)
+    : [...assetRoles, ...(whole ? [LOANS_OWING] : [])];
 
   const netAssets = (donorRestriction: Restriction) =>
     books.figure("through", "credit", {
@@ -301,13 +305,15 @@ export function financialPosition(report: AccountingReport, fundId?: string) {
     cash.length +
     otherAssets.length +
     liabilities.length +
-    (whole ? books.rowsOf("through", "debit", loanRoles, scope).length : 0);
+    (whole && loans.length > 0
+      ? books.rowsOf("through", "debit", loanRoles, scope).length
+      : 0);
 
   return {
     cash,
     cashTotal,
     otherAssets,
-    unmatchedLoans: whole && unmatchedLoans.cents !== 0 ? unmatchedLoans : null,
+    unmatchedLoans: whole && !loansCancel ? unmatchedLoans : null,
     assets: books.figure("through", "debit", {
       ...scope,
       accountRoles: assetsShown,

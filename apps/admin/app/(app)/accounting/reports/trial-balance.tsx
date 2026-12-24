@@ -25,7 +25,7 @@ import {
 
 function BalanceCells({ row, label }: { row: BalanceRow; label: string }) {
   const amount = (
-    <FigureCell figure={row.figure} cents={row.cents} label={label} />
+    <FigureCell figure={row.figure} side={row.side} label={label} />
   );
 
   return row.side === "debit" ? (

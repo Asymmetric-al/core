@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   configure,
   fireEvent,
@@ -13,7 +14,7 @@ import {
   PathnameContext,
   SearchParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -118,6 +119,8 @@ const asked = vi.fn<(path: string, query: Record<string, string>) => void>();
 
 const visited = vi.fn<(how: "push" | "replace", href: string) => void>();
 
+let visit: (href: string) => void = () => undefined;
+
 const answerTo = (path: string): Answer => {
   switch (path) {
     case ROUTE: {
@@ -172,12 +175,17 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 function Address({ at, children }: { at: string; children: ReactNode }) {
   const [href, setHref] = useState(at);
   const url = new URL(href, "http://localhost");
+
+  useEffect(() => {
+    visit = setHref;
+  }, []);
 
   const router = useMemo((): AppRouterInstance => {
     const go = (how: "push" | "replace") => (next: string) => {
@@ -264,6 +272,9 @@ const askedFor = (path: string) =>
     .filter(([one]) => one === `${ROUTE}${path}`)
     .map(([, query]) => query);
 
+const openFigure = (table: HTMLElement, name: RegExp | string) =>
+  fireEvent.click(within(table).getByRole("button", { name }));
+
 const POSITION = "?report=financial-position&through=2026-03-01";
 
 const ACTIVITIES = "?report=activities&through=2026-03-01";
@@ -345,11 +356,61 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
           )
         : [],
     });
-    const table = await tableOf(show(POSITION), /^Financial position/u);
+    const view = show(POSITION);
+    const table = await tableOf(view, /^Financial position/u);
     expect(amounts(table, "Loans between funds that don’t match")).toEqual([
       "$300.00",
     ]);
     expect(amounts(table, "Total assets")).toEqual(["$1,550.00"]);
+    expect(view.queryByText(/cancel each other out, so/u)).toBeNull();
+    expect(
+      view.getByText(/don’t cancel each other out.*in the total assets/u),
+    ).toBeTruthy();
+
+    openFigure(table, /, show the lines of Total assets$/u);
+    await view.findByRole("dialog", { name: "Total assets" });
+    expect(askedFor("/reports/lines").at(-1)?.accountRoles).toBe(
+      "bank,processor_clearing,due_from_other_funds,due_to_other_funds",
+    );
+  });
+
+  it("keeps loans that cancel each other out from the lines of the total assets", async () => {
+    const view = show(POSITION);
+    const table = await tableOf(view, /^Financial position/u);
+    expect(view.getByText(/cancel each other out, so/u)).toBeTruthy();
+
+    openFigure(table, /, show the lines of Total assets$/u);
+    await view.findByRole("dialog", { name: "Total assets" });
+    expect(askedFor("/reports/lines").at(-1)?.accountRoles).toBe(
+      "bank,processor_clearing",
+    );
+  });
+
+  it("counts accounts of loans repaid to nothing among those it doesn’t show", async () => {
+    const view = show(POSITION);
+    await expect(
+      view.findByText(/^1 account has nothing to show here/u),
+    ).resolves.toBeTruthy();
+
+    cleanup();
+    client.clear();
+    answers.report = reading({
+      figures: REPORT.figures.map((held) => {
+        const lent = held.accountId.endsWith("1500");
+        const borrowed = held.accountId.endsWith("2500");
+
+        return lent || borrowed
+          ? { ...held, debitCents: 20_000, creditCents: 20_000 }
+          : held;
+      }),
+    });
+    const repaid = show(POSITION);
+    await expect(
+      repaid.findByText(/^3 accounts have nothing to show here/u),
+    ).resolves.toBeTruthy();
+    expect(
+      repaid.queryByRole("table", { name: /^Loans between funds/u }),
+    ).toBeNull();
   });
 
   it.each([
@@ -410,6 +471,61 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
       "$300.00",
       "$150.00",
       "$1,550.00",
+    ]);
+  });
+
+  it("shows what was released for each fund when a fund’s sum isn’t zero", async () => {
+    const view = show(ACTIVITIES);
+
+    const columns = async (from: ReturnType<typeof show>) =>
+      within(await tableOf(from, /^Each fund/u))
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent);
+
+    await expect(columns(view)).resolves.toEqual([
+      "Fund",
+      "Income",
+      "Expenses",
+      "Change",
+      "Net assets at the end",
+    ]);
+
+    cleanup();
+    client.clear();
+    answers.report = reading({
+      figures: REPORT.figures.map((held) =>
+        held.accountId.endsWith("4800") && held.creditCents > 0
+          ? { ...held, fundId: GENERAL }
+          : held,
+      ),
+    });
+    const across = show(ACTIVITIES);
+    await expect(columns(across)).resolves.toEqual([
+      "Fund",
+      "Income",
+      "Released from donor restrictions",
+      "Expenses",
+      "Change",
+      "Net assets at the end",
+    ]);
+    const funds = await tableOf(across, /^Each fund/u);
+    expect(amounts(funds, "General").slice(0, 4)).toEqual([
+      "$450.00",
+      "$150.00",
+      "$150.00",
+      "$450.00",
+    ]);
+    expect(amounts(funds, /^A missionary’s fund/u).slice(0, 4)).toEqual([
+      "$0.00",
+      "minus $150.00",
+      "$150.00",
+      "minus $300.00",
+    ]);
+    expect(amounts(funds, "All funds").slice(0, 4)).toEqual([
+      "$450.00",
+      "$0.00",
+      "$300.00",
+      "$150.00",
     ]);
   });
 
@@ -516,6 +632,7 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
       /^3 gifts aren’t released to these books yet/u,
       /^1 gift is released but not posted yet/u,
       /^2 sets of donor terms aren’t decided yet/u,
+      /^1 gift can’t be decided under “Donor terms”\. Your staff changed how it is split, or Asym can’t tell which terms it was given under/u,
       /^Shared costs of 1 month aren’t divided yet/u,
       /which place counts for activity abroad/u,
       /can’t know about anything nobody recorded/u,
@@ -606,6 +723,105 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     await expect(within(lines).findByText(/^2 lines/u)).resolves.toBeTruthy();
   });
 
+  it("closes an opened figure when another report stands in its place, and keeps it closed", async () => {
+    answers.report = (url) =>
+      reading({
+        firstMonth: url.searchParams.get("firstMonth") ?? "2026-01-01",
+      })(url);
+    const view = show(ACTIVITIES);
+    await tableOf(view, /^Activities.*January 2026 through March 2026/u);
+    act(() => visit(`${PAGE}${ACTIVITIES}&from=2026-02-01`));
+    openFigure(
+      await tableOf(view, /^Activities.*February 2026 through March 2026/u),
+      /4900 Refunds, total$/u,
+    );
+    await view.findByRole("dialog");
+
+    act(() => visit(`${PAGE}${ACTIVITIES}`));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    await tableOf(view, /^Activities.*January 2026 through March 2026/u);
+
+    act(() => visit(`${PAGE}${ACTIVITIES}&from=2026-02-01`));
+    await tableOf(view, /^Activities.*February 2026 through March 2026/u);
+    expect(view.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closes an opened figure when the same months are read with new figures", async () => {
+    const view = show(ACTIVITIES);
+    openFigure(await tableOf(view, /^Activities/u), /4900 Refunds, total$/u);
+    await view.findByRole("dialog");
+    answers.report = reading({ mark: { entryId: ENTRY, entries: 11 } });
+    await act(() =>
+      client.refetchQueries({
+        predicate: ({ queryKey }) => queryKey.includes("report"),
+      }),
+    );
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  });
+
+  it("names the purpose of an expense account that serves several", async () => {
+    const view = show(ACTIVITIES);
+    const table = await tableOf(view, /^Activities/u);
+
+    const names = within(table)
+      .getAllByRole("button")
+      .map((button) => spoken(button).replace(/^.*show the lines of /u, ""));
+
+    expect(new Set(names).size).toBe(names.length);
+    openFigure(table, /5000 Expenses, management and general, total$/u);
+    await expect(
+      view.findByRole("dialog", {
+        name: "5000 Expenses, management and general, total",
+      }),
+    ).resolves.toBeTruthy();
+  });
+
+  it("opens a balance on the unusual side as it was shown, with its side", async () => {
+    answers.report = reading({
+      figures: REPORT.figures.map((held) =>
+        held.accountId.endsWith("1200")
+          ? { ...held, creditCents: 70_000 }
+          : held,
+      ),
+    });
+    const view = show();
+    const table = await tableOf(view, /^Trial balance/u);
+    expect(amounts(table, /^1200/u)).toEqual(["", "$200.00"]);
+    openFigure(table, /1200 Payment processor$/u);
+    const lines = await view.findByRole("dialog", { name: /^1200/u });
+    expect(within(lines).getByText(/^\$200\.00 credit$/u)).toBeTruthy();
+    expect(within(lines).queryByText(/-\$200/u)).toBeNull();
+  });
+
+  it("offers to read the report again where the lines tell of newer entries, and the page learns of them", async () => {
+    const view = show(ACTIVITIES);
+    const table = await tableOf(view, /^Activities/u);
+    await view.findByText(/^3 gifts/u);
+    expect(view.queryByText("New entries came in")).toBeNull();
+
+    answers.lines = json({ page: { ...REFUND_LINES, newer: 2 } });
+    answers.gaps = json({ gaps: { ...GAPS, entries: 11 } });
+    openFigure(table, /4900 Refunds, total$/u);
+    const lines = await view.findByRole("dialog");
+    await expect(
+      within(lines).findByText(/^2 entries came in since/u),
+    ).resolves.toBeTruthy();
+    await expect(view.findByText("New entries came in")).resolves.toBeTruthy();
+
+    answers.report = reading({ mark: { entryId: ENTRY, entries: 11 } });
+    fireEvent.click(
+      within(lines).getByRole("button", { name: "Read the report again" }),
+    );
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(view.queryByText("New entries came in")).toBeNull(),
+    );
+    expect(askedFor("/reports")).toHaveLength(2);
+    expect(document.activeElement).toBe(
+      view.getByRole("heading", { level: 2, name: /Activities/u }),
+    );
+  });
+
   it("says so when the lines don’t add up, or the books changed under the report", async () => {
     answers.lines = json({ page: { ...REFUND_LINES, debitCents: 4900 } });
     const view = show(ACTIVITIES);
@@ -659,6 +875,20 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     ).resolves.toBeTruthy();
     expect(view.queryByRole("table")).toBeNull();
     expect(view.queryByText(/\$/u)).toBeNull();
+  });
+
+  it("shows no bare date for a first month the books don’t have", async () => {
+    answers.report = json({
+      state: "before_opening",
+      books: {
+        legalEntityId: ENTITY,
+        openingDate: "2025-01-01",
+        months: MONTHS,
+      },
+    });
+    const view = show(`${ACTIVITIES}&from=2024-12-01`);
+    const from = await view.findByRole("combobox", { name: "From" });
+    expect(from.textContent).toMatch(/^Choose a month/u);
   });
 
   it("says why it can’t show a report, and offers a way on", async () => {
@@ -750,11 +980,22 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     );
   });
 
+  it("lets the keyboard scroll a table that is wider than its place", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+    const view = show();
+    await tableOf(view, /^Trial balance/u);
+    const region = view.getByRole("region", { name: /^Trial balance/u });
+    await waitFor(() => expect(region.tabIndex).toBe(0));
+  });
+
   it("scrolls a wide table in a region with a name, and prints without the page around it", async () => {
     const view = show(ACTIVITIES);
     const table = await tableOf(view, /^Activities/u);
-    const region = table.closest("section[aria-label]");
-    expect(region?.getAttribute("aria-label")).toMatch(/^Activities/u);
+    const region = view.getByRole("region", { name: /^Activities/u });
+    expect(region.contains(table)).toBe(true);
     expect(
       within(table)
         .getAllByRole("columnheader")

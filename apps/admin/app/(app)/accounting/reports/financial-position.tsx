@@ -176,8 +176,9 @@ export function FinancialPosition({
             </TableBody>
           </ReportTable>
           <TableNote>
-            Loans between your funds cancel each other out, so they aren’t in
-            the totals above.
+            {shown.unmatchedLoans
+              ? "Loans between your funds don’t cancel each other out. The difference is under “Other assets” and in the total assets."
+              : "Loans between your funds cancel each other out, so they aren’t in the totals above."}
           </TableNote>
         </>
       ) : null}

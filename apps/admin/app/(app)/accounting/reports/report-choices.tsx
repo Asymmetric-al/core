@@ -56,6 +56,16 @@ export function ReportChoices({
   const through = address.through ?? report?.lastMonth ?? "";
   const last = newestFirst.find(({ periodStart }) => periodStart === through);
 
+  const firstMonths = last
+    ? newestFirst.filter(
+        ({ periodStart, fiscalYearStart }) =>
+          periodStart <= last.periodStart &&
+          fiscalYearStart === last.fiscalYearStart,
+      )
+    : [];
+
+  const from = address.from ?? report?.firstMonth ?? last?.fiscalYearStart;
+
   const choiceOf = ({ periodStart }: (typeof newestFirst)[number]) => ({
     value: periodStart,
     label: monthName(periodStart),
@@ -71,15 +81,13 @@ export function ReportChoices({
         <ChoiceField
           id={`${id}-from`}
           label="From"
-          choices={newestFirst
-            .filter(
-              ({ periodStart, fiscalYearStart }) =>
-                periodStart <= last.periodStart &&
-                fiscalYearStart === last.fiscalYearStart,
-            )
-            .map(choiceOf)}
-          value={address.from ?? report?.firstMonth ?? last.fiscalYearStart}
-          onChange={(from) => onChoose({ ...address, through, from })}
+          placeholder="Choose a month"
+          choices={firstMonths.map(choiceOf)}
+          value={
+            firstMonths.find(({ periodStart }) => periodStart === from)
+              ?.periodStart ?? ""
+          }
+          onChange={(next) => onChoose({ ...address, through, from: next })}
         />
       ) : null}
       <ChoiceField

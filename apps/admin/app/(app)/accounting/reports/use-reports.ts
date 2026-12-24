@@ -69,6 +69,9 @@ export function useGaps({ legalEntityId, lastMonth }: AccountingReport) {
 }
 
 export function useLines(report: AccountingReport, behind: Behind) {
+  const queryClient = useQueryClient();
+  const { legalEntityId, lastMonth } = report;
+
   const query = useInfiniteQuery({
     queryKey: linesQueryKey(report, behind),
     queryFn: ({ pageParam, signal }) =>
@@ -79,7 +82,20 @@ export function useLines(report: AccountingReport, behind: Behind) {
     retry: false,
   });
 
+  const newer = query.data?.pages.at(-1)?.newer ?? 0;
+
+  useEffect(() => {
+    if (newer > 0) {
+      runDetached(
+        queryClient.invalidateQueries({
+          queryKey: gapsQueryKey(legalEntityId, lastMonth),
+        }),
+      );
+    }
+  }, [lastMonth, legalEntityId, newer, queryClient]);
+
   return {
+    newer,
     first: query.data?.pages[0] ?? null,
     lines: query.data?.pages.flatMap((page) => page.lines) ?? [],
     error: query.error,
