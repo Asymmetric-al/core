@@ -20,7 +20,12 @@ import {
   leftovers,
   removeTenantsAndLogins,
 } from "../issue-2681/money-proofs-lane-harness";
-import { readRow, readRows, readText } from "../issue-2681/postgres-result";
+import {
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -739,6 +744,7 @@ describe.skipIf(!ADMIN_URL)(
       const { org, side } = await startedSide(db);
       await setTaxTimeZone(db, org.entity, "UTC");
       await prepare(db, org);
+      await confirmNativePolicy(db, org);
       expect((await start(db, org)).data).toMatchObject({ outcome: "applied" });
       await role(db, null);
 
@@ -871,19 +877,25 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
           org.tenant,
         ]);
+
+        const scans = async () => {
+          const { rows } = await db.query(
+            `SELECT pg_catalog.pg_stat_get_xact_numscans(indexrelid)::int AS scans
+               FROM pg_catalog.pg_index
+              WHERE indexrelid = 'public.stripe_connect_events_unapplied_payment_idx'::regclass
+                AND indrelid = 'public.stripe_connect_events'::regclass
+                AND indisvalid`,
+          );
+
+          return readInteger(readRow(rows[0]).scans);
+        };
+
+        const before = await scans();
         await db.query(
           "SELECT private.accounting_earlier_activity($1, $2, NULL)",
           [org.tenant, org.entity],
         );
-
-        const { rows } = await db.query(
-          `SELECT relname, pg_catalog.pg_stat_get_xact_numscans(indexrelid)::int AS scans
-             FROM pg_catalog.pg_stat_user_indexes
-             JOIN pg_catalog.pg_index USING (indexrelid)
-            WHERE indexrelname = 'stripe_connect_events_unapplied_payment_idx' AND indisvalid`,
-        );
-
-        expect(rows).toEqual([{ relname: "stripe_connect_events", scans: 1 }]);
+        expect((await scans()) - before).toBe(1);
       });
     });
 
