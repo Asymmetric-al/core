@@ -18,6 +18,15 @@ import {
   booksRefusedRow,
   booksStaleRow,
 } from "./books-rows";
+import { mappingChangeSchema } from "./mapping-answer";
+import {
+  fundMappingRow,
+  mappingActivatedRow,
+  mappingChangesArgument,
+  mappingNotNeededRow,
+  mappingRefusedRow,
+  mappingStaleRow,
+} from "./mapping-rows";
 import {
   accountChangedRow,
   accountingChartRow,
@@ -58,6 +67,11 @@ import type {
   ChartRefusal,
   DesignationRecorded,
 } from "./chart-answer";
+import type {
+  FundMapping,
+  MappingActivated,
+  MappingRefusal,
+} from "./mapping-answer";
 
 export interface AccountingContext {
   readonly tenantId: string;
@@ -148,6 +162,23 @@ export type RecordDesignationResult = ChangeResult<
   ChartRefusal
 >;
 
+export type FundMappingResult =
+  | { readonly outcome: "found"; readonly mapping: FundMapping }
+  | { readonly outcome: "not_needed" }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type ActivateMappingResult =
+  | MappingActivated
+  | { readonly outcome: "stale" }
+  | SemanticConflict
+  | { readonly outcome: "invalid"; readonly reason?: MappingRefusal }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable
+  | Unconfirmed;
+
 const SETUP_NOT_STARTED: PolicyBlocked = {
   outcome: "blocked",
   reason: "setup_not_started",
@@ -190,6 +221,13 @@ const decisionCommandSchema = z.object({
 const approvalCommandSchema = decisionCommandSchema.extend({
   contentSha256: sha256Schema,
   accepted: z.boolean(),
+});
+
+const mappingCommandSchema = z.object({
+  expectedVersion: z.number().int().nonnegative(),
+  changes: z.array(mappingChangeSchema),
+  reason: z.string().nullable(),
+  commandId: z.uuid(),
 });
 
 const accountWords = {
@@ -398,6 +436,38 @@ function changeOf<Changed, Refusal extends string>(
   return changed.success
     ? changed.data
     : { outcome: "unconfirmed", cause: changed.error };
+}
+
+function activationOf(data: Json): ActivateMappingResult {
+  const refusal = refusalOf(data);
+
+  if (refusal) {
+    return refusal;
+  }
+
+  if (setupNotStartedRow.safeParse(data).success) {
+    return SETUP_NOT_STARTED;
+  }
+
+  if (semanticConflictRow.safeParse(data).success) {
+    return { outcome: "semantic_conflict" };
+  }
+
+  if (mappingStaleRow.safeParse(data).success) {
+    return { outcome: "stale" };
+  }
+
+  const refused = mappingRefusedRow.safeParse(data);
+
+  if (refused.success) {
+    return { outcome: "invalid", reason: refused.data.reason };
+  }
+
+  const activated = mappingActivatedRow.safeParse(data);
+
+  return activated.success
+    ? activated.data
+    : { outcome: "unconfirmed", cause: activated.error };
 }
 
 const booksChangeOf = (data: Json) =>
@@ -888,6 +958,75 @@ export function createAccountingOperationsService(
       return error
         ? failureOf(error)
         : changeOf(data, chartRefusedRow, designationRecordedRow);
+    },
+
+    async getFundMapping(input: Json): Promise<FundMappingResult> {
+      const scope = scopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc(
+        "read_accounting_fund_mapping",
+        {
+          p_tenant_id: context.tenantId,
+          p_legal_entity_id: scope.data.legalEntityId ?? null,
+        },
+      );
+
+      if (error) {
+        return error.code === "42501" && !error.hint
+          ? NOT_FOUND
+          : { outcome: "unavailable", cause: error };
+      }
+
+      const refusal = refusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      if (setupNotStartedRow.safeParse(data).success) {
+        return SETUP_NOT_STARTED;
+      }
+
+      if (mappingNotNeededRow.safeParse(data).success) {
+        return { outcome: "not_needed" };
+      }
+
+      const row = fundMappingRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", mapping: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async activateFundMapping(input: Json): Promise<ActivateMappingResult> {
+      const asked = commandOf(
+        mappingCommandSchema,
+        Object.keys(mappingCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { data, error } = await database.rpc(
+        "activate_accounting_fund_mapping",
+        {
+          p_tenant_id: context.tenantId,
+          p_legal_entity_id: asked.entity,
+          p_expected_version: asked.command.expectedVersion,
+          p_changes: mappingChangesArgument(asked.command.changes),
+          p_reason: asked.command.reason,
+          p_command_id: asked.command.commandId,
+          p_correlation_id: context.correlationId,
+        },
+      );
+
+      return error ? failureOf(error) : activationOf(data);
     },
   };
 }

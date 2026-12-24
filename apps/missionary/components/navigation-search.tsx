@@ -4,7 +4,7 @@ import { useTenantRouter as useRouter } from "@asym/auth/tenant-navigation";
 import { NavigationCommandPalette } from "@asym/ui/components/primitives/navigation-command-palette";
 
 import { getNavItems } from "./navigation-items";
-import { useResourcesOffered } from "./starting-guide-data";
+import { useResourcesOffered } from "./resources-offered";
 
 export function MissionaryNavigationSearch() {
   const router = useRouter();

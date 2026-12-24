@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
@@ -128,6 +128,122 @@ async function storedAccounts() {
   });
 }
 
+const LONG_NAME =
+  "Wilhelmina Featherstonehaugh-Montgomery and the Upper Valley Team";
+
+const PUBLIC_NAME = "Friend of the Valley";
+const WITHHELD_NAME = "Hidden Fieldname";
+const WATER_FUND = "Clean Water for the villages of the upper valley";
+
+interface Placed {
+  parties: string[];
+  missionaries: string[];
+  funds: string[];
+}
+
+let placed: Placed | null = null;
+
+async function prepareMissionaries() {
+  if (!env) {
+    throw new Error("The accounting journey needs the local stack");
+  }
+
+  return await withOwner(env, async (db) => {
+    const ids: Placed = { parties: [], missionaries: [], funds: [] };
+    await db.query(
+      `insert into private.accounting_native_preparations
+         (tenant_id, legal_entity_id, preparation, fiscal_year_first_month, opening_date, content,
+          content_sha256, attested_at, attested_by, attested_by_assignment_id, command_id)
+       select tenant_id, legal_entity_id, preparation + 1, fiscal_year_first_month, opening_date, content,
+              content_sha256, clock_timestamp(), attested_by, attested_by_assignment_id, gen_random_uuid()
+         from private.accounting_native_preparations where tenant_id = $1
+        order by preparation desc limit 1`,
+      [SECOND],
+    );
+
+    for (const [name, alias, level] of [
+      [LONG_NAME, null, "standard"],
+      [WITHHELD_NAME, PUBLIC_NAME, "restricted"],
+    ]) {
+      const party = randomUUID();
+      const missionary = randomUUID();
+      ids.parties.push(party);
+      ids.missionaries.push(missionary);
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source)
+         values ($1, $2, $3, $4, $5, 'manual')`,
+        [party, SECOND, name, alias, level],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, legal_entity_id)
+         select $1, $2, $3, legal_entity_id from public.accounting_roots where tenant_id = $2`,
+        [missionary, SECOND, party],
+      );
+    }
+
+    for (const [name, restriction] of [
+      ["General Ministry", "unrestricted"],
+      [WATER_FUND, "purpose_restricted"],
+    ]) {
+      const fund = randomUUID();
+      ids.funds.push(fund);
+      await db.query(
+        `insert into public.funds (id, tenant_id, legal_entity_id, name, public_visibility, restriction_class)
+         select $1, $2, legal_entity_id, $3, 'hidden', $4 from public.accounting_roots where tenant_id = $2`,
+        [fund, SECOND, name, restriction],
+      );
+    }
+
+    return ids;
+  });
+}
+
+async function storedMappings() {
+  if (!env) {
+    throw new Error("The accounting journey needs the local stack");
+  }
+
+  return await withOwner(env, async (db) => {
+    const { rows } = await db.query<{
+      version: number;
+      reason: string | null;
+      funds: string[];
+    }>(
+      `select v.version::int, v.reason,
+              array(select f.name from private.accounting_mapping_assignments a
+                      join public.funds f on f.id = a.fund_id
+                     where a.tenant_id = v.tenant_id and a.version = v.version
+                     order by f.name) as funds
+         from private.accounting_mapping_versions v where v.tenant_id = $1 order by v.version`,
+      [SECOND],
+    );
+
+    return rows;
+  });
+}
+
+async function removePlaced() {
+  const ids = placed;
+
+  if (!env?.dbUrl || !ids) {
+    return;
+  }
+
+  await withOwner(env, async (db) => {
+    await db.query("delete from public.funds where id = any($1::uuid[])", [
+      ids.funds,
+    ]);
+    await db.query(
+      "delete from public.missionaries where id = any($1::uuid[])",
+      [ids.missionaries],
+    );
+    await db.query("delete from public.parties where id = any($1::uuid[])", [
+      ids.parties,
+    ]);
+  });
+  placed = null;
+}
+
 async function expectAccessible(page: Page) {
   const { violations } = await new AxeBuilder({ page })
     .include("main")
@@ -138,6 +254,8 @@ async function expectAccessible(page: Page) {
 }
 
 const KEPT_TABLES = [
+  "accounting_mapping_assignments",
+  "accounting_mapping_versions",
   "accounting_destinations",
   "accounting_native_decisions",
   "accounting_native_preparations",
@@ -181,7 +299,17 @@ async function expectNoSidewaysScroll(page: Page) {
   ).toBeLessThanOrEqual(0);
 }
 
-async function capture(page: Page, name: string) {
+const cutOff = (part: Locator) =>
+  part.evaluate((element) => {
+    const box = element.parentElement ?? element;
+
+    return (
+      element.scrollWidth > element.clientWidth ||
+      box.scrollWidth > box.clientWidth
+    );
+  });
+
+async function capture(page: Page, name: string, part?: Locator) {
   if (!screenshots) {
     return;
   }
@@ -201,10 +329,12 @@ async function capture(page: Page, name: string) {
       await expect(
         page.getByRole("heading", { level: 1, name: "Accounting" }),
       ).toBeVisible();
-      await page.screenshot({
-        path: `${screenshots}/${name}-${device}-${colorScheme}.png`,
-        fullPage: true,
-      });
+
+      const path = `${screenshots}/${name}-${device}-${colorScheme}.png`;
+
+      await (part
+        ? part.screenshot({ path })
+        : page.screenshot({ path, fullPage: true }));
     }
   }
 
@@ -251,6 +381,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       "/api/admin/accounting/policy",
       "/api/admin/accounting/books",
       "/api/admin/accounting/chart",
+      "/api/admin/accounting/mapping",
     ]);
   });
 
@@ -260,6 +391,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     }
 
     await removeRoots();
+    await removePlaced();
     await deletePerson(env, finance);
     await deletePerson(env, development);
     await deletePerson(env, booksFinance);
@@ -639,6 +771,118 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     });
     await expectAccessible(page);
     await capture(page, "books-abandoned");
+  });
+
+  test("finance staff choose the fund of a missionary by keyboard, and a withheld name stays withheld", async ({
+    page,
+  }) => {
+    placed = await prepareMissionaries();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, booksFinance);
+    await page.goto(`/${SECOND}/accounting`);
+
+    const funds = page.getByRole("region", {
+      name: "Funds for your missionaries",
+    });
+
+    const review = funds.getByRole("button", {
+      name: "Review and use this mapping",
+    });
+
+    const choose = funds.getByRole("combobox", {
+      name: `Fund for ${LONG_NAME}`,
+    });
+
+    await expect(
+      funds.getByText("Confirm your gift rules first"),
+    ).toBeVisible();
+    await expect(review).toHaveCount(0);
+    await expect(funds.getByRole("combobox")).toHaveCount(0);
+    await capture(page, "mapping-rules-first", funds);
+
+    await proveStaffPassword(page, requirePerson(booksFinance).password);
+
+    const rules = page.getByRole("region", {
+      name: "How your books record gifts",
+    });
+
+    await rules.getByRole("checkbox").press("Space");
+    await rules.getByRole("button", { name: "Confirm rules" }).press("Enter");
+    await expect(choose).toBeVisible();
+    await expect(funds.getByText(PUBLIC_NAME, { exact: true })).toBeVisible();
+    await expect(page.getByText(WITHHELD_NAME)).toHaveCount(0);
+    await expectAccessible(page);
+    await capture(page, "mapping-needs-funds", funds);
+
+    const search = funds.getByRole("searchbox");
+    await search.fill(WITHHELD_NAME);
+    await expect(funds.getByText("No missionary has that name.")).toBeVisible();
+    await search.fill("upper valley");
+    await expect(funds.getByRole("listitem")).toHaveCount(1);
+    await choose.press("Enter");
+    await page.keyboard.type(WATER_FUND);
+
+    const water = page.getByRole("option", { name: WATER_FUND });
+    await expect(water).toHaveCount(1);
+    expect(await cutOff(water.getByText(WATER_FUND))).toBe(false);
+    await capture(page, "mapping-choosing");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(funds.getByText("For a specific purpose")).toBeVisible();
+    await search.fill("");
+    await review.press("Enter");
+    await expect(funds.getByRole("heading", { level: 2 })).toBeFocused();
+    await expect(funds.getByText(LONG_NAME)).toBeVisible();
+    await expectAccessible(page);
+    await capture(page, "mapping-review", funds);
+    expect(await storedMappings()).toEqual([]);
+
+    await funds
+      .getByRole("button", { name: "Use this mapping" })
+      .press("Enter");
+    await expect(funds.getByText(/Version 1, used since/)).toBeVisible();
+    await expect(funds.getByRole("heading", { level: 2 })).toBeFocused();
+    expect(await storedMappings()).toEqual([
+      { version: 1, reason: null, funds: [WATER_FUND] },
+    ]);
+    await capture(page, "mapping-used", funds);
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await funds
+      .getByRole("combobox", { name: `Fund for ${PUBLIC_NAME}` })
+      .click();
+    await page.getByRole("option", { name: /General Ministry/ }).click();
+    await review.click();
+    await expectNoSidewaysScroll(page);
+    await funds.getByRole("button", { name: "Use this mapping" }).click();
+    await expect(
+      funds.getByRole("alert").filter({ hasText: "Check the reason" }),
+    ).toBeFocused();
+    await expectAccessible(page);
+    await capture(page, "mapping-reason-missing", funds);
+    await funds.getByRole("textbox").fill("Our board agreed on this fund.");
+    await funds.getByRole("button", { name: "Use this mapping" }).click();
+    await expect(
+      funds.getByRole("list", { name: "Earlier versions" }),
+    ).toContainText("Version 1");
+    await expect(page.getByText(WITHHELD_NAME)).toHaveCount(0);
+    expect(await storedMappings()).toMatchObject([
+      { version: 1 },
+      {
+        version: 2,
+        reason: "Our board agreed on this fund.",
+        funds: [WATER_FUND, "General Ministry"].toSorted(),
+      },
+    ]);
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+    await capture(page, "mapping-ready", funds);
+
+    await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    await expect(choose).toBeVisible();
+    expect(await cutOff(funds)).toBe(false);
+    expect((await funds.boundingBox())?.width).toBeLessThanOrEqual(320);
+    await capture(page, "mapping-large-text", funds);
   });
 
   test("the page has no accessibility violation and no sideways scroll at 320 pixels", async ({

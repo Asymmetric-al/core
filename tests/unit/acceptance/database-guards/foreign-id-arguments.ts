@@ -96,6 +96,7 @@ const NAMED_ROW = new Map<string, string | null>(
     release_id: "public.site_releases",
     requirement_id: "public.member_care_requirements",
     resend_of: "public.email_send_logs",
+    resource_id: "public.workspace_resources",
     revision_id: "public.ministry_profile_revisions",
     route_id: "public.support_inbound_routes",
     rule_id: "public.mission_control_automation_rules",
@@ -123,6 +124,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_task_sort_key.before_id": "other task",
     "read_field_support_assignments.before":
       "private.field_support_assignments",
+    "read_offered_resources.after_id": "public.workspace_resources",
+    "read_workspace_resources.after_id": "public.workspace_resources",
     "resume_recurring_gift.group": "paused gift",
     "set_assignment_legal_entity.membership_id": "colleague membership",
     "set_eve_notification_recipient.profile_id": "operator profile",
@@ -220,6 +223,8 @@ const NEW_ROW_ID = new Map(
     override_id: "public.eve_budget_emergency_overrides",
     "abandon_native_books.command_id":
       "private.accounting_native_decisions:command_id",
+    "activate_accounting_fund_mapping.command_id":
+      "private.accounting_mapping_versions:command_id",
     "add_partner.idempotency_key": "public.crm_command_logs:idempotency_key",
     "add_partner.request_id": "public.crm_command_logs:request_id",
     "apply_posted_gift_item.command": "private.posted_item_commands:command_id",
@@ -243,14 +248,20 @@ const NEW_ROW_ID = new Map(
       "public.workspace_guide_releases:command_id",
     "record_board_designation.command_id":
       "private.accounting_board_designations:command_id",
+    "publish_workspace_resource.command_id":
+      "public.workspace_resource_publications:command_id",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
     "save_workspace_guide_draft.command_id":
       "public.workspace_guides:draft_command_id",
+    "save_workspace_resource_draft.command_id":
+      "public.workspace_resources:draft_command_id",
     "start_accounting_setup.command_id":
       "public.accounting_roots:start_command_id",
+    "withdraw_workspace_resource.command_id":
+      "public.workspace_resource_withdrawals:command_id",
   }),
 );
 
@@ -462,7 +473,13 @@ const VALUES = new Map<string, Json>(
     "preview_posted_gift_split.revision": 0,
     "preview_recurring_pause.action": "pause",
     "preview_recurring_pause.resumes_on": null,
+    "publish_workspace_resource.expected_revision": 4,
     "read_contribution_change_approvals.by_donation": false,
+    "read_offered_resources.after_title": "a",
+    "read_offered_resources.category": null,
+    "read_offered_resources.search": null,
+    "read_workspace_resources.after_title": "a",
+    "read_workspace_resources.search": null,
     "react_to_ministry_update.kind": "like",
     "record_board_designation.amount_cents": 200_000,
     "record_board_designation.decided_by": "The board",
@@ -480,6 +497,7 @@ const VALUES = new Map<string, Json>(
     "review_profile_revision.decision": "approve",
     "save_contribution_approval_policy.mode": "separation_of_duties",
     "save_ministry_update.visibility": "public",
+    "save_workspace_resource_draft.expected_revision": 4,
     "save_mission_control_automation_rule.enabled": false,
     "save_mission_control_automation_rule.mode": "simple",
     "save_mission_control_automation_rule.run_mode": "review_first",

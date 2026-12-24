@@ -9,7 +9,7 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const SERVICE = "packages/api/src/admin/accounting/service.ts";
 
 const DATABASE_NAMES =
-  /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation/u;
+  /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation|accounting_mapping_|(read|activate)_accounting_fund_mapping/u;
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
@@ -40,14 +40,18 @@ describe("AL-1041: one way in to Accounting", () => {
     ]);
   });
 
-  it("never touches the accounting table from the service, only the eleven commands", () => {
+  it("never touches the accounting table from the service, only the thirteen commands", () => {
     const service = read(SERVICE);
 
     expect(service).not.toMatch(
-      /accounting_roots|accounting_policy_versions|accounting_destinations|accounting_native_|accounting_accounts|accounting_account_commands|accounting_board_designations/u,
+      /accounting_roots|accounting_policy_versions|accounting_destinations|accounting_native_|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_mapping_/u,
     );
     expect(service).not.toContain(".from(");
-    expect(service.match(/\.rpc\(\s*"[a-z_]+"/gu)).toStrictEqual([
+    expect(
+      service
+        .match(/\.rpc\(\s*"[a-z_]+"/gu)
+        ?.map((call) => call.replace(/\s+/u, "")),
+    ).toStrictEqual([
       '.rpc("read_accounting_doorway"',
       '.rpc("start_accounting_setup"',
       '.rpc("read_accounting_policy"',
@@ -59,6 +63,8 @@ describe("AL-1041: one way in to Accounting", () => {
       '.rpc("read_accounting_chart"',
       '.rpc("change_accounting_account"',
       '.rpc("record_board_designation"',
+      '.rpc("read_accounting_fund_mapping"',
+      '.rpc("activate_accounting_fund_mapping"',
     ]);
   });
 
@@ -69,6 +75,10 @@ describe("AL-1041: one way in to Accounting", () => {
     expect(
       read("apps/admin/app/api/admin/accounting/policy/route.ts").trim(),
     ).toBe('export { GET, POST } from "@asym/api/admin/accounting/policy";');
+
+    expect(
+      read("apps/admin/app/api/admin/accounting/mapping/route.ts").trim(),
+    ).toBe('export { GET, POST } from "@asym/api/admin/accounting/mapping";');
 
     for (const [route, exported] of [
       ["books", "GET, POST"],
@@ -95,6 +105,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "policy.ts",
       "books.ts",
       "chart.ts",
+      "mapping.ts",
       "responses.ts",
     ]) {
       expect(read(`packages/api/src/admin/accounting/${file}`)).not.toMatch(
@@ -118,6 +129,11 @@ describe("AL-1041: one way in to Accounting", () => {
       "chart-list.tsx",
       "chart-words.ts",
       "designations.tsx",
+      "fund-mapping-api.ts",
+      "fund-mapping-list.tsx",
+      "fund-mapping-review.tsx",
+      "fund-mapping-words.ts",
+      "fund-mapping.tsx",
       "gift-rules-form.tsx",
       "gift-rules-words.ts",
       "gift-rules.tsx",
@@ -131,6 +147,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "text-field.tsx",
       "use-chart-change.tsx",
       "use-chart.tsx",
+      "use-fund-mapping.ts",
     ]
       .map((file) => read(`apps/admin/app/(app)/accounting/${file}`))
       .join("\n");
@@ -140,6 +157,7 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/admin/accounting/answer",
         "@asym/api/admin/accounting/chart-answer",
         "@asym/api/admin/accounting/native-choices",
+        "@asym/api/admin/accounting/mapping-answer",
       ]),
     );
   });

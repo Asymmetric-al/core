@@ -60,7 +60,10 @@ describe("#2547 the browser cannot continue a chunk", () => {
   it("reaches the driver only from the workflow functions and their endpoint", () => {
     expect(
       importersOf(sources, MODULES).filter((file) => !MODULES.includes(file)),
-    ).toEqual([FUNCTIONS]);
+    ).toEqual([
+      "packages/api/src/admin/imports-migration/acting-person.ts",
+      FUNCTIONS,
+    ]);
     expect(importersOf(sources, [FUNCTIONS])).toEqual([SERVE]);
     expect(importersOf(sources, [SERVE])).toEqual([ROUTE]);
   });
@@ -113,7 +116,7 @@ describe("#2547 the browser cannot continue a chunk", () => {
     ]);
     expect(
       Object.keys(workflowChunkEvent.shape.context.shape).toSorted(),
-    ).toEqual(["chunk", "fence", "planRevision"]);
+    ).toEqual(["actorId", "chunk", "fence", "planRevision"]);
 
     for (const file of MODULES) {
       expect(sources.get(file), file).not.toMatch(/batch/i);
