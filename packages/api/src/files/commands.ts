@@ -7,6 +7,8 @@ export const FILE_MESSAGES = {
   file_type_not_allowed: "This type of file can’t be stored here.",
   file_size_not_allowed: "This file is empty or too large.",
   file_name_not_allowed: "This file name can’t be used. Rename the file.",
+  too_many_unfinished_uploads:
+    "You have 20 uploads that are not saved yet. Save them first, or try again in three hours.",
   file_not_checked: "This upload has ended. Upload the file again.",
   file_already_kept: "This file is already saved.",
   file_changed: "This upload changed while it was checked. Upload it again.",

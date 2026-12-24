@@ -1,3 +1,4 @@
+-- EXPAND-EXCEPTION: The REVOKE takes UPDATE, DELETE and TRUNCATE on public.audit_logs from service_role, so that the record of openings is append-only. The running release only selects and inserts there with that role, and no function in the database updates, deletes or truncates that table. issue=AL-2437
 -- AL-2437 (tasks 2.1, 2.2 and 2.6 of add-files-documents). The private file
 -- store: which kinds of private file Core keeps, the record of each file, its
 -- holds, the record of every opening, and the cleanup of uploads that were
@@ -7,28 +8,40 @@
 --    packages/api/src/files/kinds.ts. A row names the capabilities that may
 --    add, read and hold a file of the kind, its size limit, its types and the
 --    name of its retention class. An empty list lets nobody in. This file adds
---    no kind: the first one comes with the first use, AL-1086.
+--    no kind: the first one comes with the first use, AL-1086. A kind can name
+--    only the bucket private-files, which the second copy covers.
 -- 2. private.stored_files is the truth about a file. A row starts as
 --    'uploading' with the name, type and size its uploader declared. Core's
 --    server reads the bytes back and records their digest and the generation
 --    of the stored object ('checked'); a feature then keeps the file in the
 --    transaction that writes its own row ('ready'), if the object is still
---    that generation. A trigger refuses every other change.
+--    that generation. A trigger refuses every other change. One person has at
+--    most 20 uploads that are not kept and whose link still works, refused
+--    ones included ("Repeated calls cannot mint unbounded grants",
+--    AC29-D03-02): enough for a year of monthly statements and some mistakes.
 -- 3. A kept file cannot be deleted, by anybody: private.stored_file_is_kept
---    answers no_disposal_rule. The accepted texts name no period and no actor
---    that ends its keeping (REQ29-D12: "No universal number of years ... is
---    introduced"). The retention class is a name without a period.
+--    answers no_disposal_rule. That is for now. The organization's own records
+--    actors decide how long files are kept ("Authorized tenant records actors
+--    can perform supported policy work without an Asym approval ticket",
+--    Q66-C06), and the policy function that takes their decision (REQ29-E15)
+--    does not exist yet. The accepted texts name no period (REQ29-D12: "No
+--    universal number of years ... is introduced"), so the retention class is
+--    a name without one. Until then a kept file stops the deletion of its
+--    organization and an erasure request for the file.
 -- 4. private.file_holds has one row for each hold, with who placed it, when and
 --    why, and the same for its release. Not a flag on the file: "Each
 --    independent source obligation and hold remains separately attributable"
 --    (AC29-D12-01).
 -- 5. tenant_guard.open_file writes one public.audit_logs row for every opening
---    it allows or refuses, in the transaction that answers. No role that
---    requests or jobs use can change or delete a row there. It answers a
+--    it allows or refuses, in the transaction that answers. It answers a
 --    refusal and does not raise one, because an error would undo the record.
+--    This file takes UPDATE, DELETE and TRUNCATE on public.audit_logs from
+--    service_role, which Supabase's default grants gave it: no role that
+--    requests or jobs use can then change or delete a record.
 -- 6. Deleting an unkept row queues its bytes in private.file_removals. An
---    upload link outlives its row, so the bytes are deleted at once and once
---    more after the link has ended. A removal whose file still has a row is
+--    upload link outlives its row, so the bytes are deleted at once, once more
+--    after the link has ended, and a last time one day later for an upload that
+--    began in time and ended late. A removal whose file still has a row is
 --    dropped and deletes nothing.
 -- 7. Helpers for the guard only: file_right, require_file_right, start_file,
 --    pending_file, keep_file, record_file_opening, open_file, hold_file and
@@ -39,7 +52,8 @@
 -- 8. The private bucket private-files, with no storage.objects policy.
 --
 -- Expand only: new tables, view, functions, bucket and grants. Nothing that the
--- running release uses is changed.
+-- running release uses is changed: with service_role it only reads and inserts
+-- audit rows, and no function that runs as service_role changes one.
 --
 -- Locks: every table is new and empty. The foreign keys to public.tenants take
 -- SHARE ROW EXCLUSIVE on it until COMMIT, without a scan. lock_timeout is 5s.
@@ -85,7 +99,9 @@ CREATE TABLE private.file_kinds (
   CONSTRAINT file_kinds_kind_check CHECK (kind ~ '^[a-z][a-z0-9_]{1,62}$'),
   CONSTRAINT file_kinds_retention_class_check
     CHECK (retention_class ~ '^[a-z][a-z0-9_]{1,62}$'),
-  CONSTRAINT file_kinds_max_bytes_check CHECK (max_bytes > 0),
+  CONSTRAINT file_kinds_bucket_check CHECK (bucket = 'private-files'),
+  CONSTRAINT file_kinds_max_bytes_check
+    CHECK (max_bytes BETWEEN 1 AND 15728640),
   CONSTRAINT file_kinds_content_types_check
     CHECK (pg_catalog.cardinality(content_types) > 0)
 );
@@ -235,6 +251,7 @@ CREATE POLICY tenant_guard_isolation
 CREATE TABLE private.file_removals (
   file_id UUID PRIMARY KEY,
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
+  created_by UUID NOT NULL,
   bucket TEXT NOT NULL,
   object_key TEXT NOT NULL
     GENERATED ALWAYS AS (tenant_id::TEXT || '/' || file_id::TEXT) STORED,
@@ -257,7 +274,7 @@ ALTER TABLE private.file_removals FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.file_removals
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT SELECT, DELETE ON TABLE private.file_removals TO tenant_guard;
-GRANT INSERT (file_id, tenant_id, bucket, upload_ends_at)
+GRANT INSERT (file_id, tenant_id, created_by, bucket, upload_ends_at)
   ON TABLE private.file_removals TO tenant_guard;
 GRANT UPDATE (next_at, attempt, lease_until, problem)
   ON TABLE private.file_removals TO tenant_guard;
@@ -392,10 +409,10 @@ SET search_path = ''
 AS $$
 BEGIN
   INSERT INTO private.file_removals (
-    file_id, tenant_id, bucket, upload_ends_at
+    file_id, tenant_id, created_by, bucket, upload_ends_at
   )
   VALUES (
-    OLD.id, OLD.tenant_id, OLD.bucket, OLD.upload_ends_at
+    OLD.id, OLD.tenant_id, OLD.created_by, OLD.bucket, OLD.upload_ends_at
   );
 
   RETURN NULL;
@@ -410,6 +427,8 @@ CREATE TRIGGER queue_stored_file_removal
   AFTER DELETE ON private.stored_files
   FOR EACH ROW
   EXECUTE FUNCTION private.queue_stored_file_removal();
+ALTER TABLE private.stored_files
+  ENABLE ALWAYS TRIGGER queue_stored_file_removal;
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
@@ -544,6 +563,7 @@ AS $$
 DECLARE
   v_kind private.file_kinds%ROWTYPE;
   v_file private.stored_files%ROWTYPE;
+  v_unfinished INTEGER;
 BEGIN
   v_kind := tenant_guard.require_file_right(p_ctx, p_kind, 'add');
 
@@ -560,6 +580,35 @@ BEGIN
     AND p_file_name !~ '[[:cntrl:]]'
   ) IS NOT TRUE THEN
     RAISE EXCEPTION 'file_name_not_allowed' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(
+      'al2437_unfinished_uploads:' || p_ctx.tenant_id::TEXT || ':'
+        || p_ctx.actor_id::TEXT,
+      0
+    )
+  );
+
+  SELECT pg_catalog.count(*)::INTEGER
+    INTO v_unfinished
+    FROM (
+      SELECT f.id
+        FROM private.stored_files AS f
+       WHERE f.tenant_id = p_ctx.tenant_id
+         AND f.created_by = p_ctx.actor_id
+         AND f.status <> 'ready'
+         AND f.upload_ends_at > pg_catalog.clock_timestamp()
+      UNION ALL
+      SELECT r.file_id
+        FROM private.file_removals AS r
+       WHERE r.tenant_id = p_ctx.tenant_id
+         AND r.created_by = p_ctx.actor_id
+         AND r.upload_ends_at > pg_catalog.clock_timestamp()
+    ) AS unfinished;
+
+  IF v_unfinished >= 20 THEN
+    RAISE EXCEPTION 'too_many_unfinished_uploads' USING ERRCODE = '55000';
   END IF;
 
   INSERT INTO private.stored_files (
@@ -1083,7 +1132,8 @@ BEGIN
     RAISE EXCEPTION 'This removal attempt has ended' USING ERRCODE = '55000';
   END IF;
 
-  IF p_problem IS NULL AND v_removal.upload_ends_at <= v_now THEN
+  IF p_problem IS NULL
+     AND v_removal.upload_ends_at + INTERVAL '1 day' <= v_now THEN
     DELETE FROM private.file_removals AS r
      WHERE r.tenant_id = p_tenant_id
        AND r.file_id = p_file_id;
@@ -1095,7 +1145,9 @@ BEGIN
      SET lease_until = NULL,
          problem = p_problem,
          next_at = CASE
-           WHEN p_problem IS NULL THEN GREATEST(r.next_at, r.upload_ends_at)
+           WHEN p_problem IS NULL AND r.upload_ends_at > v_now
+             THEN r.upload_ends_at
+           WHEN p_problem IS NULL THEN r.upload_ends_at + INTERVAL '1 day'
            ELSE v_now + LEAST(
              INTERVAL '5 minutes' * pg_catalog.power(2, LEAST(p_attempt, 10)),
              INTERVAL '1 day'
@@ -1273,6 +1325,8 @@ ALTER FUNCTION public.finish_file_removal(UUID, INTEGER, TEXT) OWNER TO postgres
 REVOKE ALL ON FUNCTION public.finish_file_removal(UUID, INTEGER, TEXT)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION public.finish_file_removal(UUID, INTEGER, TEXT) TO service_role;
+
+REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public.audit_logs FROM service_role;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

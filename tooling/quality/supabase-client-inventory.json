@@ -2989,7 +2989,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 433,
+    "line": 434,
     "column": 1,
     "kind": "wrapper",
     "name": "requireMediaAdminClient",
@@ -2998,7 +2998,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 434,
+    "line": 435,
     "column": 29,
     "kind": "call",
     "name": "getAdminClient",
@@ -3007,7 +3007,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 936,
+    "line": 937,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3016,7 +3016,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 1193,
+    "line": 1194,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3025,7 +3025,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 1728,
+    "line": 1729,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3034,7 +3034,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2085,
+    "line": 2086,
     "column": 17,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3043,7 +3043,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2278,
+    "line": 2279,
     "column": 45,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3052,7 +3052,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2295,
+    "line": 2296,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3061,7 +3061,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2313,
+    "line": 2314,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3070,7 +3070,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2333,
+    "line": 2334,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3079,7 +3079,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2347,
+    "line": 2348,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3088,7 +3088,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2375,
+    "line": 2376,
     "column": 18,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3097,25 +3097,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2389,
-    "column": 1,
-    "kind": "wrapper",
-    "name": "requireRequestSession",
-    "database": "structural"
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 2402,
-    "column": 20,
-    "kind": "call",
-    "name": "requireRequestSession",
-    "database": "structural"
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 2407,
+    "line": 2408,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3124,16 +3106,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2419,
-    "column": 20,
-    "kind": "call",
-    "name": "requireRequestSession",
-    "database": "structural"
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 2424,
+    "line": 2425,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3142,16 +3115,7 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2436,
-    "column": 20,
-    "kind": "call",
-    "name": "requireRequestSession",
-    "database": "structural"
-  },
-  {
-    "file": "packages/api/src/storage/media-store.ts",
-    "scope": "production",
-    "line": 2441,
+    "line": 2442,
     "column": 5,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -3160,7 +3124,16 @@
   {
     "file": "packages/api/src/storage/media-store.ts",
     "scope": "production",
-    "line": 2451,
+    "line": 2459,
+    "column": 5,
+    "kind": "call",
+    "name": "requireMediaAdminClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/storage/media-store.ts",
+    "scope": "production",
+    "line": 2469,
     "column": 39,
     "kind": "call",
     "name": "requireMediaAdminClient",
@@ -6072,7 +6045,7 @@
   {
     "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 72,
+    "line": 73,
     "column": 18,
     "kind": "wrapper",
     "name": "client",
@@ -6081,7 +6054,7 @@
   {
     "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 73,
+    "line": 74,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
@@ -6091,7 +6064,7 @@
   {
     "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 78,
+    "line": 79,
     "column": 17,
     "kind": "call",
     "name": "client",
@@ -6100,7 +6073,7 @@
   {
     "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 80,
+    "line": 81,
     "column": 21,
     "kind": "wrapper",
     "name": "browserOf",
@@ -6109,7 +6082,7 @@
   {
     "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 81,
+    "line": 82,
     "column": 5,
     "kind": "call",
     "name": "client",
@@ -6118,7 +6091,7 @@
   {
     "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 88,
+    "line": 89,
     "column": 37,
     "kind": "call",
     "name": "browserOf",
@@ -6127,7 +6100,7 @@
   {
     "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 107,
+    "line": 108,
     "column": 28,
     "kind": "call",
     "name": "client",
@@ -6136,7 +6109,7 @@
   {
     "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 292,
+    "line": 293,
     "column": 17,
     "kind": "call",
     "name": "client",
@@ -6145,7 +6118,7 @@
   {
     "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 293,
+    "line": 294,
     "column": 21,
     "kind": "call",
     "name": "browserOf",
@@ -6154,7 +6127,7 @@
   {
     "file": "tests/unit/acceptance/issue-2437/private-file-store.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 294,
+    "line": 295,
     "column": 36,
     "kind": "call",
     "name": "browserOf",
@@ -16991,7 +16964,7 @@
   {
     "file": "tests/unit/packages/api/files/private-file-session.test.ts",
     "scope": "test",
-    "line": 65,
+    "line": 72,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17000,7 +16973,7 @@
   {
     "file": "tests/unit/packages/api/files/private-file-session.test.ts",
     "scope": "test",
-    "line": 74,
+    "line": 81,
     "column": 21,
     "kind": "call",
     "name": "createBearerSessionClient",
@@ -17009,7 +16982,7 @@
   {
     "file": "tests/unit/packages/api/files/private-file-store.test.ts",
     "scope": "test",
-    "line": 147,
+    "line": 148,
     "column": 18,
     "kind": "wrapper",
     "name": "client",
@@ -17018,7 +16991,7 @@
   {
     "file": "tests/unit/packages/api/files/private-file-store.test.ts",
     "scope": "test",
-    "line": 148,
+    "line": 149,
     "column": 5,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17027,7 +17000,7 @@
   {
     "file": "tests/unit/packages/api/files/private-file-store.test.ts",
     "scope": "test",
-    "line": 167,
+    "line": 168,
     "column": 12,
     "kind": "call",
     "name": "client",
@@ -17036,7 +17009,7 @@
   {
     "file": "tests/unit/packages/api/files/private-file-store.test.ts",
     "scope": "test",
-    "line": 168,
+    "line": 169,
     "column": 46,
     "kind": "call",
     "name": "client",

@@ -41,7 +41,7 @@ For each behavior task, use red–green–refactor at the confirmed source-comma
   - **Verification:** Test departed owners, bounded failure/unknown diagnosis, source-authorized repair, safe telemetry and kill switches. Known success survives refresh failure; normal repair needs no direct production SQL.
 
 - [ ] 2.1 Implement source-admitted private intake and resume.
-  - **Progress:** Slice AL-2437 (custody, not complete): `private.stored_files` starts an upload for one registered kind, declared type and size, and an unkept upload is cleaned up. Exact intake resume and grant reissue are open.
+  - **Progress:** Slice AL-2437 (custody, not complete): `private.stored_files` starts an upload for one registered kind, declared type and size, an unkept upload is cleaned up, and one person has at most 20 unfinished uploads. Exact intake resume and grant reissue are open. So is AC29-D03-03 for an upload that still runs a day after its link ended.
   - **REQ slice:** REQ29-D03.
   - **AC slice:** AC29-D03-01 through AC29-D03-05.
   - **Dependencies:** 1.1,1.2,1.3,1.4.
@@ -73,7 +73,7 @@ For each behavior task, use red–green–refactor at the confirmed source-comma
   - **Verification:** Test sealed inputs, exact order/rotation and trusted inert output before whole-unit receipt. Exercise fidelity, late writers/generations, cancel/cleanup races and lawful direct-photo/prepared-PDF/assisted alternatives.
 
 - [ ] 2.6 Implement current private byte delivery.
-  - **Progress:** Slice AL-2437 (custody, not complete): Core sends whole files after a current check of the right and records every opening it allows or refuses. HEAD, ranges, validators and per-transfer budgets are open.
+  - **Progress:** Slice AL-2437 (custody, not complete): Core sends whole files after a current check of the right and records every opening it allows or refuses. The observed stream outcome of AC29-D09-04 (whether the bytes were sent to the end) is not recorded and stays open. HEAD, ranges, validators and per-transfer budgets are open.
   - **REQ slice:** REQ29-D08, REQ29-D09, REQ29-P04.
   - **AC slice:** AC29-D08-01 through AC29-D08-05; AC29-D09-01 through AC29-D09-06; AC29-P04-01 through AC29-P04-06.
   - **Dependencies:** 2.2,1.5.

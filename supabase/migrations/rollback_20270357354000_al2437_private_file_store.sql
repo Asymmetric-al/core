@@ -3,6 +3,8 @@
 -- stopped. It refuses while a kind, a file or
 -- a removal exists, because its rows are the only record of the stored bytes.
 -- The openings recorded in public.audit_logs stay.
+-- service_role does not get UPDATE, DELETE and TRUNCATE on that table back: the
+-- older release does not use them, and the recorded openings stay protected.
 -- The empty private bucket private-files stays: Storage deletes a bucket
 -- through its API only, and the forward migration accepts it.
 BEGIN;

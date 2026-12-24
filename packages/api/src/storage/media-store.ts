@@ -2387,12 +2387,12 @@ export async function uploadEmailAsset(
   return { url: bucket.getPublicUrl(path).data.publicUrl, path };
 }
 
-function requireRequestSession(session: RequestSessionClient): CommandClient {
+function requireRequestSession(
+  session: RequestSessionClient,
+): asserts session is RequestSessionClient & CommandClient {
   if (!isRequestSessionClient(session)) {
     throw new Error("Private files need the request session Core made.");
   }
-
-  return session;
 }
 
 export async function startPrivateFile(
@@ -2400,13 +2400,13 @@ export async function startPrivateFile(
   kind: FileKind,
   request: PrivateFileRequest,
 ): Promise<{ fileId: string; uploadUrl: string }> {
-  const commands = requireRequestSession(session);
+  requireRequestSession(session);
 
   const { runStartPrivateFile } = await import("./private-file-store");
 
   return await runStartPrivateFile(
     requireMediaAdminClient(),
-    commands,
+    session,
     fileKindRule(kind),
     request,
   );
@@ -2417,13 +2417,13 @@ export async function checkPrivateFile(
   kind: FileKind,
   fileId: string,
 ): Promise<void> {
-  const commands = requireRequestSession(session);
+  requireRequestSession(session);
 
   const { runCheckPrivateFile } = await import("./private-file-store");
 
   await runCheckPrivateFile(
     requireMediaAdminClient(),
-    commands,
+    session,
     fileKindRule(kind),
     fileId,
   );
@@ -2434,13 +2434,13 @@ export async function readUploadedPrivateFile(
   kind: FileKind,
   fileId: string,
 ): Promise<UploadedFile> {
-  const commands = requireRequestSession(session);
+  requireRequestSession(session);
 
   const { runReadUploadedPrivateFile } = await import("./private-file-store");
 
   return await runReadUploadedPrivateFile(
     requireMediaAdminClient(),
-    commands,
+    session,
     fileKindRule(kind),
     fileId,
   );
@@ -2451,13 +2451,13 @@ export async function openPrivateFile(
   kind: FileKind,
   fileId: string,
 ): Promise<OpenedFile> {
-  const commands = requireRequestSession(session);
+  requireRequestSession(session);
 
   const { runOpenPrivateFile } = await import("./private-file-store");
 
   return await runOpenPrivateFile(
     requireMediaAdminClient(),
-    commands,
+    session,
     fileKindRule(kind),
     fileId,
   );
