@@ -373,7 +373,14 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       last4: "4417",
     }),
     "private.accounting_entries": ({ marker, cents, year, staff: actor }) => {
-      const content = JSON.stringify({ lines: [`${marker} entry line`] });
+      const seal = randomUUID();
+
+      const content = JSON.stringify({
+        format: "native_entry.v4",
+        content_seal: seal,
+        lines: [`${marker} entry line`],
+      });
+
       const digest = createHash("sha256").update(content).digest("hex");
 
       return {
@@ -385,6 +392,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         policy_sha256: digest,
         request_sha256: digest,
         content,
+        content_seal: seal,
         content_sha256: digest,
         posted_at: "now",
         posted_by: actor.user,
