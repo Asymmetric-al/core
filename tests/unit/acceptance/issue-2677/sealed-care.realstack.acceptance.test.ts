@@ -1655,7 +1655,8 @@ describe.skipIf(!ADMIN_URL)(
             "update private.sealed_care_emergencies set ended_at = clock_timestamp() where user_id = $1 and id <> $2 and ended_at is null",
             [id.SECOND, use],
           );
-          await done(db, "SECOND", "end_sealed_care_emergency", [use]);
+
+          return await done(db, "SECOND", "end_sealed_care_emergency", [use]);
         },
         () => run(other, id, "SECOND", "sealed_care_case", [sealed, null]),
       );
@@ -1744,6 +1745,8 @@ describe.skipIf(!ADMIN_URL)(
             args,
             same,
           );
+
+          return first;
         },
         () => run(other, id, "LEAD", "start_sealed_care_case", args, same),
       );
