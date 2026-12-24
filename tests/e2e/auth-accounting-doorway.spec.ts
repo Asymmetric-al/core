@@ -1248,7 +1248,9 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(radios.first()).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(radios.nth(1)).toBeChecked();
-    await expect(xero.getByText("Ends in 33cc44dd")).toBeVisible();
+    await expect(
+      xero.getByText("Ends in 33cc44dd", { exact: true }),
+    ).toBeVisible();
 
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: 800 });
@@ -1268,7 +1270,9 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await page.keyboard.press("Enter");
     await expect(xero.getByText("Connected, setup not finished")).toBeVisible();
     await expect(xero.getByRole("heading", { level: 2 })).toBeFocused();
-    await expect(xero.getByText("Ends in 33cc44dd")).toBeVisible();
+    await expect(
+      xero.getByText("Ends in 33cc44dd", { exact: true }),
+    ).toBeVisible();
     await expect(xero.getByRole("button")).toHaveCount(0);
     expect(sent).toEqual([
       { legalEntityId: entity.id, provider: "xero" },
