@@ -1,0 +1,328 @@
+"use client";
+
+import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import {
+  COLUMN_WORDS,
+  FILE_WORDS,
+  PAGE_WORDS,
+  STEP_WORDS,
+} from "@asym/api/admin/imports-migration/import-words";
+import { Stepper } from "@asym/ui/components/primitives/stepper";
+import type { StepperStep } from "@asym/ui/components/primitives/stepper";
+import { Badge } from "@asym/ui/components/shadcn/badge";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+
+import { ChooseFile } from "./choose-file";
+import { ColumnsStep } from "./columns-step";
+import { HeaderRow } from "./header-row";
+import { importKey, readImport, refusalOf } from "./import-api";
+import { Problem } from "./parts";
+import { askAgain, pollEvery } from "./polling";
+import { Results } from "./results";
+import { ReviewStep } from "./review-step";
+import { changeProblem, useImportChange } from "./use-import-change";
+
+import { runDetached } from "@/lib/detached";
+
+type Place = "choose" | "row" | "columns" | "review" | "results";
+
+const STEP_OF = {
+  choose: "file",
+  row: "file",
+  columns: "columns",
+  review: "review",
+  results: "review",
+} as const satisfies Record<Place, string>;
+
+const STATE_OF: Partial<
+  Record<ImportAnswer["status"]["code"], "complete" | "attention">
+> = { done: "complete", needs_attention: "attention" };
+
+const HEADINGS: Record<Place, string> = {
+  choose: FILE_WORDS.choose,
+  row: FILE_WORDS.nameRow,
+  columns: COLUMN_WORDS.confirm,
+  review: STEP_WORDS.review,
+  results: STEP_WORDS.review,
+};
+
+function furthestPlace({ confirmed, plan, prepared }: ImportAnswer): Place {
+  if (confirmed) {
+    return "results";
+  }
+
+  if (plan !== null) {
+    return "review";
+  }
+
+  if (prepared?.mapping) {
+    return "columns";
+  }
+
+  return prepared?.file ? "row" : "choose";
+}
+
+const toDo = (key: string, title: string): StepperStep => ({
+  key,
+  title,
+  state: "open",
+  stateText: STEP_WORDS.toDo,
+});
+
+const finished = (key: string, title: string): StepperStep => ({
+  key,
+  title,
+  state: "complete",
+  stateText: STEP_WORDS.finished,
+});
+
+const notYet = (key: string, title: string, reason: string): StepperStep => ({
+  key,
+  title,
+  state: "unavailable",
+  stateText: STEP_WORDS.notYet,
+  reason,
+});
+
+function startedSteps({ status }: ImportAnswer): StepperStep[] {
+  const before = (key: string, title: string): StepperStep => ({
+    ...notYet(key, title, STEP_WORDS.started),
+    stateText: STEP_WORDS.finished,
+  });
+
+  return [
+    before("file", STEP_WORDS.file),
+    before("columns", STEP_WORDS.columns),
+    {
+      key: "review",
+      title: STEP_WORDS.review,
+      state: STATE_OF[status.code] ?? "open",
+      stateText: status.label,
+    },
+  ];
+}
+
+function reviewStep(plan: ImportAnswer["plan"], reason: string): StepperStep {
+  if (plan === null) {
+    return notYet("review", STEP_WORDS.review, reason);
+  }
+
+  return plan.needsFixing === 0
+    ? toDo("review", STEP_WORDS.review)
+    : {
+        key: "review",
+        title: STEP_WORDS.review,
+        state: "attention",
+        stateText: STEP_WORDS.needsFixing,
+      };
+}
+
+function preparingSteps({ plan, prepared }: ImportAnswer): StepperStep[] {
+  const { file, columns } = STEP_WORDS;
+
+  if (!prepared?.mapping) {
+    return [
+      toDo("file", file),
+      notYet("columns", columns, STEP_WORDS.rowFirst),
+      reviewStep(plan, STEP_WORDS.rowFirst),
+    ];
+  }
+
+  return [
+    finished("file", file),
+    plan === null ? toDo("columns", columns) : finished("columns", columns),
+    reviewStep(plan, STEP_WORDS.columnsFirst),
+  ];
+}
+
+function placeOfStep(step: string, { prepared }: ImportAnswer): Place {
+  if (step === "file") {
+    return prepared?.file ? "row" : "choose";
+  }
+
+  return step === "columns" ? "columns" : "review";
+}
+
+function Section({ place, children }: { place: Place; children: ReactNode }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shown = useRef<Place>(null);
+
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = place;
+
+    if (before !== null && before !== place) {
+      heading.current?.focus();
+    }
+  }, [place]);
+
+  return (
+    <section className="flex flex-col gap-4">
+      <h3
+        ref={heading}
+        tabIndex={-1}
+        className="w-fit rounded-sm text-lg font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        {HEADINGS[place]}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function OpenImport({
+  view,
+  refresh,
+}: {
+  view: ImportAnswer;
+  refresh: () => Promise<void>;
+}) {
+  const [picked, setPicked] = useState<{
+    readonly place: Place;
+    readonly revision: number;
+  }>();
+
+  const change = useImportChange({
+    onSaved: refresh,
+    onChangedElsewhere: refresh,
+  });
+
+  const furthest = furthestPlace(view);
+
+  const place =
+    picked?.revision === view.revision && !view.confirmed
+      ? picked.place
+      : furthest;
+
+  const pick = (next: Place) => {
+    change.reset();
+    setPicked({ place: next, revision: view.revision });
+  };
+
+  const { prepared, plan } = view;
+  const code = refusalOf(change.error)?.code;
+
+  const step = {
+    view,
+    busy: change.isPending,
+    change: change.mutate,
+  };
+
+  const replace = () => {
+    pick("choose");
+  };
+
+  return (
+    <>
+      <Stepper
+        aria-label={STEP_WORDS.steps}
+        steps={view.confirmed ? startedSteps(view) : preparingSteps(view)}
+        value={STEP_OF[place]}
+        onStepSelect={(key) => {
+          pick(placeOfStep(key, view));
+        }}
+      />
+      <Section place={place}>
+        {place === "choose" && prepared !== null ? (
+          <ChooseFile key={view.revision} {...step} />
+        ) : null}
+        {place === "row" && prepared !== null ? (
+          <HeaderRow
+            key={view.revision}
+            {...step}
+            prepared={prepared}
+            onReplace={replace}
+          />
+        ) : null}
+        {place === "columns" && prepared?.mapping ? (
+          <ColumnsStep
+            key={view.revision}
+            {...step}
+            prepared={prepared}
+            mapping={prepared.mapping}
+          />
+        ) : null}
+        {place === "review" ? (
+          <ReviewStep
+            {...step}
+            outOfDate={code === "check_out_of_date"}
+            onReplace={replace}
+          />
+        ) : null}
+        {place === "results" && plan !== null ? <Results view={view} /> : null}
+        <Problem error={change.error} otherwise={changeProblem(change.error)} />
+      </Section>
+    </>
+  );
+}
+
+export function ImportSteps({
+  importId,
+  hidden,
+}: {
+  importId: string;
+  hidden: boolean;
+}) {
+  const client = useQueryClient();
+
+  const found = useQuery({
+    queryKey: importKey(importId, hidden),
+    queryFn: async ({ signal }) => await readImport(importId, signal),
+    retry: askAgain,
+    gcTime: 0,
+    refetchInterval: ({ state }) => pollEvery(state.data),
+  });
+
+  if (found.isPending) {
+    return (
+      <div role="status" aria-label={PAGE_WORDS.loading}>
+        <Skeleton className="h-40 w-full" />
+      </div>
+    );
+  }
+
+  if (found.data === undefined) {
+    return (
+      <Problem error={found.error} otherwise={PAGE_WORDS.notLoaded}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-2"
+          onClick={() => {
+            runDetached(found.refetch());
+          }}
+        >
+          {PAGE_WORDS.tryAgain}
+        </Button>
+      </Problem>
+    );
+  }
+
+  const view = found.data;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap gap-2">
+        <Badge variant="outline">{view.kind}</Badge>
+        <Badge variant="secondary">{view.status.label}</Badge>
+      </div>
+      {view.prepared === null && view.plan === null ? (
+        <p>{PAGE_WORDS.beingPrepared}</p>
+      ) : (
+        <OpenImport
+          view={view}
+          refresh={async () => {
+            await client.invalidateQueries({
+              queryKey: importKey(importId, hidden),
+            });
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -71,5 +71,122 @@ export const REFUSAL_WORDS: Readonly<
   },
 };
 
+export const NEW_IMPORT_WORDS = {
+  title: "New import",
+  choose: "What do you want to import?",
+  peopleImport:
+    "Adds new people from a file. It sends no messages and gives nobody access.",
+  start: "Start this import",
+  chooseFirst: "Choose what you want to import.",
+  noKinds: "No kind of import is switched on for you.",
+  noKindsNextStep: "Ask Asym about switching one on.",
+} as const;
+
+export const STEP_WORDS = {
+  steps: "Steps of this import",
+  file: "File",
+  columns: "Columns",
+  review: "Review and import",
+  toDo: "To do",
+  finished: "Finished",
+  needsFixing: "Needs fixing",
+  notYet: "Not yet",
+  rowFirst: "First confirm the row that names your columns.",
+  columnsFirst: "First confirm your columns.",
+  started: "This import has started.",
+} as const;
+
+export const FILE_WORDS = {
+  choose: "Choose your file",
+  drop: "Drop your file here",
+  accepted: "CSV, TSV or text files",
+  chooseFile: "Choose a file",
+  replace: "Choose another file",
+  remove: "Remove",
+  chosen: "File chosen",
+  removed: "File removed",
+  use: "Use this file",
+  sending: "Sending your file…",
+  tooLarge: "This file is larger than we can take here.",
+  notReadable: "We can't read this type of file. Save it as CSV.",
+  yourFile: "Your file",
+  hiddenName: "File name hidden",
+  checking: "We're checking your file. This page will show it soon.",
+  nameRow: "Which row names your columns?",
+  nameRowNote: "Rows above it are left out.",
+  chooseRow: "Choose the row that names your columns.",
+  separator: "What separates the values?",
+  separatorUnknown: "We couldn't tell what separates the values in this file.",
+  comma: "Comma",
+  semicolon: "Semicolon",
+  tab: "Tab",
+  takeRow: "Use this row",
+} as const;
+
+export const COLUMN_WORDS = {
+  confirm: "Confirm your columns",
+  confirmNote:
+    "These columns have the same name as a field in Asym. Confirm each one.",
+  leaveOut: "Leave out",
+  leftOut: "Left out",
+  leftOutNote: "No field in Asym has the name of these columns.",
+  required: "Your file needs a column for each of these:",
+  noMatches: "No column has the name of a field in Asym.",
+  confirmEach: "Confirm each column first.",
+  next: "Check the rows",
+  checking: "Checking the rows…",
+} as const;
+
+export const REVIEW_WORDS = {
+  counts: "What this import will do",
+  rows: "Rows in your file",
+  toAdd: "People to add",
+  toFix: "Rows to fix",
+  fixInFile: "Fix these rows in your file. Then choose the file again.",
+  noRun: "You can't start this import.",
+  noRunNextStep: "Ask a person who may start imports.",
+  starting: "Starting this import…",
+  checkAgain: "Check the rows again",
+  showMore: "Show more rows",
+} as const;
+
+export const RESULT_WORDS = {
+  progress: "Progress",
+  results: "Results",
+  added: "Added",
+  notAdded: "Not added",
+  waiting: "Still to do",
+  showEach: "Show each row",
+  hideEach: "Hide the rows",
+} as const;
+
+export const PAGE_WORDS = {
+  hiddenName: "Import name hidden",
+  hiddenValues: "Values hidden",
+  loading: "Loading this import…",
+  notLoaded: "We couldn't load this import.",
+  tryAgain: "Try again",
+  notKnown: "We didn't get an answer. Try again: nothing happens twice.",
+  notDone: "We couldn't do this.",
+  beingPrepared: "Someone in your ministry is preparing this import.",
+} as const;
+
+const whole = (count: number) => count.toLocaleString("en-US");
+
+export const fieldUse = (field: string): string => `Use as ${field}`;
+
+export const rowName = (row: number): string => `Row ${whole(row)}`;
+
+export const valuesIn = (count: number): string =>
+  count === 1 ? "1 value" : `${whole(count)} values`;
+
+export const columnName = (column: number): string => `Column ${whole(column)}`;
+
+export const sizeLimit = (bytes: number): string =>
+  `Up to ${whole(bytes / 1_000_000)} MB`;
+
+export const rowsFinished = (done: number, rows: number): string =>
+  `${whole(done)} of ${whole(rows)} rows finished`;
+
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;
