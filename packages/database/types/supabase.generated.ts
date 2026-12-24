@@ -21557,6 +21557,23 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_worker_restriction: {
+        Args: {
+          p_do_not_publish: boolean | null;
+          p_party_id: string | null;
+          p_public_alias: string | null;
+          p_security_level: string | null;
+        };
+        Returns: {
+          basis: string;
+          doc_id: string;
+          doc_kind: string;
+          locale: string;
+          path: string;
+          site_id: string;
+          title: string;
+        }[];
+      };
       protected_link_origin: {
         Args: { p_selector: string | null };
         Returns: {
@@ -23007,6 +23024,17 @@ export type Database = {
         Args: { p_missionary_id: string | null; p_req: Json | null };
         Returns: Json;
       };
+      site_pages_withdrawn_for_safety: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          can_republish: boolean;
+          doc_id: string;
+          doc_kind: string;
+          locale: string;
+          site_id: string;
+          withdrawn_at: string;
+        }[];
+      };
       skip_recurring_gift: {
         Args: {
           p_date: string | null;
@@ -24266,6 +24294,19 @@ export type Database = {
           public_alias: string;
           security_level: string;
           security_level_source: string;
+        }[];
+      };
+      worker_withdrawn_pages: {
+        Args: { p_party_id: string | null };
+        Returns: {
+          basis: string;
+          doc_id: string;
+          doc_kind: string;
+          locale: string;
+          path: string;
+          site_id: string;
+          title: string;
+          withdrawn_at: string;
         }[];
       };
       write_missionary_task: {
