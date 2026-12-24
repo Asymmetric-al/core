@@ -1,5 +1,7 @@
 "use client";
 
+import { checkSessionPerson } from "@asym/database/document-scope";
+import { sessionHoldEnded, watchSessionEnd } from "@asym/database/session-hold";
 import { useConfig, useDocumentInfo, useLocale } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
@@ -162,6 +164,26 @@ export function releaseHeadStatus(
   return hasData ? "ready" : "loading";
 }
 
+async function readAgainAfterSessionEnd(
+  read: () => Promise<Response>,
+  signal: AbortSignal,
+): Promise<Response> {
+  const metSessionEnd = watchSessionEnd();
+  const response = await read();
+
+  if (response.status === 401) {
+    checkSessionPerson();
+  }
+
+  if (response.ok || !metSessionEnd()) {
+    return response;
+  }
+
+  await sessionHoldEnded(signal);
+
+  return await read();
+}
+
 export function useDocumentReleaseHead(
   studioConfig: WebStudioCollectionConfig,
 ) {
@@ -260,12 +282,16 @@ export function useDocumentReleaseHead(
       });
 
       try {
-        const response = await fetch(url, {
-          method: "GET",
-          credentials: "include",
-          cache: "no-store",
+        const response = await readAgainAfterSessionEnd(
+          () =>
+            fetch(url, {
+              method: "GET",
+              credentials: "include",
+              cache: "no-store",
+              signal,
+            }),
           signal,
-        });
+        );
 
         if (!response.ok) {
           await response.text().catch(() => undefined);

@@ -5,21 +5,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { registerUnsavedWork } from "@asym/database/unsaved-work";
 
+import { SESSION_ENDED_MESSAGE } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-save";
 import { readSaveStatus } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
+import {
+  LOST_ANSWER_MESSAGE,
+  STALE_DOCUMENT_CODE,
+  STALE_DOCUMENT_MESSAGE,
+} from "../../../../apps/admin/src/cms/stale-document";
 import {
   asksBeforeUnload,
   closeStudio,
   connectStudio,
+  disconnected,
   DOC,
   failed,
   field,
   held,
+  OPENED,
   openStudioEditor,
   pass,
   saved,
   savedTitles,
   sessionDeadlines,
   state,
+  toasts,
   type,
   typeUntilSaved,
 } from "./web-studio-payload-editor";
@@ -58,6 +67,21 @@ function nameTheEnd(reason: "expired" | "signed_out") {
 function endSession() {
   isLive = false;
 }
+
+const newerElsewhere = failed(409, {
+  errors: [
+    {
+      data: {
+        code: STALE_DOCUMENT_CODE,
+        collection: "pages",
+        id: DOC,
+        loadedAt: OPENED,
+        savedAt: "2026-12-01T09:00:00.000Z",
+      },
+      message: STALE_DOCUMENT_MESSAGE,
+    },
+  ],
+});
 
 const expired = () => {
   nameTheEnd("expired");
@@ -282,6 +306,122 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
     expect(state().autosave[0]).toBe("Saved");
     expect(asksBeforeUnload()).toBe(false);
   });
+
+  it("says that an earlier save may have gone through when a save lost its answer at the end and the next one is refused", async () => {
+    await open();
+    const slow = held();
+    network.answers.push(slow.answer);
+    await typeUntilSaved(network, "One");
+    endSession();
+    await pass(4000);
+    await expectCovered("One");
+    slow.release(disconnected);
+    await pass(1000);
+
+    await comeBack();
+    expect(state().autosave).toEqual(["Stopped", NOT_SAVED]);
+    network.answers.push(newerElsewhere);
+    saveDraft();
+    await pass(3000);
+    expect(titles()).toEqual(["One", "One"]);
+    expect(state().autosave).toEqual(["Stopped", LOST_ANSWER_MESSAGE]);
+    expect(field("title").value).toBe("One");
+  });
+
+  it.each([
+    ["an autosave", false, []],
+    ["a Save Draft", true, [SESSION_ENDED_MESSAGE]],
+  ])(
+    "shows an error message at the end of the session only for a save the person asked for: %s",
+    async (_name, isAsked, shown) => {
+      await open();
+      network.answers.push(() => {
+        endSession();
+
+        return expired();
+      });
+
+      if (isAsked) {
+        type("title", "Met the end");
+        await pass(100);
+        saveDraft();
+      } else {
+        await typeUntilSaved(network, "Met the end");
+      }
+
+      await pass(500);
+      expect(titles()).toEqual(["Met the end"]);
+      expect(toasts()).toEqual(shown);
+
+      await comeBack();
+      expect(field("title").value).toBe("Met the end");
+    },
+  );
+
+  it("tells of a change the page itself makes while it is covered", async () => {
+    await open();
+    const forgetTyping = registerUnsavedWork(() => true);
+    endSession();
+    await pass(4000);
+
+    const told = () =>
+      cover()?.closest('[role="alertdialog"]')?.textContent?.includes(TOLD);
+
+    expect(isCovered()).toBe(true);
+    expect(told()).toBe(false);
+
+    let status = 0;
+    await act(async () => {
+      const answer = await window.fetch("/web-studio/api/media/1", {
+        method: "PATCH",
+      });
+
+      status = answer.status;
+    });
+    await pass(100);
+    expect(status).toBe(401);
+    expect(told()).toBe(true);
+    forgetTyping();
+    await comeBack();
+  });
+
+  it.each([
+    ["was refused while the page is covered", false],
+    ["is the first to find the end", true],
+  ])(
+    "reads the publication state again by itself after the return when a read %s",
+    async (_name, isFirst) => {
+      const publish = () => screen.queryByRole("button", { name: "Publish" });
+
+      const unavailable = () =>
+        screen.queryAllByText("Publication state unavailable");
+
+      network.canPublish = true;
+      await open();
+      expect(publish()).not.toBeNull();
+      network.otherwise = failed(503);
+      await typeUntilSaved(network, "One");
+
+      if (isFirst) {
+        const { session } = network;
+        const ended = signal;
+
+        network.session = (pathname) =>
+          pathname.endsWith("/heads") && signal === ended
+            ? expired()
+            : session(pathname);
+      } else {
+        endSession();
+      }
+
+      await pass(35_000);
+      await expectCovered("One");
+
+      await comeBack();
+      expect(unavailable()).toHaveLength(0);
+      expect(publish()).not.toBeNull();
+    },
+  );
 
   it("goes on saving by itself after the return when every change was saved before the session ended", async () => {
     await open();
