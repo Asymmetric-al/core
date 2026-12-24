@@ -267,10 +267,11 @@ export function yearSummary(
   const byRecipient = new Map<string, number>();
 
   for (const t of paid) {
-    byRecipient.set(
-      t.recipient,
-      (byRecipient.get(t.recipient) ?? 0) + settledGiftCents(t),
-    );
+    for (const { name, amountCents } of t.purposes ?? [
+      { name: t.recipient, amountCents: settledGiftCents(t) },
+    ]) {
+      byRecipient.set(name, (byRecipient.get(name) ?? 0) + (amountCents ?? 0));
+    }
   }
 
   const names = [...byRecipient.entries()]
@@ -808,6 +809,10 @@ export function DonorHistoryView({
           normalizedSearch.length === 0 ||
           t.recipient.toLowerCase().includes(normalizedSearch) ||
           (t.fund?.toLowerCase().includes(normalizedSearch) ?? false) ||
+          (t.purposes?.some((purpose) =>
+            purpose.name.toLowerCase().includes(normalizedSearch),
+          ) ??
+            false) ||
           t.id.toLowerCase().includes(normalizedSearch);
 
         const matchesType = typeFilter === "All" || t.type === typeFilter;

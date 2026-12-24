@@ -46,6 +46,15 @@ export type DonorPortalDonation = {
   missionary: DonorPortalGiftMissionary | null;
   /** The fund it was designated to, when it has one. */
   fund: DonorPortalGiftFund | null;
+  purposes?: DonorPortalGiftPurpose[];
+  feeCoverCents?: number;
+};
+
+export type DonorPortalGiftPurpose = {
+  id: string | null;
+  name: string;
+  type: "missionary" | "fund" | "general";
+  amountCents: number | null;
 };
 
 export type DonorPortalGiftMissionary = {
@@ -200,6 +209,13 @@ const designationSchema: z.ZodType<DonorPortalDonation["designation"]> =
     avatarUrl: z.string().nullable(),
   });
 
+const giftPurposeSchema: z.ZodType<DonorPortalGiftPurpose> = z.looseObject({
+  id: z.string().nullable(),
+  name: z.string(),
+  type: z.enum(["missionary", "fund", "general"]),
+  amountCents: z.number().nullable(),
+});
+
 const donationSchema: z.ZodType<DonorPortalDonation> = z.looseObject({
   id: z.string(),
   date: z.string(),
@@ -224,6 +240,8 @@ const donationSchema: z.ZodType<DonorPortalDonation> = z.looseObject({
   designation: designationSchema,
   missionary: giftMissionarySchema.nullable(),
   fund: giftFundSchema.nullable(),
+  purposes: z.array(giftPurposeSchema).optional(),
+  feeCoverCents: z.number().optional(),
 });
 
 const recurringGiftSchema: z.ZodType<DonorPortalRecurringGift> = z.looseObject({

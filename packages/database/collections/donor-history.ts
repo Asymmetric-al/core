@@ -31,6 +31,10 @@ const donorHistoryTransactionSchema = z.object({
   recipient: z.string().min(1),
   recipientAvatar: z.string().optional(),
   fund: z.string().nullable(),
+  purposes: z
+    .array(z.object({ name: z.string(), amountCents: z.number().nullable() }))
+    .optional(),
+  feeCoverCents: z.number().optional(),
   isAnonymous: z.literal(true).optional(),
   type: z.enum(["Recurring", "One-Time"]),
   /** How it was paid, in plain words ("Card", "Bank account (ACH)"). */
@@ -114,6 +118,8 @@ const historyGiftSchema = z.looseObject({
     reversedAmountCents: true,
     currency: true,
     statementYear: true,
+    purposes: true,
+    feeCoverCents: true,
     isAnonymous: true,
     type: true,
     method: true,
@@ -174,6 +180,12 @@ export function toDonorHistoryTransaction(
     method: donation.method,
     status: donation.status,
   };
+
+  if (donation.purposes) {
+    transaction.purposes = donation.purposes;
+    transaction.feeCoverCents = donation.feeCoverCents;
+    transaction.fund = donation.designation.name;
+  }
 
   if (donation.dateKind) {
     transaction.dateKind = donation.dateKind;

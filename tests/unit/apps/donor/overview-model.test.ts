@@ -15,6 +15,7 @@ import {
   noNextGiftNote,
   overviewAlerts,
   statementPromptYear,
+  supportedMissionaries,
 } from "../../../../apps/donor/features/donor/components/overview/overview-model";
 
 const NOW = new Date(2026, 10, 11, 12);
@@ -398,6 +399,60 @@ describe("donor overview", () => {
 
   it("knows who the donor last gave to, for giving again", () => {
     expect(lastSupported(snapshot())).toEqual(jordan);
+  });
+
+  it("finds the workers among the purposes of a split gift", () => {
+    const split = donation({
+      id: "split",
+      date: "2026-11-08T15:00:00.000Z",
+      designation: {
+        id: null,
+        name: "3 purposes",
+        type: "general",
+        avatarUrl: null,
+      },
+      missionary: null,
+      purposes: [
+        { id: "f-1", name: "Water Wells", type: "fund", amountCents: 1000 },
+        {
+          id: "m-team",
+          name: "Field Team 1",
+          type: "missionary",
+          amountCents: 1500,
+        },
+        {
+          id: "m-jordan",
+          name: "Jordan Hale",
+          type: "missionary",
+          amountCents: 2500,
+        },
+      ],
+    });
+
+    const gifts = snapshot({
+      donations: [
+        donation({
+          id: "older",
+          missionary: { id: "m-kofi", name: "Kofi Mensah", avatarUrl: null },
+        }),
+        split,
+      ],
+      recurringGifts: [],
+    });
+
+    expect(lastSupported(gifts)).toEqual(team);
+    expect(
+      supportedMissionaries(gifts, NOW)
+        .map((person) => person.name)
+        .sort(),
+    ).toEqual(["Field Team 1", "Jordan Hale", "Kofi Mensah"]);
+    expect(
+      overviewAlerts({
+        snapshot: snapshot({ donations: [{ ...split, status: "Failed" }] }),
+        wallet: undefined,
+        now: NOW,
+      })[0]?.detail,
+    ).toMatch(/^Your \$50\.00 gift to 3 purposes on Nov 8 /);
   });
 });
 
