@@ -286,7 +286,7 @@ describe("one failed read on Home", () => {
     );
   });
 
-  it.each([
+  it.each<[string[], Record<string, string | null>]>([
     [["name", "email", "avatar_url"], ADA],
     [["email"], { displayName: ADA.email, email: ADA.email, avatarUrl: null }],
     [[], { displayName: "Donor", email: null, avatarUrl: null }],

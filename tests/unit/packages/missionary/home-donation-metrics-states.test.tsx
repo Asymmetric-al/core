@@ -87,7 +87,11 @@ function gift(
 
 const snapshot = {
   profile: { id: "m1", displayName: "Jordan Hale", avatarUrl: null },
-  support: null,
+  support: {
+    recurringMonthlyCents: null,
+    recurringCurrency: null,
+    monthlyPartnerCount: 0,
+  },
   donorRelationships: [],
   recentGifts: [],
   ministryUpdates: [],
