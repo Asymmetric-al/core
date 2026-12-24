@@ -8,7 +8,7 @@ import {
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { AlertCircle, CircleCheck, CircleDashed } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { focusSoon } from "./books-form";
@@ -75,11 +75,21 @@ function Held({ blocks }: Pick<ReleaseReview, "blocks">) {
 
 function Changed({
   changed: { dropped, added },
+  takesFocus,
   onReviewAgain,
 }: {
   changed: Differences;
+  takesFocus: boolean;
   onReviewAgain: () => void;
 }) {
+  const again = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (takesFocus) {
+      again.current?.focus();
+    }
+  }, [takesFocus]);
+
   return (
     <Alert variant="warning">
       <AlertCircle aria-hidden="true" />
@@ -107,6 +117,7 @@ function Changed({
           <p>How these gifts will be recorded changed.</p>
         ) : null}
         <Button
+          ref={again}
           type="button"
           variant="outline"
           size="sm"
@@ -317,6 +328,13 @@ export function ReleaseReviewSteps({
   const { reviewSha256 } = review;
   const atRecorded = step === 1 && included.length > 0;
 
+  const formOpen =
+    asking &&
+    atRecorded &&
+    review.mayRelease &&
+    reviewSha256 !== null &&
+    changed === null;
+
   const goTo = (next: 0 | 1) => {
     setStep(next);
     setAsking(false);
@@ -355,7 +373,9 @@ export function ReleaseReviewSteps({
           })
         }
         onCancel={() => goTo(1)}
-      />
+      >
+        {children}
+      </ChangeForm>
     ) : (
       <Button onClick={() => setAsking(true)}>Release these gifts</Button>
     );
@@ -368,13 +388,14 @@ export function ReleaseReviewSteps({
       {changed ? (
         <Changed
           changed={changed}
+          takesFocus={asking}
           onReviewAgain={() => {
             setSeen(review);
             goTo(0);
           }}
         />
       ) : null}
-      {children}
+      {formOpen ? null : children}
       <h3
         ref={heading}
         tabIndex={-1}
@@ -389,7 +410,7 @@ export function ReleaseReviewSteps({
         <>
           <Recorded review={review} />
           {release()}
-          {asking && !changed ? null : (
+          {formOpen ? null : (
             <Button
               variant="outline"
               className="self-start"

@@ -419,6 +419,7 @@ describe("AL-1062: the review of the gifts to release", () => {
     });
     await refresh();
     await view.findByText("Changed since you looked");
+    expect(document.activeElement?.textContent).not.toBe("Review again");
     expect(says(view)).toContain("New in this release: 1 gift, $1.00.");
     expect(view.queryByRole("button", { name: /^Release/u })).toBeNull();
   });
@@ -537,13 +538,16 @@ describe("AL-1063: the release", () => {
     expect(view.getByText(RELEASE_CHANGED)).toBeTruthy();
     expect(view.getByText("Changed since you looked")).toBeTruthy();
     expect(view.queryByRole("form")).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Review again");
   });
 
   it("repeats a lost request exactly, and stops when the page shows it was stored", async () => {
     const view = await asking();
     answers.write = lost;
     click(view, "Release");
-    await view.findByText("The release isn’t confirmed");
+    await within(view.getByRole("form")).findByText(
+      "The release isn’t confirmed",
+    );
     answers.review = reviewed(EVERYTHING_RELEASED);
     answers.list = listed([MADE]);
     click(view, "Release");
