@@ -194,8 +194,8 @@ export function CloseFollowUpDialog({
           <DialogTitle className="mr-6">
             {onlyDismiss ? "Dismiss this follow-up" : "Close this follow-up"}
           </DialogTitle>
-          <DialogDescription className="wrap-anywhere">
-            {item.summary}
+          <DialogDescription>
+            <span className="wrap-anywhere">{item.summary}</span>
           </DialogDescription>
         </DialogHeader>
         <form
