@@ -1171,6 +1171,7 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await role(db, null);
+        await db.query(insideOneTransaction(`rollback_${LATER_MIGRATION}`));
         await db.query(insideOneTransaction(`rollback_${NEXT_MIGRATION}`));
         await db.query("SAVEPOINT filled");
         await fieldAccountsFor(db, org.finance).service.createSupportAssignment(
@@ -1181,8 +1182,6 @@ describe.skipIf(!ADMIN_URL)(
           db.query(insideOneTransaction(`rollback_${MIGRATION}`)),
         ).rejects.toMatchObject({ code: "23514" });
         await db.query("ROLLBACK TO SAVEPOINT filled");
-
-        await db.query(insideOneTransaction(`rollback_${LATER_MIGRATION}`));
 
         const rights = await rightsOf();
         const catalog = await catalogOf(db);
