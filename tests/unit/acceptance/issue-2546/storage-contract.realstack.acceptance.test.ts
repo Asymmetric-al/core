@@ -1457,6 +1457,20 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       ).resolves.toMatchObject({ code: "P0001" });
     });
 
+    it("the held rows rollback refuses while a row is held", async () => {
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        `insert into public.${PHASE_30_TABLE_PREFIX}held_rows
+           (tenant_id, environment, import_id, plan_revision, row_number, record_id, record_revision, state, prepared_by, retention_class)
+         values ($1, 'preview', gen_random_uuid(), 1, 2, gen_random_uuid(), 'r1', 'held', gen_random_uuid(), 'run_staging')`,
+        [A],
+      );
+      await db.query("set local session_replication_role = origin");
+      await expect(
+        attempt("postgres", batch(`rollback_${HELD_ROWS}`)),
+      ).resolves.toMatchObject({ code: "P0001" });
+    });
+
     it("the import records rollback refuses while an import is recorded", async () => {
       await db.query(
         `insert into public.${PHASE_30_TABLE_PREFIX}imports

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import type { JsonObject } from "@asym/database/types";
@@ -44,7 +43,6 @@ import { describeHeldRows } from "./held-scenarios";
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const HELD = "public.imports_migration_held_rows";
 const ROWS = "public.imports_migration_staged_rows";
-const NAME = "20270357373000_al2570_held_rows.sql";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "#2570: the migrate job supplies the admin database URL",
@@ -378,17 +376,6 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
     await expect(world.heldRows(id)).resolves.toMatchObject([
       { row_number: 2, record_id: names.held_record_id, state: "held" },
     ]);
-  });
-
-  it("is not rolled back while a row is held", async () => {
-    await heldImport();
-
-    const rollback = readFileSync(
-      `supabase/migrations/rollback_${NAME}`,
-      "utf-8",
-    ).replaceAll(/^(?:BEGIN|COMMIT);$/gm, "");
-
-    await expect(attempt(rollback)).resolves.toBe("P0001");
   });
 });
 
