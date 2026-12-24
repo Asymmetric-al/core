@@ -440,6 +440,24 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("refuses an upload beyond the twenty that are not imported yet", async () => {
+      await inBank(async () => {
+        const start = async () =>
+          await send(FILE, { fileName: FILE_NAME, byteSize: 100 });
+
+        for (const _ of Array.from({ length: 20 })) {
+          const started = await start();
+          expect(started.status).toBe(200);
+        }
+
+        const refused = await start();
+        expect(refused.status).toBe(409);
+        const said = refusedSchema.parse(await refused.json());
+        expect(said.code).toBe("too_many_unfinished_uploads");
+        expect(JSON.stringify(said)).not.toMatch(PRIVATE);
+      });
+    });
+
     it("answers 503 when Storage fails, keeps nothing and names nothing private", async () => {
       await inBank(async (org, account) => {
         const fileId = await upload(org);

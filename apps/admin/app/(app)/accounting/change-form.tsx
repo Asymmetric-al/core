@@ -126,7 +126,7 @@ export function ChangeForm<Change>({
         autoFocus={renderFields === undefined}
       />
       {children}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
         <Button
           type="submit"
           variant={destructive ? "destructive" : "default"}

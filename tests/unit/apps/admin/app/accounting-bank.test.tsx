@@ -936,6 +936,27 @@ describe("AL-1086: importing a statement", () => {
     await expect(view.findByText("2 rows read.")).resolves.toBeTruthy();
   });
 
+  it("says what to do when too many uploads are unfinished", async () => {
+    answers.files = refused(
+      "too_many_unfinished_uploads",
+      "You have 20 uploads that are not saved yet.",
+      409,
+    );
+    const view = await ready();
+    click(view, "Import a statement");
+    chooseFile(view);
+    click(view, "Read the file");
+    await expect(
+      view.findByText(
+        "You have 20 uploads that aren’t imported yet. Finish an import that is open in another tab, or try again in three hours.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(bodiesOf("statements/columns")).toEqual([]);
+    answers.files = usual.files;
+    click(view, "Try again");
+    await expect(view.findByText("2 rows read.")).resolves.toBeTruthy();
+  });
+
   it("asks for the letters of a file it can't read", async () => {
     answers["statements/columns"] = json({
       state: "unreadable",

@@ -143,7 +143,7 @@ export function AccountForm({
         onChange={setCurrency}
       />
       {children}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
         <Button type="submit" disabled={sending.pending} focusableWhenDisabled>
           {sending.pending ? "Saving…" : "Add bank account"}
         </Button>

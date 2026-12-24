@@ -256,6 +256,10 @@ const UPLOAD_FAILED =
   "The file couldn’t be uploaded. Check your connection and try again.";
 
 const FILE_MESSAGES = new Map([
+  [
+    "too_many_unfinished_uploads",
+    "You have 20 uploads that aren’t imported yet. Finish an import that is open in another tab, or try again in three hours.",
+  ],
   ["file_not_uploaded", "The file didn’t arrive. Try again."],
   [
     "file_content_differs",
