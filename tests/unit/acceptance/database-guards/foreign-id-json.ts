@@ -68,6 +68,14 @@ const deductibilityAnswer: JsonArgument = {
 };
 
 const jsonArguments = {
+  "activate_accounting_fund_mapping.changes": {
+    names: (organization) => [
+      {
+        missionary_id: idOf(organization, "public.missionaries"),
+        fund_id: idOf(organization, "public.funds"),
+      },
+    ],
+  },
   "adopt_recurring_invoice_case.lines": {
     names: (organization) => [
       {
@@ -268,6 +276,19 @@ const jsonArguments = {
   "save_workspace_guide_draft.draft": {
     namesNoRow: "The text of the guide, stored and never looked up",
     value: { title: "Sweep guide", introduction: "", suggestions: [] },
+  },
+  "save_workspace_resource_draft.draft": {
+    namesNoRow: "The text of the resource, stored and never looked up",
+    value: {
+      title: "Sweep resource",
+      description: "",
+      link: "",
+      category: "",
+      language: "",
+      format: "",
+      size: "",
+      audience: [],
+    },
   },
   "set_fund_deductibility.answer": deductibilityAnswer,
   "set_gift_line_deductibility.answer": deductibilityAnswer,

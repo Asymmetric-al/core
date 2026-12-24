@@ -357,7 +357,7 @@
   "apps/donor/scripts/openpolicy.ts": 1,
   "apps/missionary/app/_providers/boneyard-registry.tsx": 1,
   "apps/missionary/app/_providers/missionary-layout-shell.tsx": 8,
-  "apps/missionary/app/_providers/route-skeleton.tsx": 2,
+  "apps/missionary/app/_providers/route-skeleton.tsx": 1,
   "apps/missionary/app/_providers/workspace-skeleton.tsx": 2,
   "apps/missionary/app/access.ts": 1,
   "apps/missionary/app/analytics/analytics-charts.tsx": 4,

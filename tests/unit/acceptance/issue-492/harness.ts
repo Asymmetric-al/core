@@ -52,6 +52,7 @@ export const ACCOUNTING = words(
 );
 
 export const WORKSPACE_GUIDE = ["workspace_guide.manage"];
+export const WORKSPACE_RESOURCES = ["workspace_resources.manage"];
 
 export const FIELD_ACCOUNTS = [
   "field_accounts.view",
@@ -74,6 +75,7 @@ export const ALL = [
   ...NEW,
   ...ACCOUNTING,
   ...WORKSPACE_GUIDE,
+  ...WORKSPACE_RESOURCES,
   ...FIELD_ACCOUNTS,
   ...MISSIONARY,
   ...HELD_BY_NO_BUNDLE,
@@ -115,6 +117,7 @@ export const BUNDLES = {
     ...TENANT_ADMINISTRATION,
     ...ACCOUNTING,
     ...WORKSPACE_GUIDE,
+    ...WORKSPACE_RESOURCES,
     ...FIELD_ACCOUNTS,
   ],
   permissions_viewer: [VIEW],
