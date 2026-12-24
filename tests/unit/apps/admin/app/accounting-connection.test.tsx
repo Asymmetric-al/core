@@ -795,6 +795,28 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
     },
   );
 
+  it.each([
+    [
+      "kept",
+      keptInAsym,
+      [`/accounting/reports?entity=${ENTITY}&report=trial-balance`],
+    ],
+    ["not kept", notManaged, []],
+  ])(
+    "leads to the reports where books are %s in Asym",
+    async (_label, books, links) => {
+      answers.books = books;
+      answers.connection = found(reviewing);
+      const page = show("?connect=review");
+      await page.findByRole("region", { name: TITLE });
+      expect(
+        page
+          .queryAllByRole("link", { name: "Open reports" })
+          .map((link) => link.getAttribute("href")),
+      ).toEqual(links);
+    },
+  );
+
   it("keeps a connected company on the page whatever else is there", async () => {
     answers.books = {
       ...beingPrepared,

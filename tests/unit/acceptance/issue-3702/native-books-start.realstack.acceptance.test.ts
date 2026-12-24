@@ -1733,6 +1733,9 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.read_accounting_entries",
           "tenant_guard.read_accounting_periods",
           "tenant_guard.read_accounting_release_review",
+          "tenant_guard.read_accounting_report",
+          "tenant_guard.read_accounting_report_gaps",
+          "tenant_guard.read_accounting_report_lines",
           "tenant_guard.record_board_designation",
           "tenant_guard.stage_accounting_connection",
         ]);
