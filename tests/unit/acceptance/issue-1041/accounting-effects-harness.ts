@@ -78,7 +78,7 @@ async function onServer(sql: string) {
   }
 }
 
-export async function copyWithSourceOwners() {
+export async function copyWithSourceOwners({ terms = true } = {}) {
   const name = `al1053_${randomBytes(6).toString("hex")}`;
   await onServer(
     `CREATE DATABASE ${name} TEMPLATE "${new URL(ADMIN_URL).pathname.slice(1)}"`,
@@ -86,7 +86,11 @@ export async function copyWithSourceOwners() {
   const url = databaseOn(name);
   const db = new Client({ connectionString: url });
   await db.connect();
-  await db.query(TERMS_OWNER);
+
+  if (terms) {
+    await db.query(TERMS_OWNER);
+  }
+
   await db.query(BOOKS_OWNER);
   await db.end();
 
