@@ -183,3 +183,8 @@ than why.
   so both change together):
   [ADR-0210](../../../../docs/adr/0210-code-authoritative-capability-foundation.md),
   amendment of 2026-11-17, "A function, not a table".
+- `isCapability` in `context.ts` (whether a stored key is one the registry
+  knows; it is here because only the auth context may import the registry, and
+  a service account's grants are checked with it before they are used, AL-2310):
+  [ADR-0210](../../../../docs/adr/0210-code-authoritative-capability-foundation.md),
+  Decision.

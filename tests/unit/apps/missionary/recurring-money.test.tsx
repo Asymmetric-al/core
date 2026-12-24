@@ -269,6 +269,42 @@ describe("recurring gift currency", () => {
   );
 
   it.each([
+    ["active", []],
+    ["past_due", ["Past due"]],
+  ])(
+    "promises no date for a gift that is %s while the next date is not confirmed",
+    async (status, badges) => {
+      onTestFinished(() => {
+        fixture.support = {};
+      });
+      fixture.support = { status, next_date: null, uncollected: false };
+      await renderRecurring();
+      fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+      const words = await screen.findByText("No confirmed next gift date");
+      const card = words.closest('[data-slot="card"]');
+
+      expect(
+        [...(card?.querySelectorAll('[data-slot="badge"]') ?? [])].map(
+          (badge) => badge.textContent,
+        ),
+      ).toEqual(badges);
+    },
+  );
+
+  it("says that an ended gift has no upcoming gift", async () => {
+    onTestFinished(() => {
+      fixture.support = {};
+    });
+    fixture.support = { status: "cancelled", next_date: null };
+    await renderRecurring();
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+    await expect(screen.findByText("No upcoming gift")).resolves.toBeTruthy();
+    expect(screen.getByText("Cancelled")).toBeTruthy();
+  });
+
+  it.each([
     [
       "is skipping",
       { skipped_next: "2027-02-10", skipped_dates: [] },
@@ -323,7 +359,11 @@ describe("recurring gift currency", () => {
       await renderRecurring();
       fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
 
-      await expect(screen.findByText(words)).resolves.toBeTruthy();
+      const card = (await screen.findByText(words)).closest(
+        '[data-slot="card"]',
+      );
+
+      expect(card?.textContent).not.toMatch(/active/i);
       expect(
         screen.queryByText(/failed|past due|lapsed|No upcoming gift/i),
       ).toBeNull();

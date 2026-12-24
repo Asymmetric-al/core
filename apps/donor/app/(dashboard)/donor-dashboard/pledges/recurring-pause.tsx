@@ -94,8 +94,10 @@ const pauseStates: Record<
   resume_uncertain: () =>
     "We couldn’t confirm that your gift has started again. Contact the organization before trying again.",
   resume_blocked: blocked,
-  changed: () =>
-    "Your gift was changed at the payment provider. Contact the organization to find out whether it will be charged.",
+  changed: (pause) =>
+    pause.provider_paused
+      ? "Your gift is paused at the payment provider. It isn’t charged while it is paused. Contact the organization to start it again."
+      : "Your gift was changed at the payment provider. Contact the organization to find out whether it will be charged.",
 };
 
 export function pauseText(pause: RecurringPause, gift: Detail) {
