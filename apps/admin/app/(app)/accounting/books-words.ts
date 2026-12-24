@@ -10,7 +10,7 @@ import type {
 
 export type Question = Exclude<
   keyof BooksAnswers,
-  "fiscalYearFirstMonth" | "openingDate"
+  "fiscalYearFirstMonth" | "openingDate" | "chart"
 >;
 
 export type Answers = Partial<Record<Question, string>>;
@@ -93,7 +93,16 @@ export const QUESTION_ORDER = [
 export const optionOf = (question: Question, value: string | undefined) =>
   QUESTIONS[question].options.find((option) => option.value === value);
 
+export const NOT_ALLOWED =
+  "Your active assignment can’t do this. Ask an administrator of this organization.";
+
 export const NOT_MANAGED = "Not managed in Asym";
+
+export const isKeptOrPreparedInAsym = ({
+  state,
+  preparations,
+}: AccountingBooks) =>
+  state === "native" || preparations.some(({ decision }) => decision === null);
 
 export const stateWords = (
   books: Pick<AccountingBooks, "state" | "kind"> | null,

@@ -71,6 +71,17 @@ export const OUTCOMES = {
     reason: "Import reversal is switched off for this ministry.",
     nextStep: "Switch import reversal on first.",
   },
+  authority_lost: {
+    status: 403,
+    reason:
+      "The person who confirmed or resumed this no longer has permission.",
+    nextStep: "Ask someone with permission to resume the import.",
+  },
+  job_request_refused: {
+    status: 409,
+    reason: "This import can't continue with this request.",
+    nextStep: "Refresh the page to see the latest version.",
+  },
   operator_needed: {
     status: 403,
     reason: "Only a named Asym operator can change this.",
@@ -95,6 +106,76 @@ export const OUTCOMES = {
     status: 409,
     reason: "Links to source records can't be used yet.",
     nextStep: "Ask Asym when this will be available.",
+  },
+  people_import_not_ready: {
+    status: 409,
+    reason: "People import can't be used yet.",
+    nextStep: "Ask Asym when this will be available.",
+  },
+  file_too_large: {
+    status: 413,
+    reason: "This file is larger than we can take.",
+    nextStep: "Split the file into smaller files.",
+  },
+  file_type_not_readable: {
+    status: 415,
+    reason: "We can't read this type of file yet.",
+    nextStep: "Save the file as CSV.",
+  },
+  file_being_checked: {
+    status: 409,
+    reason: "We're still checking this file.",
+    nextStep: "Try again in a few minutes.",
+  },
+  file_not_safe: {
+    status: 422,
+    reason: "This file didn't pass our safety check.",
+    nextStep: "Choose another file.",
+  },
+  file_not_readable: {
+    status: 422,
+    reason: "We couldn't read the text in this file.",
+    nextStep: "Save the file again as CSV UTF-8.",
+  },
+  file_over_limits: {
+    status: 422,
+    reason: "This file holds more than we can take at once.",
+    nextStep: "Split the file into smaller files.",
+  },
+  header_row_not_usable: {
+    status: 422,
+    reason: "This row can't be used for the column names.",
+    nextStep: "Choose the row that names your columns.",
+  },
+  columns_not_confirmed: {
+    status: 409,
+    reason: "Some columns aren't confirmed yet.",
+    nextStep: "Confirm each column in the Columns step.",
+  },
+  required_columns_missing: {
+    status: 409,
+    reason: "A required field has no column.",
+    nextStep: "Make sure each required field has its own column.",
+  },
+  check_out_of_date: {
+    status: 409,
+    reason: "Something changed after we checked these rows.",
+    nextStep: "Check the file again.",
+  },
+  rows_need_fixing: {
+    status: 409,
+    reason: "Some rows need fixing before this can start.",
+    nextStep: "Correct those rows in your file.",
+  },
+  nothing_to_add: {
+    status: 409,
+    reason: "This file has no rows to add.",
+    nextStep: "Choose another file.",
+  },
+  other_import_running: {
+    status: 409,
+    reason: "Another import is running for your ministry.",
+    nextStep: "Try again when it has finished.",
   },
   unexpected_failure: {
     status: 500,

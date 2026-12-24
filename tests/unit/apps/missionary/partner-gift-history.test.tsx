@@ -35,6 +35,7 @@ import {
 import { StrictTableQuery } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { Json } from "@asym/database/types";
+import { NO_MONTHLY_SUPPORT } from "../../../../packages/api/tests/fixtures/monthly-support";
 
 interface Row {
   [column: string]: Json | undefined;
@@ -173,6 +174,11 @@ function workspaceClient({
   return createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const name = pathname.replace("/rest/v1/", "");
+
+    if (name === "rpc/missionary_monthly_support") {
+      return Response.json(NO_MONTHLY_SUPPORT);
+    }
+
     const rows = tables.get(name);
     assert.isDefined(rows, `unexpected read of ${name}`);
 

@@ -13,6 +13,9 @@ const PAGE = "apps/admin/app/(app)/field-accounts";
 const MIGRATION =
   "supabase/migrations/20270313036000_al1134_field_accounts_doorway.sql";
 
+const ASSIGNMENTS_MIGRATION =
+  "supabase/migrations/20270357270000_al1136_support_assignments.sql";
+
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
 const sourcesOf = (folder: string) =>
@@ -30,28 +33,56 @@ const filesNaming = (pattern: string) =>
     .split("\n")
     .toSorted();
 
-describe("AL-1134: one way in to Field Accounts", () => {
-  it("names the database function in the service alone, besides the generated types", () => {
-    expect(filesNaming("read_field_accounts_doorway")).toStrictEqual([
+const assignments = (() => {
+  const migration = read(ASSIGNMENTS_MIGRATION);
+
+  return migration.slice(
+    migration.indexOf(
+      "CREATE FUNCTION tenant_guard.read_field_support_assignments",
+    ),
+    migration.indexOf("CREATE OR REPLACE FUNCTION authz."),
+  );
+})();
+
+describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
+  it("names the database functions in the service alone, besides the generated types", () => {
+    expect(
+      filesNaming("read_field_accounts_doorway|field_support_assignment"),
+    ).toStrictEqual([
       `${API}/service.ts`,
       "packages/database/types/supabase.generated.ts",
     ]);
   });
 
-  it("has one query, no command and no table read", () => {
+  it("has two queries, one command and no table read", () => {
     const service = read(`${API}/service.ts`);
     expect(
       [...service.matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(([, name]) => name),
-    ).toStrictEqual(["read_field_accounts_doorway"]);
-    expect(service.match(/\.rpc\(/gu)).toHaveLength(1);
-    expect(service.match(/^ {4}async \w+/gmu)).toStrictEqual([
-      "    async getDoorway",
+    ).toStrictEqual([
+      "read_field_accounts_doorway",
+      "read_field_support_assignments",
+      "create_field_support_assignment",
+    ]);
+    expect(service.match(/\.rpc\(/gu)).toHaveLength(3);
+    expect(
+      [...service.matchAll(/^ {4}async (\w+)/gmu)].map(([, name]) => name),
+    ).toStrictEqual([
+      "getDoorway",
+      "listSupportAssignments",
+      "createSupportAssignment",
     ]);
     expect(sourcesOf(API)).not.toContain(".from(");
-    expect(read(`${API}/index.ts`)).not.toContain(".rpc(");
+    expect(sourcesOf(API).match(/\.rpc\(/gu)).toHaveLength(3);
     expect(
       read("apps/admin/app/api/admin/field-accounts/route.ts").trim(),
     ).toBe('export { GET } from "@asym/api/field-accounts";');
+    expect(
+      read(
+        "apps/admin/app/api/admin/field-accounts/support-assignments/route.ts",
+      ).trim(),
+    ).toBe(
+      'export { GET, POST } from "@asym/api/field-accounts/support-assignments";',
+    );
   });
 
   it("reads no gift, fund or stored balance on the way to its answer", () => {
@@ -74,11 +105,33 @@ describe("AL-1134: one way in to Field Accounts", () => {
       ]),
     );
 
-    for (const text of [reader, sourcesOf(API), sourcesOf(PAGE)]) {
+    expect(reader).not.toMatch(/currency/iu);
+
+    for (const text of [reader, assignments, sourcesOf(API), sourcesOf(PAGE)]) {
       expect(text).not.toMatch(
-        /current_funding|current_amount|donations?\b|posted_gift|currency|amount/iu,
+        /current_funding|current_amount|donations?\b|posted_gift|amount|balance|\bsum\(|\btotal/iu,
       );
     }
+  });
+
+  it("reads and writes its own tables, and Support Hub's nowhere", () => {
+    expect(
+      new Set(
+        assignments.match(/\b(?:public|private|authz|platform)\.[a-z_]+/gu),
+      ),
+    ).toStrictEqual(
+      new Set([
+        "private.field_support_assignments",
+        "private.normalize_fund_text",
+        "private.field_accounts",
+        "private.field_account_default_currencies",
+        "public.legal_entities",
+        "public.audit_logs",
+        "authz.assignment_legal_entities",
+        "public.read_field_support_assignments",
+        "public.create_field_support_assignment",
+      ]),
+    );
   });
 
   it("gives the page the answer shapes only, never the service", () => {

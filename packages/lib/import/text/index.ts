@@ -1,8 +1,9 @@
-export { assertPlanCurrent, buildPlan } from "./plan";
+export { assertPlanCurrent, buildPlan, planInParts } from "./plan";
 
 export {
   proposeSeparator,
   proposeSeparatorInParts,
+  readFirstRows,
   readText,
   readTextInParts,
 } from "./reader";
@@ -11,12 +12,15 @@ export type {
   ImportColumnDecision,
   ImportPlan,
   ImportPlanEffect,
+  ImportPlanInParts,
   ImportPlanInputs,
   ImportPlanMapping,
   ImportPlanProblem,
   ImportPlanReview,
   ImportPlanRow,
   ImportPlanWarning,
+  ImportStagedPlan,
+  ImportStagedPlanReview,
   ImportTargetField,
   ImportTargetProfile,
   ImportText,

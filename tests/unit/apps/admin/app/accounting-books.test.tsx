@@ -27,10 +27,12 @@ import type {
   BooksPreparation,
 } from "../../../../../packages/api/src/admin/accounting/answer";
 
+import { CHART_LIMIT } from "../../../../../packages/api/src/admin/accounting/native-choices";
+import { ENTITY, NO_BOOKS, STARTER } from "./accounting-chart-fixture";
+
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 
-const ENTITY = "aaaaaaaa-0000-4000-8000-00000000000a";
 const URL = "/api/admin/accounting";
 const STATEMENT = "It has no books and nothing to bring into them.";
 const ACCEPTANCE = "I may approve this, and these books open at zero.";
@@ -74,6 +76,7 @@ const prepared: BooksPreparation = {
     fieldOffices: "none",
     fiscalYearFirstMonth: 1,
     openingDate: "2026-01-01",
+    chart: STARTER,
   },
   attestation: STATEMENT,
   acceptance: ACCEPTANCE,
@@ -124,12 +127,14 @@ const saved = json({
 interface Answers {
   capabilities: string[];
   books: Answer;
+  chart: Answer;
   write: Answer;
 }
 
 const usual: Answers = {
   capabilities: ["accounting.view", "accounting.manage_setup"],
   books: json(found()),
+  chart: json({ state: "found", chart: NO_BOOKS }),
   write: saved,
 };
 
@@ -174,6 +179,10 @@ function show() {
 
     if (url === `${URL}/policy`) {
       return Response.json({ state: "blocked", reason: "setup_not_started" });
+    }
+
+    if (url === `${URL}/chart`) {
+      return await answers.chart();
     }
 
     return url === `${URL}/books`
@@ -249,8 +258,13 @@ const QUESTION = {
   opening: "On which day should the books open?",
 };
 
-async function fill(view: Section) {
+async function prepare(view: Section) {
   click(view, "Prepare books in Asym");
+  await view.findByRole("button", { name: "Change numbers and names" });
+}
+
+async function fill(view: Section) {
+  await prepare(view);
   choose(view, QUESTION.books, "No, it never kept books");
   choose(view, QUESTION.basis, "Accrual");
   choose(view, QUESTION.currency, "U.S. dollars");
@@ -283,6 +297,7 @@ const giveReason = (view: Section, value = "Our board agreed.") =>
 async function approving() {
   answers.books = json(found({ canStart: true, preparations: [ready] }));
   const view = await section();
+  await view.findByRole("button", { name: "Approve and start" });
   click(view, "Approve and start");
   giveReason(view);
   fireEvent.click(view.getByRole("checkbox", { name: ACCEPTANCE }));
@@ -353,7 +368,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
 
   it("sends nothing while an answer is missing, and takes the person to each", async () => {
     const view = await section();
-    click(view, "Prepare books in Asym");
+    await prepare(view);
     click(view, "Save preparation");
     const links = view.getAllByRole("link");
     await waitFor(() => {
@@ -472,6 +487,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
   it("approves with a reason and an acceptance, then shows that Asym keeps the books", async () => {
     answers.books = json(found({ canStart: true, preparations: [ready] }));
     const view = await section();
+    await view.findByRole("button", { name: "Approve and start" });
     click(view, "Approve and start");
     click(view, "Approve and start");
     const [reasonLink, ...others] = view.getAllByRole("link");
@@ -635,7 +651,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
 
   it("leaves the keyboard where the person is after a failed save", async () => {
     const view = await section();
-    click(view, "Prepare books in Asym");
+    await prepare(view);
     click(view, "Save preparation");
     await waitFor(() => {
       expect(document.activeElement?.getAttribute("role")).toBe("alert");
@@ -655,6 +671,7 @@ describe("AL-3702: where a legal entity's books are kept", () => {
   it("leaves the keyboard in the reason after a failed approval", async () => {
     answers.books = json(found({ canStart: true, preparations: [ready] }));
     const view = await section();
+    await view.findByRole("button", { name: "Approve and start" });
     click(view, "Approve and start");
     click(view, "Approve and start");
     await waitFor(() => {
@@ -837,6 +854,198 @@ describe("AL-3702: where a legal entity's books are kept", () => {
       ),
     ).resolves.toBeTruthy();
     expect(document.body.textContent).not.toContain("manage_setup");
+  });
+
+  const inGroup = (view: Section, name: string) =>
+    within(view.getByRole("group", { name }));
+
+  it("sends the accounts as the person changed them, and asks for the tick again", async () => {
+    const view = await section();
+    await fill(view);
+    click(view, "Change numbers and names");
+    const bank = inGroup(view, "Bank account");
+    fireEvent.change(bank.getByLabelText("Number"), {
+      target: { value: " 1010 " },
+    });
+    fireEvent.change(bank.getByLabelText("Name"), {
+      target: { value: "First Bank" },
+    });
+    expect(ticked(view, STATEMENT)).toBe("false");
+    fireEvent.click(view.getByRole("checkbox", { name: STATEMENT }));
+    click(view, "Save preparation");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
+    });
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      answers: {
+        chart: [
+          { accountRole: "bank", number: "1010", name: "First Bank" },
+          ...STARTER.slice(1),
+        ],
+      },
+    });
+  });
+
+  it("lets a use that takes several accounts have more, and keeps one of each", async () => {
+    const view = await section();
+    await fill(view);
+    click(view, "Change numbers and names");
+    expect(view.queryByRole("button", { name: /^Remove/u })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: /another account for Bills/u }),
+    ).toBeNull();
+    click(view, "Add another account for Bank account");
+    fireEvent.click(view.getByRole("checkbox", { name: STATEMENT }));
+    click(view, "Save preparation");
+    expect(sent).not.toHaveBeenCalled();
+    expect(view.getAllByRole("link")).toHaveLength(2);
+    click(view, "Remove this account");
+    expect(view.queryByRole("button", { name: /^Remove/u })).toBeNull();
+  });
+
+  it("opens the accounts and takes the person to a number that is used twice", async () => {
+    answers.books = json(
+      found({
+        preparations: [
+          {
+            ...decided("abandoned"),
+            answers: {
+              ...prepared.answers,
+              chart: STARTER.map((entry) => ({ ...entry, number: "1000" })),
+            },
+          },
+        ],
+      }),
+    );
+    const view = await section();
+    await fill(view);
+    click(view, "Save preparation");
+    expect(sent).not.toHaveBeenCalled();
+    const [link] = view.getAllByRole("link");
+    expect(link?.textContent).toBe(
+      "Bank account: Another account already has this number.",
+    );
+
+    if (link) {
+      fireEvent.click(link);
+    }
+
+    expect(document.activeElement).toBe(
+      inGroup(view, "Bank account").getByLabelText("Number"),
+    );
+  });
+
+  it("prepares after the preparation the form was opened with, never after a newer one", async () => {
+    const view = await section();
+    await fill(view);
+    answers.books = json(found({ preparations: [decided("abandoned")] }));
+    await reread();
+    await view.findByText(/Our board agreed\./u);
+    answers.write = json(
+      { code: "stale", error: BOOKS_CHANGED },
+      { status: 409 },
+    );
+    click(view, "Save preparation");
+    await view.findByText("Your preparation wasn’t saved");
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({ expectedPreparation: 0 });
+    expect(view.getByText(BOOKS_OVERTAKEN)).toBeTruthy();
+  });
+
+  it("takes no more accounts at the limit, and says so", async () => {
+    const [bank] = STARTER;
+
+    if (!bank) {
+      throw new Error("Expected a bank account");
+    }
+
+    const extra = (index: number) => ({
+      ...bank,
+      number: String(7000 + index),
+      name: `Bank ${index}`,
+    });
+
+    const chart = [
+      ...STARTER,
+      ...Array.from({ length: CHART_LIMIT - STARTER.length - 1 }, (_, index) =>
+        extra(index),
+      ),
+    ];
+
+    const last = decided("abandoned");
+    answers.books = json(
+      found({
+        preparations: [{ ...last, answers: { ...last.answers, chart } }],
+      }),
+    );
+    const view = await section();
+    await prepare(view);
+    click(view, "Change numbers and names");
+    expect(view.queryByText(BOOKS_REFUSED.chart_too_long)).toBeNull();
+    fireEvent.click(
+      view.getByRole("button", { name: "Add another account for Expenses" }),
+    );
+    expect(view.getByText(BOOKS_REFUSED.chart_too_long)).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: /^Add another account/u }),
+    ).toBeNull();
+  }, 60_000);
+
+  it("starts again from the accounts of the preparation that was abandoned", async () => {
+    const [bank, ...others] = STARTER;
+
+    if (!bank) {
+      throw new Error("No bank account in the fixture");
+    }
+
+    answers.books = json(
+      found({
+        preparations: [
+          {
+            ...decided("abandoned"),
+            answers: {
+              ...prepared.answers,
+              chart: [{ ...bank, name: "Mission Bank" }, ...others],
+            },
+          },
+        ],
+      }),
+    );
+    const view = await section();
+    await prepare(view);
+    expect(view.getByText("Mission Bank")).toBeTruthy();
+    expect(view.getByText("For: Bank account")).toBeTruthy();
+  });
+
+  it("shows the approver the accounts, and offers no approval until they load", async () => {
+    answers.books = json(found({ canStart: true, preparations: [ready] }));
+    answers.chart = unread;
+    const view = await section();
+    await view.findByText("Your accounts couldn’t load");
+    expect(
+      view.queryByRole("button", { name: "Approve and start" }),
+    ).toBeNull();
+    expect(
+      view.getByRole("button", { name: "Abandon preparation" }),
+    ).toBeTruthy();
+    answers.chart = usual.chart;
+    click(view, "Try again");
+    await view.findByRole("button", { name: "Approve and start" });
+    expect(
+      view.getByRole("region", { name: "Accounts these books start with" })
+        .textContent,
+    ).toContain("2000Bills to pay");
+  });
+
+  it("prepares nothing while the accounts can't load, and lets the person leave", async () => {
+    answers.chart = unread;
+    const view = await section();
+    click(view, "Prepare books in Asym");
+    await view.findByText("Your accounts couldn’t load");
+    expect(view.queryByRole("button", { name: "Save preparation" })).toBeNull();
+    click(view, "Cancel");
+    expect(
+      view.getByRole("button", { name: "Prepare books in Asym" }),
+    ).toBeTruthy();
   });
 
   it("says it could not load, claims nothing meanwhile, and loads again on request", async () => {

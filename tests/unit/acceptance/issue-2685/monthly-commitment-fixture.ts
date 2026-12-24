@@ -8,6 +8,7 @@ import type { Side } from "../issue-2681/wp8a-rest1-harness";
 type Commitment = {
   donor?: string | null;
   worker?: string;
+  fund?: string;
   needsProof?: boolean;
   status?: string;
   anonymous?: boolean;
@@ -53,7 +54,7 @@ export async function commitment(
       line,
       group,
       side.entity,
-      c.worker ? null : side.fund,
+      c.worker ? null : (c.fund ?? side.fund),
       c.worker ?? null,
     ],
   );
@@ -70,7 +71,7 @@ export async function commitment(
         group,
         line,
         rev,
-        c.worker ? null : side.fund,
+        c.worker ? null : (c.fund ?? side.fund),
         c.worker ?? null,
         cents,
       ],

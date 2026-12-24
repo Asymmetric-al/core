@@ -891,7 +891,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(deleted.ok, deleted.message ?? "").toBe(true);
       }));
 
-    it("names the locations picker's workers through the Party's account link, not missionaries.profile_id", async () => {
+    it("names the locations picker's workers from the Party, with or without a login, not from the login's profile or missionaries.profile_id", async () => {
       const handler = readFileSync(
         "packages/api/src/admin/locations/index.ts",
         "utf-8",
@@ -958,8 +958,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rows).toEqual(
           expect.arrayContaining([
-            { id: linked, full_name: "Linked Worker Wave3" },
-            { id: unlinked, full_name: null },
+            { id: linked, full_name: "Party Linked Wave3" },
+            { id: unlinked, full_name: "Party Unlinked Wave3" },
           ]),
         );
         await readsNothing(asCaller(db, staffB, read));

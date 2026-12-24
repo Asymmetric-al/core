@@ -175,7 +175,10 @@ test("retains pending deletion, error and retry through task refreshes", async (
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete task" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(tasks.deleteTask).toHaveBeenCalledTimes(2);
-  expect(tasks.deleteTask.mock.calls).toEqual([["task-anna"], ["task-anna"]]);
+  expect(tasks.deleteTask.mock.calls).toEqual([
+    [tasks.data[0]],
+    [tasks.data[0]],
+  ]);
 });
 
 test("requires confirmation for the exact task and Cancel preserves it", async () => {
@@ -254,7 +257,9 @@ test("performs one explicit deletion, keeps pending feedback and recovers focus 
     fireEvent.click(confirm);
   });
 
-  expect(tasks.deleteTask).toHaveBeenCalledExactlyOnceWith("task-anna");
+  expect(tasks.deleteTask).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: "task-anna" }),
+  );
   await waitFor(() =>
     expect(confirm.getAttribute("aria-disabled")).toBe("true"),
   );
@@ -365,4 +370,29 @@ test("the partner task list loads this donor's tasks and enables Add after the r
       .getByRole("button", { name: "Add task" })
       .getAttribute("aria-disabled"),
   ).not.toBe("true");
+});
+
+test("shows the answer's own words, and closes when the task was changed", async () => {
+  const unknown =
+    "We couldn’t tell whether this task was deleted. Try again: that is safe.";
+
+  tasks.deleteTask.mockResolvedValueOnce({
+    saved: false,
+    reason: "failed",
+    message: unknown,
+  });
+  await renderLoaded(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
+  const dialog = await screen.findByRole("alertdialog");
+  const confirm = within(dialog).getByRole("button", { name: /^Delete/ });
+  fireEvent.click(confirm);
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(unknown);
+
+  tasks.deleteTask.mockResolvedValueOnce({
+    saved: false,
+    reason: "changed",
+    message: "Changed",
+  });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
