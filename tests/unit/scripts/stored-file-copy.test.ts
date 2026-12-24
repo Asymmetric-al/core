@@ -90,9 +90,14 @@ function memoryStore(files: Record<string, string> = {}) {
         : null;
     },
     write: async (key, { bytes, contentType, metadata, replace }) => {
-      expect(replace).toBe(held.has(key));
+      if (held.has(key) && !replace) {
+        return "taken";
+      }
+
       lostBytes.delete(key);
       held.set(key, { bytes, contentType, metadata });
+
+      return "written";
     },
   };
 
@@ -803,6 +808,56 @@ describe("restore", () => {
     expect(w.bucket("gift-files").held.has(other)).toBe(true);
   });
 
+  it("does not bring back a file that the target's database has purged, and does when it has not", async () => {
+    const w = world();
+    const key = media(TENANT, "photo");
+    const photo = w.file("cms-media", key, "photo");
+    w.file("gift-files", `${TENANT}/r.pdf`, "receipt");
+    await runCopy(w.input);
+    const { held } = w.bucket("cms-media");
+    held.clear();
+    photo.state = "purged";
+
+    for (const apply of [false, true]) {
+      await expect(runRestore({ ...w.input, apply })).resolves.toMatchObject({
+        restored: 0,
+        present: 1,
+        purged: 1,
+        failures: [],
+      });
+    }
+
+    expect(held.size).toBe(0);
+    photo.state = "leaving";
+    await expect(runRestore(w.input)).resolves.toMatchObject({
+      restored: 1,
+      purged: 0,
+    });
+    expect(held.has(key)).toBe(true);
+  });
+
+  it("names a file that somebody creates between the read and the write, and leaves it", async () => {
+    const { w, keys, input } = await lost();
+    const [taken = "", other = ""] = keys;
+    const { held, target } = w.bucket("gift-files");
+    const { write } = target;
+
+    target.write = async (key, file) => {
+      if (key === taken) {
+        held.set(key, { bytes: bytesOf("newer"), contentType: "image/png" });
+      }
+
+      return await write(key, file);
+    };
+
+    const outcome = await runRestore(input);
+    expect(outcome.failures).toEqual([
+      expect.stringContaining(`${taken}: somebody created it`),
+    ]);
+    expect(w.bucket("gift-files").text(taken)).toBe("newer");
+    expect(held.has(other)).toBe(true);
+  });
+
   it("repairs missing metadata, and never replaces other metadata", async () => {
     const w = world();
     const key = `${TENANT}/r.pdf`;
@@ -1021,6 +1076,7 @@ describe("the S3 store", () => {
       Response.json({ statusCode: "500", error: "Internal" }, { status: 500 }),
       Response.json({ statusCode: "404", error: "not_found" }, { status: 400 }),
       Response.json({ statusCode: "403", error: "no" }, { status: 400 }),
+      Response.json({ statusCode: "409", error: "Duplicate" }, { status: 400 }),
     ]);
 
     const target = createTargetStore(
@@ -1047,6 +1103,15 @@ describe("the S3 store", () => {
     });
     await expect(target.read("a")).resolves.toBeNull();
     await expect(target.read("a")).rejects.toThrow("403");
+    await expect(
+      target.write("a", {
+        bytes: bytesOf("receipt"),
+        contentType: "application/pdf",
+        metadata: null,
+        replace: false,
+      }),
+    ).resolves.toBe("taken");
+    expect(asked.at(-1)?.headers.get("x-upsert")).toBe("false");
   });
 
   it.each([

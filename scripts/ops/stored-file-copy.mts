@@ -18,13 +18,14 @@ const USAGE = `Usage: bun scripts/ops/stored-file-copy.mts <copy|check|restore> 
 
 copy     --database-url-env NAME, --source-*, --copy-*, [--apply]
 check    --database-url-env NAME, --copy-*, [--bytes]
-restore  --target-*, --copy-*, [--apply]
+restore  --database-url-env NAME, --target-*, --copy-*, [--apply]
 
 Each of source and copy is an S3 endpoint on this machine:
   --<store>-endpoint URL    --<store>-region NAME (us-east-1)
   --<store>-key-id-env NAME --<store>-key-env NAME
 The second store also takes --copy-bucket NAME.
-The target is the Supabase project that lost files, on this machine:
+The target is the Supabase project that lost files, on this machine. restore
+reads the same project's database, to leave out what was purged since:
   --target-url URL          --target-service-key-env NAME
 Options that end in -env name a variable that holds the value.
 Without --apply, copy and restore write nothing and say what they would do.`;
@@ -60,7 +61,12 @@ const COMMANDS = {
     apply: flag,
   },
   check: { "database-url-env": text, ...storeOptions.copy, bytes: flag },
-  restore: { ...storeOptions.target, ...storeOptions.copy, apply: flag },
+  restore: {
+    "database-url-env": text,
+    ...storeOptions.target,
+    ...storeOptions.copy,
+    apply: flag,
+  },
 };
 
 const isCommand = (value: string | undefined): value is keyof typeof COMMANDS =>
@@ -182,50 +188,56 @@ export async function runCli(
     );
   }
 
-  if (options.command === "restore") {
-    const url = loopbackEndpoint(
-      "--target-url",
-      options.required("target-url"),
-    );
-
-    const serviceKey = options.fromEnv("target-service-key-env");
-
-    const target = openBuckets((bucket) =>
-      createTargetStore({ url, serviceKey, bucket }),
-    );
-
-    const copy = copyStorage.open(copyBucket);
-
-    const outcome = await runRestore({
-      copy,
-      target,
-      apply: options.apply,
-      signal,
-    });
-
-    log(
-      [
-        "# Restore of stored files",
-        `Manifest: ${outcome.manifestKey}, complete to ${outcome.completeTo}`,
-        `${outcome.applied ? "Restored" : "Would restore"}: ${outcome.restored}`,
-        `${outcome.applied ? "Repaired" : "Would repair"} the metadata of: ${outcome.repaired}`,
-        `Already there with the same bytes and metadata: ${outcome.present}`,
-        ...listed("Failures:", outcome.failures),
-      ].join("\n"),
-    );
-
-    return outcome.failures.length > 0 ? 1 : 0;
-  }
-
   const databaseUrl = options.fromEnv("database-url-env");
 
   const sourceStorage =
     options.command === "copy" ? options.storage("source") : null;
 
-  const source = await connectSnapshotSource(databaseUrl);
+  const session = new AbortController();
+
+  const source = await connectSnapshotSource(databaseUrl, () => {
+    session.abort(
+      new Error("The database connection was lost, so this copy stops."),
+    );
+  });
 
   try {
     const copy = copyStorage.open(copyBucket);
+
+    if (options.command === "restore") {
+      const url = loopbackEndpoint(
+        "--target-url",
+        options.required("target-url"),
+      );
+
+      const serviceKey = options.fromEnv("target-service-key-env");
+
+      const target = openBuckets((bucket) =>
+        createTargetStore({ url, serviceKey, bucket }),
+      );
+
+      const outcome = await runRestore({
+        source,
+        copy,
+        target,
+        apply: options.apply,
+        signal,
+      });
+
+      log(
+        [
+          "# Restore of stored files",
+          `Manifest: ${outcome.manifestKey}, complete to ${outcome.completeTo}`,
+          `${outcome.applied ? "Restored" : "Would restore"}: ${outcome.restored}`,
+          `${outcome.applied ? "Repaired" : "Would repair"} the metadata of: ${outcome.repaired}`,
+          `Already there with the same bytes and metadata: ${outcome.present}`,
+          `Purged since the manifest and left out: ${outcome.purged}`,
+          ...listed("Failures:", outcome.failures),
+        ].join("\n"),
+      );
+
+      return outcome.failures.length > 0 ? 1 : 0;
+    }
 
     if (sourceStorage === null) {
       const outcome = await runCheck({
@@ -259,7 +271,7 @@ export async function runCli(
           ? copyBucket
           : undefined,
       apply: options.apply,
-      signal,
+      signal: AbortSignal.any([session.signal, ...(signal ? [signal] : [])]),
     });
 
     const left = STORED_FILE_KINDS.filter(
@@ -298,6 +310,11 @@ if (invokedDirectly(import.meta.url)) {
 
   const interrupt = (name: "SIGINT" | "SIGTERM") => {
     received.push(os.constants.signals[name]);
+
+    if (received.length > 1) {
+      process.exit(128 + os.constants.signals[name]);
+    }
+
     interruption.abort(new Error(`Interrupted by ${name}.`));
   };
 

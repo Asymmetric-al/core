@@ -97,7 +97,10 @@ async function takeSnapshot(db: Client): Promise<Snapshot> {
   return { takenAt, buckets, rows, objects, leftOut };
 }
 
-export async function connectSnapshotSource(databaseUrl: string) {
+export async function connectSnapshotSource(
+  databaseUrl: string,
+  onLost?: () => void,
+) {
   if (!isLoopbackDatabaseUrl(databaseUrl)) {
     throw new Error("The database must be on this machine.");
   }
@@ -110,9 +113,13 @@ export async function connectSnapshotSource(databaseUrl: string) {
 
   let lost = false;
 
-  db.on("error", () => {
+  const lose = () => {
     lost = true;
-  });
+    onLost?.();
+  };
+
+  db.on("error", lose);
+  db.on("end", lose);
 
   await db.connect();
 

@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createServer, request } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { Client } from "pg";
 import sharp from "sharp";
@@ -207,6 +208,7 @@ describe.skipIf(!READY)(
 
     const restoreArguments = [
       "restore",
+      ...database,
       "--target-url",
       API,
       "--target-service-key-env",
@@ -588,6 +590,73 @@ describe.skipIf(!READY)(
       await expect(latest()).resolves.toBeNull();
     });
 
+    it("stops the work when it loses the database session that holds the lock", async () => {
+      const total = (await contents()).size;
+      const reached = Promise.withResolvers<true>();
+      const release = Promise.withResolvers<true>();
+      let writes = 0;
+
+      const front = storageFront(async ({ method }) => {
+        if (method === "PUT") {
+          writes += 1;
+          reached.resolve(true);
+          await release.promise;
+        }
+
+        return "pass";
+      });
+
+      const copy = start([...copyArguments(), "--apply"], await front.listen());
+      await Promise.race([reached.promise, copy.ended]);
+      await db.query(
+        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+         WHERE application_name = 'stored-file-copy'`,
+      );
+      await sleep(500);
+      release.resolve(true);
+      const { status, output } = await copy.ended;
+      front.close();
+      expect(status, output).toBe(1);
+      expect(output).toContain("connection");
+      expect(writes).toBeLessThanOrEqual(4);
+      expect(writes).toBeLessThan(total);
+      await expect(latest()).resolves.toBeNull();
+    });
+
+    it("ends at once on a second signal while a query waits for a lock", async () => {
+      await db.query("BEGIN");
+
+      try {
+        await db.query(
+          "LOCK TABLE public.gift_receipt_files IN ACCESS EXCLUSIVE MODE",
+        );
+        const { child, ended } = start(copyArguments());
+
+        await expect
+          .poll(
+            async () => {
+              const { rows } = await db.query(
+                `SELECT 1 FROM pg_locks AS l
+                 WHERE NOT l.granted
+                   AND l.relation = 'public.gift_receipt_files'::regclass`,
+              );
+
+              return rows.length;
+            },
+            { timeout: 15_000 },
+          )
+          .toBe(1);
+        child.kill("SIGINT");
+        const waited = await Promise.race([ended, sleep(500, "waiting")]);
+        expect(waited).toBe("waiting");
+        child.kill("SIGTERM");
+        const outcome = await Promise.race([ended, sleep(5000, "waiting")]);
+        expect(outcome).toMatchObject({ status: 143 });
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
+
     it("leaves no manifest when it is stopped, and refuses a second run meanwhile", async () => {
       const reached = Promise.withResolvers<true>();
       const release = Promise.withResolvers<true>();
@@ -795,9 +864,28 @@ describe.skipIf(!READY)(
            purge_after = now() - interval '1 day' WHERE id = $1`,
         [assetId],
       );
+
+      const files = before.flatMap((name) =>
+        name.startsWith(`files/cms-media/${oldKey}`)
+          ? [name.replace("files/cms-media/", "")]
+          : [],
+      );
+
+      expect(files).toHaveLength(3);
+      await remove("cms-media", files);
+      const early = await run([...restoreArguments, "--apply"]);
+      expect(early.status, early.output).toBe(0);
+      expect(early.output).toContain("Restored: 3\n");
       const purge = await runDisposableMediaPurgeAndSweep({ tenantId: tenant });
       expect(purge.purged).toBe(1);
       await expect(read("cms-media", oldKey)).resolves.toBeNull();
+      const late = await run([...restoreArguments, "--apply"]);
+      await expect(read("cms-media", oldKey)).resolves.toBeNull();
+      expect(late.status, late.output).toBe(0);
+      expect(late.output).toContain("Restored: 0\n");
+      expect(late.output).toContain(
+        "Purged since the manifest and left out: 3\n",
+      );
       const renewed = await uploadImage(tenant, 120);
       const newKey = media.get(renewed) ?? "";
       const contentOf = (key: string) => key.split("/").slice(0, 2);

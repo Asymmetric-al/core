@@ -197,19 +197,29 @@ bun run stored-files:copy copy --database-url-env DATABASE_URL \
 - **`check`** takes the same `--database-url-env` and `--copy-*` options and
   changes nothing. It compares the manifest with the database and with what the
   second store holds. `--bytes` also reads every file and compares its digest.
-- **`restore`** takes no database and no `--source-*`. The project that lost the
-  files is `--target-url` (for the local stack `http://127.0.0.1:54321`), with
-  its service key in the variable that `--target-service-key-env` names. It puts
-  back each file the Storage lacks, also where the database still has the file's
+- **`restore`** takes no `--source-*`. The project that lost the files is
+  `--target-url` (for the local stack `http://127.0.0.1:54321`), with its
+  service key in the variable that `--target-service-key-env` names.
+  `--database-url-env` names that same project's database, which `restore` only
+  reads: a file whose purge it records is left out and counted. A database
+  restored to a point before the purge does not know of it, so there the file
+  comes back, and the purge job removes it again. The command puts back each file the Storage lacks, also where the database still has the file's
   row, and reads it again. A file whose bytes are there and whose custom metadata
   is gone gets its metadata back. A file whose bytes or metadata differ is named,
-  left alone, and fails the run. The buckets must exist first.
+  left alone, and fails the run. The buckets must exist first. **Nothing else may
+  write to the Storage or purge files while `restore --apply` runs.** It never
+  overwrites a file created meanwhile where there was none, but where a row
+  exists it has to replace what is under that key.
 
 Without `--apply`, `copy` and `restore` write nothing and say what they would
 do. Each command ends with a failure when something is wrong and names the
 organization ID, the bucket and the key, never what is in a file. `copy` also
 ends with a failure, although it wrote its manifest, when the primary has lost a
 file that the second store still holds: put it back with `restore`.
+
+Ctrl+C stops a run after the files it is working on. A second one ends it at
+once. A copy that loses its database session stops too. What it left in the
+second store is in no manifest; the next copy uses, replaces or keeps it.
 
 A file's bytes never change under its key. When a row or a listing gives another
 size or digest than the last manifest, or two rows disagree about one key,
@@ -231,12 +241,18 @@ The script follows no redirect and refuses a proxy on another machine.
 ### What the manifest means
 
 A manifest lists every copied file with its size, digest, content type and
-custom metadata, and the time it is **complete to**. That time is the database's own clock, taken
-before the first file is copied. Every file that a row committed by then needs is
-in the second store and was proved there. A run that fails or is stopped writes
-no manifest, and the previous one stays the newest. Each manifest is a new
-object under `manifests/`; `manifests/latest.json` names the newest one and its
-digest, and is replaced last. Old manifests are not removed.
+custom metadata, and the time it is **complete to**. That time is the database's
+own clock, taken before the first file is copied. Every file that a row
+committed by then needs is in the second store and was proved there. Each
+manifest is a new object under `manifests/`; `manifests/latest.json` names the
+newest one and its digest, and is replaced once every file is proved. Old
+manifests are not removed.
+
+`manifests/latest.json` decides which manifest counts, not the exit status. A
+run that fails or is stopped before it replaces that file leaves the previous
+manifest the newest. Purged files are removed after that, so a run can also fail
+with its new manifest in place. That manifest is complete for what it names, and
+the next copy removes the rest.
 
 A deleted image stays in the copy until `public.media_storage_generations` says
 it is purged; the next copy then removes it. A file that is missing from a
@@ -244,7 +260,9 @@ listing is never a reason to remove anything. A deleted image whose file is
 already gone from the primary is reported as a note.
 
 Choose a restore point **no later than the manifest's time**, and every file the
-restored rows need is in the copy. With a later restore point, the files of the
+restored rows need is in the copy, except those purged between that point and the
+manifest: the copy drops them on purpose, and `check` against the restored
+database names them. With a later restore point, the files of the
 rows after that time are missing: `check` against the restored database names
 each one.
 
@@ -404,7 +422,8 @@ until somebody responsible has decided.
   missing files alone do not make it fail. This step passes only when it ends
   without a failure **and** says both `Would restore: 0` and
   `Would repair the metadata of: 0`. `restore --apply` puts files and metadata
-  back and names every file it could not. Without a second copy,
+  back and names every file it could not. Both commands print the manifest they
+  used: it must be the same one, and no copy may run in between. Without a second copy,
   Core has no tool for this check.
 - End every session, so a session that was revoked after the restore point does
   not come back.

@@ -19,7 +19,7 @@ export interface TargetStore {
       metadata: CustomMetadata;
       replace: boolean;
     },
-  ) => Promise<void>;
+  ) => Promise<"written" | "taken">;
 }
 
 const refusal = z.object({
@@ -138,10 +138,16 @@ export function createTargetStore(
       });
 
       if (!result.answer) {
+        if (result.status === 409) {
+          return "taken";
+        }
+
         throw refused("take a file", result);
       }
 
       await result.answer.body?.cancel();
+
+      return "written";
     },
   };
 }

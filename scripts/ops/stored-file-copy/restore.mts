@@ -1,11 +1,14 @@
 import {
   copyKeyOf,
+  idOf,
   nameOf,
   requireLatestManifest,
   sha256Of,
 } from "./manifest.mts";
 import type { ManifestFile } from "./manifest.mts";
 import { sameMetadata } from "./metadata.mts";
+import { wantedFiles } from "./plan.mts";
+import type { SnapshotSource } from "./snapshot.mts";
 import type { FileStore } from "./store.mts";
 import type { TargetStore } from "./target.mts";
 import { eachFile } from "./work.mts";
@@ -32,27 +35,31 @@ function whyNotReplace(existing: Existing, file: ManifestFile) {
 }
 
 export async function runRestore({
+  source,
   copy,
   target,
   apply,
   signal,
 }: {
+  source: Pick<SnapshotSource, "snapshot">;
   copy: FileStore;
   target: (bucket: string) => TargetStore;
   apply: boolean;
   signal?: AbortSignal;
 }) {
   const { key: manifestKey, manifest } = await requireLatestManifest(copy);
+  const { purged } = wantedFiles(await source.snapshot());
+  const files = manifest.files.filter((file) => !purged.has(idOf(file)));
   const failures: string[] = [];
   let restored = 0;
   let present = 0;
   let repaired = 0;
 
-  for (const bucket of new Set(manifest.files.map((file) => file.bucket))) {
+  for (const bucket of new Set(files.map((file) => file.bucket))) {
     await target(bucket).requireBucket();
   }
 
-  await eachFile(manifest.files, signal, async (file) => {
+  await eachFile(files, signal, async (file) => {
     const store = target(file.bucket);
     const existing = await store.read(file.key);
 
@@ -87,12 +94,20 @@ export async function runRestore({
         return;
       }
 
-      await store.write(file.key, {
+      const outcome = await store.write(file.key, {
         bytes: stored.bytes,
         contentType: file.contentType,
         metadata: file.metadata,
         replace: existing !== null,
       });
+
+      if (outcome === "taken") {
+        failures.push(
+          `${nameOf(file)}: somebody created it while this restore ran; it was not overwritten`,
+        );
+
+        return;
+      }
 
       const written = await store.read(file.key);
 
@@ -123,6 +138,7 @@ export async function runRestore({
     restored,
     present,
     repaired,
+    purged: manifest.files.length - files.length,
     failures,
   };
 }
