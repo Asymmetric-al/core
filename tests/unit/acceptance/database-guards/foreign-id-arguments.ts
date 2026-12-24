@@ -539,6 +539,7 @@ const VALUES = new Map<string, Json>(
     "staff_giving_report_members.after_source": "legacy",
     "staff_giving_report_members.currency": "usd",
     "create_eve_admin_memory_entry.source": "manual",
+    "review_sealed_care_emergency.saw_take_over": false,
     "save_ministry_update.expected_draft": false,
     "submit_ministry_update.expected_draft": false,
     "sealed_care_case.before_no": 2,

@@ -326,6 +326,7 @@ const ROUTES: RouteCase[] = [
       return reviewCareEmergency(
         send("POST", `/admin/member-care/emergency-access/reviews/${id}`, {
           note: "Sweep",
+          sawTakeOver: false,
         }),
         {
           params: Promise.resolve({ id }),
