@@ -3,11 +3,13 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { readSaveStatus } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 import {
   asksBeforeUnload,
   closeStudio,
   connectStudio,
   disconnected,
+  DOC,
   failed,
   field,
   held,
@@ -17,6 +19,7 @@ import {
   saved,
   savedTitles,
   state,
+  toasts,
   type,
   typeUntilSaved,
 } from "./web-studio-payload-editor";
@@ -103,6 +106,7 @@ describe("FR-154: one wait after a refusal applies to every automatic save", () 
       expect(savedTitles(network)).toEqual(["One"]);
       expect(state().autosave[0]).toBe("Not saved");
       expect(asksBeforeUnload()).toBe(true);
+      expect(toasts()).toEqual([]);
 
       await pass(wait * 0.4 + 1000);
       expect(savedTitles(network)).toEqual(["One", "One two"]);
@@ -140,6 +144,51 @@ describe("FR-154: one wait after a refusal applies to every automatic save", () 
     expect(state().autosave[0]).not.toBe("Not saved");
     expect(asksBeforeUnload()).toBe(false);
   });
+});
+
+describe("FR-154: a held save is not started again and again", () => {
+  const startedSaves = () => readSaveStatus(`pages/${DOC}`)?.attempt ?? 0;
+
+  it.each([
+    ["503", 503, undefined, 3000],
+    ["429 with Retry-After: 60", 429, { "retry-after": "60" }, 45_000],
+  ])(
+    "when Core's own save of words put back is refused with %s while the next words wait behind it",
+    async (_name, status, headers, wait) => {
+      await openStudioEditor();
+      const first = held();
+      const second = held();
+      const ownSave = held();
+      network.answers.push(first.answer, second.answer, ownSave.answer);
+      await typeUntilSaved(network, "One");
+      type("title", "Two");
+      await pass(2300);
+      type("title", "Three");
+      await pass(300);
+      first.release(saved);
+      await pass(500);
+      type("title", "Two");
+      await pass(300);
+      second.release(saved);
+      await pass(3200);
+      expect(savedTitles(network)).toEqual(["One", "Three", "Two"]);
+
+      type("title", "Four");
+      await pass(2600);
+      const started = startedSaves();
+      ownSave.release(failed(status, undefined, headers));
+      await pass(wait);
+      expect(savedTitles(network)).toEqual(["One", "Three", "Two"]);
+      expect(startedSaves() - started).toBeLessThanOrEqual(1);
+      expect(state().autosave[0]).toBe("Not saved");
+      expect(asksBeforeUnload()).toBe(true);
+
+      await pass(30_000);
+      expect(savedTitles(network)).toEqual(["One", "Three", "Two", "Four"]);
+      expect(state().autosave[0]).toBe("Saved");
+      expect(asksBeforeUnload()).toBe(false);
+    },
+  );
 });
 
 describe("FR-154: a Save Draft that fails during the wait", () => {

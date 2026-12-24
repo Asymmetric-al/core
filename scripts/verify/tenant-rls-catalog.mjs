@@ -227,12 +227,14 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.post_comments_for_reader(p_post_id uuid)",
   "public.posted_gift_anonymity_for_staff(p_posted_gift_ids uuid[])",
   "public.posted_gift_effective_lines_for_staff(p_donor_id uuid, p_fund_id uuid, p_missionary_id uuid, p_date_from date, p_date_to date)",
+  "public.preview_worker_restriction(p_party_id uuid, p_security_level text, p_public_alias text, p_do_not_publish boolean)",
   "public.react_to_ministry_update(p_tenant_id uuid, p_post_id uuid, p_kind text)",
   "public.resolve_signed_in_media_tenant(p_asset_id uuid)",
   "public.resolve_staff_media_access(p_asset_id uuid)",
   "public.save_crm_tenant_table_default(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
   "public.save_crm_user_table_preference(p_tenant_id uuid, p_table_id text, p_pinned_action_id text, p_pinned_action_id_is_set boolean, p_schema_version integer, p_settings_patch jsonb)",
   "public.set_donor_avatar(p_tenant_id uuid, p_asset_id uuid)",
+  "public.site_pages_withdrawn_for_safety()",
   "public.staff_contribution_agreement(p_pledge_id uuid)",
   "public.staff_contribution_list(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[], p_donation_ids uuid[], p_statuses text[], p_donation_types text[], p_payment_methods text[], p_sources text[], p_gift_date_from date, p_gift_date_to date, p_amount_min numeric, p_amount_max numeric, p_anonymous_only boolean, p_search_pattern text, p_search_donor_ids uuid[], p_sort text, p_descending boolean, p_after_value text, p_after_id uuid, p_limit integer)",
   "public.staff_crm_person_record(p_donor_id uuid, p_limit integer)",
@@ -280,6 +282,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.web_studio_site_live_host(p_tenant_id uuid, p_site_id uuid)",
   "public.worker_alias_warnings()",
   "public.worker_records(p_assignment_id uuid)",
+  "public.worker_withdrawn_pages(p_party_id uuid)",
 ]);
 
 /** Table privileges no Data API role may hold in `public`. */

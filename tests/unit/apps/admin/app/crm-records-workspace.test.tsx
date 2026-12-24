@@ -20,6 +20,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest";
 
@@ -406,6 +407,26 @@ function renderWorkspace() {
 
   return render(<Workspace />);
 }
+
+function viewFrom(timeZone: string) {
+  vi.stubEnv("TZ", timeZone);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+}
+
+const zones = [
+  {
+    timeZone: "America/Los_Angeles",
+    changedAt: "2026-10-31T03:00:00.000Z",
+    changedOn: "Oct 30, 2026",
+  },
+  {
+    timeZone: "Asia/Bangkok",
+    changedAt: "2026-10-31T20:00:00.000Z",
+    changedOn: "Nov 1, 2026",
+  },
+];
 
 function requiredParent(element: HTMLElement) {
   const parent = element.parentElement;
@@ -1130,6 +1151,37 @@ describe("CRM records workspace", () => {
     }
   });
 
+  it.each(zones)(
+    "lists the day of the last gift and the viewer's own day of the last change in $timeZone (FR-173)",
+    async ({ timeZone, changedAt, changedOn }) => {
+      viewFrom(timeZone);
+      seed(
+        gridState({
+          rows: [
+            makeRow(0, {
+              lastGiftAt: "2026-10-01T00:00:00.000Z",
+              lastTouchAt: changedAt,
+            }),
+            makeRow(1, {
+              lastGiftAt: "2026-09-30T17:00:00-07:00",
+              lastTouchAt: changedAt,
+            }),
+          ],
+        }),
+      );
+      renderWorkspace();
+      await screen.findByRole("button", { name: "Record person 01" });
+
+      for (const button of recordButtons()) {
+        const line = button.closest("tr");
+        assert.isNotNull(line);
+        expect(line.textContent).toContain("Oct 1, 2026");
+        expect(line.textContent).toContain(changedOn);
+        expect(line.textContent).not.toContain("Sep 30, 2026");
+      }
+    },
+  );
+
   describe("below the md breakpoint", () => {
     const innerWidth = window.innerWidth;
     beforeEach(() => {
@@ -1316,6 +1368,31 @@ describe("CRM records workspace", () => {
       expect(card.textContent).toContain("Last gift Oct 25, 2026");
       expect(card.textContent).not.toContain("Updated");
     });
+
+    it.each(zones)(
+      "gives a card the day of the last gift, and the viewer's own day of the last change, in $timeZone (FR-173)",
+      async ({ timeZone, changedAt, changedOn }) => {
+        viewFrom(timeZone);
+
+        const rows = [
+          makeRow(0, {
+            lastGiftAt: "2026-10-01T00:00:00.000Z",
+            lastTouchAt: changedAt,
+          }),
+        ];
+
+        seed(gridState({ rows }));
+        const view = renderWorkspace();
+        const list = await screen.findByRole("list", { name: "CRM records" });
+        expect(list.textContent).toContain(`Updated ${changedOn}`);
+
+        seed(gridState({ rows, sorting: [{ id: "lastGiftAt", desc: true }] }));
+        view.rerender(<Workspace />);
+        expect(
+          screen.getByRole("list", { name: "CRM records" }).textContent,
+        ).toContain("Last gift Oct 1, 2026");
+      },
+    );
 
     it("says a record has no gift yet when sorted by last gift", async () => {
       seed(

@@ -46,7 +46,6 @@ export interface MissionaryRecurringDonation {
   total_expected: number;
   payments_completed: number;
   payments_remaining: number;
-  payment_method?: string;
 }
 
 export interface MissionaryDonorAddress {
@@ -136,7 +135,6 @@ const recurringDonationSchema = z.looseObject({
   total_expected: z.number(),
   payments_completed: z.number(),
   payments_remaining: z.number(),
-  payment_method: z.string().optional(),
 });
 
 const partnerSchema = z.looseObject({

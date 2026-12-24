@@ -36,6 +36,8 @@ import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { parseStoredPlan } from "./stored-plan";
 import { checkTarget, staffSwitchReader } from "./switch-state";
+import { identifier } from "./telemetry";
+import type { sendJob } from "./telemetry";
 import type { ActivationRegistry } from "./activation-registry";
 
 export interface ImportCommandPorts {
@@ -50,6 +52,10 @@ export interface ImportCaller {
 }
 
 export type CommandResult = Saved | Refused;
+
+export type ConfirmResult =
+  | (Saved & { readonly job: Parameters<typeof sendJob>[0] | undefined })
+  | Refused;
 
 const edit = {
   operationId: z.guid(),
@@ -93,6 +99,25 @@ const confirmSchema = z.strictObject({
   importId: z.guid(),
   planRevision: z.int().positive(),
 });
+
+function takeIn(body: AsyncIterable<Uint8Array>, sizeBytes: number) {
+  let received = 0;
+
+  return {
+    async *parts() {
+      for await (const part of body) {
+        received += part.byteLength;
+
+        if (received > sizeBytes) {
+          return;
+        }
+
+        yield part;
+      }
+    },
+    holdsAll: (stored: number) => stored === sizeBytes && received <= sizeBytes,
+  };
+}
 
 const plain = (text: string) =>
   text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ").toLowerCase();
@@ -338,17 +363,23 @@ export function createImportCommands({
         return refuse("changed_elsewhere");
       }
 
+      const taken = takeIn(body, sizeBytes);
+
       const stored = await opened.owners.custody.store({
         tenantId: caller.subject.tenantId,
         importId: target.importId,
         operationId: target.operationId,
-        body,
+        body: taken.parts(),
       });
 
       const held = acceptFile(fileType, stored.sizeBytes, []);
 
       if ("outcome" in held) {
         return held;
+      }
+
+      if (!taken.holdsAll(stored.sizeBytes)) {
+        return refuse("file_incomplete");
       }
 
       return await opened.records.recordFile(target, {
@@ -536,7 +567,7 @@ export function createImportCommands({
       );
     },
 
-    async confirm(caller: ImportCaller, given: Json): Promise<CommandResult> {
+    async confirm(caller: ImportCaller, given: Json): Promise<ConfirmResult> {
       const opened = await openImport(
         caller,
         "imports.run",
@@ -559,7 +590,37 @@ export function createImportCommands({
         }
       }
 
-      return await records.confirm(operationId, importId, planRevision);
+      const confirmed = await records.confirm(
+        operationId,
+        importId,
+        planRevision,
+      );
+
+      if (confirmed.outcome === "refused") {
+        return confirmed;
+      }
+
+      const { import: record, outcome, request_id: requestId } = confirmed;
+      const { actingPersonId } = record;
+
+      return {
+        outcome,
+        import: record,
+        job:
+          requestId === null || actingPersonId === undefined
+            ? undefined
+            : {
+                workflowName: "workflows/chunk.requested",
+                tenantId: identifier(record.tenantId),
+                subject: { type: "import", id: identifier(record.id) },
+                dispatchRequestId: identifier(requestId),
+                facts: {
+                  planRevision,
+                  chunk: 1,
+                  actorId: identifier(actingPersonId),
+                },
+              },
+      };
     },
   };
 }

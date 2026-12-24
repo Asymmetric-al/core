@@ -132,6 +132,9 @@ vi.mock(
 const { StaffIdleLimit } =
   await import("../../../packages/ui/components/staff-idle-limit");
 
+const { FragmentHistory } =
+  await import("../../../packages/ui/components/fragment-history");
+
 const { AssignmentWatch } =
   await import("../../../packages/database/assignment-watch");
 
@@ -438,11 +441,7 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
       StaffIdleLimitFromRequest,
     );
 
-    const holdTypedWork = surface !== "Web Studio";
-
-    expect(mount?.props).toEqual(
-      holdTypedWork ? { appName, holdTypedWork } : { appName },
-    );
+    expect(mount?.props).toEqual({ appName, holdTypedWork: true });
     headers.set("x-asym-staff-deadlines", JSON.stringify(DEADLINES));
     const reporter = await inRequest(() => resolveAsyncElement(mount));
 
@@ -454,7 +453,7 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
     expect(reporter.props).toEqual({
       deadlines: DEADLINES,
       appName,
-      holdTypedWork,
+      holdTypedWork: true,
     });
   });
 
@@ -481,6 +480,12 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
       studio: findElement(studio, AssignmentWatch) !== null,
       administrator: (tenant ?? studio)?.props.scope.isTenantAdmin === true,
     }).toEqual(watching.get(surface));
+  });
+
+  it("hands links to a place on the page to the router: a staff or missionary page in its signed-in layout, a donor's in the root layout (FR-175)", async () => {
+    const mount = findElement(await inRequest(render), FragmentHistory);
+
+    expect(mount !== null).toBe(surface !== "the donor portal");
   });
 
   it("renders no reporter for a session with no limit", async () => {

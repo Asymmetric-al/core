@@ -21,6 +21,7 @@ import {
   RouterAdapterContext,
   useForm,
   useFormModified,
+  useServerFunctions,
 } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import {
   QueryClient,
@@ -36,6 +37,8 @@ import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/util
 import { NavigationNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView";
 import { PagesNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditView";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
+import { AssignmentWatch } from "../../../../packages/database/assignment-watch";
+import { StaffIdleLimit } from "../../../../packages/ui/components/staff-idle-limit";
 
 import type { FormState } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import type { ComponentProps, ReactNode } from "react";
@@ -235,6 +238,7 @@ function studioNetwork() {
     answers,
     otherwise: saved,
     saves,
+    session: (_pathname: string): Response | null => null,
     fetch: async (
       input: RequestInfo | URL,
       init?: RequestInit,
@@ -282,7 +286,7 @@ function studioNetwork() {
         });
       }
 
-      return Response.json({ user: studioUser() });
+      return network.session(pathname) ?? Response.json({ user: studioUser() });
     },
   };
 
@@ -430,7 +434,8 @@ function Adapter({ children }: { children: ReactNode }) {
   );
 }
 
-type PayloadForm = ReturnType<typeof useForm> & { modified: boolean };
+type PayloadForm = Pick<ReturnType<typeof useServerFunctions>, "getFormState"> &
+  ReturnType<typeof useForm> & { modified: boolean };
 
 type OpenForm = { current: PayloadForm | null };
 
@@ -441,9 +446,10 @@ export const modifiedSeen: boolean[] = [];
 function FormReader() {
   const form = useForm();
   const modified = useFormModified();
+  const { getFormState } = useServerFunctions();
 
   useEffect(() => {
-    openForm.current = { ...form, modified };
+    openForm.current = { ...form, getFormState, modified };
   });
 
   useEffect(() => {
@@ -487,7 +493,21 @@ type EditorOptions = {
   fields?: FormState;
   isNew?: boolean;
   payloadOnly?: boolean;
+  sessionSignal?: string;
 };
+
+export function sessionDeadlines() {
+  const now = Date.now();
+
+  const inHours = (hours: number) =>
+    new Date(now + hours * 3_600_000).toISOString();
+
+  return {
+    checkedAt: inHours(0),
+    endsAt: inHours(12),
+    idleEndsAt: inHours(1),
+  };
+}
 
 function Editor({
   autosaved = false,
@@ -670,6 +690,7 @@ export async function openStudioEditor(options: EditorOptions = {}) {
           tenantId: TENANT,
           assignmentId: "00000000-0000-4000-8000-0000000000a1",
           addressPrefix: "",
+          sessionSignal: options.sessionSignal,
         }}
         organization={{
           name: "Alpha Mission",
@@ -677,6 +698,16 @@ export async function openStudioEditor(options: EditorOptions = {}) {
           missionControlHref: "/",
         }}
       >
+        {options.sessionSignal ? (
+          <>
+            <AssignmentWatch />
+            <StaffIdleLimit
+              appName="Mission Control"
+              deadlines={sessionDeadlines()}
+              holdTypedWork
+            />
+          </>
+        ) : null}
         {editor}
       </WebStudioDocument>
     ),

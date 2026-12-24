@@ -226,6 +226,30 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "/care/cases/",
+    "/api/admin/member-care/sealed-cases/",
+    "/api/admin/member-care/directory/",
+    "/api/admin/member-care/emergency-access/",
+    "/api/admin/member-care/emergency-access/reviews/",
+  ])(
+    "takes the id out of a failed request to %s (AL-2899)",
+    async (address) => {
+      const record = randomUUID();
+      Sentry.captureRequestError(
+        new Error("local sealed care fixture"),
+        { method: "GET", path: `${address}${record}/log`, headers: {} },
+        { routerKind: "App Router", routePath: "/[id]", routeType: "route" },
+      );
+      await Sentry.flush(1000);
+
+      const delivered = JSON.stringify(envelopes);
+      expect(delivered).toContain(`${address}[Filtered]/log`);
+      expect(delivered).not.toContain(record);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it("takes the QuickBooks code, state and company out of every address of the return (AL-1047)", async () => {
     const [code, state, company] = [randomUUID(), randomUUID(), randomUUID()];
     const path = "/api/admin/accounting/connection/quickbooks/callback";
@@ -400,6 +424,45 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     await Sentry.flush(1000);
 
     expect(JSON.stringify(envelopes)).toContain("state=open&code=fall");
+  });
+
+  it("filters the name and the size of an import file on both capture paths (AL-2557)", async () => {
+    const fileName = `Families ${randomUUID()}.csv`;
+    const fileSize = "7340961527409";
+
+    const headers = {
+      "x-import-file-name": encodeURIComponent(fileName),
+      "x-import-file-size": fileSize,
+      "content-type": "application/octet-stream",
+    };
+
+    const request = await captureRequest(headers);
+
+    expect(request?.headers).toEqual({
+      "x-import-file-name": "[Filtered]",
+      "x-import-file-size": "[Filtered]",
+      "content-type": "application/octet-stream",
+    });
+
+    Sentry.captureRequestError(
+      new Error("local import upload fixture"),
+      {
+        method: "POST",
+        path: "/api/admin/data-tools/imports/1/file",
+        headers,
+      },
+      {
+        routerKind: "App Router",
+        routePath: "/api/admin/data-tools/imports/[importId]/file",
+        routeType: "route",
+      },
+    );
+    await Sentry.flush(1000);
+
+    const serialized = JSON.stringify(envelopes);
+    expect(serialized).toContain("application/octet-stream");
+    expect(serialized).not.toContain(encodeURIComponent(fileName));
+    expect(serialized).not.toContain(fileSize);
   });
 
   it("filters x-asym-front-* headers so stamps never reach Sentry error events", async () => {

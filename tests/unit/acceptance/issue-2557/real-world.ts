@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { z } from "zod";
 
+import { databaseWorld, LEDGER, TABLE } from "../issue-2547/database-world";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
 import {
@@ -174,7 +175,19 @@ export async function addBatch(
   return id;
 }
 
-export async function realWorld(db: Client): Promise<RealWorld> {
+const outcomesSchema = z.array(
+  z.object({
+    row_number: z.number(),
+    outcome: z.enum(["added", "not_added"]),
+    reason_code: z.string().nullable(),
+    added_record_id: z.string().nullable(),
+  }),
+);
+
+export async function realWorld(
+  db: Client,
+  { commits = false }: { readonly commits?: boolean } = {},
+): Promise<RealWorld> {
   const A = randomUUID();
   const B = randomUUID();
   const operatorId = randomUUID();
@@ -222,12 +235,22 @@ export async function realWorld(db: Client): Promise<RealWorld> {
   const rpc = async (caller: Caller, name: string, args: Arguments) => {
     const tenant = staffTenant(caller);
 
-    return await callAs(
+    if (commits) {
+      await db.query("begin");
+    }
+
+    const answer = await callAs(
       db,
       tenant === undefined ? operatorId : staffOf(tenant),
       name,
       args,
     );
+
+    if (commits) {
+      await db.query("commit");
+    }
+
+    return answer;
   };
 
   let last: Promise<unknown> = Promise.resolve();
@@ -237,6 +260,17 @@ export async function realWorld(db: Client): Promise<RealWorld> {
     B,
     operatorId,
     requests: new Map(),
+    work: databaseWorld(db, A, B).world,
+    outcomes: async (importId) => {
+      const { rows } = await db.query(
+        `select row_number, outcome, reason_code, added_record_id
+           from public.imports_migration_row_outcomes
+          where import_id = $1 order by row_number`,
+        [importId],
+      );
+
+      return outcomesSchema.parse(rows);
+    },
     staffOf,
     personOf: (tenant) => people.get(staffOf(tenant).user) ?? "",
     trail: async () => {
@@ -277,6 +311,7 @@ export async function realWorld(db: Client): Promise<RealWorld> {
 }
 
 const FIRST_IMPORTER = ["private.import_batches", "public.audit_logs"];
+const WORKFLOWS = [TABLE, LEDGER, "public.workflow_work_claims"];
 
 const GLOBAL_EVIDENCE = "public.imports_migration_global_gate_evidence";
 
@@ -286,6 +321,7 @@ export async function committedRows(db: Client) {
   for (const table of [
     ...RECORDS,
     ...FIRST_IMPORTER,
+    ...WORKFLOWS,
     "public.imports_migration_switch_changes",
     "public.imports_migration_gate_evidence",
     GLOBAL_EVIDENCE,
@@ -313,6 +349,12 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   ];
 
   const tenants = [A, B];
+
+  for (const table of WORKFLOWS) {
+    await db.query(`delete from ${table} where tenant_id = any ($1::uuid[])`, [
+      tenants,
+    ]);
+  }
 
   const { rows } = await db.query(
     `select tgrelid::regclass::text as table, quote_ident(tgname) as name, tgenabled = 'A' as always

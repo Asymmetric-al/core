@@ -61,6 +61,11 @@ import { z } from "zod";
 
 import { ACTIVITY_TYPE_LABELS, CHECK_IN_INTERVAL_DAYS } from "./care-display";
 import { LogCareContactDialog } from "./log-care-contact-dialog";
+import { MoreCareActions } from "./sealed-care/more-care-actions";
+import {
+  SEALED_CASES_EXPLANATION,
+  SealedCasesSection,
+} from "./sealed-care/sealed-cases-section";
 import {
   useLogCareActivity,
   useCreateCarePrivateNote,
@@ -226,11 +231,14 @@ export function PersonnelProfileActions({
   const log = useLogCareActivity();
 
   return (
-    <ProfileActions
-      personnel={personnel}
-      setManualAttention={setManualAttention}
-      log={log}
-    />
+    <>
+      <ProfileActions
+        personnel={personnel}
+        setManualAttention={setManualAttention}
+        log={log}
+      />
+      <MoreCareActions personnelId={personnel.id} />
+    </>
   );
 }
 
@@ -1254,6 +1262,7 @@ const PROFILE_TABS = [
   { value: "care-plan", label: "Care plan" },
   { value: "activity", label: "Activity" },
   { value: "secure-notes", label: "Private notes" },
+  { value: "sealed-cases", label: "Sealed cases" },
 ] as const;
 
 type ProfileTab = (typeof PROFILE_TABS)[number]["value"];
@@ -1274,6 +1283,7 @@ export function ProfileWorkspace({
   createPrivateNote,
   upsertCareGoal,
   Rhythm,
+  SealedCases,
   personnel,
   activities,
   privateNotes,
@@ -1289,6 +1299,7 @@ export function ProfileWorkspace({
   >["createPrivateNote"];
   upsertCareGoal: React.ComponentProps<typeof CarePlanTab>["upsertCareGoal"];
   Rhythm: typeof ConnectedRhythm;
+  SealedCases: typeof SealedCasesSection;
 }) {
   const [tab, setTab] = useState<ProfileTab>("overview");
 
@@ -1361,6 +1372,14 @@ export function ProfileWorkspace({
         personnelId={personnel.id}
         privateNotes={privateNotes}
       />
+      <TabsContent value="sealed-cases">
+        <ProfileCard
+          title="Sealed cases"
+          description={SEALED_CASES_EXPLANATION}
+        >
+          <SealedCases personnelId={personnel.id} />
+        </ProfileCard>
+      </TabsContent>
     </Tabs>
   );
 }
@@ -1377,6 +1396,7 @@ export function PersonnelProfile(props: PersonnelProfileProps) {
       createPrivateNote={createPrivateNote}
       upsertCareGoal={upsertCareGoal}
       Rhythm={ConnectedRhythm}
+      SealedCases={SealedCasesSection}
     />
   );
 }

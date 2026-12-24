@@ -21,7 +21,8 @@ const SHARED_TABLES = new Map([
 const TABLE_MODULE =
   /(?:^|[/-])(?:data-)?(?:table|tables|grid|grids|task-list)(?:[/.-]|$)/i;
 
-const TABLE_LIBRARY = /^(?:@tanstack\/|ag-grid|react-data-grid|@glideapps\/)/;
+const TABLE_LIBRARY =
+  /^(?:@tanstack\/(?!react-query$)|ag-grid|react-data-grid|@glideapps\/)/;
 
 const TABLE_NAME = /(?:Table|DataGrid|TaskList)$/;
 const TABLE_TAGS = new Set(["table", "thead", "tbody", "tr", "td", "th"]);
