@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 
+import { isObjectValue } from "../lib/guards";
 import { finishEntriesFirst } from "../lib/traversals";
 
 type EntryState = {
@@ -10,7 +11,11 @@ type EntryState = {
   readonly corePageTree?: object;
 } | null;
 
-const readEntry = (): EntryState => window.history.state;
+const readEntry = (): EntryState => {
+  const state: unknown = window.history.state;
+
+  return isObjectValue(state) ? state : null;
+};
 
 const writeEntry = (state: EntryState) => {
   History.prototype.replaceState.call(window.history, state, "");
@@ -43,9 +48,9 @@ export function FragmentHistory() {
           ? { corePageTree: page.tree }
           : null;
 
-      if (entry === null) {
+      if (window.history.state === null) {
         window.history.replaceState(mark ?? {}, "", window.location.href);
-      } else if (mark) {
+      } else if (entry && mark) {
         writeEntry({ ...entry, ...mark });
       }
     };
@@ -57,7 +62,7 @@ export function FragmentHistory() {
     };
 
     const finishForRouter = (event: PopStateEvent) => {
-      const state: EntryState = event.state;
+      const state = readEntry();
 
       if (!state?.corePageTree || state.__NA) {
         return;

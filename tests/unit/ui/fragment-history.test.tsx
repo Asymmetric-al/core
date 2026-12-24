@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { FragmentHistory } from "../../../packages/ui/components/fragment-history";
 import { shieldPageWhile } from "../../../packages/ui/lib/page-shield";
@@ -119,7 +120,7 @@ describe("FR-178: Back to an entry that was left before the router had finished 
   const PAGE_TREE = { renderedSearch: "", tree: ["", {}] };
   const KNOWN = { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: PAGE_TREE };
   const IN_THE_ORDER_ADDED = { capture: true };
-  const heard: History["state"][] = [];
+  const heard: unknown[] = [];
 
   const router = (event: PopStateEvent) => {
     heard.push(event.state);
@@ -131,7 +132,10 @@ describe("FR-178: Back to an entry that was left before the router had finished 
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   };
 
-  const arriveBack = (state: History["state"]) => {
+  const entryNow = () =>
+    z.record(z.string(), z.unknown()).parse(window.history.state);
+
+  const arriveBack = (state: unknown) => {
     window.history.replaceState(state, "");
     window.dispatchEvent(new PopStateEvent("popstate", { state }));
   };
@@ -151,7 +155,7 @@ describe("FR-178: Back to an entry that was left before the router had finished 
   it("gives the router the page it was made on, once, and keeps what others wrote in it", () => {
     render(<FragmentHistory />);
     press(PLACE);
-    const unfinished = window.history.state;
+    const unfinished = entryNow();
     expect(unfinished).not.toHaveProperty("__NA");
 
     arriveBack({ ...unfinished, coreShellIndex: 3 });
@@ -167,13 +171,13 @@ describe("FR-178: Back to an entry that was left before the router had finished 
   it("does so for the first of two links pressed before the router had finished either", () => {
     render(<FragmentHistory />);
     press("#first");
-    const first = window.history.state;
+    const first = entryNow();
     press("#second");
 
     arriveBack(first);
     expect(heard).toEqual([expect.objectContaining(KNOWN)]);
 
-    arriveBack(window.history.state);
+    arriveBack(entryNow());
     expect(heard).toHaveLength(2);
   });
 
@@ -187,7 +191,7 @@ describe("FR-178: Back to an entry that was left before the router had finished 
     press("#a");
     expect(window.location.search).toBe("?tab=people");
 
-    arriveBack(window.history.state);
+    arriveBack(entryNow());
     expect(heard).toEqual([
       expect.objectContaining({ ...KNOWN, coreShellIndex: 2 }),
     ]);
@@ -200,7 +204,7 @@ describe("FR-178: Back to an entry that was left before the router had finished 
     window.history.replaceState({}, "", "/another");
     press("#a");
 
-    const other = window.history.state;
+    const other = entryNow();
     arriveBack(other);
     expect(heard).toEqual([other]);
     expect(other).toEqual({});
@@ -226,7 +230,7 @@ describe("FR-178: Back to an entry that was left before the router had finished 
   it("stops once its pages are left", () => {
     const { unmount } = render(<FragmentHistory />);
     press(PLACE);
-    const unfinished = window.history.state;
+    const unfinished = entryNow();
     unmount();
 
     arriveBack(unfinished);

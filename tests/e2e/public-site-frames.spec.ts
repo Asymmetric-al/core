@@ -707,6 +707,9 @@ test("AL-2671: Back between two places of a page shows the first again without l
 
   await page.goBack();
   await expect(page).toHaveURL(at("/#main-content"));
+  await expect
+    .poll(() => page.evaluate(() => JSON.stringify(window.history.state)))
+    .toContain('"__NA":true');
   await expect(home).toBeVisible();
   expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
 });
