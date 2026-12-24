@@ -57,7 +57,7 @@ import {
 import type { Org } from "./chart-of-accounts-harness";
 import { confirmNativePolicy, rowsOf } from "./native-books-harness";
 
-const MIGRATION = "20270357357000_al3702_expense_function.sql";
+const MIGRATION = "20270357352200_al3702_expense_function.sql";
 
 const APPLIED = { outcome: "applied" };
 

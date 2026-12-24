@@ -1,4 +1,4 @@
--- Rollback of 20270357357000_al3702_expense_function.sql. Operator use only; the
+-- Rollback of 20270357352200_al3702_expense_function.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that asks the two questions is rolled back. It
 -- refuses while the books hold any line. It restores the bodies that 20270357348000

@@ -63,7 +63,7 @@
 -- SQLSTATE 42723 (duplicate_function) and changes nothing. Whether the file has
 -- committed:
 -- SELECT to_regprocedure('private.native_expense_problems(text,text,text)') IS NOT NULL;
--- Down: rollback_20270357357000_al3702_expense_function.sql, which refuses while any
+-- Down: rollback_20270357352200_al3702_expense_function.sql, which refuses while any
 -- line exists.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
