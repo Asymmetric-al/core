@@ -68,7 +68,7 @@ CREATE TABLE public.imports_migration_imports (
   not_written_count integer NOT NULL DEFAULT 0 CHECK (not_written_count >= 0),
   confirmed_by uuid CHECK (confirmed_by <> '00000000-0000-0000-0000-000000000000'),
   confirmed_at timestamptz,
-  acting_person_id uuid CHECK (acting_person_id <> '00000000-0000-0000-0000-000000000000'),
+  acting_profile_id uuid CHECK (acting_profile_id <> '00000000-0000-0000-0000-000000000000'),
   acting_needs jsonb
     CHECK (pg_catalog.jsonb_typeof(acting_needs) = 'array' AND acting_needs <> '[]'::jsonb),
   finished_at timestamptz,
@@ -86,7 +86,7 @@ CREATE TABLE public.imports_migration_imports (
   CONSTRAINT imports_migration_imports_review_counts_check
     CHECK (new_count + needs_fixing_count = row_count),
   CONSTRAINT imports_migration_imports_confirmed_check
-    CHECK (pg_catalog.num_nonnulls(confirmed_by, confirmed_at, acting_person_id, acting_needs)
+    CHECK (pg_catalog.num_nonnulls(confirmed_by, confirmed_at, acting_profile_id, acting_needs)
            = CASE WHEN status IN ('importing', 'done', 'needs_attention') THEN 4 ELSE 0 END),
   CONSTRAINT imports_migration_imports_confirmed_plan_check
     CHECK (confirmed_at IS NULL
@@ -205,7 +205,7 @@ CREATE TABLE public.imports_migration_row_outcomes (
   row_number integer NOT NULL CHECK (row_number > 0),
   outcome text NOT NULL CHECK (outcome IN ('added', 'not_added')),
   reason_code text CHECK (reason_code ~ '^[a-z][a-z0-9_]{0,79}$'),
-  added_person_id uuid,
+  added_record_id uuid,
   recorded_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   retention_class public.imports_migration_retention_class NOT NULL
     CHECK (retention_class = 'run_evidence'),
@@ -214,8 +214,8 @@ CREATE TABLE public.imports_migration_row_outcomes (
     FOREIGN KEY (tenant_id, environment, import_id)
     REFERENCES public.imports_migration_imports (tenant_id, environment, id) ON DELETE RESTRICT,
   CONSTRAINT imports_migration_row_outcomes_result_check
-    CHECK (CASE outcome WHEN 'added' THEN added_person_id IS NOT NULL AND reason_code IS NULL
-                        ELSE added_person_id IS NULL AND reason_code IS NOT NULL END)
+    CHECK (CASE outcome WHEN 'added' THEN added_record_id IS NOT NULL AND reason_code IS NULL
+                        ELSE added_record_id IS NULL AND reason_code IS NOT NULL END)
 );
 
 CREATE FUNCTION private.guard_imports_migration_import()
@@ -228,7 +228,7 @@ AS $$
 DECLARE
   v_identity text[] := ARRAY['tenant_id', 'environment', 'id', 'kind', 'created_by', 'created_at'];
   v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
-    'not_written_count', 'acting_person_id', 'acting_needs', 'finished_at'];
+    'not_written_count', 'acting_profile_id', 'acting_needs', 'finished_at'];
   v_new jsonb;
   v_old jsonb;
   v_planned integer;
@@ -499,7 +499,7 @@ INSERT INTO public.field_policies
 SELECT field.record_type, key.field_key, surfaces.surface, false, false, false,
        field.category::public.field_sensitivity_category
   FROM (VALUES
-    ('imports_migration_imports', 'internal', ARRAY['tenant_id', 'environment', 'id', 'kind', 'revision', 'created_by', 'created_at', 'updated_at', 'file_id', 'file_type', 'file_bytes', 'mapping_version', 'plan_revision', 'row_count', 'new_count', 'needs_fixing_count', 'written_count', 'not_written_count', 'confirmed_by', 'confirmed_at', 'acting_person_id', 'acting_needs', 'finished_at', 'retention_class']),
+    ('imports_migration_imports', 'internal', ARRAY['tenant_id', 'environment', 'id', 'kind', 'revision', 'created_by', 'created_at', 'updated_at', 'file_id', 'file_type', 'file_bytes', 'mapping_version', 'plan_revision', 'row_count', 'new_count', 'needs_fixing_count', 'written_count', 'not_written_count', 'confirmed_by', 'confirmed_at', 'acting_profile_id', 'acting_needs', 'finished_at', 'retention_class']),
     ('imports_migration_imports', 'contact', ARRAY['name', 'file_name']),
     ('imports_migration_imports', 'care', ARRAY['status']),
     ('imports_migration_import_steps', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'revision', 'operation_id', 'step', 'actor_id', 'recorded_at', 'retention_class']),
@@ -509,7 +509,7 @@ SELECT field.record_type, key.field_key, surfaces.surface, false, false, false,
     ('imports_migration_plan_revisions', 'care', ARRAY['content']),
     ('imports_migration_staged_rows', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'plan_revision', 'row_number', 'position', 'planned', 'retention_class']),
     ('imports_migration_staged_rows', 'care', ARRAY['content']),
-    ('imports_migration_row_outcomes', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'row_number', 'reason_code', 'added_person_id', 'recorded_at', 'retention_class']),
+    ('imports_migration_row_outcomes', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'row_number', 'reason_code', 'added_record_id', 'recorded_at', 'retention_class']),
     ('imports_migration_row_outcomes', 'care', ARRAY['outcome'])
   ) AS field (record_type, category, field_keys)
  CROSS JOIN LATERAL pg_catalog.unnest(field.field_keys) AS key (field_key)
@@ -1247,7 +1247,7 @@ BEGIN
      SET status = 'importing',
          confirmed_by = v_ctx.actor_id,
          confirmed_at = pg_catalog.clock_timestamp(),
-         acting_person_id = v_person_id,
+         acting_profile_id = v_person_id,
          acting_needs = '[{"key": "imports.run"}]'::jsonb,
          retention_class = 'run_evidence',
          revision = i.revision + 1,

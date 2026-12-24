@@ -8258,7 +8258,7 @@ export type Database = {
       imports_migration_imports: {
         Row: {
           acting_needs: Json | null;
-          acting_person_id: string | null;
+          acting_profile_id: string | null;
           confirmed_at: string | null;
           confirmed_by: string | null;
           created_at: string;
@@ -8288,7 +8288,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           acting_needs?: Json | null;
-          acting_person_id?: string | null;
+          acting_profile_id?: string | null;
           confirmed_at?: string | null;
           confirmed_by?: string | null;
           created_at?: string;
@@ -8317,7 +8317,7 @@ export type Database = {
         };
         Update: {
           acting_needs?: Json | null;
-          acting_person_id?: string | null;
+          acting_profile_id?: string | null;
           confirmed_at?: string | null;
           confirmed_by?: string | null;
           created_at?: string;
@@ -8491,7 +8491,7 @@ export type Database = {
       };
       imports_migration_row_outcomes: {
         Row: {
-          added_person_id: string | null;
+          added_record_id: string | null;
           environment: string;
           import_id: string;
           outcome: string;
@@ -8503,7 +8503,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
-          added_person_id?: string | null;
+          added_record_id?: string | null;
           environment: string;
           import_id: string;
           outcome: string;
@@ -8514,7 +8514,7 @@ export type Database = {
           tenant_id: string;
         };
         Update: {
-          added_person_id?: string | null;
+          added_record_id?: string | null;
           environment?: string;
           import_id?: string;
           outcome?: string;

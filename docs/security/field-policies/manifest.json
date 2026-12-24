@@ -12596,7 +12596,7 @@
         "public": "---",
         "export": "---"
       },
-      "acting_person_id": {
+      "acting_profile_id": {
         "type": "uuid",
         "nullable": true,
         "category": "internal",
@@ -12952,7 +12952,7 @@
         "public": "---",
         "export": "---"
       },
-      "added_person_id": {
+      "added_record_id": {
         "type": "uuid",
         "nullable": true,
         "category": "internal",

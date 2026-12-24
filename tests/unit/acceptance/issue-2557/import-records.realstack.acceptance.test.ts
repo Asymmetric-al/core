@@ -150,7 +150,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
   ) =>
     await attempt(
       "postgres",
-      `insert into ${OUTCOMES} (environment, import_id, retention_class, tenant_id, row_number, outcome, added_person_id, reason_code)
+      `insert into ${OUTCOMES} (environment, import_id, retention_class, tenant_id, row_number, outcome, added_record_id, reason_code)
        values (${EVIDENCE}, $1, $3, $4, $5, $6)`,
       [
         tenant,
@@ -273,7 +273,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       status: "importing",
       created_by: member.user,
       confirmed_by: member.user,
-      acting_person_id: world.personOf(world.A),
+      acting_profile_id: world.personOf(world.A),
       acting_needs: [{ key: "imports.run" }],
       retention_class: "run_evidence",
     });
@@ -574,7 +574,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       "status = 'importing', finished_at = null",
       "status = 'needs_attention'",
       "updated_at = now() + interval '1 day'",
-      "acting_person_id = gen_random_uuid()",
+      "acting_profile_id = gen_random_uuid()",
     ]) {
       await expect(
         attempt("postgres", `update ${IMPORTS} set ${changed} where id = $1`, [
