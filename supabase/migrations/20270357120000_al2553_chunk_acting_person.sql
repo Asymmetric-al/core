@@ -1,5 +1,5 @@
 -- EXPAND-EXCEPTION: The REVOKE on the two functions clears default grants of functions this file creates. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. claim_workflow_chunk and complete_workflow_chunk are replaced with their signatures, owners and grants, and a request that names no person is claimed and completed as before. The ALTER POLICY adds one OR branch and keeps every existing one. issue=AL-2553
--- LOCK-REVIEWED: issue=AL-2553 The DO block reads the stored insert rule of workflow_dispatch_requests and runs one ALTER POLICY on it, which adds an OR branch. That locks the table until this file commits, waits at most five seconds for it, scans no row and rewrites none.
+-- LOCK-REVIEWED: issue=AL-2553 The DO block reads the stored insert rule of workflow_dispatch_requests and runs one ALTER POLICY on it, which adds an OR branch. That locks the table until this file commits, waits at most five seconds for it, scans no row and rewrites none. The new CHECK on workflow_chunk_leases is validated in place: no job uses chunk leases yet, so the table is empty until the first one does, and a row from before this file has no actor_id and passes.
 -- AL-2553: a long job acts only for the person its stored request names.
 --
 -- 1. public.workflow_chunk_leases.actor_id: the person a completed
