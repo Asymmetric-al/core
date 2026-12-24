@@ -1,4 +1,5 @@
 import { DonorCommitment } from "../../../../packages/api/src/donate/recurring-contract";
+import type { RecurringPause } from "../../../../packages/api/src/donate/recurring-contract";
 import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
 import type {
   DonorPortalDonation,
@@ -388,9 +389,10 @@ describe("donor overview", () => {
 
   describe("a monthly gift without a next date", () => {
     const monthly = (
-      state: "paused" | "resume_blocked" | "changed" | "requested" | null,
+      state: RecurringPause["state"] | null,
       startsOn: string | null = "2026-11-01",
       status: "active" | "pending" = "active",
+      atProvider: Pick<RecurringPause, "provider_paused"> = {},
     ) =>
       DonorCommitment.parse({
         group_id: "8d0f6c1e-9c1f-4a57-9a3c-0c6a3f1d2b4e",
@@ -408,7 +410,12 @@ describe("donor overview", () => {
         pm_last4: null,
         pm_exp_month: null,
         pm_exp_year: null,
-        pause: state && { state, starts_on: startsOn, resumes_on: null },
+        pause: state && {
+          state,
+          starts_on: startsOn,
+          resumes_on: null,
+          ...atProvider,
+        },
         invoice_status: null,
       });
 
@@ -418,7 +425,22 @@ describe("donor overview", () => {
     const changed =
       "Your monthly gift was changed at the payment provider. The organization can tell you whether it will be charged.";
 
+    const unconfirmed =
+      "We couldn’t confirm whether your monthly gift is paused. The organization can tell you whether it will be charged.";
+
+    const pausedThere = monthly("changed", null, "active", {
+      provider_paused: true,
+    });
+
     it.each([
+      [[pausedThere], paused],
+      [[pausedThere, monthly("paused")], paused],
+      [[pausedThere, monthly("changed")], changed],
+      [[monthly("uncertain")], unconfirmed],
+      [[monthly("resume_uncertain", null)], unconfirmed],
+      [[monthly("paused"), monthly("uncertain")], unconfirmed],
+      [[monthly("changed"), monthly("uncertain")], changed],
+      [[monthly("uncertain"), monthly(null)], unset],
       [[monthly("paused")], paused],
       [[monthly("resume_blocked", null)], paused],
       [[monthly("paused"), monthly("resume_blocked", null)], paused],
