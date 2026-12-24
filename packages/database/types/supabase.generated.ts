@@ -19105,6 +19105,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      close_monthly_follow_up: {
+        Args: {
+          p_item: string | null;
+          p_outcome: string | null;
+          p_reason: string | null;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       close_organization_fund: {
         Args: {
           p_fund_id: string | null;
