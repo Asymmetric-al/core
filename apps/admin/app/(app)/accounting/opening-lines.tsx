@@ -97,7 +97,7 @@ export function Facts({
   const file = files.find(({ fileId }) => fileId === line.fileId);
 
   return (
-    <div className="flex flex-col text-muted-foreground wrap-anywhere *:empty:hidden">
+    <div className="flex flex-col wrap-anywhere *:empty:hidden">
       <p>{line.source ? `From: ${line.source}` : null}</p>
       <p>
         {line.closingBalance === null
@@ -181,7 +181,9 @@ function LineItem({
   return (
     <li className="flex flex-col gap-2 py-3 text-sm">
       <LineTitle id={id} line={line} />
-      <Facts line={line} files={files} />
+      <div className="text-muted-foreground">
+        <Facts line={line} files={files} />
+      </div>
       {findings.length > 0 ? (
         <ul className="flex flex-col gap-1">
           {findings.map((finding) => (
