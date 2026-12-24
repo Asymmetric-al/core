@@ -1,4 +1,6 @@
 import { WEB_STUDIO_API_PATH, WEB_STUDIO_PATH } from "@asym/auth/web-studio";
+import { checkSessionPerson } from "@asym/database/document-scope";
+import { isSessionHeld, watchSessionEnd } from "@asym/database/session-hold";
 import { z } from "zod";
 
 import {
@@ -19,6 +21,7 @@ import {
   fieldRefusalSchema,
   holdSave,
   LOST_ANSWER,
+  MISSED_SESSION,
   readFinalRefusal,
   readSaveResult,
   refuseSave,
@@ -98,6 +101,9 @@ const AUTOSAVE_TIME_LIMIT_MS = 30_000;
 export const CONNECTION_FAILED_MESSAGE =
   "Couldn't save. Check your connection and try again.";
 
+export const SESSION_ENDED_MESSAGE =
+  "Couldn't save. Your session ended. Save again.";
+
 export const SERVER_FAILED_MESSAGE =
   "Couldn't save. The server didn't respond. Try again in a moment.";
 
@@ -147,7 +153,7 @@ function failedAnswer(message: string | null): Response {
 }
 
 export function refuseDocumentSave({ key }: DocumentSave): void {
-  refuseSave(key, ENDED_SCOPE);
+  refuseSave(key, isSessionHeld() ? MISSED_SESSION : ENDED_SCOPE);
 }
 
 export function sendDocumentSave(
@@ -159,6 +165,13 @@ export function sendDocumentSave(
 ): Promise<Response> {
   const attempt = startSave(key, sentText);
   const sentForm = readForm(key);
+  const metSessionEnd = watchSessionEnd();
+
+  const missSession = (isUnknown: boolean) => {
+    settleSave(key, attempt, { ...MISSED_SESSION, isUnknown });
+
+    return failedAnswer(autosave ? null : SESSION_ENDED_MESSAGE);
+  };
 
   return afterPendingSave(key, async () => {
     const loaded = readLoadedSave(key);
@@ -169,6 +182,10 @@ export function sendDocumentSave(
       settleSave(key, attempt, refusal);
 
       return Response.json({ errors: [] }, { status: 409 });
+    }
+
+    if (metSessionEnd()) {
+      return missSession(false);
     }
 
     if (autosave && holdSave(key, attempt)) {
@@ -183,6 +200,14 @@ export function sendDocumentSave(
       (signal) => send(headers, signal),
       autosave ? AUTOSAVE_TIME_LIMIT_MS : null,
     );
+
+    checkSessionPerson();
+
+    const isUnanswered = !read || read.response.status >= 500;
+
+    if (metSessionEnd() && (isUnanswered || read.response.status === 401)) {
+      return missSession(isUnanswered);
+    }
 
     if (!read) {
       settleSave(key, attempt, LOST_ANSWER);

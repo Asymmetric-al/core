@@ -20,6 +20,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@asym/ui/components/shadcn/tooltip";
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { cn } from "@asym/ui/lib/utils";
 import {
   DefaultEditView,
@@ -951,6 +952,8 @@ function NativeDocumentFormBridge({
   const modified = useFormModified();
   const processing = useFormProcessing();
   const submitted = useFormSubmitted();
+
+  useEffect(() => registerUnsavedWork(() => modified), [modified]);
 
   const isPublishableCollection =
     studioConfig.slug === "pages" || studioConfig.slug === "navigation";

@@ -6,6 +6,7 @@ import {
 import { isWebStudioApiPath, isWebStudioPagePath } from "@asym/auth/web-studio";
 import { appPathname } from "@asym/database/document-reload";
 import {
+  checkSessionPerson,
   readDocumentScopeForSend,
   sendAfterSessionCommit,
 } from "@asym/database/document-scope";
@@ -14,7 +15,13 @@ import type {
   DocumentScopeForSend,
 } from "@asym/database/document-scope";
 import { retiredScopeResponse } from "@asym/database/request-scope-headers";
+import {
+  isSessionHeld,
+  noteUnconfirmedChange,
+  watchSessionEnd,
+} from "@asym/database/session-hold";
 
+import { runDetached } from "../../../../lib/detached";
 import { isString } from "../../../../lib/value-guards";
 import {
   readWebStudioRefusalDigest,
@@ -139,6 +146,35 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   ).toUpperCase();
 }
 
+const KEPT_BY_PAYLOAD =
+  /\/(?:payload-locked-documents|payload-preferences)(?:\/|$)/;
+
+function isPersonsChange(
+  method: string,
+  pathname: string,
+  headers: Headers,
+): boolean {
+  return (
+    method !== "GET" &&
+    method !== "HEAD" &&
+    !headers.has("x-payload-http-method-override") &&
+    !KEPT_BY_PAYLOAD.test(pathname)
+  );
+}
+
+async function noteChangeThatMetSessionEnd(
+  answered: Promise<Response>,
+  metSessionEnd: () => boolean,
+): Promise<void> {
+  const status = await answered
+    .then((response) => response.status)
+    .catch(() => 503);
+
+  if (metSessionEnd() && (status === 401 || status >= 500)) {
+    noteUnconfirmedChange();
+  }
+}
+
 /**
  * Reads a refused server function's answer, from a copy, and asks the person
  * to reload when it names a Web Studio refusal. Next reads the answer itself.
@@ -199,6 +235,10 @@ export function installWebStudioDocumentFetch(
       requestMethod(input, init) === "POST" &&
       headers.has("next-action");
 
+    const isChange =
+      isWebStudioApiPath(pathname) &&
+      isPersonsChange(requestMethod(input, init), pathname, headers);
+
     const save = isWebStudioApiPath(pathname)
       ? documentSaveOf({
           method: requestMethod(input, init),
@@ -216,6 +256,10 @@ export function installWebStudioDocumentFetch(
 
       if (!retired) {
         return send(input, init);
+      }
+
+      if (isChange && isSessionHeld()) {
+        noteUnconfirmedChange();
       }
 
       if (save) {
@@ -274,7 +318,19 @@ export function installWebStudioDocumentFetch(
         )
       : sendWith(headers);
 
-    return answered.then((response) => {
+    const settled = answered.then((response) => {
+      if (isChange && response.status === 401) {
+        checkSessionPerson();
+      }
+
+      return response;
+    });
+
+    if (isChange) {
+      runDetached(noteChangeThatMetSessionEnd(settled, watchSessionEnd()));
+    }
+
+    return settled.then((response) => {
       const refusal = response.headers.get(WEB_STUDIO_REFUSAL_HEADER);
       const first = noticeWebStudioRefusal(refusal);
 
