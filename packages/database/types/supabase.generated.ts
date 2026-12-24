@@ -242,39 +242,48 @@ export type Database = {
       };
       audit_logs: {
         Row: {
+          acted_by_agent: string | null;
           action: string;
           created_at: string | null;
           details: Json | null;
+          human_owner_id: string | null;
           id: string;
           ip_address: string | null;
           resource_id: string | null;
           resource_type: string;
           tenant_id: string | null;
+          token_id: string | null;
           user_agent: string | null;
           user_id: string | null;
         };
         ComputedFields: never;
         Insert: {
+          acted_by_agent?: string | null;
           action: string;
           created_at?: string | null;
           details?: Json | null;
+          human_owner_id?: string | null;
           id?: string;
           ip_address?: string | null;
           resource_id?: string | null;
           resource_type: string;
           tenant_id?: string | null;
+          token_id?: string | null;
           user_agent?: string | null;
           user_id?: string | null;
         };
         Update: {
+          acted_by_agent?: string | null;
           action?: string;
           created_at?: string | null;
           details?: Json | null;
+          human_owner_id?: string | null;
           id?: string;
           ip_address?: string | null;
           resource_id?: string | null;
           resource_type?: string;
           tenant_id?: string | null;
+          token_id?: string | null;
           user_agent?: string | null;
           user_id?: string | null;
         };
