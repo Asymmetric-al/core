@@ -9,6 +9,7 @@ import { useTasks } from "@asym/lib/hooks/use-tasks";
 import type { Task, TaskQuery } from "@asym/lib/hooks/use-tasks";
 
 import { makeTask, serveTaskApi } from "./task-api-server";
+import { renderDocumentScope } from "../database/scope-fixture";
 
 type MoveResult = ReturnType<ReturnType<typeof useTasks>["moveTask"]>;
 
@@ -28,6 +29,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -179,7 +181,9 @@ test("a second move of a task waits for the first and builds on what it stored",
   );
   expect(server.heldWrites).toHaveLength(1);
   await act(async () => {
-    server.heldWrites[0]?.answer(saved({ ...task, row_version: 2 }));
+    server.heldWrites[0]?.answer(
+      saved({ ...task, status: "waiting", row_version: 2 }),
+    );
     await moves[0];
   });
   await waitFor(() => expect(server.heldWrites).toHaveLength(2));
@@ -188,7 +192,9 @@ test("a second move of a task waits for the first and builds on what it stored",
     { status: "in_progress", expectedVersion: 2 },
   ]);
   await act(async () => {
-    server.heldWrites[1]?.answer(saved({ ...task, row_version: 3 }));
+    server.heldWrites[1]?.answer(
+      saved({ ...task, status: "in_progress", row_version: 3 }),
+    );
     await expect(Promise.all(moves)).resolves.toEqual([true, true]);
   });
 });
@@ -271,7 +277,8 @@ test("a failed move leaves the card where its later move puts it, and touches no
 test.each([
   {
     name: "goes where the move puts it when the move is saved",
-    answer: () => saved({ ...makeTask({ id: "card" }), row_version: 3 }),
+    answer: () =>
+      saved(makeTask({ id: "card", status: "waiting", row_version: 3 })),
     end: "waiting",
   },
   {
@@ -654,4 +661,79 @@ test("logs a refused change without the title or the description of the task", a
   expect(logged).toContain("409");
   expect(logged).not.toContain("Ada Quill");
   expect(logged).not.toContain("her mother");
+});
+
+const SCOPE = {
+  userId: "00000000-0000-4000-8000-000000000001",
+  tenantId: "00000000-0000-4000-8000-00000000000a",
+  assignmentId: "00000000-0000-4000-8000-0000000000a1",
+  addressPrefix: "/00000000-0000-4000-8000-00000000000a",
+};
+
+const STORAGE = "asym.missionary.pending-task-commands.v1";
+
+test("a move whose answer was lost keeps its key and its entry through an expired session", async () => {
+  await renderDocumentScope(SCOPE);
+
+  const { server, result } = await shown([
+    makeTask({ id: "session", row_version: 3 }),
+  ]);
+
+  server.write = () => {
+    throw new TypeError("Failed to fetch");
+  };
+
+  await act(() => result.current.completeTask("session"));
+  server.write = () =>
+    Response.json({ error: "Please sign in." }, { status: 401 });
+  await act(() => result.current.completeTask("session"));
+  expect(window.sessionStorage.getItem(STORAGE)).toContain(server.keys[0]);
+  server.write = () => Response.json({ ok: true });
+  await act(() => result.current.completeTask("session"));
+  expect(server.keys).toHaveLength(3);
+  expect(new Set(server.keys).size).toBe(1);
+  expect(window.sessionStorage.getItem(STORAGE)).toBeNull();
+});
+
+test("a saved change retires an older unanswered one of the same task", async () => {
+  await renderDocumentScope(SCOPE);
+
+  const task = makeTask({ id: "again", row_version: 3 });
+  const { server, result } = await shown([task]);
+
+  server.write = () => {
+    throw new TypeError("Failed to fetch");
+  };
+
+  await act(() => result.current.changeSeveral([task], { status: "waiting" }));
+  expect(window.sessionStorage.getItem(STORAGE)).toContain(server.keys[0]);
+  server.write = () => saved({ ...task, status: "completed", row_version: 4 });
+  await act(() => result.current.completeTask("again"));
+  expect(window.sessionStorage.getItem(STORAGE)).toBeNull();
+});
+
+test("a repeated change that was overtaken is not reported as if it had just happened", async () => {
+  const first = makeTask({ id: "overtaken", row_version: 3 });
+  const deleted = makeTask({ id: "deleted", row_version: 3 });
+  const { server, result } = await shown([first, deleted]);
+  server.write = ({ path }) =>
+    idOf(path) === "deleted"
+      ? Response.json({ task: null, rowVersion: 4 })
+      : saved({ ...first, status: "completed", row_version: 5 }, 4);
+  await act(async () => {
+    await expect(
+      result.current.changeSeveral([first, deleted], { status: "waiting" }),
+    ).resolves.toMatchObject([
+      {
+        task: { id: "overtaken" },
+        reason: "changed",
+        message: "This was saved, but the task was changed again since.",
+      },
+      {
+        task: { id: "deleted" },
+        reason: "gone",
+        message: "This task was deleted in the meantime.",
+      },
+    ]);
+  });
 });

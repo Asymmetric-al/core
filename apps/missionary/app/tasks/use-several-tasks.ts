@@ -1,6 +1,9 @@
 "use client";
 
-import { bulkDoneMessage } from "@asym/missionary/components/tasks/task-bulk-result";
+import {
+  bulkDoneMessage,
+  bulkLeftMessage,
+} from "@asym/missionary/components/tasks/task-bulk-result";
 import type { BulkResult } from "@asym/missionary/components/tasks/task-bulk-result";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -44,6 +47,7 @@ export function useSeveralTasks({
   const retryRef = useRef<HTMLButtonElement | null>(null);
   const finished = useRef<{ fromBar: boolean } | null>(null);
   const landedOnToggle = useRef(false);
+  const isShown = useRef(false);
   const empty = tasks.length === 0;
 
   if (chosen.list !== list && running === null) {
@@ -63,6 +67,14 @@ export function useSeveralTasks({
     retryRef.current ??
     (empty ? null : toggleRef.current) ??
     addTaskRef.current;
+
+  useEffect(() => {
+    isShown.current = true;
+
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (running !== null || !finished.current) {
@@ -138,8 +150,13 @@ export function useSeveralTasks({
       if (left.length === 0) {
         setResult(null);
         toast.success(bulkDoneMessage(change, done));
-      } else {
+      } else if (isShown.current) {
         setResult({ change, done, unchanged: left });
+      } else {
+        toast.warning(bulkLeftMessage(change, done, left.length), {
+          duration: Infinity,
+          action: { label: "Dismiss", onClick: () => undefined },
+        });
       }
     } finally {
       finished.current = { fromBar: isInBar(document.activeElement) };
@@ -219,7 +236,7 @@ export function useSeveralTasks({
     },
     dismiss: () => {
       setResult(null);
-      toggleRef.current?.focus();
+      (toggleRef.current ?? addTaskRef.current)?.focus();
     },
   };
 }

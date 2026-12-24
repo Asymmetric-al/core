@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { serveWorkspace } from "../../apps/missionary/layout-shell";
+import { renderDocumentScope } from "../database/scope-fixture";
 import {
   act,
   cleanup,
@@ -39,10 +40,22 @@ const newest: Task = {
   row_version: 7,
 };
 
+const SCOPE = {
+  userId: "00000000-0000-4000-8000-000000000001",
+  tenantId: "00000000-0000-4000-8000-00000000000a",
+  assignmentId: "00000000-0000-4000-8000-0000000000a1",
+  addressPrefix: "/00000000-0000-4000-8000-00000000000a",
+};
+
+const STORAGE = "asym.missionary.pending-task-commands.v1";
+const kept = () => window.sessionStorage.getItem(STORAGE) ?? "";
+
 type Sent = { method: string; key: string | null; body: unknown };
 
-let answers: (() => Response)[] = [];
+let answers: (() => Response | Promise<Response>)[] = [];
 let sent: Sent[] = [];
+let asked: string[] = [];
+let receipt: () => Response = () => Response.json({});
 
 async function answer(init: RequestInit) {
   sent.push({
@@ -51,18 +64,34 @@ async function answer(init: RequestInit) {
     body: await new Response(init.body).json(),
   });
 
-  return (answers.shift() ?? (() => Response.json({ task })))();
+  return await (answers.shift() ?? (() => Response.json({ task })))();
 }
 
 beforeEach(() => {
   answers = [];
   sent = [];
+  asked = [];
+  receipt = () =>
+    Response.json({
+      status: "succeeded",
+      taskId: task.id,
+      rowVersion: 2,
+      task,
+    });
+  window.sessionStorage.clear();
+  vi.spyOn(toast, "warning");
   vi.spyOn(toast, "error");
   vi.spyOn(toast, "success");
   vi.spyOn(console, "error").mockImplementation(() => {});
   serveWorkspace("missionary-1", (path, init) => {
     if (path === "/api/missionary/donors?limit=100&offset=0") {
       return Response.json({ donors: [], hasMore: false, nextOffset: null });
+    }
+
+    if (path.startsWith("/api/missionary/tasks/receipts/")) {
+      asked.push(path.split("/").at(-1) ?? "");
+
+      return receipt();
     }
 
     return path.startsWith("/api/missionary/tasks") ? answer(init) : undefined;
@@ -292,4 +321,120 @@ test("closing the form after a lost answer asks what became of it and refreshes 
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(props.onOutOfDate).toHaveBeenCalledOnce());
   expect(sent).toHaveLength(1);
+});
+
+const lost = () => new Response("cut off", { status: 201 });
+
+const conflict = () =>
+  refusedAs({ code: "idempotency_conflict", error: "Already sent" });
+
+test.each([400, 401, 403, 404, 429])(
+  "a create whose answer was lost keeps its key and its entry through a %i",
+  async (status) => {
+    await renderDocumentScope(SCOPE);
+    const { onSuccess } = await open();
+    answers = [lost, () => Response.json({ error: "Not now" }, { status })];
+    type("Call Ana");
+    await save("Create Task");
+    await save("Create Task");
+    expect(kept()).toContain(sent[0]?.key);
+    await save("Create Task");
+    expect(new Set(sent.map(({ key }) => key)).size).toBe(1);
+    expect(onSuccess).toHaveBeenCalledOnce();
+    expect(window.sessionStorage.getItem(STORAGE)).toBeNull();
+  },
+);
+
+test("a corrected create that meets its stored first version becomes a change of that task", async () => {
+  await renderDocumentScope(SCOPE);
+
+  const { onOpenChange, onSuccess } = await open();
+  answers = [lost, conflict];
+  type("Call Ana");
+  await save("Create Task");
+  type("Call Ana on Friday");
+  fireEvent.click(screen.getByRole("button", { name: "Create Task" }));
+  await screen.findByRole("button", { name: "Update Task" });
+  expect(screen.queryByRole("button", { name: "Create Task" })).toBeNull();
+  expect(title()).toHaveProperty("value", "Call Ana on Friday");
+  expect(toast.warning).toHaveBeenLastCalledWith(
+    "Your first version of this task was saved. Save again to change it to what you typed.",
+  );
+  expect(asked).toEqual([sent[0]?.key]);
+  expect(kept()).toBe("");
+
+  fireEvent.click(screen.getByRole("button", { name: "Update Task" }));
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+  expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  expect(sent[2]).toMatchObject({
+    method: "PATCH",
+    body: { title: "Call Ana on Friday", expectedVersion: 2 },
+  });
+  expect(sent[2]?.key).not.toBe(sent[0]?.key);
+});
+
+test("the form closes when the stored first version can not be read", async () => {
+  const { onOpenChange, onOutOfDate } = await open();
+  receipt = () => Response.json({ error: "Not now" }, { status: 503 });
+  answers = [lost, conflict];
+  type("Call Ana");
+  await save("Create Task");
+  onOutOfDate.mockClear();
+  type("Call Ana on Friday");
+  fireEvent.click(screen.getByRole("button", { name: "Create Task" }));
+  await waitFor(() => expect(onOpenChange).toHaveBeenLastCalledWith(false));
+  expect(toast.warning).toHaveBeenLastCalledWith(
+    "Your first version of this task was saved, but not what you changed after it. Open the task from the list to change it.",
+    { duration: 15_000 },
+  );
+  expect(onOutOfDate).toHaveBeenCalledOnce();
+});
+
+async function closeWhileSaving() {
+  await renderDocumentScope(SCOPE);
+
+  const props = await open();
+  let respond: (response: Response) => void = () => {};
+
+  const held = new Promise<Response>((resolve) => {
+    respond = resolve;
+  });
+
+  answers = [() => held];
+  type("Call Ana");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Create Task" })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create Task" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(props.onOpenChange).toHaveBeenLastCalledWith(false);
+
+  return { ...props, respond };
+}
+
+test("a form closed during the save asks what became of it, and does not say to try again", async () => {
+  const { respond, onOutOfDate } = await closeWhileSaving();
+  respond(lost());
+  await waitFor(() =>
+    expect(toast.success).toHaveBeenLastCalledWith(
+      "The task you added was saved.",
+    ),
+  );
+  expect(asked).toEqual([sent[0]?.key]);
+  expect(toast.error).not.toHaveBeenCalled();
+  await waitFor(() => expect(onOutOfDate).toHaveBeenCalledOnce());
+});
+
+test("a save that ends after its form was closed leaves the next form and its key alone", async () => {
+  const { respond, onOpenChange, onSuccess } = await closeWhileSaving();
+  onOpenChange.mockClear();
+  type("Thank Ben");
+  respond(Response.json({ task }));
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(title()).toHaveProperty("value", "Thank Ben");
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -100,7 +100,7 @@ async function loseAnswer(
         due_date: null,
         donor_id: null,
       },
-      key,
+      { key, unsure: false },
     ),
   ).rejects.toThrow("Failed to fetch");
 
@@ -138,6 +138,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -174,11 +175,87 @@ test("another organization neither asks nor says anything, and the return does",
   expect(spoken(back)).toEqual(["Your last change to a task was saved."]);
 });
 
+const askAgainLater = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+
+test("a change still running at the reload is asked for again before anything is said", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const key = await loseAnswer(await load(HERE));
+  const answers = [refusal(404, "receipt_not_found"), saved()];
+  receipt = () => answers.shift() ?? saved();
+  const page = await load(HERE);
+  await page.openPage();
+  expect(spoken(page)).toEqual([]);
+  expect(window.sessionStorage).toHaveLength(1);
+
+  await askAgainLater();
+  expect(asked).toEqual([key, key]);
+  expect(page.said.warning).not.toHaveBeenCalled();
+  expect(spoken(page)).toEqual(["The task you added was saved."]);
+  expect(window.sessionStorage).toHaveLength(0);
+});
+
+test("a later success on a task retires the older entries of that task only", async () => {
+  const page = await load(HERE);
+  await loseAnswer(page, { id: "task-1", row_version: 1 });
+  const other = await loseAnswer(page, { id: "task-2", row_version: 1 });
+  write = () =>
+    Response.json({
+      task: {
+        id: "task-1",
+        title: "Call Ana",
+        task_type: "call",
+        status: "waiting",
+        priority: "none",
+        sort_key: 1,
+        row_version: 2,
+        is_auto_generated: false,
+        created_at: "2026-12-03T00:00:00Z",
+        updated_at: "2026-12-03T00:00:00Z",
+      },
+    });
+  await page.api.saveMissionaryTask(
+    { id: "task-1", row_version: 1 },
+    {
+      task_type: "call",
+      status: "waiting",
+      priority: "none",
+      due_date: null,
+      donor_id: null,
+    },
+    { key: crypto.randomUUID(), unsure: false },
+  );
+
+  const reloaded = await load(HERE);
+  await reloaded.openPage();
+  expect(asked).toEqual([other]);
+});
+
+test("an expired session or too many requests keep the entry for the next page", async () => {
+  const key = await loseAnswer(await load(HERE));
+
+  for (const status of [401, 429]) {
+    receipt = () => refusal(status, "LATER");
+    const page = await load(HERE);
+    await page.openPage();
+  }
+
+  receipt = () => saved();
+  const online = await load(HERE);
+  await online.openPage();
+  expect(asked).toEqual([key, key, key]);
+  expect(spoken(online)).toEqual(["The task you added was saved."]);
+});
+
 test("says when there is no record and when the task has been deleted since", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   await loseAnswer(await load(HERE));
   receipt = () => refusal(404, "receipt_not_found");
   const missing = await load(HERE);
   await missing.openPage();
+  await askAgainLater();
   expect(spoken(missing)).toEqual([
     "We found no record of the task you added. Check your tasks before you add it again.",
   ]);
@@ -221,16 +298,18 @@ test("a receipt that cannot be read keeps the entry for the next page", async ()
 });
 
 test("several lost answers are told in one message", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const page = await load(HERE);
   await loseAnswer(page);
   await loseAnswer(page, { id: "task-1", row_version: 1 });
   await loseAnswer(page, { id: "task-2", row_version: 1 });
-  const answers = [saved(), saved(), refusal(404, "receipt_not_found")];
-  receipt = () => answers.shift() ?? saved();
+  const answers = [saved(), saved()];
+  receipt = () => answers.shift() ?? refusal(404, "receipt_not_found");
 
   const reloaded = await load(HERE);
   await reloaded.openPage();
-  await waitFor(() => expect(asked).toHaveLength(3));
+  await askAgainLater();
+  expect(asked).toHaveLength(4);
   expect(spoken(reloaded)).toEqual([
     "2 of your last task changes were saved. 1 has no record. Check your tasks before you repeat a change.",
   ]);
@@ -249,7 +328,7 @@ test("an answered save leaves nothing behind", async () => {
         due_date: null,
         donor_id: null,
       },
-      crypto.randomUUID(),
+      { key: crypto.randomUUID(), unsure: false },
     ),
   ).rejects.toThrow("Refused");
   expect(writes).toHaveLength(1);

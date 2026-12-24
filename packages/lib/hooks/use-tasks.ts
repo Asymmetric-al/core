@@ -3,6 +3,7 @@
 import {
   createCommandKeys,
   isFinalAnswer,
+  settlesCommand,
   UNKNOWN_ANSWER_MESSAGE,
 } from "@asym/database/command-keys";
 import {
@@ -36,6 +37,7 @@ import type {
 import {
   forgetTaskCommand,
   rememberTaskCommand,
+  taskCommandSucceeded,
 } from "@asym/database/pending-task-commands";
 import {
   answeredCode,
@@ -128,10 +130,15 @@ type TaskWrite =
 
 const storedTaskAnswer = z.object({
   rowVersion: z.number(),
-  task: z.object({ completed_at: z.string().nullish() }),
+  task: z
+    .object({
+      completed_at: z.string().nullish(),
+      status: z.string().nullish(),
+    })
+    .nullable(),
 });
 
-type StoredTask = z.infer<typeof storedTaskAnswer>["task"];
+type StoredTask = NonNullable<z.infer<typeof storedTaskAnswer>["task"]>;
 
 type ShownTask = Pick<Task, "id" | "row_version">;
 
@@ -153,6 +160,9 @@ export type UnchangedTask = {
 
 const GONE_MESSAGE = "This task was deleted in the meantime.";
 
+const CHANGED_SINCE_MESSAGE =
+  "This was saved, but the task was changed again since.";
+
 const DELETE_UNKNOWN_MESSAGE =
   "We couldn’t tell whether this task was deleted. Try again: that is safe.";
 
@@ -168,7 +178,8 @@ async function sendTaskWrite(
 ) {
   const body = JSON.stringify({ ...change, expectedVersion });
   const command = `${method} ${taskId} ${body}`;
-  const key = commandKeys.keyFor(command);
+  const attempt = commandKeys.attempt(command);
+  const { key, unsure } = attempt;
 
   rememberTaskCommand({
     key,
@@ -190,12 +201,23 @@ async function sendTaskWrite(
     },
   );
 
-  if (
-    result.ok ||
-    (result.error.kind === "http" && isFinalAnswer(result.error.status))
+  if (result.ok) {
+    commandKeys.answered(command);
+    taskCommandSucceeded(key, taskId);
+  } else if (
+    result.error.kind === "http" &&
+    settlesCommand(
+      {
+        status: result.error.status,
+        code: answeredCode(result.error.payload),
+      },
+      { unsure, taskId },
+    )
   ) {
     commandKeys.answered(command);
     forgetTaskCommand(key);
+  } else {
+    commandKeys.lost(command, attempt);
   }
 
   return result;
@@ -249,6 +271,23 @@ function failureOf(
     reason: code === "task_not_found" ? "gone" : "failed",
     message: error.message,
   };
+}
+
+function overtaken(
+  { method, change }: TaskWrite,
+  stored: StoredTask | null,
+): TaskRefusal | null {
+  if (method === "DELETE") {
+    return null;
+  }
+
+  if (!stored) {
+    return { saved: false, reason: "gone", message: GONE_MESSAGE };
+  }
+
+  return stored.status && stored.status !== change.status
+    ? { saved: false, reason: "changed", message: CHANGED_SINCE_MESSAGE }
+    : null;
 }
 
 function useTaskWrites(cache: MissionaryTaskCache, refuse: () => void) {
@@ -322,8 +361,8 @@ function useTaskWrites(cache: MissionaryTaskCache, refuse: () => void) {
         }
 
         return {
-          failure: null,
-          stored,
+          failure: overtaken(request, stored),
+          stored: stored ?? undefined,
           made: { from: version, to: rowVersion },
         };
       };

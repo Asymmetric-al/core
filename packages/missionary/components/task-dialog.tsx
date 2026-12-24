@@ -1,9 +1,7 @@
 "use client";
 
-import {
-  isFinalAnswer,
-  UNKNOWN_ANSWER_MESSAGE,
-} from "@asym/database/command-keys";
+import { UNKNOWN_ANSWER_MESSAGE } from "@asym/database/command-keys";
+import type { CommandAttempt } from "@asym/database/command-keys";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth } from "@asym/lib/hooks";
 import { recoverTaskCommand } from "@asym/lib/hooks/use-task-recovery";
@@ -58,6 +56,7 @@ import { toast } from "sonner";
 
 import {
   listMissionaryTaskPartners,
+  readSavedTask,
   saveMissionaryTask,
   TaskRouteRefusedError,
 } from "./task-api";
@@ -135,6 +134,15 @@ const TASK_PRIORITIES: {
   { value: "high", label: "High", color: "text-destructive" },
 ];
 
+const EARLIER_SAVED_MESSAGE =
+  "Your first version of this task was saved. Save again to change it to what you typed.";
+
+const EARLIER_SAVED_UNREAD_MESSAGE =
+  "Your first version of this task was saved, but not what you changed after it. Open the task from the list to change it.";
+
+const DELETED_SINCE_MESSAGE =
+  "This task was saved, and has been deleted since.";
+
 const PAGE_OUT_OF_DATE: ReadonlySet<string> = new Set([
   "idempotency_key_required",
   "expected_version_required",
@@ -162,8 +170,9 @@ function useMissionaryTaskForm(options: {
   onNotSetUp?: () => void;
   onOutOfDate?: () => void;
   onChangedMeanwhile: (newest: Task | null) => void;
+  onFoundSaved: (stored: Task) => void;
   onSaved: () => void;
-  commandKeyRef: React.RefObject<string | null>;
+  attemptRef: React.RefObject<CommandAttempt | null>;
   profileId?: string;
   setOpen?: (open: boolean) => void;
   task?: Task | null;
@@ -176,12 +185,50 @@ function useMissionaryTaskForm(options: {
     onNotSetUp,
     onOutOfDate,
     onChangedMeanwhile,
+    onFoundSaved,
     onSaved,
-    commandKeyRef,
+    attemptRef,
     profileId,
     setOpen,
     task,
   } = options;
+
+  const close = () => {
+    onSaved();
+    setOpen?.(false);
+  };
+
+  const takeUpSaved = async (key: string, resetForm: () => void) => {
+    const saved = await readSavedTask(key);
+
+    if (attemptRef.current?.key !== key) {
+      toast.warning(EARLIER_SAVED_UNREAD_MESSAGE, { duration: 15_000 });
+      onOutOfDate?.();
+
+      return;
+    }
+
+    attemptRef.current = null;
+
+    if (saved?.task) {
+      onFoundSaved(saved.task);
+      toast.warning(EARLIER_SAVED_MESSAGE);
+      onOutOfDate?.();
+
+      return;
+    }
+
+    if (saved) {
+      toast.error(DELETED_SINCE_MESSAGE);
+    } else {
+      toast.warning(EARLIER_SAVED_UNREAD_MESSAGE, { duration: 15_000 });
+    }
+
+    resetForm();
+    close();
+    onOutOfDate?.();
+    onClose?.();
+  };
 
   return useAsymForm({
     defaultValues: createInitialTaskFormValues({
@@ -199,7 +246,13 @@ function useMissionaryTaskForm(options: {
         return;
       }
 
-      commandKeyRef.current ??= crypto.randomUUID();
+      const attempt = attemptRef.current ?? {
+        key: crypto.randomUUID(),
+        unsure: false,
+      };
+
+      attemptRef.current = attempt;
+      const isClosed = () => attemptRef.current?.key !== attempt.key;
 
       try {
         const opened = task ? createInitialTaskFormValues({ task }) : null;
@@ -211,19 +264,28 @@ function useMissionaryTaskForm(options: {
         const result = await saveMissionaryTask(
           task ?? null,
           toMissionaryTaskPayload({ values: value, opened }),
-          commandKeyRef.current,
+          attempt,
         );
-
-        commandKeyRef.current = null;
 
         if (result) {
           toast.success(
             task ? "Task updated successfully" : "Task created successfully",
           );
         } else {
-          toast.error("This task was saved, and has been deleted since.");
+          toast.error(DELETED_SINCE_MESSAGE);
         }
 
+        if (isClosed()) {
+          if (result) {
+            onSuccess?.(result);
+          } else {
+            onOutOfDate?.();
+          }
+
+          return;
+        }
+
+        attemptRef.current = null;
         formApi.reset(
           task
             ? value
@@ -233,8 +295,7 @@ function useMissionaryTaskForm(options: {
                 initialStatus,
               }),
         );
-        onSaved();
-        setOpen?.(false);
+        close();
 
         if (result) {
           onSuccess?.(result);
@@ -252,7 +313,20 @@ function useMissionaryTaskForm(options: {
             ? error.newest
             : null;
 
-        onChangedMeanwhile(newest);
+        const isRefusal = error instanceof TaskRouteRefusedError;
+        const isUnanswered = !isRefusal || !error.settled;
+        const closed = isClosed();
+
+        const meetsSaved =
+          !task && isRefusal && error.code === "idempotency_conflict";
+
+        if (!closed) {
+          attemptRef.current =
+            isUnanswered || meetsSaved
+              ? { key: attempt.key, unsure: true }
+              : null;
+          onChangedMeanwhile(newest);
+        }
 
         if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
           onNotSetUp();
@@ -260,18 +334,27 @@ function useMissionaryTaskForm(options: {
           return;
         }
 
-        if (!(error instanceof TaskRouteRefusedError)) {
+        if (closed && isUnanswered) {
+          await recoverTaskCommand(attempt.key);
+          onOutOfDate?.();
+
+          return;
+        }
+
+        if (!closed && meetsSaved) {
+          await takeUpSaved(attempt.key, () => formApi.reset());
+
+          return;
+        }
+
+        if (!isRefusal) {
           toast.error(UNKNOWN_ANSWER_MESSAGE);
           onOutOfDate?.();
 
           return;
         }
 
-        if (isFinalAnswer(error.status)) {
-          commandKeyRef.current = null;
-        }
-
-        if (!newest) {
+        if (closed || !newest) {
           toast.error(error.message);
         }
 
@@ -681,10 +764,12 @@ export function TaskDialog({
 
   const [shownNewest, setShownNewest] = React.useState<Task | null>(null);
   const [changedTo, setChangedTo] = React.useState<Task | null>(null);
+  const [foundSaved, setFoundSaved] = React.useState<Task | null>(null);
 
   const forgetNewest = () => {
     setShownNewest(null);
     setChangedTo(null);
+    setFoundSaved(null);
   };
 
   const [readForOpen, setReadForOpen] = React.useState(open);
@@ -705,10 +790,19 @@ export function TaskDialog({
     notSetUpRef.current = onNotSetUp;
   }, [onNotSetUp]);
 
-  const commandKeyRef = React.useRef<string | null>(null);
+  const attemptRef = React.useRef<CommandAttempt | null>(null);
+
+  React.useEffect(
+    () => () => {
+      attemptRef.current = null;
+    },
+    [],
+  );
+
+  const baseTask = openedTask ?? foundSaved;
 
   const task =
-    shownNewest && shownNewest.id === openedTask?.id ? shownNewest : openedTask;
+    shownNewest && shownNewest.id === baseTask?.id ? shownNewest : baseTask;
 
   const isEditing = !!task;
 
@@ -731,8 +825,9 @@ export function TaskDialog({
     onNotSetUp,
     onOutOfDate,
     onChangedMeanwhile: setChangedTo,
+    onFoundSaved: setFoundSaved,
     onSaved: forgetNewest,
-    commandKeyRef,
+    attemptRef,
     profileId: profile?.id,
     setOpen,
   });
@@ -776,7 +871,7 @@ export function TaskDialog({
     return () => controller.abort();
   }, [wantsPartners]);
 
-  const identity = `${task?.id ?? ""}|${defaultDonorId ?? ""}|${initialStatus ?? ""}`;
+  const identity = `${openedTask?.id ?? ""}|${defaultDonorId ?? ""}|${initialStatus ?? ""}`;
   const shownIdentity = React.useRef(identity);
   React.useEffect(() => {
     if (shownIdentity.current === identity) {
@@ -784,7 +879,7 @@ export function TaskDialog({
     }
 
     shownIdentity.current = identity;
-    commandKeyRef.current = null;
+    attemptRef.current = null;
     form.reset(initialFormValues);
   }, [form, identity, initialFormValues]);
 
@@ -802,11 +897,11 @@ export function TaskDialog({
   };
 
   const handleClose = React.useCallback(() => {
-    const unanswered = form.state.isSubmitting ? null : commandKeyRef.current;
-    commandKeyRef.current = null;
+    const unanswered = form.state.isSubmitting ? null : attemptRef.current;
+    attemptRef.current = null;
 
     if (unanswered) {
-      recoverTaskCommand(unanswered)
+      recoverTaskCommand(unanswered.key)
         .then(onOutOfDate)
         .catch(() => undefined);
     }

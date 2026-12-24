@@ -72,6 +72,28 @@ export function forgetTaskCommand(key: string): void {
   }
 }
 
+export function taskCommandSucceeded(key: string, taskId: string | null): void {
+  const scope = getDocumentScope();
+  const entries = readStored();
+  const own = entries.findIndex((entry) => entry.key === key);
+
+  const kept = entries.filter((entry, index) => {
+    const isOlder =
+      scope !== null &&
+      taskId !== null &&
+      (own === -1 || index < own) &&
+      entry.taskId === taskId &&
+      entry.tenantId === scope.tenantId &&
+      entry.assignmentId === scope.assignmentId;
+
+    return index !== own && !isOlder;
+  });
+
+  if (kept.length !== entries.length) {
+    store(kept);
+  }
+}
+
 export function pendingTaskCommands(): PendingTaskCommand[] {
   const scope = getDocumentScope();
 

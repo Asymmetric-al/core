@@ -12,7 +12,14 @@ import {
 } from "@testing-library/react";
 import React from "react";
 import { toast } from "sonner";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
@@ -65,6 +72,7 @@ const START = [
 
 let stored: Task[] = [];
 let sent: string[] = [];
+let hold: Promise<void> = Promise.resolve();
 
 function answerWrite(path: string, method: string, body: unknown): Response {
   const id = path.split("/").at(-1);
@@ -150,6 +158,7 @@ beforeEach(() => {
   });
   stored = START;
   sent = [];
+  hold = Promise.resolve();
   success.mockClear();
   serveWorkspace(
     "missionary-1",
@@ -157,7 +166,7 @@ beforeEach(() => {
       answerTaskRead(path, init.method, stored) ??
       (path.startsWith("/api/missionary/donors")
         ? Response.json({ donors: [], total: 0 })
-        : answerWrite(path, init.method ?? "", init.body)),
+        : hold.then(() => answerWrite(path, init.method ?? "", init.body))),
   );
 });
 
@@ -327,3 +336,49 @@ test.each([
     );
   },
 );
+
+test("a page left during the change says in a lasting message how many were not changed", async () => {
+  const warning = vi.spyOn(toast, "warning");
+  onTestFinished(() => warning.mockRestore());
+  let release: () => void = () => {};
+
+  hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  await openAndChoose("Call Anna", "Email Ben");
+  stored = stored.map((task) =>
+    task.id === "ben" ? { ...task, row_version: 4 } : task,
+  );
+  pressFocused("Mark done");
+  cleanup();
+  release();
+  await waitFor(() =>
+    expect(warning.mock.calls).toEqual([
+      [
+        "1 of 2 tasks marked done. 1 was not changed. Check your tasks.",
+        {
+          duration: Infinity,
+          action: expect.objectContaining({ label: "Dismiss" }) as unknown,
+        },
+      ],
+    ]),
+  );
+});
+
+test("Dismiss on the board gives focus to Add task", async () => {
+  await openAndChoose("Email Ben");
+  stored = stored.map((task) => ({ ...task, row_version: 4 }));
+  pressFocused("Mark done");
+  await screen.findByText("0 of 1 task marked done");
+  press("Board view");
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Select tasks" })).toBeNull(),
+  );
+  pressFocused("Dismiss");
+  await waitFor(() =>
+    expect(screen.queryByText("0 of 1 task marked done")).toBeNull(),
+  );
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Add task" }),
+  );
+});

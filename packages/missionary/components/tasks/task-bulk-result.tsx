@@ -42,6 +42,22 @@ export function bulkDoneMessage(
   return `${taskNumber(done)} ${changedWords(change)}`;
 }
 
+function partlyDoneMessage(
+  change: SeveralTasksChange,
+  done: number,
+  left: number,
+): string {
+  return `${done} of ${taskNumber(done + left)} ${changedWords(change)}`;
+}
+
+export function bulkLeftMessage(
+  change: SeveralTasksChange,
+  done: number,
+  left: number,
+): string {
+  return `${partlyDoneMessage(change, done, left)}. ${left} ${left === 1 ? "was" : "were"} not ${change === "delete" ? "deleted" : "changed"}. Check your tasks.`;
+}
+
 export function TaskBulkResult({
   result: { change, done, unchanged },
   running,
@@ -62,7 +78,7 @@ export function TaskBulkResult({
       <Alert variant="destructive" role="alert">
         <TriangleAlert aria-hidden />
         <AlertTitle>
-          {`${done} of ${taskNumber(done + unchanged.length)} ${changedWords(change)}`}
+          {partlyDoneMessage(change, done, unchanged.length)}
         </AlertTitle>
         <AlertDescription>
           <ul className="flex flex-col gap-1">

@@ -18,6 +18,10 @@ const receiptAnswer = z.object({ task: z.looseObject({}).nullable() });
 
 type Learned = "saved" | "deleted_since" | "no_record" | "unknown" | "hidden";
 
+const ASK_LATER: ReadonlySet<number> = new Set([401, 429]);
+
+const STILL_RUNNING_MS = 4000;
+
 const CHECK_FIRST = "Check your tasks before you";
 
 const SAID: Record<
@@ -63,7 +67,11 @@ async function askReceipt(key: string): Promise<Learned> {
 
   const { error } = result;
 
-  if (error.kind !== "http" || !isFinalAnswer(error.status)) {
+  if (
+    error.kind !== "http" ||
+    !isFinalAnswer(error.status) ||
+    ASK_LATER.has(error.status)
+  ) {
     return "unknown";
   }
 
@@ -103,19 +111,49 @@ function summaryOf(learned: readonly Learned[]): string {
     : parts.join(" ");
 }
 
+type Answer = { command: PendingTaskCommand; learned: Learned };
+
+async function askReceipts(
+  commands: readonly PendingTaskCommand[],
+): Promise<Answer[]> {
+  const answers: Answer[] = [];
+
+  for (const command of commands) {
+    answers.push({ command, learned: await askReceipt(command.key) });
+  }
+
+  if (!answers.some(({ learned }) => learned === "no_record")) {
+    return answers;
+  }
+
+  await new Promise((resolve) => {
+    setTimeout(resolve, STILL_RUNNING_MS);
+  });
+
+  for (const answer of answers) {
+    if (answer.learned === "no_record") {
+      const { key } = answer.command;
+
+      const isPending = pendingTaskCommands().some(
+        (command) => command.key === key,
+      );
+
+      answer.learned = isPending ? await askReceipt(key) : "hidden";
+    }
+  }
+
+  return answers;
+}
+
 export async function recoverTaskCommands(
   commands: readonly PendingTaskCommand[],
 ): Promise<void> {
-  const answers: { command: PendingTaskCommand; learned: Learned }[] = [];
+  const answers = await askReceipts(commands);
 
-  for (const command of commands) {
-    const learned = await askReceipt(command.key);
-
+  for (const { command, learned } of answers) {
     if (learned !== "unknown") {
       forgetTaskCommand(command.key);
     }
-
-    answers.push({ command, learned });
   }
 
   const told = answers.filter(({ learned }) => learned !== "hidden");
