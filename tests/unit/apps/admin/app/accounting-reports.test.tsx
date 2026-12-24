@@ -59,6 +59,7 @@ const ENTRY_DETAIL: EntryDetail = {
   reference: "RF-7",
   correction: null,
   correctsEntryId: null,
+  source: null,
   postedAt: "2026-02-11T10:00:00Z",
   postedByName: null,
   lines: [],

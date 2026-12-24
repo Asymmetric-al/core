@@ -208,6 +208,11 @@ export async function fillBooks(
     })),
   }));
 
+  await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+  await db.query("SET CONSTRAINTS ALL DEFERRED");
+  await db.query(
+    `ALTER TABLE ${ENTRIES} DISABLE TRIGGER accounting_entries_released`,
+  );
   await db.query(
     `WITH asked AS MATERIALIZED (
        SELECT a.*, clock_timestamp() AS posted_at
@@ -219,7 +224,7 @@ export async function fillBooks(
                     'usd', a.amount, 'Planted.', NULL, a.correction, a.corrects_entry_id,
                     1::bigint, repeat('0', 64), repeat('0', 64), NULL, NULL, a.id, a.posted_at,
                     CASE WHEN a.origin <> 'source_fact' THEN $4::uuid END,
-                    CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END)::${ENTRIES},
+                    CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL)::${ENTRIES},
                 a.lines) AS content
          FROM asked AS a
      )
@@ -251,6 +256,9 @@ export async function fillBooks(
     [JSON.stringify(rows), org.tenant],
   );
   await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+  await db.query(
+    `ALTER TABLE ${ENTRIES} ENABLE ALWAYS TRIGGER accounting_entries_released`,
+  );
   await db.query("SET CONSTRAINTS ALL DEFERRED");
 
   return rows.map(({ id }) => id);
