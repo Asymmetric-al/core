@@ -1,0 +1,84 @@
+import { NextResponse } from "next/server";
+
+import { ensureJsonBody } from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
+import { PERIODS_CHANGED, PERIOD_REFUSED } from "./periods-answer";
+import {
+  BLOCKED,
+  NO_STORE,
+  answerChange,
+  failed,
+  notFound,
+  scopeOf,
+} from "./responses";
+import { createAccountingOperationsService } from "./service";
+
+import type { AccountingPeriodsAnswer } from "./periods-answer";
+
+const WORDS = {
+  refused: PERIOD_REFUSED,
+  stale: PERIODS_CHANGED,
+  blocked: {
+    ...BLOCKED,
+    setup_not_started: "Start accounting setup before you close any months.",
+  },
+};
+
+const answer = (body: AccountingPeriodsAnswer) =>
+  NextResponse.json(body, { headers: NO_STORE });
+
+export const GET = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
+    const service = createAccountingOperationsService(
+      { tenantId: auth.tenantId, correlationId: requestId },
+      sessionClient,
+    );
+
+    const result = await service.getPeriods(
+      scopeOf(request.nextUrl.searchParams),
+    );
+
+    switch (result.outcome) {
+      case "not_permitted_or_not_found": {
+        return notFound();
+      }
+
+      case "unavailable": {
+        return failed(
+          "admin.accounting.read_periods",
+          result.cause,
+          "Your months couldn’t be read. Try again.",
+        );
+      }
+
+      case "found": {
+        return answer({ state: "found", periods: result.periods });
+      }
+
+      case "blocked": {
+        return answer({ state: "blocked", reason: result.reason });
+      }
+
+      default: {
+        return result satisfies never;
+      }
+    }
+  },
+  { capability: "accounting.view", roleClasses: ["staff"] },
+);
+
+export const POST = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
+    const service = createAccountingOperationsService(
+      { tenantId: auth.tenantId, correlationId: requestId },
+      sessionClient,
+    );
+
+    return answerChange(
+      "admin.accounting.change_period",
+      await service.changePeriod(await ensureJsonBody(request)),
+      WORDS,
+    );
+  },
+  { capability: "accounting.manage_setup", roleClasses: ["staff"] },
+);

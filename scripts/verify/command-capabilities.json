@@ -1,6 +1,8 @@
 [
+  "accounting.adjust_closed_periods",
   "accounting.confirm_policy",
   "accounting.manage_setup",
+  "accounting.open_closed_periods",
   "accounting.view",
   "admin.crm.manage",
   "admin.dashboard.access",

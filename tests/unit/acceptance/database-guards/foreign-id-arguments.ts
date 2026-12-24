@@ -186,6 +186,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "admit_own_media_finalize.asset_id": "missionary photo",
     "change_accounting_account.chart_entry_id":
       "private.accounting_accounts:account_id",
+    "change_accounting_period.period_start":
+      "private.accounting_period_changes:period_start",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
     "change_membership_role.membership_id": "staff membership",
     "confirm_worker_security_level.expected_level": "new worker:security_level",
@@ -227,6 +229,8 @@ const NEW_ROW_ID = new Map(
       "private.accounting_native_decisions:command_id",
     "change_accounting_account.command_id":
       "private.accounting_accounts:command_id",
+    "change_accounting_period.command_id":
+      "private.accounting_period_changes:command_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
@@ -418,6 +422,8 @@ const VALUES = new Map<string, Json>(
     "change_accounting_account.chart_role": "bank",
     "change_accounting_account.name": "Main bank account",
     "change_accounting_account.number": "1000",
+    "change_accounting_period.action": "reopen_to_open",
+    "change_accounting_period.expected_revision": 1,
     "checkout_giving_config.surface": "website",
     "complete_eve_replay_artifact.content_type": "application/json",
     "complete_eve_replay_artifact.sha256": "a".repeat(64),

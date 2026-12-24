@@ -133,6 +133,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the periods of Native books", () => {
           state: "native",
           revision: 0,
           two_people: false,
+          may_open_fully: false,
         });
         const periods = await periodsOf(db, org);
         expect(periods.map((one) => one.period_start)).toEqual(
@@ -591,6 +592,9 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the periods of Native books", () => {
       await inTx(db, async () => {
         const org = await booksSince(db, 4);
         const administrator = await tenantAdmin(db, org);
+        await expect(
+          readPeriods(db, org, administrator),
+        ).resolves.toMatchObject({ may_open_fully: true });
         await softClose(db, org, FOURTH, THIRD);
         await hardClose(db, org, FOURTH, THIRD);
         await expect(act(db, org, "soft_close", FOURTH)).resolves.toEqual(
@@ -1005,7 +1009,10 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the periods of Native books", () => {
               "accounting.open_closed_periods",
             ],
           },
-          { name: "read_accounting_periods", asked: ["accounting.view"] },
+          {
+            name: "read_accounting_periods",
+            asked: ["accounting.view", "accounting.open_closed_periods"],
+          },
         ]);
       });
     });

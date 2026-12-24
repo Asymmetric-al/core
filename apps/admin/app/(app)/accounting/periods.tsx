@@ -1,0 +1,342 @@
+"use client";
+
+import { Badge } from "@asym/ui/components/shadcn/badge";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
+
+import { RadioQuestion } from "./books-form";
+import { ChangeForm } from "./change-form";
+import { Day, Moment, useMonthName } from "./moment";
+import {
+  STATE_WORDS,
+  STEP_WORDS,
+  changeWords,
+  fiscalYears,
+  nextStep,
+  waitWords,
+} from "./periods-words";
+import { PeriodsStatus, usePeriodChange, usePeriods } from "./use-periods";
+
+import type {
+  AccountingPeriods,
+  Period,
+  PeriodAction,
+  PeriodChange,
+} from "@asym/api/admin/accounting/periods-answer";
+import type { PeriodAsked } from "./accounting-api";
+import type { Step } from "./periods-words";
+
+interface Task {
+  step: Step;
+  period: Period;
+  revision: number;
+  hasLater: boolean;
+}
+
+function PeriodForm({
+  task: { step, period, revision, hasLater },
+  shown,
+  pending,
+  onSend,
+  onCancel,
+  children,
+}: {
+  task: Task;
+  shown: AccountingPeriods;
+  pending: boolean;
+  onSend: (change: PeriodAsked) => void;
+  onCancel: () => void;
+  children?: ReactNode;
+}) {
+  const id = useId();
+  const month = useMonthName()(period.periodStart);
+  const [fully, setFully] = useState(false);
+  const closing = step !== "reopen";
+  const hard = period.state === "hard_closed";
+
+  const reopening: PeriodAction =
+    hard && !fully ? "reopen_to_soft_closed" : "reopen_to_open";
+
+  const opens = hard
+    ? "It goes back to soft closed."
+    : "Any entry can go into it again.";
+
+  const later = hasLater
+    ? " It and every later month you closed will be out of date until you close them again, in order."
+    : "";
+
+  return (
+    <ChangeForm
+      id={id}
+      title={closing ? `Soft close ${month}?` : `Reopen ${month}?`}
+      description={
+        closing
+          ? "After this, it only takes reconciling and adjusting entries, and releases that someone with that right lets in. You can reopen it."
+          : `${opens}${later}`
+      }
+      reasonLabel={
+        closing ? "What did you check?" : "Why are you reopening it?"
+      }
+      submitLabel={closing ? STEP_WORDS[step] : "Reopen month"}
+      pending={pending}
+      problems={[]}
+      onSubmit={(reason) =>
+        onSend({
+          legalEntityId: shown.legalEntityId,
+          action: closing ? "soft_close" : reopening,
+          periodStart: period.periodStart,
+          expectedRevision: revision,
+          reason,
+        })
+      }
+      onCancel={onCancel}
+    >
+      {hard && shown.mayOpenFully ? (
+        <RadioQuestion
+          id={`${id}-extent`}
+          question="How far do you want to open it?"
+          options={[
+            { value: "soft", title: "Back to soft closed" },
+            { value: "fully", title: "Fully, so that any entry can go in" },
+          ]}
+          value={fully ? "fully" : "soft"}
+          onChange={(value) => setFully(value === "fully")}
+          problem={undefined}
+        />
+      ) : null}
+      {children}
+    </ChangeForm>
+  );
+}
+
+function Changed({ change }: { change: PeriodChange }) {
+  return (
+    <>
+      <p className="wrap-anywhere">
+        {changeWords(change)} <Moment at={change.changedAt} />
+        {change.changedByName ? ` by ${change.changedByName}` : null}
+      </p>
+      <p className="wrap-anywhere">Why: {change.reason}</p>
+    </>
+  );
+}
+
+function PeriodItem({
+  period,
+  children,
+}: {
+  period: Period;
+  children: ReactNode;
+}) {
+  const month = useMonthName()(period.periodStart);
+  const { title, variant } = STATE_WORDS[period.state];
+  const [latest, ...earlier] = period.changes;
+  const waits = waitWords(period);
+
+  return (
+    <li className="flex flex-col gap-2 py-3 text-sm">
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-medium">{month}</p>
+          <Badge variant={variant}>{title}</Badge>
+          {period.outOfDate ? (
+            <Badge variant="warning">Close again</Badge>
+          ) : null}
+        </div>
+        {children}
+      </div>
+      {latest || waits ? (
+        <div className="flex flex-col gap-0.5 text-muted-foreground">
+          {latest ? <Changed change={latest} /> : null}
+          {waits ? <p>{waits}</p> : null}
+        </div>
+      ) : null}
+      {earlier.length > 0 ? (
+        <details className="text-muted-foreground">
+          <summary className="cursor-pointer">
+            Earlier changes<span className="sr-only"> to {month}</span>
+          </summary>
+          <ul className="flex flex-col gap-3 pt-2 pl-4">
+            {earlier.map((change) => (
+              <li key={change.sequence} className="flex flex-col gap-0.5">
+                <Changed change={change} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </li>
+  );
+}
+
+function FiscalYear({
+  start,
+  periods,
+  children,
+}: {
+  start: string;
+  periods: readonly Period[];
+  children: (period: Period) => ReactNode;
+}) {
+  const headingId = useId();
+
+  return (
+    <div className="flex flex-col">
+      <h3 id={headingId} className="text-sm font-medium">
+        Fiscal year from <Day on={start} />
+      </h3>
+      <ul
+        aria-labelledby={headingId}
+        className="flex flex-col divide-y divide-border"
+      >
+        {periods.map((period) => (
+          <PeriodItem key={period.periodStart} period={period}>
+            {children(period)}
+          </PeriodItem>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function StepButton({
+  period,
+  onStep,
+}: {
+  period: Period;
+  onStep: (step: Step) => void;
+}) {
+  const month = useMonthName()(period.periodStart);
+  const step = nextStep(period);
+
+  return step ? (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={`${STEP_WORDS[step]} ${month}`}
+      onClick={() => onStep(step)}
+    >
+      {STEP_WORDS[step]}
+    </Button>
+  ) : null;
+}
+
+function PeriodList({
+  shown,
+  canManage,
+}: {
+  shown: AccountingPeriods;
+  canManage: boolean;
+}) {
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [task, setTask] = useState<Task | null>(null);
+  const change = usePeriodChange(shown, heading, () => setTask(null));
+  const { current, earlier, needsWork } = fiscalYears(shown);
+
+  const leave = () => {
+    setTask(null);
+    change.reset();
+    heading.current?.focus();
+  };
+
+  const writing = canManage && task !== null;
+
+  const buttonFor = (period: Period) =>
+    canManage && !writing ? (
+      <StepButton
+        period={period}
+        onStep={(step) => {
+          change.reset();
+          setTask({
+            step,
+            period,
+            revision: shown.revision,
+            hasLater: shown.periods.some(
+              ({ periodStart, state }) =>
+                periodStart > period.periodStart && state !== "open",
+            ),
+          });
+        }}
+      />
+    ) : null;
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2
+          id={headingId}
+          ref={heading}
+          tabIndex={-1}
+          className="text-lg font-semibold tracking-tight outline-none"
+        >
+          Periods
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Soft close each month once you’ve checked it, in order. The hard
+          close, which lets nothing more in, isn’t available yet.
+          {shown.twoPeople
+            ? " When it is, someone other than the person who soft closed the month will have to do it."
+            : null}
+        </p>
+        {canManage ? null : (
+          <p className="text-sm text-muted-foreground">
+            Finance staff and administrators of this organization can close and
+            reopen months.
+          </p>
+        )}
+      </div>
+      {change.savedUnseen}
+      {writing ? (
+        <PeriodForm
+          key={task.period.periodStart}
+          task={task}
+          shown={shown}
+          pending={change.pending}
+          onSend={change.send}
+          onCancel={leave}
+        >
+          {change.problem}
+        </PeriodForm>
+      ) : (
+        change.problem
+      )}
+      {current ? (
+        <FiscalYear {...current}>{buttonFor}</FiscalYear>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          These books have no months yet.
+        </p>
+      )}
+      {earlier.length > 0 ? (
+        <details open={needsWork}>
+          <summary className="cursor-pointer text-sm font-medium">
+            Earlier fiscal years
+          </summary>
+          <div className="flex flex-col gap-6 pt-4">
+            {earlier.map((year) => (
+              <FiscalYear key={year.start} {...year}>
+                {buttonFor}
+              </FiscalYear>
+            ))}
+          </div>
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
+export function Periods({ canManage }: { canManage: boolean }) {
+  const reading = usePeriods();
+  const { shown } = reading;
+
+  return (
+    <>
+      <PeriodsStatus {...reading} />
+      {shown?.state === "native" ? (
+        <PeriodList shown={shown} canManage={canManage} />
+      ) : null}
+    </>
+  );
+}

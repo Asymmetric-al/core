@@ -18197,6 +18197,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      change_accounting_period: {
+        Args: {
+          p_action: string | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_revision: number | null;
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       change_imports_switch: {
         Args: {
           p_expected_revision: number | null;
@@ -21666,6 +21679,10 @@ export type Database = {
         Returns: Json;
       };
       read_accounting_doorway: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_periods: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };

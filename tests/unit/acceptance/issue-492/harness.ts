@@ -48,8 +48,10 @@ export const TENANT_ADMINISTRATION = words(`people.manage_members people.erase
   safety.restrict_publication imports.commit`);
 
 export const ACCOUNTING = words(
-  "accounting.view accounting.manage_setup accounting.confirm_policy",
+  "accounting.view accounting.manage_setup accounting.confirm_policy accounting.adjust_closed_periods",
 );
+
+export const OPEN_CLOSED_PERIODS = ["accounting.open_closed_periods"];
 
 export const WORKSPACE_GUIDE = ["workspace_guide.manage"];
 
@@ -73,6 +75,7 @@ export const ALL = [
   ...PERMS,
   ...NEW,
   ...ACCOUNTING,
+  ...OPEN_CLOSED_PERIODS,
   ...WORKSPACE_GUIDE,
   ...FIELD_ACCOUNTS,
   ...MISSIONARY,
@@ -114,6 +117,7 @@ export const BUNDLES = {
   tenant_administration: [
     ...TENANT_ADMINISTRATION,
     ...ACCOUNTING,
+    ...OPEN_CLOSED_PERIODS,
     ...WORKSPACE_GUIDE,
     ...FIELD_ACCOUNTS,
   ],

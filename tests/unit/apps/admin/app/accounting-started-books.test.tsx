@@ -101,6 +101,19 @@ const applied: Answer = json({
   revision: 2,
 });
 
+const noPeriods = json({
+  state: "found",
+  periods: {
+    legalEntityId: ENTITY,
+    state: "native",
+    today: "2026-12-24",
+    revision: 0,
+    twoPeople: false,
+    mayOpenFully: false,
+    periods: [],
+  },
+});
+
 const answers = { chart: found(), write: applied };
 
 const sentSchema = z.looseObject({ commandId: z.uuid() });
@@ -122,7 +135,7 @@ beforeEach(() => {
   }));
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     if (init?.method !== "POST") {
-      return answers.chart();
+      return url.endsWith("/periods") ? noPeriods() : answers.chart();
     }
 
     sent(url, sentSchema.parse(JSON.parse(z.string().parse(init.body))));

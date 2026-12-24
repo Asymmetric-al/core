@@ -1,0 +1,457 @@
+// @vitest-environment jsdom
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { Periods } from "../../../../../apps/admin/app/(app)/accounting/periods";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  PERIODS_CHANGED,
+  PERIOD_REFUSED,
+} from "../../../../../packages/api/src/admin/accounting/periods-answer";
+import type {
+  AccountingPeriods,
+  Period,
+  PeriodChange,
+} from "../../../../../packages/api/src/admin/accounting/periods-answer";
+import { ENTITY } from "./accounting-chart-fixture";
+
+const URL = "/api/admin/accounting/periods";
+
+const REASON = "What did you check?";
+
+const closed: PeriodChange = {
+  sequence: 1,
+  fromState: "open",
+  toState: "soft_closed",
+  reason: "The bank agrees.",
+  changedAt: "2026-02-03T10:00:00Z",
+  changedByName: "Ada Finance",
+};
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+const month = (year: number, place: number, extra: Partial<Period> = {}) => ({
+  periodStart: `${year}-${pad(place)}-01`,
+  periodEnd: new Date(Date.UTC(year, place, 0)).toISOString().slice(0, 10),
+  fiscalYearStart: `${year}-01-01`,
+  numberInYear: place,
+  state: "open" as const,
+  outOfDate: false,
+  softCloseRefusal: "period_not_over" as const,
+  changes: [],
+  ...extra,
+});
+
+const softClosed: Partial<Period> = {
+  state: "soft_closed",
+  softCloseRefusal: "period_is_soft_closed",
+  changes: [closed],
+};
+
+const fromMarch = Array.from({ length: 9 }, (_, index) =>
+  month(2026, index + 4),
+);
+
+const PERIODS: Period[] = [
+  month(2026, 1, softClosed),
+  month(2026, 2, { softCloseRefusal: null }),
+  month(2026, 3, { softCloseRefusal: "earlier_period_open" }),
+  ...fromMarch,
+];
+
+const shown: AccountingPeriods = {
+  legalEntityId: ENTITY,
+  state: "native",
+  today: "2026-04-10",
+  revision: 1,
+  twoPeople: false,
+  mayOpenFully: false,
+  periods: PERIODS,
+};
+
+type Answer = () => Promise<Response>;
+
+const json =
+  (...answer: Parameters<typeof Response.json>): Answer =>
+  () =>
+    Promise.resolve(Response.json(...answer));
+
+const found = (extra: Partial<AccountingPeriods> = {}) =>
+  json({ state: "found", periods: { ...shown, ...extra } });
+
+const lost: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
+
+const applied: Answer = json({
+  outcome: "applied",
+  legalEntityId: ENTITY,
+  periodStart: "2026-02-01",
+  revision: 2,
+});
+
+const FEBRUARY_CLOSED = found({
+  revision: 2,
+  periods: PERIODS.map((period) =>
+    period.numberInYear === 2
+      ? month(2026, 2, {
+          ...softClosed,
+          changes: [{ ...closed, sequence: 2, reason: "All checked." }],
+        })
+      : period,
+  ),
+});
+
+const answers = { read: found(), write: applied };
+
+const sentSchema = z.looseObject({ commandId: z.uuid() });
+
+const sent = vi.fn<(route: string, body: z.infer<typeof sentSchema>) => void>();
+
+let client: QueryClient;
+
+beforeEach(() => {
+  answers.read = found();
+  answers.write = applied;
+  sent.mockReset();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    if (init?.method !== "POST") {
+      return answers.read();
+    }
+
+    sent(url, sentSchema.parse(JSON.parse(z.string().parse(init.body))));
+
+    return answers.write();
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  client.clear();
+  vi.unstubAllGlobals();
+});
+
+const mount = (canManage = true) =>
+  render(
+    <QueryClientProvider client={client}>
+      <Periods canManage={canManage} />
+    </QueryClientProvider>,
+  );
+
+async function show(canManage = true) {
+  const view = mount(canManage);
+  await view.findByRole("heading", { name: "Periods" });
+
+  return view;
+}
+
+type View = Awaited<ReturnType<typeof show>>;
+
+const click = (view: View, name: string) =>
+  fireEvent.click(view.getByRole("button", { name }));
+
+const type = (view: View, label: string, value: string) =>
+  fireEvent.change(view.getByLabelText(label), { target: { value } });
+
+const rowOf = (view: View, name: string) => {
+  const row = view
+    .getAllByRole("listitem")
+    .find(({ textContent }) => textContent.startsWith(name));
+
+  if (!row) {
+    throw new Error(`Expected a row for ${name}`);
+  }
+
+  return row;
+};
+
+const steps = (view: View) =>
+  view
+    .queryAllByRole("button")
+    .map((button) => button.getAttribute("aria-label"));
+
+const closing = async () => {
+  const view = await show();
+  click(view, "Soft close February 2026");
+  type(view, REASON, "All checked.");
+
+  return view;
+};
+
+describe("AL-3702: the periods of books kept in Asym", () => {
+  it("lists each month with its state, who changed it and why, and offers one next step", async () => {
+    const view = await show();
+    const list = view.getByRole("list", { name: /^Fiscal year from/u });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(12);
+    expect(rowOf(view, "January 2026").textContent).toMatch(
+      /Soft closed.*by Ada FinanceWhy: The bank agrees\./u,
+    );
+    expect(rowOf(view, "March 2026").textContent).toContain(
+      PERIOD_REFUSED.earlier_period_open,
+    );
+    expect(rowOf(view, "April 2026").textContent).toContain(
+      "This month isn’t over yet.",
+    );
+    expect(steps(view)).toEqual([
+      "Reopen January 2026",
+      "Soft close February 2026",
+    ]);
+    expect(view.container.textContent).toContain("isn’t available yet");
+    expect(view.container.textContent).not.toMatch(/soft_closed|period_/u);
+  });
+
+  it("offers nothing to a person who may only read, and says who can", async () => {
+    const view = await show(false);
+    expect(steps(view)).toEqual([]);
+    expect(view.getByText(/Finance staff and administrators/u)).toBeTruthy();
+  });
+
+  it("closes with a reason and the revision that was shown, then moves focus to the heading", async () => {
+    const view = await closing();
+    answers.read = FEBRUARY_CLOSED;
+    click(view, "Soft close");
+    await view.findByRole("button", { name: "Reopen February 2026" });
+    expect(sent.mock.calls).toEqual([
+      [
+        URL,
+        {
+          action: "soft_close",
+          legalEntityId: ENTITY,
+          periodStart: "2026-02-01",
+          expectedRevision: 1,
+          reason: "All checked.",
+          commandId: sent.mock.calls[0]?.[1].commandId,
+        },
+      ],
+    ]);
+    await waitFor(() => {
+      expect(document.activeElement?.textContent).toBe("Periods");
+    });
+  });
+
+  it("sends nothing without a reason", async () => {
+    const view = await show();
+    click(view, "Soft close February 2026");
+    expect(document.activeElement).toBe(view.getByLabelText(REASON));
+    click(view, "Soft close");
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute("role")).toBe("alert");
+    });
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("warns that later closed months go out of date, and reopens fully", async () => {
+    answers.read = found({
+      revision: 2,
+      periods: PERIODS.map((period) =>
+        period.numberInYear <= 2
+          ? month(2026, period.numberInYear, softClosed)
+          : period,
+      ),
+    });
+    const view = await show();
+    click(view, "Reopen February 2026");
+    expect(view.queryByText(/out of date/u)).toBeNull();
+    click(view, "Cancel");
+    click(view, "Reopen January 2026");
+    expect(view.getByText(/out of date/u)).toBeTruthy();
+    type(view, "Why are you reopening it?", "A bill came late.");
+    click(view, "Reopen month");
+    await waitFor(() => {
+      expect(sent.mock.calls[0]?.[1]).toMatchObject({
+        action: "reopen_to_open",
+        periodStart: "2026-01-01",
+        expectedRevision: 2,
+      });
+    });
+  });
+
+  it("marks what must be closed again, first the earliest", async () => {
+    answers.read = found({
+      periods: [
+        month(2026, 1, {
+          ...softClosed,
+          outOfDate: true,
+          softCloseRefusal: null,
+          changes: [
+            { ...closed, sequence: 2, reason: "A second look." },
+            closed,
+          ],
+        }),
+        month(2026, 2, {
+          ...softClosed,
+          outOfDate: true,
+          softCloseRefusal: "earlier_period_out_of_date",
+        }),
+      ],
+    });
+    const view = await show();
+    expect(view.getAllByText("Close again")).toHaveLength(2);
+    expect(steps(view)).toEqual([
+      "Soft close again January 2026",
+      "Reopen February 2026",
+    ]);
+    expect(rowOf(view, "February 2026").textContent).toContain(
+      PERIOD_REFUSED.earlier_period_out_of_date,
+    );
+    expect(rowOf(view, "January 2026").textContent).toMatch(
+      /Earlier changes to January 2026.*The bank agrees\./u,
+    );
+  });
+
+  it.each([
+    [false, "reopen_to_soft_closed"],
+    [true, "reopen_to_open"],
+  ])(
+    "reopens a hard-closed month to soft closed, or fully for a person who may (%s)",
+    async (mayOpenFully, action) => {
+      answers.read = found({
+        mayOpenFully,
+        periods: [
+          month(2026, 1, {
+            state: "hard_closed",
+            softCloseRefusal: "period_is_hard_closed",
+            changes: [
+              { ...closed, fromState: "soft_closed", toState: "hard_closed" },
+            ],
+          }),
+        ],
+      });
+      const view = await show();
+      click(view, "Reopen January 2026");
+      expect(view.queryAllByRole("radio")).toHaveLength(mayOpenFully ? 2 : 0);
+
+      if (mayOpenFully) {
+        fireEvent.click(view.getByRole("radio", { name: /^Fully/u }));
+      }
+
+      type(view, "Why are you reopening it?", "A bill came late.");
+      click(view, "Reopen month");
+      await waitFor(() => {
+        expect(sent.mock.calls[0]?.[1]).toMatchObject({ action });
+      });
+    },
+  );
+
+  it("says that somebody else was first", async () => {
+    const view = await closing();
+    answers.write = json(
+      { code: "stale", error: PERIODS_CHANGED },
+      { status: 409 },
+    );
+    answers.read = found({
+      revision: 2,
+      periods: PERIODS.map((period) =>
+        period.numberInYear === 1
+          ? month(2026, 1, {
+              softCloseRefusal: null,
+              changes: [
+                {
+                  ...closed,
+                  sequence: 2,
+                  fromState: "soft_closed",
+                  toState: "open",
+                },
+                closed,
+              ],
+            })
+          : period,
+      ),
+    });
+    click(view, "Soft close");
+    await view.findByText("The month wasn’t closed");
+    expect(view.getByText(PERIODS_CHANGED)).toBeTruthy();
+    expect(view.queryByRole("form")).toBeNull();
+  });
+
+  it("repeats a lost request exactly, and stops when the page shows it was stored", async () => {
+    const view = await closing();
+    answers.write = lost;
+    click(view, "Soft close");
+    await view.findByText("The close isn’t confirmed");
+    answers.read = FEBRUARY_CLOSED;
+    click(view, "Soft close");
+    await view.findByRole("button", { name: "Reopen February 2026" });
+    const [first, second] = sent.mock.calls.map(([, body]) => body.commandId);
+    expect(second).toBe(first);
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("says that a close was saved when the page can’t load it", async () => {
+    const view = await closing();
+    answers.read = lost;
+    click(view, "Soft close");
+    await view.findByText("The month was soft closed");
+    expect(view.getByText("These periods may be old")).toBeTruthy();
+  });
+
+  it("shows this fiscal year first and keeps earlier ones folded until they need work", async () => {
+    const earlier = Array.from({ length: 12 }, (_, index) =>
+      month(2025, index + 1, softClosed),
+    );
+
+    answers.read = found({ periods: [...earlier, ...PERIODS] });
+    const view = await show();
+    const folded = view.getByText("Earlier fiscal years").closest("details");
+    expect(folded?.open).toBe(false);
+    expect(
+      view.getAllByRole("list", { name: /^Fiscal year from/u })[0]?.textContent,
+    ).toContain("January 2026");
+    cleanup();
+    client.clear();
+    answers.read = found({
+      periods: [
+        ...earlier.slice(0, 11),
+        month(2025, 12, { softCloseRefusal: null }),
+        ...PERIODS,
+      ],
+    });
+    const again = await show();
+    expect(
+      again.getByText("Earlier fiscal years").closest("details")?.open,
+    ).toBe(true);
+  });
+
+  it("says who must do the hard close where two people are asked for", async () => {
+    answers.read = found({ twoPeople: true });
+    const view = await show();
+    expect(
+      view.getByText(/someone other than the person who soft closed/u),
+    ).toBeTruthy();
+  });
+
+  it("shows that it loads, and lets a failed read be tried again", async () => {
+    answers.read = lost;
+    const view = mount();
+    expect(
+      view.getByRole("status", { name: "Loading your periods" }),
+    ).toBeTruthy();
+    await view.findByText("Your periods couldn’t load");
+    answers.read = found();
+    click(view, "Try again");
+    await view.findByRole("heading", { name: "Periods" });
+  });
+
+  it("shows nothing for books Asym doesn’t keep, and says when there are no months", async () => {
+    answers.read = found({ periods: [] });
+    const view = await show();
+    expect(view.getByText("These books have no months yet.")).toBeTruthy();
+    cleanup();
+    client.clear();
+    answers.read = found({ state: "external", periods: [] });
+    const other = mount();
+    await waitFor(() => {
+      expect(other.queryByRole("status")).toBeNull();
+    });
+    expect(other.queryByRole("heading")).toBeNull();
+  });
+});

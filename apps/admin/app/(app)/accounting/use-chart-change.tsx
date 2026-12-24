@@ -1,24 +1,9 @@
 "use client";
 
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@asym/ui/components/shadcn/alert";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CircleCheck } from "lucide-react";
-import { useRef } from "react";
 import type { RefObject } from "react";
 
-import {
-  ACCOUNTING_QUERY_KEY,
-  CHART_QUERY_KEY,
-  changeChart,
-  isNotAllowed,
-} from "./accounting-api";
-import { NOT_ALLOWED } from "./books-words";
-
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+import { CHART_QUERY_KEY, changeChart } from "./accounting-api";
+import { useChange } from "./use-change";
 
 import { CHART_CHANGED } from "@asym/api/admin/accounting/chart-answer";
 import type {
@@ -26,18 +11,9 @@ import type {
   AccountingChartAnswer,
 } from "@asym/api/admin/accounting/chart-answer";
 import type { ChartChange } from "./accounting-api";
+import type { ChangeRules, ChangeTitles, Fate, Sent } from "./use-change";
 
-interface Sent {
-  change: ChartChange;
-  commandId: string;
-}
-
-type Fate = "stored" | "overtaken" | "unknown";
-
-const TITLES: Record<
-  ChartChange["kind"],
-  { refused: string; lost: string; saved: string }
-> = {
+const TITLES: Record<ChartChange["kind"], ChangeTitles> = {
   add: {
     refused: "Your account wasn’t added",
     lost: "The new account isn’t confirmed",
@@ -84,7 +60,10 @@ function designationFate(
     : "overtaken";
 }
 
-function fateOf({ change, commandId }: Sent, chart: AccountingChart): Fate {
+function fateOf(
+  { change, commandId }: Sent<ChartChange>,
+  chart: AccountingChart,
+): Fate {
   if (change.kind === "designate") {
     return designationFate(change.body, commandId, chart);
   }
@@ -116,125 +95,21 @@ function fateOf({ change, commandId }: Sent, chart: AccountingChart): Fate {
   return asAsked ? "stored" : "overtaken";
 }
 
-function ChangeProblem({
-  error,
-  sent,
-  chart,
-}: {
-  error: Error;
-  sent: Sent;
-  chart: AccountingChart;
-}) {
-  const lost = isUnknownOutcome(error);
-  const fate = fateOf(sent, chart);
-
-  if (lost && fate === "stored") {
-    return null;
-  }
-
-  const { refused, lost: unknown } = TITLES[sent.change.kind];
-  const said = isNotAllowed(error) ? NOT_ALLOWED : error.message;
-
-  return (
-    <Alert variant="destructive">
-      <AlertCircle aria-hidden="true" />
-      <AlertTitle>{lost && fate === "unknown" ? unknown : refused}</AlertTitle>
-      <AlertDescription>
-        {fate === "overtaken" ? CHART_CHANGED : said}
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-function SavedUnseen({ kind }: { kind: ChartChange["kind"] }) {
-  return (
-    <Alert role="status">
-      <CircleCheck aria-hidden="true" />
-      <AlertTitle>{TITLES[kind].saved}</AlertTitle>
-      <AlertDescription>
-        This page couldn’t load the change, so what you see below is older.
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-export function useChartChange(
-  chart: AccountingChart,
-  heading: RefObject<HTMLHeadingElement | null>,
-  close: () => void,
-) {
-  const queryClient = useQueryClient();
-  const attempt = useRef({ id: "", content: "" });
-
-  const fateNow = async (sent: Sent) => {
-    await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
-
+const RULES: ChangeRules<ChartChange, AccountingChart> = {
+  send: changeChart,
+  latest: (queryClient) => {
     const latest =
       queryClient.getQueryData<AccountingChartAnswer>(CHART_QUERY_KEY);
 
-    return latest?.state === "found" ? fateOf(sent, latest.chart) : "unknown";
-  };
+    return latest?.state === "found" ? latest.chart : null;
+  },
+  fateOf,
+  titlesOf: ({ kind }) => TITLES[kind],
+  overtaken: CHART_CHANGED,
+};
 
-  const finish = () => {
-    close();
-    heading.current?.focus();
-  };
-
-  const forget = () => {
-    attempt.current = { id: "", content: "" };
-  };
-
-  const mutation = useMutation({
-    mutationFn: ({ change, commandId }: Sent) => changeChart(change, commandId),
-    onSuccess: async (_, sent) => {
-      if ((await fateNow(sent)) !== "unknown") {
-        forget();
-      }
-
-      finish();
-    },
-    onError: async (error, sent) => {
-      if (!isUnknownOutcome(error)) {
-        forget();
-      }
-
-      if ((await fateNow(sent)) !== "unknown") {
-        forget();
-        finish();
-      }
-    },
-  });
-
-  const send = (change: ChartChange) => {
-    const content = JSON.stringify(change);
-
-    if (attempt.current.content !== content) {
-      attempt.current = { id: crypto.randomUUID(), content };
-    }
-
-    mutation.mutate({ change, commandId: attempt.current.id });
-  };
-
-  const problem =
-    mutation.status === "error" ? (
-      <ChangeProblem
-        error={mutation.error}
-        sent={mutation.variables}
-        chart={chart}
-      />
-    ) : null;
-
-  const savedUnseen =
-    mutation.status === "success" &&
-    fateOf(mutation.variables, chart) === "unknown" ? (
-      <SavedUnseen kind={mutation.variables.change.kind} />
-    ) : null;
-
-  return {
-    send,
-    pending: mutation.isPending,
-    reset: mutation.reset,
-    problem,
-    savedUnseen,
-  };
-}
+export const useChartChange = (
+  chart: AccountingChart,
+  heading: RefObject<HTMLHeadingElement | null>,
+  close: () => void,
+) => useChange(RULES, chart, heading, close);

@@ -478,6 +478,9 @@ BEGIN
          WHERE a.tenant_id = v_ctx.tenant_id
            AND a.ownership_mode = 'separation_of_duties'
       ),
+      'may_open_fully', COALESCE(
+        'accounting.open_closed_periods'
+          = ANY (authz.assignment_capabilities(v_ctx.assignment_id)), FALSE),
       'periods', (
         SELECT COALESCE(pg_catalog.jsonb_agg(
                  pg_catalog.jsonb_build_object(

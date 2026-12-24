@@ -512,6 +512,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
+  read_accounting_periods:
+    "the months of a legal entity's books, which are closed, and who closed or reopened each and why, never a balance or a gift",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
   read_contribution_approval_policy:
@@ -562,6 +564,8 @@ export const CHANGES_SOMETHING = {
   cancel_recurring_staff: RECURRING,
   change_accounting_account:
     "adds, changes or retires an account of a legal entity's books in Asym",
+  change_accounting_period:
+    "soft closes or reopens a month of a legal entity's books in Asym",
   change_recurring_amount: RECURRING,
   close_organization_fund: FUND,
   close_returned_staged_gift: "closes a returned gift",

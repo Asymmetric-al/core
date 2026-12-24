@@ -816,6 +816,8 @@ const SERVES_NO_WORKER_NAME = {
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_periods(uuid,uuid)":
+    "months, and the login name of the staff member who closed or reopened each (AL-3702, to be decided with FR-124)",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",

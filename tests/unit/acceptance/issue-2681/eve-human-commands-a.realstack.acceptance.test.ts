@@ -41,6 +41,7 @@ const ADDED_ROW = "      ('tenant_administration', 'eve.manage'),";
 const RETIRED_CRM_POST = "contributions.retry_crm_post";
 
 const LATER_FINANCE = new Set([
+  "accounting.adjust_closed_periods",
   "accounting.confirm_policy",
   "accounting.manage_setup",
   "accounting.view",
@@ -49,7 +50,11 @@ const LATER_FINANCE = new Set([
   "field_accounts.view_assignments",
 ]);
 
-const WORKSPACE_GUIDE = "workspace_guide.manage";
+const LATER_ADMINISTRATOR = [
+  "accounting.open_closed_periods",
+  "workspace_guide.manage",
+];
+
 const KEPT_MARK = "PARALLEL SAFE";
 
 const MARK_BEFORE =
@@ -893,7 +898,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the capability mapping", () => {
-      it("answers as before for every subject and every capability that existed but the retired contributions.retry_crm_post, and grants eve.manage to no subject (D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: the administrator's eve.manage that this migration added is gone since 20270145010000; D-18, AL-2681 under ADR-0001, Twenty CRM is retired: contributions.retry_crm_post, which only live finance staff and tenant administrators held, has no holder since 20270185010000; D-18, AL-1041, AL-1052, AL-1134 and AL-1136: the three accounting and the three Field Accounts capabilities came later, held by live finance staff and tenant administrators, and are compared by themselves)", () =>
+      it("answers as before for every subject and every capability that existed but the retired contributions.retry_crm_post, and grants eve.manage to no subject (D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: the administrator's eve.manage that this migration added is gone since 20270145010000; D-18, AL-2681 under ADR-0001, Twenty CRM is retired: contributions.retry_crm_post, which only live finance staff and tenant administrators held, has no holder since 20270185010000; D-18, AL-1041, AL-1052, AL-1134, AL-1136 and AL-3702: the four accounting and the three Field Accounts capabilities came later, held by live finance staff and tenant administrators, and are compared by themselves, as are AL-2147's workspace_guide.manage and AL-3702's accounting.open_closed_periods, held by live tenant administrators alone)", () =>
         inTx(db, async () => {
           const tenant = await eveOrg(db, "capabilities");
           await db.query(
@@ -975,14 +980,19 @@ describe.skipIf(!ADMIN_URL)(
               now.filter((capability) => LATER_FINANCE.has(capability)),
               label,
             ).toEqual(isFinanceOrAdmin ? [...LATER_FINANCE] : []);
-            expect(now.includes(WORKSPACE_GUIDE), label).toBe(
-              live && roleName === "staff" && flag,
+            expect(
+              now.filter((capability) =>
+                LATER_ADMINISTRATOR.includes(capability),
+              ),
+              label,
+            ).toEqual(
+              live && roleName === "staff" && flag ? LATER_ADMINISTRATOR : [],
             );
             expect(
               now.filter(
                 (capability) =>
                   !LATER_FINANCE.has(capability) &&
-                  capability !== WORKSPACE_GUIDE,
+                  !LATER_ADMINISTRATOR.includes(capability),
               ),
               label,
             ).toEqual(
