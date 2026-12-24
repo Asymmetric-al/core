@@ -1,0 +1,424 @@
+import { createHash } from "node:crypto";
+
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { z } from "zod";
+
+import {
+  fileAnswer,
+  fileFault,
+  fileNotFound,
+  fileNotPermitted,
+  fileRefusal,
+} from "../files/commands";
+import {
+  FILE_EDGE_BYTES,
+  contentMatchesType,
+  isFileContentType,
+  isPlainText,
+} from "../files/content-type";
+import type { FileMarks } from "../files/content-type";
+import type { OpenedFile } from "../files/download";
+import type { FileKindRule } from "../files/kinds";
+import type { CommandClient } from "../posts/command-client";
+import { ApiHttpError } from "../shared/api-http-error";
+
+const CLEANUP_BATCH = 100;
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
+const MISSING_OBJECT = /^(?:object not found|no such (?:key|object))\.?$/i;
+
+const locationSchema = z.object({
+  bucket: z.string().min(1),
+  object_key: z.string().min(1),
+});
+
+type Location = z.infer<typeof locationSchema>;
+
+const contentTypeSchema = z.string().refine(isFileContentType);
+
+const startedSchema = locationSchema.extend({ file_id: z.uuid() });
+
+const pendingSchema = locationSchema.extend({
+  content_type: contentTypeSchema,
+  byte_size: z.number().int().positive(),
+  status: z.enum(["uploading", "checked", "ready"]),
+  object_generation: z.string().min(1).nullable(),
+});
+
+const openedSchema = z.discriminatedUnion("opened", [
+  locationSchema.extend({
+    opened: z.literal(true),
+    file_name: z.string(),
+    content_type: contentTypeSchema,
+    byte_size: z.number().int().positive(),
+    sha256: z.string().regex(/^[\da-f]{64}$/),
+  }),
+  z.object({ opened: z.literal(false), refusal: z.string() }),
+]);
+
+const claimSchema = locationSchema
+  .extend({ attempt: z.number().int().positive() })
+  .nullable();
+
+const discardedSchema = z.object({ discarded: z.boolean() });
+
+export interface PrivateFileRequest {
+  fileName: string;
+  contentType: string;
+  byteSize: number;
+}
+
+function requireOwnObject(
+  rule: FileKindRule,
+  fileId: string,
+  { bucket, object_key: key }: Location,
+): void {
+  const [tenant = ""] = key.split("/");
+
+  if (
+    bucket !== rule.bucket ||
+    !UUID.test(fileId) ||
+    !UUID.test(tenant) ||
+    key !== `${tenant}/${fileId}`
+  ) {
+    throw new Error("A private file command named another object.");
+  }
+}
+
+function storageUnavailable(status?: number): ApiHttpError {
+  const answer = status === undefined ? "no status" : `status ${status}`;
+
+  return new ApiHttpError(
+    503,
+    "File storage is unavailable.",
+    undefined,
+    "file_storage_unavailable",
+    { cause: new Error(`Storage failed with ${answer}.`) },
+  );
+}
+
+export async function runStartPrivateFile(
+  admin: AdminSupabaseClient,
+  session: CommandClient,
+  rule: FileKindRule,
+  request: PrivateFileRequest,
+): Promise<{ fileId: string; uploadUrl: string }> {
+  const file = fileAnswer(
+    await session.rpc(rule.commands.start, {
+      p_file_name: request.fileName,
+      p_content_type: request.contentType,
+      p_byte_size: request.byteSize,
+    }),
+    startedSchema,
+  );
+
+  requireOwnObject(rule, file.file_id, file);
+
+  const { data, error } = await admin.storage
+    .from(file.bucket)
+    .createSignedUploadUrl(file.object_key, { upsert: false });
+
+  if (error) {
+    throw storageUnavailable(error.status);
+  }
+
+  return { fileId: file.file_id, uploadUrl: data.signedUrl };
+}
+
+async function openBytes(
+  admin: AdminSupabaseClient,
+  { bucket, object_key: key }: Location,
+): Promise<ReadableStream<Uint8Array> | null> {
+  const { data, error } = await admin.storage
+    .from(bucket)
+    .download(key)
+    .asStream();
+
+  if (!error) {
+    return data;
+  }
+
+  if (MISSING_OBJECT.test(error.message)) {
+    return null;
+  }
+
+  throw storageUnavailable(error.status);
+}
+
+async function measure(body: ReadableStream<Uint8Array>, limit: number) {
+  const hash = createHash("sha256");
+  let byteSize = 0;
+  let head = Buffer.alloc(0);
+  let tail = Buffer.alloc(0);
+  let plainText = true;
+
+  for await (const chunk of body) {
+    byteSize += chunk.byteLength;
+
+    if (byteSize > limit) {
+      return null;
+    }
+
+    hash.update(chunk);
+    plainText &&= isPlainText(chunk);
+
+    if (head.byteLength < FILE_EDGE_BYTES) {
+      head = Buffer.concat([head, chunk]).subarray(0, FILE_EDGE_BYTES);
+    }
+
+    tail = Buffer.concat([tail, chunk.subarray(-FILE_EDGE_BYTES)]).subarray(
+      -FILE_EDGE_BYTES,
+    );
+  }
+
+  const marks: FileMarks = { head, tail, plainText };
+
+  return { byteSize, sha256: hash.digest("hex"), marks };
+}
+
+async function measureStored(body: ReadableStream<Uint8Array>, limit: number) {
+  try {
+    return await measure(body, limit);
+  } catch {
+    throw storageUnavailable();
+  }
+}
+
+export async function runCheckPrivateFile(
+  admin: AdminSupabaseClient,
+  session: CommandClient,
+  rule: FileKindRule,
+  fileId: string,
+): Promise<void> {
+  const file = fileAnswer(
+    await session.rpc(rule.commands.pending, { p_file_id: fileId }),
+    pendingSchema,
+  );
+
+  requireOwnObject(rule, fileId.toLowerCase(), file);
+
+  if (file.status !== "uploading") {
+    return;
+  }
+
+  const generation = file.object_generation;
+  const body = generation === null ? null : await openBytes(admin, file);
+
+  if (!body) {
+    throw new ApiHttpError(
+      409,
+      "The file has not arrived. Upload it again.",
+      undefined,
+      "file_not_uploaded",
+    );
+  }
+
+  const found = await measureStored(body, file.byte_size);
+
+  if (
+    found?.byteSize !== file.byte_size ||
+    !contentMatchesType(found.marks, file.content_type)
+  ) {
+    const { error } = await admin.rpc("discard_file", {
+      p_file_id: fileId,
+      p_reason: "refused",
+    });
+
+    if (error) {
+      throw fileRefusal(error);
+    }
+
+    throw new ApiHttpError(
+      422,
+      "The content of this file does not match its type or size.",
+      undefined,
+      "file_content_differs",
+    );
+  }
+
+  const { error } = await admin.rpc("record_checked_file", {
+    p_file_id: fileId,
+    p_content_type: file.content_type,
+    p_byte_size: found.byteSize,
+    p_sha256: found.sha256,
+    p_object_generation: generation,
+  });
+
+  if (error) {
+    throw error.code === "42501"
+      ? fileFault("The server may not record a checked file.")
+      : fileRefusal(error);
+  }
+}
+
+function onlyTheRecordedBytes(byteSize: number, sha256: string) {
+  const hash = createHash("sha256");
+  let received = 0;
+  let held: Uint8Array | null = null;
+
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      received += chunk.byteLength;
+
+      if (received > byteSize) {
+        throw new Error("A private file is longer than its record.");
+      }
+
+      hash.update(chunk);
+
+      if (held) {
+        controller.enqueue(held);
+      }
+
+      held = chunk;
+    },
+    flush(controller) {
+      if (received !== byteSize || hash.digest("hex") !== sha256) {
+        throw new Error("A private file differs from its record.");
+      }
+
+      if (held) {
+        controller.enqueue(held);
+      }
+    },
+  });
+}
+
+export async function runOpenPrivateFile(
+  admin: AdminSupabaseClient,
+  session: CommandClient,
+  rule: FileKindRule,
+  fileId: string,
+): Promise<OpenedFile> {
+  const file = fileAnswer(
+    await session.rpc(rule.commands.open, { p_file_id: fileId }),
+    openedSchema,
+  );
+
+  if (!file.opened) {
+    throw file.refusal === "not_permitted"
+      ? fileNotPermitted()
+      : fileNotFound();
+  }
+
+  requireOwnObject(rule, fileId.toLowerCase(), file);
+
+  const body = await openBytes(admin, file);
+
+  if (!body) {
+    throw new Error("The bytes of a private file are missing.");
+  }
+
+  return {
+    body: body.pipeThrough(onlyTheRecordedBytes(file.byte_size, file.sha256)),
+    fileName: file.file_name,
+    contentType: file.content_type,
+    byteSize: file.byte_size,
+  };
+}
+
+async function deleteBytes(
+  admin: AdminSupabaseClient,
+  { bucket, object_key: key }: Location,
+): Promise<string | null> {
+  const files = admin.storage.from(bucket);
+  const removal = await files.remove([key]);
+
+  if (removal.error) {
+    return "storage_remove_failed";
+  }
+
+  try {
+    const { data: present } = await files.exists(key);
+
+    return present ? "storage_still_present" : null;
+  } catch {
+    return "storage_verify_failed";
+  }
+}
+
+async function removeBytes(
+  admin: AdminSupabaseClient,
+  fileId: string,
+): Promise<boolean> {
+  const claim = fileAnswer(
+    await admin.rpc("claim_file_removal", { p_file_id: fileId }),
+    claimSchema,
+  );
+
+  if (!claim) {
+    return false;
+  }
+
+  const problem = await deleteBytes(admin, claim);
+
+  const { error } = await admin.rpc("finish_file_removal", {
+    p_file_id: fileId,
+    p_attempt: claim.attempt,
+    p_problem: problem,
+  });
+
+  if (error) {
+    throw fileRefusal(error);
+  }
+
+  if (problem !== null) {
+    throw new Error(problem);
+  }
+
+  return true;
+}
+
+export interface PrivateFileCleanup {
+  discarded: number;
+  removed: number;
+}
+
+export async function runCleanUpPrivateFiles(
+  admin: AdminSupabaseClient,
+): Promise<PrivateFileCleanup> {
+  const { data: due, error } = await admin.rpc("due_file_cleanup", {
+    p_limit: CLEANUP_BATCH,
+  });
+
+  if (error) {
+    throw fileRefusal(error);
+  }
+
+  const done: PrivateFileCleanup = { discarded: 0, removed: 0 };
+  const failures: unknown[] = [];
+
+  for (const { file_id: fileId, task } of due) {
+    try {
+      if (task === "discard") {
+        const { discarded } = fileAnswer(
+          await admin.rpc("discard_file", {
+            p_file_id: fileId,
+            p_reason: "abandoned",
+          }),
+          discardedSchema,
+        );
+
+        if (!discarded) {
+          continue;
+        }
+
+        done.discarded += 1;
+      }
+
+      if (await removeBytes(admin, fileId)) {
+        done.removed += 1;
+      }
+    } catch (error_) {
+      failures.push(error_);
+    }
+  }
+
+  if (failures.length > 0) {
+    throw new AggregateError(
+      failures,
+      `${failures.length} of ${due.length} file cleanup steps failed.`,
+    );
+  }
+
+  return done;
+}

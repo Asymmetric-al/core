@@ -114,10 +114,9 @@ function memoryStore(files: Record<string, string> = {}) {
 
 function world() {
   const buckets = new Map(
-    ["cms-media", "gift-files", "email-assets"].map((bucket) => [
-      bucket,
-      memoryStore(),
-    ]),
+    ["cms-media", "gift-files", "private-files", "email-assets"].map(
+      (bucket) => [bucket, memoryStore()],
+    ),
   );
 
   const copy = memoryStore();
@@ -202,10 +201,11 @@ const media = (tenant: string, text: string, generation = "") =>
   `${tenant}/${sha(text)}${generation && `/${generation}`}`;
 
 describe("the list of buckets", () => {
-  it("copies media, receipts and email images, and gives every bucket a reason", () => {
+  it("copies media, receipts, private files and email images, and gives every bucket a reason", () => {
     expect(copiedKinds().map((kind) => kind.bucket)).toEqual([
       "cms-media",
       "gift-files",
+      "private-files",
       "email-assets",
     ]);
     expect(STORED_FILE_KINDS.every((kind) => kind.reason.length > 20)).toBe(
@@ -214,9 +214,9 @@ describe("the list of buckets", () => {
   });
 
   it("names a bucket it does not list", () => {
-    expect(unlistedBuckets(["cms-media", "private-files", "profiles"])).toEqual(
-      ["private-files"],
-    );
+    expect(unlistedBuckets(["cms-media", "new-files", "profiles"])).toEqual([
+      "new-files",
+    ]);
   });
 });
 
@@ -643,11 +643,11 @@ describe("copy", () => {
           ...w.source,
           snapshot: async () => ({
             ...taken,
-            buckets: [...taken.buckets, "private-files"],
+            buckets: [...taken.buckets, "new-files"],
           }),
         },
       }),
-    ).rejects.toThrow("private-files");
+    ).rejects.toThrow("new-files");
     await expect(
       runCopy({ ...w.input, source: { ...w.source, lock: async () => false } }),
     ).rejects.toThrow("Another copy");
