@@ -1,4 +1,4 @@
--- Rollback of 20270357372000_al1090_correction_policy.sql. Operator use only; the
+-- Rollback of 20270357363500_al1090_correction_policy.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that shows the rules for corrections is rolled back.
 -- It refuses while a version of those rules exists, because a confirmed version is kept.

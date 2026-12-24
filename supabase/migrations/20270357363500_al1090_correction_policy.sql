@@ -65,7 +65,7 @@
 -- statement, CREATE FUNCTION private.correction_causes(), with SQLSTATE 42723
 -- (duplicate_function) and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('private.correction_causes()') IS NOT NULL;
--- Down: rollback_20270357372000_al1090_correction_policy.sql, which refuses while a
+-- Down: rollback_20270357363500_al1090_correction_policy.sql, which refuses while a
 -- version of corrections exists.
 
 BEGIN;
