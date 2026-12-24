@@ -29,7 +29,10 @@ import type { ReactNode } from "react";
 
 type AskBeforeLeaving = (leave: () => void) => void;
 
-const PAYLOAD_LEAVE_QUESTION = "leave-without-saving";
+const PAYLOAD_LEAVE_QUESTIONS = [
+  "leave-without-saving",
+  "leave-without-saving-doc-drawer",
+];
 
 const LeaveQuestionContext = createContext<AskBeforeLeaving>((leave) =>
   leave(),
@@ -39,13 +42,12 @@ export const useAskBeforeLeaving = () => useContext(LeaveQuestionContext);
 
 export function WebStudioLeaveQuestion({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const { closeModal, modalState } = useModal();
+  const { closeModal, isModalOpen } = useModal();
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const isAsking = leave !== null;
 
-  const [payloadQuestion] = Object.values(modalState).flatMap(
-    ({ isOpen, slug }) =>
-      isOpen && slug.startsWith(PAYLOAD_LEAVE_QUESTION) ? [slug] : [],
+  const payloadQuestion = PAYLOAD_LEAVE_QUESTIONS.find((slug) =>
+    isModalOpen(slug),
   );
 
   const ask = useCallback<AskBeforeLeaving>((onLeave) => {
