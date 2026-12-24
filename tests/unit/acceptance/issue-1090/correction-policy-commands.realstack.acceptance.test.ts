@@ -38,6 +38,7 @@ import {
   changing,
   month,
   send,
+  softClose,
 } from "../issue-3702/accounting-periods-harness";
 import {
   abandon,
@@ -430,12 +431,18 @@ describe.skipIf(!ADMIN_URL)(
             status: OUTSIDE_ANSWERS[cause],
             accounting_effective_date: null,
             provider_posting_date_is_empty_because: "not_covered_yet",
+            policy_version: null,
+            content_sha256: null,
           });
         }
 
         await expect(
           ask(db, org, { happened: today(), version: 1 }),
-        ).resolves.toMatchObject({ status: "not_confirmed" });
+        ).resolves.toMatchObject({
+          status: "not_confirmed",
+          policy_version: null,
+          content_sha256: null,
+        });
       });
     });
 
@@ -725,6 +732,36 @@ describe.skipIf(!ADMIN_URL)(
           await expect(blockedBy(db, pid)).resolves.toBe(true);
           await launch(s1, "COMMIT");
           await expect(closing).resolves.toMatchObject({ outcome: "applied" });
+        },
+      );
+    });
+
+    it("waits for a period close in progress before it takes the policy, and then answers for the closed month", async () => {
+      await withTwoClosingSessions(
+        db,
+        committed,
+        async ({ org, s1, s2, pid }) => {
+          await confirmCorrections(s1, org);
+          await s1.query("COMMIT");
+          await s1.query("BEGIN");
+          await softClose(s1, org, month(-2));
+          const asking = ask(s2, org, { happened: month(-2) });
+          await expect(blockedBy(db, pid)).resolves.toBe(true);
+
+          const { rows } = await db.query(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended('accounting_policy:' || $1::text, 0)) AS free",
+            [org.tenant],
+          );
+
+          expect(rows).toEqual([{ free: true }]);
+          await launch(s1, "COMMIT");
+          await expect(asking).resolves.toMatchObject({
+            status: "waits_for_person",
+            because: "month_soft_closed",
+            period_state: "soft_closed",
+            policy_version: 1,
+          });
+          await s2.query("COMMIT");
         },
       );
     });

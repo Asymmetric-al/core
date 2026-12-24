@@ -628,6 +628,31 @@ describe.skipIf(!ADMIN_URL)("AL-1090: the correction policy evaluator", () => {
     });
   });
 
+  it("answers each organization from its own version", async () => {
+    await inTx(db, async () => {
+      const one = await closedBooks(db);
+      const two = await closedBooks(db);
+      const question = { happened: month(-4) };
+      await confirmCorrections(db, one);
+      await expect(
+        ask(db, two, { ...question, version: 1 }),
+      ).resolves.toMatchObject({
+        status: "not_confirmed",
+        policy_version: null,
+      });
+      await confirmCorrections(db, two, {
+        hard_closed_month: "accountant_decides",
+        before_opening: "accountant_decides",
+      });
+      await expect(ask(db, one, question)).resolves.toMatchObject({
+        status: "recommended",
+      });
+      await expect(ask(db, two, question)).resolves.toMatchObject({
+        status: "accountant",
+      });
+    });
+  });
+
   it("keeps the closed list of causes", async () => {
     await inTx(db, async () => {
       const { rows } = await db.query(
