@@ -21,7 +21,7 @@
 | `public.preview_accounting_entry(uuid, uuid, jsonb)`                                                 | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.post_accounting_entry(uuid, uuid, jsonb, text, uuid, uuid)`                                  | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357315000_al3702_accounting_entries.sql` adds four guarded human commands with their `public` wrappers. `read_accounting_entries` and `read_accounting_entry` need `accounting.view`; `preview_accounting_entry` and `post_accounting_entry` need `accounting.manage_setup`. Only the last writes: one row of `private.accounting_entries`, its rows of `private.accounting_entry_lines` and one audit row, or nothing.
+Migration `20270357339800_al3702_accounting_entries.sql` adds four guarded human commands with their `public` wrappers. `read_accounting_entries` and `read_accounting_entry` need `accounting.view`; `preview_accounting_entry` and `post_accounting_entry` need `accounting.manage_setup`. Only the last writes: one row of `private.accounting_entries`, its rows of `private.accounting_entry_lines` and one audit row, or nothing.
 
 The migration replaces one standing function with the same owner, mode and grantees: `private.accounting_account_is_used(uuid, uuid)`. It now answers yes for an account that an entry line names.
 
