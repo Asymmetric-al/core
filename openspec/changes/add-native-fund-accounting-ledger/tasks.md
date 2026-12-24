@@ -1,6 +1,6 @@
 # Tasks
 
-Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3 and 6.5 are built, and the parts of 2.2, 2.3, 3.1, 3.5 and 6.3 that they name. No entity can start Native books yet: the one
+Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3 and 6.5 are built, and the parts of 1.3, 2.2, 2.3, 3.1, 3.5 and 6.3 that they name. No entity can start Native books yet: the one
 readiness answer (`private.native_books_can_start`) stays "no" until the books can be
 used. Every group is test-first: write the failing test, then the code. Each group
 ships its commands together with the finance screens that use them.
@@ -33,7 +33,10 @@ Needs the accounting root (#1041).
       move from Native books to other books.
 - [ ] 1.3 Let a release for Core's ledger pass the release fence (#1063) with no
       connection, Posting Profile, Carrier Plan, Provider Delivery Plan or lane.
-      Prove that a QuickBooks and a Xero release still need all of them.
+      Prove that a QuickBooks and a Xero release still need all of them. Built and
+      tested: a person reviews a month's gifts (#1062) and releases them to Core's
+      ledger (#1063), and the database accepts a release for no other destination.
+      Not built: the QuickBooks and Xero releases, and so the proof about them.
 - [ ] 1.4 Read the approval policy that Core already has (#2896), with one approver as
       the default. Apply the list of pairs, the amount and the monthly review where an
       organization asks for two people, and prove the three rules that always hold.
@@ -173,10 +176,12 @@ and 6.1.
 - [ ] 7.1 Add restrictions by the donor's terms, releases from restriction,
       transfers between Funds with equivalent terms, and authorized loans between
       Funds. Release a gift for a building or equipment when the asset is placed in
-      service.
+      service. The first part lets a person decide, for each distinct set of terms in
+      a Fund, whether it restricts the money, whether it sets a condition and whose
+      money it is; posting by those decisions comes with 5.1.
 - [ ] 7.2 Test a limit on the entry's own date and on every later date. Race a
       release against a transfer, and two releases against one expense.
-- [ ] 7.3 Hold the accounting of a gift whose terms are unclear, without holding the
+- [x] 7.3 Hold the accounting of a gift whose terms are unclear, without holding the
       gift, its receipt or the missionary's balance.
 
 ## 8. Bank reconciliation

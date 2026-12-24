@@ -586,12 +586,7 @@ BEGIN
          AND a.account_role = COALESCE(v_line.account_role, a.account_role);
 
       IF v_retired THEN
-        SELECT EXISTS (
-                 SELECT 1 FROM private.accounting_entry_lines AS o
-                  WHERE o.tenant_id = p_tenant_id
-                    AND o.entry_id = v_original.id
-                    AND o.account_id = v_account
-               )
+        SELECT entry.correction IS NOT DISTINCT FROM 'reversal'
                OR COALESCE(
                  asked.net * held.net < 0
                  AND pg_catalog.abs(asked.net) <= pg_catalog.abs(held.net), FALSE)

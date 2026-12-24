@@ -907,7 +907,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
   });
 
   describe("a retired account whose shared cost cancels across two months", () => {
-    it("is emptied by correcting the later entry in the first month, then in its own", async () => {
+    it("is emptied by reversing the later entry, sharing the cost out in the first month, and taking it back again", async () => {
       await inBooks(async (books) => {
         const { org, expense } = books;
         await posted(
@@ -939,14 +939,16 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
 
         const shares = { [POOL]: -10_000, program: 10_000 };
         const back = { [POOL]: 10_000, program: -10_000 };
+        const adjusts = { correction: "adjustment", corrects_entry_id: later };
 
-        for (const [day, lines] of [
-          [THIRD, move(books, shares)],
-          [LAST, move(books, back)],
+        for (const [extra, lines] of [
+          [{ entry_date: THIRD }, move(books, shares)],
+          [{ entry_date: LAST }, move(books, back)],
+          [{ entry_date: THIRD, ...adjusts }, move(books, shares)],
         ] as const) {
           await expect(
-            post(db, org, entryOf(books, { entry_date: day, lines })),
-            day,
+            post(db, org, entryOf(books, { ...extra, lines })),
+            JSON.stringify(extra),
           ).resolves.toMatchObject({
             outcome: "refused",
             reason: "account_retired",
@@ -954,18 +956,24 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
           await role(db, null);
         }
 
+        await posted(db, org, reversing(later, { entry_date: LAST }));
+        await expect(left(db, org, LAST)).resolves.toEqual([]);
+        await posted(
+          db,
+          org,
+          entryOf(books, { entry_date: THIRD, lines: move(books, shares) }),
+        );
+        await expect(left(db, org, THIRD)).resolves.toEqual([]);
         await posted(
           db,
           org,
           entryOf(books, {
-            entry_date: THIRD,
-            correction: "adjustment",
-            corrects_entry_id: later,
-            lines: move(books, shares),
+            lines: [
+              ...move(books, { program: -10_000 }),
+              line(books.bank, books.general, "debit", 10_000),
+            ],
           }),
         );
-        await expect(left(db, org, THIRD)).resolves.toEqual([]);
-        await posted(db, org, entryOf(books, { lines: move(books, back) }));
         await expect(left(db, org, LAST)).resolves.toEqual([]);
       });
     });

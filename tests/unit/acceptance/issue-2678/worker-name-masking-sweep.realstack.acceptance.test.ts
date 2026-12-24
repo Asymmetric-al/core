@@ -868,6 +868,14 @@ const SERVES_NO_WORKER_NAME = {
     "an entry that is stored nowhere, and the names of funds that have no worker (funds_missionary_kind_check)",
   "tenant_guard.read_accounting_periods(uuid,uuid)":
     "months, the login name of the staff member who closed or reopened each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_release_review(uuid,uuid,date,uuid)":
+    "months, gifts by date, amount and id, accounts, and the names of funds that have no worker; a worker's fund comes back without its name (AL-1062)",
+  "tenant_guard.read_accounting_releases(uuid,uuid,bigint)":
+    "releases with their totals, and the login name of the staff member who released each (AL-1063, to be decided with FR-124)",
+  "tenant_guard.read_accounting_release(uuid,uuid,uuid)":
+    "one release: gifts by date, amount and id, accounts, the names of funds that have no worker, and the login name of the staff member who released it (AL-1063, to be decided with FR-124)",
+  "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid)":
+    "ids and a number",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
   "tenant_guard.read_accounting_connection(uuid,uuid)":
@@ -879,6 +887,8 @@ const SERVES_NO_WORKER_NAME = {
     "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
+  "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
+    "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
     "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",

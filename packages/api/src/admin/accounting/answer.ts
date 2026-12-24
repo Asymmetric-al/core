@@ -353,7 +353,7 @@ export const BOOKS_CHANGED =
 export const BOOKS_OVERTAKEN =
   "Somebody else changed these books first, so your request wasn’t used. Check what they say now.";
 
-export const booksActivitySchema = z.enum(["gifts", "books"]);
+export const booksActivitySchema = z.enum(["gifts", "releases", "books"]);
 
 const booksPreparationSchema = z.object({
   preparation: z.number().int().positive(),

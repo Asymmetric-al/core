@@ -46,10 +46,10 @@ export function scopeOf(search: URLSearchParams) {
     : null;
 }
 
-export function answerFailure(
+export function answerFailure<Block extends string = PolicyBlock>(
   operation: string,
-  result: StepFailed,
-  blocked: Record<PolicyBlock, string>,
+  result: StepFailed<Block>,
+  blocked: Record<Block, string>,
 ) {
   switch (result.outcome) {
     case "not_permitted_or_not_found": {
@@ -87,16 +87,20 @@ export function answerFailure(
   }
 }
 
-export function answerChange<Refusal extends string>(
+export function answerChange<
+  Refusal extends string,
+  Block extends string = PolicyBlock,
+>(
   operation: string,
   result: ChangeResult<
     { readonly outcome: "applied" | "exact_replay" },
-    Refusal
+    Refusal,
+    Block
   >,
   words: {
     refused: Record<Refusal, string>;
     stale: string;
-    blocked: Record<PolicyBlock, string>;
+    blocked: Record<Block, string>;
   },
 ) {
   switch (result.outcome) {

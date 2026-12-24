@@ -206,6 +206,11 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.accounting_accounts:account_id",
     "change_accounting_period.period_start":
       "private.accounting_period_changes:period_start",
+    "create_accounting_release.review_sha256":
+      "private.accounting_releases:review_sha256",
+    "read_accounting_release.release_id": "private.accounting_releases",
+    "read_accounting_release_review.after_posted_gift_id":
+      "public.posted_gifts",
     "read_accounting_entries.after_entry_id": "private.accounting_entries",
     "read_accounting_entries.chart_entry_id":
       "private.accounting_accounts:account_id",
@@ -264,9 +269,13 @@ const NEW_ROW_ID = new Map(
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
+    "create_accounting_release.command_id":
+      "private.accounting_releases:command_id",
     "create_field_support_assignment.command_id":
       "private.field_support_assignments:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
+    "decide_accounting_donor_terms.command_id":
+      "private.accounting_terms_decisions:command_id",
     "create_crm_note.request_id": "public.crm_command_logs:request_id",
     "disable_workspace_guide.command_id":
       "public.workspace_guide_disables:command_id",
@@ -488,6 +497,8 @@ const VALUES = new Map<string, Json>(
     "correct_posted_gift.revision": 0,
     "claim_eve_session_ownership_for_session.initiator_type":
       "authenticated_admin",
+    "read_accounting_release_review.period_start": null,
+    "read_accounting_releases.before_sequence": null,
     "create_crm_note.linked_record_type": "donor_profile",
     "create_eve_admin_memory_entry.scope_type": "admin_private",
     "create_field_support_assignment.currency": "usd",
@@ -498,6 +509,11 @@ const VALUES = new Map<string, Json>(
     "create_organization_fund.restriction_class": "unrestricted",
     "create_worker.alias_is_pseudonym": false,
     "create_worker.public_alias": null,
+    "decide_accounting_donor_terms.donor_restriction":
+      "with_donor_restrictions",
+    "decide_accounting_donor_terms.held_as": "own",
+    "decide_accounting_donor_terms.support_condition": "unconditional",
+    "decide_accounting_donor_terms.terms_key": "no_words_saved",
     "crm_donor_giving_keys.after_value": "9000000000000000",
     "crm_donor_giving_keys.sort": "total_given",
     "crm_donors_by_giving.after_value": "9000000000000000",

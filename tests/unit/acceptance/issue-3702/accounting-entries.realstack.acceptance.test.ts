@@ -1728,6 +1728,38 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       });
     });
 
+    it("takes no new activity through an adjustment of an entry that used it", async () => {
+      await inBooks(db, async (books) => {
+        const { org, general, relief } = books;
+        const id = await posted(db, org, entryOf(books));
+        await expect(
+          change(db, org, retiring(org, books.bank)),
+        ).resolves.toMatchObject(APPLIED);
+
+        const adjusting = (extra: JsonObject) =>
+          entryOf(books, {
+            ...extra,
+            correction: "adjustment",
+            corrects_entry_id: id,
+          });
+
+        const asked: [JsonObject, number[]][] = [
+          [{ lines: spending(books, general, 100) }, [2]],
+          [paying(books, [100], relief), [1]],
+          [paying(books, [12_501]), [1]],
+        ];
+
+        for (const [extra, places] of asked) {
+          await expect(
+            post(db, org, adjusting(extra)),
+            JSON.stringify(extra),
+          ).resolves.toEqual(onLines(...places));
+        }
+
+        await posted(db, org, adjusting(paying(books, [500])));
+      });
+    });
+
     it("counts everything posted to it, whatever the date of the entry", async () => {
       await inBooks(db, async (books) => {
         await retired(books);

@@ -25,10 +25,11 @@
 -- 5. A retired expense account settles by function and region within a Fund. What
 --    leaves must stand there, and no more may come in than leaves. So a shared cost
 --    that still stands on a retired account can be shared out. Where the pool of one
---    month was taken back in a later month, nothing stands there any more, and an
---    ordinary entry is refused in both. A further correction of the later entry, dated
---    in the first month, shares the cost out there; an ordinary entry then empties the
---    later month. Every other account settles as before.
+--    month was taken back in a later month, nothing stands there any more, and both
+--    months refuse to share it out. The exact reversal of the later entry, dated in
+--    its own month, puts the cost back. It can then be shared out in the first month,
+--    and what was taken back is entered again under the functions it was shared to.
+--    An exact reversal and every other account settle as before.
 -- 6. private.native_shared_cost_left(...): what a month still holds in a shared-cost
 --    pool, by Fund, account and region. A pool is emptied in its own month: an
 --    opposite amount in another month or region hides nothing.
@@ -532,12 +533,7 @@ BEGIN
          AND a.account_role = COALESCE(v_line.account_role, a.account_role);
 
       IF v_retired THEN
-        SELECT EXISTS (
-                 SELECT 1 FROM private.accounting_entry_lines AS o
-                  WHERE o.tenant_id = p_tenant_id
-                    AND o.entry_id = v_original.id
-                    AND o.account_id = v_account
-               )
+        SELECT entry.correction IS NOT DISTINCT FROM 'reversal'
                OR COALESCE((
                  SELECT (pg_catalog.sum(m.net) <= 0
                          AND pg_catalog.bool_and(m.settles) FILTER (WHERE m.net < 0))
