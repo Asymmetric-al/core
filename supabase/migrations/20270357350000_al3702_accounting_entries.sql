@@ -29,9 +29,10 @@
 --    corrects. An entry is corrected once, so a chain never forks; the next
 --    correction names the last entry of the chain. An entry from a source fact is not
 --    corrected by hand. Nothing posts such an entry yet.
---    A retired account still settles. It takes a line of a correction of an entry
---    that used it, and lines that bring its balance in that Fund toward zero and not
---    past it, counted for the entry as a whole. The balance is that of everything
+--    A retired account still settles. It takes the exact reversal of an entry that
+--    used it, and otherwise only lines that bring its balance in that Fund toward
+--    zero and not past it, counted for the entry as a whole, also in an entry that
+--    adjusts an older one. The balance is that of everything
 --    posted to it, whatever the date: the accepted text names none, and a balance at
 --    the entry's date could be settled twice.
 -- 8. private.accounting_account_is_used(uuid, uuid) is now true for an account with a
@@ -812,12 +813,7 @@ BEGIN
          AND a.account_role = COALESCE(v_line.account_role, a.account_role);
 
       IF v_retired THEN
-        SELECT EXISTS (
-                 SELECT 1 FROM private.accounting_entry_lines AS o
-                  WHERE o.tenant_id = p_tenant_id
-                    AND o.entry_id = v_original.id
-                    AND o.account_id = v_account
-               )
+        SELECT entry.correction IS NOT DISTINCT FROM 'reversal'
                OR COALESCE(
                  asked.net * held.net < 0
                  AND pg_catalog.abs(asked.net) <= pg_catalog.abs(held.net), FALSE)

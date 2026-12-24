@@ -54,7 +54,8 @@ export interface ChangeRules<Change, Shown, Answer = void> {
 }
 
 export interface Attempts<Change> {
-  idOf: (change: Change) => string;
+  next: (change: Change) => { commandId: string; unsure: boolean };
+  lose: (change: Change) => void;
   forget: (change: Change) => void;
 }
 
@@ -151,6 +152,7 @@ export function useChange<Change, Shown, Answer = void>(
     id: "",
     versions: new Map<string, Change>(),
     unsure: false,
+    lost: false,
   });
 
   const [announced, setAnnounced] = useState<string | null>(null);
@@ -183,7 +185,12 @@ export function useChange<Change, Shown, Answer = void>(
 
   const forget = (change: Change) => {
     attempts?.forget(change);
-    request.current = { id: "", versions: new Map(), unsure: false };
+    request.current = {
+      id: "",
+      versions: new Map(),
+      unsure: false,
+      lost: false,
+    };
   };
 
   const mutation = useMutation({
@@ -202,7 +209,9 @@ export function useChange<Change, Shown, Answer = void>(
       const used = isUsedForSomethingElse(error);
 
       if (lost) {
+        attempts?.lose(sent.change);
         request.current.unsure = true;
+        request.current.lost = true;
       } else if (used || !sent.unsure) {
         forget(sent.change);
       }
@@ -226,17 +235,13 @@ export function useChange<Change, Shown, Answer = void>(
 
   const nextAttempt = (change: Change): Attempt<Change> => {
     if (attempts) {
-      return {
-        change,
-        commandId: attempts.idOf(change),
-        earlier: [],
-        unsure: false,
-      };
+      return { change, ...attempts.next(change), earlier: [] };
     }
 
     const content = JSON.stringify(change);
     const { id, versions, unsure } = request.current;
     const same = unsure || versions.has(content);
+    const lost = same && request.current.lost;
     const commandId = same ? id : crypto.randomUUID();
     const earlier = new Map(same ? versions : []);
     earlier.delete(content);
@@ -244,10 +249,11 @@ export function useChange<Change, Shown, Answer = void>(
     request.current = {
       id: commandId,
       versions: new Map([...earlier, [content, change]]),
-      unsure,
+      unsure: lost,
+      lost,
     };
 
-    return { change, commandId, earlier: [...earlier.values()], unsure };
+    return { change, commandId, earlier: [...earlier.values()], unsure: lost };
   };
 
   const send = (change: Change) => {

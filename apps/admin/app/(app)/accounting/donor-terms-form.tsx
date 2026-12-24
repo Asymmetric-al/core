@@ -49,7 +49,7 @@ function WhatItDoes({ draft }: { draft: Draft }) {
           to your books now.
         </li>
         <li>
-          You can decide again later. Gifts already in your books stay as they
+          You can decide again later. Gifts you already released stay as they
           are.
         </li>
         {waits ? (

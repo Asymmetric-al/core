@@ -104,18 +104,28 @@ const keyOf = ({ legalEntityId, entry }: EntryToPost) =>
   JSON.stringify([legalEntityId, entry]);
 
 export function unansweredPostings(): Attempts<EntryToPost> {
-  const ids = new Map<string, string>();
+  const kept = new Map<string, { commandId: string; unsure: boolean }>();
+
+  const attemptOf = (change: EntryToPost) => {
+    const key = keyOf(change);
+
+    const attempt = kept.get(key) ?? {
+      commandId: crypto.randomUUID(),
+      unsure: false,
+    };
+
+    kept.set(key, attempt);
+
+    return attempt;
+  };
 
   return {
-    idOf: (change) => {
-      const key = keyOf(change);
-      const id = ids.get(key) ?? crypto.randomUUID();
-      ids.set(key, id);
-
-      return id;
+    next: attemptOf,
+    lose: (change) => {
+      kept.set(keyOf(change), { ...attemptOf(change), unsure: true });
     },
     forget: (change) => {
-      ids.delete(keyOf(change));
+      kept.delete(keyOf(change));
     },
   };
 }
