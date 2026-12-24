@@ -244,6 +244,29 @@ function OpeningContent({
   const place = useMemo(() => headingAt(focusOn, linesId), [focusOn, linesId]);
   const between = useBetween(`${id}-between`, review);
 
+  const landing = useRef(false);
+
+  const land = () => {
+    const { activeElement, body } = document;
+    const adrift = activeElement === body || activeElement?.id === linesId;
+
+    if (landing.current && adrift) {
+      place.current?.focus();
+    }
+
+    if (place.current?.id === focusOn) {
+      landing.current = false;
+    }
+  };
+
+  const landOnNewest = useEffectEvent(land);
+
+  useEffect(() => {
+    if (review.preparation > 0) {
+      landOnNewest();
+    }
+  }, [review.preparation]);
+
   const close = () => {
     setEditing(null);
     between.forget();
@@ -252,13 +275,8 @@ function OpeningContent({
       setOldBooksSaved((count) => count + 1);
     }
 
-    requestAnimationFrame(() => {
-      const { activeElement, body } = document;
-
-      if (activeElement === body || activeElement?.id === linesId) {
-        place.current?.focus();
-      }
-    });
+    landing.current = true;
+    requestAnimationFrame(land);
   };
 
   const { sending, problem, saved, reset } = useChange(

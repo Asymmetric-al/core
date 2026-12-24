@@ -721,6 +721,21 @@ describe("AL-3702: the lines of an opening", () => {
     expect(view.getAllByText("$1,250.00 debit").length).toBeGreaterThan(0);
   });
 
+  it("moves to the new line also when the page shows it only later", async () => {
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => {
+      draw(0);
+
+      return 0;
+    });
+    keep();
+    const view = await opening();
+    click(view, "Add a line");
+    await pick(view, "Account", "1000 Bank account");
+    click(view, "Save line");
+    await focused(/^Line 1 1000 Bank account$/u);
+    expect(sent).toHaveLength(1);
+  });
+
   it("offers no account that starts at zero, and none that only takes bills from their own records", async () => {
     keep();
     const view = await opening();
