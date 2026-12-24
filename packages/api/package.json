@@ -122,6 +122,8 @@
     "./admin/accounting": "./src/admin/accounting/index.ts",
     "./admin/accounting/answer": "./src/admin/accounting/answer.ts",
     "./admin/accounting/books": "./src/admin/accounting/books.ts",
+    "./admin/accounting/mapping": "./src/admin/accounting/mapping.ts",
+    "./admin/accounting/mapping-answer": "./src/admin/accounting/mapping-answer.ts",
     "./admin/accounting/policy": "./src/admin/accounting/policy.ts",
     "./field-accounts": "./src/field-accounts/index.ts",
     "./field-accounts/answer": "./src/field-accounts/answer.ts",

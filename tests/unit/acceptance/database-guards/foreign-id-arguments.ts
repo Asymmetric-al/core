@@ -219,6 +219,8 @@ const NEW_ROW_ID = new Map(
     override_id: "public.eve_budget_emergency_overrides",
     "abandon_native_books.command_id":
       "private.accounting_native_decisions:command_id",
+    "activate_accounting_fund_mapping.command_id":
+      "private.accounting_mapping_versions:command_id",
     "add_partner.idempotency_key": "public.crm_command_logs:idempotency_key",
     "add_partner.request_id": "public.crm_command_logs:request_id",
     "apply_posted_gift_item.command": "private.posted_item_commands:command_id",

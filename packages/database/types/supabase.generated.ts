@@ -17589,6 +17589,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      activate_accounting_fund_mapping: {
+        Args: {
+          p_changes: Json | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_version: number | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       activate_domain: {
         Args: { p_host: string | null; p_tenant_id: string };
         Returns: Json;
@@ -21847,6 +21859,10 @@ export type Database = {
         Returns: Json;
       };
       read_accounting_doorway: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_fund_mapping: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };

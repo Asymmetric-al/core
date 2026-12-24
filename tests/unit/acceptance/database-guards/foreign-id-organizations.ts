@@ -1150,6 +1150,61 @@ async function seedMembership(
   );
 }
 
+async function insertFundMapping(db: pg.Client, organization: Organization) {
+  const { side, rows, marker } = organization;
+
+  const destination = {
+    destination: "core_ledger",
+    source_family: "posted_contributions",
+    contract_version: 1,
+  };
+
+  const assignment = {
+    missionary_id: seededRow(organization, "public.missionaries").id,
+    fund_id: seededRow(organization, "closed fund").id,
+  };
+
+  const content = JSON.stringify({
+    ...destination,
+    policy: { version: 1 },
+    note: `${marker} mapping`,
+    assignments: [assignment],
+  });
+
+  const inserted = await db.query(
+    `WITH new_version AS (
+       INSERT INTO private.accounting_mapping_versions
+         (tenant_id, legal_entity_id, destination, source_family, version, replaces_version,
+          contract_version, policy_version, content, content_sha256, effective_from,
+          activated_at, activated_by, activated_by_assignment_id, command_id)
+       VALUES ($1, $2, $3, $4, 1, 0, $5, 1, $6, $7, now(), now(), $8, $9, $10)
+       RETURNING *
+     ), new_assignment AS (
+       INSERT INTO private.accounting_mapping_assignments
+         (tenant_id, legal_entity_id, destination, source_family, version, missionary_id, fund_id)
+       VALUES ($1, $2, $3, $4, 1, $11, $12)
+       RETURNING *
+     )
+     SELECT to_jsonb(new_version) AS version, to_jsonb(new_assignment) AS assignment
+       FROM new_version, new_assignment`,
+    [
+      side.tenant,
+      side.entity,
+      ...Object.values(destination),
+      content,
+      createHash("sha256").update(content).digest("hex"),
+      organization.staff.user,
+      organization.staff.assignment,
+      randomUUID(),
+      ...Object.values(assignment),
+    ],
+  );
+
+  const { version, assignment: assigned } = readRow(inserted.rows[0]);
+  rows.set("private.accounting_mapping_versions", readRow(version));
+  rows.set("private.accounting_mapping_assignments", readRow(assigned));
+}
+
 async function postGift(
   db: pg.Client,
   { side, operator }: Organization,
@@ -1476,6 +1531,7 @@ async function seedOrganization(
   };
 
   await insertNamed(NAMED_ROWS);
+  await insertFundMapping(db, organization);
 
   let refusals = new Map<string, string>();
   let waiting = [...tables.keys()].filter((t) => !organization.rows.has(t));
