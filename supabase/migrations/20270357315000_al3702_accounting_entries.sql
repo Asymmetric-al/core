@@ -6,13 +6,15 @@
 --    entry keeps its canonical text and the digest of it. A line has one side, a
 --    positive whole number of cents, a Fund and an account with its role.
 -- 2. What the database refuses for every role and tool. While a row is written: a
---    line for an entry of an earlier transaction, or beyond the lines its text
---    names. At commit: an entry that does not balance in total or within a Fund,
---    whose rows differ from its text, whose books are not the present ones, whose
---    date is before the opening or in a hard-closed period, whose accounts or Funds
---    are not those of the books, that uses a role its origin may not use, or that is
---    no true correction of the entry it names. Always: a change, a removal, a
---    truncate. Each trigger is ENABLE ALWAYS, so a replica session keeps them.
+--    line for an entry posted before this transaction began, or beyond the lines its
+--    text names; within them the primary key leaves no place. At commit: an entry
+--    that does not balance in total or within a Fund, whose rows differ from its
+--    text, whose books are not the present ones, whose date is before the opening or
+--    in a hard-closed period, whose accounts or Funds are not those of the books,
+--    that uses a role its origin may not use, that corrects itself or an entry that
+--    is not in these books, or that is no true correction of the entry it names.
+--    Always: a change, a removal, a truncate. Each trigger is ENABLE ALWAYS, so a
+--    replica session keeps them.
 -- 3. private.native_entry_content(...): the one place that builds the text. The
 --    posting writes it and the commit check builds it again from the rows.
 -- 4. private.native_entry_role_problem(...): which roles an entry may use, by origin.
@@ -27,6 +29,11 @@
 --    corrects. An entry is corrected once, so a chain never forks; the next
 --    correction names the last entry of the chain. An entry from a source fact is not
 --    corrected by hand. Nothing posts such an entry yet.
+--    A retired account still settles. It takes a line of a correction of an entry
+--    that used it, and lines that bring its balance in that Fund toward zero and not
+--    past it, counted for the entry as a whole. The balance is that of everything
+--    posted to it, whatever the date: the accepted text names none, and a balance at
+--    the entry's date could be settled twice.
 -- 8. private.accounting_account_is_used(uuid, uuid) is now true for an account with a
 --    line, so its role no longer changes.
 -- 9. Four human commands with their public wrappers: read_accounting_entries and
@@ -50,13 +57,18 @@
 -- Locks. A posting takes the locks of #3702's books commands in their order: tenant
 -- row FOR SHARE, assignment FOR SHARE, accounting_books:<tenant> exclusive, the
 -- approval policy (key 2896) shared, accounting_policy:<tenant> shared. It reads what
--- it decides on after the last of them. The commit check takes accounting_books
--- shared by itself, so a row that did not come through the command still waits for a
--- close. Nothing in giving takes these locks. A line's foreign key holds its Fund FOR
--- KEY SHARE until the posting commits, as a gift does. This file takes SHARE ROW
--- EXCLUSIVE on public.tenants, public.funds, private.accounting_destinations and
--- private.accounting_accounts while the empty tables are created. lock_timeout = '5s'
--- stops rather than queue behind traffic.
+-- it decides on after the last of them, and then takes the clock for posted_at, so an
+-- entry that waited is dated after the one it waited for.
+-- A caller of private.post_native_entry takes accounting_books:<tenant> exclusively
+-- before the approval policy, accounting_policy and Fund mapping locks, or posts in a
+-- transaction of its own. One that holds accounting_books shared can deadlock with a
+-- policy confirmation or a preview. The slice that posts gifts decides which.
+-- The commit check takes accounting_books shared by itself, so a row that did not come
+-- through the command still waits for a close. Nothing in giving takes these locks. A
+-- line's foreign key holds its Fund FOR KEY SHARE until the posting commits, as a gift
+-- does. This file takes SHARE ROW EXCLUSIVE on public.tenants, public.funds,
+-- private.accounting_destinations and private.accounting_accounts while the empty
+-- tables are created. lock_timeout = '5s' stops rather than queue behind traffic.
 --
 -- Recovery. The whole file is one transaction, so a run that fails leaves nothing
 -- behind and can run again as it is. After a run that committed, a second run stops
@@ -308,7 +320,7 @@ BEGIN
     SELECT 1 FROM private.accounting_entries AS e
      WHERE e.tenant_id = NEW.tenant_id
        AND e.id = NEW.entry_id
-       AND e.posted_at = pg_catalog.transaction_timestamp()
+       AND e.posted_at BETWEEN pg_catalog.transaction_timestamp() AND pg_catalog.clock_timestamp()
        AND NEW.ordinal <= pg_catalog.jsonb_array_length(e.content::JSONB -> 'lines')
   ) THEN
     RAISE EXCEPTION 'accounting_entry_closed'
@@ -442,7 +454,16 @@ BEGIN
   IF NEW.corrects_entry_id IS NOT NULL THEN
     SELECT * INTO v_original
       FROM private.accounting_entries AS e
-     WHERE e.tenant_id = NEW.tenant_id AND e.id = NEW.corrects_entry_id;
+     WHERE e.tenant_id = NEW.tenant_id
+       AND e.legal_entity_id = NEW.legal_entity_id
+       AND e.native_preparation = NEW.native_preparation
+       AND e.id = NEW.corrects_entry_id
+       AND e.id <> NEW.id;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'accounting_entry_corrects_unknown'
+        USING ERRCODE = '23514';
+    END IF;
 
     IF NEW.origin = 'by_hand' AND v_original.origin = 'source_fact' THEN
       RAISE EXCEPTION 'accounting_entry_from_source'
@@ -666,6 +687,9 @@ DECLARE
   v_problem TEXT;
   v_role TEXT;
   v_account UUID;
+  v_asked JSONB;
+  v_retired BOOLEAN;
+  v_settles BOOLEAN;
   v_restrictions TEXT[];
   v_restriction TEXT;
 BEGIN
@@ -712,7 +736,8 @@ BEGIN
     pg_catalog.sha256(pg_catalog.convert_to(p_request::TEXT, 'UTF8')), 'hex');
 
   v_problem := CASE
-    WHEN entry.reason IS NULL AND p_origin <> 'source_fact' THEN 'reason_missing'
+    WHEN entry.reason IS NULL
+      AND (p_origin <> 'source_fact' OR (p_person).actor_id IS NOT NULL) THEN 'reason_missing'
     WHEN pg_catalog.char_length(entry.reason) > 500 THEN 'reason_too_long'
     WHEN entry.reason ~ '[[:cntrl:]]' THEN 'reason_malformed'
   END;
@@ -762,27 +787,55 @@ BEGIN
     END);
   END IF;
 
+  v_asked := CASE WHEN entry.correction = 'reversal'
+    THEN private.native_entry_reversed_lines(p_tenant_id, v_original.id)
+    ELSE p_request -> 'lines' END;
+
   FOR v_line IN
     SELECT l.*
-      FROM pg_catalog.jsonb_to_recordset(
-        CASE WHEN entry.correction = 'reversal'
-          THEN private.native_entry_reversed_lines(p_tenant_id, v_original.id)
-          ELSE p_request -> 'lines' END
-      ) AS l(ordinal INTEGER, account_id UUID, account_role TEXT, debit_amount BIGINT,
+      FROM pg_catalog.jsonb_to_recordset(v_asked) AS l(ordinal INTEGER, account_id UUID, account_role TEXT, debit_amount BIGINT,
              credit_amount BIGINT, fund_id UUID, donor_restriction TEXT)
      ORDER BY l.ordinal
   LOOP
     v_role := v_line.account_role;
     v_account := v_line.account_id;
     v_restriction := v_line.donor_restriction;
+    v_settles := FALSE;
 
     IF v_account IS NOT NULL THEN
-      SELECT a.account_role INTO v_role
+      SELECT a.account_role, a.retired_at IS NOT NULL INTO v_role, v_retired
         FROM private.accounting_accounts AS a
        WHERE a.tenant_id = p_tenant_id
          AND a.legal_entity_id = p_legal_entity_id
          AND a.native_preparation = v_gate.native_preparation
-         AND a.account_id = v_account;
+         AND a.account_id = v_account
+         AND a.account_role = COALESCE(v_line.account_role, a.account_role);
+
+      IF v_retired THEN
+        SELECT EXISTS (
+                 SELECT 1 FROM private.accounting_entry_lines AS o
+                  WHERE o.tenant_id = p_tenant_id
+                    AND o.entry_id = v_original.id
+                    AND o.account_id = v_account
+               )
+               OR COALESCE(
+                 asked.net * held.net < 0
+                 AND pg_catalog.abs(asked.net) <= pg_catalog.abs(held.net), FALSE)
+          INTO v_settles
+          FROM (
+            SELECT pg_catalog.sum(COALESCE(l.debit_amount, -l.credit_amount)) AS net
+              FROM pg_catalog.jsonb_to_recordset(v_asked) AS l(
+                account_id UUID, debit_amount BIGINT, credit_amount BIGINT, fund_id UUID)
+             WHERE l.account_id = v_account AND l.fund_id = v_line.fund_id
+          ) AS asked
+          CROSS JOIN (
+            SELECT pg_catalog.sum(COALESCE(o.debit_amount, -o.credit_amount)) AS net
+              FROM private.accounting_entry_lines AS o
+             WHERE o.tenant_id = p_tenant_id
+               AND o.account_id = v_account
+               AND o.fund_id = v_line.fund_id
+          ) AS held;
+      END IF;
     END IF;
 
     v_problem := CASE WHEN v_role IS NULL THEN 'account_unknown'
@@ -791,12 +844,7 @@ BEGIN
     IF v_problem IS NULL THEN
       SELECT * INTO v_taken
         FROM private.native_posting_admission(
-          p_tenant_id, p_legal_entity_id, v_role, v_account, EXISTS (
-            SELECT 1 FROM private.accounting_entry_lines AS o
-             WHERE o.tenant_id = p_tenant_id
-               AND o.entry_id = v_original.id
-               AND o.account_id = v_account
-          ), ARRAY[]::TEXT[]);
+          p_tenant_id, p_legal_entity_id, v_role, v_account, v_settles, ARRAY[]::TEXT[]);
 
       IF v_taken.status = 'admitted' THEN
         v_account := v_taken.account_id;
@@ -897,6 +945,7 @@ BEGIN
         SELECT pg_catalog.jsonb_object_agg(a.account_id, a.revision)
           FROM private.accounting_accounts AS a
          WHERE a.tenant_id = p_tenant_id
+           AND a.legal_entity_id = p_legal_entity_id
            AND a.account_id IN (
              SELECT l.account_id
                FROM pg_catalog.jsonb_to_recordset(lines) AS l(account_id UUID))
@@ -906,6 +955,7 @@ BEGIN
                  f.name, f.restriction_class, f.is_active))
           FROM public.funds AS f
          WHERE f.tenant_id = p_tenant_id
+           AND f.legal_entity_id = p_legal_entity_id
            AND f.id IN (
              SELECT l.fund_id
                FROM pg_catalog.jsonb_to_recordset(lines) AS l(fund_id UUID))
@@ -997,7 +1047,7 @@ BEGIN
   v_entry := v_check.entry;
   v_entry.id := pg_catalog.gen_random_uuid();
   v_entry.command_id := p_command_id;
-  v_entry.posted_at := pg_catalog.transaction_timestamp();
+  v_entry.posted_at := pg_catalog.clock_timestamp();
   v_entry.posted_by := (p_person).actor_id;
   v_entry.posted_by_assignment_id := (p_person).assignment_id;
   v_entry.content := private.native_entry_content(v_entry, v_check.lines);
@@ -1055,9 +1105,9 @@ GRANT EXECUTE ON FUNCTION private.post_native_entry(UUID, UUID, TEXT, tenant_gua
   TO tenant_guard;
 
 COMMENT ON FUNCTION private.post_native_entry(UUID, UUID, TEXT, tenant_guard.command_context, JSONB, TEXT, UUID, UUID) IS
-  'The one way an entry reaches Native books. The caller has already checked the person''s right and resolved the Legal Entity. p_basis_sha256 is the digest of the preview; a source that has none passes NULL (AL-3702).';
+  'The one way an entry reaches Native books. The caller has already checked the person''s right and resolved the Legal Entity. p_basis_sha256 is the digest of the preview; a source that has none passes NULL. The caller takes accounting_books:<tenant> exclusively before it takes the approval policy lock, the accounting policy lock or a lock on the mapping of Funds, or it posts in a transaction of its own. A caller that already holds accounting_books shared can deadlock with a policy confirmation or a preview (AL-3702).';
 
-CREATE FUNCTION private.native_entry_shown(p_tenant_id UUID, p_lines JSONB)
+CREATE FUNCTION private.native_entry_shown(p_entry private.accounting_entries, p_lines JSONB)
 RETURNS JSONB
 LANGUAGE sql
 STABLE
@@ -1070,9 +1120,15 @@ AS $$
         ordinal INTEGER, account_id UUID, account_role TEXT, debit_amount BIGINT,
         credit_amount BIGINT, fund_id UUID, donor_restriction TEXT)
       LEFT JOIN private.accounting_accounts AS a
-        ON a.tenant_id = p_tenant_id AND a.account_id = l.account_id
+        ON a.tenant_id = (p_entry).tenant_id
+       AND a.legal_entity_id = (p_entry).legal_entity_id
+       AND a.native_preparation = (p_entry).native_preparation
+       AND a.account_id = l.account_id
       LEFT JOIN public.funds AS f
-        ON f.tenant_id = p_tenant_id AND f.id = l.fund_id AND f.fund_kind <> 'missionary'
+        ON f.tenant_id = (p_entry).tenant_id
+       AND f.legal_entity_id = (p_entry).legal_entity_id
+       AND f.id = l.fund_id
+       AND f.fund_kind <> 'missionary'
   )
   SELECT pg_catalog.jsonb_build_object(
     'lines', (
@@ -1098,13 +1154,13 @@ AS $$
   );
 $$;
 
-ALTER FUNCTION private.native_entry_shown(UUID, JSONB) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.native_entry_shown(UUID, JSONB)
+ALTER FUNCTION private.native_entry_shown(private.accounting_entries, JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.native_entry_shown(private.accounting_entries, JSONB)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.native_entry_shown(UUID, JSONB) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.native_entry_shown(private.accounting_entries, JSONB) TO tenant_guard;
 
-COMMENT ON FUNCTION private.native_entry_shown(UUID, JSONB) IS
-  'Lines of an entry with the present number and name of each account and the name of each Fund, and the totals of each Fund (AL-3702).';
+COMMENT ON FUNCTION private.native_entry_shown(private.accounting_entries, JSONB) IS
+  'Lines of an entry with the present number and name of each account and the name of each Fund, and the totals of each Fund. An account or a Fund that is not of the books of the entry has no number and no name (AL-3702).';
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -1293,7 +1349,7 @@ BEGIN
     'posted_at', v_entry.posted_at,
     'posted_by_name', NULLIF(
       private.profile_display_name(v_entry.posted_by), v_entry.posted_by::TEXT)
-  ) || private.native_entry_shown(v_ctx.tenant_id, (
+  ) || private.native_entry_shown(v_entry, (
     SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(l))
       FROM private.accounting_entry_lines AS l
      WHERE l.tenant_id = v_ctx.tenant_id AND l.entry_id = v_entry.id
@@ -1349,7 +1405,7 @@ BEGIN
     'preview_sha256', v_check.basis_sha256,
     'amount', (v_check.entry).amount,
     'refusals', v_check.refusals
-  ) || private.native_entry_shown(v_ctx.tenant_id, v_check.lines);
+  ) || private.native_entry_shown(v_check.entry, v_check.lines);
 END;
 $$;
 

@@ -8,7 +8,7 @@
     "private.native_entry_request(jsonb) EXECUTE",
     "private.native_entry_reversed_lines(uuid,uuid) EXECUTE",
     "private.native_entry_role_problem(text,text) EXECUTE",
-    "private.native_entry_shown(uuid,jsonb) EXECUTE",
+    "private.native_entry_shown(private.accounting_entries,jsonb) EXECUTE",
     "private.post_native_entry(uuid,uuid,text,tenant_guard.command_context,jsonb,text,uuid,uuid) EXECUTE"
   ]
 }

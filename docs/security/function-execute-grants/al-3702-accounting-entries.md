@@ -11,7 +11,7 @@
 | `private.native_entry_request(jsonb)`                                                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.native_entry_check(uuid, uuid, text, tenant_guard.command_context, jsonb)`                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.post_native_entry(uuid, uuid, text, tenant_guard.command_context, jsonb, text, uuid, uuid)` | INVOKER  | `postgres` (owner), `tenant_guard`      |
-| `private.native_entry_shown(uuid, jsonb)`                                                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.native_entry_shown(private.accounting_entries, jsonb)`                                      | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.read_accounting_entries(uuid, uuid, date, uuid, uuid, uuid)`                           | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.read_accounting_entry(uuid, uuid, uuid)`                                               | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.preview_accounting_entry(uuid, uuid, jsonb)`                                           | DEFINER  | `tenant_guard` (owner), `authenticated` |

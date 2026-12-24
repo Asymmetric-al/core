@@ -26,7 +26,7 @@ DROP FUNCTION tenant_guard.preview_accounting_entry(UUID, UUID, JSONB);
 DROP FUNCTION tenant_guard.read_accounting_entry(UUID, UUID, UUID);
 DROP FUNCTION tenant_guard.read_accounting_entries(UUID, UUID, DATE, UUID, UUID, UUID);
 RESET ROLE;
-DROP FUNCTION private.native_entry_shown(UUID, JSONB);
+DROP FUNCTION private.native_entry_shown(private.accounting_entries, JSONB);
 DROP FUNCTION private.post_native_entry(UUID, UUID, TEXT, tenant_guard.command_context, JSONB, TEXT, UUID, UUID);
 DROP FUNCTION private.native_entry_check(UUID, UUID, TEXT, tenant_guard.command_context, JSONB);
 DROP FUNCTION private.native_entry_request(JSONB);

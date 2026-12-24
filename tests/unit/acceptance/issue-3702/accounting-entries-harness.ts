@@ -6,7 +6,11 @@ import type { Client } from "pg";
 
 import { createAccountingOperationsService } from "../../../../packages/api/src/admin/accounting/service";
 import { rpcFetch } from "../../packages/api/admin/organization-funds-fixture";
-import { callerOf } from "../issue-1041/accounting-doorway-harness";
+import {
+  addEntity,
+  callerOf,
+  grantAllEntities,
+} from "../issue-1041/accounting-doorway-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import { asCaller, attempt, role } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
@@ -19,7 +23,7 @@ import {
   change,
 } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
-import { rowsOf, sha256 } from "./native-books-harness";
+import { rowsOf, sha256, startSetup } from "./native-books-harness";
 
 export const ENTRIES = "private.accounting_entries";
 
@@ -122,8 +126,8 @@ export function entriesServiceFor(db: Client, who: Staff) {
   );
 }
 
-export async function entryBooks(db: Client, monthsAgo = 4) {
-  const org = await booksSince(db, monthsAgo);
+export async function entryBooks(db: Client, started?: Org) {
+  const org = await booksSince(db, 4, started);
   const general = await addFund(db, org);
   const relief = await addFund(db, org);
   const bank = await accountFor(db, org, "bank");
@@ -134,6 +138,14 @@ export async function entryBooks(db: Client, monthsAgo = 4) {
 }
 
 export type Books = Awaited<ReturnType<typeof entryBooks>>;
+
+export async function neighbourBooks(db: Client, { org }: Books) {
+  const entity = await addEntity(db, org.tenant);
+  await grantAllEntities(db, org.finance);
+  await startSetup(db, org.tenant, entity, org.finance);
+
+  return await entryBooks(db, { ...org, entity });
+}
 
 export const line = (
   account: { id: string },
@@ -310,6 +322,8 @@ type PlantedLine = {
   accountRole?: string;
 };
 
+export const ITSELF = "itself";
+
 type Planted = {
   origin?: string;
   kind?: string;
@@ -382,7 +396,7 @@ export async function plant(
     date = LAST,
     preparation = 1,
     correction = null,
-    corrects = null,
+    corrects: named = null,
     lines,
     amount = lines.reduce((sum, { debit = 0 }) => sum + debit, 0),
     text = (content) => content,
@@ -393,6 +407,7 @@ export async function plant(
   await role(db, null);
   await db.query("SAVEPOINT planted");
   const id = randomUUID();
+  const corrects = named === ITSELF ? id : named;
   const person = origin === "source_fact" ? null : org.finance;
 
   const { rows } = await db.query(

@@ -41,6 +41,7 @@ import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   ENTRIES,
   ENTRY_CALLS,
+  ITSELF,
   LAST,
   LINES,
   SETTLE,
@@ -50,6 +51,7 @@ import {
   idsOf,
   line,
   listEntries,
+  neighbourBooks,
   plant,
   plantLines,
   plantedSpending,
@@ -476,6 +478,40 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         ).resolves.toMatchObject({
           ok: false,
           message: "accounting_entry_from_source",
+        });
+      });
+    });
+
+    it("refuses a correction of itself, or of an entry that is not in these books", async () => {
+      await inBooks(db, async (books) => {
+        const { org, general } = books;
+        const other = await neighbourBooks(db, books);
+        const theirs = await posted(db, other.org, entryOf(other));
+        const lines = plantedSpending(books, general);
+
+        for (const [mode, corrects] of [
+          ["origin", ITSELF],
+          ["replica", ITSELF],
+          ["replica", randomUUID()],
+          ["replica", theirs],
+        ] as const) {
+          await db.query(
+            "SELECT set_config('session_replication_role', $1, true)",
+            [mode],
+          );
+          await expect(
+            plant(db, org, { correction: "adjustment", corrects, lines }),
+            `${mode} ${corrects}`,
+          ).resolves.toMatchObject({
+            ok: false,
+            message: "accounting_entry_corrects_unknown",
+          });
+        }
+
+        await db.query("SET LOCAL session_replication_role = origin");
+        await expect(stored(db, org)).resolves.toEqual({
+          entries: 1,
+          lines: 2,
         });
       });
     });
@@ -1089,6 +1125,48 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       });
     });
 
+    it("asks a person who lets a source's entry in for a reason, and Core for none", async () => {
+      await inBooks(db, async (books) => {
+        const { org } = books;
+        const entry = entryOf(books, { reason: null });
+        await expect(
+          postFromSource(db, org, "source_fact", entry, org.finance),
+        ).resolves.toMatchObject({
+          ...refusedBy("reason_missing"),
+          refusals: [{ reason: "reason_missing" }],
+        });
+        await expect(
+          postFromSource(db, org, "source_fact", entry, null),
+        ).resolves.toMatchObject(APPLIED);
+        await db.query(SETTLE);
+      });
+    });
+
+    it("refuses a line whose account is not the kind the line says", async () => {
+      await inBooks(db, async (books) => {
+        const { org, general, bank, expense } = books;
+
+        const naming = (accountRole: string) =>
+          entryOf(books, {
+            lines: [
+              line(expense, general, "debit", 100, { account_role: "expense" }),
+              line(bank, general, "credit", 100, { account_role: accountRole }),
+            ],
+          });
+
+        await expect(
+          postFromSource(db, org, "source_fact", naming("other_asset"), null),
+        ).resolves.toMatchObject({
+          ...refusedBy("account_unknown"),
+          refusals: [{ reason: "account_unknown", line: 2 }],
+        });
+        await expect(
+          postFromSource(db, org, "source_fact", naming("bank"), null),
+        ).resolves.toMatchObject(APPLIED);
+        await db.query(SETTLE);
+      });
+    });
+
     it("lets only an opening touch net assets", async () => {
       await inBooks(db, async (books) => {
         const { org, general, bank } = books;
@@ -1337,6 +1415,34 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       });
     });
 
+    it("answers with the first entry when the same command comes with a newer preview", async () => {
+      await inBooks(db, async (books) => {
+        const { org, bank } = books;
+        const command = await posting(db, org, entryOf(books));
+        const first = readRow(await send(db, org, command));
+        await expect(
+          change(db, org, changing(org, bank, { p_name: "Main bank" })),
+        ).resolves.toMatchObject(APPLIED);
+        const again = await posting(db, org, entryOf(books));
+        expect(again.p_preview_sha256).not.toBe(command.p_preview_sha256);
+        await expect(
+          send(db, org, {
+            ...again,
+            p_command_id: command.p_command_id ?? null,
+          }),
+        ).resolves.toEqual({ ...first, outcome: "exact_replay" });
+        await expect(stored(db, org)).resolves.toEqual({
+          entries: 1,
+          lines: 2,
+        });
+        await expect(send(db, org, again)).resolves.toMatchObject(APPLIED);
+        await expect(stored(db, org)).resolves.toEqual({
+          entries: 2,
+          lines: 4,
+        });
+      });
+    });
+
     it("still answers the first result after its period has closed", async () => {
       await inBooks(db, async (books) => {
         const { org } = books;
@@ -1517,6 +1623,286 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         await expect(
           listEntries(db, books.org, { p_after_entry_id: id }),
         ).resolves.toEqual(refusedBy("entry_unknown"));
+      });
+    });
+  });
+
+  describe("a retired account", () => {
+    const paying = (
+      { bank, expense, general }: Books,
+      cents: number[],
+      fund = general,
+    ) => ({
+      lines: [
+        ...cents.map((amount) => line(bank, fund, "debit", amount)),
+        line(
+          expense,
+          fund,
+          "credit",
+          cents.reduce((sum, amount) => sum + amount, 0),
+        ),
+      ],
+    });
+
+    const retired = async (books: Books) => {
+      await posted(db, books.org, entryOf(books));
+      await expect(
+        change(db, books.org, retiring(books.org, books.bank)),
+      ).resolves.toMatchObject(APPLIED);
+    };
+
+    const onLines = (...places: number[]) => ({
+      ...refusedBy("account_retired"),
+      refusals: places.map((place) => ({
+        reason: "account_retired",
+        line: place,
+      })),
+    });
+
+    it("takes what brings its balance in that Fund to zero, in parts or at once, and not past it", async () => {
+      await inBooks(db, async (books) => {
+        const { org, bank, general, relief } = books;
+        await retired(books);
+
+        const sending = (extra: JsonObject) =>
+          post(db, org, entryOf(books, extra));
+
+        for (const [extra, places] of [
+          [paying(books, [12_501]), [1]],
+          [paying(books, [7000, 5501]), [1, 2]],
+          [paying(books, [100], relief), [1]],
+          [{ lines: spending(books, general, 100) }, [2]],
+          [
+            {
+              lines: [
+                line(bank, general, "debit", 100),
+                line(bank, general, "credit", 100),
+              ],
+            },
+            [1, 2],
+          ],
+        ] as const) {
+          await expect(sending(extra), JSON.stringify(extra)).resolves.toEqual(
+            onLines(...places),
+          );
+        }
+
+        await posted(db, org, entryOf(books, paying(books, [2000, 500])));
+        await expect(sending(paying(books, [10_001]))).resolves.toEqual(
+          onLines(1),
+        );
+        await posted(db, org, entryOf(books, paying(books, [10_000])));
+        await expect(sending(paying(books, [1]))).resolves.toEqual(onLines(1));
+      });
+    });
+
+    it("counts everything posted to it, whatever the date of the entry", async () => {
+      await inBooks(db, async (books) => {
+        await retired(books);
+        await posted(
+          db,
+          books.org,
+          entryOf(books, { ...paying(books, [12_500]), entry_date: FOURTH }),
+        );
+        await expect(
+          post(db, books.org, entryOf(books, paying(books, [1]))),
+        ).resolves.toEqual(onLines(1));
+      });
+    });
+
+    it("counts each Fund by itself when one entry settles two", async () => {
+      await inBooks(db, async (books) => {
+        const { org, general, relief } = books;
+        await posted(
+          db,
+          org,
+          entryOf(books, { lines: spending(books, relief, 500) }),
+        );
+        await retired(books);
+        const inGeneral = paying(books, [12_500]).lines;
+
+        const both = (cents: number) =>
+          post(
+            db,
+            org,
+            entryOf(books, {
+              lines: [...inGeneral, ...paying(books, [cents], relief).lines],
+            }),
+          );
+
+        await expect(both(501)).resolves.toEqual(onLines(3));
+        await expect(both(500)).resolves.toMatchObject(APPLIED);
+        await expect(
+          post(db, org, entryOf(books, paying(books, [1], general))),
+        ).resolves.toEqual(onLines(1));
+      });
+    });
+
+    it("settles the same way for an entry from a source", async () => {
+      await inBooks(db, async (books) => {
+        const { org } = books;
+        await retired(books);
+        await expect(
+          postFromSource(
+            db,
+            org,
+            "source_fact",
+            entryOf(books, paying(books, [12_501])),
+            null,
+          ),
+        ).resolves.toMatchObject(onLines(1));
+        await expect(
+          postFromSource(
+            db,
+            org,
+            "source_fact",
+            entryOf(books, paying(books, [12_500])),
+            null,
+          ),
+        ).resolves.toMatchObject(APPLIED);
+        await db.query(SETTLE);
+      });
+    });
+  });
+
+  describe("two legal entities of one organization", () => {
+    const inTwo = async (
+      run: (ours: Books, theirs: Books) => Promise<void>,
+    ) => {
+      await inBooks(db, async (ours) => {
+        const theirs = await neighbourBooks(db, ours);
+        await run(ours, theirs);
+      });
+    };
+
+    it("previews an account or a Fund of the other as unknown, with nothing it is called", async () => {
+      await inTwo(async (ours, theirs) => {
+        const entry = entryOf(ours, {
+          lines: [
+            line(ours.expense, theirs.general, "debit", 100),
+            line(theirs.bank, theirs.general, "credit", 100),
+          ],
+        });
+
+        const rename = async (word: string, revision: number) => {
+          await expect(
+            change(
+              db,
+              theirs.org,
+              changing(
+                theirs.org,
+                { ...theirs.bank, revision },
+                { p_name: `${word} bank` },
+              ),
+            ),
+          ).resolves.toMatchObject(APPLIED);
+          await role(db, null);
+          await db.query("UPDATE public.funds SET name = $2 WHERE id = $1", [
+            theirs.general,
+            `${word} fund`,
+          ]);
+        };
+
+        await rename("Secret", 1);
+        const shown = await previewed(db, ours.org, entry);
+        expect(shown).toMatchObject({
+          refusals: [
+            { reason: "fund_unknown", line: 1 },
+            { reason: "account_unknown", line: 2 },
+            { reason: "fund_unknown", line: 2 },
+          ],
+          lines: [
+            { account_number: ours.expense.number, fund_name: null },
+            {
+              account_role: null,
+              account_number: null,
+              account_name: null,
+              fund_name: null,
+            },
+          ],
+          funds: [{ fund_name: null }],
+        });
+        expect(JSON.stringify(shown)).not.toContain("Secret");
+        await rename("Hidden", 2);
+        await expect(previewed(db, ours.org, entry)).resolves.toEqual(shown);
+      });
+    });
+
+    it("corrects no entry of the other, and does not say that it exists", async () => {
+      await inTwo(async (ours, theirs) => {
+        const id = await posted(db, theirs.org, entryOf(theirs));
+
+        for (const entry of [
+          reversing(id),
+          entryOf(ours, { correction: "adjustment", corrects_entry_id: id }),
+        ]) {
+          await expect(post(db, ours.org, entry)).resolves.toEqual({
+            ...refusedBy("entry_unknown"),
+            refusals: [{ reason: "entry_unknown" }],
+          });
+        }
+      });
+    });
+
+    it("answers a command of one with a conflict for the other, and never with its entry", async () => {
+      await inTwo(async (ours, theirs) => {
+        const command = await posting(db, ours.org, entryOf(ours));
+        await expect(send(db, ours.org, command)).resolves.toMatchObject(
+          APPLIED,
+        );
+        await expect(
+          send(db, theirs.org, {
+            ...command,
+            p_legal_entity_id: theirs.org.entity,
+          }),
+        ).resolves.toEqual(CONFLICT);
+        await expect(stored(db, ours.org)).resolves.toEqual({
+          entries: 1,
+          lines: 2,
+        });
+      });
+    });
+
+    it("reads the entries of one only", async () => {
+      await inTwo(async (ours, theirs) => {
+        const mine = await posted(db, ours.org, entryOf(ours));
+        const id = await posted(db, theirs.org, entryOf(theirs));
+        await expect(idsOf(db, ours.org)).resolves.toEqual([mine]);
+        await expect(idsOf(db, theirs.org)).resolves.toEqual([id]);
+        await expect(
+          idsOf(db, ours.org, { p_fund_id: theirs.general }),
+        ).resolves.toEqual([]);
+        await expect(
+          idsOf(db, ours.org, { p_chart_entry_id: theirs.bank.id }),
+        ).resolves.toEqual([]);
+        await expect(readEntry(db, ours.org, id)).resolves.toEqual(
+          refusedBy("entry_unknown"),
+        );
+        await expect(
+          listEntries(db, ours.org, { p_after_entry_id: id }),
+        ).resolves.toEqual(refusedBy("entry_unknown"));
+      });
+    });
+
+    it("commits no line on an account or a Fund of the other", async () => {
+      await inTwo(async (ours, theirs) => {
+        for (const [lines, message] of [
+          [
+            plantedSpending(
+              { bank: theirs.bank, expense: ours.expense },
+              ours.general,
+            ),
+            "accounting_entry_account_not_in_books",
+          ],
+          [
+            plantedSpending(ours, theirs.general),
+            "accounting_entry_fund_not_in_books",
+          ],
+        ] as const) {
+          await expect(
+            plant(db, ours.org, { lines: [...lines] }),
+          ).resolves.toMatchObject({ ok: false, message });
+        }
       });
     });
   });
@@ -2043,6 +2429,106 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       );
     });
 
+    it("two settlements of a retired account that would each fit alone", async () => {
+      await twoSessions(
+        async ({ books, ...sessions }) => {
+          const { org, bank, expense, general } = books;
+
+          const settling = async () =>
+            await posting(
+              sessions.s1,
+              org,
+              entryOf(books, {
+                lines: [
+                  line(bank, general, "debit", 10_000),
+                  line(expense, general, "credit", 10_000),
+                ],
+              }),
+            );
+
+          const one = await settling();
+          const two = await settling();
+
+          await expect(
+            race(
+              send(sessions.s1, org, one),
+              async () => await send(sessions.s2, org, two),
+              sessions,
+            ),
+          ).resolves.toMatchObject([APPLIED, refusedBy("account_retired")]);
+        },
+        async (books) => {
+          await posted(db, books.org, entryOf(books));
+          await expect(
+            change(db, books.org, retiring(books.org, books.bank)),
+          ).resolves.toMatchObject(APPLIED);
+        },
+      );
+    });
+
+    it("dates a posting that waited after what it waited for, and still takes no later line", async () => {
+      await twoSessions(async ({ books, ...sessions }) => {
+        const { org, general } = books;
+        const { s1, s2, pid } = sessions;
+        const one = await posting(s1, org, entryOf(books));
+        const two = await posting(s1, org, entryOf(books));
+        const first = readRow(await send(s1, org, one));
+        const waiting = send(s2, org, two);
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+
+        const { moment } = readRow(
+          (await db.query("SELECT clock_timestamp()::text AS moment")).rows[0],
+        );
+
+        await expect(launch(s1, "COMMIT")).resolves.toMatchObject({ ok: true });
+        const second = readRow(await waiting);
+        expect(second).toMatchObject(APPLIED);
+        await role(s2, null);
+
+        const { rows } = await s2.query(
+          `SELECT posted_at > $3::timestamptz AS later
+             FROM ${ENTRIES} WHERE tenant_id = $1 AND id = $2`,
+          [org.tenant, second.entry_id, moment],
+        );
+
+        expect(rows).toEqual([{ later: true }]);
+
+        const extra = plantedSpending(books, general);
+
+        for (const mode of ["origin", "replica"]) {
+          await s2.query(
+            "SELECT set_config('session_replication_role', $1, true)",
+            [mode],
+          );
+
+          for (const [place, refusal] of [
+            [2, { message: "accounting_entry_closed" }],
+            [0, { code: "23505" }],
+          ] as const) {
+            await expect(
+              plantLines(
+                s2,
+                org.tenant,
+                readText(first.entry_id),
+                extra,
+                place,
+              ),
+              `${mode} after line ${place}`,
+            ).resolves.toMatchObject({ ok: false, ...refusal });
+          }
+        }
+
+        await s2.query("SET LOCAL session_replication_role = origin");
+        await expect(launch(s2, "COMMIT")).resolves.toMatchObject({ ok: true });
+        await inTx(db, async () => {
+          await expect(idsOf(db, org)).resolves.toEqual([
+            second.entry_id,
+            first.entry_id,
+          ]);
+        });
+      });
+    });
+
     it("one command sent twice", async () => {
       await twoSessions(async ({ books, ...sessions }) => {
         const { org } = books;
@@ -2119,7 +2605,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       );
     });
 
-    it("a changed approval policy waits for a posting that has read it", async () => {
+    it("a posting and a changed approval policy, in both orders", async () => {
       await twoSessions(async ({ books, s1, s2, pid }) => {
         const { org } = books;
         const command = await posting(s1, org, entryOf(books));
@@ -2136,6 +2622,25 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         await waiting;
         await s2.query("COMMIT");
       });
+      await twoSessions(async ({ books, ...sessions }) => {
+        const { org } = books;
+        const command = await posting(sessions.s1, org, entryOf(books));
+        await role(sessions.s1, null);
+        await sessions.s1.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended($1, 2896))",
+          [org.tenant],
+        );
+        await expect(
+          race(
+            askForTwo(sessions.s1, org.tenant, "separation_of_duties"),
+            async () => await send(sessions.s2, org, command),
+            sessions,
+          ),
+        ).resolves.toMatchObject([
+          undefined,
+          refusedBy("second_person_needed"),
+        ]);
+      });
     });
 
     it("lets a gift be posted while an entry is posted", async () => {
@@ -2145,7 +2650,21 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         await expect(send(s1, org, command)).resolves.toMatchObject(APPLIED);
         await s2.query("SET LOCAL lock_timeout = '2s'");
         const donor = await addDonor(s2, org.tenant);
-        await expect(postGift(s2, org, donor, LAST)).resolves.toBeUndefined();
+        await postGift(s2, org, donor, LAST);
+        await expect(
+          attempt(
+            s2,
+            `INSERT INTO public.posted_gift_lines
+               (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, amount)
+             SELECT tenant_id, id, legal_entity_id, currency, 1, $2, amount
+               FROM public.posted_gifts WHERE tenant_id = $1
+             RETURNING line_number`,
+            [org.tenant, books.general],
+          ),
+        ).resolves.toMatchObject({ ok: true, rows: [{ line_number: 1 }] });
+        await expect(
+          attempt(s2, "SET CONSTRAINTS ALL IMMEDIATE"),
+        ).resolves.toMatchObject({ ok: true });
         await s2.query("ROLLBACK");
         await s1.query("ROLLBACK");
       });
