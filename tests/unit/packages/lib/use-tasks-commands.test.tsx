@@ -34,6 +34,13 @@ afterEach(() => {
 const OPEN: TaskQuery = { view: "open" };
 const BOARD: TaskQuery = { view: "board" };
 
+const rendered = () =>
+  act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+  });
+
 async function shown(rows: Task[], query = OPEN) {
   const server = serveTaskApi(rows);
 
@@ -236,6 +243,7 @@ test("a failed move leaves the card where its later move puts it, and touches no
     completed.push(result.current.completeTask("other"));
   });
   await waitFor(() => expect(server.heldWrites).toHaveLength(2));
+  await waitFor(() => expect(status("card")).toBe("in_progress"));
   await act(async () => {
     server.heldWrites[1]?.answer(
       saved({ ...other, status: "completed", row_version: 2 }),
@@ -246,6 +254,7 @@ test("a failed move leaves the card where its later move puts it, and touches no
     );
     await moves[0];
   });
+  await rendered();
   expect(status("card")).toBe("in_progress");
   expect(status("other")).toBe("completed");
   await waitFor(() => expect(server.heldWrites).toHaveLength(3));
@@ -257,6 +266,50 @@ test("a failed move leaves the card where its later move puts it, and touches no
   });
   await waitFor(() => expect(status("card")).toBe("not_started"));
   expect(status("other")).toBe("completed");
+});
+
+test.each([
+  {
+    name: "goes where the move puts it when the move is saved",
+    answer: () => saved({ ...makeTask({ id: "card" }), row_version: 3 }),
+    end: "waiting",
+  },
+  {
+    name: "goes to Completed when the move fails",
+    answer: () => Response.json({ error: "Not now" }, { status: 503 }),
+    end: "completed",
+  },
+])("a card that is completed and then moved $name", async ({ answer, end }) => {
+  const card = makeTask({ id: "card" });
+  const { server, result } = await shown([card], BOARD);
+  const status = () => result.current.tasks[0]?.status;
+  server.holdWrites = true;
+  server.holdReads = true;
+  const completed: Promise<boolean>[] = [];
+  const moves: MoveResult[] = [];
+  act(() => {
+    completed.push(result.current.completeTask("card"));
+  });
+  await waitFor(() => expect(server.heldWrites).toHaveLength(1));
+  act(() => {
+    moves.push(result.current.moveTask("card", "waiting", 0));
+  });
+  await waitFor(() => expect(status()).toBe("waiting"));
+  await act(async () => {
+    server.heldWrites[0]?.answer(
+      saved({ ...card, status: "completed", row_version: 2 }),
+    );
+    await completed[0];
+  });
+  await waitFor(() => expect(server.heldWrites).toHaveLength(2));
+  await rendered();
+  expect(status()).toBe("waiting");
+  await act(async () => {
+    server.heldWrites[1]?.answer(answer());
+    await moves[0];
+  });
+  await rendered();
+  expect(status()).toBe(end);
 });
 
 test("acts on the version of the row that is shown, not of a view nobody has open", async () => {
@@ -360,13 +413,14 @@ test("deleting a task that is already gone is done, and says so", async () => {
       { code: "task_not_found", error: "Not found" },
       { status: 404 },
     );
-  server.tasks = [];
+  server.holdReads = true;
   await act(async () => {
     await expect(result.current.deleteTask(task)).resolves.toBe(true);
   });
   expect(toast.success).toHaveBeenCalledExactlyOnceWith(
     "This task was already deleted.",
   );
+  await waitFor(() => expect(result.current.tasks).toEqual([]));
   expect(toast.error).not.toHaveBeenCalled();
 });
 

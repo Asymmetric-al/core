@@ -177,6 +177,7 @@ const jsonArguments = {
   "missionary_task_command.patch": {
     names: (organization) => ({
       title: "Sweep task",
+      status: "not_started",
       donor_id: idOf(organization, "public.donors"),
     }),
   },

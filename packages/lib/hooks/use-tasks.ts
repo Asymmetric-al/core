@@ -416,18 +416,23 @@ function useTaskSource(
           { method: "PATCH", change: { status } },
           (ok, stored) => {
             const task = shownTask(taskId);
+            const card = moving.current.get(taskId);
 
-            if (ok && task) {
-              const changed = {
-                ...task,
-                status,
-                completed_at:
-                  status === "completed"
-                    ? (stored?.completed_at ?? new Date().toISOString())
-                    : null,
-              };
+            if (!ok || !task) {
+              return;
+            }
 
-              cache.changeShown((view) => settleTask(view, changed));
+            const completed_at =
+              status === "completed"
+                ? (stored?.completed_at ?? new Date().toISOString())
+                : null;
+
+            if (card) {
+              card.home = { status, index: 0, completed_at };
+            } else {
+              cache.changeShown((view) =>
+                settleTask(view, { ...task, status, completed_at }),
+              );
             }
           },
         ),
@@ -469,6 +474,10 @@ function useTaskSource(
       );
 
       const gone = !result.saved && result.reason === "gone";
+
+      if (gone) {
+        cache.changeShown((view) => removeTask(view, task.id));
+      }
 
       if (result.saved || gone) {
         if (!repeated) {
@@ -531,11 +540,10 @@ function useTaskSource(
 
           if (ok) {
             card.home = moved.to;
-          } else if (card.waiting === 0) {
-            cache.change(request, (view) => putCard(view, taskId, card.home));
           }
 
           if (card.waiting === 0) {
+            cache.change(request, (view) => putCard(view, taskId, card.home));
             moving.current.delete(taskId);
           }
         },
