@@ -1108,7 +1108,7 @@ BEGIN
   END IF;
 
   IF v_import.confirmed_at IS NOT NULL
-     OR v_import.plan_revision IS NOT DISTINCT FROM p_plan_revision
+     OR coalesce(p_plan_revision <= v_import.plan_revision, false)
      OR NOT EXISTS (
        SELECT FROM public.imports_migration_plan_revisions AS p
         WHERE p.tenant_id = v_import.tenant_id
@@ -1207,13 +1207,14 @@ BEGIN
   END IF;
 
   IF v_import.confirmed_at IS NOT NULL
-     OR v_import.plan_revision IS NOT DISTINCT FROM p_plan_revision
+     OR coalesce(p_plan_revision <= v_import.plan_revision, false)
      OR NOT EXISTS (
        SELECT FROM public.imports_migration_plan_revisions AS p
         WHERE p.tenant_id = v_import.tenant_id
           AND p.environment = v_import.environment
           AND p.import_id = v_import.id
           AND p.revision = p_plan_revision
+          AND p.operation_id = p_operation_id
           AND p.mapping_version = v_import.mapping_version) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
@@ -1510,7 +1511,19 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'rows', (
-      SELECT coalesce(pg_catalog.jsonb_agg(page.content ORDER BY page.row_number), '[]'::jsonb)
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'ordinal', page.row_number,
+                 'problems', (
+                   SELECT coalesce(pg_catalog.jsonb_agg(
+                            pg_catalog.jsonb_build_object(
+                              'code', e.problem -> 'code',
+                              'column', e.problem -> 'column',
+                              'field', e.problem -> 'field')
+                            ORDER BY e.place), '[]'::jsonb)
+                     FROM pg_catalog.jsonb_array_elements(page.content -> 'problems')
+                            WITH ORDINALITY AS e (problem, place)))
+               ORDER BY page.row_number), '[]'::jsonb)
         FROM (
           SELECT r.row_number, r.content
             FROM public.imports_migration_staged_rows AS r

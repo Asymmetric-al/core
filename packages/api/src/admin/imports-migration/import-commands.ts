@@ -345,10 +345,16 @@ export function createImportCommands({
         body,
       });
 
+      const held = acceptFile(fileType, stored.sizeBytes, []);
+
+      if ("outcome" in held) {
+        return held;
+      }
+
       return await opened.records.recordFile(target, {
         id: stored.fileId,
         name: fileName,
-        type: accepted.type,
+        type: held.type,
         sizeBytes: stored.sizeBytes,
       });
     },
@@ -369,6 +375,16 @@ export function createImportCommands({
       }
 
       const { headerRow, separator, encoding, ...target } = opened.request;
+      const mapping = { headerRow, separator, encoding };
+
+      if (opened.found.import.confirmed) {
+        return await opened.records.recordColumns(target, {
+          ...mapping,
+          columns: [],
+          confirmed: false,
+        });
+      }
+
       const { fields } = await opened.owners.peopleFields(caller.subject);
 
       const file = await openCleanFile(
@@ -381,8 +397,6 @@ export function createImportCommands({
         return file;
       }
 
-      const mapping = { headerRow, separator, encoding };
-
       const text = await readColumns(
         file,
         optionsOf({ ...mapping, columns: [], confirmed: false }),
@@ -392,13 +406,17 @@ export function createImportCommands({
         return text;
       }
 
+      if (text.rowCount === 0) {
+        return refuse("nothing_to_add");
+      }
+
       return await opened.records.recordColumns(target, {
         ...mapping,
         columns: text.columns.map(({ ordinal, header, empty }) => ({
           column: ordinal,
           header,
           empty,
-          proposed: empty ? null : sameName(fields, header),
+          proposed: sameName(fields, header),
           field: null,
         })),
         confirmed: false,
@@ -430,13 +448,14 @@ export function createImportCommands({
       const catalog = await opened.owners.peopleFields(caller.subject);
       const columns = decided(mapping.columns, decisions);
 
-      if (
-        columns === undefined ||
-        !requiredKeys(catalog).every((key) =>
-          columns.some(({ field }) => field === key),
-        )
-      ) {
+      if (columns === undefined) {
         return refuse("columns_not_confirmed");
+      }
+
+      const matched = new Set(columns.map(({ field }) => field));
+
+      if (!requiredKeys(catalog).every((key) => matched.has(key))) {
+        return refuse("required_columns_missing");
       }
 
       return await opened.records.recordColumns(target, {
@@ -460,6 +479,14 @@ export function createImportCommands({
 
       const { request, records, found, owners: ports } = opened;
       const { mapping } = found;
+
+      if (found.import.confirmed) {
+        const repeated = await records.openPlan(request, "{}");
+
+        return repeated.outcome === "opened"
+          ? refuse("changed_elsewhere")
+          : repeated;
+      }
 
       if (mapping?.confirmed !== true) {
         return refuse("columns_not_confirmed");

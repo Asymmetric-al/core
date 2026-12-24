@@ -990,6 +990,39 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       ask(member, "finish_data_import_plan", finish),
     ).resolves.toMatchObject({ outcome: "recorded" });
     await expect(put(3, 9)).resolves.toEqual({ outcome: "changed_elsewhere" });
+
+    const next = {
+      ...open,
+      p_operation_id: randomUUID(),
+      p_expected_revision: 4,
+      p_content: V2(0),
+    };
+
+    const second = { p_import_id: importId, p_plan_revision: 2 };
+
+    await expect(ask(member, "open_data_import_plan", next)).resolves.toEqual({
+      outcome: "opened",
+      plan_revision: 2,
+    });
+    await expect(
+      ask(member, "finish_data_import_plan", {
+        ...second,
+        p_operation_id: randomUUID(),
+      }),
+    ).resolves.toEqual({ outcome: "changed_elsewhere" });
+    await expect(
+      ask(member, "finish_data_import_plan", {
+        ...second,
+        p_operation_id: next.p_operation_id,
+      }),
+    ).resolves.toMatchObject({ outcome: "recorded" });
+    await expect(put(3, 9)).resolves.toEqual({ outcome: "changed_elsewhere" });
+    await expect(
+      ask(member, "finish_data_import_plan", {
+        ...plan,
+        p_operation_id: randomUUID(),
+      }),
+    ).resolves.toEqual({ outcome: "changed_elsewhere" });
     await expect(
       attempt(
         "postgres",
@@ -997,6 +1030,41 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
         [importId],
       ),
     ).resolves.toBe("23514");
+  });
+
+  it("answers a problem row without the value of a cell", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+
+    const { id } = await toReview(
+      stage(world),
+      `${FILE}\nDelphine,Moss,first@example.org; second@example.org,,`,
+    );
+
+    const { rows } = await db.query(
+      `select content::text like '%first@example.org%' as holds from ${ROWS} where import_id = $1 and planned = 'needs_fixing'`,
+      [id],
+    );
+
+    expect(rows).toEqual([{ holds: true }]);
+    await expect(
+      callAs(db, world.staffOf(world.A), "read_data_import_problems", {
+        p_tenant_id: world.A,
+        p_import_id: id,
+        p_after_row: 0,
+        p_limit: 10,
+      }),
+    ).resolves.toEqual({
+      data: {
+        outcome: "found",
+        rows: [
+          {
+            ordinal: 7,
+            problems: [{ code: "merged_cell", column: 3, field: "email" }],
+          },
+        ],
+      },
+    });
   });
 
   it("does not confirm a plan without rows", async () => {

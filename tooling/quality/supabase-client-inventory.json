@@ -6411,6 +6411,24 @@
     "database": "structural"
   },
   {
+    "file": "tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 644,
+    "column": 28,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 656,
+    "column": 41,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
     "scope": "test",
     "line": 66,

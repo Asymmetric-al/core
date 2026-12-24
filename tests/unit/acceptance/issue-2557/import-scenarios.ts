@@ -391,9 +391,6 @@ export function describeImports(
         MATCHES.map((match) =>
           match.column === 4 ? { column: 4, field: "email" } : match,
         ),
-        MATCHES.map((match) =>
-          match.column === 1 ? { column: 1, field: null } : match,
-        ),
       ]) {
         await expect(
           s.commands.confirmColumns(s.caller(), { ...target(mapped), columns }),
@@ -403,6 +400,54 @@ export function describeImports(
       await expect(
         s.commands.buildPlan(s.caller(), target(mapped)),
       ).resolves.toEqual(refused("columns_not_confirmed"));
+    });
+
+    it("says so when no column is matched to a required field", async () => {
+      const s = stage(world);
+      const code = "required_columns_missing";
+      const mapped = await toColumns(s);
+
+      const columns = MATCHES.map((match) =>
+        match.column === 1 ? { column: 1, field: null } : match,
+      );
+
+      await expect(
+        s.commands.confirmColumns(s.caller(), { ...target(mapped), columns }),
+      ).resolves.toEqual(refused(code));
+
+      const absent = await toColumns(
+        s,
+        "First name,Email\nAna,a@example.org",
+        1,
+      );
+
+      await expect(
+        s.commands.confirmColumns(s.caller(), {
+          ...target(absent),
+          columns: [
+            { column: 1, field: "first_name" },
+            { column: 2, field: "email" },
+          ],
+        }),
+      ).resolves.toEqual(refused(code));
+    });
+
+    it("matches a column without values, and shows its rows under Needs fixing", async () => {
+      const s = stage(world);
+      const content = "First name,Last name,Email\nAna,,\nBen,,";
+      const names = MATCHES.slice(0, 2);
+      const undecided = await toColumns(s, content, 1);
+
+      await expect(
+        s.commands.confirmColumns(s.caller(), {
+          ...target(undecided),
+          columns: names.slice(0, 1),
+        }),
+      ).resolves.toEqual(refused("required_columns_missing"));
+
+      const planned = await toReview(s, content, 1, names);
+
+      expect(planned.plan).toMatchObject({ rows: 2, new: 0, needsFixing: 2 });
     });
 
     it("counts each row once, and keeps Confirm away while a row needs fixing", async () => {
@@ -459,15 +504,86 @@ export function describeImports(
 
     it("goes no further with a file that has no rows", async () => {
       const s = stage(world);
-      const mapped = await toColumns(s, "First name,Last name", 1);
 
-      const none = await s.commands.confirmColumns(s.caller(), {
-        ...target(mapped),
-        columns: [],
+      const uploaded = saved(
+        await upload(s, await start(s), "First name,Last name\n,\n"),
+      );
+
+      const before = await world.recorded();
+
+      await expect(confirmHeader(s, uploaded, 1)).resolves.toEqual(
+        refused("nothing_to_add"),
+      );
+      await expect(world.recorded()).resolves.toEqual(before);
+    });
+
+    it("records no file that is larger than it was said to be", async () => {
+      const s = stage(world);
+      const mapped = await toColumns(s);
+      const { custody } = s.owners;
+
+      const commands = createImportCommands({
+        ...s.ports,
+        owners: {
+          ...s.owners,
+          custody: {
+            ...custody,
+            store: async (file) => ({
+              ...(await custody.store(file)),
+              sizeBytes: 3_000_000_000,
+            }),
+          },
+        },
       });
 
-      expect(none).toEqual(refused("columns_not_confirmed"));
+      const before = await world.recorded();
+
+      await expect(upload({ ...s, commands }, mapped)).resolves.toEqual(
+        refused("file_too_large"),
+      );
+      await expect(world.recorded()).resolves.toEqual(before);
     });
+
+    it.each(["stage_data_import_rows", "finish_data_import_plan"])(
+      "never lets an older check replace a newer one: a late %s",
+      async (late) => {
+        const reached = Promise.withResolvers<undefined>();
+        const newer = Promise.withResolvers<undefined>();
+
+        const s = stage({
+          ...world,
+          backend: async (caller, name, args) => {
+            if (name === late && args.p_plan_revision === 1) {
+              reached.resolve(undefined);
+              await newer.promise;
+            }
+
+            return await world.backend(caller, name, args);
+          },
+        });
+
+        const confirmed = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(await toColumns(s)),
+            columns: MATCHES,
+          }),
+        );
+
+        const older = s.commands.buildPlan(s.caller(), target(confirmed));
+        await reached.promise;
+
+        const planned = saved(
+          await s.commands.buildPlan(s.caller(), target(confirmed)),
+        );
+
+        expect(planned.plan?.revision).toBe(2);
+        const before = await world.recorded();
+        newer.resolve(undefined);
+
+        await expect(older).resolves.toEqual(refused("changed_elsewhere"));
+        await expect(world.recorded()).resolves.toEqual(before);
+      },
+    );
 
     it("returns the same import for a repeated request of each step", async () => {
       const s = stage(world);
@@ -549,6 +665,52 @@ export function describeImports(
       await expect(upload(s, running)).resolves.toEqual(
         refused("changed_elsewhere"),
       );
+    });
+
+    it("reads no file for a step on a confirmed import, and knows a repeated one", async () => {
+      const s = stage(world);
+      const uploaded = saved(await upload(s, await start(s)));
+      const header = { ...target(uploaded), headerRow: 2, separator: "," };
+
+      const mapped = saved(await s.commands.confirmHeader(s.caller(), header));
+
+      const confirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: MATCHES,
+        }),
+      );
+
+      const build = target(confirmed);
+      await s.commands.buildPlan(s.caller(), build);
+
+      const running = saved(
+        await s.commands.confirm(s.caller(), {
+          operationId: randomUUID(),
+          importId: uploaded.id,
+          planRevision: 1,
+        }),
+      );
+
+      s.say("refused");
+      s.calls.length = 0;
+      const before = await world.recorded();
+      const again = { outcome: "existing", import: running };
+
+      await expect(
+        s.commands.confirmHeader(s.caller(), header),
+      ).resolves.toEqual(again);
+      await expect(s.commands.buildPlan(s.caller(), build)).resolves.toEqual(
+        again,
+      );
+      await expect(confirmHeader(s, running)).resolves.toEqual(
+        refused("changed_elsewhere"),
+      );
+      await expect(
+        s.commands.buildPlan(s.caller(), target(running)),
+      ).resolves.toEqual(refused("changed_elsewhere"));
+      await expect(world.recorded()).resolves.toEqual(before);
+      expect(s.calls).toEqual([]);
     });
 
     it("refuses a step made from an older version of the page", async () => {
@@ -638,12 +800,25 @@ export function describeImports(
         planRevision: 1,
       };
 
-      await world.startFirstImporter(world.B);
       await world.startFirstImporter(world.A);
       await expect(s.commands.confirm(s.caller(), press)).resolves.toEqual(
         refused("other_import_running"),
       );
       await expect(world.recorded()).resolves.toEqual(before);
+    });
+
+    it("starts while only another ministry uses the first importer", async () => {
+      const s = stage(world);
+      const { id } = await toReview(s);
+
+      await world.startFirstImporter(world.B);
+      await expect(
+        s.commands.confirm(s.caller(), {
+          operationId: randomUUID(),
+          importId: id,
+          planRevision: 1,
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
     });
 
     it("writes nothing and says so while the owners have no adapter", async () => {

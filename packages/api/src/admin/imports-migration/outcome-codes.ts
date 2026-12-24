@@ -152,6 +152,11 @@ export const OUTCOMES = {
     reason: "Some columns aren't confirmed yet.",
     nextStep: "Confirm each column in the Columns step.",
   },
+  required_columns_missing: {
+    status: 409,
+    reason: "A required field has no column.",
+    nextStep: "Match a column to it, or add one to your file.",
+  },
   check_out_of_date: {
     status: 409,
     reason: "Something changed after we checked these rows.",

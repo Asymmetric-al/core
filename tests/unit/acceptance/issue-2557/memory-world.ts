@@ -17,7 +17,17 @@ const contentSchema = z.looseObject({
   rows: z.array(z.json()).optional(),
 });
 
-const rowSchema = z.looseObject({ ordinal: whole, disposition: text });
+const problemSchema = z.object({
+  code: text,
+  column: whole,
+  field: text.nullable(),
+});
+
+const rowSchema = z.object({
+  ordinal: whole,
+  disposition: text,
+  problems: z.array(problemSchema),
+});
 
 interface Row {
   tenant_id: string;
@@ -110,8 +120,9 @@ export function memoryWorld(A?: string): World {
     if (
       plan === undefined ||
       stored.row.confirmed_at !== null ||
-      stored.row.plan_revision === revision ||
-      plan.mapping !== stored.row.mapping_version
+      revision <= (stored.row.plan_revision ?? 0) ||
+      plan.mapping !== stored.row.mapping_version ||
+      (name === "finish_data_import_plan" && plan.operation !== operation)
     ) {
       return { outcome: "changed_elsewhere" };
     }
@@ -256,17 +267,16 @@ export function memoryWorld(A?: string): World {
 
     return {
       outcome: "found",
-      rows: z
-        .array(z.json())
-        .parse(
-          [...planned]
-            .filter(
-              ({ ordinal, disposition }) =>
-                disposition !== "proposed" &&
-                ordinal > whole.parse(args.p_after_row),
-            )
-            .slice(0, whole.parse(args.p_limit)),
-        ),
+      rows: z.array(z.json()).parse(
+        [...planned]
+          .filter(
+            ({ ordinal, disposition }) =>
+              disposition !== "proposed" &&
+              ordinal > whole.parse(args.p_after_row),
+          )
+          .slice(0, whole.parse(args.p_limit))
+          .map(({ ordinal, problems }) => ({ ordinal, problems })),
+      ),
     };
   };
 
