@@ -28,6 +28,14 @@ import type {
 } from "../../../../packages/api/src/admin/accounting/reports-figures";
 import type { AccountingReport } from "../../../../packages/api/src/admin/accounting/reports-answer";
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
+import {
+  giftIn,
+  keptBooks,
+  release,
+  releasing,
+  reviewOf,
+  settle,
+} from "../issue-1041/accounting-release-harness";
 import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
 import {
   leftovers,
@@ -41,6 +49,7 @@ import {
   staff,
   worker,
 } from "../issue-2681/wp8a-rest2a-harness";
+import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import {
   entryOf,
   line,
@@ -75,6 +84,7 @@ import {
   reportsServiceFor,
 } from "./accounting-reports-harness";
 import type { BookEntry, BookLine } from "./accounting-reports-harness";
+import { NO_WORDS, decide, termsKit, termsOf } from "./donor-terms-harness";
 import {
   addDonor,
   confirmNativePolicy,
@@ -1100,7 +1110,10 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("what is missing", () => {
-      const gapsOf = async ({ org }: Pick<Book, "org">, lastMonth: string) =>
+      const gapsOf = async (
+        { org }: { org: { finance: Staff } },
+        lastMonth: string,
+      ) =>
         await reportsServiceFor(db, org.finance).getReportGaps({ lastMonth });
 
       it("counts what Asym knows to be unfinished up to the month", async () => {
@@ -1117,6 +1130,7 @@ describe.skipIf(!ADMIN_URL)(
               giftsNotReleased: 1,
               giftsReleased: 0,
               termsNotDecided: 0,
+              giftsWithoutTerms: 0,
               sharedCostMonths: 1,
               activityLocation: "not_decided",
             },
@@ -1172,6 +1186,86 @@ describe.skipIf(!ADMIN_URL)(
 
           await expect(gapsOf(book, LAST_MONTH)).resolves.toMatchObject({
             gaps: { giftsNotReleased: 1 },
+          });
+        });
+      });
+
+      it("counts the gifts of the months that are released, and those that are not", async () => {
+        await inTx(db, async () => {
+          const org = await keptBooks(db);
+          await giftIn(db, org, -2, undefined, 4);
+          await giftIn(db, org, -2, undefined, 9);
+          await giftIn(db, org, -1);
+          await decide(db, org, { fund: org.fund, key: NO_WORDS });
+
+          for (const start of [month(-2), month(-1)]) {
+            await expect(
+              release(db, org, releasing(org, await reviewOf(db, org, start))),
+            ).resolves.toMatchObject({ outcome: "applied" });
+            await settle(db);
+          }
+
+          await giftIn(db, org, -2, undefined, 20);
+
+          for (const [lastMonth, giftsReleased] of [
+            [month(-3), 0],
+            [month(-2), 2],
+            [LAST_MONTH, 3],
+          ] as const) {
+            await expect(gapsOf({ org }, lastMonth)).resolves.toMatchObject({
+              gaps: {
+                giftsReleased,
+                giftsNotReleased: lastMonth === month(-3) ? 0 : 1,
+              },
+            });
+          }
+        });
+      });
+
+      it("counts each set of donor terms nobody decided, and by themselves the gifts without terms", async () => {
+        await inTx(db, async () => {
+          const org = await keptBooks(db);
+          const kit = termsKit(db);
+          const decided = await kit.fund(org, { name: "Decided" });
+          const early = await kit.fund(org, { name: "Early" });
+          const both = await kit.fund(org, { name: "Both" });
+          const late = await kit.fund(org, { name: "Late" });
+
+          const give = async (offset: number, fund: string) =>
+            await giftIn(db, org, offset, [{ amount: 5000, fund }]);
+
+          await give(-2, decided);
+          await decide(db, org, { fund: decided, key: NO_WORDS });
+          await give(-2, early);
+          await give(-2, both);
+          await give(-1, both);
+          await give(-1, late);
+
+          for (const offset of [-2, -2, -1]) {
+            await kit.changeLines(await give(offset, early), "null");
+          }
+
+          for (const [lastMonth, gaps] of [
+            [
+              month(-3),
+              { giftsNotReleased: 0, termsNotDecided: 0, giftsWithoutTerms: 0 },
+            ],
+            [
+              month(-2),
+              { giftsNotReleased: 5, termsNotDecided: 2, giftsWithoutTerms: 2 },
+            ],
+            [
+              LAST_MONTH,
+              { giftsNotReleased: 8, termsNotDecided: 3, giftsWithoutTerms: 3 },
+            ],
+          ] as const) {
+            await expect(gapsOf({ org }, lastMonth)).resolves.toMatchObject({
+              gaps,
+            });
+          }
+
+          await expect(termsOf(db, org)).resolves.toMatchObject({
+            other_waiting: [{ gifts: 3 }],
           });
         });
       });

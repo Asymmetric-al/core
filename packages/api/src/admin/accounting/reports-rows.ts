@@ -210,6 +210,7 @@ export const reportGapsRow = z
     gifts_not_released: z.number(),
     gifts_released: z.number(),
     terms_not_decided: z.number(),
+    gifts_without_terms: z.number(),
     shared_cost_months: z.number(),
     activity_location: z.string(),
   })
@@ -220,6 +221,7 @@ export const reportGapsRow = z
     giftsNotReleased: row.gifts_not_released,
     giftsReleased: row.gifts_released,
     termsNotDecided: row.terms_not_decided,
+    giftsWithoutTerms: row.gifts_without_terms,
     sharedCostMonths: row.shared_cost_months,
     activityLocation: row.activity_location,
   }))

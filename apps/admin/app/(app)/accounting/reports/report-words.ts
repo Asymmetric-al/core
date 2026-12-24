@@ -109,8 +109,13 @@ export function workingReasons(
 }
 
 export function gapsInWords(gaps: ReportGaps) {
-  const { giftsNotReleased, giftsReleased, termsNotDecided, sharedCostMonths } =
-    gaps;
+  const {
+    giftsNotReleased,
+    giftsReleased,
+    termsNotDecided,
+    giftsWithoutTerms,
+    sharedCostMonths,
+  } = gaps;
 
   return [
     gaps.openingRecorded
@@ -124,6 +129,9 @@ export function gapsInWords(gaps: ReportGaps) {
       : null,
     termsNotDecided > 0
       ? `${counted(termsNotDecided, "set of donor terms isn’t", "sets of donor terms aren’t")} decided yet, so gifts under them wait.`
+      : null,
+    giftsWithoutTerms > 0
+      ? `${counted(giftsWithoutTerms, "gift", "gifts")} can’t be decided under “Donor terms”. Your staff changed how ${giftsWithoutTerms === 1 ? "it is" : "they are"} split, or Asym can’t tell which terms ${giftsWithoutTerms === 1 ? "it was" : "they were"} given under. ${giftsWithoutTerms === 1 ? "It keeps" : "They keep"} waiting.`
       : null,
     sharedCostMonths > 0
       ? `Shared costs of ${counted(sharedCostMonths, "month", "months")} aren’t divided yet.`

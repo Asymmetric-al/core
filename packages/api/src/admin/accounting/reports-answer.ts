@@ -209,6 +209,7 @@ export const reportGapsSchema = z.object({
   giftsNotReleased: count,
   giftsReleased: count,
   termsNotDecided: count,
+  giftsWithoutTerms: count,
   sharedCostMonths: count,
   activityLocation: nativeChoicesSchema.shape.foreign_activity_location,
 });

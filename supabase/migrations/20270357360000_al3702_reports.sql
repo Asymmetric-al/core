@@ -41,9 +41,23 @@
 -- All three commands read only and need accounting.view. They follow the entity rules
 -- of the other accounting reads.
 --
--- For the slice that posts released gifts: gifts_released counts every released gift,
--- because none of them is in the books yet. That slice has to leave out the posted
--- ones.
+-- A gift whose donor terms Asym cannot tell, or whose split staff changed, belongs to
+-- no set of terms, and nobody can decide it. It has a count of its own
+-- (gifts_without_terms), as on the page of the donor terms.
+--
+-- For the slice that posts released gifts:
+-- - gifts_released counts every released gift, because none of them is in the books
+--   yet. That slice has to leave out the posted ones.
+-- - It has to say what happens to a refund or a dispute of a posted gift. A gift is
+--   released at the amount it was given with, so money that went back later would be
+--   known to Giving, missing from the books and on no list here. Either it posts
+--   them, or read_accounting_report_gaps gets a count of them.
+--
+-- For the slice of the hard close: a report on screen notices new entries only, by
+-- their number. A month that is reopened, with nothing posted yet, would go on being
+-- called hard closed there until the report is read again. That slice has to give
+-- the number of the last period change in both answers, so that the page can offer to
+-- read again when it moved.
 --
 -- Expand only: no table, no index, nothing is backfilled and no function is replaced.
 --
@@ -417,7 +431,7 @@ CREATE FUNCTION private.accounting_terms_not_decided(
   p_from DATE,
   p_before DATE
 )
-RETURNS BIGINT
+RETURNS JSONB
 LANGUAGE plpgsql
 STABLE
 SECURITY INVOKER
@@ -434,9 +448,13 @@ BEGIN
        CROSS JOIN LATERAL private.accounting_terms_sets(
          p_tenant_id, p_legal_entity_id, d.day) AS s
     )
-    SELECT pg_catalog.count(*)
+    SELECT pg_catalog.jsonb_build_object(
+             'terms_not_decided', pg_catalog.count(*) FILTER (WHERE u.terms_key IS NOT NULL),
+             'gifts_without_terms', COALESCE(
+               pg_catalog.sum(u.gifts) FILTER (WHERE u.terms_key IS NULL), 0))
       FROM (
-        SELECT w.fund_id, w.terms_key
+        SELECT w.fund_id, w.terms_key,
+               pg_catalog.sum(CASE WHEN w.since THEN w.gifts ELSE -w.gifts END) AS gifts
           FROM waiting AS w
          WHERE NOT EXISTS (
            SELECT 1 FROM private.accounting_terms_decisions AS t
@@ -461,7 +479,7 @@ GRANT EXECUTE ON FUNCTION private.accounting_terms_not_decided(
 
 COMMENT ON FUNCTION private.accounting_terms_not_decided(
   UUID, UUID, DATE, DATE) IS
-  'How many donors'' terms with gifts in the days from one until before another have no decision yet on how to book them. It reads as the role that calls it and returns one count (AL-3702).';
+  'For the gifts in the days from one until before another: how many sets of donors'' terms have no decision yet on how to book them, and how many gifts belong to no set, so that nobody can decide them. It reads as the role that calls it and returns two counts (AL-3702).';
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -760,8 +778,6 @@ BEGIN
          AND r.native_preparation = v_books.native_preparation
          AND r.period_start < v_before
     ),
-    'terms_not_decided', private.accounting_terms_not_decided(
-      v_ctx.tenant_id, v_entity, v_opening, v_before),
     'shared_cost_months', (
       SELECT pg_catalog.count(*)
         FROM pg_catalog.generate_series(
@@ -775,7 +791,8 @@ BEGIN
         FROM private.accounting_policy_in_force(
           v_ctx.tenant_id, v_entity, 'posted_contributions') AS v
     ), 'not_decided')
-  );
+  ) OPERATOR(pg_catalog.||) private.accounting_terms_not_decided(
+    v_ctx.tenant_id, v_entity, v_opening, v_before);
 END;
 $$;
 
