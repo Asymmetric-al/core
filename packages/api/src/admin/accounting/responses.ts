@@ -46,10 +46,10 @@ export function scopeOf(search: URLSearchParams) {
     : null;
 }
 
-export function answerFailure(
+export function answerFailure<Block extends string = PolicyBlock>(
   operation: string,
-  result: StepFailed,
-  blocked: Record<PolicyBlock, string>,
+  result: StepFailed<Block>,
+  blocked: Record<Block, string>,
 ) {
   switch (result.outcome) {
     case "not_permitted_or_not_found": {
@@ -87,23 +87,35 @@ export function answerFailure(
   }
 }
 
-export function answerChange<Refusal extends string>(
+export function answerChange<
+  Refusal extends string,
+  Block extends string = PolicyBlock,
+>(
   operation: string,
   result: ChangeResult<
     { readonly outcome: "applied" | "exact_replay" },
-    Refusal
+    Refusal,
+    Block
   >,
   words: {
     refused: Record<Refusal, string>;
     stale: string;
-    blocked: Record<PolicyBlock, string>;
+    blocked: Record<Block, string>;
   },
 ) {
   switch (result.outcome) {
     case "invalid": {
-      return result.reason
-        ? refuse(422, result.reason, words.refused[result.reason])
-        : answerFailure(operation, { outcome: "invalid" }, words.blocked);
+      if (!result.reason) {
+        return answerFailure(operation, { outcome: "invalid" }, words.blocked);
+      }
+
+      const said = words.refused[result.reason];
+
+      return refuse(
+        422,
+        result.reason,
+        result.line === undefined ? said : `Line ${result.line}: ${said}`,
+      );
     }
 
     case "stale": {

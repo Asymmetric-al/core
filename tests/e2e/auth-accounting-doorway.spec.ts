@@ -223,6 +223,142 @@ async function storedMappings() {
   });
 }
 
+const TERMS_FUND = "Wells for the villages of the upper valley";
+
+const TERMS_WORDS = `${TERMS_FUND}\n<b>Every gift</b> digs wells in the north.`;
+
+const WORDLESS_FUND = "Relief for families";
+
+interface PlacedGifts {
+  funds: string[];
+  gifts: string[];
+}
+
+let placedGifts: PlacedGifts | null = null;
+
+async function placeGiftsUnderTerms() {
+  if (!env) {
+    throw new Error("The accounting journey needs the local stack");
+  }
+
+  return await withOwner(env, async (db) => {
+    const ids: PlacedGifts = { funds: [], gifts: [] };
+    await db.query("begin");
+
+    for (const [name, words, allocation, amounts] of [
+      [TERMS_FUND, TERMS_WORDS, "as_intake", [120_050, 2550]],
+      [WORDLESS_FUND, null, "as_intake", [4000]],
+      ["Books for schools", null, "changed_in_review", [1500]],
+    ] as const) {
+      const fund = randomUUID();
+      ids.funds.push(fund);
+      await db.query(
+        `insert into public.funds (id, tenant_id, legal_entity_id, name, public_visibility)
+         select $1, $2, legal_entity_id, $3, 'hidden' from public.accounting_roots where tenant_id = $2`,
+        [fund, DEMO, name],
+      );
+      await db.query("set constraints all immediate");
+      await db.query("set local session_replication_role = replica");
+
+      for (const amount of amounts) {
+        const gift = randomUUID();
+        ids.gifts.push(gift);
+        await db.query(
+          `insert into public.posted_gifts
+             (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id, amount,
+              fee_cover_amount_cents, currency, gift_date, recorded_outside_asym, receipt_eligibility,
+              posted_by_mode, staged_gift_id, donation_id, payment_account_binding_id)
+           select $1::uuid, $2, $1::uuid::text, 'online_intake', gen_random_uuid(), legal_entity_id, $3,
+                  0, 'usd', '2026-12-01', false, 'eligible', 'human',
+                  gen_random_uuid(), gen_random_uuid(), gen_random_uuid()
+             from public.accounting_roots where tenant_id = $2`,
+          [gift, DEMO, amount],
+        );
+        await db.query(
+          `insert into public.posted_gift_lines
+             (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, amount, purpose_snapshot)
+           select $1, $2, legal_entity_id, 'usd', 1, $3, $4, jsonb_build_object(
+                    'version', 1,
+                    'identity', jsonb_build_object('kind', 'fund', 'fund_id', $3::uuid,
+                      'fund_kind', 'organization', 'missionary_id', null),
+                    'monthly_signup_terms', 'not_applicable',
+                    'allocation', jsonb_build_object('state', $6::text),
+                    'donor_terms', case when $5::text is null
+                      then jsonb_build_object('state', 'not_captured')
+                      else jsonb_build_object('state', 'captured', 'text', $5::text,
+                        'digest', encode(sha256(convert_to($5, 'UTF8')), 'hex')) end)
+             from public.accounting_roots where tenant_id = $1`,
+          [DEMO, gift, fund, amount, words, allocation],
+        );
+      }
+
+      await db.query("set local session_replication_role = origin");
+    }
+
+    await db.query("commit");
+
+    return ids;
+  });
+}
+
+async function removeGiftsUnderTerms() {
+  const ids = placedGifts;
+
+  if (!env?.dbUrl || !ids) {
+    return;
+  }
+
+  await withOwner(env, async (db) => {
+    await db.query("begin");
+    await db.query("set local session_replication_role = replica");
+
+    for (const [table, column] of [
+      ["posted_gift_lines", "posted_gift_id"],
+      ["posted_gifts", "id"],
+    ]) {
+      await db.query(
+        `alter table public.${table} disable trigger ${table}_no_mutate`,
+      );
+      await db.query(
+        `delete from public.${table} where ${column} = any($1::uuid[])`,
+        [ids.gifts],
+      );
+      await db.query(
+        `alter table public.${table} enable always trigger ${table}_no_mutate`,
+      );
+    }
+
+    await db.query("set local session_replication_role = origin");
+    await db.query("delete from public.funds where id = any($1::uuid[])", [
+      ids.funds,
+    ]);
+    await db.query("commit");
+  });
+  placedGifts = null;
+}
+
+async function storedDecisions() {
+  if (!env) {
+    throw new Error("The accounting journey needs the local stack");
+  }
+
+  return await withOwner(env, async (db) => {
+    const { rows } = await db.query<{
+      version: number;
+      donor_restriction: string;
+      support_condition: string;
+      held_as: string;
+      reason: string;
+    }>(
+      `select version::int, donor_restriction, support_condition, held_as, reason
+         from private.accounting_terms_decisions where tenant_id = $1 order by decided_at`,
+      [DEMO],
+    );
+
+    return rows;
+  });
+}
+
 async function removePlaced() {
   const ids = placed;
 
@@ -255,6 +391,7 @@ async function expectAccessible(page: Page) {
 }
 
 const KEPT_TABLES = [
+  "accounting_terms_decisions",
   "accounting_mapping_assignments",
   "accounting_mapping_versions",
   "accounting_destinations",
@@ -360,6 +497,12 @@ async function capture(page: Page, name: string, part?: Locator) {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
+async function captureNarrow(name: string, part: Locator) {
+  if (screenshots) {
+    await part.screenshot({ path: `${screenshots}/${name}-narrow-light.png` });
+  }
+}
+
 const STAND_IN = "https://appcenter.intuit.com/connect/oauth2";
 
 const RETURNED = {
@@ -449,6 +592,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       "/api/admin/accounting/mapping",
       "/api/admin/accounting/connection",
       "/api/admin/accounting/connection/quickbooks/callback",
+      "/api/admin/accounting/terms",
     ]);
   });
 
@@ -458,6 +602,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     }
 
     await removeRoots();
+    await removeGiftsUnderTerms();
     await removePlaced();
     await deletePerson(env, finance);
     await deletePerson(env, development);
@@ -656,6 +801,143 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       },
     ]);
     await capture(page, "rules-replaced");
+  });
+
+  test("finance staff decide the terms of a gift by keyboard, change that decision, and see both", async ({
+    page,
+  }) => {
+    placedGifts = await placeGiftsUnderTerms();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/accounting`);
+
+    const terms = page.getByRole("region", { name: "Donor terms" });
+
+    const open = terms
+      .getByRole("listitem")
+      .filter({ hasText: TERMS_FUND })
+      .first();
+
+    const save = terms.getByRole("button", { name: "Save decision" });
+    await expect(terms.getByRole("heading", { level: 3 })).toHaveText([
+      "To decide",
+    ]);
+    await expect(terms.getByRole("blockquote")).toHaveText(TERMS_WORDS);
+    await expect(terms.getByRole("blockquote").locator("b")).toHaveCount(0);
+    await expect(
+      open.getByText("2 gifts are waiting: $1,226.00"),
+    ).toBeVisible();
+    await expect(terms.getByText("No words saved")).toBeVisible();
+    await expect(terms.getByText(/can’t be decided here: \$/)).toBeVisible();
+    await expect(terms.getByRole("radio")).toHaveCount(0);
+    await expectAccessible(page);
+    await capture(page, "terms-to-decide", terms);
+
+    await open.getByRole("button", { name: "Decide" }).press("Enter");
+    await expect(
+      terms.getByText("How should your books treat these gifts?"),
+    ).toBeFocused();
+    await expect(terms.getByRole("radio")).toHaveCount(6);
+    await expect(terms.getByRole("radio", { checked: true })).toHaveCount(0);
+    await save.press("Enter");
+    await expect(
+      terms
+        .getByRole("alert")
+        .filter({ hasText: "Your decision isn’t saved yet" }),
+    ).toBeFocused();
+    await expectAccessible(page);
+    await capture(page, "terms-answers-missing", terms);
+
+    const restricted = terms.getByRole("radiogroup", {
+      name: /restrict this money/,
+    });
+
+    await terms
+      .getByRole("link", { name: /whether the donor restricted/ })
+      .press("Enter");
+    await page.keyboard.press("Space");
+    await expect(
+      restricted.getByRole("radio", { name: "Yes, with donor restrictions" }),
+    ).toBeChecked();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("ArrowDown");
+    await expect(
+      terms.getByRole("radio", { name: "No, it’s unconditional" }),
+    ).toBeChecked();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await expect(
+      terms.getByRole("radio", { name: "Your organization’s own" }),
+    ).toBeChecked();
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("The words name one use.");
+    await page.keyboard.press("Tab");
+    await expect(save).toBeFocused();
+    await capture(page, "terms-answered", terms);
+    await page.keyboard.press("Enter");
+
+    const prompt = page.getByRole("dialog", { name: "Confirm your identity" });
+    await expect(prompt).toBeVisible();
+    expect(await storedDecisions()).toEqual([]);
+    await prompt
+      .getByLabel("Current password")
+      .fill(requirePerson(finance).password);
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Done" }).click();
+    await save.press("Enter");
+    await expect(terms.getByText("Your decision is saved")).toBeVisible();
+    await expect(terms.getByRole("heading", { level: 2 })).toBeFocused();
+    expect(await storedDecisions()).toEqual([
+      {
+        version: 1,
+        donor_restriction: "with_donor_restrictions",
+        support_condition: "unconditional",
+        held_as: "own",
+        reason: "The words name one use.",
+      },
+    ]);
+    await expect(terms.getByRole("heading", { level: 3 })).toHaveText([
+      "To decide",
+      "Decided",
+    ]);
+    await expectAccessible(page);
+    await capture(page, "terms-decided", terms);
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await open.getByRole("button", { name: "Change decision" }).click();
+    await expect(terms.getByRole("radio", { checked: true })).toHaveCount(0);
+    await terms
+      .getByRole("radio", { name: "No, without donor restrictions" })
+      .click();
+    await terms.getByRole("radio", { name: "Yes, it’s conditional" }).click();
+    await terms.getByRole("radio", { name: "Your organization’s own" }).click();
+    await expect(terms.getByText(/so these gifts keep waiting/)).toBeVisible();
+    await terms.getByRole("textbox").fill("Our accountant read them again.");
+    await expectNoSidewaysScroll(page);
+    await expectAccessible(page);
+    await capture(page, "terms-changing", terms);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await save.click();
+    await terms.getByText("Earlier decisions (1)").click();
+    await expect(terms.getByText("Why: The words name one use.")).toBeVisible();
+    expect(await storedDecisions()).toMatchObject([
+      { version: 1, reason: "The words name one use." },
+      { version: 2, support_condition: "conditional" },
+    ]);
+    await expectNoSidewaysScroll(page);
+    await expectAccessible(page);
+
+    await captureNarrow("terms-history", terms);
+    await capture(page, "terms-history", terms);
+    await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    expect(await cutOff(terms)).toBe(false);
+    expect(
+      await terms
+        .getByText("Your decision is saved")
+        .evaluate((title) => title.scrollHeight > title.clientHeight),
+    ).toBe(false);
+    await expectNoSidewaysScroll(page);
+    await capture(page, "terms-large-text", terms);
   });
 
   test("an organization that already has gifts reads why its books can't open from nothing", async ({

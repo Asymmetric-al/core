@@ -257,6 +257,8 @@ describe.skipIf(!ADMIN_URL)(
               posted_gift_line_id: await kit.lineId(gift, 1),
               deductibility_policy: "fully_deductible",
               deductibility_source: "legal_entity",
+              terms_key: "no_words_saved",
+              terms_version: 1,
             },
           ],
         });
@@ -1125,6 +1127,8 @@ describe.skipIf(!ADMIN_URL)(
       donor_restriction: "without_donor_restrictions",
       deductibility_policy: "fully_deductible",
       deductibility_source: "legal_entity",
+      terms_key: "no_words_saved",
+      terms_version: 1,
       ...extra,
     });
 
@@ -1133,6 +1137,8 @@ describe.skipIf(!ADMIN_URL)(
       donor_restriction: "not_applicable",
       deductibility_policy: "not_applicable",
       deductibility_source: "fee_cover",
+      terms_key: null,
+      terms_version: null,
     };
 
     const splits = sample(
@@ -1205,6 +1211,37 @@ describe.skipIf(!ADMIN_URL)(
         "a restriction outside the list",
         contentFacts(100),
         [line(1, { donor_restriction: "other" })],
+      ],
+      [
+        "a restriction without its decision",
+        contentFacts(100),
+        [line(1, { terms_version: null })],
+      ],
+      [
+        "a decision without its terms",
+        contentFacts(100),
+        [line(1, { terms_key: null })],
+      ],
+      [
+        "the donor's words in place of their digest",
+        contentFacts(100),
+        [line(1, { terms_key: "Clean water" })],
+      ],
+      [
+        "a version nobody wrote",
+        contentFacts(100),
+        [line(1, { terms_version: 0 })],
+      ],
+      [
+        "a decision on the fee line",
+        contentFacts(100),
+        [
+          line(1, {
+            ...feeLine,
+            terms_key: "no_words_saved",
+            terms_version: 1,
+          }),
+        ],
       ],
       [
         "a restriction on the fee line",
@@ -1648,7 +1685,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("hangs nothing on a gift table and is named by no other function", async () => {
+    it("hangs nothing on a gift table and is named only by the functions of the books", async () => {
       await expect(
         countOf(
           db,
@@ -1665,13 +1702,22 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(rows.map((row) => readText(readRow(row).name))).toStrictEqual([
+        "private.accounting_gift_admission",
         "private.accounting_gift_content",
         "private.accounting_gift_kind",
         "private.accounting_mapping_coverage",
         "private.accounting_mapping_waiting",
         "private.accounting_posting_intent_closed",
         "private.accounting_posting_intent_complete",
+        "private.accounting_release_candidate",
+        "private.accounting_release_complete",
+        "private.accounting_release_evidence",
+        "private.accounting_release_lines",
+        "private.accounting_terms_sets",
         "tenant_guard.admit_posted_gift_to_accounting",
+        "tenant_guard.create_accounting_release",
+        "tenant_guard.read_accounting_release",
+        "tenant_guard.read_accounting_release_review",
       ]);
     });
   },

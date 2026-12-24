@@ -19384,6 +19384,18 @@ export type Database = {
           status: string;
         }[];
       };
+      create_accounting_release: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_posted_gift_ids: string[] | null;
+          p_reason: string | null;
+          p_review_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       create_care_private_note: {
         Args: { p_content: string | null; p_personnel_id: string | null };
         Returns: {
@@ -19871,6 +19883,22 @@ export type Database = {
           updated_at: string;
           user_id: string;
         }[];
+      };
+      decide_accounting_donor_terms: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_donor_restriction: string | null;
+          p_expected_version: number | null;
+          p_fund_id: string | null;
+          p_held_as: string | null;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_support_condition: string | null;
+          p_tenant_id: string;
+          p_terms_key: string | null;
+        };
+        Returns: Json;
       };
       decide_contribution_change_request: {
         Args: {
@@ -22158,6 +22186,17 @@ export type Database = {
         };
         Returns: boolean;
       };
+      post_accounting_entry: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_entry: Json | null;
+          p_legal_entity_id: string | null;
+          p_preview_sha256: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       post_author_photo: {
         Args: {
           p_post: Omit<
@@ -22321,6 +22360,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      preview_accounting_entry: {
+        Args: {
+          p_entry: Json | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       preview_posted_gift_split: {
         Args: {
           p_action: string | null;
@@ -22451,8 +22498,31 @@ export type Database = {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_accounting_donor_terms: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       read_accounting_doorway: {
         Args: { p_legal_entity_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_accounting_entries: {
+        Args: {
+          p_after_entry_id: string | null;
+          p_chart_entry_id: string | null;
+          p_fund_id: string | null;
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_entry: {
+        Args: {
+          p_entry_id: string | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       read_accounting_fund_mapping: {
@@ -22469,6 +22539,31 @@ export type Database = {
           p_contract_version: number | null;
           p_legal_entity_id: string | null;
           p_source_family: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_release: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_release_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_release_review: {
+        Args: {
+          p_after_posted_gift_id: string | null;
+          p_legal_entity_id: string | null;
+          p_period_start: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_accounting_releases: {
+        Args: {
+          p_before_sequence: number | null;
+          p_legal_entity_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;

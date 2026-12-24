@@ -109,7 +109,7 @@ export function stillWithoutFund(
   ).length;
 }
 
-const giftsOf = ({ waiting }: MappingMissionary) =>
+const giftsOf = ({ waiting }: Pick<MappingMissionary, "waiting">) =>
   waiting.reduce((total, { gifts }) => total + gifts, 0);
 
 export const needingFirst = (missionaries: readonly MappingMissionary[]) =>
@@ -119,13 +119,15 @@ export const needingFirst = (missionaries: readonly MappingMissionary[]) =>
       giftsOf(right) - giftsOf(left),
   );
 
-const counted = (count: number, one: string, many: string) =>
+export const counted = (count: number, one: string, many: string) =>
   `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
 
 export const missionariesInWords = (count: number) =>
   counted(count, "missionary", "missionaries");
 
-export const waitingInWords = (missionary: MappingMissionary) => {
+export const waitingInWords = (
+  missionary: Pick<MappingMissionary, "waiting">,
+) => {
   const count = giftsOf(missionary);
 
   if (count === 0) {

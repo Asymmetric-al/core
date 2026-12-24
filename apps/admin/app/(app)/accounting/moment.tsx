@@ -18,10 +18,14 @@ export function Moment({ at }: { at: string }) {
   return <time dateTime={at}>{formatDateTime(at, TIME_FORMAT)}</time>;
 }
 
-export function Day({ on }: { on: string }) {
+export function useDayName() {
   const { formatDate } = useLocaleFormat();
 
-  return <time dateTime={on}>{formatDate(`${on}T00:00:00Z`, DAY_FORMAT)}</time>;
+  return (on: string) => formatDate(`${on}T00:00:00Z`, DAY_FORMAT);
+}
+
+export function Day({ on }: { on: string }) {
+  return <time dateTime={on}>{useDayName()(on)}</time>;
 }
 
 const MONTH_FORMAT: Intl.DateTimeFormatOptions = {
