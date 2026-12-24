@@ -22,25 +22,28 @@ import type { ChunkWork } from "../../../../packages/api/src/workflows/chunk-job
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { describeChunkLease } from "./chunk-scenarios";
 import {
+  LEDGER,
+  TABLE,
+  asService,
+  call,
+  databaseWorld,
+  failureSchema,
+} from "./database-world";
+import {
   LEASE_LOST,
-  SUBJECT_TYPE,
   claimArgs,
   completeArgs,
   dataOf,
   deliver,
   drain,
   fixtureJob,
-  leaseRowSchema,
   outbox,
   renewArgs,
-  requestRowSchema,
   send,
+  start,
 } from "./harness";
-import type { Answer, World } from "./harness";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const TABLE = "public.workflow_chunk_leases";
-const LEDGER = "public.workflow_dispatch_requests";
 
 const COMMANDS = [
   [
@@ -53,8 +56,6 @@ const COMMANDS = [
 
 const outcomeOf = (answer: Json) =>
   z.object({ outcome: z.string() }).parse(answer).outcome;
-
-const failureSchema = z.object({ code: z.string(), message: z.string() });
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "#2547: the migrate job supplies the admin database URL",
@@ -69,6 +70,8 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
   const A = randomUUID();
   const B = randomUUID();
 
+  const { world, clear } = databaseWorld(db, A, B);
+
   beforeAll(async () => {
     await Promise.all([db.connect(), other.connect()]);
     await db.query(
@@ -77,15 +80,6 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
       [A, B],
     );
   });
-
-  const clear = async () => {
-    for (const table of [TABLE, LEDGER]) {
-      await db.query(`delete from ${table} where tenant_id in ($1, $2)`, [
-        A,
-        B,
-      ]);
-    }
-  };
 
   beforeEach(clear);
 
@@ -97,140 +91,6 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
       await Promise.all([db.end(), other.end()]);
     }
   });
-
-  const call = async (client: pg.Client, name: string, args: JsonObject) => {
-    const names = Object.keys(args);
-    const list = names.map((key, index) => `${key} => $${index + 1}`);
-
-    const values = names.map((key) => {
-      const value = args[key];
-
-      return key === "p_result" ? JSON.stringify(value) : value;
-    });
-
-    const result = await client.query(
-      `select public.${name}(${list.join(", ")}) as answer`,
-      values,
-    );
-
-    return z.json().parse(readColumn(result.rows[0], "answer"));
-  };
-
-  const asService = async (
-    client: pg.Client,
-    name: string,
-    args: JsonObject,
-  ): Promise<Answer> => {
-    await client.query("begin");
-
-    try {
-      await client.query("set local role service_role");
-      const data = await call(client, name, args);
-      await client.query("commit");
-
-      return { data };
-    } catch (error) {
-      await client.query("rollback");
-
-      return failureSchema.parse(error);
-    }
-  };
-
-  const rowsOf = async <Row>(table: string, schema: z.ZodType<Row>) => {
-    const result = await db.query(
-      `select to_jsonb(t) as row from ${table} as t
-        where tenant_id in ($1, $2) order by created_at`,
-      [A, B],
-    );
-
-    return result.rows.map((row) => schema.parse(readColumn(row, "row")));
-  };
-
-  const world: World = {
-    A,
-    B,
-    rpc: async (name, args) => await asService(db, name, args),
-    start: async ({ tenantId, subjectId, chunk = 1, planRevision = 1 }) => {
-      const id = randomUUID();
-
-      await db.query(
-        `insert into ${LEDGER}
-           (id, tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context)
-         values ($1, $2, 'fixtures', 'workflows/chunk.requested', $3, $4, 'fixture/' || $1::uuid::text, $5)`,
-        [id, tenantId, SUBJECT_TYPE, subjectId, { planRevision, chunk }],
-      );
-
-      return id;
-    },
-    requests: async () => await rowsOf(LEDGER, requestRowSchema),
-    leases: async () => await rowsOf(TABLE, leaseRowSchema),
-    read: async (query) => {
-      const values: string[] = [A, B];
-      const where: string[] = ["tenant_id in ($1, $2)"];
-
-      for (const [column, filter] of query) {
-        if (["select", "order", "limit"].includes(column)) {
-          continue;
-        }
-
-        const [operator, ...rest] = filter.split(".");
-
-        const sign = new Map([
-          ["eq", "="],
-          ["lte", "<="],
-        ]).get(operator ?? "");
-
-        if (sign === undefined) {
-          throw new Error(`Unexpected filter ${column}=${filter}`);
-        }
-
-        values.push(rest.join("."));
-        where.push(`${pg.escapeIdentifier(column)} ${sign} $${values.length}`);
-      }
-
-      const orders = (query.get("order") ?? "created_at.asc")
-        .split(",")
-        .map((part) => {
-          const [column = "", direction] = part.split(".");
-
-          return `${pg.escapeIdentifier(column)} ${direction === "desc" ? "desc" : "asc"}`;
-        });
-
-      const result = await db.query(
-        `select to_jsonb(t) as row from ${LEDGER} as t
-          where ${where.join(" and ")}
-          order by ${orders.join(", ")}
-          limit ${Number(query.get("limit") ?? 1000)}`,
-        values,
-      );
-
-      return result.rows.map((row) =>
-        requestRowSchema.parse(readColumn(row, "row")),
-      );
-    },
-    setDeadline: async (requestId, secondsAgo) => {
-      await db.query(
-        `update ${LEDGER} set lease_expires_at = now() - make_interval(secs => $2) where id = $1`,
-        [requestId, secondsAgo],
-      );
-    },
-    setRequest: async (requestId, { status, dispatch_attempts }) => {
-      await db.query(
-        `update ${LEDGER} set status = coalesce($2, status),
-                dispatch_attempts = coalesce($3, dispatch_attempts) where id = $1`,
-        [requestId, status ?? null, dispatch_attempts ?? null],
-      );
-    },
-    expireLeases: async () => {
-      for (const table of [TABLE, LEDGER]) {
-        await db.query(
-          `update ${table} set lease_expires_at = now() - interval '1 second'
-            where tenant_id in ($1, $2) and lease_expires_at is not null`,
-          [A, B],
-        );
-      }
-    },
-  };
 
   describeChunkLease("real database", () => world);
 
@@ -293,8 +153,8 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
   describe("two connections", () => {
     it("claim the same new chunk at once: one gets it, the other leaves no trace", async () => {
       const subjectId = randomUUID();
-      const id = await world.start({ tenantId: A, subjectId });
-      const again = await world.start({ tenantId: A, subjectId });
+      const id = await start(world, { tenantId: A, subjectId });
+      const again = await start(world, { tenantId: A, subjectId });
 
       for (const second of [id, again]) {
         await db.query(`delete from ${TABLE} where subject_id = $1`, [
@@ -329,7 +189,7 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
 
     it("take over the same expired chunk at once: the token rises once", async () => {
       const subjectId = randomUUID();
-      const id = await world.start({ tenantId: A, subjectId });
+      const id = await start(world, { tenantId: A, subjectId });
       await world.rpc("claim_workflow_chunk", claimArgs(A, id));
       await world.expireLeases();
       const { first, second } = await race(claimArgs(A, id), claimArgs(A, id));
@@ -340,8 +200,8 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
 
     it("start two chunks at once with different sizes: both get the first size", async () => {
       const subjectId = randomUUID();
-      const one = await world.start({ tenantId: A, subjectId });
-      const two = await world.start({ tenantId: A, subjectId, chunk: 2 });
+      const one = await start(world, { tenantId: A, subjectId });
+      const two = await start(world, { tenantId: A, subjectId, chunk: 2 });
 
       const { first, second } = await race(
         { ...claimArgs(A, one), p_chunk_size: 3 },
@@ -356,9 +216,9 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
 
     it("claim two chunks at once without waiting, once the size is fixed", async () => {
       const subjectId = randomUUID();
-      const one = await world.start({ tenantId: A, subjectId });
-      const two = await world.start({ tenantId: A, subjectId, chunk: 2 });
-      const three = await world.start({ tenantId: A, subjectId, chunk: 3 });
+      const one = await start(world, { tenantId: A, subjectId });
+      const two = await start(world, { tenantId: A, subjectId, chunk: 2 });
+      const three = await start(world, { tenantId: A, subjectId, chunk: 3 });
 
       await world.rpc("claim_workflow_chunk", {
         ...claimArgs(A, one),
@@ -383,7 +243,7 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
 
   describe("limits", () => {
     it("refuses a lease, result or request the lease cannot carry", async () => {
-      const id = await world.start({ tenantId: A, subjectId: randomUUID() });
+      const id = await start(world, { tenantId: A, subjectId: randomUUID() });
 
       for (const seconds of [0, -1, 86_401, null]) {
         await expect(
@@ -419,7 +279,7 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
         });
       }
 
-      const place = await world.start({
+      const place = await start(world, {
         tenantId: A,
         subjectId: randomUUID(),
         chunk: 0,
@@ -452,7 +312,7 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
     it.each(["is held by", "was completed by"])(
       "undoes the writes of the caller's transaction when its chunk %s another token",
       async (state) => {
-        const id = await world.start({ tenantId: A, subjectId: randomUUID() });
+        const id = await start(world, { tenantId: A, subjectId: randomUUID() });
         await world.rpc("claim_workflow_chunk", claimArgs(A, id));
         await world.expireLeases();
         await world.rpc("claim_workflow_chunk", claimArgs(A, id));
@@ -488,7 +348,7 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
       try {
         const subjectId = randomUUID();
         const box = outbox();
-        await send(world, box, await world.start({ tenantId: A, subjectId }));
+        await send(world, box, await start(world, { tenantId: A, subjectId }));
         let lose = true;
 
         const job = {
@@ -616,7 +476,7 @@ describe.skipIf(!ADMIN_URL)("#2547 chunk lease on a real database", () => {
     });
 
     it("refuses a request of another organization inside the guard as well", async () => {
-      const id = await world.start({ tenantId: B, subjectId: randomUUID() });
+      const id = await start(world, { tenantId: B, subjectId: randomUUID() });
       await world.rpc("claim_workflow_chunk", claimArgs(B, id));
 
       for (const sql of [
