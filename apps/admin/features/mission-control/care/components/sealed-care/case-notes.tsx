@@ -11,7 +11,8 @@ import {
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
 
 import { useAddSealedCareEntry } from "../../hooks/use-care";
@@ -22,13 +23,29 @@ import { problemIn } from "./sealed-care-words";
 const NOT_SAVED =
   "The note may not be saved. Your text is kept; try again, and it is saved only once.";
 
+export type NoteDraft = {
+  content: string;
+  corrects: number | null;
+  problem: string | null;
+};
+
+export const EMPTY_DRAFT: NoteDraft = {
+  content: "",
+  corrects: null,
+  problem: null,
+};
+
 export function CaseNotes({
   caseId,
   entries,
   canWrite,
+  draft,
+  onDraft,
   more,
 }: {
   caseId: string;
+  draft: NoteDraft;
+  onDraft: Dispatch<SetStateAction<NoteDraft>>;
   entries: readonly SealedCareEntry[];
   canWrite: boolean;
   more: { has: boolean; loading: boolean; failed: boolean; load: () => void };
@@ -37,17 +54,26 @@ export function CaseNotes({
   const { formatDateTime } = useLocaleFormat();
   const add = useAddSealedCareEntry(caseId);
   const field = useRef<HTMLTextAreaElement>(null);
-  const [content, setContent] = useState("");
-  const [corrects, setCorrects] = useState<number | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const saving = useRef(false);
+  const { content, corrects, problem } = draft;
 
-  const correctedBy = new Map(
-    entries.flatMap((entry) =>
-      entry.corrects_no === null ? [] : [[entry.corrects_no, entry.entry_no]],
-    ),
-  );
+  const setProblem = (found: string | null) =>
+    onDraft((written) => ({ ...written, problem: found }));
+
+  const setCorrects = (entryNo: number | null) =>
+    onDraft((written) => ({ ...written, corrects: entryNo }));
+
+  const correctionsOf = (entryNo: number) =>
+    entries
+      .filter((entry) => entry.corrects_no === entryNo)
+      .map((entry) => entry.entry_no)
+      .sort((first, second) => first - second);
 
   const save = async () => {
+    if (saving.current) {
+      return;
+    }
+
     const found = problemIn(sealedCareEntrySchema.pick({ content: true }), {
       content,
     });
@@ -60,10 +86,11 @@ export function CaseNotes({
       return;
     }
 
+    saving.current = true;
+
     try {
       await add.mutateAsync({ content, correctsNo: corrects });
-      setContent("");
-      setCorrects(null);
+      onDraft(EMPTY_DRAFT);
       toast.success("Note saved");
     } catch (error) {
       setProblem(
@@ -71,6 +98,8 @@ export function CaseNotes({
           ? sealedCareFailure(error, NOT_SAVED)
           : NOT_SAVED,
       );
+    } finally {
+      saving.current = false;
     }
   };
 
@@ -104,8 +133,11 @@ export function CaseNotes({
                 aria-invalid={problem !== null}
                 aria-describedby={`${id}-hint ${id}-problem`}
                 onChange={(event) => {
-                  setContent(event.target.value);
-                  setProblem(null);
+                  onDraft({
+                    content: event.target.value,
+                    corrects,
+                    problem: null,
+                  });
                 }}
               />
               <FieldDescription id={`${id}-hint`}>
@@ -136,7 +168,7 @@ export function CaseNotes({
         ) : (
           <ol className="flex flex-col gap-4">
             {entries.map((entry) => {
-              const correction = correctedBy.get(entry.entry_no);
+              const corrections = correctionsOf(entry.entry_no);
 
               return (
                 <li
@@ -155,9 +187,9 @@ export function CaseNotes({
                       Corrects note {entry.corrects_no}
                     </p>
                   )}
-                  {correction === undefined ? null : (
+                  {corrections.length === 0 ? null : (
                     <p className="font-medium">
-                      Corrected by note {correction}
+                      {`Corrected by ${corrections.length === 1 ? "note" : "notes"} ${corrections.join(", ")}`}
                     </p>
                   )}
                   <p className="whitespace-pre-line wrap-anywhere">

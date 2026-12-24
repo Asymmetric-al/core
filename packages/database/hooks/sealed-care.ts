@@ -21,10 +21,13 @@ import {
   startedSealedCaseSchema,
 } from "@asym/database/sealed-care";
 
+import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
+import { useListLoadOptions } from "../load-failure";
 import { getAdminSurfaceQueryKey } from "../query-keys";
 
 import type { SealedCareRole } from "@asym/database/sealed-care";
+import type { QueryClient } from "@tanstack/react-query";
 import type { z, ZodType } from "zod";
 
 const CARE_API = "/api/admin/member-care";
@@ -76,14 +79,73 @@ export function isSealedCareRefused(error: Error | null): boolean {
   );
 }
 
-const readAgain = (failures: number, error: Error) =>
-  failures < 2 && !isSealedCareRefused(error);
+const ALWAYS_ASK_AGAIN = {
+  gcTime: 0,
+  staleTime: 0,
+  refetchOnMount: "always",
+  refetchOnWindowFocus: "always",
+} as const;
+
+const caseKey = (caseId: string) => sealedKey("case", caseId);
+
+function useSealedCareRead(key: string[]) {
+  return { ...ALWAYS_ASK_AGAIN, ...useListLoadOptions(key, 2) };
+}
+
+function useSealedCasePartRead(caseId: string) {
+  const { meta, ...options } = useSealedCareRead(caseKey(caseId));
+
+  return { ...options, meta: { withdrawWithList: meta.withdrawOnRefusal } };
+}
+
+async function readCasePart<T>(
+  client: QueryClient,
+  caseId: string,
+  part: string,
+  schema: ZodType<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  try {
+    return await read(`sealed-cases/${caseId}/${part}`, schema, signal);
+  } catch (error) {
+    if (error instanceof Error && isSealedCareRefused(error)) {
+      runDetached(client.invalidateQueries({ queryKey: caseKey(caseId) }));
+    }
+
+    throw error;
+  }
+}
+
+async function readCase(
+  caseId: string,
+  before: number | null,
+  signal: AbortSignal,
+) {
+  const sealed = await read(
+    `sealed-cases/${caseId}${before === null ? "" : `?before=${before}`}`,
+    sealedCareCaseSchema,
+    signal,
+  );
+
+  if (
+    sealed.standing === "emergency" &&
+    sealed.emergency !== null &&
+    Date.parse(sealed.emergency.expires_at) <= Date.now()
+  ) {
+    throw Object.assign(new Error("Emergency access is over."), {
+      status: 404,
+    });
+  }
+
+  return sealed;
+}
 
 export function useSealedCareCases(personnelId: string) {
+  const queryKey = sealedKey("worker", personnelId);
+
   return useQuery({
-    queryKey: sealedKey("worker", personnelId),
-    gcTime: 0,
-    retry: readAgain,
+    ...useSealedCareRead(queryKey),
+    queryKey,
     queryFn: ({ signal }) =>
       read(
         `directory/${personnelId}/sealed-cases`,
@@ -94,30 +156,27 @@ export function useSealedCareCases(personnelId: string) {
 }
 
 export function useSealedCareCase(caseId: string) {
+  const queryKey = caseKey(caseId);
+
   return useInfiniteQuery({
-    queryKey: sealedKey("case", caseId),
-    gcTime: 0,
-    retry: readAgain,
+    ...useSealedCareRead(queryKey),
+    queryKey,
     initialPageParam: null as number | null,
-    queryFn: ({ pageParam, signal }) =>
-      read(
-        `sealed-cases/${caseId}${pageParam === null ? "" : `?before=${pageParam}`}`,
-        sealedCareCaseSchema,
-        signal,
-      ),
+    queryFn: ({ pageParam, signal }) => readCase(caseId, pageParam, signal),
     getNextPageParam: (page) => page.next_before_no,
   });
 }
 
 export function useSealedCareLog(caseId: string) {
   return useInfiniteQuery({
+    ...useSealedCasePartRead(caseId),
     queryKey: sealedKey("log", caseId),
-    gcTime: 0,
-    retry: readAgain,
     initialPageParam: "",
-    queryFn: ({ pageParam, signal }) =>
-      read(
-        `sealed-cases/${caseId}/log${pageParam}`,
+    queryFn: ({ client, pageParam, signal }) =>
+      readCasePart(
+        client,
+        caseId,
+        `log${pageParam}`,
         sealedCareLogSchema,
         signal,
       ),
@@ -133,19 +192,19 @@ export function useSealedCareLog(caseId: string) {
 
 export function useSealedCarePeople(caseId: string) {
   return useQuery({
+    ...useSealedCasePartRead(caseId),
     queryKey: sealedKey("people", caseId),
-    gcTime: 0,
-    retry: readAgain,
-    queryFn: ({ signal }) =>
-      read(`sealed-cases/${caseId}/people`, sealedCarePeopleSchema, signal),
+    queryFn: ({ client, signal }) =>
+      readCasePart(client, caseId, "people", sealedCarePeopleSchema, signal),
   });
 }
 
 export function useEmergencyReviews() {
+  const queryKey = sealedKey("reviews");
+
   return useQuery({
-    queryKey: sealedKey("reviews"),
-    gcTime: 0,
-    retry: readAgain,
+    ...useSealedCareRead(queryKey),
+    queryKey,
     queryFn: ({ signal }) =>
       read("emergency-access/reviews", emergencyReviewsSchema, signal),
   });
@@ -257,11 +316,14 @@ export function useTakeOverSealedCase() {
   );
 }
 
-export function useRefreshSealedCare() {
+export function useSealedCareAccessOver(caseId?: string) {
   const queryClient = useQueryClient();
 
-  return useCallback(
-    () => queryClient.invalidateQueries({ queryKey: sealedKey() }),
-    [queryClient],
-  );
+  return useCallback(async () => {
+    if (caseId !== undefined) {
+      await queryClient.resetQueries({ queryKey: caseKey(caseId) });
+    }
+
+    await queryClient.invalidateQueries({ queryKey: sealedKey() });
+  }, [caseId, queryClient]);
 }

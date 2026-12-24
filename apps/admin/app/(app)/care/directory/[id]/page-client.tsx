@@ -359,5 +359,5 @@ export default function CareProfilePage() {
     return <CareNoAccessState title="Care profile" />;
   }
 
-  return <CareProfileContent id={id} />;
+  return <CareProfileContent key={id} id={id} />;
 }

@@ -52,12 +52,17 @@ export function CareTextDialog({
 }) {
   const id = useId();
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const sending = useRef(false);
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const send = async () => {
+    if (sending.current) {
+      return;
+    }
+
     const found = problemWith(text);
     setProblem(found);
     setRefusal(null);
@@ -68,6 +73,7 @@ export function CareTextDialog({
       return;
     }
 
+    sending.current = true;
     setPending(true);
 
     try {
@@ -78,6 +84,7 @@ export function CareTextDialog({
         error instanceof Error ? sealedCareFailure(error, failure) : failure,
       );
     } finally {
+      sending.current = false;
       setPending(false);
     }
   };

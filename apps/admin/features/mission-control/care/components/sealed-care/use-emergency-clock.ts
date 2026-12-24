@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 
-import { useRefreshSealedCare } from "../../hooks/use-care";
+import { useSealedCareAccessOver } from "../../hooks/use-care";
 import { timeLeft } from "./sealed-care-words";
 
-export function useEmergencyClock(expiresAt: string | null) {
-  const refresh = useRefreshSealedCare();
+export function useEmergencyClock(expiresAt: string | null, caseId?: string) {
+  const accessOver = useSealedCareAccessOver(caseId);
   const [now, setNow] = useState(Date.now);
   const over = expiresAt !== null && Date.parse(expiresAt) <= now;
 
@@ -18,7 +18,7 @@ export function useEmergencyClock(expiresAt: string | null) {
         setNow(Date.now());
 
         if (end <= Date.now()) {
-          refresh().catch(globalThis.reportError);
+          accessOver().catch(globalThis.reportError);
         }
       };
 
@@ -31,7 +31,7 @@ export function useEmergencyClock(expiresAt: string | null) {
     return () => {
       timers.forEach(clearTimeout);
     };
-  }, [expiresAt, over, refresh]);
+  }, [accessOver, expiresAt, over]);
 
   return {
     over,

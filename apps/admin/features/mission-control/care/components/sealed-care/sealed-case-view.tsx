@@ -21,6 +21,8 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import type { SealedCareCase } from "@asym/database/sealed-care";
 import { LockKeyhole } from "lucide-react";
+import { useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 
 import {
   isSealedCareRefused,
@@ -35,10 +37,12 @@ import {
   isCareAccessDeniedError,
 } from "../care-no-access-state";
 import { CaseLog } from "./case-log";
-import { CaseNotes } from "./case-notes";
+import { CaseNotes, EMPTY_DRAFT } from "./case-notes";
+import type { NoteDraft } from "./case-notes";
 import { CasePeople } from "./case-people";
 import { EmergencyAccessBanner, EmergencyReviews } from "./emergency-access";
 import { runChange } from "./run-change";
+import { UnsavedNote } from "./unsaved-note";
 import { useEmergencyClock } from "./use-emergency-clock";
 
 const TITLE = "Sealed case";
@@ -98,8 +102,8 @@ function TakeOver({ caseId }: { caseId: string }) {
       <AlertDescription>
         <p>
           You can become its lead, so that care goes on. You then stay on the
-          case after your emergency access ends. Somebody else reviews your
-          access first, before you can change who is on the case or close it.
+          case after your emergency access ends. Before you can change who is on
+          the case or close it, somebody else reviews your access.
         </p>
         <Button
           variant="outline"
@@ -150,8 +154,18 @@ function CaseFacts({ sealed }: { sealed: SealedCareCase }) {
   );
 }
 
-export function SealedCaseView({ caseId }: { caseId: string }) {
-  const query = useSealedCareCase(caseId);
+const canWriteIn = (sealed: SealedCareCase) =>
+  sealed.standing !== "emergency" && sealed.closed_at === null;
+
+function CaseContent({
+  query,
+  draft,
+  onDraft,
+}: {
+  query: ReturnType<typeof useSealedCareCase>;
+  draft: NoteDraft;
+  onDraft: Dispatch<SetStateAction<NoteDraft>>;
+}) {
   const pages = query.data?.pages ?? [];
   const sealed = pages[0];
 
@@ -159,6 +173,7 @@ export function SealedCaseView({ caseId }: { caseId: string }) {
     sealed?.standing === "emergency"
       ? (sealed.emergency?.expires_at ?? null)
       : null,
+    sealed?.id,
   );
 
   if (query.isPending) {
@@ -224,7 +239,9 @@ export function SealedCaseView({ caseId }: { caseId: string }) {
             <CaseNotes
               caseId={sealed.id}
               entries={pages.flatMap((page) => page.entries)}
-              canWrite={!emergencyOnly && sealed.closed_at === null}
+              canWrite={canWriteIn(sealed)}
+              draft={draft}
+              onDraft={onDraft}
               more={{
                 has: query.hasNextPage,
                 loading: query.isFetchingNextPage,
@@ -238,5 +255,31 @@ export function SealedCaseView({ caseId }: { caseId: string }) {
         </div>
       </div>
     </PageShell>
+  );
+}
+
+export function SealedCaseView({ caseId }: { caseId: string }) {
+  const query = useSealedCareCase(caseId);
+  const sealed = query.data?.pages[0];
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const kept = draft.content.trim() !== "" && !(sealed && canWriteIn(sealed));
+
+  return (
+    <>
+      {kept ? (
+        <div className="px-4 pt-4 sm:px-6 sm:pt-6 lg:px-7">
+          <UnsavedNote
+            text={draft.content}
+            reason={
+              sealed?.closed_at
+                ? "This case is closed, so your text can’t be saved here."
+                : "You can’t write in this case now, so your text can’t be saved here."
+            }
+            onDismiss={() => setDraft(EMPTY_DRAFT)}
+          />
+        </div>
+      ) : null}
+      <CaseContent query={query} draft={draft} onDraft={setDraft} />
+    </>
   );
 }

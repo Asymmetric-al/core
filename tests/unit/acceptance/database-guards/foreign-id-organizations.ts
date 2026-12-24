@@ -86,6 +86,15 @@ const sortsFirst = () => `00000000${randomUUID().slice(8)}`;
 const homeHost = ({ marker }: Organization) =>
   `giving-${marker.toLowerCase()}.example.org`;
 
+const dayFromNow = () => {
+  const startedAt = minutesFromNow(0);
+
+  return {
+    started_at: startedAt,
+    expires_at: new Date(startedAt.getTime() + 24 * 60 * 60_000),
+  };
+};
+
 const adjustedGift = (rows: Map<string, Row>) => ({
   posted_gift_id: rows.get("adjusted gift")?.id,
   posted_gift_line_id: rows.get("adjusted gift line")?.id,
@@ -713,6 +722,35 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       target_id: rows.get("public.donors")?.id,
       donor_id: rows.get("public.donors")?.id,
     }),
+    "private.sealed_care_cases": ({ staff: lead, marker }) => ({
+      purpose: `${marker} sealed case`,
+      created_by: lead.user,
+    }),
+    "private.sealed_care_emergencies": ({ operator, marker }) => ({
+      user_id: operator.user,
+      reason: `${marker} was in danger and nobody answered`,
+      ...dayFromNow(),
+    }),
+    "private.sealed_care_emergency_reviews": ({ rows }) => ({
+      case_id: rows.get("private.sealed_care_cases")?.id,
+    }),
+    "private.sealed_care_entries": ({ rows, staff: lead, marker }) => ({
+      case_id: rows.get("private.sealed_care_cases")?.id,
+      entry_no: 1,
+      author_user_id: lead.user,
+      author_name_snapshot: `${marker} person`,
+      content: `${marker} sealed note`,
+    }),
+    "private.sealed_care_log": ({ rows, staff: lead }) => ({
+      case_id: rows.get("private.sealed_care_cases")?.id,
+      actor_user_id: lead.user,
+      action: "case_started",
+    }),
+    "private.sealed_care_participants": ({ staff: lead }) => ({
+      user_id: lead.user,
+      care_role: "lead",
+      added_by: lead.user,
+    }),
     "public.gift_disputes": ({ side }) => ({
       provider_account_ref: side.account,
       livemode: false,
@@ -1109,6 +1147,31 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
 
 const LATE_ROWS: typeof NAMED_ROWS = [
   [
+    "own care emergency",
+    "private.sealed_care_emergencies",
+    ({ staff: carer, marker }) => ({
+      user_id: carer.user,
+      reason: `${marker} needs help and no lead is left`,
+      ...dayFromNow(),
+    }),
+  ],
+  [
+    "care case without a lead",
+    "private.sealed_care_cases",
+    ({ operator, marker }) => ({
+      purpose: `${marker} case without a lead`,
+      created_by: operator.user,
+    }),
+  ],
+  [
+    "own care emergency review",
+    "private.sealed_care_emergency_reviews",
+    ({ rows }) => ({
+      emergency_id: rows.get("own care emergency")?.id,
+      case_id: rows.get("care case without a lead")?.id,
+    }),
+  ],
+  [
     "receipt delivery",
     "public.email_send_logs",
     ({ rows, marker }) => ({
@@ -1378,6 +1441,7 @@ async function seedOrganization(
   const admin = await staff(db, side, "member_care");
   const operator = await staff(db, side, "admin");
   const colleague = await staff(db, side, "finance");
+  const careColleague = await staff(db, side, "member_care");
   await db.query(
     "UPDATE authz.memberships SET is_tenant_admin = true WHERE id = $1",
     [admin.assignment],
@@ -1412,7 +1476,13 @@ async function seedOrganization(
     partyName: `${marker} guarded worker`,
   });
 
-  for (const user of [admin.user, operator.user, giver.user, field.user]) {
+  for (const user of [
+    admin.user,
+    operator.user,
+    careColleague.user,
+    giver.user,
+    field.user,
+  ]) {
     await db.query(
       "UPDATE public.profiles SET tenant_id = $2, display_name = $3 WHERE user_id = $1",
       [user, side.tenant, `${marker} person`],
@@ -1567,6 +1637,12 @@ async function seedOrganization(
     ["caller membership", "authz.memberships", "id", admin.assignment],
     ["colleague membership", "authz.memberships", "id", colleague.assignment],
     ["operator profile", "public.profiles", "user_id", operator.user],
+    [
+      "care colleague profile",
+      "public.profiles",
+      "user_id",
+      careColleague.user,
+    ],
   ] as const) {
     await keepRow(db, organization, name, table, column, value);
   }

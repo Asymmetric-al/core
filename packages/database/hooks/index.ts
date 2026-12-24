@@ -119,7 +119,7 @@ export {
   useAddSealedCareEntry,
   useEmergencyReviews,
   useEndEmergencyAccess,
-  useRefreshSealedCare,
+  useSealedCareAccessOver,
   useReviewEmergencyAccess,
   useSealedCareCase,
   useSealedCareCases,

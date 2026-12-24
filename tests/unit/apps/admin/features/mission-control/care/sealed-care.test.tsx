@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   act,
@@ -86,6 +83,20 @@ const sealed: SealedCareCase = {
   next_before_no: null,
 };
 
+const log = {
+  items: [
+    {
+      id: USE,
+      action: "case_started",
+      actor_name: "Lee Lead",
+      person_name: null,
+      care_role: null,
+      logged_at: AT,
+    },
+  ],
+  has_more: false,
+};
+
 const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString();
 
 const answers = new Map<string, () => Response>();
@@ -107,13 +118,25 @@ function answer(call: string, body: unknown, status = 200) {
 }
 
 function show(ui: React.ReactNode) {
-  const client = new QueryClient();
   render(
-    <QueryClientProvider client={client}>
+    <QueryProvider>
       <AppRouterContext.Provider value={router}>{ui}</AppRouterContext.Provider>
-    </QueryClientProvider>,
+    </QueryProvider>,
   );
 }
+
+const comeBack = () =>
+  act(() => {
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+
+const kept = () =>
+  JSON.stringify(
+    getQueryClient()
+      .getQueryCache()
+      .getAll()
+      .map((query) => query.state.data ?? null),
+  );
 
 function write(label: string | RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -128,6 +151,7 @@ const press = (name: string | RegExp) =>
   fireEvent.click(screen.getByRole("button", { name }));
 
 beforeEach(() => {
+  getQueryClient().clear();
   answers.clear();
   sent.mockReset();
   push.mockReset();
@@ -311,6 +335,144 @@ describe("a sealed case page (AL-2899)", () => {
     await waitFor(() => expect(screen.queryByText(NOTE)).toBeNull());
   });
 
+  it.each([401, 403, 404])(
+    "asks again when somebody comes back, and a refusal (%s) takes the case, its people and its log away",
+    async (status) => {
+      answer(`GET ${API}/sealed-cases/${CASE}/log`, log);
+      show(<SealedCaseView caseId={CASE} />);
+      await screen.findByText(NOTE);
+      press("Show the log");
+      await screen.findByText("Lee Lead started this case");
+      await waitFor(() => expect(kept()).toContain("Sol Second"));
+
+      for (const part of ["", "/people", "/log"]) {
+        answer(
+          `GET ${API}/sealed-cases/${CASE}${part}`,
+          { error: "x" },
+          status,
+        );
+      }
+
+      comeBack();
+      await waitFor(() => expect(screen.queryByText(NOTE)).toBeNull());
+      expect(screen.queryByText("Lee Lead started this case")).toBeNull();
+      await waitFor(() =>
+        expect(kept()).not.toMatch(/Lantern-word|Lee Lead|Sol Second/),
+      );
+    },
+  );
+
+  it.each([
+    { left: "the case too", status: 404, standing: "lead", shown: 0 },
+    { left: "only the lead", status: 200, standing: "counselor", shown: 1 },
+  ])(
+    "takes the log away when it is refused, and asks for the case again ($left)",
+    async ({ status, standing, shown }) => {
+      answer(`GET ${API}/sealed-cases/${CASE}/log`, { ...log, has_more: true });
+      show(<SealedCaseView caseId={CASE} />);
+      await screen.findByText(NOTE);
+      press("Show the log");
+      await screen.findByText("Lee Lead started this case");
+      answer(
+        `GET ${API}/sealed-cases/${CASE}`,
+        { ...sealed, standing },
+        status,
+      );
+      answer(
+        `GET ${API}/sealed-cases/${CASE}/log?${new URLSearchParams({ before: AT, id: USE })}`,
+        { error: "Not found" },
+        404,
+      );
+      press("Load more");
+      await waitFor(() =>
+        expect(screen.queryByText("Lee Lead started this case")).toBeNull(),
+      );
+      await waitFor(() =>
+        expect(screen.queryByRole("region", { name: "Log" })).toBeNull(),
+      );
+      expect(screen.queryAllByText(NOTE)).toHaveLength(shown);
+      expect(kept()).not.toContain("case_started");
+    },
+  );
+
+  it.each([
+    {
+      now: "closed",
+      status: 200,
+      body: { ...sealed, standing: "counselor", closed_at: AT },
+      reason: "This case is closed, so your text can’t be saved here.",
+    },
+    {
+      now: "gone",
+      status: 404,
+      body: { error: "Not found" },
+      reason:
+        "You can’t write in this case now, so your text can’t be saved here.",
+    },
+    {
+      now: "forbidden",
+      status: 403,
+      body: { error: "Forbidden" },
+      reason:
+        "You can’t write in this case now, so your text can’t be saved here.",
+    },
+  ])(
+    "keeps what somebody wrote until they dismiss it when the case is $now",
+    async ({ status, body, reason }) => {
+      show(<SealedCaseView caseId={CASE} />);
+      await screen.findByText(NOTE);
+      write("New note", "My own words.");
+      answer(`GET ${API}/sealed-cases/${CASE}`, body, status);
+      answer(
+        `POST ${API}/sealed-cases/${CASE}/entries`,
+        { error: "x" },
+        status === 200 ? 409 : status,
+      );
+      press("Save note");
+
+      const own =
+        await screen.findByLabelText<HTMLTextAreaElement>("Your unsaved text");
+
+      expect(own.value).toBe("My own words.");
+      expect(own.readOnly).toBe(true);
+      await screen.findByText(reason);
+      expect(screen.queryByRole("button", { name: "Save note" })).toBeNull();
+      press("Dismiss my text");
+      expect(screen.queryByLabelText("Your unsaved text")).toBeNull();
+    },
+  );
+
+  it("sends a note once when the button is pressed twice at the same moment", async () => {
+    answer(`POST ${API}/sealed-cases/${CASE}/entries`, { entry_no: 3 }, 201);
+    show(<SealedCaseView caseId={CASE} />);
+    await screen.findByText(NOTE);
+    write("New note", "Called again.");
+    const button = screen.getByRole("button", { name: "Save note" });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() =>
+      expect(screen.getByLabelText<HTMLTextAreaElement>("New note").value).toBe(
+        "",
+      ),
+    );
+    expect(sent).toHaveBeenCalledOnce();
+  });
+
+  it("names every correction of a note, in order", async () => {
+    answer(`GET ${API}/sealed-cases/${CASE}`, {
+      ...sealed,
+      entries: [
+        { ...sealed.entries[0], id: USE, entry_no: 3 },
+        ...sealed.entries,
+      ],
+    });
+    show(<SealedCaseView caseId={CASE} />);
+    const words = await screen.findByText("Corrected by notes 2, 3");
+    expect(words.textContent).toBe("Corrected by notes 2, 3");
+  });
+
   it("offers another try when the case can’t be loaded", async () => {
     answer(`GET ${API}/sealed-cases/${CASE}`, { error: "x" }, 422);
     show(<SealedCaseView caseId={CASE} />);
@@ -342,12 +504,27 @@ describe("a sealed case page (AL-2899)", () => {
     ).toBeTruthy();
     expect(screen.queryByLabelText("New note")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Correct/ })).toBeNull();
+    expect(document.body.textContent).toContain(
+      "somebody else reviews your access",
+    );
     answers.delete(`GET ${API}/sealed-cases/${CASE}`);
     act(() => {
       vi.advanceTimersByTime(3_600_000);
     });
     expect(screen.queryByText(NOTE)).toBeNull();
-    expect(screen.getByText("This case is not available")).toBeTruthy();
+    expect(kept()).not.toContain("Lantern-word");
+  });
+
+  it("does not show a case whose emergency access is over by the clock of this device", async () => {
+    answer(`GET ${API}/sealed-cases/${CASE}`, {
+      ...sealed,
+      standing: "emergency",
+      emergency: { id: USE, expires_at: AT },
+    });
+    vi.setSystemTime(new Date(Date.parse(AT) + 1000));
+    show(<SealedCaseView caseId={CASE} />);
+    await screen.findByText("This case is not available");
+    expect(kept()).not.toContain("Lantern-word");
   });
 });
 
@@ -370,6 +547,57 @@ describe("the worker's page (AL-2899)", () => {
       expect(push).toHaveBeenCalledWith(`/care/cases/${CASE}`),
     );
   });
+
+  it("starts one case when Enter is pressed twice at the same moment", async () => {
+    answer(cases, { cases: [], emergency: null });
+    answer(`POST ${API}/directory/${WORKER}/sealed-cases`, { id: CASE }, 201);
+    show(<SealedCasesSection personnelId={WORKER} />);
+    await screen.findByText("You are not on a sealed case for this person.");
+    press("Start a sealed case");
+    write("What is this case for?", "Support after a loss");
+    const button = screen.getByRole("button", { name: "Start case" });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith(`/care/cases/${CASE}`),
+    );
+    expect(sent).toHaveBeenCalledOnce();
+  });
+
+  it.each([401, 403, 404])(
+    "asks again when somebody comes back, and a refusal (%s) takes the list and the banner away",
+    async (status) => {
+      answer(cases, {
+        cases: [
+          {
+            id: CASE,
+            purpose: "Support after a loss",
+            created_at: AT,
+            closed_at: null,
+            standing: "emergency",
+          },
+        ],
+        emergency: { id: USE, expires_at: inAnHour(), opened: 1 },
+      });
+      show(
+        <>
+          <WorkerEmergencyBanner personnelId={WORKER} />
+          <SealedCasesSection personnelId={WORKER} />
+        </>,
+      );
+      await screen.findByText("Support after a loss");
+      expect(screen.getByText("Emergency access is on")).toBeTruthy();
+      answer(cases, { error: "x" }, status);
+      comeBack();
+      await waitFor(() =>
+        expect(screen.queryByText("Support after a loss")).toBeNull(),
+      );
+      expect(screen.queryByText("Emergency access is on")).toBeNull();
+      expect(kept()).not.toContain("Support after a loss");
+    },
+  );
 
   it("asks for a real reason, keeps it when the start fails, and says when nothing opened", async () => {
     answer(cases, { cases: [], emergency: null });
@@ -459,6 +687,18 @@ describe("emergency access to review (AL-2899)", () => {
       `POST ${API}/emergency-access/reviews/${USE}`,
       { note: "I spoke with Ode." },
     );
+  });
+
+  it("shows a new use when somebody comes back, and takes the list away on a refusal", async () => {
+    show(<EmergencyReviews />);
+    await waitFor(() => expect(kept()).toContain('"reviews":[]'));
+    answer(`GET ${API}/emergency-access/reviews`, { reviews: [review] });
+    comeBack();
+    await screen.findByText(REASON);
+    answer(`GET ${API}/emergency-access/reviews`, { error: "x" }, 403);
+    comeBack();
+    await screen.findByText("Couldn’t load the reviews");
+    expect(kept()).not.toContain(REASON);
   });
 
   it("links a participant to the case", async () => {

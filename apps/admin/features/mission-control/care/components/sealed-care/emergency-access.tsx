@@ -194,7 +194,10 @@ function ReviewItem({ review }: { review: EmergencyReview }) {
       ) : null}
       {review.case_id === null ? null : (
         <p>
-          <Link className="underline" href={sealedCaseHref(review.case_id)}>
+          <Link
+            className="underline wrap-anywhere"
+            href={sealedCaseHref(review.case_id)}
+          >
             {review.case_purpose}
           </Link>
         </p>
@@ -222,8 +225,11 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
   if (query.isError) {
     return (
       <Alert variant="destructive">
-        <AlertTitle>Couldn’t check for emergency access to review</AlertTitle>
+        <AlertTitle>Couldn’t load the reviews</AlertTitle>
         <AlertDescription>
+          <p>
+            There may be emergency access to sealed cases for you to review.
+          </p>
           <Button
             variant="outline"
             size="sm"

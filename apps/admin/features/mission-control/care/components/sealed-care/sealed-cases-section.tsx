@@ -87,7 +87,9 @@ function CaseList({ cases }: { cases: SealedCareCases["cases"] }) {
             render={<Link href={sealedCaseHref(sealed.id)} prefetch={false} />}
           >
             <ItemContent className="min-w-0">
-              <ItemTitle>{sealed.purpose}</ItemTitle>
+              <ItemTitle>
+                <span className="wrap-anywhere">{sealed.purpose}</span>
+              </ItemTitle>
               <ItemDescription>
                 Started{" "}
                 {formatDateTime(sealed.created_at, { dateStyle: "medium" })}

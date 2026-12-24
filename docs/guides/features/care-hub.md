@@ -58,6 +58,10 @@ lists them. The request and answer schemas are in
 - **Sent twice:** the browser gives each note, case start and emergency start a
   request id and keeps it while the outcome is unknown and the words are the
   same. The database answers a repeat with what it saved the first time.
+- **Asking again:** the sealed reads ask the server at every visit and whenever
+  somebody comes back to the tab. A 401, 403 or 404 withdraws the data from the
+  query cache through `withdrawOnRefusal`; the log and the people go with their
+  case.
 - **Log:** a lead reads who opened and changed the case. The log holds no note
   text and is not part of `audit_logs`.
 - **Telemetry:** addresses carry opaque ids only, and
