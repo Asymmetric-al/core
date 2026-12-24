@@ -333,6 +333,25 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     expect(view.queryByText(/doesn’t accept what Asym counts/u)).toBeNull();
   });
 
+  it("shows what loans between funds don’t cancel out", async () => {
+    const [bank, ...others] = REPORT.figures;
+
+    answers.report = reading({
+      figures: bank
+        ? [{ ...bank, beforeCents: 70_000 }, ...others].map((held) =>
+            held.accountId.endsWith("1500")
+              ? { ...held, debitCents: 50_000 }
+              : held,
+          )
+        : [],
+    });
+    const table = await tableOf(show(POSITION), /^Financial position/u);
+    expect(amounts(table, "Loans between funds that don’t match")).toEqual([
+      "$300.00",
+    ]);
+    expect(amounts(table, "Total assets")).toEqual(["$1,550.00"]);
+  });
+
   it.each([
     ["not_accepted", /doesn’t accept what Asym counts as cash/u],
     ["not_decided", /hasn’t decided whether it accepts/u],

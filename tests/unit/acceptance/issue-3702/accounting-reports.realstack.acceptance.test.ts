@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -66,6 +66,7 @@ import {
 } from "./accounting-reports-book";
 import type { Book, Chart } from "./accounting-reports-book";
 import {
+  REPORT_CALLS,
   askLines,
   callReports,
   fillBooks,
@@ -444,6 +445,35 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(report.months[0]?.periodStart).toBe(OPENED);
           expect(report.months.at(-1)?.periodStart).toBe(month(0));
+        });
+      });
+
+      it("shows an account whose debits and credits cancel each other out", async () => {
+        await inTx(db, async () => {
+          const { org, chart, general } = await emptyBook(db);
+          const spent = { account: chart.travel, purpose: "program" };
+          const paid = { account: chart.bank };
+
+          for (const cents of [700, -700]) {
+            await fillBooks(db, org, [
+              {
+                date: LAST_MONTH,
+                lines: [
+                  { ...spent, restriction: WITHOUT, fund: general, cents },
+                  { ...paid, fund: general, cents: -cents },
+                ],
+              },
+            ]);
+          }
+
+          const report = await reportOf(db, org);
+          expect(rows(trialBalance(report).accounts)).toEqual([
+            ["1000", 0],
+            ["5100", 0],
+          ]);
+          expect(
+            columnRows(activities(report).expenses[0]?.accounts ?? []),
+          ).toEqual([["5100", 0, 0, 0]]);
         });
       });
 
@@ -941,6 +971,73 @@ describe.skipIf(!ADMIN_URL)(
         }
       });
 
+      it("calls no month closed that was reopened while the report was being read", async () => {
+        await db.query("BEGIN");
+        const { org } = await sampleBook(db);
+        await softClose(db, org, OPENED);
+        await hardClose(db, org, OPENED);
+        await role(db, null);
+        await db.query("COMMIT");
+        committed.tenants.push(org.tenant);
+        committed.users.push(org.finance.user);
+        const colleague = new Client({ connectionString: ADMIN_URL });
+        const watcher = new Client({ connectionString: ADMIN_URL });
+        await Promise.all([colleague.connect(), watcher.connect()]);
+        const pause = randomInt(2 ** 31);
+
+        try {
+          await colleague.query("BEGIN");
+          await colleague.query("SELECT pg_advisory_xact_lock($1)", [pause]);
+          await db.query("BEGIN");
+          await db.query(
+            "ALTER FUNCTION private.native_periods(UUID, UUID, BIGINT, DATE) RENAME TO native_periods_read",
+          );
+          await db.query(
+            `CREATE FUNCTION private.native_periods(a UUID, b UUID, c BIGINT, d DATE)
+             RETURNS TABLE (period_start DATE, period_end DATE, fiscal_year_start DATE,
+               number_in_year INTEGER, state TEXT, out_of_date BOOLEAN, soft_close_refusal TEXT)
+             LANGUAGE plpgsql SET search_path = '' AS $$
+             BEGIN
+               RETURN QUERY SELECT * FROM private.native_periods_read(a, b, c, d);
+               PERFORM pg_catalog.pg_advisory_xact_lock(${pause});
+             END $$`,
+          );
+          await db.query(
+            "GRANT EXECUTE ON FUNCTION private.native_periods(UUID, UUID, BIGINT, DATE) TO tenant_guard",
+          );
+          const reading = reportOf(db, org);
+
+          await expect
+            .poll(
+              async () =>
+                (
+                  await watcher.query(
+                    "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = $1",
+                    [pause],
+                  )
+                ).rowCount,
+              { timeout: 20_000 },
+            )
+            .toBe(1);
+          await expect(
+            insertChange(colleague, org, {
+              sequence: 3,
+              start: OPENED,
+              from: "hard_closed",
+              to: "open",
+            }),
+          ).resolves.toMatchObject({ ok: true });
+          await colleague.query("COMMIT");
+          expect((await reading).months[0]).toMatchObject({
+            periodStart: OPENED,
+            state: "open",
+          });
+          await db.query("ROLLBACK");
+        } finally {
+          await Promise.all([colleague.end(), watcher.end()]);
+        }
+      });
+
       it("gives no lines when the clock was set back and the mark no longer holds", async () => {
         await inSample(async ({ org, chart, general }) => {
           const report = await reportOf(db, org);
@@ -1044,11 +1141,58 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("counts no gift that was voided or written off", async () => {
+        await inTx(db, async () => {
+          const book = await emptyBook(db);
+          const donor = await addDonor(db, book.org.tenant);
+          await postGift(db, book.org, donor, LAST_MONTH);
+
+          for (const kind of ["void", "write_off"]) {
+            await postGift(db, book.org, donor, LAST_MONTH);
+            await db.query(
+              `WITH line AS (
+                 INSERT INTO public.posted_gift_lines
+                   (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, amount)
+                 SELECT g.tenant_id, g.id, g.legal_entity_id, g.currency, 1, $2, g.amount
+                   FROM public.posted_gifts AS g
+                  WHERE g.tenant_id = $1
+                    AND NOT EXISTS (SELECT 1 FROM public.posted_gift_entries AS e WHERE e.posted_gift_id = g.id)
+                  ORDER BY g.id
+                  LIMIT 1
+                 RETURNING id, tenant_id, posted_gift_id, legal_entity_id, currency
+               )
+               INSERT INTO public.posted_gift_entries
+                 (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+                  entry_kind, amount_delta_cents, source_key)
+               SELECT l.tenant_id, l.posted_gift_id, l.id, l.legal_entity_id, l.currency, $3, -100, l.id::text
+                 FROM line AS l`,
+              [book.org.tenant, book.general, kind],
+            );
+          }
+
+          await expect(gapsOf(book, LAST_MONTH)).resolves.toMatchObject({
+            gaps: { giftsNotReleased: 1 },
+          });
+        });
+      });
+
       it("says when no opening balance is in the books", async () => {
         await inTx(db, async () => {
           const book = await emptyBook(db);
           await expect(gapsOf(book, LAST_MONTH)).resolves.toMatchObject({
             gaps: { openingRecorded: false, entries: 0 },
+          });
+          await fillBooks(db, book.org, [
+            {
+              date: LAST_MONTH,
+              lines: [
+                { account: book.chart.savings, fund: book.general, cents: 5 },
+                { account: book.chart.bank, fund: book.general, cents: -5 },
+              ],
+            },
+          ]);
+          await expect(gapsOf(book, LAST_MONTH)).resolves.toMatchObject({
+            gaps: { openingRecorded: false, entries: 1 },
           });
         });
       });
@@ -1141,6 +1285,22 @@ describe.skipIf(!ADMIN_URL)(
             mark: report.mark,
           });
         });
+      });
+
+      it("asks for accounting.view, and for no other right", async () => {
+        const { rows: asked } = await db.query(
+          `SELECT p.proname AS name,
+                  ARRAY(SELECT m[1] FROM regexp_matches(p.prosrc, '(accounting[.][a-z_]+)', 'g') AS m) AS rights
+             FROM pg_proc AS p
+            WHERE p.pronamespace = 'tenant_guard'::regnamespace AND p.proname = ANY($1)`,
+          [REPORT_CALLS],
+        );
+
+        expect(
+          new Map(asked.map(({ name, rights }) => [name, rights])),
+        ).toEqual(
+          new Map(REPORT_CALLS.map((name) => [name, ["accounting.view"]])),
+        );
       });
 
       it("answers only who may see accounting, in books that Asym keeps", async () => {
