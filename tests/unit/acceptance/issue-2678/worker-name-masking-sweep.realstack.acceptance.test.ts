@@ -629,6 +629,19 @@ const READERS = {
       staffWorkerNames,
     ),
   },
+  "public.staff_crm_person_record(uuid,integer)": {
+    audience: "staff_directory",
+    calls: asStaff(
+      (o) => `select public.staff_crm_person_record('${ids[o].donor}') as r`,
+      { capability: "admin.crm.manage" },
+      staffWorkerNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.staff_crm_person_record('${ids[x].donor}') as r`,
+    ),
+  },
   "public.crm_missionary_labels(uuid,uuid[])": {
     audience: "staff",
     calls: asStaff(
@@ -751,7 +764,7 @@ const NOT_CALLED = {
   "public.checkout_shown_terms(text,jsonb,uuid)":
     "the words of organization funds for a request checkout_giving_config admits; issue-2681/al695-checkout-terms.realstack covers a restricted worker and their fund",
   "private.giving_config_for(uuid,jsonb,uuid,uuid,text)":
-    "reached only through checkout_giving_config; names a worker only through private.worker_published_name, swept here",
+    "reached only through checkout_giving_config and the two web_studio readers that return no name; names a worker only through private.worker_published_name, swept here",
   "private.giving_config_for(uuid,jsonb,uuid)":
     "reached only through checkout_giving_config",
   "public.read_public_worker_frame(text,text,uuid)":
@@ -796,6 +809,8 @@ const SERVES_NO_WORKER_NAME = {
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
   "public.read_public_site(text)": "a Site's name",
+  "public.web_studio_release_standing(uuid,uuid[])":
+    "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",
   "public.crm_donors_by_giving(uuid,text,boolean,integer,text,uuid,text,text[],text[],text[],boolean)":
     "donors' names",
@@ -843,8 +858,12 @@ const SERVES_NO_WORKER_NAME = {
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+  "tenant_guard.read_accounting_periods(uuid,uuid)":
+    "months, and the login name of the staff member who closed or reopened each (AL-3702, to be decided with FR-124)",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
     "ids and the answer just saved; it reads only the answers of funds",
+  "tenant_guard.read_accounting_connection(uuid,uuid)":
+    "a legal entity's name, an outside company's name and the login name of the staff member who connected it (to be decided with FR-124, as for the policy)",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
   "tenant_guard.read_field_accounts_doorway(uuid,uuid)":
     "a legal entity's name",

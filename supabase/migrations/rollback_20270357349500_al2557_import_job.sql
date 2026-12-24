@@ -1,4 +1,4 @@
--- Rollback of 20270357317000_al2557_import_job.sql.
+-- Rollback of 20270357349500_al2557_import_job.sql.
 -- It refuses while an import is confirmed: its job needs these functions. Run it
 -- before the rollback of 20270357313500_al2557_import_records.sql.
 

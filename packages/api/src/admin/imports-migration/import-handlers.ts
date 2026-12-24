@@ -1,11 +1,9 @@
-import type { AuthenticatedContext } from "@asym/auth/context";
-import type { Json, JsonObject, RpcClient } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ensureJsonBody } from "../../shared/http-errors";
-import { accessSubject } from "./data-tools-access";
 import type { AccessSubject } from "./data-tools-access";
 import {
   FILE_HEADERS,
@@ -51,10 +49,8 @@ export interface ImportHandlerPorts extends ImportCommandPorts {
   readonly dispatch?: Parameters<typeof sendJob>[1];
 }
 
-export interface ImportRequest {
-  readonly auth: AuthenticatedContext;
+export interface ImportRequest extends ImportCaller {
   readonly request: NextRequest;
-  readonly client: RpcClient;
 }
 
 const IMPORT_ADDRESS = /^\/api\/admin\/data-tools\/imports\/([^/]+)/;
@@ -103,11 +99,6 @@ function requireAccepted<Answer extends Refusable>(
 const importIdOf = ({ nextUrl }: NextRequest) =>
   IMPORT_ADDRESS.exec(nextUrl.pathname)?.[1] ?? "";
 
-const callerOf = ({ auth, client }: ImportRequest): ImportCaller => ({
-  subject: accessSubject(auth),
-  client,
-});
-
 function foundImport(request: NextRequest): string {
   const importId = importIdOf(request);
 
@@ -145,6 +136,21 @@ function savedAs(result: CommandResult): NextResponse {
   return answerWith({ importId: id, revision } satisfies SavedAnswer);
 }
 
+const shownMapping = (
+  mapping: NonNullable<ImportView["prepared"]>["mapping"],
+  hidden: boolean,
+) =>
+  mapping === undefined
+    ? null
+    : {
+        ...mapping,
+        columns: mapping.columns.map((column) =>
+          hidden && column.proposed === null
+            ? { ...column, header: "" }
+            : column,
+        ),
+      };
+
 function shownImport(
   { outcome: _, prepared, kind, plan, groups, check, ...view }: ImportView,
   hidden: boolean,
@@ -176,7 +182,7 @@ function shownImport(
             file: prepared.hasFile
               ? { name: shown(prepared.fileName ?? null) }
               : null,
-            mapping: prepared.mapping ?? null,
+            mapping: shownMapping(prepared.mapping, hidden),
             fields: [...prepared.fields],
           },
   };
@@ -228,9 +234,7 @@ export function createImportHandlers({
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
 
-      return savedAs(
-        await commands[command](callerOf(asked), { ...given, importId }),
-      );
+      return savedAs(await commands[command](asked, { ...given, importId }));
     };
 
   const startJob =
@@ -239,7 +243,7 @@ export function createImportHandlers({
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
 
-      const started = await commands[command](callerOf(asked), {
+      const started = await commands[command](asked, {
         ...given,
         importId,
       });
@@ -257,7 +261,7 @@ export function createImportHandlers({
 
   return {
     async kinds(asked: ImportRequest): Promise<NextResponse> {
-      const kinds = await queries.offeredKinds(callerOf(asked));
+      const kinds = await queries.offeredKinds(asked);
 
       return answerWith({
         kinds: kinds.map(({ kind, label }) => ({ kind, label })),
@@ -265,18 +269,15 @@ export function createImportHandlers({
     },
 
     async start(asked: ImportRequest): Promise<NextResponse> {
-      return savedAs(
-        await commands.start(callerOf(asked), await givenIn(asked.request)),
-      );
+      return savedAs(await commands.start(asked, await givenIn(asked.request)));
     },
 
     async view(asked: ImportRequest): Promise<NextResponse> {
-      const caller = callerOf(asked);
-      const view = await queries.readImport(caller, foundImport(asked.request));
+      const view = await queries.readImport(asked, foundImport(asked.request));
       requireAccepted(view);
 
       return answerWith(
-        shownImport(view, await hidesValues(asked.request, caller.subject)),
+        shownImport(view, await hidesValues(asked.request, asked.subject)),
       );
     },
 
@@ -311,7 +312,7 @@ export function createImportHandlers({
 
       return savedAs(
         await commands.recordUpload(
-          callerOf(asked),
+          asked,
           {
             ...given.data,
             importId,
@@ -324,7 +325,6 @@ export function createImportHandlers({
     },
 
     async fileStart(asked: ImportRequest): Promise<NextResponse> {
-      const caller = callerOf(asked);
       const importId = foundImport(asked.request);
 
       const separator = separatorSchema
@@ -336,7 +336,7 @@ export function createImportHandlers({
       }
 
       const start = await queries.readFileStart(
-        caller,
+        asked,
         separator.data === null
           ? { importId }
           : { importId, separator: separator.data },
@@ -344,7 +344,7 @@ export function createImportHandlers({
 
       requireAccepted(start);
 
-      const hidden = await hidesValues(asked.request, caller.subject);
+      const hidden = await hidesValues(asked.request, asked.subject);
 
       return answerWith({
         separator: start.separator,
@@ -360,7 +360,7 @@ export function createImportHandlers({
     columns: change("confirmColumns"),
 
     async problems(asked: ImportRequest): Promise<NextResponse> {
-      const page = await queries.readProblems(callerOf(asked), {
+      const page = await queries.readProblems(asked, {
         importId: foundImport(asked.request),
         afterRow: afterRowOf(asked.request),
       });
@@ -377,16 +377,15 @@ export function createImportHandlers({
     },
 
     async rows(asked: ImportRequest): Promise<NextResponse> {
-      const caller = callerOf(asked);
       const importId = foundImport(asked.request);
       const { searchParams } = asked.request.nextUrl;
-      const hidden = await hidesValues(asked.request, caller.subject);
+      const hidden = await hidesValues(asked.request, asked.subject);
 
       if (hidden && searchParams.has("search")) {
         throw refusal("search_hidden");
       }
 
-      const page = await queries.readRows(caller, {
+      const page = await queries.readRows(asked, {
         ...Object.fromEntries(searchParams),
         importId,
         planRevision: Number(searchParams.get("planRevision")),
@@ -410,8 +409,8 @@ export function createImportHandlers({
 
       const result =
         given.row === undefined
-          ? await commands.decideReason(callerOf(asked), decision)
-          : await commands.decideRow(callerOf(asked), decision);
+          ? await commands.decideReason(asked, decision)
+          : await commands.decideRow(asked, decision);
 
       requireAccepted(result);
 
@@ -426,7 +425,7 @@ export function createImportHandlers({
     confirm: startJob("confirm"),
 
     async outcomes(asked: ImportRequest): Promise<NextResponse> {
-      const page = await queries.readOutcomes(callerOf(asked), {
+      const page = await queries.readOutcomes(asked, {
         importId: foundImport(asked.request),
         outcome: asked.request.nextUrl.searchParams.get("outcome"),
         afterRow: afterRowOf(asked.request),

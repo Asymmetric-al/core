@@ -162,6 +162,7 @@ export const STEP_WORDS = {
   rowFirst: "First confirm the row that names your columns.",
   columnsFirst: "First confirm your columns.",
   started: "This import has started.",
+  noPrepare: "You don't have permission to change this.",
 } as const;
 
 export const FILE_WORDS = {
@@ -189,6 +190,8 @@ export const FILE_WORDS = {
   semicolon: "Semicolon",
   tab: "Tab",
   takeRow: "Use this row",
+  noRows: "This file has no rows to add.",
+  noRowsNextStep: "Choose another file.",
 } as const;
 
 export const COLUMN_WORDS = {
@@ -234,6 +237,8 @@ export const PAGE_WORDS = {
   hiddenValues: "Values hidden",
   loading: "Loading this import…",
   notLoaded: "We couldn't load this import.",
+  notRefreshed: "We can't refresh this import right now.",
+  notRefreshedNote: "What you see here may be out of date.",
   tryAgain: "Try again",
   notKnown: "We didn't get an answer. Try again: nothing happens twice.",
   notDone: "We couldn't do this.",
@@ -255,7 +260,7 @@ export const sizeLimit = (bytes: number): string =>
   `Up to ${whole(bytes / 1_000_000)} MB`;
 
 export const rowsFinished = (done: number, rows: number): string =>
-  `${whole(done)} of ${whole(rows)} rows finished`;
+  `${whole(done)} of ${whole(rows)} ${rows === 1 ? "row" : "rows"} finished`;
 
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;

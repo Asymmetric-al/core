@@ -40,7 +40,7 @@ export function ReviewStep({
         counts={[
           [REVIEW_WORDS.rows, plan.rows],
           [REVIEW_WORDS.toAdd, plan.new],
-          [REVIEW_WORDS.toFix, plan.needsFixing],
+          [REVIEW_WORDS.toFix, plan.needsFixing, "attention"],
         ]}
       />
       {plan.needsFixing === 0 || prepared === null ? null : (

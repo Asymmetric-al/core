@@ -40,6 +40,32 @@ const CARE_WORKER_ADDRESS_PATTERN = new RegExp(
   "gi",
 );
 
+const QUICKBOOKS_RETURN = `(${plainOrPercentEncoded(
+  "accounting/connection/quickbooks/callback",
+)}/?)`;
+
+const QUICKBOOKS_RETURN_PATTERN = new RegExp(QUICKBOOKS_RETURN, "i");
+
+const QUICKBOOKS_ADDRESS_PATTERN = new RegExp(
+  `(?:${QUICKBOOKS_RETURN}|(${plainOrPercentEncoded(
+    "appcenter.intuit.com/connect/oauth2",
+  )}))(?:\\?|%(?:25)*3f)[^#\\s"'<>]*`,
+  "gi",
+);
+
+const QUICKBOOKS_COMPANY_PATTERN = new RegExp(
+  `((?:${plainOrPercentEncoded("v3/company/")}|${plainOrPercentEncoded(
+    "companyinfo/",
+  )}))(?:[0-9]|%(?:25)*3[0-9])+`,
+  "gi",
+);
+
+const QUERY_KEYS: ReadonlySet<string> = new Set([
+  "query_string",
+  "http.query",
+  "url.query",
+]);
+
 const INVITE_PATH_PATTERN = /^\/(?:invite|auth\/link)\/[^/?#]+\/?$/;
 
 const INVITE_URL_FRAGMENT_PATTERN =
@@ -116,9 +142,17 @@ function scrubCareWorkerFromUrl(value: string): string {
   return value.replaceAll(CARE_WORKER_ADDRESS_PATTERN, "$1[Filtered]");
 }
 
+function scrubQuickBooksAddresses(value: string): string {
+  return value
+    .replaceAll(QUICKBOOKS_ADDRESS_PATTERN, "$1$2")
+    .replaceAll(QUICKBOOKS_COMPANY_PATTERN, "$1[Filtered]");
+}
+
 function scrubText(value: string): string {
-  return scrubCareWorkerFromUrl(
-    scrubClientSecrets(scrubInviteFragmentFromUrl(value)),
+  return scrubQuickBooksAddresses(
+    scrubCareWorkerFromUrl(
+      scrubClientSecrets(scrubInviteFragmentFromUrl(value)),
+    ),
   );
 }
 
@@ -142,6 +176,26 @@ function isPlainObject(value: unknown): value is object {
   const proto: unknown = Object.getPrototypeOf(value);
 
   return proto === Object.prototype || proto === null;
+}
+
+function scrubQuickBooksQuery({ node }: { node: object }): void {
+  const values: unknown[] = Object.values(node);
+
+  const returned = values.some(
+    (item) => isStringValue(item) && QUICKBOOKS_RETURN_PATTERN.test(item),
+  );
+
+  if (!returned) {
+    return;
+  }
+
+  for (const key of Object.keys(node)) {
+    const descriptor = Object.getOwnPropertyDescriptor(node, key);
+
+    if (QUERY_KEYS.has(key) && descriptor?.writable === true) {
+      Object.defineProperty(node, key, { ...descriptor, value: "[Filtered]" });
+    }
+  }
 }
 
 export function scrubInviteFragmentsDeep<T extends object>(
@@ -171,6 +225,8 @@ export function scrubInviteFragmentsDeep<T extends object>(
         }
       }
     } else if (isPlainObject(current.node)) {
+      scrubQuickBooksQuery(current);
+
       for (const key of Object.keys(current.node)) {
         const descriptor = Object.getOwnPropertyDescriptor(current.node, key);
 
@@ -582,6 +638,7 @@ export function getSentryCompatibilityOptions() {
     "via",
     "-user",
     "x-asym-front-",
+    "x-import-",
   ];
 
   return {

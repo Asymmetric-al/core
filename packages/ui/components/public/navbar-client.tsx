@@ -1,13 +1,14 @@
 "use client";
 
 import {
+  TenantFragmentLink,
   TenantLink as Link,
   useRoutePathname,
 } from "@asym/auth/tenant-navigation";
 import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { Menu } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { SkipLink } from "../primitives/skip-link";
 import { Button } from "../shadcn/button";
@@ -94,6 +95,17 @@ function CurrentPathname({
   return null;
 }
 
+function MenuLink({
+  href,
+  ...props
+}: ComponentProps<typeof TenantFragmentLink>) {
+  return href.includes("#") ? (
+    <TenantFragmentLink href={href} {...props} />
+  ) : (
+    <Link href={href} {...props} />
+  );
+}
+
 function MenuBar({
   navLinks,
   brand,
@@ -172,14 +184,14 @@ function MenuBar({
                   )}
                 >
                   {navLinks.map((link) => (
-                    <Link
+                    <MenuLink
                       key={link.href}
                       href={link.href}
                       aria-current={currentPage(link.href)}
                       className="flex min-h-11 min-w-28 items-center justify-center text-center text-sm font-semibold tracking-tight whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground lg:min-w-32"
                     >
                       {link.label}
-                    </Link>
+                    </MenuLink>
                   ))}
                 </div>
               ) : null}
@@ -209,7 +221,7 @@ function MenuBar({
             <div className="container-responsive flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pt-20 pb-8">
               <div className="flex flex-col gap-2">
                 {navLinks.map((link) => (
-                  <Link
+                  <MenuLink
                     key={link.href}
                     href={link.href}
                     aria-current={currentPage(link.href)}
@@ -217,7 +229,7 @@ function MenuBar({
                     className="text-xl font-bold text-foreground wrap-anywhere py-4 border-b border-border touch-target flex items-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {link.label}
-                  </Link>
+                  </MenuLink>
                 ))}
               </div>
             </div>

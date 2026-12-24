@@ -168,6 +168,7 @@ function headsResponse(): Response {
       ? {
           id: HEAD,
           status: "live",
+          visibility: "shown",
           path: "/about",
           releaseId: RELEASE,
           withdrawalCause: null,

@@ -63,3 +63,21 @@ export function sameInstant(
 
   return leftInstant !== null && leftInstant === readInstant(right);
 }
+
+const savedAtValue = z
+  .union([z.string(), z.date()])
+  .nullish()
+  .catch(null)
+  .transform(readInstant);
+
+export const pageVersionSave = z
+  .object({
+    updatedAt: savedAtValue,
+    version: z.object({ updatedAt: savedAtValue }).nullish().catch(null),
+  })
+  .transform(({ updatedAt, version }) => {
+    const instant = version?.updatedAt ?? updatedAt;
+
+    return instant === null ? null : new Date(instant).toISOString();
+  })
+  .catch(null);

@@ -1,8 +1,5 @@
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@asym/ui/components/shadcn/alert";
+import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { FieldLabel } from "@asym/ui/components/shadcn/field";
 import { RadioGroupItem } from "@asym/ui/components/shadcn/radio-group";
@@ -10,6 +7,28 @@ import { cn } from "@asym/ui/lib/utils";
 import type { ReactNode } from "react";
 
 import { refusalOf } from "./import-api";
+
+import { runDetached } from "@/lib/detached";
+
+export function Notice({
+  title,
+  nextStep,
+  children,
+}: {
+  title: string;
+  nextStep: string | undefined;
+  children?: ReactNode;
+}) {
+  return (
+    <Alert variant="warning">
+      <AlertDescription>
+        <p className="font-medium text-foreground">{title}</p>
+        {nextStep === undefined ? null : <p>{nextStep}</p>}
+        {children}
+      </AlertDescription>
+    </Alert>
+  );
+}
 
 export function Problem({
   error,
@@ -27,15 +46,29 @@ export function Problem({
   const refused = refusalOf(error);
 
   return (
-    <Alert variant="warning">
-      <AlertTitle className="line-clamp-none">
-        {refused?.error ?? otherwise}
-      </AlertTitle>
-      <AlertDescription>
-        {refused === undefined ? null : <p>{refused.nextStep}</p>}
-        {children}
-      </AlertDescription>
-    </Alert>
+    <Notice title={refused?.error ?? otherwise} nextStep={refused?.nextStep}>
+      {children}
+    </Notice>
+  );
+}
+
+export function TryAgain({
+  query,
+}: {
+  query: { refetch: () => Promise<object> };
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="mt-2"
+      onClick={() => {
+        runDetached(query.refetch());
+      }}
+    >
+      {PAGE_WORDS.tryAgain}
+    </Button>
   );
 }
 
@@ -61,8 +94,8 @@ export function Choice({
         aria-describedby={hint === undefined ? undefined : `${id}-hint`}
       />
       <div className="flex min-w-0 flex-col gap-1">
-        <FieldLabel htmlFor={id} className="wrap-anywhere">
-          {children}
+        <FieldLabel htmlFor={id}>
+          <span className="wrap-anywhere">{children}</span>
         </FieldLabel>
         {hint === undefined ? null : (
           <p

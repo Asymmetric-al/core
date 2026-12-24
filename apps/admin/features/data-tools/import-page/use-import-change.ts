@@ -22,10 +22,10 @@ export const changeProblem = (error: Error | null): string =>
 
 export function useImportChange({
   onSaved,
-  onChangedElsewhere,
+  onOutOfDate,
 }: {
   onSaved: (saved: SavedAnswer) => Promise<void> | void;
-  onChangedElsewhere?: () => Promise<void>;
+  onOutOfDate?: () => Promise<void>;
 }) {
   const known = useRef<{ readonly same: string; readonly ids: string[] }>(null);
 
@@ -42,12 +42,14 @@ export function useImportChange({
     retry: (count, error) => isUnknownOutcome(error) && count < REPEATS,
     retryDelay: (count) => FIRST_WAIT_MS * 2 ** count,
     onError: async (error) => {
+      const partlySaved = (known.current?.ids.length ?? 0) > 1;
+
       if (!isUnknownOutcome(error)) {
         known.current = null;
       }
 
-      if (refusalOf(error)?.code === "changed_elsewhere") {
-        await onChangedElsewhere?.();
+      if (partlySaved || refusalOf(error)?.code === "changed_elsewhere") {
+        await onOutOfDate?.();
       }
     },
     onSuccess: async (saved) => {

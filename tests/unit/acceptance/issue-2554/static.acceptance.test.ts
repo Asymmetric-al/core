@@ -134,6 +134,14 @@ describe("#2554 direct writes", () => {
     ["SELECT id FROM public.donors FOR UPDATE;", 0],
     ["INSERT INTO public.workflow_dispatch_requests (id) VALUES (p_id);", 0],
     ["UPDATE public.workflow_dispatch_requests SET status = 'pending';", 1],
+    [
+      "INSERT INTO public.workflow_dispatch_requests (id) VALUES (p_id)\nON CONFLICT (id) DO UPDATE SET status = 'pending';",
+      1,
+    ],
+    [
+      "INSERT INTO public.workflow_dispatch_requests (id) VALUES (p_id)\nON CONFLICT (id) DO NOTHING;",
+      0,
+    ],
     ["DELETE FROM public.workflow_dispatch_requests;", 1],
   ])("judges a migration that holds %s", (sql, count) => {
     const text = `-- imports_migration_\n${sql}`;

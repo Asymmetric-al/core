@@ -6,16 +6,23 @@ import {
   isString,
 } from "../../../../../../lib/value-guards";
 import { LOST_ANSWER_MESSAGE } from "../../../../../cms/stale-document";
+import {
+  givingOffLabel,
+  NOT_SHOWN_LABEL,
+  UNCHECKED_LABEL,
+} from "../page-publication-badge";
 
 import type {
   SaveOutcome,
   SaveStopReason,
 } from "../../../shell/web-studio-save-status";
+import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
 
 export type UploadStatus = "failed" | "idle" | "uploading";
 
 export type CoreReleaseHeadState = {
   status: "live" | "withdrawn";
+  visibility?: PageVisibility;
   reach?: "listed" | "link_only" | null;
   sourceVersionId?: string | null;
   sourceUpdatedAt?: string | null;
@@ -168,45 +175,88 @@ function comparePublicVersion(
   return save ?? "older";
 }
 
+function describeLiveRelease(
+  input: PublicationHeadInput,
+  coreHead: CoreReleaseHeadState,
+): NativeDocumentPrimaryState {
+  const publicVersion = comparePublicVersion(input, coreHead);
+
+  if (publicVersion === "newer") {
+    return {
+      description:
+        "The site can show a version saved after the one open here. Reload to see it.",
+      label: "Newer version public",
+      tone: "warning",
+    };
+  }
+
+  if (publicVersion === "older") {
+    return {
+      description:
+        "The site can show the last published version. Publish to share these changes.",
+      label: "Older version public",
+      tone: "warning",
+    };
+  }
+
+  if (coreHead.reach === "link_only") {
+    return {
+      description:
+        "People with the link can open this published version. It is hidden from listings and search.",
+      label: "Shared by link",
+      tone: "success",
+    };
+  }
+
+  return {
+    description:
+      "The organization's site can show this version. Only editors see drafts.",
+    label: "Public",
+    tone: "success",
+  };
+}
+
+function describeWhatVisitorsGet(
+  live: NativeDocumentPrimaryState,
+  visibility: PageVisibility | undefined,
+): NativeDocumentPrimaryState {
+  if (visibility === "giving_off") {
+    return {
+      description: `${live.description} Visitors can’t give everywhere on this page right now.`,
+      label: givingOffLabel(live.label),
+      tone: "warning",
+    };
+  }
+
+  if (visibility === "not_shown") {
+    return {
+      description:
+        "This page is published, but visitors get “Page not found”. Check that its site has an active web address and that everyone it names may be published.",
+      label: NOT_SHOWN_LABEL,
+      tone: "warning",
+    };
+  }
+
+  if (visibility === "unchecked") {
+    return {
+      description:
+        "This page is published. We couldn’t check whether visitors can see it. Reload to try again.",
+      label: UNCHECKED_LABEL,
+      tone: "warning",
+    };
+  }
+
+  return live;
+}
+
 function resolveConfirmedPublicationState(
   input: PublicationHeadInput,
 ): NativeDocumentPrimaryState {
   if (input.coreHead?.status === "live") {
-    const publicVersion = comparePublicVersion(input, input.coreHead);
-
-    if (publicVersion === "newer") {
-      return {
-        description:
-          "The site can show a version saved after the one open here. Reload to see it.",
-        label: "Newer version public",
-        tone: "warning",
-      };
-    }
-
-    if (publicVersion === "older") {
-      return {
-        description:
-          "The site can show the last published version. Publish to share these changes.",
-        label: "Older version public",
-        tone: "warning",
-      };
-    }
-
-    if (input.coreHead.reach === "link_only") {
-      return {
-        description:
-          "People with the link can open this published version. It is hidden from listings and search.",
-        label: "Shared by link",
-        tone: "success",
-      };
-    }
-
-    return {
-      description:
-        "The organization's site can show this version. Only editors see drafts.",
-      label: "Public",
-      tone: "success",
-    };
+    return describeWhatVisitorsGet(
+      describeLiveRelease(input, input.coreHead),
+      input.coreHead.visibility,
+    );
   }
 
   if (input.coreHead?.status === "withdrawn") {
@@ -578,6 +628,10 @@ export function resolveNativeDocumentPrimaryState(
   }
 
   if (publication.kind === "confirmed" && input.coreHead?.status === "live") {
+    if ((input.coreHead.visibility ?? "shown") !== "shown") {
+      return publication.state;
+    }
+
     return {
       description: "This document has a live release on the site.",
       label: "Published",

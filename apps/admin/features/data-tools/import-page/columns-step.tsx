@@ -126,36 +126,41 @@ export function ColumnsStep({
           : COLUMN_WORDS.confirmNote}
       </p>
       {matched.map((each) => (
-        <FieldSet
+        <div
           key={each.column}
           data-column={each.column}
-          className="gap-3 rounded-lg border p-4"
+          className="rounded-lg border p-4"
         >
-          <FieldLegend
-            id={`${id}-${each.column}`}
-            variant="label"
-            className="float-left mb-0 flex w-full flex-wrap items-center gap-2 wrap-anywhere"
-          >
-            {headerOf(each)}{" "}
-            <Badge variant="secondary">{IMPORT_WORDS.sameName}</Badge>
-          </FieldLegend>
-          <RadioGroup
-            aria-labelledby={`${id}-${each.column}`}
-            className="clear-both"
-            value={choiceOf(used.get(each.column))}
-            onValueChange={(value: string) => {
-              setUsed(new Map(used).set(each.column, value === USED));
-              setMissing(false);
-            }}
-          >
-            <Choice id={`${id}-${each.column}-use`} value={USED}>
-              {fieldUse(labelOf(each.proposed))}
-            </Choice>
-            <Choice id={`${id}-${each.column}-leave`} value={LEFT_OUT}>
-              {COLUMN_WORDS.leaveOut}
-            </Choice>
-          </RadioGroup>
-        </FieldSet>
+          <FieldSet>
+            <FieldLegend id={`${id}-${each.column}`} variant="label">
+              <span className="flex flex-wrap items-center gap-2 wrap-anywhere">
+                {headerOf(each)}{" "}
+                <Badge variant="secondary">{IMPORT_WORDS.sameName}</Badge>
+              </span>
+            </FieldLegend>
+            <RadioGroup
+              aria-labelledby={`${id}-${each.column}`}
+              {...(missing && !used.has(each.column)
+                ? {
+                    "aria-describedby": `${id}-missing`,
+                    "aria-invalid": true,
+                  }
+                : {})}
+              value={choiceOf(used.get(each.column))}
+              onValueChange={(value: string) => {
+                setUsed(new Map(used).set(each.column, value === USED));
+                setMissing(false);
+              }}
+            >
+              <Choice id={`${id}-${each.column}-use`} value={USED}>
+                {fieldUse(labelOf(each.proposed))}
+              </Choice>
+              <Choice id={`${id}-${each.column}-leave`} value={LEFT_OUT}>
+                {COLUMN_WORDS.leaveOut}
+              </Choice>
+            </RadioGroup>
+          </FieldSet>
+        </div>
       ))}
       {others.length === 0 ? null : (
         <section
@@ -175,7 +180,9 @@ export function ColumnsStep({
           </ul>
         </section>
       )}
-      {missing ? <FieldError>{COLUMN_WORDS.confirmEach}</FieldError> : null}
+      {missing ? (
+        <FieldError id={`${id}-missing`}>{COLUMN_WORDS.confirmEach}</FieldError>
+      ) : null}
       <SubmitButton busy={busy} busyText={COLUMN_WORDS.checking}>
         {COLUMN_WORDS.next}
       </SubmitButton>

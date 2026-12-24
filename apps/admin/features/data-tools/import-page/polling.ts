@@ -1,6 +1,6 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 
-import { refusalOf } from "./import-api";
+import { isOutage, refusalOf } from "./import-api";
 
 const RETRIES = 2;
 
@@ -9,8 +9,22 @@ const POLL_MS: Partial<Record<ImportAnswer["status"]["code"], number>> = {
   importing: 2000,
 };
 
+const NO_LONGER_SHOWN: ReadonlySet<string | undefined> = new Set([
+  "access_refused",
+  "import_not_found",
+  "sign_in_needed",
+]);
+
+export const isWithdrawn = (error: Error | null) =>
+  NO_LONGER_SHOWN.has(refusalOf(error)?.code);
+
 export const askAgain = (count: number, error: Error) =>
   refusalOf(error) === undefined && count < RETRIES;
 
-export const pollEvery = (view: ImportAnswer | undefined): number | false =>
-  view === undefined ? false : (POLL_MS[view.status.code] ?? false);
+export const pollEvery = (
+  view: ImportAnswer | undefined,
+  error: Error | null,
+): number | false =>
+  view === undefined || (error !== null && !isOutage(error))
+    ? false
+    : (POLL_MS[view.status.code] ?? false);
