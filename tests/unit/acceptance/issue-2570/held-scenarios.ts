@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { Json } from "@asym/database/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import type {
   ImportOwners,
@@ -49,41 +50,63 @@ type People = ReturnType<typeof knownPeople>;
 
 type Mark = (people: People, name: string) => void;
 
-const MARKS = {
-  "the preparer may not see the person": (people, name) => {
+interface Protection {
+  readonly name: string;
+  readonly mark: Mark;
+  readonly hidesPerson: boolean;
+}
+
+const HIDDEN: Protection = {
+  name: "the preparer may not see the person",
+  mark: (people, name) => {
     people.hide(name);
   },
-  "the person is in another region": (people, name) => {
+  hidesPerson: true,
+};
+
+const ELSEWHERE: Protection = {
+  name: "the person is in another region",
+  mark: (people, name) => {
     people.hide(name, { sight: "alias", alias: "Protected 7" });
   },
-  "the person is a member of staff": (people, name) => {
+  hidesPerson: true,
+};
+
+const STAFF: Protection = {
+  name: "the person is a member of staff",
+  mark: (people, name) => {
     people.joinStaff(name);
   },
-  "the person is marked deceased": (people, name) => {
+  hidesPerson: false,
+};
+
+const DECEASED: Protection = {
+  name: "the person is marked deceased",
+  mark: (people, name) => {
     people.markDeceased(name);
   },
-} as const satisfies Record<string, Mark>;
+  hidesPerson: false,
+};
 
-const markNames = Object.keys(MARKS) as readonly (keyof typeof MARKS)[];
+const MARKS = [HIDDEN, ELSEWHERE, STAFF, DECEASED].map(({ mark }) => mark);
 
-const HOLDS: readonly (readonly [string, readonly Mark[], number])[] =
-  Array.from({ length: 2 ** markNames.length - 1 }, (_, index) =>
-    markNames.filter((__, bit) => Math.floor((index + 1) / 2 ** bit) % 2 === 1),
-  )
-    .filter(
-      (names) =>
-        !(
-          names.includes("the preparer may not see the person") &&
-          names.includes("the person is in another region")
-        ),
-    )
-    .map((names) => [
-      names.join(" and "),
-      names.map((name) => MARKS[name]),
-      names.some((name) => name.includes("see") || name.includes("region"))
-        ? 1
-        : 0,
-    ]);
+const HOLDS = [
+  [HIDDEN],
+  [ELSEWHERE],
+  [STAFF],
+  [DECEASED],
+  [HIDDEN, STAFF],
+  [HIDDEN, DECEASED],
+  [ELSEWHERE, STAFF],
+  [ELSEWHERE, DECEASED],
+  [STAFF, DECEASED],
+  [HIDDEN, STAFF, DECEASED],
+  [ELSEWHERE, STAFF, DECEASED],
+].map((protections): [string, readonly Mark[], number] => [
+  protections.map(({ name }) => name).join(" and "),
+  protections.map(({ mark }) => mark),
+  protections.some(({ hidesPerson }) => hidesPerson) ? 1 : 0,
+]);
 
 const MATCHED_KINDS = [
   ["a certain match by details", "Filled"],
@@ -93,6 +116,8 @@ const MATCHED_KINDS = [
   ["a match with an email in use", "Taken"],
   ["a match whose values the owner refuses", "Wrong"],
 ] as const satisfies readonly (readonly [string, KindName])[];
+
+const claimedOwners = z.custom<Partial<ImportOwners>>();
 
 const nothing = () => undefined;
 
@@ -337,7 +362,7 @@ export function describeHeldRows(
           "audit",
         ]);
 
-        for (const mark of Object.values<Mark>(MARKS)) {
+        for (const mark of MARKS) {
           await expect(
             asked((people) => {
               mark(people, "Filled2x");
@@ -356,7 +381,7 @@ export function describeHeldRows(
       ];
 
       const holdAll = (people: People) => {
-        for (const [index, mark] of Object.values<Mark>(MARKS).entries()) {
+        for (const [index, mark] of MARKS.entries()) {
           mark(people, personName(FOUR[index] ?? "Fresh", index + 2));
         }
       };
@@ -872,7 +897,7 @@ export function describeHeldRows(
         await expect(
           drain(
             world.work,
-            jobWith(s, answers as Partial<ImportOwners>),
+            jobWith(s, claimedOwners.parse(answers)),
             s.planBox,
           ),
         ).rejects.toThrow(/^(?:unexpected_failure|request_refused)$/);
