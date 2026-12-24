@@ -9772,6 +9772,46 @@
         "missionary": "---",
         "public": "---",
         "export": "v-x"
+      },
+      "disclosure": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "dating_fact_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "dating_fact_revision": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "dating_fact_source_digest": {
+        "type": "bytea",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "publication_reach_defaults": {

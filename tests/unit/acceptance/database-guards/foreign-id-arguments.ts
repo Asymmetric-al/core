@@ -212,9 +212,13 @@ const NEW_ROW_ID = new Map(
     audit_id: "public.eve_audit_events",
     decision_id: "public.eve_policy_decisions",
     override_id: "public.eve_budget_emergency_overrides",
+    "abandon_native_books.command_id":
+      "private.accounting_native_decisions:command_id",
     "add_partner.idempotency_key": "public.crm_command_logs:idempotency_key",
     "add_partner.request_id": "public.crm_command_logs:request_id",
     "apply_posted_gift_item.command": "private.posted_item_commands:command_id",
+    "approve_native_books.command_id":
+      "private.accounting_native_decisions:command_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
@@ -223,6 +227,8 @@ const NEW_ROW_ID = new Map(
     "disable_workspace_guide.command_id":
       "public.workspace_guide_disables:command_id",
     "issue_import_upload.request_id": "private.import_batches:request_id",
+    "prepare_native_books.command_id":
+      "private.accounting_native_preparations:command_id",
     "publish_workspace_guide.command_id":
       "public.workspace_guide_releases:command_id",
     "request_contribution_change.key":

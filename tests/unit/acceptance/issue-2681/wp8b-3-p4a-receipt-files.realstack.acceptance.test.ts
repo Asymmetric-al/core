@@ -340,7 +340,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function claim(limit: number, tenant: string): Promise<Claimed[]> {
       const answer = await asService(
-        "SELECT public.gift_receipt_file_claim($1, 2) AS r",
+        "SELECT public.gift_receipt_file_claim($1, 4) AS r",
         [limit],
       );
 
@@ -542,7 +542,7 @@ describe.skipIf(!ADMIN_URL)(
           expect.objectContaining({
             tenant_id: fx.A.tenant,
             facts_id: must(facts[0]).id,
-            template_version: 1,
+            template_version: 3,
             status: "pending",
             pending_reason: "awaiting_render",
             sha256: null,
@@ -693,7 +693,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           `UPDATE public.gift_receipt_files
               SET status = 'rendering', pending_reason = NULL, claim_token = gen_random_uuid(),
-                  claimed_at = now() - interval '11 minutes', attempts = 3
+                  claimed_at = now() - interval '11 minutes', attempts = 3,
+                  prior_delivery_checked_at = now()
             WHERE id = $1`,
           [readRow(file).id],
         );
@@ -853,7 +854,7 @@ describe.skipIf(!ADMIN_URL)(
         await approved(financeA, id);
         await first(fx.A.tenant);
         const c = must((await claim(1, fx.A.tenant))[0]);
-        expect(c.template_version).toBe(1);
+        expect(c.template_version).toBe(3);
 
         expect(r(await fail(c.id, c.claim_token, "template_unknown"))).toEqual({
           outcome: "pending",
@@ -865,7 +866,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("current version only, names from the frozen facts: worker lines by the frozen public name, organization lines by name and class; after a later version only its file is claimed, and its older line shapes read the worker's projection (never the fund's free text) and the fund's class (D-18 AL-2681: claimed through the two-argument claim with template 2, because a later version's file is a template-2 row the one-argument claim of the previous release never hands out)", () =>
+    it("current version only, names from the frozen facts: worker lines by the frozen public name, organization lines by name and class; after a later version only its file is claimed, and its older line shapes read the worker's projection (never the fund's free text) and the fund's class (D-18 AL-2681: claimed through the two-argument claim with template 4, because a later version's file is a template-4 row the one-argument claim of the previous release never hands out)", () =>
       inTx(db, async () => {
         const { fx, financeA, w, own, general } = await world();
 
@@ -887,6 +888,12 @@ describe.skipIf(!ADMIN_URL)(
           issuer_tax_id: TAX_ID,
           total_amount_cents: 5000,
         });
+
+        const unanswered: unknown = expect.objectContaining({
+          is_confirmed: false,
+          received: null,
+        });
+
         expect(v1.lines).toEqual([
           {
             line_number: 1,
@@ -894,6 +901,7 @@ describe.skipIf(!ADMIN_URL)(
             kind: "worker",
             name: ALIAS,
             restriction_class: null,
+            statement: unanswered,
           },
           {
             line_number: 2,
@@ -901,6 +909,7 @@ describe.skipIf(!ADMIN_URL)(
             kind: "worker",
             name: ALIAS,
             restriction_class: null,
+            statement: unanswered,
           },
           {
             line_number: 3,
@@ -908,6 +917,7 @@ describe.skipIf(!ADMIN_URL)(
             kind: "organization",
             name: "General Fund",
             restriction_class: "unrestricted",
+            statement: unanswered,
           },
         ]);
         expect(JSON.stringify(v1)).not.toContain(FREE_TEXT);
@@ -1005,7 +1015,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(claimed)).not.toContain(FREE_TEXT);
       }));
 
-    it("a do-not-publish worker with an alias prints Project in the stored file, on an older worker-fund line and on a worker line; the frozen facts stay as they are (D-18 AL-2681: claimed through the two-argument claim with template 2, because the restriction's version-2 file is a template-2 row)", () =>
+    it("a do-not-publish worker with an alias prints Project in the stored file, on an older worker-fund line and on a worker line; the frozen facts stay as they are (D-18 AL-2681: claimed through the two-argument claim with template 4, because the restriction's version-2 file is a template-4 row)", () =>
       inTx(db, async () => {
         const { fx, financeA, w, own, general } = await world();
 
@@ -1073,7 +1083,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual(c.lines.map((line) => line.name ?? "Project"));
       }));
 
-    it("a worker whose name froze while publishable and who is restricted before the first file prints the alias, or Project when also do-not-publish, never the frozen name; a publishable worker reads as before (D-18 AL-2681: claimed through the two-argument claim with template 2, because a restricted version-2 file is a template-2 row)", () =>
+    it("a worker whose name froze while publishable and who is restricted before the first file prints the alias, or Project when also do-not-publish, never the frozen name; a publishable worker reads as before (D-18 AL-2681: claimed through the two-argument claim with template 4, because a restricted version-2 file is a template-4 row)", () =>
       inTx(db, async () => {
         const { fx, financeA } = await world();
         const quiet = await frozenWorker(fx.A, "Frozen Quiet");

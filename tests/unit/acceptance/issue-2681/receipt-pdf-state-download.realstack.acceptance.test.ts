@@ -1263,7 +1263,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await db.query(
-        "DELETE FROM public.gift_receipt_files WHERE tenant_id = $1 AND facts_id = $2 AND template_version = 2",
+        "DELETE FROM public.gift_receipt_files WHERE tenant_id = $1 AND facts_id = $2 AND template_version = 4",
         [A.tenant, v2Id],
       );
 

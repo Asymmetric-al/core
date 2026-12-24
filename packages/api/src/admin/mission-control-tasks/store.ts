@@ -218,26 +218,35 @@ async function listGiftsUnderReview(input: {
   return [...gifts.values()];
 }
 
+const WAITING_RECEIPT_ISSUE_TYPE = "receipt_answer_missing";
+
 export async function listContributionNeedsAttention(input: {
   sessionClient: Pick<RequestSessionClient, "from">;
   tenantId: string;
 }) {
-  const [attention, underReview] = await Promise.all([
+  const openItems = () =>
     input.sessionClient
       .from("mission_control_attention_items")
       .select(
         "id, task_id, issue_type, urgency, status, summary, dedupe_key, first_seen_at, last_seen_at, details",
       )
       .eq("tenant_id", input.tenantId)
-      .eq("status", "open")
+      .eq("status", "open");
+
+  const [attention, waitingReceipts, underReview] = await Promise.all([
+    openItems()
       // Retired kinds are excluded in the query so they never use up the row
       // limit; the rows stay in place as history.
       .not(
         "issue_type",
         "in",
-        `(${RETIRED_NEEDS_ATTENTION_ISSUE_TYPES.join(",")})`,
+        `(${[...RETIRED_NEEDS_ATTENTION_ISSUE_TYPES, WAITING_RECEIPT_ISSUE_TYPE].join(",")})`,
       )
       .order("last_seen_at", { ascending: false })
+      .limit(NEEDS_ATTENTION_LIMIT),
+    openItems()
+      .eq("issue_type", WAITING_RECEIPT_ISSUE_TYPE)
+      .order("first_seen_at", { ascending: true })
       .limit(NEEDS_ATTENTION_LIMIT),
     listGiftsUnderReview(input),
   ]);
@@ -246,12 +255,19 @@ export async function listContributionNeedsAttention(input: {
     throw new Error(attention.error.message);
   }
 
-  const items = mergeGiftsUnderReview(
-    withoutRetiredNeedsAttention(
-      (attention.data ?? []).map(mapNeedsAttentionRow),
+  if (waitingReceipts.error) {
+    throw new Error(waitingReceipts.error.message);
+  }
+
+  const items = [
+    ...mergeGiftsUnderReview(
+      withoutRetiredNeedsAttention(
+        (attention.data ?? []).map(mapNeedsAttentionRow),
+      ),
+      underReview,
     ),
-    underReview,
-  );
+    ...(waitingReceipts.data ?? []).map(mapNeedsAttentionRow),
+  ];
 
   return {
     groups: buildNeedsAttentionGroups(items),
