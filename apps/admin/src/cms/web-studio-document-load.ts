@@ -34,6 +34,25 @@ type GuardedWindow = Window & { [GUARD]?: true };
  */
 let leaving = false;
 
+const HISTORY_LOAD_LIMIT_MS = 30_000;
+let markEnds: ReturnType<typeof setTimeout> | undefined;
+const unsavedForms = new Set<symbol>();
+
+export const hasUnsavedForm = () => unsavedForms.size > 0;
+
+export function holdUnsavedForm(): () => void {
+  const form = Symbol("unsaved form");
+  unsavedForms.add(form);
+
+  return () => {
+    unsavedForms.delete(form);
+
+    if (!hasUnsavedForm()) {
+      leaving = false;
+    }
+  };
+}
+
 function stopSecondPrompt(event: Event) {
   if (!leaving && !isDocumentSessionAuthorityWithheld()) {
     return;
@@ -68,12 +87,18 @@ export function installWebStudioLeaveGuard(
   target[GUARD] = true;
 }
 
-function chooseToLeave() {
+function chooseToLeave(limitMs = 0) {
   installWebStudioLeaveGuard();
   leaving = true;
-  setTimeout(() => {
+  clearTimeout(markEnds);
+  markEnds = setTimeout(() => {
     leaving = false;
-  }, 0);
+  }, limitMs);
+}
+
+export function leaveThroughHistory(leave: () => void): void {
+  chooseToLeave(HISTORY_LOAD_LIMIT_MS);
+  leave();
 }
 
 export function reloadWebStudioDocument(): void {

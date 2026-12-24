@@ -1,24 +1,11 @@
 "use client";
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@asym/ui/components/shadcn/alert-dialog";
-import {
-  useFormModified,
-  useRouter,
-  useRouteTransition,
-  useTranslation,
-} from "@payloadcms/ui";
-import { useEffect, useState } from "react";
+import { useRouter, useRouteTransition } from "@payloadcms/ui";
+import { useEffect } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
+import { holdUnsavedForm } from "../../../../../cms/web-studio-document-load";
+import { useAskBeforeLeaving } from "../../../shell/web-studio-leave-question";
 
 function addressOutsideThisPage(event: MouseEvent): string | null {
   if (
@@ -52,15 +39,25 @@ function addressOutsideThisPage(event: MouseEvent): string | null {
     : link.href;
 }
 
-export function DocumentLeaveGuard() {
-  const modified = useFormModified();
+export function DocumentLeaveGuard({
+  isUnsaved,
+  payloadAsksOnLinks = false,
+}: {
+  isUnsaved: boolean;
+  payloadAsksOnLinks?: boolean;
+}) {
   const router = useRouter();
   const { startRouteTransition } = useRouteTransition();
-  const { t } = useTranslation();
-  const [address, setAddress] = useState<string | null>(null);
+  const askBeforeLeaving = useAskBeforeLeaving();
+  const guardsLinks = isUnsaved && !payloadAsksOnLinks;
+
+  useEffect(
+    () => (isUnsaved ? holdUnsavedForm() : () => undefined),
+    [isUnsaved],
+  );
 
   useEffect(() => {
-    if (!modified) {
+    if (!guardsLinks) {
       return () => undefined;
     }
 
@@ -74,7 +71,9 @@ export function DocumentLeaveGuard() {
       if (next) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        setAddress(next);
+        askBeforeLeaving(() => {
+          runDetached(startRouteTransition(() => router.push(next)));
+        });
       }
     };
 
@@ -85,40 +84,7 @@ export function DocumentLeaveGuard() {
       window.removeEventListener("beforeunload", askBeforeUnload);
       window.removeEventListener("click", askBeforeLink, { capture: true });
     };
-  }, [modified]);
+  }, [askBeforeLeaving, guardsLinks, router, startRouteTransition]);
 
-  return (
-    <AlertDialog
-      open={address !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          setAddress(null);
-        }
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t("general:leaveWithoutSaving")}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t("general:changesNotSaved")}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>{t("general:stayOnThisPage")}</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onClick={() => {
-              setAddress(null);
-
-              if (address) {
-                runDetached(startRouteTransition(() => router.push(address)));
-              }
-            }}
-          >
-            {t("general:leaveAnyway")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
+  return null;
 }

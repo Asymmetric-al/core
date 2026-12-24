@@ -2034,6 +2034,57 @@ test("@cms Switch organization with unsaved changes asks once, then loads the ch
   }
 });
 
+test("@cms Back with unsaved changes asks once, keeps the text on Stay and goes back on Leave (FR-179)", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const stamp = `wsback-${Date.now()}`;
+
+  const created = await page.request.post(`${base}/web-studio/api/navigation`, {
+    headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
+    data: {
+      site: await siteOf(page, base),
+      label: `Back ${stamp}`,
+      items: [{ label: "Home", href: "https://example.org/" }],
+    },
+  });
+
+  expect(created.status()).toBe(201);
+  const id = String(createdDocSchema.parse(await created.json()).doc.id);
+  const browserDialogs = recordBrowserDialogs(page);
+  const question = page.getByRole("alertdialog");
+
+  try {
+    await page.goto(`${base}/web-studio/collections/navigation`);
+    await markDocument(page);
+    await page
+      .getByRole("link", { name: `Back ${stamp}` })
+      .first()
+      .click();
+    const label = page.getByRole("textbox", { name: /^Label/ }).first();
+    await expect(label).toHaveValue(`Back ${stamp}`);
+    await label.fill(`Unsaved ${stamp}`);
+
+    await page.goBack({ waitUntil: "commit" });
+    await expect(question).toHaveCount(1);
+    await question.getByRole("button", { name: "Stay on this page" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/navigation/${id}$`));
+    await expect(label).toHaveValue(`Unsaved ${stamp}`);
+
+    await page.goBack({ waitUntil: "commit" });
+    await question.getByRole("button", { name: "Leave anyway" }).click();
+    await page.waitForURL((url) =>
+      url.pathname.endsWith("/web-studio/collections/navigation"),
+    );
+    await expect(question).toHaveCount(0);
+    expect(browserDialogs).toEqual([]);
+  } finally {
+    await cleanUp(page, "navigation", id);
+  }
+});
+
 test("@cms two editors of one organization on a document with no versions: the second meets the lock instead of overwriting, and leaving releases it (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({
   page,
   browser,

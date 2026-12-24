@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+
+import { FragmentHistory } from "@asym/ui/components/fragment-history";
 
 import {
   asksBeforeUnload,
@@ -11,6 +13,7 @@ import {
   DOC,
   failed,
   field,
+  held,
   LEAVE_LINK,
   openStudioEditor,
   OPENED,
@@ -20,7 +23,13 @@ import {
   type,
 } from "./web-studio-payload-editor";
 
+const { setImmediate } = globalThis;
 let network: ReturnType<typeof connectStudio>;
+
+const realTurn = () =>
+  new Promise((resolve) => {
+    setImmediate(resolve);
+  });
 
 const invalid = failed(400, {
   errors: [
@@ -260,4 +269,160 @@ test("keeps the answer of a good save out of the question", async () => {
   expect(asksBeforeUnload()).toBe(true);
   await pass(5100);
   expect(asksBeforeUnload()).toBe(false);
+});
+
+describe("FR-179: Back and Forward ask the same question", () => {
+  const PAGE = `/web-studio/collections/pages/${DOC}`;
+  const LIST = "/web-studio/collections/pages";
+  const heardByTheRouter: string[] = [];
+
+  const hear = () => heardByTheRouter.push(window.location.pathname);
+
+  beforeEach(() => {
+    heardByTheRouter.length = 0;
+    window.addEventListener("popstate", hear);
+  });
+
+  afterEach(() => window.removeEventListener("popstate", hear));
+
+  async function traverse(steps: number) {
+    window.history.go(steps);
+
+    for (let turn = 0; turn < 8; turn += 1) {
+      await act(async () => {
+        await realTurn();
+      });
+    }
+
+    await pass(300);
+  }
+
+  async function openBetweenTwoPages(
+    options?: Parameters<typeof openStudioEditor>[0],
+  ) {
+    await openStudioEditor(options);
+    const here = window.location.pathname;
+    window.history.replaceState({}, "", LIST);
+    window.history.pushState({}, "", here);
+    window.history.pushState({}, "", LEAVE_LINK);
+    await traverse(-1);
+    heardByTheRouter.length = 0;
+  }
+
+  async function answer(name: "Leave anyway" | "Stay on this page") {
+    fireEvent.click(screen.getByRole("button", { name, hidden: true }));
+    await traverse(0);
+  }
+
+  it.each([
+    ["Back", -1, LIST],
+    ["Forward", 1, LEAVE_LINK],
+  ])(
+    "asks once before %s leaves unsaved text, and goes there only when told to",
+    async (_name, steps, elsewhere) => {
+      await openBetweenTwoPages();
+      type("title", "One");
+      await pass(100);
+
+      await traverse(steps);
+      expect(leaveButtons()).toHaveLength(1);
+      expect(window.location.pathname).toBe(PAGE);
+
+      await answer("Stay on this page");
+      expect(leaveButtons()).toHaveLength(0);
+      expect(window.location.pathname).toBe(PAGE);
+      expect(field("title").value).toBe("One");
+      expect(heardByTheRouter).toEqual([]);
+
+      await pass(3000);
+      network.answers.push(disconnected);
+      type("title", "Two");
+      await pass(100);
+      await traverse(steps);
+      expect(leaveButtons()).toHaveLength(1);
+      await answer("Leave anyway");
+
+      expect(leaveButtons()).toHaveLength(0);
+      expect(window.location.pathname).toBe(elsewhere);
+      expect(heardByTheRouter).toEqual([elsewhere]);
+    },
+  );
+
+  it("lets the page load that Back begins go without the browser's own question, once", async () => {
+    await openBetweenTwoPages();
+    type("title", "One");
+    await pass(100);
+    await traverse(-1);
+    expect(asksBeforeUnload()).toBe(true);
+
+    await answer("Leave anyway");
+    expect(asksBeforeUnload()).toBe(false);
+    expect(asksBeforeUnload()).toBe(true);
+  });
+
+  it("does not ask on Back when the page is stored", async () => {
+    await openBetweenTwoPages();
+    type("title", "One");
+    await pass(3000);
+    expect(network.saves).toHaveLength(1);
+
+    await traverse(-1);
+    expect(leaveButtons()).toHaveLength(0);
+    expect(heardByTheRouter).toEqual([LIST]);
+  });
+
+  it.each([
+    ["is still on its way", () => held().answer],
+    ["failed", () => failed(503)],
+    ["was refused", () => stale],
+  ])("asks on Back while the last save %s", async (_name, lastSave) => {
+    await openBetweenTwoPages();
+    network.answers.push(lastSave());
+    type("title", "One");
+    await pass(3000);
+    expect(network.saves).toHaveLength(1);
+
+    await traverse(-1);
+    expect(leaveButtons()).toHaveLength(1);
+    expect(heardByTheRouter).toEqual([]);
+  });
+
+  it("does not ask on Back between places of the same page, and asks once when Back leaves it", async () => {
+    await openBetweenTwoPages();
+    render(<FragmentHistory />);
+    History.prototype.pushState.call(window.history, null, "", "#content");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    type("title", "One");
+    await pass(100);
+
+    await traverse(-1);
+    expect(leaveButtons()).toHaveLength(0);
+    expect(window.location.hash).toBe("");
+    expect(field("title").value).toBe("One");
+
+    await traverse(-1);
+    expect(leaveButtons()).toHaveLength(1);
+  });
+
+  it.each([
+    ["a menu", { collection: "navigation" }, "label"],
+    ["a page that was never saved", { isNew: true }, "title"],
+  ] as const)(
+    "asks once on Back from %s with unsaved text",
+    async (_name, options, name) => {
+      await openBetweenTwoPages(options);
+      await traverse(1);
+      await traverse(-1);
+      expect(leaveButtons()).toHaveLength(0);
+
+      type(name, "One");
+      await pass(100);
+      await traverse(-1);
+      expect(leaveButtons()).toHaveLength(1);
+
+      await answer("Leave anyway");
+      expect(asksBeforeUnload()).toBe(false);
+      expect(heardByTheRouter.at(-1)).toBe(LIST);
+    },
+  );
 });
