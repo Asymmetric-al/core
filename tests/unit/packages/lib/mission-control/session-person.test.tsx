@@ -3,6 +3,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   renderHook,
   screen,
@@ -237,5 +238,131 @@ describe("Mission Control when the session's person changes", () => {
     expect(result.current.currentMembershipId).toBe(
       "00000000-0000-4000-9000-0000000000m1",
     );
+  });
+});
+
+describe("what a page loaded and its person typed when the first session answer comes late (FR-172)", () => {
+  async function typeBeforeTheAnswer() {
+    const { MCProvider, useMC } =
+      await import("../../../../../packages/lib/mission-control/context");
+
+    const { createMCBootstrapState } =
+      await import("../../../../../packages/lib/mission-control/bootstrap");
+
+    const { SessionDocument } =
+      await import("../../../../../packages/database/document-scope");
+
+    const { getQueryClient, QueryProvider } =
+      await import("../../../../../packages/database/providers");
+
+    const { useQuery } =
+      await import("../../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js");
+
+    const load = vi
+      .fn<() => Promise<string>>()
+      .mockResolvedValueOnce("Quinn Reed")
+      .mockReturnValue(Promise.withResolvers<string>().promise);
+
+    const late = Promise.withResolvers<string>();
+
+    function Page() {
+      const { tenant } = useMC();
+
+      const person = useQuery({ queryKey: ["person"], queryFn: load });
+
+      const gifts = useQuery({
+        queryKey: ["gifts"],
+        queryFn: () => late.promise,
+      });
+
+      return person.data ? (
+        <label>
+          {person.data}
+          <textarea data-tenant={tenant?.name} />
+          <output>{gifts.data ?? "Loading gifts"}</output>
+        </label>
+      ) : (
+        "Loading"
+      );
+    }
+
+    render(
+      <SessionDocument signal={null}>
+        <QueryProvider>
+          <MCProvider
+            initialState={createMCBootstrapState({
+              userId: FIRST,
+              tenantId: "00000000-0000-0000-0000-000000000001",
+              email: "first@example.test",
+              firstName: "First",
+              lastName: "Person",
+              role: "admin",
+              capabilities: [],
+              canManageMembers: true,
+              currentMembershipId: null,
+              tenant: null,
+            })}
+          >
+            <Page />
+          </MCProvider>
+        </QueryProvider>
+      </SessionDocument>,
+    );
+
+    fireEvent.change(await screen.findByRole("textbox"), {
+      target: { value: "Wrong file" },
+    });
+
+    return {
+      load,
+      late,
+      kept: () => getQueryClient().getQueryData(["person"]),
+    };
+  }
+
+  it("keeps both, and lets an open read finish, when it confirms the same person", async () => {
+    const { load, late, kept } = await typeBeforeTheAnswer();
+    const box = screen.getByRole("textbox");
+
+    await publishState({ id: FIRST });
+    late.resolve("3 gifts");
+
+    await expect(screen.findByText("3 gifts")).resolves.toBeTruthy();
+    expect(screen.getByRole("textbox")).toBe(box);
+    expect(box).toHaveProperty("value", "Wrong file");
+    expect(kept()).toBe("Quinn Reed");
+    expect(load).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["names another person", { user: { id: SECOND, email: null } }, 200],
+    ["says that the session ended", { user: null }, 200],
+    ["refuses the session", { user: null }, 401],
+  ])("drops both when it %s", async (_answer, body, status) => {
+    const { kept } = await typeBeforeTheAnswer();
+    const box = screen.getByRole("textbox");
+
+    await act(async () => {
+      session.resolve(Response.json(body, { status }));
+      await session.promise;
+    });
+
+    expect(box.isConnected).toBe(false);
+    expect(screen.queryByDisplayValue("Wrong file")).toBeNull();
+    expect(kept()).toBeUndefined();
+  });
+
+  it("keeps both when the answer could not be read", async () => {
+    const { kept } = await typeBeforeTheAnswer();
+    const box = screen.getByRole("textbox");
+
+    await act(async () => {
+      session.resolve(Response.json({ user: null }, { status: 503 }));
+      await session.promise;
+    });
+
+    expect(screen.getByRole("textbox")).toBe(box);
+    expect(box).toHaveProperty("value", "Wrong file");
+    expect(kept()).toBe("Quinn Reed");
   });
 });
