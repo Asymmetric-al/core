@@ -319,6 +319,15 @@ export function filesFor(db: pg.Client) {
       return rows.length === 0 ? null : readText(readColumn(rows[0], "status"));
     },
 
+    async planned(id: string) {
+      const { rows } = await db.query(
+        "SELECT 1 FROM private.file_removals WHERE file_id = $1",
+        [id],
+      );
+
+      return rows.length > 0;
+    },
+
     async endUpload(id: string) {
       await db.query(
         "ALTER TABLE private.stored_files DISABLE TRIGGER stored_file_is_written_once",

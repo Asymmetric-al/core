@@ -319,6 +319,7 @@ describe("starting an upload", () => {
     ["42501", "tenant_guard: no", 403],
     ["22023", "file_type_not_allowed", 400],
     ["22023", "file_size_not_allowed", 400],
+    ["55000", "too_many_unfinished_uploads", 409],
   ])(
     "makes no link when the database answers %s %s",
     async (code, message, status) => {

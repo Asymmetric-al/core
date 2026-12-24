@@ -243,6 +243,24 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
     });
   });
 
+  it.each([
+    ["another bucket", { bucket: "cms-media" }],
+    ["no limit of the bucket's own size", { max_bytes: 15 * 1024 * 1024 + 1 }],
+    ["an empty limit", { max_bytes: 0 }],
+  ])("takes no kind with %s", async (_label, change) => {
+    const [column, value] = Object.entries(change)[0] ?? [];
+
+    await inRollback(async () => {
+      await expect(
+        errorOf(
+          db,
+          `UPDATE private.file_kinds SET ${column} = $1 WHERE kind = $2`,
+          [value, KIND],
+        ),
+      ).resolves.toMatch(/^23514: /);
+    });
+  });
+
   describe("rights", () => {
     it("lets an administrator add, and ordinary staff only open", async () => {
       const id = await files.kept(A.admin);
@@ -428,6 +446,78 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
           ),
         ),
       ).toMatch(/^42501: /);
+    });
+  });
+
+  describe("unfinished uploads", () => {
+    const LIMIT = 20;
+    const TOO_MANY = "55000: too_many_unfinished_uploads";
+
+    async function startSeveral(count: number) {
+      const ids: string[] = [];
+
+      for (let n = 0; n < count; n += 1) {
+        ids.push((await files.started(A.admin)).file_id);
+      }
+
+      return ids;
+    }
+
+    it("stop at twenty for one person, and hinder nobody else", async () => {
+      const [first = ""] = await startSeveral(LIMIT);
+      expect(refusal(await files.start(A.admin))).toBe(TOO_MANY);
+      await files.started(A.secondAdmin);
+      await files.started(B.admin);
+
+      await files.arrives(A.admin, first);
+      answer(await files.check(A.admin, first));
+      expect(refusal(await files.start(A.admin))).toBe(TOO_MANY);
+      answer(await files.keep(A.admin, first));
+      await files.started(A.admin);
+      expect(refusal(await files.start(A.admin))).toBe(TOO_MANY);
+    });
+
+    it("count while their link works, also after a refusal, and no longer", async () => {
+      const [first = "", second = ""] = await startSeveral(LIMIT);
+      expect(answer(await files.discard(first, "refused"))).toEqual({
+        discarded: true,
+      });
+      expect(refusal(await files.start(A.admin))).toBe(TOO_MANY);
+
+      await db.query(
+        "UPDATE private.file_removals SET upload_ends_at = now() WHERE file_id = $1",
+        [first],
+      );
+      await files.started(A.admin);
+      expect(refusal(await files.start(A.admin))).toBe(TOO_MANY);
+
+      await files.endUpload(second);
+      await files.started(A.admin);
+      expect(refusal(await files.start(A.admin))).toBe(TOO_MANY);
+    });
+
+    it("stop at twenty for two sessions at once", async () => {
+      await startSeveral(LIMIT - 1);
+
+      const attempt = await duringTransaction(
+        async () => {
+          await db.query(
+            "SELECT set_config('app.current_tenant_id', $1, true)",
+            [A.tenant],
+          );
+          await db.query("SET LOCAL ROLE tenant_guard");
+          await db.query(
+            `SELECT tenant_guard.start_file(
+               ROW($1::uuid, $2::uuid, $3::uuid, 'staff', NULL, true)::tenant_guard.command_context,
+               $4, 'march.csv', $5, 100)`,
+            [A.admin.user, A.tenant, A.admin.assignment, KIND, CSV_TYPE],
+          );
+          await db.query("RESET ROLE");
+        },
+        () => elsewhere.start(A.admin),
+      );
+
+      expect(refusal(attempt)).toBe(TOO_MANY);
     });
   });
 
@@ -868,9 +958,9 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
     it("gives no address for a kept file that its removal list still names", async () => {
       const id = await files.kept(A.admin);
       await db.query(
-        `INSERT INTO private.file_removals (file_id, tenant_id, bucket, upload_ends_at)
-         VALUES ($1, $2, 'private-files', now())`,
-        [id, A.tenant],
+        `INSERT INTO private.file_removals (file_id, tenant_id, created_by, bucket, upload_ends_at)
+         VALUES ($1, $2, $3, 'private-files', now())`,
+        [id, A.tenant, A.admin.user],
       );
       await expect(files.due()).resolves.toContainEqual({
         file_id: id,
@@ -942,9 +1032,44 @@ describe.skipIf(!ADMIN_URL)("AL-2437: the private file store", () => {
       );
       expect(answer(await files.claim(id))).toMatchObject({ attempt: 2 });
       expect(refusal(await files.finish(id, 1))).toBe(ENDED);
+      expect(answer(await files.finish(id, 2))).toEqual({ done: false });
+      expect(answer(await files.claim(id))).toBeNull();
+    });
+
+    it("looks once more a day after the link ended, for an upload that ended late", async () => {
+      const id = await files.abandoned(A.admin);
+      answer(await files.claim(id));
+      expect(answer(await files.finish(id, 1))).toEqual({ done: false });
+
+      const { rows } = await db.query(
+        `SELECT next_at = upload_ends_at + interval '1 day' AS a_day_later
+           FROM private.file_removals WHERE file_id = $1`,
+        [id],
+      );
+
+      expect(rows).toEqual([{ a_day_later: true }]);
+
+      await db.query(
+        `UPDATE private.file_removals
+            SET upload_ends_at = now() - interval '1 day', next_at = now()
+          WHERE file_id = $1`,
+        [id],
+      );
+      expect(answer(await files.claim(id))).toMatchObject({ attempt: 2 });
       expect(answer(await files.finish(id, 2))).toEqual({ done: true });
       expect(answer(await files.claim(id))).toBeNull();
       expect(refusal(await files.finish(id, 2))).toBe(ENDED);
+    });
+
+    it("is planned for every deleted record, also while triggers are held back", async () => {
+      const { file_id: id } = await files.started(A.admin);
+
+      await inRollback(async () => {
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query("DELETE FROM private.stored_files WHERE id = $1", [id]);
+        await db.query("SET LOCAL session_replication_role = origin");
+        await expect(files.planned(id)).resolves.toBe(true);
+      });
     });
 
     it("hands a removal to one run at a time, and to the next when a run never came back", async () => {

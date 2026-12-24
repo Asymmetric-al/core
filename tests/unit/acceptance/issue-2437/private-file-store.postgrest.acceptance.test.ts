@@ -16,7 +16,7 @@ import {
   runStartPrivateFile,
 } from "../../../../packages/api/src/storage/private-file-store";
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
-import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 import { proveOnlyProviderSession } from "../shared/provider-session";
 import {
   CSV_TYPE,
@@ -264,14 +264,14 @@ describe.skipIf(!READY)("AL-2437: private files on real Storage", () => {
     return rows.length > 0;
   }
 
-  async function uploadEnded(fileId: string) {
+  async function uploadEnded(fileId: string, ago = "1 second") {
     await files.endUpload(fileId);
     await db.query(
       `UPDATE private.file_removals
-          SET upload_ends_at = now() - interval '1 second',
+          SET upload_ends_at = now() - $2::interval,
               next_at = now() - interval '1 second'
         WHERE file_id = $1`,
-      [fileId],
+      [fileId, ago],
     );
   }
 
@@ -456,7 +456,7 @@ describe.skipIf(!READY)("AL-2437: private files on real Storage", () => {
     await expect(contentsFor(reader, used.fileId)).resolves.toEqual(BYTES);
   });
 
-  it("deletes the bytes that a link puts back after the first cleanup", async () => {
+  it("deletes the bytes that a link puts back after the first cleanup, and late ones a day later", async () => {
     const pdf = new TextEncoder().encode("%PDF-1.7\n%%EOF\n");
     const file = await start(manager, { byteSize: pdf.byteLength });
     const key = `${tenants.a}/${file.fileId}`;
@@ -475,12 +475,12 @@ describe.skipIf(!READY)("AL-2437: private files on real Storage", () => {
     await uploadEnded(file.fileId);
     await runCleanUpPrivateFiles(admin);
     await expect(isStored(key)).resolves.toBe(false);
+    await expect(files.planned(file.fileId)).resolves.toBe(true);
 
-    const { rows } = await db.query(
-      "SELECT 1 FROM private.file_removals WHERE file_id = $1",
-      [file.fileId],
-    );
-
-    expect(readRows(rows)).toEqual([]);
+    expect((await send(file.uploadUrl)).status).toBe(200);
+    await uploadEnded(file.fileId, "1 day");
+    await runCleanUpPrivateFiles(admin);
+    await expect(isStored(key)).resolves.toBe(false);
+    await expect(files.planned(file.fileId)).resolves.toBe(false);
   });
 });

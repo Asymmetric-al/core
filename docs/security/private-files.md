@@ -46,6 +46,14 @@ The upload link is Storage's own. It works for two hours, which Storage fixes,
 adds one object at one new address, and can neither read nor replace one. The
 record waits three hours before it treats an upload as abandoned.
 
+One person has at most 20 uploads in an organization that are not kept and whose
+three hours have not ended. A refused upload still counts, because its link still
+works. Twenty is enough for a year of monthly statements and some mistakes, and
+at 15 MiB each it bounds what one person can leave behind at 300 MiB. The next
+one is refused with `too_many_unfinished_uploads`, and the answer says to save
+the open uploads or to try again in three hours. AC29-D03-02 asks for a limit:
+"Repeated calls cannot mint unbounded grants". The number is Core's own choice.
+
 ## The record of openings
 
 Every opening that `tenant_guard.open_file` allows or refuses writes one row in
@@ -57,20 +65,36 @@ requests and jobs use cannot change or delete it.
 - A refusal is an answer, `{"opened": false, "refusal": "…"}`, and not an error,
   because an error would undo the record. A command must return that answer
   unchanged.
-- **A caller without a live membership leaves no record.** The guard refuses that
-  caller in `begin_human_command`, before `open_file` runs and before an
-  organization is known to record it in.
+- **Three refusals leave no record**, because `begin_human_command` refuses them
+  before `open_file` runs: a caller without a live membership in the
+  organization, a staff session that has ended, and an organization that is not
+  active. A request without a signed-in person never reaches the command either.
+- A command or a route that asks for the kind's read right itself would refuse
+  earlier in the same way and add a fourth. It must not: see step 3 of
+  "Adding a kind".
 - The record proves that Core allowed the opening. It does not prove that the
   bytes arrived or that a person read them.
 
 ## Keeping, holds and removal
 
 A kept file cannot be deleted, by anybody, the owner of the database included:
-the database answers `no_disposal_rule`. The accepted texts name no period and no
-actor. REQ29-D12 forbids inventing one: "No universal number of years, read-reset
-clock, global hold boolean or unconditional retain-forever fallback is
-introduced". A disposal rule needs its own decision and its own migration. Until
-then a file carries the name of its retention class, without a period.
+the database answers `no_disposal_rule`. This is so for now, because the function
+in which an organization sets its records policies does not exist yet.
+
+- **Who will decide:** the organization's own authorized records actors, not
+  Asymmetric.al. Q66-C01 makes these policies "tenant-owned and self-service",
+  Q66-C06 says "Authorized tenant records actors can perform supported policy
+  work without an Asym approval ticket", and REQ29-E15 is the function for it.
+- **How long:** the accepted texts name no period, and REQ29-D12 forbids
+  inventing one: "No universal number of years, read-reset clock, global hold
+  boolean or unconditional retain-forever fallback is introduced". Until a policy
+  exists, a file carries the name of its retention class, without a period.
+- **What this stops until then:** an organization with a kept file cannot be
+  deleted, and an erasure request that covers a kept file cannot be carried out
+  for that file.
+
+The policy function, and the disposal that follows from it, are open work under
+AL-2437.
 
 A hold is a row of its own in `private.file_holds`: who placed it, when and why,
 and who ended it, when and why. A hold cannot end without a reason. Several holds on one file stand apart. Both
@@ -81,6 +105,14 @@ refused or never kept, and deletes their bytes at once and again after the uploa
 link has ended, because the link can put bytes back. It asks the database before
 each deletion, and the database never gives it a file that still has a row, also
 when the job's own list is old.
+
+Storage checks the link when an upload begins, not when it ends. The job
+therefore looks a last time one day after the three hours, and only then forgets
+the address. An upload of 15 MiB that began in the last minute of its link would
+have to run slower than about 180 bytes a second to end after that. Core does not
+prove that Storage stops such an upload, so its bytes could stay without a record,
+and AC29-D03-03 ("recreate an untracked copy after cleanup") stays open for that
+case.
 
 ## Second copy
 
@@ -94,12 +126,17 @@ the generation.
 
 1. In the feature's migration, insert the row in `private.file_kinds`: the
    capabilities that may add, read and hold, the size limit, the types and the
-   name of the retention class. An empty list lets nobody in.
+   name of the retention class. An empty list lets nobody in. The bucket is
+   always `private-files` and the limit at most its 15 MiB, so that the second
+   copy covers every kind.
 2. Add the same rule to `FILE_KINDS` in `packages/api/src/files/kinds.ts`. A test
    compares both, in both directions.
 3. Write the feature's own commands. Each starts with
    `tenant_guard.begin_human_command`, names its kind itself and never takes the
-   kind from the caller. `start`, `pending` and `open` take `p_file_name`,
+   kind from the caller. The `open` command calls `begin_human_command` without a
+   capability, and neither it nor its route asks for the kind's read right:
+   `open_file` does, and records a refusal. Asked earlier, the refusal would leave
+   no record. `start`, `pending` and `open` take `p_file_name`,
    `p_content_type` and `p_byte_size`, or `p_file_id`.
 4. Refer to the file with a foreign key on `(tenant_id, kind, file_id)`, and call
    `tenant_guard.keep_file` in the transaction that writes that row. It answers
