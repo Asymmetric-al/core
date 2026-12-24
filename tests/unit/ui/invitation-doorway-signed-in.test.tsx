@@ -8,7 +8,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
-import { InvitationDoorway } from "../../../packages/ui/components/auth/InvitationDoorway";
 import { observeDocumentLoads } from "../apps/donor/donor-policy-navigation-fixture";
 
 const SELECTOR = "abcdefghijklmnopqrstuvwxyz012345";
@@ -61,10 +60,21 @@ afterEach(() => {
   assert.deepEqual(answers.splice(0), []);
 });
 
-const open = () =>
+async function open() {
+  vi.resetModules();
+
+  const [{ InvitationDoorway }, { requestDocumentReload }] = await Promise.all([
+    import("../../../packages/ui/components/auth/InvitationDoorway"),
+    import("../../../packages/database/document-reload-claim"),
+  ]);
+
   render(
     <InvitationDoorway selector={SELECTOR} surfaceName="Mission Control" />,
   );
+  await settle();
+
+  return requestDocumentReload;
+}
 
 const signOutButton = () => screen.queryByRole("button", { name: SIGN_OUT });
 
@@ -74,8 +84,7 @@ const settle = async () => await act(async () => {});
 
 test("offers a signed-in browser a way out of its account, and asks the server nothing by itself (AL-2671, FR-136)", async () => {
   setSignal(SIGNAL);
-  open();
-  await settle();
+  await open();
 
   expect(signOutButton()).toHaveProperty("disabled", false);
   expect(signInLink()).toBeNull();
@@ -89,8 +98,7 @@ test("offers a signed-in browser a way out of its account, and asks the server n
 });
 
 test("keeps the plain sign-in link for a signed-out browser, and offers it no sign-out", async () => {
-  open();
-  await settle();
+  await open();
 
   expect(signOutButton()).toBeNull();
   expect(signInLink()?.getAttribute("href")).toBe(
@@ -107,8 +115,7 @@ test("signs out, then opens the sign-in page for this invitation, and sends the 
     (level) => vi.spyOn(console, level),
   );
 
-  open();
-  await settle();
+  await open();
 
   fireEvent.click(screen.getByRole("button", { name: SIGN_OUT }));
   await settle();
@@ -143,8 +150,7 @@ test("keeps the page while it signs out, and says so with another try when that 
   );
   vi.spyOn(console, "error").mockReturnValue();
   const { loadDocument } = observeDocumentLoads();
-  open();
-  await settle();
+  await open();
 
   const button = screen.getByRole("button", { name: SIGN_OUT });
   fireEvent.click(button);
@@ -186,8 +192,7 @@ test("offers the way out after the invitation was refused for the account that i
       { status: 403 },
     ),
   );
-  open();
-  await settle();
+  await open();
 
   fireEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
   await settle();
@@ -201,8 +206,7 @@ test("offers the sign-in link once the server says that the session is over", as
   answers.push(async () =>
     Response.json({ code: "UNAUTHENTICATED" }, { status: 401 }),
   );
-  open();
-  await settle();
+  await open();
 
   fireEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
   await settle();
@@ -217,8 +221,7 @@ test("offers the sign-in link once the server says that the session is over", as
 });
 
 test("follows a sign-in or a sign-out in another tab when the person comes back", async () => {
-  open();
-  await settle();
+  await open();
   expect(signOutButton()).toBeNull();
 
   setSignal(SIGNAL);
@@ -234,39 +237,19 @@ test("follows a sign-in or a sign-out in another tab when the person comes back"
 test("offers no sign-out on an incomplete link, which has nothing to go on with", async () => {
   setSignal(SIGNAL);
   window.history.replaceState(null, "", `/invite/${SELECTOR}`);
-  open();
-  await settle();
+  await open();
 
   expect(screen.getByRole("alert").textContent).toMatch(/incomplete/i);
   expect(signOutButton()).toBeNull();
   expect(signInLink()).toBeNull();
 });
 
-async function openInANewDocument() {
-  vi.resetModules();
-
-  const [doorway, claim] = await Promise.all([
-    import("../../../packages/ui/components/auth/InvitationDoorway"),
-    import("../../../packages/database/document-reload-claim"),
-  ]);
-
-  render(
-    <doorway.InvitationDoorway
-      selector={SELECTOR}
-      surfaceName="Mission Control"
-    />,
-  );
-  await settle();
-
-  return claim.requestDocumentReload;
-}
-
 test("opens the sign-in page also when the page's own watch notices the end of the session before the sign-out answers", async () => {
   setSignal(SIGNAL);
   const answer = Promise.withResolvers<Response>();
   answers.push(() => answer.promise);
   const { loadDocument, reload } = observeDocumentLoads();
-  const requestDocumentReload = await openInANewDocument();
+  const requestDocumentReload = await open();
 
   fireEvent.click(screen.getByRole("button", { name: SIGN_OUT }));
   await settle();
@@ -279,9 +262,23 @@ test("opens the sign-in page also when the page's own watch notices the end of t
   });
 
   await act(async () => answer.resolve(answered));
-  expect(new Set(loadDocument.mock.calls.map(([href]) => href))).toEqual(
-    new Set([AFTER_SIGN_OUT]),
-  );
+  expect(loadDocument).toHaveBeenCalledOnce();
+  expect(reload).not.toHaveBeenCalled();
+});
+
+test("opens the sign-in page once also when the page's own watch notices the end of the session after the sign-out answered", async () => {
+  setSignal(SIGNAL);
+  answers.push(async () => signedOut());
+  const { loadDocument, reload } = observeDocumentLoads();
+  const requestDocumentReload = await open();
+
+  fireEvent.click(screen.getByRole("button", { name: SIGN_OUT }));
+  await settle();
+  expect(requestDocumentReload("refused")).toBe(true);
+
+  expect(loadDocument).toHaveBeenCalledExactlyOnceWith(AFTER_SIGN_OUT, {
+    replace: false,
+  });
   expect(reload).not.toHaveBeenCalled();
 });
 
@@ -292,7 +289,7 @@ test("reloads this page as before when its session ends after a sign-out that fa
     Response.json({ error: "internal" }, { status: 503 }),
   );
   const { loadDocument, reload } = observeDocumentLoads();
-  const requestDocumentReload = await openInANewDocument();
+  const requestDocumentReload = await open();
 
   fireEvent.click(screen.getByRole("button", { name: SIGN_OUT }));
   await settle();
@@ -311,7 +308,7 @@ test("reloads this page as before when another session took the place of the one
     return Response.json({ ok: true });
   });
   const { loadDocument, reload } = observeDocumentLoads();
-  const requestDocumentReload = await openInANewDocument();
+  const requestDocumentReload = await open();
 
   fireEvent.click(screen.getByRole("button", { name: SIGN_OUT }));
   await settle();

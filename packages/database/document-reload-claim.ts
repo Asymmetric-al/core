@@ -202,11 +202,24 @@ let reloadBegun = false;
 
 let leavingFor: string | null = null;
 
-export function leaveInsteadOfReloading(href: string): () => void {
+export interface DocumentLeave {
+  readonly go: () => void;
+  readonly stay: () => void;
+}
+
+export function leaveInsteadOfReloading(href: string): DocumentLeave {
   leavingFor = href;
 
-  return () => {
-    leavingFor = null;
+  return {
+    go() {
+      if (!reloadBegun) {
+        reloadBegun = true;
+        loadDocument(href);
+      }
+    },
+    stay() {
+      leavingFor = null;
+    },
   };
 }
 

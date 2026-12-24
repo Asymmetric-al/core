@@ -551,9 +551,9 @@ export async function signOutClientSession(
   const signOutOnServer = options.signOutOnServer ?? defaultSignOutOnServer;
   const logger = options.logger ?? console;
 
-  const stay =
-    options.redirectTo === undefined
-      ? undefined
+  const leaving =
+    options.redirectTo === undefined || options.redirect
+      ? null
       : leaveInsteadOfReloading(withAppBasePath(options.redirectTo));
 
   function serverSignOutFailed(cause: unknown): ServerSignOutResult {
@@ -568,7 +568,7 @@ export async function signOutClientSession(
   const serverSignOut = await signOutOnServer().catch(serverSignOutFailed);
 
   if (!serverSignOut.ok) {
-    stay?.();
+    leaving?.stay();
     const message = serverSignOut.message ?? DEFAULT_SIGN_OUT_ERROR;
     (options.notify ?? defaultNotify)(message);
 
@@ -607,7 +607,7 @@ export async function signOutClientSession(
     liveSessionReplaced || switchedToDifferentKnownUser || foreignCleanupOwner;
 
   if (replacedByAnotherSession) {
-    stay?.();
+    leaving?.stay();
     clearScopedBrowserStorage({
       reloadClaims: "crossing",
       owner: signingOutSignal,
@@ -633,8 +633,13 @@ export async function signOutClientSession(
   queryCacheSignal = null;
   clearClientQueryCache(logger);
 
-  const redirectTo = options.redirectTo ?? DEFAULT_SIGN_OUT_REDIRECT;
-  (options.redirect ?? defaultRedirect)(redirectTo);
+  if (leaving) {
+    leaving.go();
+  } else {
+    (options.redirect ?? defaultRedirect)(
+      options.redirectTo ?? DEFAULT_SIGN_OUT_REDIRECT,
+    );
+  }
 
   return { ok: true, redirected: true };
 }
