@@ -354,10 +354,11 @@ describe("Sentry request collection with Core's compatibility policy", () => {
 
   it("filters the name and the size of an import file on both capture paths (AL-2557)", async () => {
     const fileName = `Families ${randomUUID()}.csv`;
+    const fileSize = "7340961527409";
 
     const headers = {
       "x-import-file-name": encodeURIComponent(fileName),
-      "x-import-file-size": "4096",
+      "x-import-file-size": fileSize,
       "content-type": "application/octet-stream",
     };
 
@@ -387,7 +388,7 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     const serialized = JSON.stringify(envelopes);
     expect(serialized).toContain("application/octet-stream");
     expect(serialized).not.toContain(encodeURIComponent(fileName));
-    expect(serialized).not.toContain("4096");
+    expect(serialized).not.toContain(fileSize);
   });
 
   it("filters x-asym-front-* headers so stamps never reach Sentry error events", async () => {
