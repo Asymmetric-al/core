@@ -15,7 +15,7 @@ import {
   recover,
   requestRowSchema,
 } from "../issue-2547/harness";
-import type { SentEvent, World } from "../issue-2547/harness";
+import type { RequestRow, SentEvent, World } from "../issue-2547/harness";
 import {
   LAST_ATTEMPT,
   LATER,
@@ -688,12 +688,27 @@ export function describeActingPerson(label: string, open: () => World) {
 
   describe(`#2553 a hand-over goes on to the end of the job, ${label}`, () => {
     const begun = async (chunks = 3) => {
-      const s = stage(open(), { chunks });
+      const world = open();
+      const s = stage(world, { chunks });
       const grants = s.holdAll(s.confirmer);
       s.holdAll(s.resumer);
-      await s.begin();
+      const first = await s.begin();
 
-      return { s, grants };
+      return { world, s, grants, first };
+    };
+
+    const queuedAfter = async (
+      s: ReturnType<typeof stage>,
+      key: string,
+    ): Promise<RequestRow> => {
+      const requests = await s.requests();
+
+      return requestRowSchema.parse(
+        requests.find(
+          ({ idempotency_key }) =>
+            idempotency_key === `workflow-chunk/import/${s.importId}/1/${key}`,
+        ),
+      );
     };
 
     const duringFirst = (
@@ -710,7 +725,7 @@ export function describeActingPerson(label: string, open: () => World) {
       };
     };
 
-    const expectFinished = async (
+    const expectWritten = async (
       s: ReturnType<typeof stage>,
       people: readonly string[],
     ) => {
@@ -727,7 +742,13 @@ export function describeActingPerson(label: string, open: () => World) {
           [index * 2 + 1, person],
         ]),
       );
+    };
 
+    const expectFinished = async (
+      s: ReturnType<typeof stage>,
+      people: readonly string[],
+    ) => {
+      await expectWritten(s, people);
       const requests = await s.requests();
       expect(
         requests.filter(
@@ -841,6 +862,98 @@ export function describeActingPerson(label: string, open: () => World) {
 
       await s.settle();
       await expectFinished(s, [s.confirmer, s.confirmer, s.confirmer]);
+    });
+
+    it("when the request the completion queued was given up before the same person resumes", async () => {
+      const { world, s } = await begun();
+      s.box.state.down = true;
+      await s.run(s.nextEvent());
+      const queued = await queuedAfter(s, "2");
+      expect(queued).toMatchObject({ status: "failed" });
+      expect(queued.lease_expires_at).not.toBeNull();
+      await world.setRequest(queued.id, { status: "dead_letter" });
+      s.box.state.down = false;
+      await s.resume(s.confirmer, 1);
+
+      await s.settle();
+      await expectWritten(s, [s.confirmer, s.confirmer, s.confirmer]);
+      const requests = await s.requests();
+      expect(
+        requests.filter(({ status }) => status !== "dispatched"),
+      ).toMatchObject([{ id: queued.id, status: "dead_letter" }]);
+    });
+
+    it("without a second chain for a person who lost the job before their request ran", async () => {
+      const { world, s } = await begun();
+      const third = identifier(randomUUID());
+      s.holdAll(third);
+      const passedOver: string[] = [];
+
+      s.steps.during = async ({ chunk }) => {
+        if (chunk === 1) {
+          passedOver.push(await s.resume(s.resumer, 1));
+          await expect(s.run(s.nextEvent())).resolves.toEqual({
+            outcome: "not_acquired",
+          });
+        }
+
+        if (chunk === 2) {
+          const [requestId = ""] = passedOver;
+          await world.setDeadline(requestId, 1);
+          await recover(world, s.box);
+          const before = await s.leases();
+          await expect(s.run(s.nextEvent())).resolves.toMatchObject({
+            outcome: "stopped",
+            reason: "job_request_refused",
+          });
+          await expect(s.leases()).resolves.toEqual(before);
+          await expect(queuedAfter(s, `2/${requestId}`)).resolves.toMatchObject(
+            { lease_expires_at: null },
+          );
+        }
+      };
+
+      await s.run(s.nextEvent());
+      await expect(s.run(s.nextEvent())).resolves.toMatchObject({
+        reason: "job_request_refused",
+      });
+      await s.resume(third, 1);
+
+      await s.settle();
+      await expectFinished(s, [s.confirmer, third, third]);
+      const requests = await s.requests();
+      expect(
+        requests.filter(({ context }) => context.actorId === s.resumer),
+      ).toHaveLength(2);
+    });
+
+    it("without sending a request again that was stopped before it was sent", async () => {
+      const { world, s, first } = await begun();
+      const event = s.nextEvent();
+      s.box.state.down = true;
+      await expect(s.run(event)).resolves.toMatchObject({ next: "failed" });
+      const queued = await queuedAfter(s, "2");
+      await world.rpc("claim_workflow_chunk", {
+        ...claimArgs(world.A, queued.id),
+        p_stop: true,
+      });
+      s.box.state.down = false;
+
+      await expect(s.run(event)).resolves.toMatchObject({
+        replayed: true,
+        next: "failed",
+      });
+      await world.setDeadline(first, 1);
+      await expect(recover(world, s.box)).resolves.toMatchObject({
+        scanned: 1,
+        skipped: 1,
+      });
+      expect(s.box.events).toEqual([]);
+      await expect(queuedAfter(s, "2")).resolves.toMatchObject({
+        status: "failed",
+        dispatch_attempts: 1,
+        lease_expires_at: null,
+      });
     });
 
     it("without a new chain for the confirmer's own request in a later scan", async () => {

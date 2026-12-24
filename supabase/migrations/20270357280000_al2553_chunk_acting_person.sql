@@ -24,8 +24,11 @@
 -- 5. tenant_guard.claim_workflow_chunk, with its signature, owner and grants
 --    unchanged, keeps a resumed job going. When a resume request finds its
 --    chunk completed, and the request queued for the next chunk names another
---    person or waits no more, the same transaction queues one for the person of
---    the resume request. Every other claim answers as before.
+--    person, waits no more or is a dead letter, the same transaction queues one
+--    for the person of the resume request. A stop now takes its request out of
+--    the recovery scan also while another request holds the chunk, whose lease
+--    it leaves alone; only a live lease of an earlier attempt of the same
+--    request keeps it there. Every other claim answers as before.
 --
 -- Locks: ALTER POLICY takes ACCESS EXCLUSIVE on the ledger and ALTER TABLE on
 -- the lease table until COMMIT. Each lock waits at most five seconds.
@@ -225,7 +228,11 @@ BEGIN
          AND l.plan_revision = v_revision
          AND l.chunk_key = v_chunk
          AND l.lease_expires_at > v_now;
+    END IF;
 
+    -- Only an earlier attempt of this request keeps it in the recovery scan.
+    -- A chunk that another request holds is no reason to wake this one again.
+    IF NOT (v_held_elsewhere AND v_lease.dispatch_request_id = p_dispatch_request_id) THEN
       UPDATE public.workflow_dispatch_requests AS r
          SET lease_expires_at = NULL
        WHERE r.id = p_dispatch_request_id
@@ -257,6 +264,7 @@ BEGIN
              pg_catalog.length(v_key || v_chunk::text || '/') + 1)
            ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
        AND (v_next.lease_expires_at IS NULL
+            OR v_next.status = 'dead_letter'
             OR v_next.context -> 'actorId' IS DISTINCT FROM v_request.context -> 'actorId') THEN
       v_key := v_next.idempotency_key || '/' || p_dispatch_request_id::text;
 
