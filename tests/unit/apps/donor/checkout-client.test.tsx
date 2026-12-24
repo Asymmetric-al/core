@@ -2209,12 +2209,71 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       donateAnswers = [{ status: 400, body: { error: "target_not_found" } }];
       render(<CheckoutPageClient {...websiteProps(null)} />);
       await fillAndGive();
-      await screen.findByText(CHECKOUT_WORDS.targetNotFound);
-      expect(linksOf()).toContainEqual([
-        `Back to ${WEBSITE}`,
-        `https://${WEBSITE}`,
-      ]);
+
+      const notice = await screen.findByText(CHECKOUT_WORDS.targetNotFound);
+
+      expect(linksOf()).toEqual([[`Back to ${WEBSITE}`, `https://${WEBSITE}`]]);
+      expect(screen.queryByTestId("payment-element")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+      await waitFor(() =>
+        expect(notice.closest('[role="status"]')).toBe(document.activeElement),
+      );
+      const [attempt] = donates();
+      assert.isDefined(attempt);
+      await waitFor(() => expect(keysHeld()).not.toContain(attempt.body.key));
+      expect(donates()).toHaveLength(1);
       expect(stripe.confirms).toEqual([]);
+    });
+
+    it("speaks about this gift, not about an earlier cancelled one, when the designation is refused on Give", async () => {
+      window.sessionStorage.setItem(
+        GIFT_PAYMENT_STORAGE,
+        JSON.stringify({
+          key: "k-held",
+          clientSecret: SECRET,
+          account: "acct_1",
+          publishableKey: "pk_test_1",
+          target: { kind: "fund", id: FUND },
+        }),
+      );
+      stripe.intents.set(SECRET, { status: "canceled" });
+      donateAnswers = [{ status: 400, body: { error: "target_not_found" } }];
+      render(<CheckoutPageClient {...websiteProps(null)} />);
+      await screen.findByText(CHECKOUT_WORDS.paymentCancelled);
+      await fillAndGive();
+      await screen.findByText(CHECKOUT_WORDS.targetNotFound);
+      expect(screen.queryByText(/payment was cancelled/)).toBeNull();
+      expect(linksOf()).toEqual([[`Back to ${WEBSITE}`, `https://${WEBSITE}`]]);
+    });
+
+    it("keeps the form when a refusal can't say what happened to an earlier payment", async () => {
+      configAnswer = {
+        status: 200,
+        body: {
+          publishableKey: "pk_test_x",
+          connectedAccountId: "acct_x",
+          wayBackHost: WEBSITE,
+        },
+      };
+      donateAnswers = [
+        { status: 409, body: { error: "payment_unconfirmed" } },
+        { status: 400, body: { error: "target_not_found" } },
+      ];
+      const refresh = Promise.withResolvers<() => void>();
+      turnstile.onRefresh = refresh.resolve;
+      render(<CheckoutPageClient {...websiteProps(null)} />);
+      await fillAndGive();
+      await alerted();
+      const deliverChallenge = await refresh.promise;
+      await waitFor(() => expect(inert(giveButton())).toBe(false));
+      await act(async () => deliverChallenge());
+      fireEvent.click(giveButton());
+      await waitFor(() => expect(donates()).toHaveLength(2));
+      await waitFor(() => expect(inert(giveButton())).toBe(false));
+      await screen.findByText(CHECKOUT_WORDS.unconfirmed);
+      expect(screen.queryByText(CHECKOUT_WORDS.targetNotFound)).toBeNull();
+      expect(screen.getByTestId("payment-element")).toBeTruthy();
+      expect(linksOf()).toEqual([]);
     });
   });
 });

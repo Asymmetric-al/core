@@ -134,6 +134,7 @@ const IDLE: Config = { state: "idle" };
 const LOADING: Config = { state: "loading" };
 const SIGN_IN: Config = { state: "sign_in" };
 const NOT_KNOWN: Config = { state: "unavailable", failed: true };
+const TARGET_REFUSED: Config = { state: "unavailable", failed: false };
 
 type ConfigAnswer =
   | { kind: "ready"; config: ReadyConfig }
@@ -312,6 +313,14 @@ function supportsScrollIntoView(
   node: HTMLElement,
 ): node is HTMLElement & { scrollIntoView: HTMLElement["scrollIntoView"] } {
   return typeof node.scrollIntoView === "function";
+}
+
+function bringToReader(node: HTMLElement) {
+  node.focus({ preventScroll: true });
+
+  if (supportsScrollIntoView(node)) {
+    node.scrollIntoView({ block: "start" });
+  }
 }
 
 function heldOf(
@@ -762,11 +771,7 @@ function FinalView(props: {
       return;
     }
 
-    node.focus({ preventScroll: true });
-
-    if (supportsScrollIntoView(node)) {
-      node.scrollIntoView({ block: "start" });
-    }
+    bringToReader(node);
   }, []);
 
   return (
@@ -856,6 +861,7 @@ function GiveForm(props: {
   paymentUnknown: boolean;
   onFinal: (final: boolean) => void;
   onBusy?: (busy: boolean) => void;
+  onTargetRefused: () => void;
 }) {
   const stripe = useStripe();
   const elements = useElements();
@@ -1761,6 +1767,13 @@ function GiveForm(props: {
           Promise.resolve(pageGifts.markKnown(shared, key)).catch(
             () => undefined,
           );
+        } else if (refusal.error === "target_not_found" && !mayHavePayment) {
+          Promise.resolve(forgetGiftKey(shared, key, tab)).catch(
+            () => undefined,
+          );
+          props.onTargetRefused();
+
+          return;
         } else if (refusal.error === "gift_closed") {
           setEarlierSchedule(null);
           onEarlierTerms(null);
@@ -1790,7 +1803,6 @@ function GiveForm(props: {
           known: completed,
           signIn: response.status === 401,
           signInOnly: mayHavePayment,
-          wayBack: refusal.error === "target_not_found",
           refusal,
         };
 
@@ -2289,10 +2301,20 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     config: Config;
   } | null>(null);
 
+  const [targetRefused, setTargetRefused] = useState(false);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (targetRefused && noticeRef.current) {
+      bringToReader(noticeRef.current);
+    }
+  }, [targetRefused]);
+
   let config: Config;
 
   if (!link.target) {
     config = IDLE;
+  } else if (targetRefused) {
+    config = TARGET_REFUSED;
   } else if (signedOutOnCore) {
     config = SIGN_IN;
   } else if (sessionUnread) {
@@ -2744,7 +2766,9 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     unavailableWords = unpaid ?? held.notice.text;
     nothingCharged = unpaid !== null;
   } else {
-    unavailableWords = CHECKOUT_WORDS.unavailable;
+    unavailableWords = targetRefused
+      ? CHECKOUT_WORDS.targetNotFound
+      : CHECKOUT_WORDS.unavailable;
     nothingCharged = true;
   }
 
@@ -3071,10 +3095,20 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               paymentUnknown={paymentUnknown}
               onFinal={setFormFinal}
               onBusy={setGiving}
+              onTargetRefused={() => {
+                setHeld(null);
+                setTargetRefused(true);
+              }}
             />
           </Elements>
         ) : (
-          <div role="alert" aria-atomic="true" className="empty:absolute">
+          <div
+            ref={noticeRef}
+            role={targetRefused ? "status" : "alert"}
+            aria-atomic="true"
+            tabIndex={-1}
+            className="scroll-mt-28 empty:absolute"
+          >
             {alertFallback}
           </div>
         )}
