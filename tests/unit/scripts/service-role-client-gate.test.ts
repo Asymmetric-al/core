@@ -409,6 +409,7 @@ describe("frozen ceiling", () => {
       "uploadEmailAsset",
       "startPrivateFile",
       "checkPrivateFile",
+      "readUploadedPrivateFile",
       "openPrivateFile",
     ]);
     expect(Object.isFrozen(CALLER_MEDIA_STORE_ALLOWED_EXPORTS)).toBe(true);

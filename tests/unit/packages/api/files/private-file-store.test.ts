@@ -12,6 +12,7 @@ import {
   runCheckPrivateFile,
   runCleanUpPrivateFiles,
   runOpenPrivateFile,
+  runReadUploadedPrivateFile,
   runStartPrivateFile,
 } from "../../../../../packages/api/src/storage/private-file-store";
 import { toApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
@@ -566,9 +567,23 @@ describe("checking an upload", () => {
     }
   });
 
+  it("takes a kept file as done, from its status alone", async () => {
+    const files = world({
+      commands: { pending_test_statement: says({ status: "ready" }) },
+    });
+
+    await check(files);
+    expect(files.calls).toEqual(["person pending_test_statement"]);
+  });
+
   it("does not read a checked file again", async () => {
     const files = world({
-      commands: { pending_test_statement: pending({ status: "checked" }) },
+      commands: {
+        pending_test_statement: pending({
+          status: "checked",
+          sha256: digest(PDF),
+        }),
+      },
     });
 
     await check(files);
@@ -582,6 +597,80 @@ describe("checking an upload", () => {
 
     await expect(check(files)).rejects.toMatchObject({ status: 404 });
     expect(files.calls).toEqual(["person pending_test_statement"]);
+  });
+});
+
+describe("reading a checked file before it is kept", () => {
+  const read = ({ admin, session }: ReturnType<typeof world>) =>
+    runReadUploadedPrivateFile(admin, session, RULE, FILE);
+
+  const checked = (over: JsonObject = {}) =>
+    pending({ status: "checked", sha256: digest(PDF), ...over });
+
+  it("gives the bytes and the recorded digest", async () => {
+    const files = world({
+      commands: { pending_test_statement: checked() },
+      objects: { [`private-files/${keyOf(FILE)}`]: PDF },
+    });
+
+    const { bytes, sha256 } = await read(files);
+
+    expect(new Uint8Array(bytes)).toEqual(PDF);
+    expect(sha256).toBe(digest(PDF));
+  });
+
+  it.each([
+    ["other bytes of the same length", PDF.map((byte) => byte ^ 1)],
+    ["fewer bytes", PDF.subarray(0, -1)],
+    ["more bytes", new Uint8Array([...PDF, 1])],
+  ])("gives nothing when Storage holds %s", async (_label, bytes) => {
+    const files = world({
+      commands: { pending_test_statement: checked() },
+      objects: { [`private-files/${keyOf(FILE)}`]: new Uint8Array(bytes) },
+    });
+
+    await expect(read(files)).rejects.toMatchObject({
+      status: 409,
+      code: "file_changed",
+    });
+  });
+
+  it("gives nothing when the bytes are gone", async () => {
+    const files = world({ commands: { pending_test_statement: checked() } });
+
+    await expect(read(files)).rejects.toMatchObject({ code: "file_changed" });
+  });
+
+  it.each([
+    ["was not checked", pending(), "file_not_checked"],
+    ["is kept", says({ status: "ready" }), "file_already_kept"],
+  ])("touches no bytes of a file that %s", async (_label, answer, code) => {
+    const files = world({
+      commands: { pending_test_statement: answer },
+      objects: { [`private-files/${keyOf(FILE)}`]: PDF },
+    });
+
+    await expect(read(files)).rejects.toMatchObject({ status: 409, code });
+    expect(files.calls).toEqual(["person pending_test_statement"]);
+  });
+
+  it("is unavailable when Storage stops in the middle", async () => {
+    const files = world({
+      commands: { pending_test_statement: checked() },
+      storage: () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(PDF.subarray(0, 8));
+            },
+            pull(controller) {
+              controller.error(new TypeError("terminated"));
+            },
+          }),
+        ),
+    });
+
+    await expect(read(files)).rejects.toMatchObject({ status: 503 });
   });
 });
 

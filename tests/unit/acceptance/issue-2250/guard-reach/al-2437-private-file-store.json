@@ -10,7 +10,7 @@
     "tenant_guard.open_file(tenant_guard.command_context,text,uuid,text) EXECUTE",
     "tenant_guard.pending_file(tenant_guard.command_context,text,uuid) EXECUTE",
     "tenant_guard.record_file_opening(tenant_guard.command_context,text,uuid,text,text) EXECUTE",
-    "tenant_guard.release_file_hold(tenant_guard.command_context,text,uuid) EXECUTE",
+    "tenant_guard.release_file_hold(tenant_guard.command_context,text,uuid,text) EXECUTE",
     "tenant_guard.require_file_right(tenant_guard.command_context,text,text) EXECUTE",
     "tenant_guard.start_file(tenant_guard.command_context,text,text,text,bigint) EXECUTE"
   ]

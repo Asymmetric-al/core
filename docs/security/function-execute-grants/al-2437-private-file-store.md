@@ -22,7 +22,7 @@
 | `tenant_guard.pending_file(tenant_guard.command_context, text, uuid)`                    | INVOKER  | `tenant_guard`, `postgres` (owner)     |
 | `tenant_guard.record_checked_file(uuid, uuid, text, bigint, text, text)`                 | DEFINER  | `service_role`, `tenant_guard` (owner) |
 | `tenant_guard.record_file_opening(tenant_guard.command_context, text, uuid, text, text)` | INVOKER  | `tenant_guard`, `postgres` (owner)     |
-| `tenant_guard.release_file_hold(tenant_guard.command_context, text, uuid)`               | INVOKER  | `tenant_guard`, `postgres` (owner)     |
+| `tenant_guard.release_file_hold(tenant_guard.command_context, text, uuid, text)`         | INVOKER  | `tenant_guard`, `postgres` (owner)     |
 | `tenant_guard.require_file_right(tenant_guard.command_context, text, text)`              | INVOKER  | `tenant_guard`, `postgres` (owner)     |
 | `tenant_guard.start_file(tenant_guard.command_context, text, text, text, bigint)`        | INVOKER  | `tenant_guard`, `postgres` (owner)     |
 

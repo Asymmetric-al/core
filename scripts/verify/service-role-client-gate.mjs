@@ -964,6 +964,7 @@ export const CALLER_MEDIA_STORE_ALLOWED_EXPORTS = Object.freeze([
   "uploadEmailAsset",
   "startPrivateFile",
   "checkPrivateFile",
+  "readUploadedPrivateFile",
   "openPrivateFile",
 ]);
 

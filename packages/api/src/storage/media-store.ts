@@ -43,6 +43,7 @@ import { isRequestSessionClient } from "../shared/request-session-client";
 import type {
   PrivateFileCleanup,
   PrivateFileRequest,
+  UploadedFile,
 } from "./private-file-store";
 import type { OpenedFile } from "../files/download";
 import { fileKindRule } from "../files/kinds";
@@ -2421,6 +2422,23 @@ export async function checkPrivateFile(
   const { runCheckPrivateFile } = await import("./private-file-store");
 
   await runCheckPrivateFile(
+    requireMediaAdminClient(),
+    commands,
+    fileKindRule(kind),
+    fileId,
+  );
+}
+
+export async function readUploadedPrivateFile(
+  session: RequestSessionClient,
+  kind: FileKind,
+  fileId: string,
+): Promise<UploadedFile> {
+  const commands = requireRequestSession(session);
+
+  const { runReadUploadedPrivateFile } = await import("./private-file-store");
+
+  return await runReadUploadedPrivateFile(
     requireMediaAdminClient(),
     commands,
     fileKindRule(kind),

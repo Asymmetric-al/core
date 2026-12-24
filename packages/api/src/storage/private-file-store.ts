@@ -37,12 +37,19 @@ const contentTypeSchema = z.string().refine(isFileContentType);
 
 const startedSchema = locationSchema.extend({ file_id: z.uuid() });
 
-const pendingSchema = locationSchema.extend({
+const unkeptSchema = locationSchema.extend({
   content_type: contentTypeSchema,
   byte_size: z.number().int().positive(),
-  status: z.enum(["uploading", "checked", "ready"]),
   object_generation: z.string().min(1).nullable(),
 });
+
+const sha256Schema = z.string().regex(/^[\da-f]{64}$/);
+
+const pendingSchema = z.discriminatedUnion("status", [
+  unkeptSchema.extend({ status: z.literal("uploading") }),
+  unkeptSchema.extend({ status: z.literal("checked"), sha256: sha256Schema }),
+  z.object({ status: z.literal("ready") }),
+]);
 
 const openedSchema = z.discriminatedUnion("opened", [
   locationSchema.extend({
@@ -50,7 +57,7 @@ const openedSchema = z.discriminatedUnion("opened", [
     file_name: z.string(),
     content_type: contentTypeSchema,
     byte_size: z.number().int().positive(),
-    sha256: z.string().regex(/^[\da-f]{64}$/),
+    sha256: sha256Schema,
   }),
   z.object({ opened: z.literal(false), refusal: z.string() }),
 ]);
@@ -65,6 +72,11 @@ export interface PrivateFileRequest {
   fileName: string;
   contentType: string;
   byteSize: number;
+}
+
+export interface UploadedFile {
+  readonly bytes: Uint8Array;
+  readonly sha256: string;
 }
 
 function requireOwnObject(
@@ -194,6 +206,10 @@ export async function runCheckPrivateFile(
     pendingSchema,
   );
 
+  if (file.status === "ready") {
+    return;
+  }
+
   requireOwnObject(rule, fileId.toLowerCase(), file);
 
   if (file.status !== "uploading") {
@@ -248,6 +264,60 @@ export async function runCheckPrivateFile(
       ? fileFault("The server may not record a checked file.")
       : fileRefusal(error);
   }
+}
+
+async function collect(body: ReadableStream<Uint8Array>, limit: number) {
+  const hash = createHash("sha256");
+  const chunks: Uint8Array[] = [];
+  let byteSize = 0;
+
+  try {
+    for await (const chunk of body) {
+      byteSize += chunk.byteLength;
+
+      if (byteSize > limit) {
+        return null;
+      }
+
+      hash.update(chunk);
+      chunks.push(chunk);
+    }
+  } catch {
+    throw storageUnavailable();
+  }
+
+  return { bytes: Buffer.concat(chunks), sha256: hash.digest("hex") };
+}
+
+export async function runReadUploadedPrivateFile(
+  admin: AdminSupabaseClient,
+  session: CommandClient,
+  rule: FileKindRule,
+  fileId: string,
+): Promise<UploadedFile> {
+  const file = fileAnswer(
+    await session.rpc(rule.commands.pending, { p_file_id: fileId }),
+    pendingSchema,
+  );
+
+  if (file.status !== "checked") {
+    throw fileRefusal({
+      code: "55000",
+      message:
+        file.status === "ready" ? "file_already_kept" : "file_not_checked",
+    });
+  }
+
+  requireOwnObject(rule, fileId.toLowerCase(), file);
+
+  const body = await openBytes(admin, file);
+  const found = body && (await collect(body, file.byte_size));
+
+  if (found?.sha256 !== file.sha256) {
+    throw fileRefusal({ code: "55000", message: "file_changed" });
+  }
+
+  return found;
 }
 
 function onlyTheRecordedBytes(byteSize: number, sha256: string) {

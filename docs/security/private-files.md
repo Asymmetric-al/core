@@ -24,6 +24,15 @@ does not look for harmful content. Until the scanner of task 2.3 in
 call such a file scanned, safe or clean. Files are always sent as a download,
 never shown inside a page of Core.
 
+Between Check and Keep, `readUploadedPrivateFile` gives a feature's server code
+the bytes of a checked file and their recorded digest, for example to read the
+lines of a statement before it is saved. It asks the feature's `pending` command
+first, so only the person who started the upload and still holds the right to add
+gets them, and it refuses bytes whose digest is not the recorded one. It never
+reads a kept file: `pending` answers only the status of such a file, without its
+address, digest or generation. A kept file is read by opening it, which leaves a
+record.
+
 ## Links
 
 There is no download link, so there is no time during which one works. Core asks
@@ -64,8 +73,8 @@ introduced". A disposal rule needs its own decision and its own migration. Until
 then a file carries the name of its retention class, without a period.
 
 A hold is a row of its own in `private.file_holds`: who placed it, when and why,
-and the same for its release. Several holds on one file stand apart. The reason
-is free text, so it does not belong in a log.
+and who ended it, when and why. A hold cannot end without a reason. Several holds on one file stand apart. Both
+reasons are free text, so they do not belong in a log.
 
 The job `file-cleanup` runs every half hour. It gives up uploads that were
 refused or never kept, and deletes their bytes at once and again after the upload
@@ -93,12 +102,14 @@ the generation.
    kind from the caller. `start`, `pending` and `open` take `p_file_name`,
    `p_content_type` and `p_byte_size`, or `p_file_id`.
 4. Refer to the file with a foreign key on `(tenant_id, kind, file_id)`, and call
-   `tenant_guard.keep_file` in the transaction that writes that row.
+   `tenant_guard.keep_file` in the transaction that writes that row. It answers
+   the recorded `content_type`, `byte_size` and `sha256`. Use those for the
+   feature's own row, not what the caller sent.
 5. When the feature refuses an opening for a reason of its own, call
    `tenant_guard.record_file_opening` with a refusal code and return the same
    shape as `open_file`.
-6. In a route, use `startPrivateFile`, `checkPrivateFile` and `openPrivateFile`
-   from `packages/api/src/storage/media-store.ts` with the request's own session
+6. In a route, use `startPrivateFile`, `checkPrivateFile`,
+   `readUploadedPrivateFile` and `openPrivateFile` from `packages/api/src/storage/media-store.ts` with the request's own session
    client, and `fileDownloadResponse` for the answer.
 
 `tests/unit/acceptance/issue-2437/private-file-store-harness.ts` plants a kind

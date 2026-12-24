@@ -373,6 +373,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       released_by: null,
       released_by_assignment_id: null,
       released_at: null,
+      release_reason: null,
     }),
     "private.file_removals": () => ({ bucket: "private-files", problem: null }),
     "private.stored_files": ({ marker }) => ({
