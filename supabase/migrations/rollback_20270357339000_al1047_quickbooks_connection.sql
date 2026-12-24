@@ -1,4 +1,4 @@
--- Rollback of 20270357520000_al1047_quickbooks_connection.sql. Operator use
+-- Rollback of 20270357339000_al1047_quickbooks_connection.sql. Operator use
 -- only; the migration runner never applies it. Run it only while that migration
 -- is the newest applied and after the application that calls these functions is
 -- rolled back. It refuses while any attempt, grant or connection exists.
