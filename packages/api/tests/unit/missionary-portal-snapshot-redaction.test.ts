@@ -300,8 +300,11 @@ describe("buildMissionaryPortalSnapshot redaction", () => {
     posts: [],
   });
 
+  const donorRelationships = defined(snap.donorRelationships);
+  const recentGifts = defined(snap.recentGifts);
+
   function expectRedactedRelationship(id: string) {
-    const relationship = snap.donorRelationships.find((d) => d.id === id);
+    const relationship = donorRelationships.find((d) => d.id === id);
     expect(relationship?.displayName).toBe("Anonymous partner");
     expect(relationship?.email).toBeNull();
     expect(relationship?.phone).toBeNull();
@@ -316,19 +319,17 @@ describe("buildMissionaryPortalSnapshot redaction", () => {
     expectRedactedRelationship("donor-E");
     expectRedactedRelationship("donor-F");
 
-    const b = snap.donorRelationships.find((d) => d.id === "donor-B");
+    const b = donorRelationships.find((d) => d.id === "donor-B");
     expect(b?.displayName).toBe("Blaise Pascal");
     expect(b?.email).toBe("blaise@example.com");
   });
 
   it("nulls donorId on anonymous donor gifts, keeps the named donor's", () => {
-    expect(snap.recentGifts.find((g) => g.id === "gift-A")?.donorId).toBeNull();
-    expect(snap.recentGifts.find((g) => g.id === "gift-D")?.donorId).toBeNull();
-    expect(snap.recentGifts.find((g) => g.id === "gift-E")?.donorId).toBeNull();
-    expect(snap.recentGifts.find((g) => g.id === "gift-F")?.donorId).toBeNull();
-    expect(snap.recentGifts.find((g) => g.id === "gift-B")?.donorId).toBe(
-      "donor-B",
-    );
+    expect(recentGifts.find((g) => g.id === "gift-A")?.donorId).toBeNull();
+    expect(recentGifts.find((g) => g.id === "gift-D")?.donorId).toBeNull();
+    expect(recentGifts.find((g) => g.id === "gift-E")?.donorId).toBeNull();
+    expect(recentGifts.find((g) => g.id === "gift-F")?.donorId).toBeNull();
+    expect(recentGifts.find((g) => g.id === "gift-B")?.donorId).toBe("donor-B");
   });
 
   it("leaks NO raw identity of the anonymous donor anywhere in the snapshot", () => {
