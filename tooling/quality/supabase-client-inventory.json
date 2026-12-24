@@ -9752,7 +9752,7 @@
   {
     "file": "tests/unit/acceptance/issue-2683/second-copy.localstack.test.ts",
     "scope": "test",
-    "line": 154,
+    "line": 163,
     "column": 33,
     "kind": "call",
     "name": "getAdminClient",
@@ -9761,7 +9761,7 @@
   {
     "file": "tests/unit/acceptance/issue-2683/second-copy.localstack.test.ts",
     "scope": "test",
-    "line": 366,
+    "line": 386,
     "column": 26,
     "kind": "call",
     "name": "getAdminClient",
