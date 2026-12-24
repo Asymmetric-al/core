@@ -48,6 +48,7 @@ import { foreignKeyOrphans } from "../shared/foreign-key-orphans";
 import {
   ACCOUNTS,
   CHART_CALLS,
+  COMMANDS,
   DESIGNATIONS,
   accountFor,
   accountsOf,
@@ -860,11 +861,17 @@ describe.skipIf(!ADMIN_URL)(
           await expect(change(db, org, renamed)).resolves.toMatchObject(
             APPLIED,
           );
-          await expect(change(db, org, first)).resolves.toEqual(STALE);
+          await expect(change(db, org, first)).resolves.toMatchObject({
+            outcome: "exact_replay",
+            account_id: spare.id,
+            revision: 1,
+          });
 
           const now = { ...spare, revision: 2 };
 
           for (const command of [
+            adding(org, { ...spent, p_number: "1011" }),
+            adding(org, { p_command_id: bank.id, p_number: "1011" }),
             changing(org, bank, { ...spent, p_name: "Main account" }),
             changing(org, now, { ...spent, p_name: "Main account" }),
             retiring(org, now, spent),
@@ -896,6 +903,146 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             auditsOf(db, org.tenant, "accounting_account_%"),
           ).resolves.toHaveLength(2);
+        });
+      });
+
+      it("counts the id of a change once, also after later changes of the account", async () => {
+        await inTx(db, async () => {
+          const org = await bookkeeping(db);
+          await expect(change(db, org, adding(org))).resolves.toMatchObject(
+            APPLIED,
+          );
+          const bank = await accountFor(db, org, "bank");
+          const expense = await accountFor(db, org, "expense");
+          const first = changing(org, bank, { p_name: "Main account" });
+
+          const later = changing(
+            org,
+            { ...bank, revision: 2 },
+            { p_name: "Field bank" },
+          );
+
+          const retired = retiring(org, { id: bank.id, revision: 3 });
+
+          const last = changing(
+            org,
+            { ...bank, revision: 4 },
+            { p_name: "Old bank" },
+          );
+
+          for (const command of [first, later, retired, last]) {
+            await expect(change(db, org, command)).resolves.toMatchObject(
+              APPLIED,
+            );
+          }
+
+          const before = await rowsOf(db, COMMANDS, [org.tenant]);
+          expect(before).toHaveLength(5);
+
+          for (const [command, revision] of [
+            [first, 2],
+            [later, 3],
+            [retired, 4],
+            [last, 5],
+          ] as const) {
+            const spent = { p_command_id: command.p_command_id };
+
+            for (const other of [
+              adding(org, { ...spent, p_number: "1012" }),
+              changing(org, expense, { ...spent, p_name: "Costs" }),
+              changing(
+                org,
+                { ...bank, revision: 5 },
+                { ...spent, p_name: "Another" },
+              ),
+              retiring(org, { id: bank.id, revision: 5 }, spent),
+              { ...command, p_reason: "Another reason." },
+            ]) {
+              await expect(change(db, org, other)).resolves.toEqual(CONFLICT);
+            }
+
+            await expect(change(db, org, command)).resolves.toEqual({
+              outcome: "exact_replay",
+              tenant_id: org.tenant,
+              legal_entity_id: org.entity,
+              account_id: bank.id,
+              revision,
+            });
+          }
+
+          await expect(rowsOf(db, COMMANDS, [org.tenant])).resolves.toEqual(
+            before,
+          );
+          await expect(accountFor(db, org, "expense")).resolves.toEqual(
+            expense,
+          );
+        });
+      });
+
+      it("counts the id of a designation once, also after later decisions", async () => {
+        await inTx(db, async () => {
+          const org = await bookkeeping(db);
+          const first = designating(org);
+          const made = readRow(await designate(db, org, first));
+
+          const raise = designating(org, {
+            p_designation_id: readText(made.designation_id),
+            p_expected_revision: 1,
+            p_amount_cents: 7,
+          });
+
+          await expect(designate(db, org, raise)).resolves.toMatchObject(
+            APPLIED,
+          );
+          await expect(designate(db, org, first)).resolves.toEqual({
+            ...made,
+            outcome: "exact_replay",
+          });
+          await expect(
+            designate(db, org, { ...first, p_amount_cents: 9 }),
+          ).resolves.toEqual(CONFLICT);
+        });
+      });
+
+      it("keeps every request about an account as it was, whoever writes", async () => {
+        await inTx(db, async () => {
+          const org = await bookkeeping(db);
+          const command = adding(org);
+          await expect(change(db, org, command)).resolves.toMatchObject(
+            APPLIED,
+          );
+          const before = await rowsOf(db, COMMANDS, [org.tenant]);
+          expect(before).toMatchObject([
+            {
+              command_id: command.p_command_id,
+              legal_entity_id: org.entity,
+              account_id: command.p_command_id,
+              action: "add",
+              expected_revision: 0,
+              account_role: "bank",
+              number: "1010",
+              name: "Savings account",
+              reason: command.p_reason,
+              applied_by: org.finance.user,
+              revision: 1,
+            },
+          ]);
+
+          for (const sql of [
+            `UPDATE ${COMMANDS} SET reason = 'Other'`,
+            `DELETE FROM ${COMMANDS}`,
+            `TRUNCATE ${COMMANDS}`,
+          ]) {
+            await role(db, null);
+            expect((await attempt(db, sql)).code, sql).toBe("23514");
+            await asGuard(db, org.tenant, async () => {
+              expect((await attempt(db, sql)).code, sql).toBe("42501");
+            });
+          }
+
+          await expect(rowsOf(db, COMMANDS, [org.tenant])).resolves.toEqual(
+            before,
+          );
         });
       });
 
@@ -943,7 +1090,7 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const [sql, by] of [
             [`DELETE FROM ${ACCOUNTS}`, "42501"],
-            [`TRUNCATE ${ACCOUNTS}`, "42501"],
+            [`TRUNCATE ${ACCOUNTS} CASCADE`, "42501"],
             [
               `UPDATE ${ACCOUNTS} SET legal_entity_id = gen_random_uuid(), revision = revision + 1`,
               "42501",
@@ -1653,6 +1800,8 @@ describe.skipIf(!ADMIN_URL)(
           for (const sql of [
             `SELECT * FROM ${ACCOUNTS}`,
             `DELETE FROM ${ACCOUNTS}`,
+            `SELECT * FROM ${COMMANDS}`,
+            `DELETE FROM ${COMMANDS}`,
             `SELECT * FROM ${DESIGNATIONS}`,
             `DELETE FROM ${DESIGNATIONS}`,
             "SELECT private.accounting_account_roles()",
@@ -1681,7 +1830,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const other = await bookkeeping(db);
           await asGuard(db, other.tenant, async () => {
-            for (const table of [ACCOUNTS, DESIGNATIONS]) {
+            for (const table of [ACCOUNTS, COMMANDS, DESIGNATIONS]) {
               const { rows } = await db.query(
                 `SELECT 1 FROM ${table} WHERE tenant_id = $1`,
                 [org.tenant],
@@ -1706,7 +1855,7 @@ describe.skipIf(!ADMIN_URL)(
               .filter((name) => after[name] !== before[name])
               .filter((name) => !name.includes("staff_session"))
               .toSorted(),
-          ).toEqual([ACCOUNTS, DESIGNATIONS, "public.audit_logs"]);
+          ).toEqual([COMMANDS, ACCOUNTS, DESIGNATIONS, "public.audit_logs"]);
         });
       });
     });
@@ -1799,6 +1948,25 @@ describe.skipIf(!ADMIN_URL)(
           });
         },
       );
+
+      it("applies one request that arrives twice at the same moment once", async () => {
+        await twoSessions("started", async ({ org, s1, s2, pid }) => {
+          const command = adding(org);
+          const applied = readRow(await change(s1, org, command));
+          expect(applied).toMatchObject(APPLIED);
+          const waiting = change(s2, org, command);
+          await expect(blockedBy(db, pid)).resolves.toBe(true);
+          await launch(s1, "COMMIT");
+          await expect(waiting).resolves.toEqual({
+            ...applied,
+            outcome: "exact_replay",
+          });
+          await s2.query("COMMIT");
+          await expect(
+            rowsOf(db, COMMANDS, [org.tenant]),
+          ).resolves.toHaveLength(1);
+        });
+      });
 
       it("never retires the last two accounts of a role at once", async () => {
         await twoSessions("started", async ({ org, s1, s2, pid }) => {

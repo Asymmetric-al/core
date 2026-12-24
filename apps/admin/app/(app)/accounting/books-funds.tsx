@@ -6,8 +6,8 @@ import { useId } from "react";
 import type { ShownFund } from "@asym/api/admin/accounting/chart-answer";
 
 const RESTRICTIONS: Record<ShownFund["restrictionClass"], string> = {
-  unrestricted: "For general use",
-  purpose_restricted: "For a purpose",
+  unrestricted: "Unrestricted",
+  purpose_restricted: "Purpose-restricted",
 };
 
 export function BooksFunds({ funds }: { funds: readonly ShownFund[] }) {
@@ -23,9 +23,9 @@ export function BooksFunds({ funds }: { funds: readonly ShownFund[] }) {
           Funds
         </h2>
         <p className="text-sm text-muted-foreground">
-          These are the funds you give to in Asym, as they’re set up today. Your
-          books use them and never change them. What a donor accepted is kept
-          with each gift, not here.
+          These are the funds donors give to in Asym, as they’re set up today.
+          Your books use them and never change them. What a donor accepted is
+          kept with each gift, not here.
         </p>
       </div>
       {funds.length > 0 ? (

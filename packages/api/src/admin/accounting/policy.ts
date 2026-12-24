@@ -2,18 +2,11 @@ import { NextResponse } from "next/server";
 
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
-import { POLICY_CHANGED } from "./answer";
-import {
-  BLOCKED,
-  NO_STORE,
-  failed,
-  notFound,
-  refuse,
-  scopeOf,
-} from "./responses";
+import { POLICY_BLOCKED, POLICY_CHANGED } from "./answer";
+import { NO_STORE, failed, notFound, refuse, scopeOf } from "./responses";
 import { createAccountingOperationsService } from "./service";
 
-import type { PolicyBlock, PolicyRefusal, PostingSetupAnswer } from "./answer";
+import type { PolicyRefusal, PostingSetupAnswer } from "./answer";
 
 const RELOAD = "These rules can’t be confirmed. Reload the page and try again.";
 
@@ -33,11 +26,6 @@ const REFUSED: Record<PolicyRefusal, string> = {
   reason_missing: "Say why the rules are changing.",
   reason_not_expected: RELOAD,
   reason_too_long: "Keep the reason to 500 characters or fewer.",
-};
-
-const POLICY_BLOCKED: Record<PolicyBlock, string> = {
-  ...BLOCKED,
-  setup_not_started: "Start accounting setup before you confirm these rules.",
 };
 
 const invalid = (reason?: PolicyRefusal) =>

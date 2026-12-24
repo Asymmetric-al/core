@@ -4,7 +4,7 @@ import { z } from "zod";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { logApiError } from "../../shared/http-errors";
 
-import type { AccountingBlock, PolicyBlock } from "./answer";
+import type { PolicyBlock } from "./answer";
 import type { ChangeResult } from "./service";
 
 export const NO_STORE = { "Cache-Control": "private, no-store" };
@@ -13,13 +13,6 @@ const databaseError = z.object({
   code: z.string().optional(),
   hint: z.string().nullish(),
 });
-
-export const BLOCKED: Record<AccountingBlock, string> = {
-  legal_entity_missing:
-    "Your organization has no legal entity yet, so accounting can’t start.",
-  multi_entity_not_ready:
-    "Accounting works with one legal entity for now. Setup for more than one isn’t available yet.",
-};
 
 export const refuse = (
   status: number,

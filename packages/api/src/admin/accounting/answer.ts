@@ -189,6 +189,18 @@ export const policyBlockSchema = z.enum([
 
 export type PolicyBlock = z.infer<typeof policyBlockSchema>;
 
+export const BLOCKED: Record<AccountingBlock, string> = {
+  legal_entity_missing:
+    "Your organization has no legal entity yet, so accounting can’t start.",
+  multi_entity_not_ready:
+    "Accounting works with one legal entity for now. Setup for more than one isn’t available yet.",
+};
+
+export const POLICY_BLOCKED: Record<PolicyBlock, string> = {
+  ...BLOCKED,
+  setup_not_started: "Start accounting setup before you confirm these rules.",
+};
+
 export const postingSetupAnswerSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("found"), setup: postingSetupSchema }),
   z.object({ state: z.literal("blocked"), reason: policyBlockSchema }),

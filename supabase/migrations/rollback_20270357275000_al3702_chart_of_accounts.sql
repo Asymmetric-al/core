@@ -1,7 +1,7 @@
 -- Rollback of 20270357275000_al3702_chart_of_accounts.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that calls these functions is rolled back. It
--- refuses while any account or designation exists, while a preparation carries a
+-- refuses while any account, request about one or designation exists, while a preparation carries a
 -- chart, and while a policy version holds choices for Native books. It restores the
 -- six functions of 20270357110000 and 20270277030000 that the migration replaced.
 BEGIN;
@@ -10,10 +10,12 @@ SET LOCAL lock_timeout = '5s';
 LOCK TABLE private.accounting_native_preparations IN SHARE ROW EXCLUSIVE MODE;
 LOCK TABLE private.accounting_policy_versions IN SHARE ROW EXCLUSIVE MODE;
 LOCK TABLE private.accounting_accounts IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE private.accounting_account_commands IN ACCESS EXCLUSIVE MODE;
 LOCK TABLE private.accounting_board_designations IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM private.accounting_accounts)
+     OR EXISTS (SELECT 1 FROM private.accounting_account_commands)
      OR EXISTS (SELECT 1 FROM private.accounting_board_designations)
      OR EXISTS (
        SELECT 1 FROM private.accounting_native_preparations AS p
@@ -788,6 +790,7 @@ DROP FUNCTION private.accounting_native_choices_problem(JSONB);
 DROP FUNCTION private.accounting_native_policy_choices();
 DROP FUNCTION private.accounting_designations_on(UUID, UUID, BIGINT, DATE);
 DROP TABLE private.accounting_board_designations;
+DROP TABLE private.accounting_account_commands;
 DROP TABLE private.accounting_accounts;
 DROP FUNCTION private.check_accounting_chart();
 DROP FUNCTION private.guard_accounting_account();

@@ -14,7 +14,7 @@ const CLASS_TITLES: Record<AccountClass, string> = {
   net_assets: "Net assets",
   revenue: "Income",
   reduction_of_contributions: "Reductions of contributions",
-  reclassification: "Moves between net assets",
+  reclassification: "Released from donor restrictions",
   expense: "Expenses",
 };
 

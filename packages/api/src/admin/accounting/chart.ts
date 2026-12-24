@@ -2,15 +2,9 @@ import { NextResponse } from "next/server";
 
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+import { BLOCKED } from "./answer";
 import { CHART_CHANGED, CHART_REFUSED } from "./chart-answer";
-import {
-  BLOCKED,
-  NO_STORE,
-  answerChange,
-  failed,
-  notFound,
-  scopeOf,
-} from "./responses";
+import { NO_STORE, answerChange, failed, notFound, scopeOf } from "./responses";
 import { createAccountingOperationsService } from "./service";
 
 import type { PolicyBlock } from "./answer";

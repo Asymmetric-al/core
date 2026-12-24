@@ -18,7 +18,10 @@
 --    any time; its role only while private.accounting_account_is_used(...) says no,
 --    and its class follows from its role. A retired account stays retired.
 --    At commit every role has a live account, and a role that is one control
---    account has exactly one.
+--    account has exactly one. private.accounting_account_commands keeps every
+--    applied request about an account, one appended row each. The same request
+--    again answers with its first result, also after later changes; its id never
+--    counts for another request.
 -- 4. private.accounting_board_designations: what a board set aside inside net
 --    assets without donor restrictions, one appended row per decision. It holds no
 --    entry, Fund, income or release. An amount of zero ends it.
@@ -253,14 +256,9 @@ CREATE TABLE private.accounting_accounts (
   retired_at TIMESTAMPTZ,
   changed_at TIMESTAMPTZ NOT NULL,
   changed_by UUID NOT NULL,
-  command_id UUID,
-  reason TEXT,
   PRIMARY KEY (tenant_id, account_id),
   CONSTRAINT accounting_accounts_number_key
     UNIQUE (tenant_id, legal_entity_id, native_preparation, number),
-  CONSTRAINT accounting_accounts_command_key UNIQUE (tenant_id, command_id),
-  CONSTRAINT accounting_accounts_reason_check
-    CHECK ((command_id IS NULL) = (reason IS NULL)),
   CONSTRAINT accounting_accounts_text_check
     CHECK (private.accounting_account_text_problem(number, name) IS NULL),
   CONSTRAINT accounting_accounts_books_fk
@@ -275,7 +273,7 @@ ALTER TABLE private.accounting_accounts FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.accounting_accounts
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT SELECT, INSERT ON TABLE private.accounting_accounts TO tenant_guard;
-GRANT UPDATE (account_role, number, name, revision, retired_at, changed_at, changed_by, command_id, reason)
+GRANT UPDATE (account_role, number, name, revision, retired_at, changed_at, changed_by)
   ON TABLE private.accounting_accounts TO tenant_guard;
 
 CREATE POLICY tenant_guard_isolation ON private.accounting_accounts
@@ -385,6 +383,74 @@ ALTER TABLE private.accounting_accounts ENABLE ALWAYS TRIGGER accounting_account
 
 COMMENT ON TABLE private.accounting_accounts IS
   'The chart of accounts of a Legal Entity''s started Native books, found by role. What changed, who changed it and why is in audit_logs (AL-3702).';
+
+CREATE TABLE private.accounting_account_commands (
+  tenant_id UUID NOT NULL
+    REFERENCES public.tenants (id) ON DELETE RESTRICT,
+  command_id UUID NOT NULL,
+  legal_entity_id UUID NOT NULL,
+  account_id UUID NOT NULL,
+  action TEXT NOT NULL,
+  expected_revision BIGINT NOT NULL,
+  account_role TEXT,
+  number TEXT,
+  name TEXT,
+  reason TEXT NOT NULL
+    CONSTRAINT accounting_account_commands_reason_check CHECK (
+      reason ~ '[^[:space:]]' AND pg_catalog.char_length(reason) <= 500
+    ),
+  revision BIGINT NOT NULL,
+  applied_at TIMESTAMPTZ NOT NULL,
+  applied_by UUID NOT NULL,
+  PRIMARY KEY (tenant_id, command_id),
+  CONSTRAINT accounting_account_commands_revision_key
+    UNIQUE (tenant_id, account_id, revision),
+  CONSTRAINT accounting_account_commands_revision_check
+    CHECK (revision = expected_revision + 1),
+  CONSTRAINT accounting_account_commands_action_check CHECK (
+    CASE action
+      WHEN 'add' THEN expected_revision = 0 AND account_id = command_id
+        AND pg_catalog.num_nulls(account_role, number, name) = 0
+      WHEN 'change' THEN expected_revision >= 1
+        AND pg_catalog.num_nulls(account_role, number, name) = 0
+      WHEN 'retire' THEN expected_revision >= 1
+        AND pg_catalog.num_nonnulls(account_role, number, name) = 0
+      ELSE FALSE
+    END
+  ),
+  CONSTRAINT accounting_account_commands_account_fk
+    FOREIGN KEY (tenant_id, account_id)
+    REFERENCES private.accounting_accounts (tenant_id, account_id) ON DELETE RESTRICT
+);
+
+ALTER TABLE private.accounting_account_commands OWNER TO postgres;
+ALTER TABLE private.accounting_account_commands ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.accounting_account_commands FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.accounting_account_commands
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT SELECT, INSERT ON TABLE private.accounting_account_commands TO tenant_guard;
+
+CREATE POLICY tenant_guard_isolation ON private.accounting_account_commands
+  FOR ALL TO tenant_guard
+  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
+  WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
+
+CREATE TRIGGER accounting_account_commands_no_mutate
+  BEFORE UPDATE OR DELETE ON private.accounting_account_commands
+  FOR EACH ROW
+  EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE private.accounting_account_commands
+  ENABLE ALWAYS TRIGGER accounting_account_commands_no_mutate;
+
+CREATE TRIGGER accounting_account_commands_no_truncate
+  BEFORE TRUNCATE ON private.accounting_account_commands
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE private.accounting_account_commands
+  ENABLE ALWAYS TRIGGER accounting_account_commands_no_truncate;
+
+COMMENT ON TABLE private.accounting_account_commands IS
+  'Every applied request to add, change or retire an account of Native books, one appended row each, so a command id counts once for good (AL-3702).';
 
 CREATE TABLE private.accounting_board_designations (
   tenant_id UUID NOT NULL
@@ -1749,6 +1815,7 @@ DECLARE
   v_reason TEXT;
   v_name TEXT;
   v_books RECORD;
+  v_command private.accounting_account_commands;
   v_before private.accounting_accounts;
   v_after private.accounting_accounts;
   v_now TIMESTAMPTZ;
@@ -1796,25 +1863,21 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'setup_not_started');
   END IF;
 
-  SELECT * INTO v_after
-    FROM private.accounting_accounts AS a
-   WHERE a.tenant_id = v_ctx.tenant_id
-     AND a.command_id = p_command_id;
+  SELECT * INTO v_command
+    FROM private.accounting_account_commands AS c
+   WHERE c.tenant_id = v_ctx.tenant_id
+     AND c.command_id = p_command_id;
 
   IF FOUND THEN
-    IF (v_after.changed_by = v_ctx.actor_id
-        AND v_after.legal_entity_id = v_entity
-        AND v_after.revision = p_expected_revision + 1
-        AND v_after.reason = v_reason
-        AND CASE p_action
-              WHEN 'retire' THEN v_after.account_id = p_chart_entry_id
-                AND v_after.retired_at = v_after.changed_at
-              ELSE v_after.account_id = COALESCE(p_chart_entry_id, p_command_id)
-                AND v_after.account_role = p_chart_role
-                AND v_after.number = p_number
-                AND v_after.name = v_name
-                AND v_after.retired_at IS DISTINCT FROM v_after.changed_at
-            END) IS NOT TRUE THEN
+    IF (v_command.applied_by = v_ctx.actor_id
+        AND v_command.legal_entity_id = v_entity
+        AND v_command.action = p_action
+        AND v_command.account_id = COALESCE(p_chart_entry_id, p_command_id)
+        AND v_command.expected_revision = p_expected_revision
+        AND v_command.account_role IS NOT DISTINCT FROM p_chart_role
+        AND v_command.number IS NOT DISTINCT FROM p_number
+        AND v_command.name IS NOT DISTINCT FROM v_name
+        AND v_command.reason = v_reason) IS NOT TRUE THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'semantic_conflict');
     END IF;
 
@@ -1822,8 +1885,8 @@ BEGIN
       'outcome', 'exact_replay',
       'tenant_id', v_ctx.tenant_id,
       'legal_entity_id', v_entity,
-      'account_id', v_after.account_id,
-      'revision', v_after.revision
+      'account_id', v_command.account_id,
+      'revision', v_command.revision
     );
   END IF;
 
@@ -1834,15 +1897,12 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'books_not_started');
   END IF;
 
-  -- An account that was added has the id of its command. That id is spent for
-  -- every other request; only its own late repeat goes on, and answers 'stale'.
+  -- An account that is added gets the id of its command, so the id of an account
+  -- that is already there cannot name a new command.
   IF EXISTS (
     SELECT 1 FROM private.accounting_accounts AS a
      WHERE a.tenant_id = v_ctx.tenant_id
        AND a.account_id = p_command_id
-       AND (p_action <> 'add'
-            OR a.legal_entity_id <> v_entity
-            OR a.native_preparation <> v_books.native_preparation)
   ) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'semantic_conflict');
   END IF;
@@ -1923,11 +1983,11 @@ BEGIN
   IF p_action = 'add' THEN
     INSERT INTO private.accounting_accounts (
       tenant_id, legal_entity_id, native_preparation, account_id, account_role,
-      number, name, revision, changed_at, changed_by, command_id, reason
+      number, name, revision, changed_at, changed_by
     )
     VALUES (
       v_ctx.tenant_id, v_entity, v_books.native_preparation, p_command_id, p_chart_role,
-      p_number, v_name, 1, v_now, v_ctx.actor_id, p_command_id, v_reason
+      p_number, v_name, 1, v_now, v_ctx.actor_id
     )
     RETURNING * INTO v_after;
   ELSE
@@ -1938,13 +1998,20 @@ BEGIN
            retired_at = CASE WHEN p_action = 'retire' THEN v_now ELSE a.retired_at END,
            revision = a.revision + 1,
            changed_at = v_now,
-           changed_by = v_ctx.actor_id,
-           command_id = p_command_id,
-           reason = v_reason
+           changed_by = v_ctx.actor_id
      WHERE a.tenant_id = v_ctx.tenant_id
        AND a.account_id = p_chart_entry_id
     RETURNING * INTO v_after;
   END IF;
+
+  INSERT INTO private.accounting_account_commands (
+    tenant_id, command_id, legal_entity_id, account_id, action, expected_revision,
+    account_role, number, name, reason, revision, applied_at, applied_by
+  )
+  VALUES (
+    v_ctx.tenant_id, p_command_id, v_entity, v_after.account_id, p_action, p_expected_revision,
+    p_chart_role, p_number, v_name, v_reason, v_after.revision, v_now, v_ctx.actor_id
+  );
 
   INSERT INTO public.audit_logs (
     tenant_id, user_id, action, resource_type, resource_id, details
