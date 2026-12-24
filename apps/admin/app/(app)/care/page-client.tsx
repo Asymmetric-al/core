@@ -21,6 +21,7 @@ import {
   isCareAccessDeniedError,
 } from "@/features/mission-control/care/components/care-no-access-state";
 import { CareOverview } from "@/features/mission-control/care/components/CareDashboard";
+import { EmergencyReviews } from "@/features/mission-control/care/components/sealed-care/emergency-access";
 import { useCareDashboard } from "@/features/mission-control/care/hooks/use-care";
 
 const OVERVIEW_DESCRIPTION =
@@ -103,6 +104,7 @@ function MemberCareDashboardContent() {
         </Link>
       }
     >
+      <EmergencyReviews />
       {content}
     </PageShell>
   );

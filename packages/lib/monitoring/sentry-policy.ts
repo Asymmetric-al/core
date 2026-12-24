@@ -35,8 +35,16 @@ function plainOrPercentEncoded(address: string): string {
   }).join("");
 }
 
-const CARE_WORKER_ADDRESS_PATTERN = new RegExp(
-  `(${plainOrPercentEncoded("care/directory/")})[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}`,
+const CARE_RECORD_ADDRESSES = [
+  "care/directory/",
+  "care/cases/",
+  "member-care/sealed-cases/",
+  "member-care/emergency-access/",
+  "member-care/emergency-access/reviews/",
+];
+
+const CARE_RECORD_ADDRESS_PATTERN = new RegExp(
+  `(${CARE_RECORD_ADDRESSES.map(plainOrPercentEncoded).join("|")})[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}`,
   "gi",
 );
 
@@ -112,12 +120,12 @@ export function scrubClientSecrets(value: string): string {
     .replaceAll(CLIENT_SECRET_VALUE_PATTERN, "[Filtered]");
 }
 
-function scrubCareWorkerFromUrl(value: string): string {
-  return value.replaceAll(CARE_WORKER_ADDRESS_PATTERN, "$1[Filtered]");
+function scrubCareRecordFromUrl(value: string): string {
+  return value.replaceAll(CARE_RECORD_ADDRESS_PATTERN, "$1[Filtered]");
 }
 
 function scrubText(value: string): string {
-  return scrubCareWorkerFromUrl(
+  return scrubCareRecordFromUrl(
     scrubClientSecrets(scrubInviteFragmentFromUrl(value)),
   );
 }

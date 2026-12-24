@@ -50,6 +50,7 @@ import {
   PersonnelProfile,
   PersonnelProfileActions,
 } from "@/features/mission-control/care/components/PersonnelProfile";
+import { WorkerEmergencyBanner } from "@/features/mission-control/care/components/sealed-care/emergency-access";
 import {
   useMemberCareDetailQuery,
   useMemberCareHistory,
@@ -312,6 +313,7 @@ function CareProfileContent({ id }: { id: string }) {
       density="compact"
       actions={<PersonnelProfileActions personnel={personnel} />}
     >
+      <WorkerEmergencyBanner personnelId={id} />
       <div className="grid items-start gap-6 xl:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-6 xl:col-start-3 xl:row-start-1">
           <CareDetailsCard
