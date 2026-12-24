@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -41,6 +43,18 @@ import {
   withdraw,
 } from "./resource-library-harness";
 import type { LibraryOrg } from "./resource-library-harness";
+
+const MIGRATIONS = path.resolve(
+  import.meta.dirname,
+  "../../../../supabase/migrations",
+);
+
+const MIGRATION = "20270357140000_al2145_resource_library.sql";
+
+const insideOneTransaction = (file: string) =>
+  readFileSync(path.join(MIGRATIONS, file), "utf-8")
+    .replace(/^BEGIN;$/mu, "")
+    .replace(/^COMMIT;$/mu, "");
 
 const REFUSED = { data: null, error: { code: "42501" } };
 const INVALID = { data: null, error: { code: "22023" } };
@@ -865,6 +879,60 @@ describe.skipIf(!ADMIN_URL)(
         await expect(withdraw(db, org.curator, id)).resolves.toMatchObject(
           REFUSED,
         );
+      });
+    });
+
+    it("runs the rollback only while there is no resource, and applies again", async () => {
+      await inTx(db, async () => {
+        const org = await libraryOrg(db);
+        await db.query("SAVEPOINT before_the_resource");
+        await expect(
+          save(db, org.curator, randomUUID(), resource("Writing home"), 0),
+        ).resolves.toMatchObject({ data: { outcome: "applied" } });
+        await role(db, null);
+        await expect(
+          db.query(insideOneTransaction(`rollback_${MIGRATION}`)),
+        ).rejects.toMatchObject({ code: "23514" });
+        await db.query("ROLLBACK TO SAVEPOINT before_the_resource");
+        await role(db, null);
+
+        const rights = async () => {
+          const { rows } = await db.query<{ rights: string[] }>(
+            "SELECT authz.assignment_capabilities($1) AS rights",
+            [org.curator.assignment],
+          );
+
+          return rows[0]?.rights ?? [];
+        };
+
+        const left = async () => {
+          const { rows } = await db.query<{ left: number }>(
+            `SELECT ((SELECT count(*) FROM pg_catalog.pg_class WHERE relname = ANY ($1))
+                   + (SELECT count(*) FROM pg_catalog.pg_proc
+                       WHERE proname ~ '(workspace|offered)_resource'
+                         AND pronamespace <> 'pg_catalog'::regnamespace)
+                   + (SELECT count(*) FROM public.field_policies
+                       WHERE record_type = ANY ($1)))::integer AS left`,
+            [TABLES],
+          );
+
+          return rows[0]?.left;
+        };
+
+        const held = await rights();
+        const before = await left();
+        expect(held).toContain("workspace_resources.manage");
+        await db.query(insideOneTransaction(`rollback_${MIGRATION}`));
+        await expect(left()).resolves.toBe(0);
+        await expect(rights()).resolves.toEqual(
+          held.filter((right) => right !== "workspace_resources.manage"),
+        );
+        await db.query(insideOneTransaction(MIGRATION));
+        await expect(left()).resolves.toBe(before);
+        await expect(rights()).resolves.toEqual(held);
+        await expect(
+          save(db, org.curator, randomUUID(), resource("Writing home"), 0),
+        ).resolves.toMatchObject({ data: { outcome: "applied" } });
       });
     });
 

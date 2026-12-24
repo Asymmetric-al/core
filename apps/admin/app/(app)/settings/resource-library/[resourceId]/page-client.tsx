@@ -90,7 +90,25 @@ function Standing({ standing }: { standing: ResourceStanding }) {
   );
 }
 
-function Preview({ resource }: { resource: ResourceDraft }) {
+const linkHint = (typed: string, saved: string) => {
+  if (!typed.trim()) {
+    return "";
+  }
+
+  return typed === saved
+    ? " Open the link to check where it goes."
+    : " Save the draft to check where its link goes.";
+};
+
+function Preview({
+  resource,
+  savedLink,
+}: {
+  resource: ResourceDraft;
+  savedLink: string;
+}) {
+  const link = resource.link === savedLink ? savedLink : "";
+
   return (
     <section
       aria-label="Preview"
@@ -99,13 +117,13 @@ function Preview({ resource }: { resource: ResourceDraft }) {
       <div className="flex flex-col gap-1">
         <Badge variant="outline">Preview</Badge>
         <p className="text-sm text-muted-foreground">
-          This is how it will read. Open the link to check where it goes.
+          This is how it will read.{linkHint(resource.link, savedLink)}
         </p>
       </div>
       <h2 className="text-2xl font-semibold tracking-tight wrap-anywhere">
         {resource.title.trim() || "No title yet"}
       </h2>
-      <ResourceContent resource={resource} />
+      <ResourceContent resource={{ ...resource, link }} />
     </section>
   );
 }
@@ -231,7 +249,7 @@ function ResourceEditor({
           />
         </TabsContent>
         <TabsContent value="preview">
-          <Preview resource={content} />
+          <Preview resource={content} savedLink={saved.link} />
         </TabsContent>
       </Tabs>
       <div className="flex flex-col gap-4 border-t border-border pt-6">

@@ -143,11 +143,10 @@ function Results({
   useEffect(() => {
     const opened = takeOpened(readAt);
 
-    if (opened) {
-      list.current
-        ?.querySelector<HTMLElement>(`[data-resource="${opened}"]`)
-        ?.focus();
-    }
+    const links =
+      list.current?.querySelectorAll<HTMLElement>("[data-resource]") ?? [];
+
+    [...links].find((link) => link.dataset.resource === opened)?.focus();
   }, [readAt]);
 
   return (

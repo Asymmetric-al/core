@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   PathnameContext,
@@ -341,12 +347,34 @@ describe("AL-2145: writing and publishing a resource", () => {
     expect(view.getByText("Opens help.example.org in a new tab.")).toBeTruthy();
   });
 
-  it("offers no link in the preview for an address that is not a public page", async () => {
+  it.each([
+    "data:text/html,hello",
+    "https://localhost/reset",
+    "https://help.example.org:8443/",
+    "https://somebody@help.example.org/",
+    "https://help.example.org/another-letter",
+  ])(
+    "offers no link in the preview for %s until it is saved",
+    async (address) => {
+      const view = await edit(SAVED);
+      type(view, "Web address", address);
+      fireEvent.click(view.getByRole("tab", { name: "Preview" }));
+      const preview = await view.findByRole("region", { name: "Preview" });
+      expect(within(preview).queryByRole("link")).toBeNull();
+      expect(
+        within(preview).getByText(
+          /Save the draft to check where its link goes/,
+        ),
+      ).toBeTruthy();
+    },
+  );
+
+  it("says nothing about a link in the preview while there is none", async () => {
     const view = await edit(SAVED);
-    type(view, "Web address", "data:text/html,hello");
+    type(view, "Web address", "");
     fireEvent.click(view.getByRole("tab", { name: "Preview" }));
-    await view.findByRole("region", { name: "Preview" });
-    expect(view.queryByRole("link", { name: /Open resource/ })).toBeNull();
+    const preview = await view.findByRole("region", { name: "Preview" });
+    expect(within(preview).getByText("This is how it will read.")).toBeTruthy();
   });
 });
 

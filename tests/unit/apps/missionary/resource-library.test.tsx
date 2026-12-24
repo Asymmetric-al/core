@@ -349,6 +349,16 @@ describe("AL-2145: finding a resource", () => {
     await waitFor(() => expect(client.isFetching()).toBe(0));
     expect(document.activeElement).toBe(document.body);
   });
+
+  it("shows the list after a link that names no resource", async () => {
+    rememberOpened('not"a\\resource');
+    const view = show(<ResourcesPage />);
+    await expect(
+      view.findByRole("link", { name: /Writing home/ }),
+    ).resolves.toBeTruthy();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(view.getByRole("link", { name: /Writing home/ })).toBeTruthy();
+  });
 });
 
 describe("AL-2145: returning to a list that was only hidden", () => {
