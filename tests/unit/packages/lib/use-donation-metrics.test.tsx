@@ -51,6 +51,8 @@ function donation(amount: number) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 describe("useDonationMetrics", () => {
@@ -69,6 +71,26 @@ describe("useDonationMetrics", () => {
     );
     expect(result.current.monthlyBreakdown).toHaveLength(13);
     expect(result.current.thisMonth.total).toBe(3000);
+  });
+
+  it.each([
+    ["Pacific/Kiritimati", "2026-10-31T23:00:00Z", "2026-11"],
+    ["Pacific/Pago_Pago", "2026-11-01T02:00:00Z", "2026-10"],
+  ])("asks for the month of a viewer in %s", async (zone, at, month) => {
+    vi.stubEnv("TZ", zone);
+    vi.useFakeTimers({ now: new Date(at), toFake: ["Date"] });
+
+    const fetchMock = vi.fn(async () =>
+      Response.json({ currency: "USD", donations: [] }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      `/api/missionaries/${MISSIONARY_A}/metrics?months=25&month=${month}`,
+      expect.objectContaining({ signal: requestSignal }),
+    );
   });
 
   it("computes loaded metrics without render-time clock reads", async () => {
