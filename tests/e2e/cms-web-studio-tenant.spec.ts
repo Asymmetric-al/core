@@ -2093,12 +2093,7 @@ async function typeUnsaved(
   const label = tab.getByRole("textbox", { name: /^Label/ }).first();
   await expect(label).toHaveValue(name);
 
-  const checked = tab.waitForResponse((response) =>
-    (response.request().postData() ?? "").includes('returnLockStatus":true'),
-  );
-
   await label.fill(`Unsaved ${name}`);
-  await checked;
   await expect.poll(locks).toBe(1);
 }
 

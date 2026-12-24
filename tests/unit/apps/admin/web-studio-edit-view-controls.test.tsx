@@ -57,6 +57,7 @@ function documentInfo() {
 
 const fixture = {
   info: documentInfo(),
+  modified: false,
   user: { id: ME },
   previewURL: "/web-studio/preview/pages/42",
 };
@@ -99,7 +100,7 @@ vi.mock(
     useForm: () => ({ isValid: true }),
     useFormBackgroundProcessing: () => false,
     useFormInitializing: () => false,
-    useFormModified: () => false,
+    useFormModified: () => fixture.modified,
     useFormProcessing: () => false,
     useFormSubmitted: () => false,
     useLivePreviewContext: () => {
@@ -138,6 +139,7 @@ beforeEach(() => {
   });
   fixture.user = { id: ME };
   fixture.info = documentInfo();
+  fixture.modified = false;
   fixture.previewURL = "/web-studio/preview/pages/42";
   released.length = 0;
   window.history.replaceState(null, "", "/web-studio/collections/pages/42");
@@ -292,6 +294,13 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
     expect(released).toHaveLength(1);
   });
 
+  it("releases it when the person typed and leaves before the page heard about its lock", () => {
+    fixture.modified = true;
+    editor();
+    hidePage(false);
+    expect(released).toHaveLength(1);
+  });
+
   it("keeps it while the browser may bring the page back with its text", () => {
     editorHoldingLock(ME);
     hidePage(true);
@@ -302,6 +311,13 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
     const view = editorHoldingLock(ME);
     leaveFor("/web-studio/collections/pages/42/versions");
     view.unmount();
+    expect(released).toEqual([]);
+  });
+
+  it("asks nothing with unsaved text once another person holds the lock", () => {
+    fixture.modified = true;
+    editorHoldingLock(OTHER);
+    hidePage(false);
     expect(released).toEqual([]);
   });
 

@@ -1012,7 +1012,10 @@ function NativeDocumentFormBridge({
     apiRoute: releaseHead.apiRoute,
     collection: studioConfig.slug,
     documentId,
-    holder: documentIsLocked && !isLockedByAnother && user ? user.id : null,
+    holder:
+      (documentIsLocked || modified) && !isLockedByAnother && user
+        ? user.id
+        : null,
   });
 
   const openVersionId = useOpenVersionId(releaseHead, updatedAt);
