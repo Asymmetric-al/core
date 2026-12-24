@@ -28,6 +28,7 @@ import type { FrameWorld } from "./helpers/public-site-frames";
 declare global {
   interface Window {
     __frameMarkup?: number;
+    __sameDocument?: true;
   }
 }
 
@@ -586,6 +587,27 @@ test("AL-2671: Give on the home page itself shows the sentence there, on every p
   });
 });
 
+test("AL-2671: the logo on the home page takes the sentence away, and Give shows it again", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const place = supportPlace(page);
+
+  await whileNoFundTakesAGift(async () => {
+    await page.goto(at("/"));
+    await giveButton(page).click();
+    await expectNoGiftsHere(page);
+
+    await page.getByRole("banner").locator('a[href="/"]').first().click();
+    await expect(page).toHaveURL(at("/"));
+    await expect(place).toBeHidden();
+
+    await giveButton(page).click();
+    await expectNoGiftsHere(page);
+    await expectPageRestsAtSupportPlace(page);
+  });
+});
+
 const privacyPolicy = (page: Page) =>
   page.getByRole("heading", { name: "Privacy Policy", level: 1 });
 
@@ -650,6 +672,24 @@ test("AL-2671: Back from another page shows the page again whose content was ski
 
   await page.goForward();
   await expect(privacyPolicy(page)).toBeVisible();
+});
+
+test("AL-2671: Back to a page left right after its skip link shows it without loading it again", async ({
+  page,
+}) => {
+  const home = page.getByRole("heading", { name: "Home", level: 1 });
+  await page.goto(at("/"));
+  await expect(home).toBeVisible();
+  await page.evaluate(() => {
+    window.__sameDocument = true;
+  });
+  await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
+  await goToPrivacy(page);
+
+  await page.goBack();
+  await expect(page).toHaveURL(at("/#main-content"));
+  await expect(home).toBeVisible();
+  expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
 });
 
 test("every call to give the frames and the home page's list draw addresses checkout by a fund's or worker's ID, and none names a fund", async ({
