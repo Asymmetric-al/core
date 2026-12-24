@@ -2,18 +2,28 @@
 
 import { useEffect } from "react";
 
-export const SUPPORT_FRAGMENT = "#support-our-ministry";
+const SUPPORT_FRAGMENT = "#support-our-ministry";
 
-export function SupportFragmentScroll() {
+export function isSupportAsked(): boolean {
+  try {
+    return decodeURIComponent(window.location.hash) === SUPPORT_FRAGMENT;
+  } catch {
+    return false;
+  }
+}
+
+export function SupportFragmentScroll({
+  isLateToShow = false,
+}: {
+  isLateToShow?: boolean;
+}) {
   useEffect(() => {
-    const fragment = window.location.hash;
-
-    if (fragment === SUPPORT_FRAGMENT && window.scrollY === 0) {
+    if (isSupportAsked() && (isLateToShow || window.scrollY === 0)) {
       document
         .querySelector(SUPPORT_FRAGMENT)
         ?.scrollIntoView({ block: "start" });
     }
-  }, []);
+  }, [isLateToShow]);
 
   return null;
 }

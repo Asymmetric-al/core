@@ -2,11 +2,49 @@
 
 import { useEffect } from "react";
 
+type EntryState = {
+  readonly __NA?: boolean;
+  readonly __PRIVATE_NEXTJS_INTERNALS_TREE?: object;
+  readonly corePageTree?: object;
+} | null;
+
+const readEntry = (): EntryState => window.history.state;
+
+const writeEntry = (state: EntryState) => {
+  History.prototype.replaceState.call(window.history, state, "");
+};
+
 export function FragmentHistory() {
   useEffect(() => {
+    let page: { path: string; tree: object } | null = null;
+
+    const rememberPage = () => {
+      const entry = readEntry();
+
+      const tree =
+        entry?.__PRIVATE_NEXTJS_INTERNALS_TREE ?? entry?.corePageTree;
+
+      if (tree) {
+        page = { path: window.location.pathname, tree };
+      }
+    };
+
     const handToRouter = () => {
-      if (window.history.state === null) {
-        window.history.replaceState({}, "", window.location.href);
+      const entry = readEntry();
+
+      if (entry?.__NA || entry?.corePageTree) {
+        return;
+      }
+
+      const mark =
+        page?.path === window.location.pathname
+          ? { corePageTree: page.tree }
+          : null;
+
+      if (entry === null) {
+        window.history.replaceState(mark ?? {}, "", window.location.href);
+      } else if (mark) {
+        writeEntry({ ...entry, ...mark });
       }
     };
 
@@ -16,13 +54,39 @@ export function FragmentHistory() {
       }
     };
 
+    const finishForRouter = (event: PopStateEvent) => {
+      const state: EntryState = event.state;
+
+      if (!state?.corePageTree || state.__NA) {
+        return;
+      }
+
+      event.stopImmediatePropagation();
+
+      const finished = {
+        ...state,
+        __NA: true,
+        __PRIVATE_NEXTJS_INTERNALS_TREE: state.corePageTree,
+      };
+
+      writeEntry(finished);
+      window.dispatchEvent(new PopStateEvent("popstate", { state: finished }));
+    };
+
     const entries = "navigation" in window ? window.navigation : null;
 
+    rememberPage();
+    window.addEventListener("click", rememberPage, true);
+    window.addEventListener("popstate", finishForRouter, true);
     window.addEventListener("hashchange", handToRouter);
+    entries?.addEventListener("navigate", rememberPage);
     entries?.addEventListener("currententrychange", handReplacedToRouter);
 
     return () => {
+      window.removeEventListener("click", rememberPage, true);
+      window.removeEventListener("popstate", finishForRouter, true);
       window.removeEventListener("hashchange", handToRouter);
+      entries?.removeEventListener("navigate", rememberPage);
       entries?.removeEventListener("currententrychange", handReplacedToRouter);
     };
   }, []);

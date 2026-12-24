@@ -199,13 +199,21 @@ fund to give to, the section says so, and only to a visitor whose address names
 that anchor. The browser's address decides (`no-gifts-here.tsx`): the browser
 marks the streamed copy of the anchor, and React may draw its own copy in its
 stead, so CSS `:target` alone shows the section only until the page's own code
-runs. A link to such a place is the browser's own (`TenantFragmentLink`): on
+runs. After that the section also goes when the router leaves that address
+without a word, as the logo does, wherever the browser has the Navigation API.
+A link to such a place is the browser's own (`TenantFragmentLink`): on
 the page that holds the place, the router changes the address and tells nobody.
 The browser gives such a link a history entry without the router's state, and
 the router ignores Back and Forward to an entry like that: the address changes
 and the other page stays. So `FragmentHistory`
 (`packages/ui/components/fragment-history.tsx`) hands each new entry to the
-router, "Skip to main content" included. When the same link is pressed twice,
+router, "Skip to main content" included. The router needs about a second to
+finish such an entry, and it loads the page again on Back to one it did not
+finish, because the visitor left at once or pressed a second link. So
+`FragmentHistory` writes the page's own router state beside the new entry, under
+a name the router ignores (writing the router's own mark would keep a page's
+later `?tab=` address from it), and completes the entry when Back opens it. When
+the same link is pressed twice,
 Firefox empties the entry again and sends no `hashchange`; the Navigation API's
 `currententrychange` tells of it, so a Firefox without that API still ignores
 Back after the second press. The donor app's root layout holds it, for the
