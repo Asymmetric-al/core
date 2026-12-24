@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
+import { partnerHref } from "./home/home-model";
 import { TaskActionsMenu } from "./task-actions-menu";
 
 import type { Task, TaskType, TaskStatus, TaskPriority } from "../types";
@@ -267,7 +268,7 @@ function TaskRowMeta({
     <div className="flex min-w-0 items-center gap-2 mt-3 flex-wrap">
       {task.donor && (
         <Link
-          href={`/donors?selected=${task.donor.id}`}
+          href={partnerHref(task.donor.id)}
           className="flex min-w-0 max-w-full items-center"
         >
           <div className="flex min-w-0 max-w-full items-center gap-2 px-2 py-1 rounded-full bg-muted border border-border hover:border-border transition-colors cursor-pointer">

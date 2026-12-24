@@ -17,6 +17,7 @@ import {
   User,
 } from "lucide-react";
 
+import { partnerHref } from "./home/home-model";
 import { PausableDropdownMenu } from "./paused-overlays";
 
 import type { Task } from "../types";
@@ -65,9 +66,7 @@ export function TaskActionsMenu({
           {task.status === "completed" ? "Reopen" : "Mark done"}
         </DropdownMenuItem>
         {task.donor && (
-          <DropdownMenuItem
-            render={<Link href={`/donors?selected=${task.donor.id}`} />}
-          >
+          <DropdownMenuItem render={<Link href={partnerHref(task.donor.id)} />}>
             <User className="mr-2 size-3.5 text-muted-foreground" />
             View partner
           </DropdownMenuItem>

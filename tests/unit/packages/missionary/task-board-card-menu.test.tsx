@@ -179,6 +179,29 @@ const cardsIn = (column: string) =>
 
 afterEach(cleanup);
 
+test("View partner on a card opens that partner, not only the list", async () => {
+  render(
+    <Board
+      tasks={[
+        {
+          ...makeTask("anna", "Call Anna", "not_started"),
+          donor_id: "donor 1",
+          donor: {
+            id: "donor 1",
+            name: "Avery Lopez",
+            email: null,
+            avatar_url: null,
+          },
+        },
+      ]}
+    />,
+  );
+  fireEvent.click(menuButton("Call Anna"));
+
+  const link = await screen.findByRole("menuitem", { name: "View partner" });
+  expect(link.getAttribute("href")).toBe("/donors?partner=donor%201");
+});
+
 test("the card menu offers edit, move, done and delete, and each acts on that card", async () => {
   const onEditTask = vi.fn<BoardProps["onEditTask"]>();
   const onCompleteTask = vi.fn<(task: Task) => void>();

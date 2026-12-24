@@ -67,7 +67,7 @@ export type RecentGift = {
 };
 
 /** Opens one partner on the Partners page (it reads `?partner=`). */
-function partnerHref(partnerId: string) {
+export function partnerHref(partnerId: string) {
   return `/donors?partner=${encodeURIComponent(partnerId)}`;
 }
 
