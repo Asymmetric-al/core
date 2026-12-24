@@ -207,30 +207,45 @@ function callerFileProblems(file: string, text: string): string[] {
   const readers = new Set([
     ...localNames(tree, "readText"),
     ...localNames(tree, "readTextInParts"),
+    ...localNames(tree, "readFirstRows"),
+  ]);
+
+  const proposers = new Set([
+    ...localNames(tree, "proposeSeparator"),
+    ...localNames(tree, "proposeSeparatorInParts"),
   ]);
 
   const lists = localNames(tree, "createImportProfiles");
   const results = checkResults(tree);
   const problems = new Set<string>();
 
-  const isChecked = (given: readonly ts.Expression[]) => {
-    const target = given[2];
+  const isFromCheck = (value: ts.Expression | undefined, name: string) =>
+    value !== undefined &&
+    ts.isPropertyAccessExpression(value) &&
+    value.name.text === name &&
+    ts.isIdentifier(value.expression) &&
+    results.has(value.expression.text);
 
-    return (
-      target !== undefined &&
-      ts.isPropertyAccessExpression(target) &&
-      target.name.text === "target" &&
-      ts.isIdentifier(target.expression) &&
-      results.has(target.expression.text)
+  const isTypeChecked = (options: ts.Expression | undefined) =>
+    options !== undefined &&
+    ts.isObjectLiteralExpression(options) &&
+    options.properties.some(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        property.name.getText() === "fileType" &&
+        isFromCheck(property.initializer, "type"),
     );
-  };
 
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node)) {
       const called = calledName(node.expression);
 
-      if (readers.has(called) && !isChecked(node.arguments)) {
+      if (readers.has(called) && !isFromCheck(node.arguments[2], "target")) {
         problems.add("reads a file with a profile that no check handed out");
+      }
+
+      if (proposers.has(called) && !isTypeChecked(node.arguments[1])) {
+        problems.add("proposes a separator for a file type no check accepted");
       }
 
       if (lists.has(called)) {

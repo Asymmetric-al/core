@@ -6,10 +6,37 @@ import {
   accountingBlockSchema,
   accountingSetupStartedSchema,
   accountingSourceSchema,
+  booksAnswersSchema,
   POLICY_CONTRACT_VERSION,
   POLICY_SOURCE,
   policyChoicesSchema,
 } from "./answer";
+import {
+  accountingBooksRow,
+  booksAnswersArgument,
+  booksChangedRow,
+  booksRefusedRow,
+  booksStaleRow,
+} from "./books-rows";
+import { mappingChangeSchema } from "./mapping-answer";
+import {
+  fundMappingRow,
+  mappingActivatedRow,
+  mappingChangesArgument,
+  mappingNotNeededRow,
+  mappingRefusedRow,
+} from "./mapping-rows";
+import {
+  accountChangedRow,
+  accountingChartRow,
+  chartRefusedRow,
+  designationRecordedRow,
+} from "./chart-rows";
+import {
+  ACCOUNT_ROLES,
+  CENTS_LIMIT,
+  nativeChoicesSchema,
+} from "./native-choices";
 import {
   choicesArgument,
   policyConfirmedRow,
@@ -23,13 +50,27 @@ import type { Json } from "@asym/database/types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type {
   AccountingBlock,
+  AccountingBooks,
   AccountingSetupStarted,
+  BooksChanged,
+  BooksRefusal,
   PolicyBlock,
   PolicyConfirmed,
   PolicyRefusal,
   PostingSetup,
   ReadyForAccounting,
 } from "./answer";
+import type {
+  AccountChanged,
+  AccountingChart,
+  ChartRefusal,
+  DesignationRecorded,
+} from "./chart-answer";
+import type {
+  FundMapping,
+  MappingActivated,
+  MappingRefusal,
+} from "./mapping-answer";
 
 export interface AccountingContext {
   readonly tenantId: string;
@@ -76,7 +117,7 @@ export type PostingSetupResult =
   | { readonly outcome: "found"; readonly setup: PostingSetup }
   | PolicyBlocked
   | NotFound
-  | { readonly outcome: "invalid" }
+  | { readonly outcome: "invalid"; readonly reason?: PolicyRefusal }
   | Unavailable;
 
 export type ConfirmPolicyResult =
@@ -88,6 +129,49 @@ export type ConfirmPolicyResult =
   | NotFound
   | Unavailable
   | Unconfirmed;
+
+export type AccountingBooksResult =
+  | { readonly outcome: "found"; readonly books: AccountingBooks }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type ChangeResult<Changed, Refusal extends string> =
+  | Changed
+  | { readonly outcome: "stale" }
+  | SemanticConflict
+  | { readonly outcome: "invalid"; readonly reason?: Refusal }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable
+  | Unconfirmed;
+
+export type ChangeBooksResult = ChangeResult<BooksChanged, BooksRefusal>;
+
+export type AccountingChartResult =
+  | { readonly outcome: "found"; readonly chart: AccountingChart }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type ChangeAccountResult = ChangeResult<AccountChanged, ChartRefusal>;
+
+export type RecordDesignationResult = ChangeResult<
+  DesignationRecorded,
+  ChartRefusal
+>;
+
+export type FundMappingResult =
+  | { readonly outcome: "found"; readonly mapping: FundMapping }
+  | { readonly outcome: "not_needed" }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable;
+
+export type ActivateMappingResult = ChangeResult<
+  MappingActivated,
+  MappingRefusal
+>;
 
 const SETUP_NOT_STARTED: PolicyBlocked = {
   outcome: "blocked",
@@ -103,13 +187,111 @@ const commandSchema = z.object({
   commandId: z.uuid(),
 });
 
+const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
+
 const policyCommandSchema = z.object({
   choices: policyChoicesSchema,
   expectedVersion: z.number().int().nonnegative(),
-  contentSha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  contentSha256: sha256Schema,
   accepted: z.boolean(),
   reason: z.string().nullable(),
   commandId: z.uuid(),
+});
+
+const preparationCommandSchema = z.object({
+  answers: booksAnswersSchema,
+  expectedPreparation: z.number().int().nonnegative(),
+  attested: z.boolean(),
+  attestationSha256: sha256Schema,
+  commandId: z.uuid(),
+});
+
+const decisionCommandSchema = z.object({
+  preparation: z.number().int().positive(),
+  reason: z.string(),
+  commandId: z.uuid(),
+});
+
+const approvalCommandSchema = decisionCommandSchema.extend({
+  contentSha256: sha256Schema,
+  accepted: z.boolean(),
+});
+
+const mappingCommandSchema = z.object({
+  expectedVersion: z.number().int().nonnegative(),
+  changes: z.array(mappingChangeSchema),
+  reason: z.string().nullable(),
+  commandId: z.uuid(),
+});
+
+const accountWords = {
+  accountRole: z.enum(ACCOUNT_ROLES),
+  number: z.string().max(100),
+  name: z.string().max(1000),
+};
+
+const changedAccount = {
+  accountId: z.guid(),
+  expectedRevision: z.number().int().positive(),
+};
+
+const accountCommandSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("add"),
+    ...accountWords,
+    reason: z.string(),
+    commandId: z.uuid(),
+  }),
+  z.strictObject({
+    action: z.literal("change"),
+    ...changedAccount,
+    ...accountWords,
+    reason: z.string(),
+    commandId: z.uuid(),
+  }),
+  z.strictObject({
+    action: z.literal("retire"),
+    ...changedAccount,
+    reason: z.string(),
+    commandId: z.uuid(),
+  }),
+]);
+
+const ACCOUNT_COMMAND_NAMES = [
+  "action",
+  ...Object.keys(changedAccount),
+  ...Object.keys(accountWords),
+  "reason",
+  "commandId",
+];
+
+const designationCommandSchema = z.object({
+  designationId: z.guid().nullable(),
+  expectedRevision: z.number().int().nonnegative(),
+  name: z.string().max(1000),
+  amountCents: z.number().int().nonnegative().max(CENTS_LIMIT),
+  decidedBy: z.string().max(1000),
+  decidedOn: z.iso.date(),
+  reason: z.string(),
+  commandId: z.uuid(),
+});
+
+const nativeChoicesQuery = z
+  .string()
+  .transform((text, context) => {
+    try {
+      return z.json().parse(JSON.parse(text));
+    } catch {
+      context.addIssue({ code: "custom", message: "not JSON" });
+
+      return z.NEVER;
+    }
+  })
+  .pipe(nativeChoicesSchema)
+  .optional();
+
+const policyQuerySchema = policyChoicesSchema.extend({
+  nativeBooks: nativeChoicesQuery,
 });
 
 const recordSchema = z.record(z.string(), z.unknown());
@@ -212,6 +394,79 @@ function confirmationOf(data: Json): ConfirmPolicyResult {
   return confirmed.success
     ? confirmed.data
     : { outcome: "unconfirmed", cause: confirmed.error };
+}
+
+function changeOf<Changed, Refusal extends string>(
+  data: Json,
+  refusedRow: z.ZodType<{ reason: Refusal }>,
+  changedRow: z.ZodType<Changed>,
+): ChangeResult<Changed, Refusal> {
+  const refusal = refusalOf(data);
+
+  if (refusal) {
+    return refusal;
+  }
+
+  if (setupNotStartedRow.safeParse(data).success) {
+    return SETUP_NOT_STARTED;
+  }
+
+  if (semanticConflictRow.safeParse(data).success) {
+    return { outcome: "semantic_conflict" };
+  }
+
+  if (booksStaleRow.safeParse(data).success) {
+    return { outcome: "stale" };
+  }
+
+  const refused = refusedRow.safeParse(data);
+
+  if (refused.success) {
+    return { outcome: "invalid", reason: refused.data.reason };
+  }
+
+  const changed = changedRow.safeParse(data);
+
+  return changed.success
+    ? changed.data
+    : { outcome: "unconfirmed", cause: changed.error };
+}
+
+const booksChangeOf = (data: Json) =>
+  changeOf(data, booksRefusedRow, booksChangedRow);
+
+function commandOf<Command>(
+  schema: z.ZodType<Command>,
+  names: readonly string[],
+  input: Json,
+) {
+  const body = recordSchema.safeParse(input);
+
+  if (!body.success) {
+    return { outcome: "invalid" } as const;
+  }
+
+  const entries = Object.entries(body.data);
+
+  const scope = scopeSchema.safeParse(
+    Object.fromEntries(entries.filter(([name]) => !names.includes(name))),
+  );
+
+  if (!scope.success) {
+    return NOT_FOUND;
+  }
+
+  const command = schema.safeParse(
+    Object.fromEntries(entries.filter(([name]) => names.includes(name))),
+  );
+
+  return command.success
+    ? ({
+        outcome: "read",
+        entity: scope.data.legalEntityId ?? null,
+        command: command.data,
+      } as const)
+    : ({ outcome: "invalid" } as const);
 }
 
 export function createAccountingOperationsService(
@@ -336,15 +591,22 @@ export function createAccountingOperationsService(
         return NOT_FOUND;
       }
 
-      const { refunds, lostDisputes, ...rest } = query.data;
+      const { refunds, lostDisputes, nativeBooks, ...rest } = query.data;
       const scope = scopeSchema.safeParse(rest);
 
       if (!scope.success) {
         return NOT_FOUND;
       }
 
-      const asked = refunds !== undefined || lostDisputes !== undefined;
-      const choices = policyChoicesSchema.safeParse({ refunds, lostDisputes });
+      const asked = [refunds, lostDisputes, nativeBooks].some(
+        (choice) => choice !== undefined,
+      );
+
+      const choices = policyQuerySchema.safeParse({
+        refunds,
+        lostDisputes,
+        nativeBooks,
+      });
 
       if (asked && !choices.success) {
         return { outcome: "invalid" };
@@ -372,6 +634,12 @@ export function createAccountingOperationsService(
 
       if (setupNotStartedRow.safeParse(data).success) {
         return SETUP_NOT_STARTED;
+      }
+
+      const refused = policyRefusedRow.safeParse(data);
+
+      if (refused.success) {
+        return { outcome: "invalid", reason: refused.data.reason };
       }
 
       const row = postingSetupRow.safeParse(data);
@@ -436,6 +704,293 @@ export function createAccountingOperationsService(
       }
 
       return confirmationOf(data);
+    },
+
+    async getBooks(input: Json): Promise<AccountingBooksResult> {
+      const scope = scopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc("read_accounting_books", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: scope.data.legalEntityId ?? null,
+      });
+
+      if (error) {
+        return error.code === "42501" && !error.hint
+          ? NOT_FOUND
+          : { outcome: "unavailable", cause: error };
+      }
+
+      const refusal = refusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      if (setupNotStartedRow.safeParse(data).success) {
+        return SETUP_NOT_STARTED;
+      }
+
+      const row = accountingBooksRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", books: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async prepareBooks(input: Json): Promise<ChangeBooksResult> {
+      const asked = commandOf(
+        preparationCommandSchema,
+        Object.keys(preparationCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { data, error } = await database.rpc("prepare_native_books", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: asked.entity,
+        p_expected_preparation: asked.command.expectedPreparation,
+        p_answers: booksAnswersArgument(asked.command.answers),
+        p_attested: asked.command.attested,
+        p_attestation_sha256: asked.command.attestationSha256,
+        p_command_id: asked.command.commandId,
+        p_correlation_id: context.correlationId,
+      });
+
+      return error ? failureOf(error) : booksChangeOf(data);
+    },
+
+    async abandonBooks(input: Json): Promise<ChangeBooksResult> {
+      const asked = commandOf(
+        decisionCommandSchema,
+        Object.keys(decisionCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { data, error } = await database.rpc("abandon_native_books", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: asked.entity,
+        p_preparation: asked.command.preparation,
+        p_reason: asked.command.reason,
+        p_command_id: asked.command.commandId,
+        p_correlation_id: context.correlationId,
+      });
+
+      return error ? failureOf(error) : booksChangeOf(data);
+    },
+
+    async approveBooks(input: Json): Promise<ChangeBooksResult> {
+      const asked = commandOf(
+        approvalCommandSchema,
+        Object.keys(approvalCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { data, error } = await database.rpc("approve_native_books", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: asked.entity,
+        p_preparation: asked.command.preparation,
+        p_content_sha256: asked.command.contentSha256,
+        p_accepted: asked.command.accepted,
+        p_reason: asked.command.reason,
+        p_command_id: asked.command.commandId,
+        p_correlation_id: context.correlationId,
+      });
+
+      return error ? failureOf(error) : booksChangeOf(data);
+    },
+
+    async getChart(input: Json): Promise<AccountingChartResult> {
+      const scope = scopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc("read_accounting_chart", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: scope.data.legalEntityId ?? null,
+      });
+
+      if (error) {
+        return error.code === "42501" && !error.hint
+          ? NOT_FOUND
+          : { outcome: "unavailable", cause: error };
+      }
+
+      const refusal = refusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      if (setupNotStartedRow.safeParse(data).success) {
+        return SETUP_NOT_STARTED;
+      }
+
+      const row = accountingChartRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", chart: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async changeAccount(input: Json): Promise<ChangeAccountResult> {
+      const asked = commandOf(
+        accountCommandSchema,
+        ACCOUNT_COMMAND_NAMES,
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { command } = asked;
+      const words = command.action === "retire" ? null : command;
+      const present = command.action === "add" ? null : command;
+
+      const { data, error } = await database.rpc("change_accounting_account", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: asked.entity,
+        p_action: command.action,
+        p_chart_entry_id: present?.accountId ?? null,
+        p_expected_revision: present?.expectedRevision ?? 0,
+        p_chart_role: words?.accountRole ?? null,
+        p_number: words?.number ?? null,
+        p_name: words?.name ?? null,
+        p_reason: command.reason,
+        p_command_id: command.commandId,
+        p_correlation_id: context.correlationId,
+      });
+
+      return error
+        ? failureOf(error)
+        : changeOf(data, chartRefusedRow, accountChangedRow);
+    },
+
+    async recordDesignation(input: Json): Promise<RecordDesignationResult> {
+      const asked = commandOf(
+        designationCommandSchema,
+        Object.keys(designationCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { command } = asked;
+
+      if (
+        (command.designationId === null) !==
+        (command.expectedRevision === 0)
+      ) {
+        return { outcome: "invalid" };
+      }
+
+      const { data, error } = await database.rpc("record_board_designation", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: asked.entity,
+        p_designation_id: command.designationId,
+        p_expected_revision: command.expectedRevision,
+        p_name: command.name,
+        p_amount_cents: command.amountCents,
+        p_decided_by: command.decidedBy,
+        p_decided_on: command.decidedOn,
+        p_reason: command.reason,
+        p_command_id: command.commandId,
+        p_correlation_id: context.correlationId,
+      });
+
+      return error
+        ? failureOf(error)
+        : changeOf(data, chartRefusedRow, designationRecordedRow);
+    },
+
+    async getFundMapping(input: Json): Promise<FundMappingResult> {
+      const scope = scopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc(
+        "read_accounting_fund_mapping",
+        {
+          p_tenant_id: context.tenantId,
+          p_legal_entity_id: scope.data.legalEntityId ?? null,
+        },
+      );
+
+      if (error) {
+        return error.code === "42501" && !error.hint
+          ? NOT_FOUND
+          : { outcome: "unavailable", cause: error };
+      }
+
+      const refusal = refusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      if (setupNotStartedRow.safeParse(data).success) {
+        return SETUP_NOT_STARTED;
+      }
+
+      if (mappingNotNeededRow.safeParse(data).success) {
+        return { outcome: "not_needed" };
+      }
+
+      const row = fundMappingRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", mapping: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async activateFundMapping(input: Json): Promise<ActivateMappingResult> {
+      const asked = commandOf(
+        mappingCommandSchema,
+        Object.keys(mappingCommandSchema.shape),
+        input,
+      );
+
+      if (asked.outcome !== "read") {
+        return asked;
+      }
+
+      const { data, error } = await database.rpc(
+        "activate_accounting_fund_mapping",
+        {
+          p_tenant_id: context.tenantId,
+          p_legal_entity_id: asked.entity,
+          p_expected_version: asked.command.expectedVersion,
+          p_changes: mappingChangesArgument(asked.command.changes),
+          p_reason: asked.command.reason,
+          p_command_id: asked.command.commandId,
+          p_correlation_id: context.correlationId,
+        },
+      );
+
+      return error
+        ? failureOf(error)
+        : changeOf(data, mappingRefusedRow, mappingActivatedRow);
     },
   };
 }

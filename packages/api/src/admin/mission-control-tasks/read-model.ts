@@ -67,6 +67,7 @@ type AttentionIssueType =
   | "payment_unmatched"
   | "payment_refund_review"
   | "payment_dispute"
+  | "receipt_answer_missing"
   | "payment_account_disconnected"
   | "payment_account_restricted"
   | "recurring_request_unconfirmed";
@@ -77,6 +78,7 @@ const ISSUE_LABELS = new Map<string, string>(
     payment_unmatched: "Unmatched payment",
     payment_refund_review: "Refund review",
     payment_dispute: "Payment dispute",
+    receipt_answer_missing: "Receipt waiting",
     payment_account_disconnected: "Payment account disconnected",
     payment_account_restricted: "Payment account restricted",
     recurring_request_unconfirmed: "Monthly gift request",

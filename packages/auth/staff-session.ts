@@ -227,10 +227,12 @@ export async function staffSessionRefusal(
   if (options.endSession) {
     const carried = request.cookies.getAll();
 
-    const writes = [
-      ...(await sessionEndCookies(options.policy, "expired", carried)),
-      ...sessionCookieClears(options.policy, carried),
-    ];
+    const marker = await sessionEndCookies(options.policy, "expired", carried);
+    const leavesThemToThePage = options.api && marker.length > 0;
+
+    const writes = leavesThemToThePage
+      ? marker
+      : [...marker, ...sessionCookieClears(options.policy, carried)];
 
     await endedQuietly(options.endSession);
 

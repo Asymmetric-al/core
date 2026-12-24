@@ -53,8 +53,12 @@ import {
   loadAccounting,
   startAccountingSetup,
 } from "./accounting-api";
+import { Books, useBooks } from "./books";
+import { NOT_MANAGED, isKeptOrPreparedInAsym, stateWords } from "./books-words";
+import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
+import { StartedBooks } from "./started-books";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -68,12 +72,18 @@ import type {
 
 const TITLE = "Accounting";
 
+const BOOKS_TITLE = "Books";
+
 const DESCRIPTION = "See what’s ready for your accounting books.";
 
-const RECORDS: Record<
-  AccountingAuthority["authority"],
-  { title: string; description: ReactNode; status: string; icon: LucideIcon }
-> = {
+interface RecordWords {
+  title: string;
+  description: ReactNode;
+  status: string;
+  icon: LucideIcon;
+}
+
+const RECORDS: Record<AccountingAuthority["authority"], RecordWords> = {
   source_records: {
     title: "Gifts in Asym",
     description: (
@@ -102,12 +112,6 @@ const RECORDS: Record<
     description: "Entries your team approves to send to your books.",
     status: "Not available yet",
     icon: PackageCheck,
-  },
-  books: {
-    title: "Books",
-    description: "The accounting system your organization keeps its books in.",
-    status: "Not set up yet",
-    icon: BookOpen,
   },
 };
 
@@ -211,10 +215,34 @@ function Blocked({ reason }: { reason: AccountingBlock }) {
   );
 }
 
+function RecordItem({ title, description, status, icon: Icon }: RecordWords) {
+  return (
+    <Item variant="outline" aria-label={`${title}: ${status}`}>
+      <ItemMedia variant="icon">
+        <Icon aria-hidden="true" />
+      </ItemMedia>
+      <ItemContent className="min-w-48">
+        <ItemTitle>{title}</ItemTitle>
+        <ItemDescription className="line-clamp-none">
+          {description}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Badge variant="outline">
+          {title === BOOKS_TITLE ? null : <CircleDashed aria-hidden="true" />}
+          {status}
+        </Badge>
+      </ItemActions>
+    </Item>
+  );
+}
+
 function RecordList({
   authorities,
+  booksStatus,
 }: {
   authorities: readonly AccountingAuthority[];
+  booksStatus: string;
 }) {
   const headingId = useId();
 
@@ -229,33 +257,15 @@ function RecordList({
         </p>
       </div>
       <ItemGroup aria-labelledby={headingId} className="gap-3">
-        {authorities.map(({ authority }) => {
-          const { title, description, status, icon: Icon } = RECORDS[authority];
-
-          return (
-            <Item
-              key={authority}
-              variant="outline"
-              aria-label={`${title}: ${status}`}
-            >
-              <ItemMedia variant="icon">
-                <Icon aria-hidden="true" />
-              </ItemMedia>
-              <ItemContent className="min-w-48">
-                <ItemTitle>{title}</ItemTitle>
-                <ItemDescription className="line-clamp-none">
-                  {description}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Badge variant="outline">
-                  <CircleDashed aria-hidden="true" />
-                  {status}
-                </Badge>
-              </ItemActions>
-            </Item>
-          );
-        })}
+        {authorities.map(({ authority }) => (
+          <RecordItem key={authority} {...RECORDS[authority]} />
+        ))}
+        <RecordItem
+          title={BOOKS_TITLE}
+          description="Where your organization keeps the books of this legal entity."
+          status={booksStatus}
+          icon={BookOpen}
+        />
       </ItemGroup>
     </section>
   );
@@ -339,6 +349,26 @@ function AlreadyStarted({ shown }: { shown: boolean }) {
   );
 }
 
+function setupTitle(started: boolean, someReady: boolean) {
+  if (!someReady) {
+    return "Nothing is ready for accounting yet";
+  }
+
+  return started ? "Accounting setup has started" : "You can start setup";
+}
+
+function booksStatusOf(started: boolean, books: ReturnType<typeof useBooks>) {
+  if (!started) {
+    return NOT_MANAGED;
+  }
+
+  if (books.data?.state === "found") {
+    return stateWords(books.data.books);
+  }
+
+  return books.isPending ? "Checking…" : "Couldn’t check";
+}
+
 function Doorway({
   doorway,
   canManage,
@@ -358,6 +388,11 @@ function Doorway({
   const someReady = sources.some(
     ({ status }) => status === "ready" || status === "partly_ready",
   );
+
+  const books = useBooks(started);
+
+  const keptInAsym =
+    books.data?.state === "found" && books.data.books.state === "native";
 
   const start = useMutation({
     mutationFn: () =>
@@ -430,19 +465,15 @@ function Doorway({
             <EmptyMedia variant="icon">
               <Inbox aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>
-              {someReady
-                ? "Your books aren’t set up yet"
-                : "Nothing is ready for accounting yet"}
-            </EmptyTitle>
+            <EmptyTitle>{setupTitle(started, someReady)}</EmptyTitle>
             <EmptyDescription>
               {setup.startedAt ? (
                 <>
-                  Setup started <Moment at={setup.startedAt} />. The rules for
-                  your gifts are below. Asym can’t set up your books yet.
+                  Setup started <Moment at={setup.startedAt} />. Where your
+                  books are kept and the rules for your gifts are below.
                 </>
               ) : (
-                "Start setup to prepare for your books. This doesn’t send anything or change any gift."
+                "Start setup to choose how your books record gifts. This doesn’t send anything or change any gift."
               )}
             </EmptyDescription>
           </EmptyHeader>
@@ -466,8 +497,17 @@ function Doorway({
         </Empty>
       </section>
       <SourceList sources={sources} />
+      {started ? <Books answer={books} canManage={canManage} /> : null}
+      {keptInAsym ? <StartedBooks canManage={canManage} /> : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
-      <RecordList authorities={authorities} />
+      {books.data?.state === "found" &&
+      isKeptOrPreparedInAsym(books.data.books) ? (
+        <FundMappingSection canManage={canManage} />
+      ) : null}
+      <RecordList
+        authorities={authorities}
+        booksStatus={booksStatusOf(started, books)}
+      />
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <p role="status">
           Checked <Moment at={freshness.observedAt} />

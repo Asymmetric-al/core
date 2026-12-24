@@ -365,7 +365,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     expect(call3.html).toContain("Project");
     expect(fake.rpcCalls[0]).toEqual({
       fn: "gift_receipt_file_claim",
-      args: { p_limit: 1, p_max_template: 2, p_claimed: [] },
+      args: { p_limit: 1, p_max_template: 4, p_claimed: [] },
     });
     const projectionDigest: unknown = expect.stringMatching(/^[a-f0-9]{64}$/);
 
@@ -437,9 +437,9 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     });
   });
 
-  it("(e) a template version this build does not know is refused as template_unknown, never rendered (D-18 AL-2681: this build knows template 2, so the unknown version is 3)", async () => {
+  it("(e) a template version this build does not know is refused as template_unknown, never rendered (D-18 AL-2681: this build knows template 4, so the unknown version is 5)", async () => {
     const fake = fakeClient({
-      rows: [claimedRow({ template_version: 3, replaces_prior: true })],
+      rows: [claimedRow({ template_version: 5, replaces_prior: true })],
     });
 
     const { renderer, calls } = countingRenderer();
@@ -683,7 +683,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     });
     expect(fake.rpcCalls.at(-1)).toEqual({
       fn: "gift_receipt_file_claim",
-      args: { p_limit: 0, p_max_template: 2, p_claimed: [fileAt(0).id] },
+      args: { p_limit: 0, p_max_template: 4, p_claimed: [fileAt(0).id] },
     });
     expect(fake.queue).toEqual(rows.slice(1));
   });
@@ -787,7 +787,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     for (const c of claims) {
       expect(c.args).toEqual({
         p_limit: 1,
-        p_max_template: 2,
+        p_max_template: 4,
         p_claimed: c.args.p_claimed,
       });
     }
@@ -867,6 +867,68 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
         .filter((c) => c.fn === "gift_receipt_file_fail")
         .map((c) => [c.args.p_file_id, c.args.p_reason]),
     ).toEqual([1, 2, 3].map((n) => [fileAt(n).id, "render_failed"]));
+  });
+
+  it("renders layouts 3 and 4 with the answer each line keeps, and gives back a claim without one", async () => {
+    const [line] = claimedRow().lines;
+
+    const statement = {
+      source: "fund",
+      holder: "fund:clinic",
+      policy: "has_goods_services",
+      value_cents: 1000,
+      received: "A mug",
+      item: null,
+      is_confirmed: true,
+    };
+
+    const stated = (id: number, version: number, extra = {}) => ({
+      ...fileAt(id),
+      template_version: version,
+      lines: [{ ...line, statement }],
+      ...(version === 4 && { replaces_prior: false }),
+      ...extra,
+    });
+
+    const flags = { replaces_prior: false, follows_a_receipt: false };
+
+    const fake = fakeClient({
+      rows: [
+        stated(1, 3, flags),
+        stated(2, 4, {
+          ...flags,
+          facts: {
+            ...claimedRow().facts,
+            facts_version: 2,
+            fact_reason: "correction",
+          },
+        }),
+        stated(3, 3, { ...flags, lines: claimedRow().lines }),
+        stated(4, 4),
+        stated(5, 3, {
+          ...flags,
+          lines: [{ ...line, statement: { ...statement, policy: "other" } }],
+        }),
+      ],
+    });
+
+    const { renderer, calls } = countingRenderer();
+
+    await expect(
+      runReceiptFileJob({
+        client: fake.client,
+        resolveRenderer: async () => renderer,
+      }),
+    ).resolves.toMatchObject({ claimed: 5, ready: 2, failed: 3 });
+
+    expect(calls.map((c) => c.fileId)).toEqual([fileAt(1).id, fileAt(2).id]);
+    expect(htmlAt(calls, 0)).toContain("following: A mug. Our good faith");
+    expect(htmlAt(calls, 1)).toContain("<h1>Gift receipt</h1>");
+    expect(
+      fake.rpcCalls
+        .filter((c) => c.fn === "gift_receipt_file_fail")
+        .map((c) => c.args.p_reason),
+    ).toEqual(["render_failed", "render_failed", "render_failed"]);
   });
 
   it("finishes a stored template-2 file from its stored bytes with no render", async () => {

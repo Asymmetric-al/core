@@ -31,6 +31,10 @@ export const SCHEMA_WIDE_SUITES = Object.freeze([
   "tests/unit/cms/cms-database-roles.realstack.test.ts",
 ]);
 
+export const SLOW_SUITES = Object.freeze([
+  "tests/unit/scripts/release/schema-fingerprint.realstack.test.ts",
+]);
+
 export const MOST_CHANGED_SUITES = 40;
 
 const DATABASE_SUITE =
@@ -69,12 +73,13 @@ export function suitesForChange(changedFiles, exists = existsSync) {
     )
     .sort();
 
-  const tooMany = edited.length > MOST_CHANGED_SUITES;
+  const short = edited.filter((file) => !SLOW_SUITES.includes(file));
+  const changed = short.length > MOST_CHANGED_SUITES ? [] : short;
 
   return {
-    changed: tooMany ? [] : edited,
+    changed,
     schemaWide: SCHEMA_WIDE_SUITES,
-    leftToQueue: tooMany ? edited.length : 0,
+    leftToQueue: edited.length - changed.length,
   };
 }
 
@@ -167,7 +172,7 @@ function main(args) {
 
   if (plan.leftToQueue > 0) {
     console.log(
-      `This change edits ${plan.leftToQueue} database suites, more than the ${MOST_CHANGED_SUITES} a short check takes. The merge queue runs them.`,
+      `Left to the merge queue: ${plan.leftToQueue} edited database suites. A short check takes at most ${MOST_CHANGED_SUITES}, and none of these: ${SLOW_SUITES.join(", ")}`,
     );
   }
 

@@ -378,6 +378,7 @@ export const navigation: NavItem[] = [
       "contributions.manage_settings",
       "sites.manage",
       "workspace_guide.manage",
+      "workspace_resources.manage",
     ],
     section: "system",
     keywords: ["settings", "access", "roles"],
@@ -414,6 +415,13 @@ export const navigation: NavItem[] = [
         keywords: ["getting started", "missionary resources", "onboarding"],
       },
       {
+        id: "admin-resource-library",
+        title: "Resource library",
+        href: "/settings/resource-library",
+        requiredCapability: "workspace_resources.manage",
+        keywords: ["missionary resources", "links", "training material"],
+      },
+      {
         id: "admin-email-delivery",
         title: "Email delivery",
         href: "/settings/integrations/resend",
@@ -433,6 +441,13 @@ export const navigation: NavItem[] = [
         href: "/settings/funds",
         requiredCapability: "contributions.manage_settings",
         keywords: ["organization funds", "fund shortcuts", "restricted funds"],
+      },
+      {
+        id: "admin-approval-policy",
+        title: "Approval policy",
+        href: "/settings/approval-policy",
+        requiredCapability: "contributions.manage_settings",
+        keywords: ["refunds", "corrections", "approver", "two people"],
       },
       {
         id: "admin-sites",

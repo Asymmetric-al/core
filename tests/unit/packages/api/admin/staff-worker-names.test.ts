@@ -1,6 +1,7 @@
 import {
   afterAll,
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -243,7 +244,6 @@ const NO_ROWS = new Set([
   "contribution_corrections",
   "contribution_operation_audit_events",
   "contribution_receipt_delivery_policies",
-  "donor_activities",
   "donor_merge_candidates",
   "donor_pledges",
   "email_send_logs",
@@ -256,6 +256,8 @@ const NO_ROWS = new Set([
 const NO_ANSWER = new Set([
   "crm_donor_posted_summaries",
   "posted_gift_effective_lines_for_staff",
+  "staff_donor_activities",
+  "staff_pledge_givers",
   "staff_receipt_delivery_states",
 ]);
 
@@ -675,4 +677,52 @@ describe.each(SURFACES)("worker names in %s", (_surface, read) => {
     expect(NEVER_SHOWN.filter((name) => text.includes(name))).toEqual([]);
     expect(serviceClient).not.toHaveBeenCalled();
   });
+});
+
+describe("a gift that reaches its worker only through the fund's owner (FR-137)", () => {
+  const fundOf = (at: Person) => at.worker.id.replaceAll("a", "f");
+  const gifts = tables.get("donations") ?? [];
+
+  beforeAll(() => {
+    tables.set(
+      "donations",
+      gifts.map((gift, index) => ({
+        ...gift,
+        missionary_id: null,
+        fund_id: PEOPLE.map(fundOf)[index],
+      })),
+    );
+    tables.set(
+      "funds",
+      PEOPLE.map((at) => ({
+        id: fundOf(at),
+        tenant_id: TENANT,
+        name: "Support fund",
+        missionary_id: at.worker.id,
+        goal_amount: null,
+        start_date: null,
+        end_date: null,
+        system_purpose: null,
+        fund_kind: "missionary",
+        restriction_class: null,
+      })),
+    );
+  });
+
+  afterAll(() => {
+    tables.set("donations", gifts);
+    tables.delete("funds");
+  });
+
+  it.each(SURFACES.slice(0, 2))(
+    "%s names the worker by the same rule",
+    async (_surface, read) => {
+      const { names, text } = await read();
+
+      expect(Object.fromEntries(names)).toEqual(
+        Object.fromEntries(PEOPLE.map((at) => [at.key, at.staffSee])),
+      );
+      expect(NEVER_SHOWN.filter((name) => text.includes(name))).toEqual([]);
+    },
+  );
 });

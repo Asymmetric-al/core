@@ -825,7 +825,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("public.admin_missionary_directory_rows returns exact 7 non-care columns without profile_id join, distinguishes linked/null-label/unlinked/restricted workers, and isolates tenants", async () => {
+    it("public.admin_missionary_directory_rows returns exact 7 non-care columns without profile_id join, names linked, null-label and unlinked workers from the Party and a restricted worker by the alias, and isolates tenants", async () => {
       const def = await admin.query(`
         select pg_get_functiondef(p.oid) as def,
                pg_get_userbyid(p.proowner) as owner,
@@ -883,8 +883,8 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: tenantA,
             location: "Nairobi",
             mission_field: "East Africa",
-            full_name: "Grace Labeled Full",
-            display_name: "Grace Labeled",
+            full_name: "Party Grace",
+            display_name: "Party Grace",
             has_profile: true,
           },
           {
@@ -892,8 +892,8 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: tenantA,
             location: "Accra",
             mission_field: "West Africa",
-            full_name: "Link Only Full",
-            display_name: "Link Only",
+            full_name: "Party Link Only",
+            display_name: "Party Link Only",
             has_profile: true,
           },
           {
@@ -901,8 +901,8 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: tenantA,
             location: "Lima",
             mission_field: "Andes",
-            full_name: null,
-            display_name: null,
+            full_name: "Party Blank",
+            display_name: "Party Blank",
             has_profile: true,
           },
           {
@@ -910,8 +910,8 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: tenantA,
             location: "Bangkok",
             mission_field: "Southeast Asia",
-            full_name: null,
-            display_name: null,
+            full_name: "Party Unlinked Heron",
+            display_name: "Party Unlinked Heron",
             has_profile: false,
           },
           {
@@ -1158,7 +1158,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(writeDenied).toEqual({ ok: false, code: "42501" });
     });
 
-    it("public.member_care_directory_rows resolves linked profiles through account_links without referencing missionaries.profile_id", async () => {
+    it("public.member_care_directory_rows names linked and unlinked workers from the Party without referencing missionaries.profile_id", async () => {
       const def = await admin.query(
         "select pg_get_functiondef(p.oid) as def from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'member_care_directory_rows'",
       );
@@ -1197,14 +1197,14 @@ describe.skipIf(!ADMIN_URL)(
       const byId = new Map(res.value.rows.map((r) => [r.id, r]));
       expect(byId.get(linkOnlyWorkerA)).toEqual({
         id: linkOnlyWorkerA,
-        full_name: "Link Only Full",
-        display_name: "Link Only",
-        first_name: "Link",
-        last_name: "Only",
+        full_name: "Party Link Only",
+        display_name: "Party Link Only",
+        first_name: null,
+        last_name: null,
       });
       expect(byId.get(unlinkedWorkerA)).toEqual({
         id: unlinkedWorkerA,
-        full_name: null,
+        full_name: "Party Unlinked Heron",
         display_name: "Party Unlinked Heron",
         first_name: null,
         last_name: null,

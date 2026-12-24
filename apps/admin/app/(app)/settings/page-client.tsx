@@ -15,11 +15,13 @@ import {
 } from "@asym/ui/components/shadcn/item";
 import {
   BookOpen,
+  Library,
   ChevronRight,
   CreditCard,
   Landmark,
   LayoutTemplate,
   Mail,
+  ShieldCheck,
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -50,6 +52,14 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
         href: "/settings/starting-guide",
         icon: BookOpen,
         requiredCapability: "workspace_guide.manage",
+      },
+      {
+        title: "Resource library",
+        description:
+          "Links to pages, videos and files that missionaries can find under Resources.",
+        href: "/settings/resource-library",
+        icon: Library,
+        requiredCapability: "workspace_resources.manage",
       },
     ],
   },
@@ -83,6 +93,14 @@ const SECTIONS: { title: string; items: AdminDestination[] }[] = [
           "Every fund a gift can name, what donors see about your organization’s own funds, and the shortcuts staff use.",
         href: "/settings/funds",
         icon: Landmark,
+        requiredCapability: "contributions.manage_settings",
+      },
+      {
+        title: "Refund & Correction Approval Policy",
+        description:
+          "Who must approve a refund or a correction, and above which amount a second person is needed.",
+        href: "/settings/approval-policy",
+        icon: ShieldCheck,
         requiredCapability: "contributions.manage_settings",
       },
     ],

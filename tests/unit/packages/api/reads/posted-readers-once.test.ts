@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { staffGiverRows } from "../../../../../packages/api/tests/fixtures/staff-giver-readers";
 import {
   createFakeSupabaseClient,
   FAKE_SUPABASE_URL,
@@ -35,6 +36,7 @@ import {
 import { staffReportAnswer } from "../admin/staff-report-document";
 import type { Row as PortalRow } from "../donor-portal/portal-admin-fake";
 import { fixtureGiftPage } from "../donor-portal/portal-admin-fake";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "dashboard-fixture");
@@ -454,6 +456,10 @@ function createFakeClient(
         });
       }
 
+      if (fn === "missionary_monthly_support") {
+        return Promise.resolve({ data: NO_MONTHLY_SUPPORT, error: null });
+      }
+
       if (fn === "missionary_own_donor_activities") {
         const rows = rpcHandlers.missionary_workspace_activities?.(args) ?? [];
 
@@ -548,6 +554,12 @@ function createFakeClient(
       }
 
       const handler = rpcHandlers[fn];
+
+      const givers = handler ? undefined : staffGiverRows(fn, tables, args);
+
+      if (givers) {
+        return new FakeQuery(givers);
+      }
 
       if (!handler) {
         throw new Error(`Unregistered RPC ${fn}`);

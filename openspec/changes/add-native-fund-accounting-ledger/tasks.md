@@ -1,7 +1,9 @@
 # Tasks
 
-Nothing here is built. Every group is test-first: write the failing test, then the
-code. Each group ships its commands together with the finance screens that use them.
+Only tasks 1.1, 1.2 and 2.1 are built, and the parts of 2.2 and 2.3 that they name. No entity can start Native books yet: the one
+readiness answer (`private.native_books_can_start`) stays "no" until the books can be
+used. Every group is test-first: write the failing test, then the code. Each group
+ships its commands together with the finance screens that use them.
 
 **Groups 1 to 9 are the first release.** With them a bookkeeper can keep one U.S.
 dollar entity's books in Core for a year and close it. **Groups 10 to 17 are later
@@ -16,13 +18,13 @@ only what the ledger needs.
 
 Needs the accounting root (#1041).
 
-- [ ] 1.1 Add Core's ledger as a third kind of Accounting Destination beside a
+- [x] 1.1 Add Core's ledger as a third kind of Accounting Destination beside a
       QuickBooks company and a Xero organization (#1047, #1048). It takes the same
       dated, non-overlapping place on the root. Whichever of this task, #1047 and
       #1048 comes first adds the destination record to #1041's root. This task waits
       for neither connection. A Legal Entity without a destination is Not managed in
       Core. Add no second register of books or of writers.
-- [ ] 1.2 Make starting Native books an act of a person with finance authority, for
+- [x] 1.2 Make starting Native books an act of a person with finance authority, for
       one Legal Entity, and prove that its neighbours are untouched. Race approving
       a start against abandoning it, in both orders. Refuse an entity with foreign
       items, an unconfirmed field office or another basis, and until group 16 ships
@@ -47,7 +49,7 @@ Needs the accounting root (#1041).
 
 Needs the accounting policy (#1052).
 
-- [ ] 2.1 Offer a starter chart of accounts that finds every account by its role,
+- [x] 2.1 Offer a starter chart of accounts that finds every account by its role,
       from the confirmed policy version. Add to #1052's policy version the choices that
       ADR-0246 lists for Native books, the year-end exception standard, and the amount
       above which uncorrected differences are referred. For QuickBooks and Xero
@@ -56,9 +58,13 @@ Needs the accounting policy (#1052).
 - [ ] 2.2 Use Giving's Funds with their live restriction class, and add only what
       accounting needs: the program Fund for a missionary's support (#1055), and
       board designations. The mapping has no provider binding and does not wait for
-      a Posting Profile.
+      a Posting Profile. The live Funds and the board designations are built. Built with
+      #1055: Finance chooses the program Fund of each missionary, and every other
+      Designation resolves to its own Fund. Not built: posting a missionary's gift, which
+      also needs #1053 and #696.
 - [ ] 2.3 Hold what depends on a policy that nobody has confirmed, and tell Finance.
-      Test both the refusal and the posting.
+      Test both the refusal and the posting. The refusal is built and tested through
+      the one admission every posting will ask; the posting half comes with group 4.
 
 ## 3. Periods and close
 
@@ -127,7 +133,9 @@ and 6.1.
       for one that has gifts in Core and never kept books, and for one starting from
       nothing. The organization's accountant or finance authority approves. Until
       group 10 ships, carry amounts owed to vendors at the opening in an ordinary
-      accrued-expenses account, with the list of unpaid bills as evidence.
+      accrued-expenses account, with the list of unpaid bills as evidence. The first
+      slice of 1.2 offers only the first day of the present or the next fiscal year as
+      the opening date. The approver chooses here how often restrictions are released.
 - [ ] 6.2 Book once each: a payout that spans the opening, a refund of an earlier
       gift, a gift staged before the opening and approved after it, and a gift dated
       after the opening date that Giving posted before the opening was approved.

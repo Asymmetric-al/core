@@ -106,7 +106,27 @@ const readOfferedStartingGuide =
 const readOfferedStartingGuideReason =
   "AL-2147: a missionary reads the starting guide their organization offers. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers with the offered release's text or not_offered, never a draft, an earlier release or who wrote it; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
 
+const readOfferedResource =
+  "tenant_guard.read_offered_resource(p_tenant_id uuid, p_resource_id uuid)";
+
+const readOfferedResourceReason =
+  "AL-2145: a missionary opens one resource of their organization's library. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers with the current publication's text when its audience names missionaries, and with one not_available answer for a withdrawn, unpublished, staff-only or unknown id; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
+const readOfferedResources =
+  "tenant_guard.read_offered_resources(p_tenant_id uuid, p_search text, p_category text, p_after_title text, p_after_id uuid, p_limit integer)";
+
+const readOfferedResourcesReason =
+  "AL-2145: a missionary searches their organization's resource library. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. Search, categories, totals and the next page come only from current publications whose audience names missionaries, never from a draft or a withdrawn one; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
 export const reviewedOwnMinistry = Object.freeze({
+  [readOfferedResource]: Object.freeze({
+    reason: readOfferedResourceReason,
+    digest: "72558097c012bffb8f6c0219b70b0ea6ca6e7f05b89b0907e0376dea64802ec0",
+  }),
+  [readOfferedResources]: Object.freeze({
+    reason: readOfferedResourcesReason,
+    digest: "7aff2ced4e93573fa672d319ab2136a3597ce947828c4c24eb75d3f01a2cd858",
+  }),
   [readOfferedStartingGuide]: Object.freeze({
     reason: readOfferedStartingGuideReason,
     digest: "198d764b4c7c5e0639907a821e3fc7ef5a5b049278ea99b00492183f46b7331f",
@@ -142,6 +162,14 @@ export const reviewedOwnMinistry = Object.freeze({
 });
 
 export const ownMinistryEntries = Object.freeze([
+  Object.freeze({
+    function: readOfferedResource,
+    reason: readOfferedResourceReason,
+  }),
+  Object.freeze({
+    function: readOfferedResources,
+    reason: readOfferedResourcesReason,
+  }),
   Object.freeze({
     function: readOfferedStartingGuide,
     reason: readOfferedStartingGuideReason,
@@ -512,6 +540,12 @@ const reviewedRecurringDonorDigests = Object.freeze({
     "2532ef3c333d13655a4b20981c4fb1063665fc1a138d336b3fb0164f2ce544c2",
   "tenant_guard.skip_recurring_gift(p_tenant uuid, p_group uuid, p_date date, p_rev integer, p_key text)":
     "115f4e6756d267fc1736c37aeb66e4e43a0b5e37decdb494ab2e72ce1280d51e",
+  "tenant_guard.pause_recurring_gift(p_tenant uuid, p_group uuid, p_starts_on date, p_resumes_on date, p_rev integer, p_key text)":
+    "a97f8503176c84b55855d381acdd94622e5c253b4a8298e1d7762a94cdd5e68d",
+  "tenant_guard.preview_recurring_pause(p_tenant uuid, p_group uuid, p_action text, p_resumes_on date)":
+    "9311d3f8e3580d4fb45c45f0362e118cfb446539c0a5852fcd6e1f759969892e",
+  "tenant_guard.resume_recurring_gift(p_tenant uuid, p_group uuid, p_ends_on date, p_rev integer, p_key text)":
+    "096a5d686ce3ed9fe18c844aebda96f18ec1c3b0fc84c5141805971dd5157c53",
 });
 
 export function protectedEntry(command, frame, outerBlockHasHandler) {

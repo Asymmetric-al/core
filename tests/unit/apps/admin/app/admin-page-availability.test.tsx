@@ -99,9 +99,11 @@ test("links only to administration pages that exist", () => {
   expect(links.map((link) => link.getAttribute("href"))).toEqual([
     "/settings/teams",
     "/settings/starting-guide",
+    "/settings/resource-library",
     "/settings/integrations/resend",
     "/settings/payments",
     "/settings/funds",
+    "/settings/approval-policy",
     "/settings/sites",
   ]);
 

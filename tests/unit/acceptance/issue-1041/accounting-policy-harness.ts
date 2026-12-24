@@ -45,7 +45,11 @@ export const COMBINATIONS = [
   { refunds: SEPARATE, lost_disputes: SEPARATE },
 ] as const;
 
-export type Org = Awaited<ReturnType<typeof oneEntityTenant>>;
+export interface Org {
+  tenant: string;
+  entity: string;
+  finance: Staff;
+}
 
 const ARGUMENTS = {
   read_accounting_policy: [
@@ -152,8 +156,8 @@ export function policyServiceFor(
   );
 }
 
-export async function startedOrg(db: Client) {
-  const org = await oneEntityTenant(db);
+export async function startedOrg(db: Client, given?: Org) {
+  const org = given ?? (await oneEntityTenant(db));
 
   const { data } = await callDoorway(
     db,

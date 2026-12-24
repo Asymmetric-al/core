@@ -1,0 +1,386 @@
+import { ANSWERS, NATIVE_POLICY } from "../issue-3702/native-books-answers";
+import { seededRow } from "./foreign-id-organizations";
+import type { Organization } from "./foreign-id-organizations";
+import type { Json } from "@asym/database/types";
+
+export type JsonArgument =
+  | { names: (organization: Organization) => Json }
+  | { namesNoRow: string; value: Json };
+
+const idOf = (organization: Organization, name: string) =>
+  String(seededRow(organization, name).id);
+
+const uploadedImage = (organization: Organization) => [
+  {
+    type: "image",
+    url: `/api/media/${idOf(organization, "missionary photo")}`,
+  },
+];
+
+const fundCorrection = (organization: Organization) => ({
+  fundId: idOf(organization, "public.funds"),
+  lineId: idOf(organization, "public.posted_gift_lines"),
+});
+
+const tableLayout: JsonArgument = {
+  namesNoRow:
+    "A saved table layout: the command stores it and looks nothing up",
+  value: {},
+};
+
+const templateBinding: JsonArgument = {
+  namesNoRow: "A family key, a variant key and merge tag names",
+  value: {
+    family_key: "sweep",
+    variant_key: "default",
+    required_merge_tags: [],
+  },
+};
+
+const reportFilters: JsonArgument = {
+  namesNoRow:
+    "Accepts only search, fundKind and purpose, and refuses other keys",
+  value: {},
+};
+
+const receiptSnapshot: JsonArgument = {
+  namesNoRow:
+    "A record of what the staff person saw, stored and never looked up",
+  value: {},
+};
+
+const automationPart = (value: Json): JsonArgument => ({
+  namesNoRow: "A rule definition: the command stores it and looks nothing up",
+  value,
+});
+
+const accountingChoices: JsonArgument = {
+  namesNoRow:
+    "Answers to the accounting policy questions, and other keys are refused",
+  value: NATIVE_POLICY,
+};
+
+const deductibilityAnswer: JsonArgument = {
+  namesNoRow: "A tax deductibility answer, checked by its shape",
+  value: { deductibility_policy: "fully_deductible" },
+};
+
+const jsonArguments = {
+  "activate_accounting_fund_mapping.changes": {
+    names: (organization) => [
+      {
+        missionary_id: idOf(organization, "public.missionaries"),
+        fund_id: idOf(organization, "public.funds"),
+      },
+    ],
+  },
+  "adopt_recurring_invoice_case.lines": {
+    names: (organization) => [
+      {
+        line_id: idOf(organization, "public.recurring_lines"),
+        amount_cents: 1,
+      },
+    ],
+  },
+  "append_eve_audit_event.event": {
+    names: (organization) => ({
+      runId: idOf(organization, "public.eve_run_summaries"),
+      action: "sweep.checked",
+      policyId: "sweep-policy",
+      policyStatus: "active",
+      result: "succeeded",
+      decisionSummary: "Recorded by the foreign ID sweep",
+    }),
+  },
+  "append_eve_shared_context_claim.claim": {
+    names: (organization) => ({
+      ...seededRow(organization, "public.eve_shared_context_claims"),
+      id: null,
+      created_at: null,
+      relationship: "supports",
+      related_claim_ids: [
+        idOf(organization, "public.eve_shared_context_claims"),
+      ],
+    }),
+  },
+  "append_eve_shared_context_claim.conflict": {
+    names: (organization) => ({
+      ...seededRow(organization, "public.eve_shared_context_conflicts"),
+      id: null,
+      claim_ids: [idOf(organization, "public.eve_shared_context_claims")],
+    }),
+  },
+  "apply_posted_gift_item.proposal": { names: fundCorrection },
+  "change_imports_switch.gates": {
+    namesNoRow: "Names of safety checks and of the switch each belongs to",
+    value: [],
+  },
+  "checkout_giving_config.targets": {
+    names: (organization) => [{ fund_id: idOf(organization, "public.funds") }],
+  },
+  "close_eve_launch_canary.results": {
+    namesNoRow: "Six named true or false results, and other keys are refused",
+    value: {
+      state_visible: true,
+      trigger_gate_current: true,
+      audit_recorded: true,
+      budget_enforced: true,
+      notification_safe: true,
+      non_destructive_canary: true,
+    },
+  },
+  "commit_import.expected": {
+    namesNoRow: "The row counts of the reviewed import, compared as one value",
+    value: {},
+  },
+  "confirm_accounting_policy.choices": accountingChoices,
+  "correct_posted_gift.proposal": { names: fundCorrection },
+  "create_crm_table_named_view.settings": tableLayout,
+  "create_email_template.binding": templateBinding,
+  "create_email_template.payload": {
+    namesNoRow: "Template text and design: the command looks nothing up",
+    value: {
+      name: "Sweep template",
+      builder: "react_email",
+      design_json: {},
+    },
+  },
+  "create_eve_launch_manifest.document": {
+    namesNoRow: "A release description checked by its shape and content hash",
+    value: {},
+  },
+  "create_eve_model_policy_draft.policy": {
+    namesNoRow: "Model names and limits checked by their shape",
+    value: {},
+  },
+  "create_pdf_template.payload": {
+    names: (organization) => ({
+      name: "Sweep template",
+      design: {},
+      native_template_current_draft_version_id: idOf(
+        organization,
+        "public.pdf_template_versions",
+      ),
+    }),
+  },
+  "duplicate_email_template.binding": templateBinding,
+  "evaluate_eve_model_policy_draft.eval_summary": {
+    namesNoRow: "Ignored: the command evaluates the stored policy itself",
+    value: {},
+  },
+  "ministry_update_asset_ids.media": {
+    namesNoRow: "The function reads only its own arguments and opens no table",
+    value: [],
+  },
+  "missionary_task_command.patch": {
+    names: (organization) => ({
+      title: "Sweep task",
+      status: "not_started",
+      donor_id: idOf(organization, "public.donors"),
+    }),
+  },
+  "missionary_task_command.place": {
+    names: (organization) => ({
+      before_id: idOf(organization, "other task"),
+      after_id: null,
+    }),
+  },
+  "missionary_task_page.after": {
+    names: (organization) => ({
+      done: false,
+      sort: -1,
+      created: "2100-01-01T00:00:00Z",
+      id: idOf(organization, "other task"),
+    }),
+  },
+  "prepare_native_books.answers": {
+    namesNoRow:
+      "Answers from a closed list and an opening date, and other keys are refused",
+    value: ANSWERS,
+  },
+  "read_accounting_policy.choices": accountingChoices,
+  "record_eve_governance_decision.record": {
+    names: (organization) => ({
+      id: idOf(organization, "public.eve_run_summaries"),
+      action: "sweep.checked",
+      decision: "allowed",
+      reason: "Recorded by the foreign ID sweep",
+      status: "completed",
+    }),
+  },
+  "request_contribution_change.proposal": { names: fundCorrection },
+  "request_gift_refund.lines": {
+    names: (organization) => ({
+      [idOf(organization, "public.posted_gift_lines")]: 1,
+    }),
+  },
+  "request_receipt_resend.evidence": {
+    names: (organization) => ({
+      expectedFactsVersion: 1,
+      kind: "provider_case",
+      reference: idOf(organization, "public.payment_event_cases"),
+      identifier: String(
+        seededRow(organization, "receipt delivery").idempotency_key,
+      ),
+    }),
+  },
+  "request_receipt_resends.confirmation": receiptSnapshot,
+  "request_receipt_resends.items": {
+    names: (organization) => [
+      {
+        donation_id: idOf(organization, "public.donations"),
+        staged_gift_id: idOf(organization, "public.staged_gifts"),
+      },
+    ],
+  },
+  "request_receipt_resends.preview": receiptSnapshot,
+  "request_receipt_resends.selection": receiptSnapshot,
+  "request_site_publish.navigation_body": {
+    names: (organization) => ({
+      href: `/workers/${idOf(organization, "public.missionaries")}`,
+    }),
+  },
+  "request_site_publish.page_body": {
+    names: (organization) => ({
+      href: `/workers/${idOf(organization, "public.missionaries")}`,
+    }),
+  },
+  "resolve_eve_shared_context_conflict.resolution": {
+    names: (organization) => ({
+      conflict_id: idOf(organization, "public.eve_shared_context_conflicts"),
+      selected_claim_ids: [
+        idOf(organization, "public.eve_shared_context_claims"),
+      ],
+      policy_id: "sweep-policy",
+      evidence: [{ note: "observed" }],
+      outcome: "resolved",
+    }),
+  },
+  "record_data_import_columns.columns": {
+    namesNoRow: "Column numbers, headings and field keys: nothing is looked up",
+    value: [],
+  },
+  "resolve_parked_provider_work.lines": {
+    names: (organization) => [
+      { fund_id: idOf(organization, "public.funds"), amount_cents: 1 },
+    ],
+  },
+  "restore_email_template_version.binding": templateBinding,
+  "review_staged_gift_allocations.allocations": {
+    names: (organization) => [
+      {
+        fund_id: idOf(organization, "public.funds"),
+        amount: organization.cents,
+      },
+    ],
+  },
+  "save_crm_tenant_table_default.settings_patch": tableLayout,
+  "save_crm_user_table_preference.settings_patch": tableLayout,
+  "save_ministry_update.media": { names: uploadedImage },
+  "save_mission_control_automation_rule.actions": automationPart([]),
+  "save_mission_control_automation_rule.conditions": automationPart([]),
+  "save_mission_control_automation_rule.trigger": automationPart({}),
+  "save_workspace_guide_draft.draft": {
+    namesNoRow: "The text of the guide, stored and never looked up",
+    value: { title: "Sweep guide", introduction: "", suggestions: [] },
+  },
+  "save_workspace_resource_draft.draft": {
+    namesNoRow: "The text of the resource, stored and never looked up",
+    value: {
+      title: "Sweep resource",
+      description: "",
+      link: "",
+      category: "",
+      language: "",
+      format: "",
+      size: "",
+      audience: [],
+    },
+  },
+  "set_fund_deductibility.answer": deductibilityAnswer,
+  "set_gift_line_deductibility.answer": deductibilityAnswer,
+  "set_recurring_pm.card": {
+    names: (organization) => ({
+      setup_intent_id: String(
+        seededRow(organization, "public.recurring_pm_setups").setup_intent_id,
+      ),
+    }),
+  },
+  "staff_giving_report.filters": reportFilters,
+  "staff_giving_report_members.filters": reportFilters,
+  "staff_giving_report_snapshot.filters": {
+    names: (organization) => ({ fundId: idOf(organization, "worker fund") }),
+  },
+  "stage_data_import_rows.rows": {
+    namesNoRow: "Checked file rows: stored by their number, nothing looked up",
+    value: [],
+  },
+  "submit_ministry_update.media": { names: uploadedImage },
+  "support_send_reply.attachments": {
+    namesNoRow: "File name, type, size and address, stored on the new message",
+    value: [],
+  },
+  "support_send_reply.body_json": {
+    namesNoRow: "The text of the reply, stored on the new message",
+    value: {},
+  },
+  "update_crm_table_named_view.settings": tableLayout,
+  "update_donor_portal_profile.donor_patch": {
+    names: (organization) => ({
+      avatar_asset_id: idOf(organization, "donor photo"),
+    }),
+  },
+  "update_donor_portal_profile.profile_patch": {
+    namesNoRow: "The caller's own name and phone fields",
+    value: { first_name: "Sweep" },
+  },
+  "update_email_template.binding": templateBinding,
+  "update_email_template.patch": {
+    namesNoRow: "Template text and design, and other keys are refused",
+    value: { name: "Sweep template" },
+  },
+  "update_missionary_partner.patch": {
+    namesNoRow: "Contact fields of the partner named by the ID argument",
+    value: { phone: "555-0100" },
+  },
+  "update_own_profile.missionary_patch": {
+    namesNoRow: "The caller's own phone, location, field and social links",
+    value: {},
+  },
+  "update_own_profile.profile_patch": {
+    names: (organization) => ({
+      avatar_url: `https://files.example.test/storage/v1/object/public/profiles/avatars/${organization.side.tenant}/${organization.staff.user}/face.png`,
+    }),
+  },
+  "update_pdf_template.patch": {
+    names: (organization) => ({
+      native_template_current_draft_version_id: idOf(
+        organization,
+        "public.pdf_template_versions",
+      ),
+    }),
+  },
+  "upsert_tenant_email_settings.settings": {
+    namesNoRow: "Sender names, addresses and an encrypted key",
+    value: {
+      default_from_email: "sweep@example.test",
+      default_from_name: "Sweep",
+      resend_api_key_encrypted: "sealed",
+      resend_api_key_hint: "1234",
+    },
+  },
+  "upsert_workflow_notification_policy.overrides": {
+    namesNoRow: "Two lists of workflow names, and other keys are refused",
+    value: {},
+  },
+  "write_missionary_task.patch": {
+    names: (organization) => ({
+      title: "Sweep task",
+      donor_id: idOf(organization, "public.donors"),
+    }),
+  },
+} satisfies Record<string, JsonArgument>;
+
+export const JSON_ARGUMENTS = new Map<string, JsonArgument>(
+  Object.entries(jsonArguments),
+);

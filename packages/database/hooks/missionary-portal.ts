@@ -32,6 +32,15 @@ export type MissionaryPortalTask = {
   } | null;
 };
 
+const supportBesideSchema = z.object({
+  partnerCount: z.number(),
+  monthly: z
+    .array(z.object({ currency: z.string(), cents: z.number() }))
+    .nullable(),
+});
+
+type SupportBeside = z.infer<typeof supportBesideSchema>;
+
 export type MissionaryPortalSnapshot = {
   profile?: {
     id?: string;
@@ -57,6 +66,9 @@ export type MissionaryPortalSnapshot = {
     recurringCurrency?: string | null;
     /** Partners with an active recurring gift, anonymous ones included. */
     monthlyPartnerCount?: number;
+    unnamedMonthlyPartnerCount?: number;
+    pausedSupport?: SupportBeside;
+    uncollectedSupport?: SupportBeside;
     percentFunded?: number | null;
     activeDonorCount?: number;
     giftCount?: number;
@@ -162,6 +174,9 @@ const missionaryPortalSnapshotSchema: z.ZodType<MissionaryPortalSnapshot> =
         recurringMonthlyCents: z.number().nullish(),
         recurringCurrency: z.string().nullish(),
         monthlyPartnerCount: z.number().optional(),
+        unnamedMonthlyPartnerCount: z.number().optional(),
+        pausedSupport: supportBesideSchema.optional(),
+        uncollectedSupport: supportBesideSchema.optional(),
         percentFunded: z.number().nullish(),
         activeDonorCount: z.number().optional(),
         giftCount: z.number().optional(),

@@ -34,7 +34,12 @@ async function respond(
         error.code === "42501" || error.code === "P0002" ? 403 : 409;
 
       return NextResponse.json(
-        { error: "Import request refused." },
+        {
+          error:
+            error.message === "people_import_running"
+              ? "A People import is running. Try again when it's done."
+              : "Import request refused.",
+        },
         { headers, status },
       );
     }

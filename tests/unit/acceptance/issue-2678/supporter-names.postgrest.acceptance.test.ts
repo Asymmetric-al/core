@@ -184,6 +184,7 @@ const as = (who: Person, role: CallerRole) => {
 
 function request(method: string, path: string, body?: unknown) {
   const headers = new Headers({
+    "idempotency-key": randomUUID(),
     "x-asym-role-class": currentRole,
     "x-asym-tenant": TA,
     "x-asym-assignment": assignment[currentWho],
@@ -769,6 +770,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           await task.PATCH(
             request("PATCH", `/api/missionary/tasks/${id.tR}`, {
               title: "Follow up again",
+              expectedVersion: 1,
             }),
             { params: Promise.resolve({ taskId: id.tR }) },
           ),

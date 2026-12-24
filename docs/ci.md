@@ -346,25 +346,26 @@ production-targeting push always select full mode:
 9. `verify:oracles` (every oracle law cites accepted text that still holds its quoted clause; companions and gap ledgers are well formed)
 10. `verify:down-sql-ownership`
 11. `verify:migration-expand-only`
-12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
-13. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
-14. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects. The [integrity job](#integrity) describes the checks and how to refresh the inventory.
-15. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
-16. `verify:comments` (no new source comment text or additional copies of an existing comment in a file, and `tooling/eslint-config/comment-baseline.json` matches the tree)
-17. `verify:ui-suppressions` (the shadcn allowance for each file and rule cannot grow)
-18. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
-19. `verify:data-boundary`
-20. `verify:cms-public-sole-entry`
-21. `verify:cms-override-inventory`
-22. `verify:workspace-contract`
-23. `verify:bun-lock-drift`
-24. `verify:eslint`
-25. `verify:shadcn-config`
-26. `typecheck`
-27. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
-28. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
-29. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
-30. `test:oracles` (the oracle laws with the fixed seed), as its own stage
+12. `verify:migration-file-rules` (each migration newer than its cut-off that runs its own transaction carries the runbook's "Recovery." paragraph, and each bounds its lock waits with a `lock_timeout` of at most five seconds)
+13. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
+14. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
+15. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects. The [integrity job](#integrity) describes the checks and how to refresh the inventory.
+16. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
+17. `verify:comments` (no new source comment text or additional copies of an existing comment in a file, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+18. `verify:ui-suppressions` (the shadcn allowance for each file and rule cannot grow)
+19. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
+20. `verify:data-boundary`
+21. `verify:cms-public-sole-entry`
+22. `verify:cms-override-inventory`
+23. `verify:workspace-contract`
+24. `verify:bun-lock-drift`
+25. `verify:eslint`
+26. `verify:shadcn-config`
+27. `typecheck`
+28. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
+29. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
+30. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+31. `test:oracles` (the oracle laws with the fixed seed), as its own stage
 
 The shadcn upstream review (`bun run verify:shadcn-diff`) is not a preflight
 stage or a GitHub check. It compares every installed component with the public
@@ -395,7 +396,8 @@ without the network:
 3. `verify:phase25-spec`, `verify:phase27-spec`, `verify:phase28-spec`
    (scoped)
 4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
-5. `verify:down-sql-ownership`, `verify:migration-expand-only` (scoped)
+5. `verify:down-sql-ownership`, `verify:migration-expand-only`,
+   `verify:migration-file-rules` (scoped)
 6. `verify:module-mocks`, `verify:typescript-programs`
 7. `lint`, scoped to the change (see below)
 8. `verify:ui-suppressions`, `verify:service-role-clients`, `verify:data-boundary`,
@@ -612,6 +614,8 @@ bun run openspec:validate
   holds its quoted clause, each oracle has its companion file, and each gap
   ledger is well formed; it runs no law), `bun run verify:down-sql-ownership`,
   `bun run verify:migration-expand-only -- --require-base`,
+  `bun run verify:migration-file-rules` (each new migration that runs its own
+  transaction names its recovery, and each bounds its lock waits),
   `bun run verify:supabase-client-inventory` (every Supabase client factory,
   wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/`
   matches `tooling/quality/supabase-client-inventory.json`; regenerate it with
@@ -753,7 +757,7 @@ workspace.
 - _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes `supabase/migrations/`, `supabase/seed.sql`, the Payload migrations in `apps/admin/src/migrations/` or a `*.realstack*.test.ts` file. `compilation-plan` decides, and asks for the job when it cannot read the change; the job then runs the schema-wide suites only. The job is skipped everywhere else.
 - _Gate:_ `ci-gate` needs it. When the plan asked for it, or gave no clear answer, any result but `success` fails `ci-gate`, so the change cannot join the queue.
 - _Why it exists:_ In the week to 23 December 2026, all 29 failed merge queue runs of `ci-integration.yml` failed in a database job. This check would have stopped 18 of them on the pull request. Most came from a new function or table missing from a list that a schema-wide suite keeps (AL-3450).
-- _Time:_ Preparing the database takes about two minutes and the schema-wide suites about half a minute on GitHub. A change that edits more than 40 suites leaves those to the merge queue.
+- _Time:_ Preparing the database takes about two minutes and the schema-wide suites about half a minute on GitHub. In its first ten hours, 78 runs took a median of 3.7 minutes. The longest took 24, of which one edited suite, `schema-fingerprint.realstack`, took 12. That suite is in `SLOW_SUITES` and is left to the merge queue. So are the edited suites of a change that edits more than 40.
 - _What it does not cover:_ Suites the change does not edit, a change only to a helper or script that a suite reads, and one suite that leaves rows for another. The merge queue runs every suite.
 - _Keeping the list:_ Add a suite when it reads the whole catalog, takes a few seconds and needs no other suite to run first. A suite missing from the list is still run by the merge queue. `tests/unit/scripts/database-suites-for-change.test.ts` fails when a listed suite is gone or no queue job runs it.
 - _Debug locally:_ Commit the change, set `DATABASE_URL`, `TENANT_GUARD_IT_ADMIN_DATABASE_URL` and `RELEASE_IT_ADMIN_DATABASE_URL` to a migrated and seeded throwaway database, and run `node scripts/verify/database-suites-for-change.mjs --base origin/develop`. It refuses a database that is not marked `disposable`, because the suites change rows outside their own fixtures. It compares commits, so it does not see an edit you have not committed.

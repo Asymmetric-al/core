@@ -39,6 +39,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { z } from "zod";
 
+import { GiftApprovalRule, asksSecondApprover } from "./gift-approval-rule";
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 import { PostedGiftChangeHistory } from "./posted-gift-change-history";
 import { runDetached } from "../_lib/route-guards";
@@ -548,6 +549,7 @@ function RequestForm({
   const [confirmation, setConfirmation] = useState<{
     checked: boolean;
     revision: number | undefined;
+    direct?: boolean;
   }>({ checked: false, revision: undefined });
 
   const [lineId, setLineId] = useState("");
@@ -557,7 +559,6 @@ function RequestForm({
   );
 
   const sending = useRef(false);
-  const direct = gift.directActions.includes(action);
 
   const lineAction =
     action === "fund_correction" || action === "designation_correction";
@@ -570,6 +571,10 @@ function RequestForm({
   const amountCents = numeric
     ? parseProposalAmount(value, gift.currency)
     : null;
+
+  const direct =
+    gift.directActions.includes(action) &&
+    !asksSecondApprover(gift, action, amountCents);
 
   const amountProblem = numeric
     ? amountInputProblem(value, gift.currency, amountCents)
@@ -591,6 +596,7 @@ function RequestForm({
   );
 
   const valid =
+    (direct || gift.canRequest) &&
     (!lineAction || Boolean(allocation) || gift.lines.length === 0) &&
     (numeric
       ? amountCents !== null && amountProblem === null
@@ -611,7 +617,9 @@ function RequestForm({
     : null;
 
   const confirmed =
-    confirmation.checked && confirmation.revision === gift.revision;
+    confirmation.checked &&
+    confirmation.revision === gift.revision &&
+    confirmation.direct === direct;
 
   if (confirmation.checked && !confirmed) {
     setConfirmation({ checked: false, revision: undefined });
@@ -754,6 +762,11 @@ function RequestForm({
             </SelectContent>
           </Select>
         </Field>
+        <GiftApprovalRule
+          gift={gift}
+          action={action}
+          blocked={!direct && !gift.canRequest}
+        />
         {action !== "imported_void" && (
           <Field data-invalid={Boolean(amountProblem)}>
             <FieldLabel htmlFor={`${id}-value`}>
@@ -849,7 +862,7 @@ function RequestForm({
             if (!retryBody) {
               setConfirmation(
                 checked
-                  ? { checked: true, revision: gift.revision }
+                  ? { checked: true, revision: gift.revision, direct }
                   : { checked: false, revision: undefined },
               );
             }

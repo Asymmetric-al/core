@@ -359,21 +359,25 @@ describe("Mission Control destinations by role", () => {
   });
 
   it.each([
-    ["people.manage_members", "/settings/teams"],
-    ["payments.manage_account", "/settings/payments"],
-    ["contributions.manage_settings", "/settings/funds"],
-    ["sites.manage", "/settings/sites"],
-    ["workspace_guide.manage", "/settings/starting-guide"],
+    ["people.manage_members", ["/settings/teams"]],
+    ["payments.manage_account", ["/settings/payments"]],
+    [
+      "contributions.manage_settings",
+      ["/settings/funds", "/settings/approval-policy"],
+    ],
+    ["sites.manage", ["/settings/sites"]],
+    ["workspace_guide.manage", ["/settings/starting-guide"]],
+    ["workspace_resources.manage", ["/settings/resource-library"]],
   ])(
-    "offers a holder of %s alone just that page of Administration (FR-67)",
-    (capability, href) => {
+    "offers a holder of %s alone just the pages it opens in Administration (FR-67)",
+    (capability, pages) => {
       const administration = getNavItemsByRole("staff", [capability]).find(
         (item) => item.id === "admin",
       );
 
       expect(administration?.items?.map((sub) => sub.href)).toEqual([
         "/settings",
-        href,
+        ...pages,
       ]);
     },
   );

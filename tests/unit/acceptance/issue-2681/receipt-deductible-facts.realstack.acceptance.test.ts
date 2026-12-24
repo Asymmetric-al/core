@@ -448,6 +448,10 @@ describe.skipIf(!ADMIN_URL)("AL-578: what a receipt states and why", () => {
           linesOf(first.lines).map((line, index) => ({
             ...line,
             amount_cents: amounts[index],
+            deductibility: {
+              ...readRow(line.deductibility),
+              is_shared: item.lines[index]?.shared ?? false,
+            },
           })),
           amounts.reduce((sum, amount) => sum + amount, 0),
         );

@@ -13,6 +13,7 @@ import {
 } from "vitest";
 
 import { GET as accounting } from "../../../../apps/admin/app/api/admin/accounting/route";
+import { GET as approvalPolicy } from "../../../../apps/admin/app/api/admin/contribution-operations/policy/route";
 import { GET as contributions } from "../../../../apps/admin/app/api/admin/contributions/route";
 import { GET as crmImports } from "../../../../apps/admin/app/api/admin/crm/imports/route";
 import { GET as crmNotes } from "../../../../apps/admin/app/api/admin/crm/notes/route";
@@ -30,6 +31,7 @@ import { GET as organizationFunds } from "../../../../apps/admin/app/api/admin/o
 import { GET as paymentAccounts } from "../../../../apps/admin/app/api/admin/payment-accounts/route";
 import { GET as posts } from "../../../../apps/admin/app/api/admin/posts/route";
 import { GET as sites } from "../../../../apps/admin/app/api/admin/sites/route";
+import { GET as resourceLibrary } from "../../../../apps/admin/app/api/admin/resource-library/route";
 import { GET as startingGuide } from "../../../../apps/admin/app/api/admin/starting-guide/route";
 import { GET as supportConversations } from "../../../../apps/admin/app/api/admin/support/conversations/route";
 import { GET as supportInboxSettings } from "../../../../apps/admin/app/api/admin/support/inbox-settings/route";
@@ -82,7 +84,9 @@ const PAGE_READS = {
   "/settings/integrations/resend": emailConnection,
   "/settings/payments": paymentAccounts,
   "/settings/funds": organizationFunds,
+  "/settings/approval-policy": approvalPolicy,
   "/settings/sites": sites,
+  "/settings/resource-library": resourceLibrary,
   "/settings/starting-guide": startingGuide,
 } satisfies Record<string, RouteRead>;
 

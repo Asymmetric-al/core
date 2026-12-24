@@ -65,6 +65,7 @@ const paymentAccountBindingRowSchema = z.object({
 });
 
 const providerAccountRowSchema = z.object({
+  id: z.string(),
   provider_account_id: z.string(),
   livemode: z.boolean(),
   payments_compared_at: z.string().nullable(),
@@ -163,10 +164,41 @@ function withComparison(
   };
 }
 
+type PaymentTable =
+  | "payment_account_bindings"
+  | "payment_onboarding_intents"
+  | "payment_provider_accounts";
+
+function selectPaymentRows(
+  client: RequestSessionClient,
+  table: PaymentTable,
+  options: { count?: "exact" },
+) {
+  if (table === "payment_account_bindings") {
+    return client
+      .from("payment_account_bindings")
+      .select(BINDING_COLUMNS, options);
+  }
+
+  if (table === "payment_onboarding_intents") {
+    return client
+      .from("payment_onboarding_intents")
+      .select(
+        "id, legal_entity_id, livemode, version, status, created_at",
+        options,
+      )
+      .eq("status", "open");
+  }
+
+  return client
+    .from("payment_provider_accounts")
+    .select("id, provider_account_id, livemode, payments_compared_at", options);
+}
+
 async function readPaymentRows(
   client: RequestSessionClient,
   tenantId: string,
-  table: "payment_account_bindings" | "payment_onboarding_intents",
+  table: PaymentTable,
 ) {
   const rows = [];
   let after: string | undefined;
@@ -175,20 +207,7 @@ async function readPaymentRows(
   for (;;) {
     const options = after ? {} : { count: "exact" as const };
 
-    const select =
-      table === "payment_account_bindings"
-        ? client
-            .from("payment_account_bindings")
-            .select(BINDING_COLUMNS, options)
-        : client
-            .from("payment_onboarding_intents")
-            .select(
-              "id, legal_entity_id, livemode, version, status, created_at",
-              options,
-            )
-            .eq("status", "open");
-
-    const query = select
+    const query = selectPaymentRows(client, table, options)
       .eq("tenant_id", tenantId)
       .eq("livemode", PROGRAM_LIVEMODE)
       .order("id")
@@ -497,12 +516,17 @@ export function createPaymentAccountsHandlers(
               auth.tenantId,
               "payment_onboarding_intents",
             ),
-            sessionClient
-              .from("payment_provider_accounts")
-              .select("provider_account_id, livemode, payments_compared_at"),
+            readPaymentRows(
+              sessionClient,
+              auth.tenantId,
+              "payment_provider_accounts",
+            ),
           ]);
 
-        const incomplete = bindingsRes.incomplete || intentsRes.incomplete;
+        const incomplete =
+          bindingsRes.incomplete ||
+          intentsRes.incomplete ||
+          accountsRes.incomplete;
 
         const readError =
           entitiesRes.error ??

@@ -1,7 +1,7 @@
 import { sweepAgedPendingContributionRefunds } from "../../admin/contribution-operations/pending-refund-sweep";
 import { trimSignInWindows } from "../../identity/sign-in-limits";
 import { requireWorkflowAdminClient } from "../admin-client";
-import { runChunkEvent } from "../chunk-job";
+import { CHUNK_RETRIES, runChunkEvent } from "../chunk-job";
 import { CHUNK_JOBS } from "../chunk-jobs";
 import { recoverStaleChunks } from "../chunk-recovery";
 import { WORKFLOW_CHUNK_EVENT } from "../events";
@@ -95,7 +95,7 @@ export function createChunkContinuation({
     {
       id: "workflow-chunk-continuation",
       triggers: [{ event: WORKFLOW_CHUNK_EVENT }],
-      retries: 4,
+      retries: CHUNK_RETRIES,
     },
     async ({ event, attempt }) =>
       await run(

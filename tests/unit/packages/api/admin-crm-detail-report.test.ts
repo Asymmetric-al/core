@@ -4,6 +4,7 @@ import {
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { staffGiftReaderRows } from "../../../../packages/api/tests/fixtures/staff-gift-readers";
+import { staffGiverRows } from "../../../../packages/api/tests/fixtures/staff-giver-readers";
 import {
   standardWorker,
   WORKER_NAMES_SELECT,
@@ -200,14 +201,15 @@ const LOCKED_COLUMN = {
   code: "42501",
   details: null,
   hint: null,
-  message: "permission denied for table posted_gifts",
+  message: "permission denied",
 };
 
 function readsLockedColumn(route: string, params: URLSearchParams) {
   return (
-    route === "posted_gifts" &&
-    (params.has("donor_id") ||
-      /\*|\bdonor_id\b/.test(params.get("select") ?? "*"))
+    route === "donor_activities" ||
+    (["posted_gifts", "donor_pledges"].includes(route) &&
+      (params.has("donor_id") ||
+        /\*|\bdonor_id\b/.test(params.get("select") ?? "*")))
   );
 }
 
@@ -258,6 +260,12 @@ function createSupabaseFixture(
       return gifts;
     }
 
+    const rows = staffGiverRows(name, tables, args);
+
+    if (rows) {
+      return rows;
+    }
+
     throw new Error(`Unexpected RPC ${name}`);
   });
 
@@ -275,7 +283,29 @@ function createSupabaseFixture(
 
     if (route.startsWith("rpc/")) {
       const args = await parsePostgrestJsonBody(init, parameters);
-      const rows = rpc(route.slice(4), args);
+      const reader = route.slice(4);
+      const rows = rpc(reader, args);
+      const columns = searchParams.get("select");
+
+      if (columns !== null) {
+        selects.set(reader, [...(selects.get(reader) ?? []), columns]);
+        const selected = new Set(columns.split(",").map((name) => name.trim()));
+
+        const missing = (searchParams.get("order") ?? "")
+          .split(",")
+          .map((sort) => sort.split(".")[0] ?? "")
+          .find((column) => column !== "" && !selected.has(column));
+
+        if (missing !== undefined) {
+          return Response.json(
+            {
+              code: "42703",
+              message: `column record.${missing} does not exist`,
+            },
+            { status: 400 },
+          );
+        }
+      }
 
       return Response.json(readRows(new QueryBuilder(rows), searchParams));
     }
@@ -423,6 +453,41 @@ describe("Phase 5 CRM donor detail and reports", () => {
       }),
     ).rejects.toMatchObject({ status: 404 });
     expect(client.from.mock.calls).toEqual([["donors"]]);
+  });
+
+  it("lists only the commitments and activities whose giver the caller may see", async () => {
+    const [pledge] = baseTables.donor_pledges;
+    const activity = baseTables.donor_activities[1];
+
+    assert.isDefined(pledge);
+    assert.isDefined(activity);
+
+    const detail = await getAdminCrmDonorDetail({
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: createSupabaseFixture({
+        ...baseTables,
+        donor_pledges: [
+          pledge,
+          { ...pledge, id: "pledge-withheld", giver_withheld: true },
+        ],
+        donor_activities: [
+          activity,
+          { ...activity, id: "activity-withheld", giver_withheld: true },
+        ],
+      }).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.timeline.map((entry) => entry.id).toSorted()).toEqual([
+      "activity:activity-1",
+      "gift:donation-1",
+    ]);
+    expect(detail.support).toMatchObject({
+      activeRecurringCommitments: 1,
+      lifetimeGivingCents: 12_500,
+    });
+    expect(JSON.stringify(detail)).not.toContain("withheld");
   });
 
   it("builds donor care detail without making Twenty payment truth", async () => {
@@ -885,9 +950,11 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.donor.ownerAssignmentId).toBe("worker-owner");
     expect(client.rpc.mock.calls.map(([name]) => name).sort()).toEqual([
       "posted_gift_effective_lines_for_staff",
+      "staff_donor_activities",
       "staff_donor_intake_gifts",
       "staff_donor_legacy_gifts",
       "staff_donor_legacy_gifts",
+      "staff_pledge_givers",
       "staff_receipt_delivery_states",
     ]);
     expect(client.selects.get("missionaries")).toEqual([WORKER_NAMES_SELECT]);

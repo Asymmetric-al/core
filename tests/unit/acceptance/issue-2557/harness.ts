@@ -1,0 +1,288 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import type { Json } from "@asym/database/types";
+
+import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
+import type {
+  ImportCaller,
+  ImportCommandPorts,
+} from "../../../../packages/api/src/admin/imports-migration/import-commands";
+import type {
+  CustodyVerdict,
+  FileUpload,
+  ImportOwners,
+  PeopleField,
+} from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
+import type { Saved } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import type { Refused } from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
+import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { dataToolsModule } from "../issue-2548/data-tools-module";
+import { clientOf, REGISTRY, switchOn } from "../issue-2552/harness";
+import type { World as SwitchWorld } from "../issue-2552/harness";
+
+const NOW = new Date("2027-05-01T09:00:00.000Z");
+
+export const FILE = [
+  "Export of 1 May",
+  "First name,Last Name,Email,Shoe size,",
+  "Ana,Reyes,ana@example.org,38,",
+  "Ben,Okoro,,41,",
+  "",
+  'Cy,"Lindqvist, Jr",cy@example.org,,',
+].join("\n");
+
+export const PEOPLE_FIELDS: readonly PeopleField[] = [
+  {
+    key: "first_name",
+    label: "First name",
+    cardinality: "single",
+    kind: "text",
+    required: true,
+  },
+  {
+    key: "last_name",
+    label: "Last name",
+    cardinality: "single",
+    kind: "text",
+    required: true,
+  },
+  {
+    key: "email",
+    label: "Email",
+    cardinality: "multiple",
+    kind: "email",
+    required: false,
+  },
+];
+
+export interface World extends SwitchWorld {
+  readonly personOf: (tenantId: string) => string;
+  readonly recorded: () => Promise<Json>;
+  readonly startFirstImporter: (tenantId: string) => Promise<void>;
+}
+
+export async function* bodyOf(content: string | Uint8Array) {
+  const bytes =
+    content instanceof Uint8Array ? content : new TextEncoder().encode(content);
+
+  for (let start = 0; start < bytes.length; start += 7) {
+    yield await Promise.resolve(bytes.slice(start, start + 7));
+  }
+}
+
+export function ownerDoubles() {
+  const files = new Map<string, Uint8Array>();
+  const byOperation = new Map<string, string>();
+  const calls: string[] = [];
+  let state: CustodyVerdict["state"] = "clean";
+  let fields = PEOPLE_FIELDS;
+  let policyRevision = "policy-1";
+
+  const custody: ImportOwners["custody"] = {
+    store: async ({ tenantId, operationId, body }: FileUpload) => {
+      calls.push("store");
+
+      const chunks: Uint8Array[] = [];
+
+      for await (const chunk of body) {
+        chunks.push(chunk);
+      }
+
+      const fileId = byOperation.get(operationId) ?? randomUUID();
+      const bytes = Buffer.concat(chunks);
+      byOperation.set(operationId, fileId);
+      files.set(`${tenantId}/${fileId}`, bytes);
+
+      return { fileId, sizeBytes: bytes.length };
+    },
+    verdict: async ({ tenantId, fileId }) => {
+      calls.push("verdict");
+      await Promise.resolve();
+
+      const bytes = files.get(`${tenantId}/${fileId}`);
+
+      if (state !== "clean" || bytes === undefined) {
+        return { state: state === "checking" ? "checking" : "refused" };
+      }
+
+      return {
+        state: "clean",
+        sizeBytes: bytes.length,
+        digest: createHash("sha256").update(bytes).digest("hex"),
+      };
+    },
+    read: ({ tenantId, fileId }) => {
+      calls.push("read");
+
+      return bodyOf(files.get(`${tenantId}/${fileId}`) ?? new Uint8Array());
+    },
+  };
+
+  const owners: ImportOwners = {
+    custody,
+    peopleFields: async () =>
+      await Promise.resolve({
+        catalogRevision: "catalog-1",
+        policyRevision,
+        fields,
+      }),
+  };
+
+  return {
+    owners,
+    calls,
+    say(verdict: CustodyVerdict["state"]) {
+      state = verdict;
+    },
+    offer(next: readonly PeopleField[]) {
+      fields = next;
+    },
+    changePolicy() {
+      policyRevision = "policy-2";
+    },
+  };
+}
+
+const EVERY_KEY: readonly DataToolsKey[] = [
+  "imports.view",
+  "imports.prepare",
+  "imports.run",
+];
+
+export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
+  const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
+  const doubles = ownerDoubles();
+  const { A } = world;
+
+  const subjectOf = (tenantId: string) => ({
+    tenantId: identifier(tenantId),
+    personId: identifier(world.personOf(tenantId)),
+  });
+
+  const ports: ImportCommandPorts = {
+    owners: doubles.owners,
+    access: module12.ports,
+    registry: REGISTRY,
+  };
+
+  const caller = (tenantId = A): ImportCaller => ({
+    subject: subjectOf(tenantId),
+    client: clientOf(world.backend, { staffOf: tenantId }),
+  });
+
+  const grants = [A, world.B].flatMap((tenantId) =>
+    held.map((key) => ({
+      key,
+      grant: module12.grant(world.personOf(tenantId), key, { tenantId }),
+    })),
+  );
+
+  const take = (taken: DataToolsKey) => {
+    for (const { key, grant } of grants) {
+      if (key === taken) {
+        grant.revoke();
+      }
+    }
+  };
+
+  const commands = createImportCommands(ports);
+
+  return {
+    ...doubles,
+    ports,
+    commands,
+    queries: createImportQueries(ports),
+    caller,
+    take,
+  };
+}
+
+export type Stage = ReturnType<typeof stage>;
+
+export function saved(result: Saved | Refused): Saved["import"] {
+  if (result.outcome === "refused") {
+    throw new Error(result.code);
+  }
+
+  return result.import;
+}
+
+export const target = (record: Saved["import"]) => ({
+  operationId: randomUUID(),
+  importId: record.id,
+  expectedRevision: record.revision,
+});
+
+export const start = async ({ commands, caller }: Stage) =>
+  saved(
+    await commands.start(caller(), {
+      operationId: randomUUID(),
+      kind: "people_import",
+    }),
+  );
+
+export const upload = async (
+  { commands, caller }: Stage,
+  record: Saved["import"],
+  content: string = FILE,
+) =>
+  await commands.recordUpload(
+    caller(),
+    {
+      ...target(record),
+      fileName: "people of may.csv",
+      fileType: "csv",
+      sizeBytes: Buffer.byteLength(content),
+    },
+    bodyOf(content),
+  );
+
+export const confirmHeader = async (
+  { commands, caller }: Stage,
+  record: Saved["import"],
+  headerRow = 2,
+) =>
+  await commands.confirmHeader(caller(), {
+    ...target(record),
+    headerRow,
+    separator: ",",
+  });
+
+export const MATCHES = [
+  { column: 1, field: "first_name" },
+  { column: 2, field: "last_name" },
+  { column: 3, field: "email" },
+  { column: 4, field: null },
+];
+
+export async function toColumns(
+  world: Stage,
+  content: string = FILE,
+  headerRow = 2,
+) {
+  const uploaded = saved(await upload(world, await start(world), content));
+
+  return saved(await confirmHeader(world, uploaded, headerRow));
+}
+
+export async function toReview(
+  world: Stage,
+  content: string = FILE,
+  headerRow = 2,
+  columns: Json[] = MATCHES,
+) {
+  const { commands, caller } = world;
+  const mapped = await toColumns(world, content, headerRow);
+
+  const confirmed = saved(
+    await commands.confirmColumns(caller(), { ...target(mapped), columns }),
+  );
+
+  return saved(await commands.buildPlan(caller(), target(confirmed)));
+}
+
+export const turnOn = async (world: World, tenantId = world.A) => {
+  await switchOn(world, tenantId, "people_import");
+};

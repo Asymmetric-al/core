@@ -3,8 +3,11 @@
 export {
   useDonorRecurring,
   useMonthlyChange,
+  useMonthlyPauseReview,
   type MonthlyCardSetup,
+  type MonthlyChange,
   type MonthlyGiftSource,
+  type MonthlyPauseChoice,
 } from "./donor-recurring";
 
 export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinite";

@@ -30,6 +30,7 @@ import {
   MissionaryWorkspaceChrome,
 } from "@/app/_providers/missionary-layout-shell";
 import { RouteSkeleton } from "@/app/_providers/route-skeleton";
+import { WorkspaceSkeleton } from "@/app/_providers/workspace-skeleton";
 import { MISSIONARY_ALLOWED_ROLES } from "@/app/access";
 import { isMissionaryRoleGatePublicPath } from "@/lib/route-policy";
 import "./globals.css";
@@ -159,17 +160,19 @@ export default function RootLayout({
                     <TooltipProvider delay={0}>
                       <NuqsAdapter>
                         <SessionRetainedDraftProvider>
-                          <MissionaryLayoutShell
-                            workspace={
-                              <Suspense fallback={<RouteSkeleton />}>
-                                <MissionaryWorkspace>
-                                  {children}
-                                </MissionaryWorkspace>
-                              </Suspense>
-                            }
-                          >
-                            {children}
-                          </MissionaryLayoutShell>
+                          <Suspense fallback={<WorkspaceSkeleton />}>
+                            <MissionaryLayoutShell
+                              workspace={
+                                <Suspense fallback={<RouteSkeleton />}>
+                                  <MissionaryWorkspace>
+                                    {children}
+                                  </MissionaryWorkspace>
+                                </Suspense>
+                              }
+                            >
+                              {children}
+                            </MissionaryLayoutShell>
+                          </Suspense>
                         </SessionRetainedDraftProvider>
                       </NuqsAdapter>
                     </TooltipProvider>

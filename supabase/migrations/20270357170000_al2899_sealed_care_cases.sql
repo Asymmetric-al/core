@@ -38,7 +38,6 @@
 -- committed but its ledger row is missing", with this check and this file's
 -- version, 20270357170000, in place of the section's own.
 --
--- EXPAND-EXCEPTION: the REVOKE takes back the schema CREATE this same transaction grants to tenant_guard for the owner of the new functions; no lasting privilege is removed. issue=AL-2899
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

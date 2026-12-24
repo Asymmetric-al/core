@@ -113,6 +113,7 @@ export function SupportCard({
   lastMonthCents,
   yearCents,
   monthlyPartners,
+  notIncluded,
   metricsLoading,
   metricsFailed = false,
   onRetryMetrics,
@@ -127,6 +128,7 @@ export function SupportCard({
   lastMonthCents: number | null;
   yearCents: number | null;
   monthlyPartners: number | undefined;
+  notIncluded?: string | null;
   metricsLoading: boolean;
   metricsFailed?: boolean;
   onRetryMetrics?: () => void;
@@ -191,7 +193,9 @@ export function SupportCard({
         <div className="flex flex-col gap-3">
           {noCommitments ? (
             <p className="text-muted-foreground">
-              No partners have committed monthly support yet.
+              {notIncluded
+                ? "No partners give monthly support right now."
+                : "No partners have committed monthly support yet."}
             </p>
           ) : (
             <p className="flex flex-wrap items-baseline gap-x-2">
@@ -206,6 +210,9 @@ export function SupportCard({
             </p>
           )}
           {noCommitments ? null : goalProgressContent}
+          {notIncluded ? (
+            <p className="text-sm text-muted-foreground">{notIncluded}</p>
+          ) : null}
         </div>
         {!metricsLoading &&
         !metricsCurrency &&
