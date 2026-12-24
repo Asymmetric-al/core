@@ -38,7 +38,7 @@
 --   SELECT EXISTS (SELECT FROM pg_catalog.pg_attribute
 --     WHERE attrelid = 'public.workflow_chunk_leases'::regclass
 --       AND attname = 'actor_id');
--- Down: rollback_20270357286000_al2553_chunk_acting_person.sql, only while no
+-- Down: rollback_20270357291000_al2553_chunk_acting_person.sql, only while no
 -- chunk records a person. After the first, repair forward.
 
 BEGIN;
