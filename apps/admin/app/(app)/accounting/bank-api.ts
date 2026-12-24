@@ -132,7 +132,7 @@ export type BankChange =
 
 export type BankChanged =
   | { kind: "account"; bankAccountId: string }
-  | { kind: "confirm" }
+  | { kind: "confirm"; savedBefore: boolean }
   | { kind: "withdraw_confirmation" }
   | {
       kind: "withdraw_statement";
@@ -203,7 +203,7 @@ export async function changeBank(
     }
 
     case "confirm": {
-      await writeRoute(
+      const { outcome } = await writeRoute(
         () => post("confirmations", { ...body, commandId }),
         bankEvidenceChangedSchema,
         {
@@ -212,7 +212,7 @@ export async function changeBank(
         },
       );
 
-      return { kind };
+      return { kind, savedBefore: outcome === "exact_replay" };
     }
 
     case "withdraw_confirmation": {

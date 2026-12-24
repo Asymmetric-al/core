@@ -30,6 +30,7 @@ export function ChangeForm<Change>({
   changeOf,
   onCancel,
   renderFields,
+  furtherQuestion,
   children,
 }: {
   id: string;
@@ -45,6 +46,7 @@ export function ChangeForm<Change>({
   changeOf: (reason: string) => Change | null;
   onCancel: () => void;
   renderFields?: (problemOf: (id: string) => string | undefined) => ReactNode;
+  furtherQuestion?: ReactNode;
   children?: ReactNode;
 }) {
   const titleId = useId();
@@ -143,6 +145,7 @@ export function ChangeForm<Change>({
         multiline
         autoFocus={renderFields === undefined}
       />
+      {furtherQuestion}
       {missing ? null : children}
       <div className="flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
         <Button

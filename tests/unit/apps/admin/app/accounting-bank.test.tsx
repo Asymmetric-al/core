@@ -206,6 +206,15 @@ const refused = (code: string, error: string, status = 422) =>
 
 const lost: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
 
+const usedForSomethingElse = refused(
+  "semantic_conflict",
+  "This request was already used for something else.",
+  409,
+);
+
+const ALREADY_SAVED =
+  "An earlier try had saved it, so nothing was added now. If the bank moved the money twice, confirm it once more.";
+
 const imported = json({
   state: "imported",
   statementId: IMPORTED,
@@ -342,15 +351,15 @@ const headed = () =>
     expect(document.activeElement?.textContent).toBe("Bank activity"),
   );
 
-const chooseFile = (view: View) =>
+const fileOf = (lastModified = Date.now()) =>
+  new File(["Date,Text,Amount"], "Vesna 4417889912.csv", {
+    type: "text/csv",
+    lastModified,
+  });
+
+const chooseFile = (view: View, file = fileOf()) =>
   fireEvent.change(view.getByLabelText("File from your bank"), {
-    target: {
-      files: [
-        new File(["Date,Text,Amount"], "Vesna 4417889912.csv", {
-          type: "text/csv",
-        }),
-      ],
-    },
+    target: { files: [file] },
   });
 
 async function atColumns() {
@@ -678,6 +687,47 @@ describe("AL-1086: bank accounts and confirmations by hand", () => {
     click(view, "Save confirmation");
     await waitFor(() => expect(bodiesOf("confirmations")).toHaveLength(2));
     expect(new Set(commandsOf("confirmations")).size).toBe(1);
+  });
+
+  it("starts anew once another version was saved under the unanswered request", async () => {
+    answers.confirmations = lost;
+    const view = await ready();
+    confirmFee(view);
+    await view.findByText("Your save isn’t confirmed");
+    answers.confirmations = usedForSomethingElse;
+    write(view, "How do you know this?", "Wire fee, April");
+    click(view, "Save confirmation");
+    await view.findByText(/^Your earlier version was saved/u);
+    click(view, "Cancel");
+    answers.confirmations = usual.confirmations;
+    confirmFee(view);
+    await view.findByText("Confirmation saved");
+    const [first, second, third] = commandsOf("confirmations");
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it("says that nothing was added when an earlier try had saved it, and counts the next one", async () => {
+    answers.confirmations = lost;
+    const view = await ready();
+    confirmFee(view);
+    await view.findByText("Your save isn’t confirmed");
+    click(view, "Cancel");
+    answers.confirmations = json({
+      outcome: "exact_replay",
+      observationId: SEEN,
+    });
+    confirmFee(view);
+    await view.findByText("Confirmation saved");
+    expect(view.getByText(ALREADY_SAVED)).toBeTruthy();
+    answers.confirmations = usual.confirmations;
+    confirmFee(view);
+    await waitFor(() => expect(bodiesOf("confirmations")).toHaveLength(3));
+    await view.findByText("Confirmation saved");
+    expect(view.queryByText(ALREADY_SAVED)).toBeNull();
+    const [first, second, third] = commandsOf("confirmations");
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
   });
 
   it("names the currency of an amount only once the account is chosen", async () => {
@@ -1126,6 +1176,37 @@ describe("AL-1086: importing a statement", () => {
     expect(bodiesOf("statements/check").at(-1)).toMatchObject({ reading });
   });
 
+  it.each([
+    ["the same file", 1, { separator: ";", headerRow: 1 }],
+    ["another file", 2, {}],
+  ])(
+    "after an upload that is gone, reads %s with the right layout",
+    async (_, lastModified, layout) => {
+      answers["statements/columns"] = json({
+        ...columns,
+        file: { ...columns.file, layout: { separator: ";", headerRow: 1 } },
+      });
+      const view = await ready();
+      click(view, "Import a statement");
+      chooseFile(view, fileOf(1));
+      click(view, "Read the file");
+      await view.findByText("2 rows read.");
+      await answerColumns(view);
+      answers["statements/check"] = refused(
+        "file_missing",
+        BANK_REFUSED.file_missing,
+      );
+      click(view, "Look at what was read");
+      await view.findByText("Choose the file again");
+      chooseFile(view, fileOf(lastModified));
+      click(view, "Read the file");
+      await waitFor(() =>
+        expect(bodiesOf("statements/columns")).toHaveLength(2),
+      );
+      expect(bodiesOf("statements/columns").at(-1)?.layout).toEqual(layout);
+    },
+  );
+
   it("says why an upload failed and tries the same file again", async () => {
     answers.PUT = lost;
     const view = await ready();
@@ -1317,7 +1398,11 @@ describe("AL-1086: importing a statement", () => {
     await choose(view, "What does “Done” mean?", "Pending");
     await choose(view, "What does “DONE” mean?", "Posted");
     click(view, "Look at what was read");
-    expect(view.getByText(/These answers contradict each other/u)).toBeTruthy();
+    expect(
+      view.getByText(
+        "Two of your answers contradict each other. Check that each word has one meaning and that no column is chosen twice.",
+      ),
+    ).toBeTruthy();
     expect(bodiesOf("statements/check")).toEqual([]);
     await choose(view, "What does “DONE” mean?", "Pending");
     expect(view.queryByRole("alert")).toBeNull();

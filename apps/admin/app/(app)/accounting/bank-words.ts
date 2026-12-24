@@ -79,7 +79,14 @@ export function changedWords(changed: BankChanged) {
     }
 
     case "confirm": {
-      return { title: "Confirmation saved", details: [] };
+      return {
+        title: "Confirmation saved",
+        details: changed.savedBefore
+          ? [
+              "An earlier try had saved it, so nothing was added now. If the bank moved the money twice, confirm it once more.",
+            ]
+          : [],
+      };
     }
 
     case "withdraw_confirmation": {

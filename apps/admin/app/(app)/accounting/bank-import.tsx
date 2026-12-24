@@ -132,6 +132,11 @@ function FileField({
   );
 }
 
+const isSameFile = (one: File | null, other: File | null) =>
+  one?.name === other?.name &&
+  one?.size === other?.size &&
+  one?.lastModified === other?.lastModified;
+
 function useStatementFile(legalEntityId: string) {
   const uploaded = useRef<Uploaded | null>(null);
   const [fileId, setFileId] = useState<string | null>(null);
@@ -203,9 +208,9 @@ function useStatementFile(legalEntityId: string) {
     layout,
     pending: read.isPending,
     error: read.error,
-    forget: () => {
+    forget: (kept: Partial<BankFileLayout> = {}) => {
       forget();
-      setLayout({});
+      setLayout(kept);
       read.reset();
     },
     read: (file: File, asked: Partial<BankFileLayout>) => {
@@ -387,7 +392,7 @@ export function StatementImport({
     },
     onError: (error, { turn }) => {
       if (turn === lookTurn.current && isFileMissing(error)) {
-        source.forget();
+        source.forget(source.layout);
         setGone(true);
         toFile();
       }
@@ -478,7 +483,7 @@ export function StatementImport({
           title="The file wasn’t checked"
           error={
             new Error(
-              "These answers contradict each other. A word can’t mean two things, and a column can’t hold two.",
+              "Two of your answers contradict each other. Check that each word has one meaning and that no column is chosen twice.",
             )
           }
         />
@@ -675,10 +680,12 @@ export function StatementImport({
             chosen={chosen}
             problem={problems.problemOf(`${id}-file`)}
             onChoose={(file) => {
+              source.forget(
+                gone && isSameFile(file, chosen) ? source.layout : {},
+              );
               setChosen(file);
               setGone(false);
               dropLook();
-              source.forget();
             }}
           />
           <StepButtons pending={busy} onCancel={onCancel}>

@@ -186,9 +186,15 @@ export function useChange<Change, Shown, Answer = void>(
     }
   };
 
-  const forget = (change: Change) => {
+  const forget = ({ change, commandId }: Sent<Change>) => {
     attempts?.forget(change);
-    unanswered.current.delete(JSON.stringify(change));
+
+    for (const [content, id] of unanswered.current) {
+      if (id === commandId) {
+        unanswered.current.delete(content);
+      }
+    }
+
     request.current = {
       id: "",
       versions: new Map(),
@@ -202,10 +208,10 @@ export function useChange<Change, Shown, Answer = void>(
       rules.send(change, commandId),
     onSuccess: async (answer, sent) => {
       if ((await fateNow(sent)) !== "unknown") {
-        forget(sent.change);
+        forget(sent);
         setAnnounced(rules.titlesOf(sent.change).saved);
       } else if (rules.repeatable) {
-        forget(sent.change);
+        forget(sent);
       }
 
       finish(answer);
@@ -220,7 +226,7 @@ export function useChange<Change, Shown, Answer = void>(
         request.current.unsure = true;
         request.current.lost = true;
       } else if (used || !sent.unsure) {
-        forget(sent.change);
+        forget(sent);
       }
 
       const seen = await fateNow(sent);
@@ -235,7 +241,7 @@ export function useChange<Change, Shown, Answer = void>(
       }
 
       setSettled(fate);
-      forget(sent.change);
+      forget(sent);
       finish(null);
     },
   });
@@ -282,7 +288,7 @@ export function useChange<Change, Shown, Answer = void>(
     settled === null &&
     (mutation.variables.unsure || isUnknownOutcome(mutation.error)) &&
     fate === "stored"
-      ? mutation.variables.change
+      ? mutation.variables
       : null;
 
   const onStored = (asWritten: boolean) => {
@@ -294,7 +300,7 @@ export function useChange<Change, Shown, Answer = void>(
 
     if (asWritten) {
       forget(stored);
-      setAnnounced(rules.titlesOf(stored).saved);
+      setAnnounced(rules.titlesOf(stored.change).saved);
       finish(null);
     } else {
       setKept(true);
@@ -312,7 +318,7 @@ export function useChange<Change, Shown, Answer = void>(
   const sending: Sending<Change> = {
     pending: mutation.isPending,
     send,
-    stored: stored === null ? null : JSON.stringify(stored),
+    stored: stored === null ? null : JSON.stringify(stored.change),
     onStored,
   };
 
