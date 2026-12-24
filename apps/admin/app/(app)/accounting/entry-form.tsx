@@ -66,11 +66,11 @@ const PURPOSES = EXPENSE_FUNCTIONS.map((value) => ({
   label: PURPOSE_WORDS[value].question,
 }));
 
-const PLACES = ACTIVITY_REGIONS.map((value) => {
-  const { title, note } = REGION_WORDS[value];
-
-  return { value, label: note ? `${title} (${note})` : title };
-});
+const PLACES = ACTIVITY_REGIONS.map((value) => ({
+  value,
+  label: REGION_WORDS[value].title,
+  note: REGION_WORDS[value].note,
+}));
 
 function useLineChoices(
   chart: AccountingChart,

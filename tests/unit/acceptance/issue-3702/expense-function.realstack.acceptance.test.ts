@@ -48,6 +48,7 @@ import {
   softClose,
 } from "./accounting-periods-harness";
 import {
+  adding,
   accountFor,
   asGuard,
   change,
@@ -61,6 +62,8 @@ const MIGRATION = "20270357357000_al3702_expense_function.sql";
 const APPLIED = { outcome: "applied" };
 
 const LAST = month(-1);
+
+const THIRD = month(-3);
 
 const FOURTH = month(-4);
 
@@ -230,7 +233,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
         for (const accountRole of ["expense", "processor_fee", "dispute_fee"]) {
           const account = await accountFor(db, org, accountRole);
 
-          const lines = (purpose?: null) => [
+          const lines = (purpose?: string | null) => [
             {
               account,
               fund: general,
@@ -257,6 +260,18 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
               lines: lines(),
             }),
           ).resolves.toMatchObject({ ok: true });
+          await expect(
+            plant(db, org, {
+              origin: "source_fact",
+              kind: "release",
+              lines: lines(POOL),
+            }),
+            `a pool on ${accountRole}`,
+          ).resolves.toMatchObject(
+            accountRole === "expense"
+              ? { ok: true }
+              : { constraint: "accounting_entry_lines_expense_check" },
+          );
         }
       });
     });
@@ -447,35 +462,42 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
       });
     });
 
-    it("asks the same of an entry from a source", async () => {
-      await inBooks(async (books) => {
-        const fee = await accountFor(db, books.org, "processor_fee");
+    it.each(["processor_fee", "dispute_fee"])(
+      "asks the same of a %s from a source, and lets it wait in no pool",
+      async (accountRole) => {
+        await inBooks(async (books) => {
+          const fee = await accountFor(db, books.org, accountRole);
 
-        const charged = (extra: JsonObject) =>
-          postFromSource(
-            db,
-            books.org,
-            "source_fact",
-            entryOf(books, {
-              lines: [
-                line(fee, books.general, "debit", 100, extra),
-                line(books.bank, books.general, "credit", 100),
-              ],
-            }),
-            null,
+          const charged = (extra: JsonObject) =>
+            postFromSource(
+              db,
+              books.org,
+              "source_fact",
+              entryOf(books, {
+                lines: [
+                  line(fee, books.general, "debit", 100, extra),
+                  line(books.bank, books.general, "credit", 100),
+                ],
+              }),
+              null,
+            );
+
+          await expect(charged(answers(null, null))).resolves.toMatchObject({
+            refusals: [
+              { reason: "expense_function_needed", line: 1 },
+              { reason: "activity_region_needed", line: 1 },
+            ],
+          });
+          await expect(charged(answers(POOL))).resolves.toMatchObject({
+            outcome: "refused",
+            refusals: [{ reason: "expense_function_needed", line: 1 }],
+          });
+          await expect(charged(answers("fundraising"))).resolves.toMatchObject(
+            APPLIED,
           );
-
-        await expect(charged(answers(null, null))).resolves.toMatchObject({
-          refusals: [
-            { reason: "expense_function_needed", line: 1 },
-            { reason: "activity_region_needed", line: 1 },
-          ],
         });
-        await expect(charged(answers("fundraising"))).resolves.toMatchObject(
-          APPLIED,
-        );
-      });
-    });
+      },
+    );
   });
 
   describe("the organization's rule for where", () => {
@@ -880,6 +902,71 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
         await expect(outcomeOf(books, cost(books, "program"))).resolves.toBe(
           "account_retired",
         );
+      });
+    });
+  });
+
+  describe("a retired account whose shared cost cancels across two months", () => {
+    it("is emptied by correcting the later entry in the first month, then in its own", async () => {
+      await inBooks(async (books) => {
+        const { org, expense } = books;
+        await posted(
+          db,
+          org,
+          entryOf(books, { entry_date: THIRD, lines: cost(books, POOL) }),
+        );
+
+        const later = await posted(
+          db,
+          org,
+          entryOf(books, {
+            lines: [
+              ...move(books, { [POOL]: -10_000 }),
+              line(books.bank, books.general, "debit", 10_000),
+            ],
+          }),
+        );
+
+        await change(db, org, {
+          ...adding(org),
+          p_chart_role: "expense",
+          p_number: "5010",
+          p_name: "Other expenses",
+        });
+        await expect(
+          change(db, org, retiring(org, expense)),
+        ).resolves.toMatchObject(APPLIED);
+
+        const shares = { [POOL]: -10_000, program: 10_000 };
+        const back = { [POOL]: 10_000, program: -10_000 };
+
+        for (const [day, lines] of [
+          [THIRD, move(books, shares)],
+          [LAST, move(books, back)],
+        ] as const) {
+          await expect(
+            post(db, org, entryOf(books, { entry_date: day, lines })),
+            day,
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            reason: "account_retired",
+          });
+          await role(db, null);
+        }
+
+        await posted(
+          db,
+          org,
+          entryOf(books, {
+            entry_date: THIRD,
+            correction: "adjustment",
+            corrects_entry_id: later,
+            lines: move(books, shares),
+          }),
+        );
+        await expect(left(db, org, THIRD)).resolves.toEqual([]);
+        await posted(db, org, entryOf(books, { lines: move(books, back) }));
+        await expect(left(db, org, LAST)).resolves.toEqual([]);
       });
     });
   });

@@ -101,7 +101,7 @@ export const PLACE_HELP: Record<ActivityLocation, string> = {
   where_the_money_was_sent:
     "Your organization counts the place where the money was sent.",
   not_decided:
-    "Your organization hasn’t decided whether to count where the work was done or where the money was sent. Anything abroad has to wait until it does.",
+    "Your organization hasn’t decided whether to count where the work was done or where the money was sent. Choose United States only if both the work and the money were there. Anything else has to wait until it decides.",
 };
 
 export const expenseWords = ({

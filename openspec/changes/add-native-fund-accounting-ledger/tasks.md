@@ -192,6 +192,7 @@ Needs the bank statement import (#1086).
 - [ ] 9.1 Produce the trial balance, Financial Position and Activities by Fund.
 - [ ] 9.2 Open any figure down to its sources.
 - [ ] 9.3 Export a closed year for the auditor, with the same result each time.
+      Decide what it shows of a region beside a Fund of one worker.
 
 **The later parts start here.** Groups 10 to 12 each take over once what was booked
 by hand and is still owed, and prove that no expense is booked twice.

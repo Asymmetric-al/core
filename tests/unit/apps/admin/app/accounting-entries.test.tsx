@@ -309,7 +309,12 @@ const type = (view: View, label: string, value: string, place = 0) => {
   fireEvent.change(field, { target: { value } });
 };
 
-async function choose(view: View, label: string, option: string, place = 0) {
+async function choose(
+  view: View,
+  label: string,
+  option: string | RegExp,
+  place = 0,
+) {
   const trigger = view.getAllByLabelText(label)[place];
 
   if (!trigger) {
@@ -1055,10 +1060,21 @@ describe("AL-3702: what an expense was for, and where", () => {
     expect(options).toContain("Europe (with Iceland and Greenland)");
   });
 
+  it("keeps the note about the territories in the list, not in the answer", async () => {
+    const view = await starting();
+    await choose(view, "Account", "5000 Expenses");
+    await choose(view, PLACE, /^United States \(.*Guam/u);
+    expect(view.getByLabelText(PLACE).textContent).toContain("United States");
+    expect(view.getByLabelText(PLACE).textContent).not.toContain("Guam");
+  });
+
   it.each([
     ["where_the_work_was_done", /counts the place where the work was done/u],
     ["where_the_money_was_sent", /counts the place where the money was sent/u],
-    ["not_decided", /hasn’t decided.*Anything abroad has to wait/u],
+    [
+      "not_decided",
+      /hasn’t decided.*Choose United States only if both the work and the money were there.*Anything else has to wait/u,
+    ],
   ] as const)("shows the rule %s beside the place", async (rule, said) => {
     const view = await starting({ activityLocation: rule });
     await choose(view, "Account", "5000 Expenses");

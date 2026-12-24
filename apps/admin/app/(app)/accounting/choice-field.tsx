@@ -17,6 +17,7 @@ import {
 export interface Choice {
   value: string;
   label: string;
+  note?: string;
 }
 
 export function ChoiceField({
@@ -69,7 +70,9 @@ export function ChoiceField({
           <SelectContent>
             {choices.map((choice) => (
               <SelectItem key={choice.value} value={choice.value}>
-                {choice.label}
+                {choice.note
+                  ? `${choice.label} (${choice.note})`
+                  : choice.label}
               </SelectItem>
             ))}
           </SelectContent>

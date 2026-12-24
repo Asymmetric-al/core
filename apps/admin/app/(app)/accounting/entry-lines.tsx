@@ -72,7 +72,9 @@ export function EntryLines({
       </TableCaption>
       <TableHeader>
         <TableRow>
-          <TableHead>Account and fund</TableHead>
+          <TableHead>
+            <div className="whitespace-normal">Account and fund</div>
+          </TableHead>
           <TableHead>
             <div className="text-right">Debit</div>
           </TableHead>

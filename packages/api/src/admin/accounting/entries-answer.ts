@@ -285,7 +285,7 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
   account_unknown: "Choose an account from the chart of these books.",
   account_needed: "Your books have no account for this yet. Add one first.",
   account_retired:
-    "This account is retired. It only takes what brings its balance in this fund to zero, and for an expense, with the same purpose and place.",
+    "This account is retired. It only takes what brings its balance in this fund to zero, and for an expense, with the same purpose and place. If a shared cost from one month was taken back in a later one, post a correction of the later entry, dated in the first month.",
   control_account:
     "This account only takes bills and card charges from their own records. Choose another one.",
   net_assets_account:

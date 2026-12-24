@@ -24,8 +24,11 @@
 --    exact reversal gives no new answer and does not wait.
 -- 5. A retired expense account settles by function and region within a Fund. What
 --    leaves must stand there, and no more may come in than leaves. So a shared cost
---    can still be shared out after its account was retired. Every other account
---    settles as before.
+--    that still stands on a retired account can be shared out. Where the pool of one
+--    month was taken back in a later month, nothing stands there any more, and an
+--    ordinary entry is refused in both. A further correction of the later entry, dated
+--    in the first month, shares the cost out there; an ordinary entry then empties the
+--    later month. Every other account settles as before.
 -- 6. private.native_shared_cost_left(...): what a month still holds in a shared-cost
 --    pool, by Fund, account and region. A pool is emptied in its own month: an
 --    opposite amount in another month or region hides nothing.
@@ -41,7 +44,10 @@
 -- same private.post_native_entry. Each line on an account of the class expense, so
 -- also processor_fee and dispute_fee, must bring expense_function and
 -- activity_region, or the entry is refused with expense_function_needed or
--- activity_region_needed. This file decides neither for a fee.
+-- activity_region_needed. This file decides neither for a fee. Only the account role
+-- expense takes shared_cost_pool: nobody can move or correct the lines of a fee by
+-- hand, so a pool there could never be emptied, and is refused with
+-- expense_function_needed.
 --
 -- Nothing allocates by itself (task 14.1). Shared costs move by an entry by hand on
 -- the same account. The balance of every entry in each Fund keeps them in the Fund.
@@ -77,9 +83,10 @@ AS $$
              SELECT 1 FROM private.accounting_account_roles() AS r
               WHERE r.account_role = p_account_role AND r.account_class = 'expense'
            ) THEN pg_catalog.array_remove(ARRAY[
-             CASE WHEN (p_expense_function IN (
-               'program', 'management', 'fundraising', 'shared_cost_pool'
-             )) IS NOT TRUE THEN 'expense_function_needed' END,
+             CASE WHEN (p_expense_function IN ('program', 'management', 'fundraising')
+                        OR p_expense_function = 'shared_cost_pool'
+                           AND p_account_role = 'expense'
+             ) IS NOT TRUE THEN 'expense_function_needed' END,
              CASE WHEN (p_activity_region IN (
                'united_states', 'antarctica', 'central_america_and_the_caribbean',
                'east_asia_and_the_pacific', 'europe', 'middle_east_and_north_africa',
