@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 
+import { finishEntriesFirst } from "../lib/traversals";
+
 type EntryState = {
   readonly __NA?: boolean;
   readonly __PRIVATE_NEXTJS_INTERNALS_TREE?: object;
@@ -77,14 +79,14 @@ export function FragmentHistory() {
 
     rememberPage();
     window.addEventListener("click", rememberPage, true);
-    window.addEventListener("popstate", finishForRouter, true);
+    const stopFinishing = finishEntriesFirst(finishForRouter);
     window.addEventListener("hashchange", handToRouter);
     entries?.addEventListener("navigate", rememberPage);
     entries?.addEventListener("currententrychange", handReplacedToRouter);
 
     return () => {
       window.removeEventListener("click", rememberPage, true);
-      window.removeEventListener("popstate", finishForRouter, true);
+      stopFinishing();
       window.removeEventListener("hashchange", handToRouter);
       entries?.removeEventListener("navigate", rememberPage);
       entries?.removeEventListener("currententrychange", handReplacedToRouter);

@@ -118,6 +118,7 @@ describe("AL-2671 R38d: a link to a place on the same page makes a history entry
 describe("FR-178: Back to an entry that was left before the router had finished it", () => {
   const PAGE_TREE = { renderedSearch: "", tree: ["", {}] };
   const KNOWN = { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: PAGE_TREE };
+  const IN_THE_ORDER_ADDED = { capture: true };
   const heard: History["state"][] = [];
 
   const router = (event: PopStateEvent) => {
@@ -138,12 +139,12 @@ describe("FR-178: Back to an entry that was left before the router had finished 
   beforeEach(() => {
     heard.length = 0;
     window.history.replaceState(KNOWN, "", "/");
-    window.addEventListener("popstate", router);
+    window.addEventListener("popstate", router, IN_THE_ORDER_ADDED);
   });
 
   afterEach(() => {
     cleanup();
-    window.removeEventListener("popstate", router);
+    window.removeEventListener("popstate", router, IN_THE_ORDER_ADDED);
     window.history.replaceState(null, "", "/");
   });
 

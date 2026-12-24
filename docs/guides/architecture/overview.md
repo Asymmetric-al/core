@@ -212,8 +212,10 @@ finish such an entry, and it loads the page again on Back to one it did not
 finish, because the visitor left at once or pressed a second link. So
 `FragmentHistory` writes the page's own router state beside the new entry, under
 a name the router ignores (writing the router's own mark would keep a page's
-later `?tab=` address from it), and completes the entry when Back opens it. When
-the same link is pressed twice,
+later `?tab=` address from it), and completes the entry when Back opens it. It
+does so in the listener each app adds before the router's own
+(`hearTraversalsFirst`), since Chromium calls listeners on the window in the
+order they were added. When the same link is pressed twice,
 Firefox empties the entry again and sends no `hashchange`; the Navigation API's
 `currententrychange` tells of it, so a Firefox without that API still ignores
 Back after the second press. The donor app's root layout holds it, for the
