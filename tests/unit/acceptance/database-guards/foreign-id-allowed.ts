@@ -205,6 +205,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "authz.staff_read()",
       "public.caller_has_donor_history()",
       "public.caller_is_platform_operator()",
+      "public.current_user_never_staff()",
       "public.donor_own_news_opt_out()",
     ],
   ],
