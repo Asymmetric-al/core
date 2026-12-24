@@ -32,6 +32,10 @@
           "bodySha256": "c4a7b5e42d1a4ff4d8b88e2bc2ec0169fcc085b03e72b8e05fd4420e8db88d07"
         },
         {
+          "signature": "public.current_user_in_suspended_organization(p_role text)",
+          "bodySha256": "fa963b12b6ac26b39e01df320bcac830faff8e5cb0ac38961d7c13331d1cb51b"
+        },
+        {
           "signature": "tenant_guard.begin_accounting_connection(p_tenant_id uuid, p_legal_entity_id uuid, p_provider text, p_environment text, p_scopes text[], p_state_sha256 text, p_correlation_id uuid)",
           "bodySha256": "0a71ed2b81707ddfa91e1ecdd0d9e1ef8d7fbbad1bef0ed682384a6c2ccbe3e8"
         },

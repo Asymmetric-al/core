@@ -187,6 +187,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.crm_donor_posted_summaries(p_tenant_id uuid, p_donor_ids uuid[])",
   "public.crm_donor_text_page(p_tenant_id uuid, p_column text, p_descending boolean, p_limit integer)",
   "public.current_tenant_shell()",
+  "public.current_user_in_suspended_organization(p_role text)",
   "public.current_user_memberships(target_tenant uuid)",
   "public.current_user_organizations()",
   "public.current_user_suspended_donor_assignments()",

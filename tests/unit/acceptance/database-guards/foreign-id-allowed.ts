@@ -243,7 +243,10 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
   ],
   [
     "Answers only while the caller's organization is suspended, and both seeded organizations are active",
-    ["public.current_user_suspended_donor_assignments()"],
+    [
+      "public.current_user_in_suspended_organization(text)",
+      "public.current_user_suspended_donor_assignments()",
+    ],
   ],
   [
     "Reads platform-wide Eve settings, which belong to no organization",
