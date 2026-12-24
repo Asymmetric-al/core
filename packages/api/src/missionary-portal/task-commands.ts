@@ -9,6 +9,7 @@ import type { TaskPlace } from "./task-fields";
 import { taskFailure } from "./task-pages";
 import {
   ApiHttpError,
+  ensureJsonBody,
   logApiError,
   WORKER_RECORD_NOT_SET_UP_HINT,
 } from "../shared/http-errors";
@@ -38,7 +39,11 @@ const storedTaskSchema = z.object({
 });
 
 const commandAnswerSchema = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("done"), task: storedTaskSchema.nullable() }),
+  z.object({
+    outcome: z.literal("done"),
+    row_version: z.number(),
+    task: storedTaskSchema.nullable(),
+  }),
   z.object({ outcome: z.literal("changed"), task: storedTaskSchema }),
   z.object({ outcome: z.literal("not_found") }),
 ]);
@@ -67,18 +72,44 @@ type TaskCommand = {
   place?: TaskPlace;
 };
 
+type CommandAnswer = {
+  outcome: "done" | "changed";
+  rowVersion?: number;
+  task: AnsweredTask | null;
+};
+
 export const expectedVersionSchema = z.number().int().positive();
+
+const noVersionNamed = z.looseObject({
+  expectedVersion: z.null().optional(),
+});
+
+function pageOutOfDate(
+  code: "idempotency_key_required" | "expected_version_required",
+) {
+  return new ApiHttpError(
+    400,
+    "This page is out of date. Refresh it and try again.",
+    undefined,
+    code,
+  );
+}
+
+export async function readVersionedBody(request: Request) {
+  const body = await ensureJsonBody(request);
+
+  if (noVersionNamed.safeParse(body).success) {
+    throw pageOutOfDate("expected_version_required");
+  }
+
+  return body;
+}
 
 export function readCommandKey(request: Request): string {
   const sent = request.headers.get("idempotency-key")?.trim();
 
   if (!sent || !COMMAND_KEY.test(sent)) {
-    throw new ApiHttpError(
-      400,
-      "This page is out of date. Refresh it and try again.",
-      undefined,
-      "idempotency_key_required",
-    );
+    throw pageOutOfDate("idempotency_key_required");
   }
 
   return sent.toLowerCase();
@@ -124,7 +155,7 @@ async function answeredTask(
 export async function sendTaskCommand(
   { sessionClient, tenantId }: CommandCaller,
   command: TaskCommand,
-): Promise<{ outcome: "done" | "changed"; task: AnsweredTask | null }> {
+): Promise<CommandAnswer> {
   const { data, error } = await sessionClient.rpc(
     "missionary_task_command",
     rpcArgs("missionary_task_command", {
@@ -170,6 +201,8 @@ export async function sendTaskCommand(
 
   return {
     outcome: answer.data.outcome,
+    rowVersion:
+      answer.data.outcome === "done" ? answer.data.row_version : undefined,
     task: answer.data.task
       ? await answeredTask(sessionClient, answer.data.task)
       : null,

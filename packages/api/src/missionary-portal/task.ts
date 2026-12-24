@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   expectedVersionSchema,
   readCommandKey,
+  readVersionedBody,
   sendTaskCommand,
   taskChangedResponse,
 } from "./task-commands";
@@ -15,7 +16,6 @@ import {
   taskStatusSchema,
   taskTypeSchema,
 } from "./task-fields";
-import { ensureJsonBody } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
 import { requireRouteUuid } from "../shared/route-uuid";
 import { withOperation } from "../shared/with-operation";
@@ -58,10 +58,10 @@ export function createTaskPatch(readAuth = getAuthContext) {
       const key = readCommandKey(request);
 
       const { expectedVersion, place, ...patch } = updateTaskSchema.parse(
-        await ensureJsonBody(request),
+        await readVersionedBody(request),
       );
 
-      const { outcome, task } = await sendTaskCommand(
+      const { outcome, task, rowVersion } = await sendTaskCommand(
         { sessionClient, ...scope },
         {
           key,
@@ -76,7 +76,7 @@ export function createTaskPatch(readAuth = getAuthContext) {
 
       return outcome === "changed"
         ? taskChangedResponse(task)
-        : NextResponse.json({ task });
+        : NextResponse.json({ task, rowVersion });
     },
     { roleClasses: ["missionary"] },
     { readAuth },
@@ -93,7 +93,7 @@ const deleteTaskHandler = withOperation<TaskParams>(
     const key = readCommandKey(request);
 
     const { expectedVersion } = deleteTaskSchema.parse(
-      await ensureJsonBody(request),
+      await readVersionedBody(request),
     );
 
     const { outcome, task } = await sendTaskCommand(

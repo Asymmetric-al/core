@@ -5,6 +5,10 @@
 -- knows no hidden task: it removes the row. So this file removes the hidden
 -- rows; without that, every deleted task would come back. The receipts in
 -- crm_command_logs stay: they hold IDs, versions and digests.
+--
+-- After this file the policy that kept those receipts from staff is gone. Staff
+-- who may read the command log can then see who created, completed, deferred or
+-- deleted which task ID, and when. They see no title and no name.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

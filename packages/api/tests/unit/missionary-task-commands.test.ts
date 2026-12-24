@@ -130,6 +130,7 @@ describe("missionary task commands (AL-2070)", () => {
     expect(changed.status).toBe(200);
     await expect(changed.json()).resolves.toMatchObject({
       task: { row_version: 4 },
+      rowVersion: 4,
     });
     const removed = await remove({ expectedVersion: 4 });
     expect(removed.status).toBe(200);
@@ -197,6 +198,30 @@ describe("missionary task commands (AL-2070)", () => {
       expect(calls).toEqual([]);
     },
   );
+
+  it("answers a repeated change with the version it made, beside the task as it is now", async () => {
+    answerWith(() => Response.json({ ...DONE, row_version: 2 }));
+    const response = await change({ status: "completed", expectedVersion: 1 });
+    await expect(response.json()).resolves.toMatchObject({
+      task: { row_version: 4 },
+      rowVersion: 2,
+    });
+  });
+
+  it.each([
+    ["edit", () => change({ title: "Call" })],
+    ["edit with null", () => change({ title: "Call", expectedVersion: null })],
+    ["delete", () => remove({})],
+  ])("tells a page that names no version to refresh: %s", async (_, send) => {
+    const calls = answerWith(() => Response.json(DONE));
+    const response = await send();
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "expected_version_required",
+      error: "This page is out of date. Refresh it and try again.",
+    });
+    expect(calls).toEqual([]);
+  });
 
   it("answers a task that was changed in between with its newest version", async () => {
     for (const send of [

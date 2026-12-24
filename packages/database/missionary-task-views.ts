@@ -50,6 +50,12 @@ export type LoadedTaskView = {
   deferred: number;
 };
 
+export type CardSpot = {
+  status: BoardStatus;
+  index: number;
+  completed_at: Task["completed_at"];
+};
+
 export type TaskPlace = { before_id: string | null; after_id: string | null };
 
 const LANES: readonly TaskLane[] = [...BOARD_STATUSES, "list"];
@@ -193,18 +199,16 @@ export function removeTask(
 export function markTaskVersion(
   view: LoadedTaskView,
   taskId: string,
-  row_version: number,
+  { from, to }: { from: number | undefined; to: number },
 ): LoadedTaskView {
-  return changeLanes(view, (lane) =>
-    lane.tasks.some(({ id }) => id === taskId)
-      ? {
-          ...lane,
-          tasks: lane.tasks.map((task) =>
-            task.id === taskId ? { ...task, row_version } : task,
-          ),
-        }
-      : lane,
-  );
+  return changeLanes(view, (lane) => ({
+    ...lane,
+    tasks: lane.tasks.map((task) =>
+      task.id === taskId && task.row_version === from
+        ? { ...task, row_version: to }
+        : task,
+    ),
+  }));
 }
 
 export function settleTask(view: LoadedTaskView, task: Task): LoadedTaskView {
@@ -232,16 +236,41 @@ export function settleTask(view: LoadedTaskView, task: Task): LoadedTaskView {
   });
 }
 
+export function putCard(
+  view: LoadedTaskView,
+  taskId: string,
+  { status, index, completed_at }: CardSpot,
+): LoadedTaskView {
+  const task = loadedTasks(view).find(({ id }) => id === taskId);
+
+  if (!task) {
+    return view;
+  }
+
+  return changeLanes(view, (lane, name) => {
+    const rest = without(lane, taskId);
+
+    return name === status
+      ? withTaskAt(rest, { ...task, status, completed_at }, index)
+      : rest;
+  });
+}
+
 export function moveCard(
   view: LoadedTaskView,
   taskId: string,
   status: BoardStatus,
   index: number,
-): { view: LoadedTaskView; place: TaskPlace } | null {
+): {
+  view: LoadedTaskView;
+  place: TaskPlace;
+  from: CardSpot;
+  to: CardSpot;
+} | null {
   const task = loadedTasks(view).find(({ id }) => id === taskId);
   const column = view.lanes[status];
 
-  if (!task || !column) {
+  if (!task || !column || !isBoardStatus(task.status)) {
     return null;
   }
 
@@ -251,18 +280,22 @@ export function moveCard(
     return null;
   }
 
-  const moved: Task = {
-    ...task,
+  const to: CardSpot = {
     status,
+    index,
     completed_at: status === "completed" ? new Date().toISOString() : null,
   };
 
   return {
-    view: changeLanes(view, (lane, name) => {
-      const rest = without(lane, taskId);
-
-      return name === status ? withTaskAt(rest, moved, index) : rest;
-    }),
+    view: putCard(view, taskId, to),
+    from: {
+      status: task.status,
+      index:
+        view.lanes[task.status]?.tasks.findIndex(({ id }) => id === taskId) ??
+        0,
+      completed_at: task.completed_at,
+    },
+    to,
     place: {
       before_id: others[index - 1]?.id ?? null,
       after_id: others[index]?.id ?? null,
