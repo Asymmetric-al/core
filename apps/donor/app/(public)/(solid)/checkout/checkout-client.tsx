@@ -85,6 +85,7 @@ import {
   recipientLine,
   repeatPromptWords,
   repeatRecipient,
+  unpaidAndUnavailable,
 } from "./checkout-words";
 import type {
   CheckoutJsonRecord,
@@ -148,7 +149,6 @@ type Outcome = {
   known?: boolean;
   signIn?: boolean;
   signInOnly?: boolean;
-  cancelled?: boolean;
   key?: string;
   wayBack?: boolean;
   guestHost?: string;
@@ -260,7 +260,6 @@ function outcomeOf(payment: HeldPayment): Outcome {
     notice: paymentStateNotice(payment),
     final: FINAL_STATES.has(payment.status),
     known: payment.status === "succeeded",
-    cancelled: payment.status === "canceled",
   };
 }
 
@@ -2732,6 +2731,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   ) : null;
 
   let unavailableWords: string;
+  let nothingCharged = false;
 
   if (
     sessionUnread ||
@@ -2740,11 +2740,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   ) {
     unavailableWords = CHECKOUT_WORDS.unavailableUnconfirmed;
   } else if (held) {
-    unavailableWords = held.cancelled
-      ? CHECKOUT_WORDS.paymentCancelledUnavailable
-      : held.notice.text;
+    const unpaid = unpaidAndUnavailable(held.notice);
+    unavailableWords = unpaid ?? held.notice.text;
+    nothingCharged = unpaid !== null;
   } else {
     unavailableWords = CHECKOUT_WORDS.unavailable;
+    nothingCharged = true;
   }
 
   const startAgain = () => {
@@ -2795,7 +2796,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
 
   let nextStep: React.ReactNode = null;
 
-  if (pageNotice === CHECKOUT_WORDS.unavailable) {
+  if (nothingCharged && pageNotice === unavailableWords) {
     if (props.websiteHost) {
       nextStep = (
         <WayBackLink

@@ -4285,11 +4285,110 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
     expect(screen.queryByText(NOT_STARTED)).toBeNull();
   });
 
-  it("item 67: with no other payment of this designation, a restored unpaid payment keeps its own sentence", async () => {
+  it("item 67: with no other payment of this designation, a restored unpaid payment says that it was not charged", async () => {
     holdPayment("pi_2_secret_other");
     configAnswer = { status: 503, body: { error: "giving_unavailable" } };
     render(<CheckoutPageClient {...props()} />);
-    await expect(screen.findByText(NOT_STARTED)).resolves.toBeTruthy();
+    await expect(
+      screen.findByText(CHECKOUT_WORDS.notStartedUnavailable),
+    ).resolves.toBeTruthy();
+  });
+
+  describe("AL-694: a guest comes back to a payment that was not made", () => {
+    const WEBSITE = "www.hope-mission.org";
+    const CLOSED = "Giving here is unavailable right now.";
+
+    const UNPAID = [
+      [
+        "an unfinished card check",
+        { status: "requires_action" },
+        "Your bank's card check wasn't finished, so your card wasn't charged.",
+        "Your bank's card check wasn't finished, so your card wasn't charged. You can try again.",
+      ],
+      [
+        "a payment that never had a card",
+        { status: "requires_payment_method" },
+        "Your payment didn't start, and your card wasn't charged.",
+        "Your payment didn't start, and your card wasn't charged. Please try again.",
+      ],
+      [
+        "a cancelled card check",
+        {
+          status: "requires_payment_method",
+          last_payment_error: {
+            code: "payment_intent_authentication_failure",
+            type: "invalid_request_error",
+          },
+        },
+        "The card check was cancelled, so your card wasn't charged.",
+        "The card check was cancelled, so your card wasn't charged. You can try again.",
+      ],
+      [
+        "a declined card",
+        {
+          status: "requires_payment_method",
+          last_payment_error: { code: "card_declined", type: "card_error" },
+        },
+        "Your card was declined, and you haven't been charged.",
+        "Your card was declined, and you haven't been charged. Check the card details or try another card.",
+      ],
+      [
+        "a cancelled payment",
+        { status: "canceled" },
+        "This payment was cancelled, so your card wasn't charged.",
+        "This payment was cancelled, so your card wasn't charged. You can start the gift again here.",
+      ],
+    ] as const;
+
+    const comeBack = (payment: (typeof UNPAID)[number][1]) => {
+      holdPayment(SECRET);
+      stripe.intents.set(SECRET, payment);
+      render(
+        <CheckoutPageClient
+          {...props({
+            accountOrigin: "https://give.asymmetric.al",
+            siteId: SITE,
+            websiteHost: WEBSITE,
+            websiteHome: `https://${WEBSITE}/`,
+          })}
+        />,
+      );
+    };
+
+    const wayBack = () =>
+      screen.queryByRole("link", { name: `Back to ${WEBSITE}` });
+
+    it.each(UNPAID)(
+      "%s, and the designation takes no gift any more: says nothing was charged and leads back, with nothing to try again",
+      async (_state, payment, notCharged) => {
+        configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+        comeBack(payment);
+        await screen.findByText(`${notCharged} ${CLOSED}`);
+        expect(wayBack()?.getAttribute("href")).toBe(`https://${WEBSITE}`);
+        expect(screen.queryAllByRole("link")).toHaveLength(1);
+        expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+        expect(document.body.textContent).not.toMatch(/try a|start the gift/i);
+      },
+    );
+
+    it.each(UNPAID)(
+      "%s, and the designation still takes gifts: keeps its sentence and the form",
+      async (_state, payment, _notCharged, sentence) => {
+        comeBack(payment);
+        await screen.findByText(sentence);
+        expect(giveButton()).toBeTruthy();
+        expect(wayBack()).toBeNull();
+        expect(document.body.textContent).not.toContain(CLOSED);
+      },
+    );
+
+    it("a payment nobody could read stays unconfirmed, with no way on", async () => {
+      configAnswer = { status: 503, body: { error: "giving_unavailable" } };
+      stripe.failLoad = true;
+      comeBack({ status: "requires_action" });
+      await screen.findByText(CHECKOUT_WORDS.lostConnection);
+      expect(wayBack()).toBeNull();
+    });
   });
 
   it("item 68: a lock API that refuses the request takes no payment and says the browser cannot, never that the gift is open elsewhere", async () => {

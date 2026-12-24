@@ -123,8 +123,11 @@ fresh explicit navigation and inherits no Designation or Giving context.
   answer is the one a target that does not exist gets. This is the server-side
   rule of Phase 13, Blocker 2 ("the same P10/public picker predicate
   server-side").
-- A gift begun before the mark can be finished, and a monthly gift that runs goes
-  on. The security level decides nothing here: a gift to a restricted worker is
+- The mark does not undo a gift that was begun before it. A signed-in donor can
+  finish it. A guest can finish it while the checkout page stays open; a guest
+  who left the page unpaid was not charged and is shown the way back to the
+  website. A payment that succeeds is always recorded. A monthly gift that runs
+  goes on. The security level decides nothing here: a gift to a restricted worker is
   accepted and waits in review.
 
 ## Related decisions

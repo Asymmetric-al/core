@@ -97,7 +97,7 @@ A closed fund of any kind MUST refuse new gifts without a fallback. A gift begun
 
 ### Requirement: One Rule Decides Which Targets Take A New Gift
 
-One database rule MUST decide whether a fund or a worker takes a new gift, and every checkout command, checkout page and public fund list MUST ask it. A new one-time or monthly gift to a worker marked do not publish, or to that worker's fund, MUST be refused before any provider call, with the answer a target that does not exist gets. The mark MUST NOT stop a gift begun before it or a monthly gift that already runs.
+One database rule MUST decide whether a fund or a worker takes a new gift, and every checkout command, checkout page and public fund list MUST ask it. A new one-time or monthly gift to a worker marked do not publish, or to that worker's fund, MUST be refused before any provider call, with the answer a target that does not exist gets. The mark MUST NOT stop a payment under way or a monthly gift that already runs.
 
 #### Scenario: A donor gives to a worker marked do not publish
 
@@ -110,7 +110,14 @@ One database rule MUST decide whether a fund or a worker takes a new gift, and e
 
 - GIVEN a donor began a one-time gift or a monthly sign-up to a worker
 - WHEN staff mark the worker do not publish before the payment succeeds
-- THEN the donor can finish that payment, and it is staged, posted and receipted for the worker
+- THEN a signed-in donor can finish that payment, and a guest can finish it while the checkout page stays open
+- AND a payment that succeeds is staged, posted and receipted for the worker
+
+#### Scenario: A guest left an unpaid gift and comes back after the mark
+
+- GIVEN a guest began a gift to a worker and left the checkout page before it was paid
+- WHEN staff mark the worker do not publish and the guest opens the checkout page again
+- THEN the page says the guest was not charged and shows the way back to the website, without asking the guest to try again
 
 #### Scenario: A monthly gift to the worker already runs
 

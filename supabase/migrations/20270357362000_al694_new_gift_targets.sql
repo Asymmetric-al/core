@@ -6,7 +6,10 @@
 --    standing. open: takes a new gift. closed: exists, but takes none (a closed
 --    or hidden fund, a worker marked do not publish, and that worker's fund).
 --    reserved: the fee-cover fund, which only Core puts a line on. No row: the
---    organization has no such target.
+--    organization has no such target. It has no SET search_path, because that
+--    clause stops Postgres from inlining it, and the public list asks it once
+--    per fund. Every table in it is schema-qualified, and every caller sets an
+--    empty search path.
 -- 2. Every place that decided this by a condition of its own asks it now:
 --    tenant_guard.begin_line_gift, begin_recurring_gift,
 --    check_signed_in_repeat_gift and signed_in_gift,
@@ -28,6 +31,8 @@
 -- also with its own monthly sign-up: that has its own steps, limit and config,
 -- and no step looked for its key. p_held_fund of giving_config_for therefore
 -- names a fund or a worker now; a parameter cannot be renamed in place.
+-- checkout_giving_config, the guest's page, ignores a key as before: a guest who
+-- left the page unpaid was not charged and does not get the form back.
 -- Payment, webhook, renewal, posting, refund, correction, and a change of a
 -- running monthly gift never ask this function.
 --
@@ -64,7 +69,7 @@ SET LOCAL lock_timeout = '5s';
 
 CREATE FUNCTION private.new_gift_target(p_tenant_id uuid, p_fund_id uuid, p_missionary_id uuid)
 RETURNS TABLE (legal_entity_id uuid, currency text, standing text)
-LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+LANGUAGE sql STABLE SECURITY INVOKER AS $$
   SELECT t.legal_entity_id,
          e.currency,
          CASE
