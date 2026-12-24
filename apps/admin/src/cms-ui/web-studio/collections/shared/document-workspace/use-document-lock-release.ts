@@ -1,9 +1,54 @@
-import { formatAdminURL } from "payload/shared";
+import { useAuth, useDocumentInfo } from "@payloadcms/ui";
+import { extractID, formatAdminURL } from "payload/shared";
 import { useEffect } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 
 import type { WebStudioCollectionConfig } from "../../config";
+import type { User } from "payload";
+
+type DocumentLock = ReturnType<
+  typeof useDocumentInfo
+>["documentLockState"]["current"];
+
+function isOwnLockWithoutEditor(
+  currentEditor: User | null | undefined,
+  lock: DocumentLock,
+  userId: string | number,
+): boolean {
+  if (currentEditor || !lock?.isLocked) {
+    return false;
+  }
+
+  return extractID(lock.user) === userId;
+}
+
+function useTakenOverLock() {
+  const { user } = useAuth();
+
+  const {
+    currentEditor,
+    documentLockState,
+    setCurrentEditor,
+    setDocumentIsLocked,
+  } = useDocumentInfo();
+
+  useEffect(() => {
+    if (
+      user &&
+      isOwnLockWithoutEditor(currentEditor, documentLockState.current, user.id)
+    ) {
+      setCurrentEditor?.(user);
+      setDocumentIsLocked?.(true);
+    }
+  }, [
+    currentEditor,
+    documentLockState,
+    setCurrentEditor,
+    setDocumentIsLocked,
+    user,
+  ]);
+}
 
 export function useDocumentLockRelease({
   apiRoute,
@@ -16,6 +61,8 @@ export function useDocumentLockRelease({
   documentId: string | null;
   holder: string | number | null;
 }) {
+  useTakenOverLock();
+
   useEffect(() => {
     if (!documentId || holder === null) {
       return () => undefined;

@@ -39,6 +39,11 @@ function documentInfo() {
     },
     docPermissions: { read: true, update: true },
     documentIsLocked: false,
+    documentLockState: { current: { isLocked: false, user: null } },
+    setCurrentEditor: (currentEditor: unknown) =>
+      Object.assign(fixture.info, { currentEditor }),
+    setDocumentIsLocked: (documentIsLocked: boolean) =>
+      Object.assign(fixture.info, { documentIsLocked }),
     hasPublishedDoc: false,
     hasPublishPermission: true,
     hasSavePermission: true,
@@ -312,6 +317,59 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
     free.unmount();
     hidePage(false);
 
+    expect(released).toEqual([]);
+  });
+
+  describe("after the person took the document over, and the page was read again", () => {
+    const takeOver = () => {
+      Object.assign(fixture.info, {
+        currentEditor: undefined,
+        documentIsLocked: false,
+        documentLockState: { current: { isLocked: true, user: { id: ME } } },
+      });
+      const view = editor();
+      view.rerender(editorElement());
+
+      return view;
+    };
+
+    it("releases the lock they took", () => {
+      const view = takeOver();
+      leaveFor("/web-studio/collections/pages");
+      view.unmount();
+      expect(
+        released.map(({ searchParams }) =>
+          searchParams.get("where[user.value][equals]"),
+        ),
+      ).toEqual([ME]);
+    });
+
+    it("does not tell them that another editor is active once they type", () => {
+      const view = takeOver();
+      fixture.info.documentIsLocked = true;
+      view.rerender(editorElement());
+      expect(screen.queryAllByText("Locked")).toEqual([]);
+    });
+
+    it("asks nothing once a save has given the lock back", () => {
+      const view = takeOver();
+      fixture.info.documentIsLocked = false;
+      view.rerender(editorElement());
+      leaveFor("/web-studio/collections/pages");
+      view.unmount();
+      expect(released).toEqual([]);
+    });
+  });
+
+  it("asks nothing when another person took the document over", () => {
+    Object.assign(fixture.info, {
+      currentEditor: undefined,
+      documentLockState: { current: { isLocked: true, user: OTHER } },
+    });
+    const view = editor();
+    view.rerender(editorElement());
+    leaveFor("/web-studio/collections/pages");
+    view.unmount();
     expect(released).toEqual([]);
   });
 

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { crmTablePreferencesResponseSchema } from "../../../../../packages/database/hooks/crm-table-preference-schemas";
+import {
+  crmNamedViewsResponseSchema,
+  crmTablePreferencesResponseSchema,
+} from "../../../../../packages/database/hooks/crm-table-preference-schemas";
 import { crmViewSettingsLayerSchema } from "../../../../../packages/api/src/admin/crm/table-preferences/settings-schema";
 import {
   canManageCrmTenantDefaults,
@@ -68,6 +71,86 @@ describe("admin/crm/table-preferences/view-settings", () => {
       ).toBe(paymentStatus);
     },
   );
+
+  describe("a choice that only a later release knows", () => {
+    const known = {
+      sortField: "amountCents",
+      sortDirection: "asc",
+      paymentStatus: "refunded",
+      issue: "needs_attention",
+    } as const;
+
+    const laterRow = (field: string) => ({
+      actionId: "amount_correction",
+      schemaVersion: 1,
+      settings: {
+        columns: { designation: false },
+        filtersSort: { ...known, [field]: "from-a-later-release" },
+      },
+    });
+
+    it.each(["sortField", "sortDirection", "paymentStatus", "issue"] as const)(
+      "an unknown %s falls back alone, for the person, the organization default and the server's own read",
+      (field) => {
+        const row = laterRow(field);
+
+        const answer = crmTablePreferencesResponseSchema.parse({
+          tableId: "crm.giftHistory",
+          schemaVersion: 1,
+          user: row,
+          tenantDefault: row,
+        });
+
+        const layers = [
+          answer.user?.settings,
+          answer.tenantDefault?.settings,
+          crmViewSettingsLayerSchema.parse(row.settings),
+        ];
+
+        expect(answer.user?.actionId).toBe("amount_correction");
+        expect(
+          layers.map(
+            (layer) =>
+              resolveCrmGiftHistoryViewSettings({
+                user: layer ?? null,
+                tenantDefault: null,
+              }).settings,
+          ),
+        ).toEqual(
+          layers.map(() => ({
+            columns: { designation: false, statusLine: true },
+            filtersSort: {
+              ...known,
+              [field]: CRM_GIFT_HISTORY_SYSTEM_VIEW_SETTINGS.filtersSort[field],
+            },
+          })),
+        );
+      },
+    );
+
+    it("a saved view that holds one stays in the list with the others", () => {
+      const view = (id: string, settings: unknown) => ({
+        id,
+        name: id,
+        isDefault: false,
+        schemaVersion: 1,
+        pinnedActionId: null,
+        settings,
+      });
+
+      expect(
+        crmNamedViewsResponseSchema
+          .parse({
+            tableId: "crm.giftHistory",
+            views: [
+              view("later", laterRow("paymentStatus").settings),
+              view("plain", { filtersSort: known }),
+            ],
+          })
+          .views.map(({ id }) => id),
+      ).toEqual(["later", "plain"]);
+    });
+  });
 
   it("ignores unknown keys from older/newer schema versions", () => {
     const storedColumns = {

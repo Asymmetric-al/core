@@ -2247,6 +2247,65 @@ test("@cms Back with unsaved text gives the edit lock back, from a menu opened i
   }
 });
 
+test("@cms closing the tab gives the edit lock back, also one that was taken over (FR-183)", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const name = `Lock close ${Date.now()}`;
+  const { id, locks } = await createMenu(page, name);
+  const address = `${base}/web-studio/collections/navigation/${id}`;
+  const second = await browser.newContext();
+
+  const typeIn = async (tab: Page) => {
+    const label = tab.getByRole("textbox", { name: /^Label/ }).first();
+    await expect(label).toHaveValue(name);
+    await label.fill(`Unsaved ${name}`);
+    await expect.poll(locks).toBe(1);
+  };
+
+  const closeTab = async (tab: Page) => {
+    recordBrowserDialogs(tab);
+    await tab.close({ runBeforeUnload: true });
+    await expect.poll(() => tab.isClosed()).toBe(true);
+  };
+
+  try {
+    const tab = await page.context().newPage();
+    await tab.goto(address);
+    await typeIn(tab);
+    await closeTab(tab);
+    await expect.poll(locks).toBe(0);
+
+    await page.goto(address);
+    await typeIn(page);
+
+    const other = await second.newPage();
+    await signInAs(other, "admin", "demoAdmin", base);
+    await second.newPage();
+    await other.goto(address);
+
+    const refreshed = other.waitForResponse(
+      (response) =>
+        response.request().headers().rsc === "1" &&
+        new URL(response.url()).pathname.endsWith(`/navigation/${id}`),
+    );
+
+    await other.getByRole("button", { name: "Take over" }).click();
+    await refreshed;
+    await typeIn(other);
+    await expect(
+      other.getByText("Another editor is active on this document."),
+    ).toHaveCount(0);
+    await closeTab(other);
+    await expect.poll(locks).toBe(0);
+  } finally {
+    await second.close();
+    await cleanUp(page, "navigation", id);
+  }
+});
+
 test('@cms the overview\'s "Your documents" card lists what the person viewed, in the organization selected only', async ({
   page,
 }) => {
