@@ -138,7 +138,9 @@ export function OldBooks({
         Your old books
       </h3>
       {finding ? (
-        <p className="text-destructive">{findingWords(finding, String)}</p>
+        <p className="border-l-2 border-destructive pl-3">
+          {findingWords(finding, String)}
+        </p>
       ) : null}
       {canManage ? (
         <OldBooksForm {...props} />

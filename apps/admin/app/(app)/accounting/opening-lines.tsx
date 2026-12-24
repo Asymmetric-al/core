@@ -131,8 +131,11 @@ export function Facts({
 
 function Missing({ children }: { children: ReactNode }) {
   return (
-    <li className="flex gap-1.5 text-destructive">
-      <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+    <li className="flex gap-1.5">
+      <CircleAlert
+        aria-hidden="true"
+        className="mt-0.5 size-4 shrink-0 text-destructive"
+      />
       <span className="min-w-0 wrap-anywhere">{children}</span>
     </li>
   );
@@ -328,7 +331,9 @@ export function OpeningLines({
               {lines.length > 0 ? (
                 <p
                   className={
-                    equal ? "text-muted-foreground" : "text-destructive"
+                    equal
+                      ? "text-muted-foreground"
+                      : "border-l-2 border-destructive pl-3"
                   }
                 >
                   {words}

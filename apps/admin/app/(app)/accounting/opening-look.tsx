@@ -42,7 +42,7 @@ function Row({
           {title}
         </div>
         {debit === credit ? null : (
-          <div className="font-normal whitespace-normal text-destructive">
+          <div className="font-normal whitespace-normal border-l-2 border-destructive pl-2">
             {excessWords(debit - credit)}
           </div>
         )}
