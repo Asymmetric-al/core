@@ -20,6 +20,7 @@ import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
+  confirmHeader,
   MATCHES,
   readImport,
   saved,
@@ -28,6 +29,7 @@ import {
   target,
   toColumns,
   turnOn,
+  upload,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import {
@@ -745,10 +747,15 @@ export function describeHeldRows(
           },
         );
 
+        const { file } = await readImport(s, id);
+        const person = world.personOf(world.A);
+
         const entry = (row: number, name: string) => ({
-          identity: `${id}/${row}/${recordIdOf(name)}`,
+          identity: `${id}/${person}/${file?.id}/2/catalog-1/policy-1/${row}/${recordIdOf(name)}`,
+          fileId: file?.id,
+          mappingVersion: 2,
           tenantId: world.A,
-          actorId: world.personOf(world.A),
+          actorId: person,
           importId: id,
           row,
           recordId: recordIdOf(name),
@@ -808,6 +815,128 @@ export function describeHeldRows(
 
         expect(s.reported).toHaveLength(2);
         expect(s.counted.size).toBe(1);
+      });
+
+      const again = async (
+        s: Stage,
+        id: string,
+        content: string | undefined,
+        columns = MATCHES,
+      ) => {
+        const before = await readImport(s, id);
+
+        const mapping =
+          content === undefined
+            ? before
+            : saved(
+                await confirmHeader(
+                  s,
+                  saved(await upload(s, before, content)),
+                  1,
+                ),
+              );
+
+        const confirmed = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(mapping),
+            columns,
+          }),
+        );
+
+        await checkRows(s, target(confirmed));
+      };
+
+      const oneHeld = async () =>
+        await checked(["Filled"], (people) => {
+          people.hide("Filled2x");
+        });
+
+      const sameRowAndRecord = [
+        { row: 2, recordId: recordIdOf("Filled2x") },
+        { row: 2, recordId: recordIdOf("Filled2x") },
+      ];
+
+      it("counts again when another file is checked in the same import", async () => {
+        const { s, id } = await oneHeld();
+
+        await again(
+          s,
+          id,
+          fileOf(["Filled"]).replace("filled2x@", "another2x@"),
+        );
+
+        expect(s.reported).toMatchObject(sameRowAndRecord);
+        expect(s.counted.size).toBe(2);
+      });
+
+      it("counts again when the columns are matched differently", async () => {
+        const { s, id } = await oneHeld();
+
+        await again(
+          s,
+          id,
+          undefined,
+          MATCHES.map(({ column, field }) => ({
+            column,
+            field: field === "email" ? null : field,
+          })),
+        );
+
+        expect(s.reported).toMatchObject(sameRowAndRecord);
+        expect(s.counted.size).toBe(2);
+      });
+
+      it("charges the second person too when the record is hidden from both", async () => {
+        const { s, id } = await oneHeld();
+        const first = world.personOf(world.A);
+
+        await s.handToColleague();
+        await checkAgain(s, id);
+
+        const second = world.personOf(world.A);
+
+        expect(second).not.toBe(first);
+        expect(s.reported).toMatchObject(sameRowAndRecord);
+        expect([...s.counted.values()].map(({ actorId }) => actorId)).toEqual([
+          first,
+          second,
+        ]);
+      });
+
+      it.each([
+        ["the fields people have", "changeCatalog"],
+        ["the rules for those fields", "changePolicy"],
+      ] as const)("counts again when %s changed", async (_, change) => {
+        const { s, id } = await oneHeld();
+
+        s[change]();
+        await checkAgain(s, id);
+
+        expect(s.reported).toMatchObject(sameRowAndRecord);
+        expect(s.counted.size).toBe(2);
+      });
+
+      it("names the same file and columns in every part of a check", async () => {
+        const { s, id } = await checked(
+          ["Filled", ...many("Fresh", CHUNK_ROWS), "Filled"],
+          (people) => {
+            people.hide("Filled2x");
+            people.hide(`Filled${CHUNK_ROWS + 3}x`);
+          },
+        );
+
+        const { file } = await readImport(s, id);
+
+        expect(
+          s.reported.map(({ row, fileId, mappingVersion }) => [
+            row,
+            fileId,
+            mappingVersion,
+          ]),
+        ).toEqual([
+          [2, file?.id, 2],
+          [CHUNK_ROWS + 3, file?.id, 2],
+        ]);
       });
 
       it.each([

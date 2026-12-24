@@ -140,6 +140,8 @@ export interface RestrictedMatch {
   readonly tenantId: Identifier;
   readonly actorId: Identifier;
   readonly importId: Identifier;
+  readonly fileId: Identifier;
+  readonly mappingVersion: number;
   readonly row: number;
   readonly recordId: Identifier;
 }

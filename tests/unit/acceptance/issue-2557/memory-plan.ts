@@ -21,7 +21,23 @@ const contentSchema = z.looseObject({
 const planContentSchema = z.looseObject({
   rowCount: whole,
   decisionsFrom: whole.nullable(),
+  sourceRef: text,
+  mapping: z.looseObject({ version: text }),
+  revisions: z.object({ catalog: text, policy: text }),
 });
+
+const madeFrom = (content: string) => {
+  const { sourceRef, mapping, revisions } = planContentSchema.parse(
+    JSON.parse(content),
+  );
+
+  return {
+    file_id: sourceRef,
+    mapping_version: Number(mapping.version),
+    catalog_revision: revisions.catalog,
+    policy_revision: revisions.policy,
+  };
+};
 
 const stagedSchema = z.array(
   z.object({
@@ -534,6 +550,7 @@ export function planChunk(
                 outcome: "found",
                 tenant_id: tenant,
                 row_count: plan?.count ?? null,
+                source: plan === undefined ? null : madeFrom(plan.content),
                 rows: [...(plan?.rows.values() ?? [])].flatMap((staged) =>
                   inChunk(staged) && staged.planned === "checking"
                     ? [

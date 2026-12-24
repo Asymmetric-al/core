@@ -133,6 +133,7 @@ export function ownerDoubles() {
   let state: CustodyVerdict["state"] = "clean";
   let fields = PEOPLE_FIELDS;
   let policyRevision = "policy-1";
+  let catalogRevision = "catalog-1";
   const asked: ImportedPerson[] = [];
   const people = new Map<string, string>();
   const matched: PersonToMatch[] = [];
@@ -186,7 +187,7 @@ export function ownerDoubles() {
     custody,
     peopleFields: async () =>
       await Promise.resolve({
-        catalogRevision: "catalog-1",
+        catalogRevision,
         policyRevision,
         fields,
       }),
@@ -272,6 +273,9 @@ export function ownerDoubles() {
     },
     offer(next: readonly PeopleField[]) {
       fields = next;
+    },
+    changeCatalog() {
+      catalogRevision = "catalog-2";
     },
     changePolicy() {
       policyRevision = "policy-2";

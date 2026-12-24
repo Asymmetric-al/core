@@ -6,6 +6,7 @@ import type {
   RecordVersion,
   RestrictedMatch,
 } from "./import-owners";
+import type { PlanSource } from "./import-plan-records";
 import { readSights, seesMatch } from "./record-sight";
 import { identifier } from "./telemetry";
 
@@ -19,8 +20,17 @@ export interface MatchedRow {
   readonly record: RecordVersion;
 }
 
+interface HoldQuestion {
+  readonly actingPerson: AccessSubject;
+  readonly importId: string;
+  readonly source: PlanSource;
+}
+
 const flags = z.array(z.boolean());
 const accepted = z.array(z.enum(["counted", "already_counted"]));
+
+const identityOf = (parts: readonly (number | string)[]) =>
+  parts.map((part) => encodeURIComponent(part)).join("/");
 
 const answerToEach = <Answer>(
   asked: readonly unknown[],
@@ -35,12 +45,13 @@ const answerToEach = <Answer>(
 
 export async function holdRows(
   owners: HoldOwners,
-  question: { readonly actingPerson: AccessSubject; readonly importId: string },
+  { actingPerson, source, ...asking }: HoldQuestion,
   matched: readonly MatchedRow[],
 ): Promise<ReadonlySet<number>> {
-  const { actingPerson } = question;
   const { tenantId, personId: actorId } = actingPerson;
-  const importId = identifier(question.importId);
+  const importId = identifier(asking.importId);
+  const fileId = identifier(source.file_id);
+  const mappingVersion = source.mapping_version;
   const recordIds = [...new Set(matched.map(({ record }) => record.id))];
   const asked = { tenantId, recordIds };
 
@@ -69,10 +80,21 @@ export async function holdRows(
     const recordId = identifier(record.id);
 
     return {
-      identity: `${importId}/${row}/${recordId}`,
+      identity: identityOf([
+        importId,
+        actorId,
+        fileId,
+        mappingVersion,
+        source.catalog_revision,
+        source.policy_revision,
+        row,
+        recordId,
+      ]),
       tenantId,
       actorId,
       importId,
+      fileId,
+      mappingVersion,
       row,
       recordId,
     };

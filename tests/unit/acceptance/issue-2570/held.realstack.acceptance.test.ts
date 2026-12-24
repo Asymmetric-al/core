@@ -16,7 +16,11 @@ import {
 import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
-import { asService, LEDGER } from "../issue-2547/database-world";
+import {
+  asService,
+  asServiceWithin,
+  LEDGER,
+} from "../issue-2547/database-world";
 import { claimArgs, dataOf, deliver } from "../issue-2547/harness";
 import {
   checkRows,
@@ -312,8 +316,12 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
     await expect(seenFrom(world.B)).resolves.toBe(0);
   });
 
-  it("stores no held row without its record, and no record for another row", async () => {
-    const { world, s, confirmed: record, id } = await mapped(["Filled"]);
+  const claimedPart = async ({
+    world,
+    s,
+    confirmed: record,
+    id,
+  }: Awaited<ReturnType<typeof mapped>>): Promise<JsonObject> => {
     await startCheck(s, target(record));
     const event = s.planBox.events.shift();
 
@@ -341,10 +349,51 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
         ),
       );
 
+    return { p_dispatch_request_id: request, p_fencing_token: token };
+  };
+
+  it("says of a part which file and columns its plan was made from, whatever the import says by now", async () => {
+    const found = await mapped(["Filled"]);
+    const { file } = await readImport(found.s, found.id);
+    const held = await claimedPart(found);
+
+    await db.query("begin");
+
+    try {
+      await db.query(
+        "alter table public.imports_migration_imports disable trigger user",
+      );
+      await db.query(
+        "update public.imports_migration_imports set file_id = gen_random_uuid(), mapping_version = 1 where id = $1",
+        [found.id],
+      );
+
+      await expect(
+        asServiceWithin(db, "read_import_plan_chunk", held),
+      ).resolves.toMatchObject({
+        data: {
+          source: {
+            file_id: file?.id,
+            mapping_version: 2,
+            catalog_revision: "catalog-1",
+            policy_revision: "policy-1",
+          },
+          rows: [{ row: 2 }],
+        },
+      });
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
+  it("stores no held row without its record, and no record for another row", async () => {
+    const found = await mapped(["Filled"]);
+    const { world, id } = found;
+    const held = await claimedPart(found);
+
     const store = async (given: JsonObject) =>
       await asService(db, "record_import_plan_rows", {
-        p_dispatch_request_id: request,
-        p_fencing_token: token,
+        ...held,
         p_rows: [{ row_number: 2, ...given }],
       });
 

@@ -39,10 +39,12 @@ const callersOf = (name: string) =>
     return calls;
   });
 
-const functionIn = (text: string) =>
-  /CREATE OR REPLACE FUNCTION tenant_guard\.record_import_plan_rows\([\s\S]*?\n\$\$;/.exec(
-    text,
-  )?.[0] ?? "";
+const REPLACED = ["record_import_plan_rows", "read_import_plan_chunk"];
+
+const functionIn = (text: string, name: string) =>
+  new RegExp(
+    `CREATE (?:OR REPLACE )?(FUNCTION tenant_guard\\.${name}\\([\\s\\S]*?\\n\\$\\$;)`,
+  ).exec(text)?.[1] ?? "";
 
 describe("#2570 the hold rule", () => {
   it("is asked in one place, by the check", () => {
@@ -96,7 +98,7 @@ describe("#2570 migration and CI", () => {
     ]);
   });
 
-  it("names its rollback, which takes away what is new and restores the earlier function", () => {
+  it("names its rollback, which takes away what is new and restores the earlier functions", () => {
     expect(sql).toContain(`Down: rollback_${NAME}`);
     expect(rollback).toContain(
       "DROP TABLE public.imports_migration_held_rows;",
@@ -105,16 +107,13 @@ describe("#2570 migration and CI", () => {
       "DROP FUNCTION private.guard_imports_migration_held_row();",
     );
 
-    const earlier = functionIn(
-      readMigration(REVIEW_PLAN).replace(
-        "CREATE FUNCTION tenant_guard.record_import_plan_rows(",
-        "CREATE OR REPLACE FUNCTION tenant_guard.record_import_plan_rows(",
-      ),
-    );
+    for (const name of REPLACED) {
+      const earlier = functionIn(readMigration(REVIEW_PLAN), name);
 
-    expect(earlier).toContain("v_found");
-    expect(functionIn(rollback)).toBe(earlier);
-    expect(functionIn(sql)).not.toBe(earlier);
+      expect(earlier, name).toContain("v_lease");
+      expect(functionIn(rollback, name), name).toBe(earlier);
+      expect(functionIn(sql, name), name).not.toBe(earlier);
+    }
   });
 
   it("runs the real-database suite in the integration job", () => {

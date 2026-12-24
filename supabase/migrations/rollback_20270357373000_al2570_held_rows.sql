@@ -171,6 +171,80 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_plan_chunk(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+
+  IF v_lease.chunk_key = 1 THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'found',
+      'tenant_id', v_import.tenant_id,
+      'file_id', v_import.file_id,
+      'file_type', v_import.file_type,
+      'decisions_from', v_import.reviewed_plan_revision,
+      'mapping', (
+        SELECT pg_catalog.jsonb_build_object(
+                 'version', m.version, 'header_row', m.header_row, 'separator', m.separator,
+                 'text_encoding', m.text_encoding, 'columns', m.columns, 'confirmed', m.confirmed)
+          FROM public.imports_migration_mapping_versions AS m
+         WHERE m.tenant_id = v_import.tenant_id
+           AND m.environment = v_import.environment
+           AND m.import_id = v_import.id
+           AND m.version = v_import.mapping_version));
+  END IF;
+
+  v_from := (v_lease.chunk_key::bigint - 2) * v_lease.chunk_size;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'row_count', (
+      SELECT p.row_count
+        FROM public.imports_migration_plan_revisions AS p
+       WHERE p.tenant_id = v_import.tenant_id
+         AND p.environment = v_import.environment
+         AND p.import_id = v_import.id
+         AND p.revision = v_import.checking_revision),
+    'rows', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'row', s.row_number, 'source_id', s.file_source_id, 'effects', s.content -> 'effects')
+               ORDER BY s.position), '[]'::jsonb)
+        FROM public.imports_migration_staged_rows AS s
+       WHERE s.tenant_id = v_import.tenant_id
+         AND s.environment = v_import.environment
+         AND s.import_id = v_import.id
+         AND s.plan_revision = v_import.checking_revision
+         AND s.position > v_from
+         AND s.position <= v_from + v_lease.chunk_size
+         AND s.planned = 'checking'));
+END;
+$$;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 

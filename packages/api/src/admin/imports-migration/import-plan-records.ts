@@ -37,6 +37,12 @@ const rowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   row_count: count,
+  source: z.object({
+    file_id: z.guid(),
+    mapping_version: row,
+    catalog_revision: z.string(),
+    policy_revision: z.string(),
+  }),
   rows: z.array(
     z.object({
       row,
@@ -71,7 +77,11 @@ const planAnswer = <Answer extends { readonly tenant_id: string }>(
     ? "replaced"
     : answered(schema, reply, tenantId);
 
-export type ChunkRow = z.output<typeof rowsSchema>["rows"][number];
+type PlanChunk = z.output<typeof rowsSchema>;
+
+export type ChunkRow = PlanChunk["rows"][number];
+
+export type PlanSource = PlanChunk["source"];
 
 export interface FileRow {
   readonly content: ImportPlanRow;

@@ -31,6 +31,7 @@ import type {
   ChunkRow,
   FileRow,
   PlanChunkRecords,
+  PlanSource,
   RecordedRow,
 } from "./import-plan-records";
 import { runImportsStep } from "./job-step";
@@ -176,10 +177,15 @@ const inOrder = <Answer>(
 const valuesOf = ({ effects }: ChunkRow) =>
   effects.map(({ field, value }) => ({ field, value }));
 
+interface ChunkToGroup {
+  readonly source: PlanSource;
+  readonly rows: readonly ChunkRow[];
+}
+
 async function groupRows(
   owners: PlanOwners,
   question: { readonly actingPerson: AccessSubject; readonly importId: string },
-  rows: readonly ChunkRow[],
+  { source, rows }: ChunkToGroup,
   keep: () => Promise<void>,
 ): Promise<readonly RecordedRow[]> {
   if (rows.length === 0) {
@@ -210,7 +216,7 @@ async function groupRows(
 
   const held = await holdRows(
     owners,
-    question,
+    { ...question, source },
     found.flatMap(({ staged: { row }, match }) => {
       const record = recordOf(match);
 
@@ -521,7 +527,7 @@ export function createImportPlanJob({
           const grouped = await groupRows(
             owners,
             { actingPerson, importId: work.subject.id },
-            chunk.rows,
+            chunk,
             keep,
           );
 
