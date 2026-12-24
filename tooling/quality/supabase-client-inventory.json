@@ -18,12 +18,30 @@
     "database": "generated"
   },
   {
+    "file": "apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page.tsx",
+    "scope": "production",
+    "line": 84,
+    "column": 27,
+    "kind": "call",
+    "name": "openCoreSession",
+    "database": "generated"
+  },
+  {
     "file": "apps/admin/lib/admin-access.ts",
     "scope": "production",
     "line": 182,
     "column": 32,
     "kind": "call",
     "name": "createClient",
+    "database": "generated"
+  },
+  {
+    "file": "apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data.ts",
+    "scope": "production",
+    "line": 130,
+    "column": 27,
+    "kind": "call",
+    "name": "openCoreSession",
     "database": "generated"
   },
   {
@@ -111,7 +129,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 154,
+    "line": 150,
     "column": 1,
     "kind": "wrapper",
     "name": "openSession",
@@ -120,7 +138,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 155,
+    "line": 151,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -129,7 +147,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 364,
+    "line": 360,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -138,7 +156,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 624,
+    "line": 620,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -147,7 +165,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 723,
+    "line": 719,
     "column": 27,
     "kind": "call",
     "name": "openCoreSession",
@@ -156,7 +174,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 914,
+    "line": 857,
     "column": 27,
     "kind": "call",
     "name": "openCoreSession",
@@ -10054,6 +10072,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/apps/admin/web-studio-dashboard-payload.ts",
+    "scope": "test",
+    "line": 80,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/apps/missionary/partner-gift-history.test.tsx",
     "scope": "test",
     "line": 141,
@@ -10263,7 +10290,7 @@
   {
     "file": "tests/unit/cms/publish-endpoints.test.ts",
     "scope": "test",
-    "line": 190,
+    "line": 191,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13196,8 +13223,62 @@
   {
     "file": "tests/unit/packages/api/cms/page-publication.test.ts",
     "scope": "test",
-    "line": 88,
-    "column": 18,
+    "line": 134,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/cms/page-publication.test.ts",
+    "scope": "test",
+    "line": 138,
+    "column": 10,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/cms/page-publication.test.ts",
+    "scope": "test",
+    "line": 178,
+    "column": 35,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/cms/page-publication.test.ts",
+    "scope": "test",
+    "line": 343,
+    "column": 7,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/cms/page-publication.test.ts",
+    "scope": "test",
+    "line": 375,
+    "column": 9,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/cms/page-publication.test.ts",
+    "scope": "test",
+    "line": 391,
+    "column": 9,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/cms/page-publication.test.ts",
+    "scope": "test",
+    "line": 396,
+    "column": 17,
     "kind": "call",
     "name": "createFakeSupabaseClient",
     "database": "generated"
