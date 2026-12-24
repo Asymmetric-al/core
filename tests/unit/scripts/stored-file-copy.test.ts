@@ -1,0 +1,682 @@
+import { createHash } from "node:crypto";
+
+import { assert, describe, expect, it } from "vitest";
+
+import { runCheck } from "../../../scripts/ops/stored-file-copy/check.mts";
+import { runCopy } from "../../../scripts/ops/stored-file-copy/copy.mts";
+import {
+  STORED_FILE_KINDS,
+  copiedKinds,
+  unlistedBuckets,
+} from "../../../scripts/ops/stored-file-copy/kinds.mts";
+import {
+  LATEST_KEY,
+  readLatestManifest,
+} from "../../../scripts/ops/stored-file-copy/manifest.mts";
+import { runRestore } from "../../../scripts/ops/stored-file-copy/restore.mts";
+import type {
+  FileRow,
+  Snapshot,
+} from "../../../scripts/ops/stored-file-copy/snapshot.mts";
+import {
+  assertNoOutsideProxy,
+  createS3Store,
+  loopbackEndpoint,
+} from "../../../scripts/ops/stored-file-copy/store.mts";
+import type {
+  FileStore,
+  S3ClientLike,
+} from "../../../scripts/ops/stored-file-copy/store.mts";
+
+const TENANT = "11111111-1111-4111-8111-111111111111";
+const OTHER = "22222222-2222-4222-8222-222222222222";
+
+const bytesOf = (text: string) => new TextEncoder().encode(text);
+
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+type Held = { bytes: Uint8Array; contentType: string };
+
+function memoryStore(files: Record<string, string> = {}) {
+  const held = new Map<string, Held>(
+    Object.entries(files).map(([key, text]) => [
+      key,
+      { bytes: bytesOf(text), contentType: "image/png" },
+    ]),
+  );
+
+  const writes: string[] = [];
+  const reads: string[] = [];
+
+  const store: FileStore = {
+    read: async (key) => {
+      reads.push(key);
+
+      return held.get(key) ?? null;
+    },
+    write: async (key, bytes, contentType) => {
+      writes.push(key);
+      held.set(key, { bytes, contentType });
+    },
+    remove: async (key) => {
+      held.delete(key);
+    },
+    list: async (prefix) =>
+      new Map(
+        [...held].flatMap(([key, file]) =>
+          key.startsWith(prefix) ? [[key, file.bytes.byteLength]] : [],
+        ),
+      ),
+  };
+
+  return {
+    store,
+    held,
+    writes,
+    reads,
+    text: (key: string) => new TextDecoder().decode(held.get(key)?.bytes),
+  };
+}
+
+function world() {
+  const buckets = new Map(
+    ["cms-media", "gift-files", "email-assets"].map((bucket) => [
+      bucket,
+      memoryStore(),
+    ]),
+  );
+
+  const copy = memoryStore();
+  const rows: Record<string, FileRow[]> = {};
+  let clock = 0;
+
+  const bucket = (name: string) => {
+    const found = buckets.get(name);
+    assert.isDefined(found);
+
+    return found;
+  };
+
+  const row = (
+    name: string,
+    key: string,
+    text: string,
+    state: FileRow["state"] = "needed",
+    tenantId = TENANT,
+  ): FileRow => {
+    const made = {
+      tenantId,
+      key,
+      bytes: bytesOf(text).byteLength,
+      sha256: sha(text),
+      state,
+    };
+
+    rows[name] = [...(rows[name] ?? []), made];
+
+    return made;
+  };
+
+  const file = (name: string, key: string, text: string, tenantId = TENANT) => {
+    bucket(name).held.set(key, {
+      bytes: bytesOf(text),
+      contentType: "image/png",
+    });
+
+    return row(name, key, text, "needed", tenantId);
+  };
+
+  const snapshot = (): Snapshot => {
+    clock += 1;
+
+    return {
+      takenAt: `2026-12-24T00:00:${String(clock).padStart(2, "0")}.000000Z`,
+      buckets: STORED_FILE_KINDS.map((kind) => kind.bucket),
+      rows: new Map(
+        Object.entries(rows).map(([name, all]) => [name, [...all]]),
+      ),
+      objects: new Map(
+        [...buckets].map(([name, { held }]) => [name, new Set(held.keys())]),
+      ),
+      leftOut: new Map(),
+    };
+  };
+
+  const source = {
+    lock: async () => true,
+    snapshot: async () => snapshot(),
+    stillLocked: async () => true,
+  };
+
+  const input = {
+    source,
+    primary: (name: string) => bucket(name).store,
+    copy: copy.store,
+    apply: true,
+  };
+
+  return { bucket, copy, rows, row, file, input, source };
+}
+
+const media = (tenant: string, text: string, generation = "") =>
+  `${tenant}/${sha(text)}${generation && `/${generation}`}`;
+
+describe("the list of buckets", () => {
+  it("copies media, receipts and email images, and gives every bucket a reason", () => {
+    expect(copiedKinds().map((kind) => kind.bucket)).toEqual([
+      "cms-media",
+      "gift-files",
+      "email-assets",
+    ]);
+    expect(STORED_FILE_KINDS.every((kind) => kind.reason.length > 20)).toBe(
+      true,
+    );
+  });
+
+  it("names a bucket it does not list", () => {
+    expect(unlistedBuckets(["cms-media", "private-files", "profiles"])).toEqual(
+      ["private-files"],
+    );
+  });
+});
+
+describe("copy", () => {
+  it("copies the files of two organizations and writes a manifest that is complete to the snapshot", async () => {
+    const w = world();
+    const first = media(TENANT, "photo");
+    const second = media(OTHER, "photo");
+    w.file("cms-media", first, "photo");
+    w.file("cms-media", second, "photo", OTHER);
+    w.file("gift-files", `${TENANT}/r.pdf`, "receipt");
+    w.bucket("email-assets").held.set(`email-assets/${OTHER}/draft/a.png`, {
+      bytes: bytesOf("logo"),
+      contentType: "image/png",
+    });
+    w.bucket("cms-media").held.set(`tmp/${TENANT}/x`, {
+      bytes: bytesOf("staging"),
+      contentType: "image/png",
+    });
+    const outcome = await runCopy(w.input);
+    expect(outcome.failures).toEqual([]);
+    const latest = await readLatestManifest(w.copy.store);
+    assert.isNotNull(latest);
+    expect(latest.manifest.completeTo).toBe("2026-12-24T00:00:01.000000Z");
+    expect(
+      latest.manifest.files.map((f) => [f.bucket, f.key, f.sha256, f.proof]),
+    ).toEqual([
+      ["cms-media", first, sha("photo"), "row"],
+      ["cms-media", second, sha("photo"), "row"],
+      [
+        "email-assets",
+        `email-assets/${OTHER}/draft/a.png`,
+        sha("logo"),
+        "listing",
+      ],
+      ["gift-files", `${TENANT}/r.pdf`, sha("receipt"), "row"],
+    ]);
+    expect(latest.manifest.files[2]?.tenantId).toBe(OTHER);
+    expect(w.copy.text(`files/cms-media/${first}`)).toBe("photo");
+  });
+
+  it("says what it would do and writes nothing without apply", async () => {
+    const w = world();
+    w.file("gift-files", `${TENANT}/r.pdf`, "receipt");
+    const outcome = await runCopy({ ...w.input, apply: false });
+    expect(outcome).toMatchObject({ applied: false, copied: 1 });
+    expect(w.copy.held.size).toBe(0);
+  });
+
+  it("copies nothing again on a second run, but does replace a file the copy lost", async () => {
+    const w = world();
+    const key = `${TENANT}/r.pdf`;
+    w.file("gift-files", key, "receipt");
+    await runCopy(w.input);
+    const readBefore = w.bucket("gift-files").reads.length;
+    const second = await runCopy(w.input);
+    expect(second).toMatchObject({ copied: 0, unchanged: 1, failures: [] });
+    expect(w.bucket("gift-files").reads).toHaveLength(readBefore);
+    w.copy.held.delete(`files/gift-files/${key}`);
+    await expect(runCopy(w.input)).resolves.toMatchObject({
+      copied: 1,
+      failures: [],
+    });
+    expect(w.copy.text(`files/gift-files/${key}`)).toBe("receipt");
+  });
+
+  it.each([
+    ["missing", null],
+    ["changed", "receipT"],
+    ["shorter", "#cut"],
+  ])(
+    "names a %s file and keeps the previous manifest as the newest one",
+    async (_name, damage) => {
+      const w = world();
+      w.file("gift-files", `${TENANT}/old.pdf`, "old");
+      await runCopy(w.input);
+      const before = w.copy.text(LATEST_KEY);
+      const key = `${OTHER}/new.pdf`;
+      w.file("gift-files", key, "receipt", OTHER);
+
+      if (damage === null) {
+        w.bucket("gift-files").held.delete(key);
+      } else {
+        w.bucket("gift-files").held.set(key, {
+          bytes: bytesOf(damage),
+          contentType: "application/pdf",
+        });
+      }
+
+      const outcome = await runCopy(w.input);
+      expect(outcome.manifestKey).toBeNull();
+      expect(outcome.failures).toHaveLength(1);
+      expect(outcome.failures[0]).toContain(OTHER);
+      expect(outcome.failures[0]).toContain("gift-files");
+      expect(outcome.failures[0]).toContain(key);
+      expect(outcome.failures[0]).not.toContain(damage ?? "receipt");
+      expect(w.copy.text(LATEST_KEY)).toBe(before);
+      expect(w.copy.held.has(`files/gift-files/${key}`)).toBe(false);
+    },
+  );
+
+  it("fails when the second store does not give back what was written", async () => {
+    const w = world();
+    w.file("gift-files", `${TENANT}/r.pdf`, "receipt");
+    const { write } = w.copy.store;
+
+    w.copy.store.write = (key, bytes, type) =>
+      write(key, bytes.subarray(0, 3), type);
+
+    const outcome = await runCopy(w.input);
+    expect(outcome.failures[0]).toContain("second store");
+    expect(w.copy.held.has(LATEST_KEY)).toBe(false);
+  });
+
+  it.each(["write", "list"] as const)(
+    "leaves no new manifest when a store breaks off during %s, and the next run finishes",
+    async (part) => {
+      const w = world();
+
+      for (const name of ["a", "b", "c", "d", "e", "f", "g"]) {
+        w.file("gift-files", `${TENANT}/${name}.pdf`, name);
+      }
+
+      const original = w.copy.store[part];
+      let calls = 0;
+      const refused = () => Promise.reject(new Error("store refused"));
+
+      if (part === "write") {
+        const { write } = w.copy.store;
+
+        w.copy.store.write = (...args) => {
+          calls += 1;
+
+          return calls > 3 ? refused() : write(...args);
+        };
+      } else {
+        w.copy.store.list = refused;
+      }
+
+      await expect(runCopy(w.input)).rejects.toThrow("store refused");
+      expect(w.copy.held.has(LATEST_KEY)).toBe(false);
+      Object.assign(w.copy.store, { [part]: original });
+      expect((await runCopy(w.input)).failures).toEqual([]);
+      const latest = await readLatestManifest(w.copy.store);
+      expect(latest?.manifest.files).toHaveLength(7);
+    },
+  );
+
+  it("removes only what the database says is purged, even when the primary is empty", async () => {
+    const w = world();
+    const old = media(TENANT, "photo");
+
+    const renewed = media(
+      TENANT,
+      "photo",
+      "33333333-3333-4333-8333-333333333333",
+    );
+
+    const other = media(OTHER, "photo");
+    const first = w.file("cms-media", old, "photo");
+    w.file("cms-media", renewed, "photo");
+    w.file("cms-media", other, "photo", OTHER);
+    w.file("gift-files", `${TENANT}/r.pdf`, "receipt");
+    w.bucket("email-assets").held.set(`email-assets/${TENANT}/draft/a.png`, {
+      bytes: bytesOf("logo"),
+      contentType: "image/png",
+    });
+    await runCopy(w.input);
+    first.state = "purged";
+
+    for (const name of ["cms-media", "gift-files", "email-assets"]) {
+      w.bucket(name).held.clear();
+    }
+
+    const outcome = await runCopy(w.input);
+    expect(outcome.removed).toBe(1);
+    expect(outcome.failures).toEqual([]);
+    expect(outcome.alarms).toHaveLength(4);
+    expect(
+      [...w.copy.held.keys()].filter((k) => k.startsWith("files/")),
+    ).toEqual([
+      `files/cms-media/${renewed}`,
+      `files/cms-media/${other}`,
+      `files/gift-files/${TENANT}/r.pdf`,
+      `files/email-assets/email-assets/${TENANT}/draft/a.png`,
+    ]);
+    const latest = await readLatestManifest(w.copy.store);
+    expect(latest?.manifest.files.map((f) => f.key)).not.toContain(old);
+    expect(latest?.manifest.files).toHaveLength(4);
+  });
+
+  it("keeps a purged key that a row still needs", async () => {
+    const w = world();
+    const key = media(TENANT, "photo");
+    w.file("cms-media", key, "photo");
+    w.row("cms-media", key, "photo", "purged");
+    await runCopy(w.input);
+    await expect(runCopy(w.input)).resolves.toMatchObject({
+      removed: 0,
+      unchanged: 1,
+    });
+  });
+
+  it("removes a purged file that a crashed run left behind outside every manifest", async () => {
+    const w = world();
+    const key = media(TENANT, "photo");
+    w.row("cms-media", key, "photo", "purged");
+    w.copy.held.set(`files/cms-media/${key}`, {
+      bytes: bytesOf("photo"),
+      contentType: "image/png",
+    });
+    expect((await runCopy(w.input)).removed).toBe(1);
+  });
+
+  it("does not fail on a deleted row whose upload never finished", async () => {
+    const w = world();
+    w.row("cms-media", media(TENANT, "never"), "never", "leaving");
+    const outcome = await runCopy(w.input);
+    expect(outcome.failures).toEqual([]);
+    expect(outcome.manifestKey).not.toBeNull();
+    expect(outcome.notes).toHaveLength(1);
+  });
+
+  it("does not replace the copy of an email image that changed in the primary", async () => {
+    const w = world();
+    const key = `email-assets/${TENANT}/draft/a.png`;
+
+    const put = (text: string) =>
+      w.bucket("email-assets").held.set(key, {
+        bytes: bytesOf(text),
+        contentType: "image/png",
+      });
+
+    put("logo");
+    await runCopy(w.input);
+    put("not the logo");
+    const outcome = await runCopy(w.input);
+    expect(outcome.failures[0]).toContain(key);
+    expect(w.copy.text(`files/email-assets/${key}`)).toBe("logo");
+  });
+
+  it("refuses a listing that lacks a file the database recorded", async () => {
+    const w = world();
+    w.bucket("email-assets").held.set(`email-assets/${TENANT}/draft/a.png`, {
+      bytes: bytesOf("logo"),
+      contentType: "image/png",
+    });
+    w.bucket("email-assets").store.list = async () => new Map();
+    const outcome = await runCopy(w.input);
+    expect(outcome.manifestKey).toBeNull();
+    expect(outcome.failures[0]).toContain("listing");
+  });
+
+  it("refuses a bucket the list does not name, and a second run at the same time", async () => {
+    const w = world();
+    const taken = await w.source.snapshot();
+    await expect(
+      runCopy({
+        ...w.input,
+        source: {
+          ...w.source,
+          snapshot: async () => ({
+            ...taken,
+            buckets: [...taken.buckets, "private-files"],
+          }),
+        },
+      }),
+    ).rejects.toThrow("private-files");
+    await expect(
+      runCopy({ ...w.input, source: { ...w.source, lock: async () => false } }),
+    ).rejects.toThrow("Another copy");
+  });
+
+  it("writes no manifest once it lost its lock, was stopped, or is older than the newest manifest", async () => {
+    const w = world();
+    w.file("gift-files", `${TENANT}/r.pdf`, "receipt");
+    await expect(
+      runCopy({
+        ...w.input,
+        source: { ...w.source, stillLocked: async () => false },
+      }),
+    ).rejects.toThrow("lock");
+    const stop = new AbortController();
+    stop.abort(new Error("Interrupted"));
+    await expect(runCopy({ ...w.input, signal: stop.signal })).rejects.toThrow(
+      "Interrupted",
+    );
+    expect(w.copy.held.has(LATEST_KEY)).toBe(false);
+    const early = await w.source.snapshot();
+    await runCopy(w.input);
+    await expect(
+      runCopy({
+        ...w.input,
+        source: { ...w.source, snapshot: async () => early },
+      }),
+    ).rejects.toThrow("later");
+  });
+});
+
+describe("check", () => {
+  async function copied() {
+    const w = world();
+    const key = `${TENANT}/r.pdf`;
+    w.file("gift-files", key, "receipt");
+    await runCopy(w.input);
+    const writes = w.copy.writes.length;
+
+    return { w, key, writes, stored: `files/gift-files/${key}` };
+  }
+
+  it("passes on a complete copy and changes nothing", async () => {
+    const { w, writes } = await copied();
+    const outcome = await runCheck({ ...w.input, bytes: true });
+    expect(outcome.failures).toEqual([]);
+    expect(outcome.files).toBe(1);
+    expect(w.copy.writes).toHaveLength(writes);
+  });
+
+  it("finds changed bytes only when it reads them, and a lost file always", async () => {
+    const { w, key, stored } = await copied();
+    w.copy.held.set(stored, {
+      bytes: bytesOf("receipT"),
+      contentType: "application/pdf",
+    });
+    expect((await runCheck({ ...w.input, bytes: false })).failures).toEqual([]);
+    expect((await runCheck({ ...w.input, bytes: true })).failures[0]).toContain(
+      key,
+    );
+    w.copy.held.delete(stored);
+    expect(
+      (await runCheck({ ...w.input, bytes: false })).failures[0],
+    ).toContain(key);
+  });
+
+  it("names the files that later rows need", async () => {
+    const { w } = await copied();
+    w.file("gift-files", `${OTHER}/later.pdf`, "later", OTHER);
+    const { failures } = await runCheck({ ...w.input, bytes: false });
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(`${OTHER}/later.pdf`);
+  });
+
+  it("refuses a manifest whose own digest is wrong, and a store with none", async () => {
+    const { w } = await copied();
+    const latest = await readLatestManifest(w.copy.store);
+    assert.isNotNull(latest);
+    w.copy.held.set(latest.key, {
+      bytes: bytesOf(`${w.copy.text(latest.key)} `),
+      contentType: "application/json",
+    });
+    await expect(runCheck({ ...w.input, bytes: false })).rejects.toThrow(
+      "digest",
+    );
+    await expect(
+      runCheck({ ...w.input, copy: memoryStore().store, bytes: false }),
+    ).rejects.toThrow("no manifest");
+  });
+});
+
+describe("restore", () => {
+  async function lost() {
+    const w = world();
+    const keys = ["a", "b"].map((name) => `${TENANT}/${name}.pdf`);
+
+    for (const key of keys) {
+      w.file("gift-files", key, `receipt ${key}`);
+    }
+
+    await runCopy(w.input);
+    w.bucket("gift-files").held.clear();
+
+    return { w, keys, input: { ...w.input, target: w.input.primary } };
+  }
+
+  it("brings every file back with its bytes and content type, and is quiet the second time", async () => {
+    const { w, keys, input } = await lost();
+    await expect(runRestore({ ...input, apply: false })).resolves.toMatchObject(
+      {
+        restored: 2,
+        failures: [],
+      },
+    );
+    expect(w.bucket("gift-files").held.size).toBe(0);
+    await runRestore(input);
+
+    for (const key of keys) {
+      expect(w.bucket("gift-files").text(key)).toBe(`receipt ${key}`);
+      expect(w.bucket("gift-files").held.get(key)?.contentType).toBe(
+        "image/png",
+      );
+    }
+
+    await expect(runRestore(input)).resolves.toMatchObject({
+      restored: 0,
+      present: 2,
+      failures: [],
+    });
+  });
+
+  it("names a file whose bytes differ, never overwrites it, and restores the others", async () => {
+    const { w, keys, input } = await lost();
+    const [kept = "", other = ""] = keys;
+    w.bucket("gift-files").held.set(kept, {
+      bytes: bytesOf("something else"),
+      contentType: "application/pdf",
+    });
+    const outcome = await runRestore(input);
+    expect(outcome.failures).toHaveLength(1);
+    expect(outcome.failures[0]).toContain(kept);
+    expect(w.bucket("gift-files").text(kept)).toBe("something else");
+    expect(w.bucket("gift-files").held.has(other)).toBe(true);
+  });
+
+  it("does not put back a damaged copy", async () => {
+    const { w, keys, input } = await lost();
+    const [damaged = ""] = keys;
+    w.copy.held.set(`files/gift-files/${damaged}`, {
+      bytes: bytesOf("damaged"),
+      contentType: "application/pdf",
+    });
+    const outcome = await runRestore(input);
+    expect(outcome.failures[0]).toContain(damaged);
+    expect(w.bucket("gift-files").held.has(damaged)).toBe(false);
+  });
+});
+
+describe("the S3 store", () => {
+  const client = (list: S3ClientLike["list"]): S3ClientLike => ({
+    list,
+    stat: () => Promise.reject(new Error("unused")),
+    file: () => ({ bytes: () => Promise.reject(new Error("unused")) }),
+    write: () => Promise.reject(new Error("unused")),
+    delete: () => Promise.reject(new Error("unused")),
+  });
+
+  it("reads every page of a listing", async () => {
+    const store = createS3Store(
+      client(async ({ continuationToken }) =>
+        continuationToken === "next"
+          ? { isTruncated: false, contents: [{ key: "a/2", size: 2 }] }
+          : {
+              isTruncated: true,
+              nextContinuationToken: "next",
+              contents: [{ key: "a/1", size: 1 }],
+            },
+      ),
+    );
+
+    expect([...(await store.list("a/"))]).toEqual([
+      ["a/1", 1],
+      ["a/2", 2],
+    ]);
+  });
+
+  it("fails on a page that says there is more and does not say where", async () => {
+    const store = createS3Store(
+      client(async () => ({ isTruncated: true, contents: [] })),
+    );
+
+    await expect(store.list("a/")).rejects.toThrow("broke off");
+  });
+
+  it("fails on a listing that repeats its place", async () => {
+    const store = createS3Store(
+      client(async () => ({
+        isTruncated: true,
+        nextContinuationToken: "same",
+        contents: [],
+      })),
+    );
+
+    await expect(store.list("a/")).rejects.toThrow("broke off");
+  });
+
+  it.each([
+    "https://abc.supabase.co/storage/v1/s3",
+    "http://127.0.0.1.example.com/s3",
+    "http://user:pass@127.0.0.1/s3",
+    "ftp://127.0.0.1/s3",
+    "nonsense",
+  ])("refuses the address %s", (address) => {
+    expect(() => loopbackEndpoint("--copy-endpoint", address)).toThrow(
+      "--copy-endpoint",
+    );
+  });
+
+  it.each(["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"])(
+    "refuses to send files through a proxy elsewhere named by %s",
+    (name) => {
+      expect(() =>
+        assertNoOutsideProxy({ [name]: "http://proxy.example.test:3128" }),
+      ).toThrow(name);
+      expect(() =>
+        assertNoOutsideProxy({ [name]: "http://127.0.0.1:3128" }),
+      ).not.toThrow();
+    },
+  );
+
+  it("takes an address on this machine", () => {
+    const address = "http://127.0.0.1:54321/storage/v1/s3";
+    expect(loopbackEndpoint("--copy-endpoint", address)).toBe(address);
+  });
+});

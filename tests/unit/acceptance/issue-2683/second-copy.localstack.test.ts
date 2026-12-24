@@ -1,0 +1,639 @@
+import { spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer, request } from "node:http";
+import type { IncomingMessage } from "node:http";
+import path from "node:path";
+
+import { Client } from "pg";
+import sharp from "sharp";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+import { z } from "zod";
+
+import {
+  finalizeMediaUpload,
+  runDisposableMediaPurgeAndSweep,
+  uploadEmailAsset,
+} from "@asym/api/storage/media-store";
+import { buildMediaStagingKey } from "@asym/api/storage/media-constants";
+import type { AuthenticatedContext } from "@asym/auth/context";
+import { getAdminClient } from "@asym/database/supabase/admin";
+
+import { storeReceiptFileIfAbsent } from "../../../../packages/api/src/storage/receipt-file-store";
+import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
+import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
+import { receiptFiles } from "../issue-2681/wp8b-3-mail-file-fixture";
+
+const API = process.env.STORED_FILES_IT_URL ?? "";
+const DATABASE = process.env.STORED_FILES_IT_DATABASE_URL ?? "";
+const S3_URL = process.env.STORED_FILES_IT_S3_URL ?? "";
+const REGION = process.env.STORED_FILES_IT_S3_REGION ?? "";
+
+const READY = Boolean(
+  API &&
+  DATABASE &&
+  S3_URL &&
+  REGION &&
+  process.env.STORED_FILES_IT_SERVICE_KEY &&
+  process.env.STORED_FILES_IT_S3_KEY_ID &&
+  process.env.STORED_FILES_IT_S3_KEY,
+);
+
+const ROOT = path.resolve(import.meta.dirname, "../../../..");
+const LONG = 60_000;
+const BUCKETS = ["cms-media", "gift-files", "email-assets"] as const;
+const SECOND_STORE = `al2683-second-${randomUUID()}`;
+const LATEST = "manifests/latest.json";
+
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", process.env.STORED_FILES_IT_URL);
+  vi.stubEnv(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    process.env.STORED_FILES_IT_SERVICE_KEY,
+  );
+});
+
+const pointerSchema = z.object({ manifest: z.string() });
+
+const manifestSchema = z.object({
+  completeTo: z.string(),
+  files: z.array(
+    z.object({
+      bucket: z.string(),
+      key: z.string(),
+      sha256: z.string(),
+      proof: z.string(),
+    }),
+  ),
+});
+
+const sha = (bytes: Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+test.runIf(process.env.GITHUB_JOB === "local-supabase" && !READY)(
+  "requires the local stack's values",
+  () => expect(READY).toBe(true),
+);
+
+function storageFront(
+  answer: (incoming: IncomingMessage) => Promise<"pass" | "refuse">,
+) {
+  const server = createServer(async (incoming, outgoing) => {
+    if ((await answer(incoming)) === "refuse") {
+      incoming.resume();
+      outgoing.writeHead(503).end();
+
+      return;
+    }
+
+    const upstream = new URL(incoming.url ?? "");
+
+    const forwarded = request(
+      {
+        host: upstream.hostname,
+        port: upstream.port,
+        method: incoming.method,
+        path: `${upstream.pathname}${upstream.search}`,
+        headers: incoming.headers,
+      },
+      (reply) => {
+        outgoing.writeHead(reply.statusCode ?? 502, reply.headers);
+        reply.pipe(outgoing);
+      },
+    );
+
+    forwarded.on("error", () => outgoing.destroy());
+    incoming.pipe(forwarded);
+  });
+
+  return {
+    async listen() {
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const address = server.address();
+      const { port } = z.object({ port: z.number() }).parse(address);
+
+      return `http://127.0.0.1:${port}`;
+    },
+    close() {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+describe.skipIf(!READY)(
+  "AL-2683: a second copy of stored files on the local stack",
+  { timeout: LONG },
+  () => {
+    const db = new Client({ connectionString: DATABASE });
+    const tenants: string[] = [];
+    const media = new Map<string, string>();
+
+    const storage = () => {
+      const { client, error } = getAdminClient();
+
+      if (!client) {
+        throw new Error(error);
+      }
+
+      return client.storage;
+    };
+
+    const store = (name: "source" | "target" | "copy", endpoint = S3_URL) => [
+      `--${name}-endpoint`,
+      endpoint,
+      `--${name}-region`,
+      REGION,
+      `--${name}-key-id-env`,
+      "STORED_FILES_IT_S3_KEY_ID",
+      `--${name}-key-env`,
+      "STORED_FILES_IT_S3_KEY",
+    ];
+
+    const database = ["--database-url-env", "STORED_FILES_IT_DATABASE_URL"];
+
+    const copyArguments = (copyEndpoint?: string) => [
+      "copy",
+      ...database,
+      ...store("source"),
+      ...store("copy", copyEndpoint),
+      "--copy-bucket",
+      SECOND_STORE,
+    ];
+
+    const checkArguments = [
+      "check",
+      ...database,
+      ...store("copy"),
+      "--copy-bucket",
+      SECOND_STORE,
+      "--bytes",
+    ];
+
+    const restoreArguments = [
+      "restore",
+      ...store("target"),
+      ...store("copy"),
+      "--copy-bucket",
+      SECOND_STORE,
+    ];
+
+    function start(args: string[], proxy?: string) {
+      const child = spawn(
+        "bun",
+        ["scripts/ops/stored-file-copy.mts", ...args],
+        {
+          cwd: ROOT,
+          env: {
+            ...process.env,
+            ...(proxy !== undefined && { HTTP_PROXY: proxy }),
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+
+      let output = "";
+      child.stdout.on("data", (part) => (output += String(part)));
+      child.stderr.on("data", (part) => (output += String(part)));
+
+      const ended = once(child, "close").then(([status]) => ({
+        status: z.number().nullable().parse(status),
+        output,
+      }));
+
+      return { child, ended };
+    }
+
+    const run = (args: string[], proxy?: string) => start(args, proxy).ended;
+
+    async function read(bucket: string, key: string) {
+      const { data } = await storage().from(bucket).download(key);
+
+      return data === null ? null : new Uint8Array(await data.arrayBuffer());
+    }
+
+    async function latest() {
+      const pointer = await read(SECOND_STORE, LATEST);
+
+      if (pointer === null) {
+        return null;
+      }
+
+      const { manifest } = pointerSchema.parse(
+        JSON.parse(new TextDecoder().decode(pointer)),
+      );
+
+      const bytes = await read(SECOND_STORE, manifest);
+      assert.isNotNull(bytes);
+
+      return {
+        key: manifest,
+        ...manifestSchema.parse(JSON.parse(new TextDecoder().decode(bytes))),
+      };
+    }
+
+    async function names(bucket: string, prefix = "") {
+      const { rows } = await db.query<{ name: string }>(
+        `SELECT name FROM storage.objects
+         WHERE bucket_id = $1 AND starts_with(name, $2)
+           AND NOT starts_with(name, 'tmp/') ORDER BY name COLLATE "C"`,
+        [bucket, prefix],
+      );
+
+      return rows.map(({ name }) => name);
+    }
+
+    async function contents() {
+      const found = new Map<string, string>();
+
+      for (const bucket of BUCKETS) {
+        for (const name of await names(bucket)) {
+          const bytes = await read(bucket, name);
+          assert.isNotNull(bytes);
+          found.set(`${bucket}/${name}`, sha(bytes));
+        }
+      }
+
+      return found;
+    }
+
+    async function remove(bucket: string, keys: string[]) {
+      if (keys.length === 0) {
+        return;
+      }
+
+      const { error } = await storage().from(bucket).remove(keys);
+      assert.isNull(error);
+    }
+
+    const authOf = (tenantId: string): AuthenticatedContext => {
+      const userId = randomUUID();
+
+      return {
+        userId,
+        email: "al2683@example.test",
+        tenantId,
+        role: "admin",
+        profileId: userId,
+        isAuthenticated: true,
+        memberships: [
+          {
+            tenantId,
+            role: "staff",
+            staffRole: "development",
+            isActive: true,
+            isTenantAdmin: false,
+          },
+        ],
+        assignment: {
+          assignmentId: randomUUID(),
+          userId,
+          tenantId,
+          revision: "rev-1",
+          membershipRole: "staff",
+          staffRole: "development",
+          isTenantAdmin: false,
+        },
+      };
+    };
+
+    async function uploadImage(tenantId: string, green: number) {
+      const auth = authOf(tenantId);
+      const assetId = randomUUID();
+
+      const image = await sharp({
+        create: {
+          width: 1000,
+          height: 700,
+          channels: 3,
+          background: { r: 30, g: green, b: 90 },
+        },
+      })
+        .jpeg()
+        .toBuffer();
+
+      await db.query(
+        `INSERT INTO public.media_assets
+           (id, tenant_id, created_by, status, declared_byte_size, declared_mime_type)
+         VALUES ($1, $2, $3, 'uploading', $4, 'image/jpeg')`,
+        [assetId, tenantId, auth.userId, image.byteLength],
+      );
+
+      const { error } = await storage()
+        .from("cms-media")
+        .upload(buildMediaStagingKey(tenantId, assetId), image, {
+          contentType: "image/jpeg",
+        });
+
+      expect(error).toBeNull();
+      const asset = await finalizeMediaUpload(auth, { assetId });
+      expect(asset.status).toBe("ready");
+      assert.isNotNull(asset.masterKey);
+      media.set(assetId, asset.masterKey);
+
+      return assetId;
+    }
+
+    async function issueReceipt(label: string) {
+      const receipts = receiptFiles(db);
+      const { tenant } = await receipts.side(label);
+      tenants.push(tenant);
+      const { client } = getAdminClient();
+      assert.isNotNull(client);
+
+      for (const [object, bytes] of receipts.objects) {
+        await storeReceiptFileIfAbsent(
+          client,
+          object.replace("gift-files/", ""),
+          bytes,
+        );
+      }
+
+      return tenant;
+    }
+
+    beforeAll(async () => {
+      assert(isLoopbackDatabaseUrl(DATABASE));
+      await db.connect();
+
+      const marker = await db.query<{ kind: string }>(
+        "SELECT kind FROM platform.environment",
+      );
+
+      assert.deepEqual(marker.rows, [{ kind: "disposable" }]);
+
+      const { error } = await storage().createBucket(SECOND_STORE, {
+        public: false,
+      });
+
+      assert.isNull(error);
+      const before = await run(copyArguments());
+      assert.equal(
+        before.status,
+        0,
+        `an earlier suite left a row whose file is gone: ${before.output}`,
+      );
+
+      for (const label of ["one", "two"]) {
+        const tenant = await issueReceipt(label);
+        await uploadImage(tenant, 120);
+        await uploadEmailAsset(authOf(tenant), {
+          templateId: null,
+          extension: "png",
+          contentType: "image/png",
+          file: new File([`email image of ${label}`], "logo.png", {
+            type: "image/png",
+          }),
+        });
+      }
+    }, LONG);
+
+    afterAll(async () => {
+      for (const bucket of BUCKETS) {
+        const owned = (await names(bucket)).filter((name) =>
+          tenants.some((tenant) => name.includes(tenant)),
+        );
+
+        await remove(bucket, owned);
+      }
+
+      await storage().emptyBucket(SECOND_STORE);
+      await storage().deleteBucket(SECOND_STORE);
+      await db.query(
+        "DELETE FROM public.media_purge_claims WHERE tenant_id = ANY($1::uuid[])",
+        [tenants],
+      );
+      await removeTenantsAndLogins(db, { tenants, users: [] });
+      await db.end();
+      vi.unstubAllEnvs();
+    }, LONG);
+
+    it("writes nothing without --apply", async () => {
+      const { status, output } = await run(copyArguments());
+      expect(status, output).toBe(0);
+      expect(output).toMatch(/Would copy: \d+/);
+      await expect(names(SECOND_STORE)).resolves.toEqual([]);
+    });
+
+    it("leaves no manifest when the store refuses a write half-way", async () => {
+      let writes = 0;
+
+      const front = storageFront(async ({ method }) => {
+        writes += method === "PUT" ? 1 : 0;
+
+        return method === "PUT" && writes > 2 ? "refuse" : "pass";
+      });
+
+      const { status, output } = await run(
+        [...copyArguments(), "--apply"],
+        await front.listen(),
+      );
+
+      front.close();
+      expect(status, output).toBe(1);
+      expect(writes).toBeGreaterThan(2);
+      await expect(names(SECOND_STORE, "files/")).resolves.toHaveLength(2);
+      await expect(latest()).resolves.toBeNull();
+    });
+
+    it("leaves no manifest when it is stopped, and refuses a second run meanwhile", async () => {
+      const reached = Promise.withResolvers<true>();
+      const release = Promise.withResolvers<true>();
+
+      const front = storageFront(async ({ method }) => {
+        if (method === "PUT") {
+          reached.resolve(true);
+          await release.promise;
+        }
+
+        return "pass";
+      });
+
+      const first = start(
+        [...copyArguments(), "--apply"],
+        await front.listen(),
+      );
+
+      await Promise.race([reached.promise, first.ended]);
+      const second = await run([...copyArguments(), "--apply"]);
+      expect(second.status).toBe(1);
+      expect(second.output).toContain("Another copy");
+      first.child.kill("SIGTERM");
+      release.resolve(true);
+      const { status, output } = await first.ended;
+      front.close();
+      expect(status, output).toBe(143);
+      await expect(latest()).resolves.toBeNull();
+    });
+
+    it("copies every file of both organizations, checks it, and brings a wiped primary back byte for byte", async () => {
+      const original = await contents();
+      const copied = await run([...copyArguments(), "--apply"]);
+      expect(copied.status, copied.output).toBe(0);
+      const manifest = await latest();
+      assert.isNotNull(manifest);
+      expect(
+        new Map(
+          manifest.files.map((file) => [
+            `${file.bucket}/${file.key}`,
+            file.sha256,
+          ]),
+        ),
+      ).toEqual(original);
+
+      for (const tenant of tenants) {
+        const own = manifest.files.filter((file) => file.key.includes(tenant));
+        expect(own.map((file) => file.bucket)).toEqual([
+          "cms-media",
+          "cms-media",
+          "cms-media",
+          "email-assets",
+          "gift-files",
+        ]);
+      }
+
+      const checked = await run(checkArguments);
+      expect(checked.status, checked.output).toBe(0);
+      const again = await run([...copyArguments(), "--apply"]);
+      expect(again.output).toContain("Copied: 0\n");
+
+      for (const bucket of BUCKETS) {
+        await remove(bucket, await names(bucket));
+      }
+
+      expect((await contents()).size).toBe(0);
+      const planned = await run(restoreArguments);
+      expect(planned.output).toContain(`Would restore: ${original.size}`);
+      expect((await contents()).size).toBe(0);
+      const restored = await run([...restoreArguments, "--apply"]);
+      expect(restored.status, restored.output).toBe(0);
+      await expect(contents()).resolves.toEqual(original);
+
+      const types = await db.query<{ type: string }>(
+        `SELECT DISTINCT metadata->>'mimetype' AS type FROM storage.objects
+         WHERE bucket_id = 'gift-files'`,
+      );
+
+      expect(types.rows).toEqual([{ type: "application/pdf" }]);
+    });
+
+    it("names a missing file and changed bytes, and keeps the newest manifest", async () => {
+      const before = await latest();
+      const [tenant = ""] = tenants;
+      const assetId = await uploadImage(tenant, 200);
+      const key = media.get(assetId) ?? "";
+      const good = await read("cms-media", key);
+      assert.isNotNull(good);
+
+      const damaged = Uint8Array.from(good);
+      damaged[damaged.length - 1] = (damaged.at(-1) ?? 0) ^ 1;
+
+      for (const [bytes, reason] of [
+        [null, "missing"],
+        [damaged, "do not match"],
+      ] as const) {
+        await remove("cms-media", [key]);
+
+        if (bytes !== null) {
+          await storage()
+            .from("cms-media")
+            .upload(key, bytes, { contentType: "image/jpeg" });
+        }
+
+        const { status, output } = await run([...copyArguments(), "--apply"]);
+        expect(status).toBe(1);
+        expect(output).toContain(
+          `organization ${tenant}, bucket cms-media, key ${key}: `,
+        );
+        expect(output).toContain(reason);
+        expect((await latest())?.key).toBe(before?.key);
+      }
+
+      await remove("cms-media", [key]);
+      await storage()
+        .from("cms-media")
+        .upload(key, good, { contentType: "image/jpeg" });
+      const repaired = await run([...copyArguments(), "--apply"]);
+      expect(repaired.status, repaired.output).toBe(0);
+
+      await storage()
+        .from("cms-media")
+        .update(key, damaged, { contentType: "image/jpeg" });
+      const refused = await run([...restoreArguments, "--apply"]);
+      expect(refused.status).toBe(1);
+      expect(refused.output).toContain(`key ${key}: the Storage holds other`);
+      expect(sha((await read("cms-media", key)) ?? damaged)).toBe(sha(damaged));
+      await storage()
+        .from("cms-media")
+        .update(key, good, { contentType: "image/jpeg" });
+    });
+
+    it("removes a purged generation and keeps its newer one and everything else", async () => {
+      const [tenant = "", other = ""] = tenants;
+
+      const [assetId = ""] =
+        [...media].find(([, key]) => key.startsWith(tenant)) ?? [];
+
+      const oldKey = media.get(assetId) ?? "";
+      const before = await names(SECOND_STORE, "files/");
+      await db.query(
+        `UPDATE public.media_assets SET status = 'deleted',
+           deleted_at = now() - interval '36 days',
+           purge_after = now() - interval '1 day' WHERE id = $1`,
+        [assetId],
+      );
+      const purge = await runDisposableMediaPurgeAndSweep({ tenantId: tenant });
+      expect(purge.purged).toBe(1);
+      await expect(read("cms-media", oldKey)).resolves.toBeNull();
+      const renewed = await uploadImage(tenant, 120);
+      const newKey = media.get(renewed) ?? "";
+      const contentOf = (key: string) => key.split("/").slice(0, 2);
+      expect(newKey).not.toBe(oldKey);
+      expect(contentOf(newKey)).toEqual(contentOf(oldKey));
+
+      const { status, output } = await run([...copyArguments(), "--apply"]);
+      expect(status, output).toBe(0);
+      const after = await names(SECOND_STORE, "files/");
+      const gone = before.filter((name) => !after.includes(name));
+      expect(gone).toHaveLength(3);
+      expect(gone).toContain(`files/cms-media/${oldKey}`);
+      expect(
+        gone.every((name) => name.startsWith(`files/cms-media/${oldKey}`)),
+      ).toBe(true);
+      expect(after).toContain(`files/cms-media/${newKey}`);
+      expect(after.some((name) => name.includes(other))).toBe(true);
+      const checked = await run(checkArguments);
+      expect(checked.status, checked.output).toBe(0);
+    });
+
+    it("refuses an address that is not on this machine and a bucket the list does not name", async () => {
+      const far = await run([
+        ...copyArguments("https://al2683.example.test/storage/v1/s3"),
+        "--apply",
+      ]);
+
+      expect(far.status).toBe(1);
+      expect(far.output).toContain("--copy-endpoint must be");
+      const unlisted = `al2683-unlisted-${randomUUID()}`;
+      await storage().createBucket(unlisted, { public: false });
+
+      try {
+        const { status, output } = await run([...copyArguments(), "--apply"]);
+        expect(status).toBe(1);
+        expect(output).toContain(unlisted);
+      } finally {
+        await storage().deleteBucket(unlisted);
+      }
+    });
+  },
+);
