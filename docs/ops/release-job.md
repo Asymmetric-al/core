@@ -342,7 +342,7 @@ file applied and not recorded, and the next run applies it again (see
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
    `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
    `20270332010000`, `20270347510000`, `20270347520000`, `20270356005000`,
-   and `20270357105000`
+   `20270357105000`, and `20270357320000`
    apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
@@ -438,6 +438,11 @@ file applied and not recorded, and the next run applies it again (see
    `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
    processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
    interrupted build as above.
+   `20270357320000` (AL-2671, foundation review FR-52) builds
+   `public.recurring_groups_tenant_donor_idx` on `public.recurring_groups` the
+   same way. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table:
+   monthly gifts are still read, started and changed, while other DDL,
+   `VACUUM` and `ANALYZE` on it wait. Recover an interrupted build as above.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -1360,6 +1365,7 @@ For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURREN
 - **`20270347510000` and `20270347520000` (AL-2671, FR-41) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.posted_gift_lines_report_idx`, `public.posted_gifts_report_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gift_lines` or `public.posted_gifts`) and start a fresh dispatch; never mark either applied while its index has `indisvalid = false`.
 - **`20270356005000` (AL-2671, FR-54) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_card_updates` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357105000` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_unapplied_payment_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270357320000` (AL-2671, FR-52) is idempotent on direct fresh dispatch** in the same way: it drops `public.recurring_groups_tenant_donor_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.recurring_groups`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
 

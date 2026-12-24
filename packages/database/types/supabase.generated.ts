@@ -23390,6 +23390,10 @@ export type Database = {
           total_received: number;
         }[];
       };
+      staff_crm_person_record: {
+        Args: { p_donor_id: string | null; p_limit?: number | null };
+        Returns: Json;
+      };
       staff_donor_activities: {
         Args: { p_donor_id: string | null; p_limit?: number | null };
         Returns: {

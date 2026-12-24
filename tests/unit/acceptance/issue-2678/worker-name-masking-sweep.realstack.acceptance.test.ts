@@ -629,6 +629,19 @@ const READERS = {
       staffWorkerNames,
     ),
   },
+  "public.staff_crm_person_record(uuid,integer)": {
+    audience: "staff_directory",
+    calls: asStaff(
+      (o) => `select public.staff_crm_person_record('${ids[o].donor}') as r`,
+      { capability: "admin.crm.manage" },
+      staffWorkerNames,
+    ),
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.staff_crm_person_record('${ids[x].donor}') as r`,
+    ),
+  },
   "public.crm_missionary_labels(uuid,uuid[])": {
     audience: "staff",
     calls: asStaff(
