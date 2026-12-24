@@ -132,7 +132,7 @@ fact, a release or an external provider. Since AL-3702
 of a Legal Entity in Asym, and since
 `20270357294000_al3702_chart_of_accounts.sql` change the accounts of those books
 and record what the board set aside. `accounting.view` reads both.
-Since AL-1055 (`20270357293000_al1055_designation_mapping.sql`) it also lets
+Since AL-1055 (`20270357297000_al1055_designation_mapping.sql`) it also lets
 them choose which Fund those books use for each missionary.
 
 AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
@@ -162,7 +162,7 @@ neither asks for a fresh sign-in proof.
 
 AL-2145 added `workspace_resources.manage` (prepare, publish, correct and
 withdraw the resources in the organization's library), with
-`20270357292000_al2145_resource_library.sql`. Tenant administrators hold it. A
+`20270357296000_al2145_resource_library.sql`. Tenant administrators hold it. A
 missionary needs no capability to find or open a published resource, only the
 missionary role in the same organization.
 
