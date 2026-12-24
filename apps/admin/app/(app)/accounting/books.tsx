@@ -357,6 +357,15 @@ function BooksContent({
     );
   }
 
+  if (books.state === "external") {
+    return (
+      <>
+        {problem}
+        {past}
+      </>
+    );
+  }
+
   if (open) {
     return (
       <>
@@ -379,15 +388,6 @@ function BooksContent({
           {savedUnseen}
           {problem}
         </OpenPreparation>
-        {past}
-      </>
-    );
-  }
-
-  if (books.state === "external") {
-    return (
-      <>
-        {problem}
         {past}
       </>
     );

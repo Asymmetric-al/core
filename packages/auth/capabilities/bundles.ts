@@ -26,6 +26,7 @@ const ACCOUNTING = [
   "accounting.view",
   "accounting.manage_setup",
   "accounting.confirm_policy",
+  "accounting.adjust_closed_periods",
 ] as const;
 
 const FIELD_ACCOUNTS = [
@@ -77,6 +78,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     "safety.restrict_publication",
     "imports.commit",
     ...ACCOUNTING,
+    "accounting.open_closed_periods",
     "workspace_guide.manage",
     "workspace_resources.manage",
     ...FIELD_ACCOUNTS,
