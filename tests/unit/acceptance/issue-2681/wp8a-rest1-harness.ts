@@ -408,7 +408,7 @@ export async function setThreshold(
 
 export async function worker(
   db: pg.Client,
-  side: Side,
+  side: Pick<Side, "tenant" | "entity">,
   level: "standard" | "sensitive" | "restricted" | "high_risk",
   alias = "Field partner",
 ) {
