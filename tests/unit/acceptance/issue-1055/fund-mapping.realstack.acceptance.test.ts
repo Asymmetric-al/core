@@ -31,11 +31,16 @@ import {
   role,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { LAST_OPENING, OPENING } from "../issue-3702/native-books-answers";
+import {
+  LAST_OPENING,
+  NATIVE_POLICY,
+  OPENING,
+} from "../issue-3702/native-books-answers";
 import {
   abandon,
   approval,
   callBooks,
+  confirmNativePolicy,
   insertOutsideBooks,
   rowsOf,
   start,
@@ -213,7 +218,7 @@ describe.skipIf(!ADMIN_URL)(
           expect((await activate(db, world, [])).data).toEqual(
             refused("policy_not_confirmed"),
           );
-          await confirm(db, world);
+          await confirmNativePolicy(db, world);
           await expect(mappingOf(db, world)).resolves.toMatchObject({
             policy_confirmed: true,
           });
@@ -1740,6 +1745,7 @@ describe.skipIf(!ADMIN_URL)(
               await confirm(s1, world, {
                 refunds: "separate_reduction_line",
                 lost_disputes: "within_contribution_income",
+                native_books: NATIVE_POLICY.native_books,
               })
             ).data,
           ).toMatchObject(APPLIED);
