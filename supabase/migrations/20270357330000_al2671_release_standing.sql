@@ -49,10 +49,10 @@
 --    AND pg_catalog.to_regprocedure('public.web_studio_release_standing(uuid,uuid[])') IS NOT NULL
 --     AS committed;
 -- Check ends
--- Version: 20270357300000.
+-- Version: 20270357330000.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-r38d-release-standing.md.
--- Down: rollback_20270357300000_al2671_release_standing.sql.
+-- Down: rollback_20270357330000_al2671_release_standing.sql.
 
 BEGIN;
 
