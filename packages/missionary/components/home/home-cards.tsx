@@ -127,6 +127,7 @@ export function LoadOrRetry({
 
   return (
     <div
+      key="failure"
       ref={failureView}
       className={cn(
         "flex flex-wrap items-center justify-between gap-3",

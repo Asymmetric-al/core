@@ -219,7 +219,6 @@ const snapshot = {
     raisedCents: 200_000,
     recurringMonthlyCents: 200_000,
     percentFunded: 40,
-    activeDonorCount: 3,
     giftCount: 7,
     lastGiftAt: null,
   },
@@ -375,7 +374,10 @@ describe("missionary home", () => {
 
   it.each([
     { data: { support: snapshot.support }, count: "Unavailable" },
-    { data: { support: snapshot.support, donorRelationships: [] }, count: "0" },
+    {
+      data: { support: { ...snapshot.support, monthlyPartnerCount: 0 } },
+      count: "0",
+    },
   ])(
     "keeps monthly support visible when the partner count is $count",
     async ({ data, count }) => {

@@ -13,6 +13,7 @@ import {
 } from "../../../../../packages/api/src/shared/http-errors";
 
 const GIFT = "00000000-0000-4000-8000-000000000001";
+const DONOR = "00000000-0000-4000-8000-000000000004";
 const UPDATE = "00000000-0000-4000-8000-000000000002";
 const TASK = "00000000-0000-4000-8000-000000000003";
 
@@ -36,7 +37,7 @@ const READS = new Map<string, () => Response>([
       Response.json([
         {
           id: GIFT,
-          donor_id: null,
+          donor_id: DONOR,
           amount: 4200,
           refund_amount: 0,
           currency: "usd",
@@ -46,6 +47,13 @@ const READS = new Map<string, () => Response>([
           gift_date: "2026-03-01",
           created_at: "2026-03-01T10:00:00+00:00",
         },
+      ]),
+  ],
+  [
+    "missionary_named_partners",
+    () =>
+      Response.json([
+        { id: DONOR, name: "Ada", email: "ada@example.test", avatar_url: null },
       ]),
   ],
   [
@@ -147,8 +155,8 @@ const late = (answer: Answer) => async () => {
 
 const PART_READS = [
   "missionary_own_legacy_gifts",
-  "missionary_posted_gift_history",
-  "missionary_own_partners",
+  "missionary_recent_gifts",
+  "missionary_named_partners",
   "field_policies:donors",
   "field_policies:missionaries",
   "missionary_task_page",
@@ -156,9 +164,16 @@ const PART_READS = [
   "missionary_monthly_support",
 ];
 
+const BEFORE_NAMES = new Set([
+  "missionary_own_legacy_gifts",
+  "missionary_recent_gifts",
+  "field_policies:donors",
+]);
+
 const shown = (snapshot: Awaited<ReturnType<typeof home>>) => ({
   gifts: snapshot.recentGifts?.map((gift) => gift.id) ?? null,
-  partners: snapshot.donorRelationships,
+  partners:
+    snapshot.donorRelationships?.map((partner) => partner.displayName) ?? null,
   updates: snapshot.ministryUpdates?.map((update) => update.id) ?? null,
   tasks: snapshot.tasks?.map((task) => task.id) ?? null,
   monthlyPartners: snapshot.support.monthlyPartnerCount,
@@ -167,7 +182,7 @@ const shown = (snapshot: Awaited<ReturnType<typeof home>>) => ({
 
 const ALL = {
   gifts: [GIFT],
-  partners: [],
+  partners: ["Ada"],
   updates: [UPDATE],
   tasks: [TASK],
   monthlyPartners: 3,
@@ -192,8 +207,8 @@ describe("one failed read on Home", () => {
 
   it.each([
     ["missionary_own_legacy_gifts", { gifts: null, partners: null }],
-    ["missionary_posted_gift_history", { gifts: null, partners: null }],
-    ["missionary_own_partners", { gifts: null, partners: null }],
+    ["missionary_recent_gifts", { gifts: null, partners: null }],
+    ["missionary_named_partners", { gifts: null, partners: null }],
     ["missionary_task_page", { tasks: null }],
     ["posts", { updates: null }],
     [
@@ -240,8 +255,8 @@ describe("one failed read on Home", () => {
   ])("still ends the page when %s", async (_label, refusal, expected) => {
     for (const read of [
       "missionary_own_legacy_gifts",
-      "missionary_posted_gift_history",
-      "missionary_own_partners",
+      "missionary_recent_gifts",
+      "missionary_named_partners",
       "missionary_task_page",
       "posts",
       "missionary_monthly_support",
@@ -290,7 +305,11 @@ describe("one failed read on Home", () => {
     "ends the page when $read is refused and answers $order, whatever else fails",
     async ({ read, refusal, failure }) => {
       const failures = new Map<string, Answer>(
-        PART_READS.map((other) => [other, failure]),
+        PART_READS.flatMap((other) =>
+          read === "missionary_named_partners" && BEFORE_NAMES.has(other)
+            ? []
+            : [[other, failure]],
+        ),
       ).set(read, refusal);
 
       await expect(homeWith(failures, ASSIGNMENT)).rejects.toSatisfy(

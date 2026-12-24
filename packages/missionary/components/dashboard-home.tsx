@@ -36,11 +36,7 @@ import {
   RecentGiftsCard,
   SupportCard,
 } from "./home/home-cards";
-import {
-  buildNeedsYou,
-  monthlyPartnerCount,
-  recentGifts,
-} from "./home/home-model";
+import { buildNeedsYou, recentGifts } from "./home/home-model";
 import { supportNotIncluded } from "./money-units";
 import {
   WorkerRecordNotSetUp,
@@ -328,7 +324,9 @@ function DashboardHomeContent({
               thisMonthCents={metrics.thisMonth.total}
               lastMonthCents={metrics.lastMonth.total}
               yearCents={metrics.yearToDate.total}
-              monthlyPartners={monthlyPartnerCount(snapshot)}
+              monthlyPartners={
+                snapshot?.support?.monthlyPartnerCount ?? undefined
+              }
               commitmentsFailed={commitmentsFailed}
               onRetryCommitments={portalQuery.refetch}
               notIncluded={supportNotIncluded(snapshot?.support)}
