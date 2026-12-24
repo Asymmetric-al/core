@@ -170,7 +170,7 @@ export type ChangeResult<Changed, Refusal extends string> =
   | {
       readonly outcome: "invalid";
       readonly reason?: Refusal;
-      readonly line?: number;
+      readonly line?: number | undefined;
     }
   | PolicyBlocked
   | NotFound
@@ -516,7 +516,7 @@ function changeOf<Changed, Refusal extends string>(
   if (refused.success) {
     const { reason, line } = refused.data;
 
-    return { outcome: "invalid", reason, ...(line && { line }) };
+    return { outcome: "invalid", reason, line };
   }
 
   const changed = changedRow.safeParse(data);

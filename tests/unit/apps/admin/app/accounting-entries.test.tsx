@@ -639,9 +639,10 @@ describe("AL-3702: an entry by hand", () => {
         legalEntityId: ENTITY,
         entry: asked,
         previewSha256: SHA,
-        commandId: expect.stringMatching(UUID),
+        commandId: posts()[0]?.commandId,
       },
     ]);
+    expect(posts()[0]?.commandId).toMatch(UUID);
     expect(read).toHaveBeenCalledWith(
       `${ROUTE}/${SECOND}?legalEntityId=${ENTITY}`,
     );

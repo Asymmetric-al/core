@@ -38,36 +38,38 @@ export function ChoiceField({
   autoFocus?: boolean;
 }) {
   return (
-    <Field data-invalid={problem !== undefined} className="min-w-0">
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select
-        wrapLabels
-        value={value || null}
-        items={choices}
-        onValueChange={(next) => onChange(next ?? "")}
-      >
-        <SelectTrigger
-          id={id}
-          autoFocus={autoFocus}
-          className="w-full"
-          aria-invalid={problem !== undefined}
-          aria-describedby={problem ? `${id}-problem` : undefined}
+    <div className="min-w-0">
+      <Field data-invalid={problem !== undefined}>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <Select
+          wrapLabels
+          value={value || null}
+          items={choices}
+          onValueChange={(next) => onChange(next ?? "")}
         >
-          <SelectValue placeholder={placeholder} />
-        </SelectTrigger>
-        <SelectContent>
-          {choices.map((choice) => (
-            <SelectItem key={choice.value} value={choice.value}>
-              {choice.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {problem ? (
-        <FieldError id={`${id}-problem`} role={undefined}>
-          {problem}
-        </FieldError>
-      ) : null}
-    </Field>
+          <SelectTrigger
+            id={id}
+            autoFocus={autoFocus}
+            className="w-full"
+            aria-invalid={problem !== undefined}
+            aria-describedby={problem ? `${id}-problem` : undefined}
+          >
+            <SelectValue placeholder={placeholder} />
+          </SelectTrigger>
+          <SelectContent>
+            {choices.map((choice) => (
+              <SelectItem key={choice.value} value={choice.value}>
+                {choice.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {problem ? (
+          <FieldError id={`${id}-problem`} role={undefined}>
+            {problem}
+          </FieldError>
+        ) : null}
+      </Field>
+    </div>
   );
 }

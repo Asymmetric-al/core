@@ -73,7 +73,7 @@ export function answerChange<Refusal extends string>(
       return refuse(
         422,
         result.reason,
-        result.line ? `Line ${result.line}: ${said}` : said,
+        result.line === undefined ? said : `Line ${result.line}: ${said}`,
       );
     }
 
