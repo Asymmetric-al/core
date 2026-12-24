@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { CRM_GIFT_HISTORY_PAYMENT_FILTERS } from "../types/crm-table-preferences";
+
 import type {
   CrmNamedView,
   CrmNamedViewsResponse,
@@ -20,7 +22,7 @@ const crmViewSettingsLayerSchema = z.looseObject({
     .looseObject({
       sortField: z.enum(["giftDate", "amountCents"]).optional(),
       sortDirection: z.enum(["asc", "desc"]).optional(),
-      paymentStatus: z.enum(["all", "completed", "refunded"]).optional(),
+      paymentStatus: z.enum(CRM_GIFT_HISTORY_PAYMENT_FILTERS).optional(),
       issue: z
         .enum([
           "all",

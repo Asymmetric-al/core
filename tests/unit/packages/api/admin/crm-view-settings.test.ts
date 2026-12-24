@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { crmTablePreferencesResponseSchema } from "../../../../../packages/database/hooks/crm-table-preference-schemas";
+import { crmViewSettingsLayerSchema } from "../../../../../packages/api/src/admin/crm/table-preferences/settings-schema";
 import {
   canManageCrmTenantDefaults,
   CRM_GIFT_HISTORY_SYSTEM_VIEW_SETTINGS,
@@ -43,6 +45,29 @@ describe("admin/crm/table-preferences/view-settings", () => {
     expect(resolved.settings.filtersSort.sortField).toBe("giftDate");
     expect(resolved.sources.filtersSort).toBe("tenant_default");
   });
+
+  it.each(["all", "completed", "pending", "failed", "refunded", "reversed"])(
+    "a saved payment filter of %s is read back and applied",
+    (paymentStatus) => {
+      const settings = { filtersSort: { paymentStatus } };
+      const user = { actionId: null, schemaVersion: 1, settings };
+
+      expect(
+        crmTablePreferencesResponseSchema.parse({
+          tableId: "crm.giftHistory",
+          schemaVersion: 1,
+          user,
+          tenantDefault: null,
+        }).user,
+      ).toEqual(user);
+      expect(
+        resolveCrmGiftHistoryViewSettings({
+          user: crmViewSettingsLayerSchema.parse(settings),
+          tenantDefault: null,
+        }).settings.filtersSort.paymentStatus,
+      ).toBe(paymentStatus);
+    },
+  );
 
   it("ignores unknown keys from older/newer schema versions", () => {
     const storedColumns = {
