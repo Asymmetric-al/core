@@ -494,13 +494,11 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
       StaffIdleLimitFromRequest,
     );
 
-    const reporter = await inRequest(() => resolveAsyncElement(mount));
-    assert.isTrue(isValidElement(reporter));
-    expect(reporter.type).toBe(StaffIdleLimit);
-    expect(reporter.props).toEqual({
-      deadlines: null,
-      appName,
-      holdTypedWork: true,
+    await expect(
+      inRequest(() => resolveAsyncElement(mount)),
+    ).resolves.toMatchObject({
+      type: StaffIdleLimit,
+      props: { deadlines: null, appName, holdTypedWork: true },
     });
   });
 });
