@@ -1283,7 +1283,63 @@ SQL files in total) give their own three in their headers under "Recovery." too.
 and `20261126190000` give none: work the three out from the file, as the
 worked example does, before any repair.
 
+Every forward migration newer than `20270356010000` that runs its own
+`BEGIN ... COMMIT` gives the first two in its header, and its version is the
+one its file name starts with: `bun run verify:migration-file-rules` (CI's
+integrity job and the preflight) refuses one whose header has no "Recovery."
+paragraph that says where a second run fails (or that the file runs again
+unchanged) and gives a `SELECT` that only reads and is true only once the file
+has committed. It also refuses a paragraph that names only another file's
+version. The check stands in the prose, with `SELECT` and `FROM` in capitals,
+where it ends at its `;` or at the period that closes its sentence, or whole
+between a line `Check begins` and a line `Check ends`, in the paragraph, or
+elsewhere in the header when the paragraph mentions the check. The same gate
+requires each such file to bound its lock waits: `supabase/AGENTS.md`, "Locks on
+large tables". It reads the form only, never whether the header is right:
+before you repair the ledger, compare the check, and where the second run
+stops, with what the file does.
+
+The 103 forward migrations from `20270255010000` through `20270356010000` were
+merged before that rule. Each was applied twice to a replayed database without
+rows: a second run either succeeds or stops at one statement, and leaves the
+catalog unchanged. 22 of those that stop have no "Recovery." paragraph:
+
+- `20270268110000`, `20270271040000`, `20270276070000`, `20270276090000`,
+  `20270277040000`, `20270311060000`, `20270311140000`, `20270312030000`,
+  `20270313070000`, `20270319020000`, `20270320020000`, `20270321510000` and
+  `20270349010000` carry a read-only check in their header all the same: use it.
+  Before the file has committed, `20270311140000`'s answers two empty columns,
+  and `20270313070000`'s stops with "function ... does not exist".
+- The other nine carry none. Use these, each `false` before its file has
+  committed and `true` after:
+
+  | File             | A second run stops with | Check                                                                                                                                                  |
+  | ---------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | `20270276120000` | `42723`                 | `SELECT to_regprocedure('public.set_own_member_care(uuid,boolean,text)') IS NOT NULL`                                                                  |
+  | `20270311030000` | `42723`                 | `SELECT to_regprocedure('private.refresh_task_attention(uuid,uuid)') IS NOT NULL`                                                                      |
+  | `20270311070000` | `42723`                 | `SELECT to_regprocedure('private.unavailable_site_funds(public.site_releases)') IS NOT NULL`                                                           |
+  | `20270311080000` | `42P07`                 | `SELECT to_regclass('private.workflow_mail_outcomes') IS NOT NULL`                                                                                     |
+  | `20270311160000` | `P0001`                 | `SELECT pg_get_functiondef('tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)'::regprocedure) LIKE '%IF c.observed_at<e.event_created_at THEN%'` |
+  | `20270311170000` | `P0001`                 | `SELECT pg_get_functiondef('private.claim_site_domain(uuid,uuid,timestamptz,jsonb)'::regprocedure) LIKE '%site_domain_control_renewed%'`               |
+  | `20270311200000` | `42723`                 | `SELECT to_regprocedure('private.check_support_snooze()') IS NOT NULL`                                                                                 |
+  | `20270313030000` | `42723`                 | `SELECT to_regprocedure('private.split_by_weight(bigint,bigint[])') IS NOT NULL`                                                                       |
+  | `20270313033000` | `42723`                 | `SELECT to_regprocedure('public.missionary_posted_gift_history(date)') IS NOT NULL`                                                                    |
+
 WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once WP4b Wave 3 (`20270144010000`) has committed, because Wave 3 grants `authenticated` `SELECT` on `public.locations` under "locations staff tenant select": during a ledger recovery at or after Wave 3, a `false` from that check does not mean 4b is missing, so do not run 4b again on it (`tests/unit/acceptance/issue-2680/anon-closed-migration.realstack.acceptance.test.ts`, the check's case).
+
+**`20260704140000` (donor matching) cannot simply run again after an interrupted index build (AL-2671).** It runs no transaction of its own: its two `CREATE INDEX CONCURRENTLY IF NOT EXISTS` (the unique `public.donors_tenant_id_id_uidx` and `public.donors_tenant_lower_email_idx`) each commit on their own. A build stopped part way (a cancelled run, a lost connection, a lock wait cut short) leaves its index invalid, and the next run's `IF NOT EXISTS` keeps the invalid index. With `donors_tenant_id_id_uidx` invalid, the run then stops at the file's first foreign key to `public.donors (tenant_id, id)` with `42830` ("there is no unique constraint matching given keys for referenced table \"donors\""), and the chain stops there; with `donors_tenant_lower_email_idx` invalid, the run passes and the invalid-index gate refuses the database. Only a database that has not yet applied this file meets this: a new project, a preview rebuild, or a restore rehearsal built from the migrations. Before you dispatch again after a stop in this file, run this read-only check:
+
+```sql
+SELECT c.relname, i.indisvalid
+FROM pg_catalog.pg_index i
+JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+WHERE c.oid IN (
+  to_regclass('public.donors_tenant_id_id_uidx'),
+  to_regclass('public.donors_tenant_lower_email_idx')
+);
+```
+
+For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURRENTLY IF EXISTS public.<relname>;`, then dispatch again: the file builds the index afresh and runs on. If the ledger already holds `20260704140000` and the invalid-index gate names `donors_tenant_lower_email_idx`, drop it the same way and build it again by hand with the file's own statement, `CREATE INDEX CONCURRENTLY donors_tenant_lower_email_idx ON public.donors (tenant_id, lower(email));`. Run that same statement when the ledger holds the file and the check returns no row for this index: the drop finished and the build did not. Never mark `20260704140000` applied while either index reads `f`, and do not edit the file (council R9).
 
 **Batch tenant key (`20270152000100`–`20270152020000`) and donor key (`20270155010000`–`20270157010000`) recovery (AL-2671).**
 
