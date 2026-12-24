@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 
 import { fireEvent, screen } from "@testing-library/react";
+import { useEffect, useEffectEvent, useReducer, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { useField } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 
 import {
   closeStudio,
@@ -35,6 +38,53 @@ afterEach(closeStudio);
 const loadedTimes = () =>
   network.saves.map(({ headers }) => headers.get(LOADED_AT));
 
+function RichTextStandIn() {
+  const { initialValue, setValue, value } = useField<string>({
+    path: "summary",
+  });
+
+  const [drawing, drawAnew] = useReducer((count: number) => count + 1, 0);
+  const seen = useRef({ initialValue, value });
+
+  const follow = useEffectEvent(() => {
+    const isOtherText = seen.current.value !== value;
+    seen.current = { initialValue, value };
+
+    if (isOtherText) {
+      drawAnew();
+    }
+  });
+
+  useEffect(() => {
+    if (!Object.is(initialValue, seen.current.initialValue)) {
+      follow();
+    }
+  }, [initialValue]);
+
+  return (
+    <textarea
+      key={drawing}
+      aria-label="Rich text"
+      defaultValue={value}
+      onChange={(event) => {
+        const text = event.target.value;
+
+        setTimeout(() => {
+          seen.current = { ...seen.current, value: text };
+          setValue(text);
+        }, 500);
+      }}
+    />
+  );
+}
+
+const richText = () =>
+  screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Rich text" });
+
+const typeRichText = (text: string) => {
+  fireEvent.change(richText(), { target: { value: text } });
+};
+
 describe("FR-186: page data that arrives after the person typed", () => {
   it("keeps the typed text and saves it", async () => {
     const { pageDataArrives } = await openStudioEditor();
@@ -44,6 +94,10 @@ describe("FR-186: page data that arrives after the person typed", () => {
     await pageDataArrives({});
     expect(field("title").value).toBe("Mine");
     expect(payloadForm().modified).toBe(true);
+    expect(payloadForm().getField("title")).toMatchObject({
+      initialValue: "The title",
+      value: "Mine",
+    });
 
     await pass(4000);
     expect(savedTitles(network)).toEqual(["Mine"]);
@@ -163,6 +217,54 @@ describe("FR-186: page data that arrives after the person typed", () => {
       );
     },
   );
+
+  it("shows the saved rich text too, whose editor draws anew only for another first value", async () => {
+    const { leaveForGood, pageDataArrives, returnTo } = await openStudioEditor({
+      summaryField: <RichTextStandIn />,
+    });
+
+    typeRichText("Mine");
+    await pass(4000);
+    expect(network.saves.at(-1)?.body).toMatchObject({ summary: "Mine" });
+
+    await leaveForGood();
+    await returnTo();
+    expect(richText().value).toBe("Mine");
+
+    const shown = richText();
+    typeRichText(`${shown.value} and more`);
+    await pass(1000);
+    await pageDataArrives({
+      updatedAt: FIRST_SAVE,
+      values: { summary: "Mine" },
+    });
+    expect(richText()).toBe(shown);
+    expect(shown.value).toBe("Mine and more");
+
+    await pass(4000);
+    expect(network.saves.at(-1)?.body).toMatchObject({
+      summary: "Mine and more",
+    });
+  });
+
+  it("never draws rich text anew while the person types in it", async () => {
+    const { pageDataArrives } = await openStudioEditor({
+      summaryField: <RichTextStandIn />,
+    });
+
+    const shown = richText();
+    typeRichText("Mine");
+    await pass(1000);
+    typeRichText("Mine and more");
+    await pageDataArrives({});
+    expect(richText()).toBe(shown);
+
+    await pass(4000);
+    expect(shown.value).toBe("Mine and more");
+    expect(network.saves.at(-1)?.body).toMatchObject({
+      summary: "Mine and more",
+    });
+  });
 
   it("shows a newer version, not the text saved here, when somebody saved in between", async () => {
     const { leaveForGood, returnTo } = await openStudioEditor();

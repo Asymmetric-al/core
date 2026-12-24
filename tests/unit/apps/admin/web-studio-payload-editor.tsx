@@ -516,6 +516,7 @@ type EditorOptions = {
   pageData?: PageData;
   payloadOnly?: boolean;
   sessionSignal?: string;
+  summaryField?: ReactNode;
 };
 
 const FIRST_PAGE_DATA: PageData = {};
@@ -550,6 +551,7 @@ function Editor({
   isNew = false,
   pageData = FIRST_PAGE_DATA,
   payloadOnly = false,
+  summaryField,
 }: EditorOptions) {
   const StudioEditView = EDIT_VIEWS[collection];
 
@@ -576,6 +578,10 @@ function Editor({
           Object.entries(loaded).map(([name, value]) => [
             name,
             {
+              customComponents:
+                name === "summary" && summaryField
+                  ? { Field: summaryField }
+                  : undefined,
               initialValue: value,
               passesCondition: true,
               valid: true,
@@ -584,7 +590,7 @@ function Editor({
           ]),
         ),
     };
-  }, [collection, fields, isNew, pageData]);
+  }, [collection, fields, isNew, pageData, summaryField]);
 
   return (
     <EntityVisibilityProvider

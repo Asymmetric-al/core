@@ -15,6 +15,7 @@ import {
 import { useSavedTexts } from "../../../shell/web-studio-saved-texts";
 
 import type { RecordedText } from "../../../shell/web-studio-saved-texts";
+import type { FormState } from "payload";
 import type { RefObject } from "react";
 
 export type DocumentText = {
@@ -52,6 +53,15 @@ function isSavedLater(first: string | null, second: string | null): boolean {
   const [firstAt, secondAt] = [readInstant(first), readInstant(second)];
 
   return firstAt !== null && secondAt !== null && firstAt > secondAt;
+}
+
+function asFirstValues(fields: FormState): FormState {
+  return Object.fromEntries(
+    Object.entries(fields).map(([path, field]) => [
+      path,
+      { ...field, initialValue: field.value },
+    ]),
+  );
 }
 
 export function DocumentTextRecord({
@@ -131,6 +141,7 @@ export function DocumentPageData({
 
     const pageSavedAt = pageSavedAtSchema.parse(initialData);
     const isSameDocument = last.documentId === id;
+    const isOnScreen = isSameDocument && !hasLeft;
 
     const typed =
       isSameDocument &&
@@ -171,7 +182,7 @@ export function DocumentPageData({
     form?.dispatchFields({
       type: "REPLACE_STATE",
       optimize: false,
-      state: kept.fields,
+      state: isOnScreen ? kept.fields : asFirstValues(kept.fields),
     });
 
     if (saveKey && pageSavedAt) {
