@@ -141,6 +141,30 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(sql, params);
     };
 
+    const expire = async (world: World) => {
+      await change(
+        `UPDATE ${ATTEMPTS} SET expires_at = clock_timestamp() - interval '1 second' WHERE tenant_id = $1`,
+        [world.tenant],
+      );
+    };
+
+    const whileReading = (world: World, meanwhile: () => Promise<void>) => {
+      const { provider } = world.intuit;
+
+      return connectionServiceFor(db, world.signedIn, {
+        ...world.intuit,
+        provider: {
+          ...provider,
+          readCompany: async (...asked) => {
+            const company = await provider.readCompany(...asked);
+            await meanwhile();
+
+            return company;
+          },
+        },
+      });
+    };
+
     it("keeps the exact company, environment, scopes, grant, people and epoch", async () => {
       await inWorld(async (world) => {
         const realm = world.intuit.addCompany({
@@ -316,21 +340,14 @@ describe.skipIf(!ADMIN_URL)(
         const realm = world.intuit.addCompany({ name: "Hope Mission" });
         const late = world.intuit.allow(await begun(world.service), realm);
 
-        const expire = async () => {
-          await change(
-            `UPDATE ${ATTEMPTS} SET expires_at = clock_timestamp() - interval '1 second' WHERE tenant_id = $1`,
-            [world.tenant],
-          );
-        };
-
-        await expire();
+        await expire(world);
         await expect(world.service.finishConnection(late)).resolves.toEqual(
           refused("expired"),
         );
         expect(world.intuit.calls).toEqual([]);
 
         const { candidate } = await reviewed(world, realm);
-        await expire();
+        await expire(world);
         await expect(
           world.service.confirmConnection(confirming(candidate.attemptId)),
         ).resolves.toEqual(refused("expired"));
@@ -763,19 +780,8 @@ describe.skipIf(!ADMIN_URL)(
         const realm = world.intuit.addCompany({ name: "Hope Mission" });
         const answer = world.intuit.allow(await begun(world.service), realm);
 
-        const { provider } = world.intuit;
-
-        const interrupted = connectionServiceFor(db, world.signedIn, {
-          ...world.intuit,
-          provider: {
-            ...provider,
-            readCompany: async (...asked) => {
-              const company = await provider.readCompany(...asked);
-              await letBooksConnect(db, "no");
-
-              return company;
-            },
-          },
+        const interrupted = whileReading(world, async () => {
+          await letBooksConnect(db, "no");
         });
 
         await expect(interrupted.finishConnection(answer)).resolves.toEqual(
@@ -862,6 +868,188 @@ describe.skipIf(!ADMIN_URL)(
             },
             { action: "accounting_connection_started" },
           ]);
+        });
+      },
+    );
+
+    it.each([
+      ["sandbox", "production"],
+      ["production", "sandbox"],
+    ] as const)(
+      "connects no %s company after the deployment changed to %s, and drops its credentials",
+      async (readAs, runsAs) => {
+        await inWorld(async (world) => {
+          const before = createFakeIntuit(readAs);
+
+          const { candidate } = await reviewed(
+            {
+              service: connectionServiceFor(db, world.signedIn, before),
+              intuit: before,
+            },
+            before.addCompany({ name: "Hope Mission" }),
+          );
+
+          const service = connectionServiceFor(
+            db,
+            world.signedIn,
+            createFakeIntuit(runsAs),
+          );
+
+          await expect(
+            service.confirmConnection(confirming(candidate.attemptId)),
+          ).resolves.toEqual(refused("wrong_scope"));
+          await expect(attemptsOf(world)).resolves.toMatchObject([
+            {
+              status: "failed",
+              environment: readAs,
+              sealed_credentials: null,
+            },
+          ]);
+          await expect(connectionEffects(db, [world.tenant])).resolves.toEqual(
+            NOTHING,
+          );
+          await expect(auditActions(db, world)).resolves.toMatchObject([
+            { action: "accounting_connection_company_read" },
+            {
+              action: "accounting_connection_rejected",
+              details: { reason: "wrong_scope" },
+            },
+            { action: "accounting_connection_started" },
+          ]);
+        });
+      },
+    );
+
+    it("connects no company of another provider than the one the server runs with", async () => {
+      await inWorld(async (world) => {
+        const { candidate } = await reviewed(
+          world,
+          world.intuit.addCompany({ name: "Hope Mission" }),
+        );
+
+        await expect(
+          callConnection(db, world.signedIn, "confirm_accounting_connection", {
+            p_tenant_id: world.tenant,
+            p_legal_entity_id: world.entity,
+            p_attempt_id: candidate.attemptId,
+            p_provider: "xero",
+            p_environment: candidate.environment,
+            p_command_id: randomUUID(),
+            p_correlation_id: randomUUID(),
+          }),
+        ).resolves.toEqual({ data: { outcome: "wrong_scope" }, error: null });
+        await expect(attemptsOf(world)).resolves.toMatchObject([
+          { status: "failed", sealed_credentials: null },
+        ]);
+      });
+    });
+
+    it.each([
+      ["nothing else happened", "expired", null],
+      ["the entity has books", "books_exist", insertOutsideBooks],
+    ] as const)(
+      "clears a sign-in that ran out when it is confirmed and %s",
+      async (_label, reason, keep) => {
+        await inWorld(async (world) => {
+          const { candidate } = await reviewed(
+            world,
+            world.intuit.addCompany({ name: "Hope Mission" }),
+          );
+
+          await expire(world);
+          await keep?.(db, world, "xero");
+
+          for (const command of [
+            confirming(candidate.attemptId),
+            confirming(candidate.attemptId),
+          ]) {
+            await expect(
+              world.service.confirmConnection(command),
+            ).resolves.toEqual(refused(reason));
+            await expect(attemptsOf(world)).resolves.toMatchObject([
+              { status: "superseded", sealed_credentials: null },
+            ]);
+          }
+        });
+      },
+    );
+
+    it("stores nothing for a sign-in that was begun again while QuickBooks answered", async () => {
+      await inWorld(async (world) => {
+        const realm = world.intuit.addCompany({ name: "Hope Mission" });
+        const answer = world.intuit.allow(await begun(world.service), realm);
+
+        const interrupted = whileReading(world, async () => {
+          await begun(world.service);
+        });
+
+        await expect(interrupted.finishConnection(answer)).resolves.toEqual(
+          refused("expired"),
+        );
+
+        const attempts = await attemptsOf(world);
+        expect(attempts.map(({ status }) => status).toSorted()).toEqual([
+          "started",
+          "superseded",
+        ]);
+        expect(
+          attempts.flatMap((row) => [row.external_id, row.sealed_credentials]),
+        ).toEqual([null, null, null, null]);
+      });
+    });
+
+    it.each([
+      [
+        "store a company for",
+        "stage_accounting_connection",
+        {
+          p_external_id: "9130347",
+          p_external_name: "Other Company",
+          p_external_country: null,
+          p_external_currency: null,
+          p_sealed_credentials: "sealed elsewhere",
+          p_credential_key_id: "other",
+          p_access_expires_at: "2100-01-01T00:00:00Z",
+          p_refresh_expires_at: "2100-01-01T00:00:00Z",
+          p_refresh_hard_expires_at: null,
+        },
+      ],
+      [
+        "reject",
+        "reject_accounting_connection",
+        { p_reason: "provider_error" },
+      ],
+    ] as const)(
+      "lets no other session %s a sign-in while QuickBooks answers",
+      async (_label, command, args) => {
+        await inWorld(async (world) => {
+          const realm = world.intuit.addCompany({ name: "Hope Mission" });
+          const answer = world.intuit.allow(await begun(world.service), realm);
+          const elsewhere = await signIn(db, world.finance);
+          const said: unknown[] = [];
+
+          const interrupted = whileReading(world, async () => {
+            const [open] = await attemptsOf(world);
+
+            said.push(
+              await callConnection(db, elsewhere, command, {
+                p_tenant_id: world.tenant,
+                p_attempt_id: String(open?.id),
+                p_correlation_id: randomUUID(),
+                ...args,
+              }),
+            );
+          });
+
+          await expect(interrupted.finishConnection(answer)).resolves.toEqual({
+            outcome: "review",
+          });
+          expect(said).toEqual([
+            { data: { outcome: "wrong_session" }, error: null },
+          ]);
+          await expect(candidateOf(world.service)).resolves.toMatchObject({
+            companyName: "Hope Mission",
+          });
         });
       },
     );
@@ -1030,10 +1218,7 @@ describe.skipIf(!ADMIN_URL)(
         await inWorld(async (world) => {
           const realm = world.intuit.addCompany({ name: "Hope Mission" });
           await reviewed(world, realm);
-          await change(
-            `UPDATE ${ATTEMPTS} SET expires_at = clock_timestamp() - interval '1 second' WHERE tenant_id = $1`,
-            [world.tenant],
-          );
+          await expire(world);
 
           await (why === "connecting is off"
             ? letBooksConnect(db, "no")
@@ -1096,19 +1281,8 @@ describe.skipIf(!ADMIN_URL)(
               realm,
             );
 
-            const { provider } = world.intuit;
-
-            const interrupted = connectionServiceFor(db, world.signedIn, {
-              ...world.intuit,
-              provider: {
-                ...provider,
-                readCompany: async (...asked) => {
-                  const company = await provider.readCompany(...asked);
-                  await keep(db, world);
-
-                  return company;
-                },
-              },
+            const interrupted = whileReading(world, async () => {
+              await keep(db, world);
             });
 
             await expect(interrupted.finishConnection(answer)).resolves.toEqual(

@@ -27,14 +27,14 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION public.confirm_accounting_connection(UUID, UUID, UUID, UUID, UUID);
+DROP FUNCTION public.confirm_accounting_connection(UUID, UUID, UUID, TEXT, TEXT, UUID, UUID);
 DROP FUNCTION public.reject_accounting_connection(UUID, UUID, TEXT, UUID);
 DROP FUNCTION public.stage_accounting_connection(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, UUID);
 DROP FUNCTION public.consume_accounting_connection(UUID, TEXT, TEXT, TEXT, UUID);
 DROP FUNCTION public.begin_accounting_connection(UUID, UUID, TEXT, TEXT, TEXT[], TEXT, UUID);
 DROP FUNCTION public.read_accounting_connection(UUID, UUID);
 SET LOCAL ROLE tenant_guard;
-DROP FUNCTION tenant_guard.confirm_accounting_connection(UUID, UUID, UUID, UUID, UUID);
+DROP FUNCTION tenant_guard.confirm_accounting_connection(UUID, UUID, UUID, TEXT, TEXT, UUID, UUID);
 DROP FUNCTION tenant_guard.reject_accounting_connection(UUID, UUID, TEXT, UUID);
 DROP FUNCTION tenant_guard.stage_accounting_connection(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, UUID);
 DROP FUNCTION tenant_guard.consume_accounting_connection(UUID, TEXT, TEXT, TEXT, UUID);

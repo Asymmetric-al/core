@@ -1337,6 +1337,8 @@ export function createAccountingOperationsService(
           p_tenant_id: context.tenantId,
           p_legal_entity_id: asked.entity,
           p_attempt_id: asked.command.attemptId,
+          p_provider: outside.provider.provider,
+          p_environment: outside.provider.environment,
           p_command_id: asked.command.commandId,
           p_correlation_id: context.correlationId,
         },

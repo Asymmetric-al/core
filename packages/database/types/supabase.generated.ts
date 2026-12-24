@@ -19165,7 +19165,9 @@ export type Database = {
           p_attempt_id: string | null;
           p_command_id: string | null;
           p_correlation_id: string | null;
+          p_environment: string | null;
           p_legal_entity_id: string | null;
+          p_provider: string | null;
           p_tenant_id: string;
         };
         Returns: Json;

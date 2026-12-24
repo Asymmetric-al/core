@@ -71,6 +71,8 @@ const ARGUMENTS = {
     "p_tenant_id",
     "p_legal_entity_id",
     "p_attempt_id",
+    "p_provider",
+    "p_environment",
     "p_command_id",
     "p_correlation_id",
   ],

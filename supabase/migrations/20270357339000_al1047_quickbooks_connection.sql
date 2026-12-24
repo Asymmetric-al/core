@@ -35,8 +35,9 @@
 --    books in Core (#3702) and that preparation is still open.
 -- 6. Five human commands and one reader, with their public wrappers. Beginning
 --    needs a fresh identity proof, and takes no scopes but the ones Core asks
---    that provider for. The return names the provider and environment the
---    server runs with, and ends an attempt that was begun for another. Every
+--    that provider for. The return and the confirmation name the provider and
+--    environment the server runs with, and end an attempt that was begun for
+--    another. Confirming an attempt that ran out clears its credentials. Every
 --    later step checks the live assignment, its permission, the Legal Entity,
 --    the person, the session and the setup revision again. The return, storing
 --    the company and confirming also end the attempt when the Legal Entity has
@@ -967,6 +968,8 @@ CREATE FUNCTION tenant_guard.confirm_accounting_connection(
   p_tenant_id UUID,
   p_legal_entity_id UUID,
   p_attempt_id UUID,
+  p_provider TEXT,
+  p_environment TEXT,
   p_command_id UUID,
   p_correlation_id UUID
 )
@@ -995,6 +998,8 @@ BEGIN
   END IF;
 
   IF p_attempt_id IS NULL
+     OR p_provider IS NULL
+     OR p_environment IS NULL
      OR p_command_id IS NULL
      OR p_correlation_id IS NULL THEN
     RAISE EXCEPTION 'accounting_connection_invalid'
@@ -1057,6 +1062,12 @@ BEGIN
   v_problem := private.accounting_attempt_problem(
     v_attempt, v_ctx.actor_id, v_ctx.assignment_id, 'review');
 
+  IF v_problem = 'expired' THEN
+    UPDATE private.accounting_connection_attempts AS t
+       SET status = 'superseded', sealed_credentials = NULL
+     WHERE t.tenant_id = v_ctx.tenant_id AND t.id = v_attempt.id;
+  END IF;
+
   IF v_problem = 'expired' AND v_refusal IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'destination_conflict', 'reason', v_refusal);
@@ -1064,7 +1075,11 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
   END IF;
 
-  v_problem := v_refusal;
+  IF v_attempt.provider <> p_provider OR v_attempt.environment <> p_environment THEN
+    v_problem := 'wrong_scope';
+  ELSE
+    v_problem := v_refusal;
+  END IF;
 
   IF v_problem IS NULL THEN
     v_now := pg_catalog.clock_timestamp();
@@ -1123,7 +1138,7 @@ BEGIN
          sealed_credentials = NULL
    WHERE t.tenant_id = v_ctx.tenant_id AND t.id = v_attempt.id;
 
-  IF v_problem IS NULL OR v_problem = 'books_exist' THEN
+  IF v_problem IS NULL OR v_refusal = 'books_exist' THEN
     UPDATE private.accounting_connection_attempts AS t
        SET status = 'superseded', sealed_credentials = NULL
      WHERE t.tenant_id = v_ctx.tenant_id
@@ -1150,7 +1165,9 @@ BEGIN
     ))
   );
 
-  IF v_problem IS NOT NULL THEN
+  IF v_problem = 'wrong_scope' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
+  ELSIF v_problem IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'destination_conflict', 'reason', v_problem);
   END IF;
@@ -1163,9 +1180,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.confirm_accounting_connection(UUID, UUID, UUID, UUID, UUID)
+REVOKE ALL ON FUNCTION tenant_guard.confirm_accounting_connection(UUID, UUID, UUID, TEXT, TEXT, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.confirm_accounting_connection(UUID, UUID, UUID, UUID, UUID)
+GRANT EXECUTE ON FUNCTION tenant_guard.confirm_accounting_connection(UUID, UUID, UUID, TEXT, TEXT, UUID, UUID)
   TO authenticated;
 
 RESET ROLE;
@@ -1300,6 +1317,8 @@ CREATE FUNCTION public.confirm_accounting_connection(
   p_tenant_id UUID,
   p_legal_entity_id UUID,
   p_attempt_id UUID,
+  p_provider TEXT,
+  p_environment TEXT,
   p_command_id UUID,
   p_correlation_id UUID
 )
@@ -1310,14 +1329,15 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT tenant_guard.confirm_accounting_connection(
-    p_tenant_id, p_legal_entity_id, p_attempt_id, p_command_id, p_correlation_id
+    p_tenant_id, p_legal_entity_id, p_attempt_id, p_provider, p_environment,
+    p_command_id, p_correlation_id
   );
 $$;
 
-ALTER FUNCTION public.confirm_accounting_connection(UUID, UUID, UUID, UUID, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.confirm_accounting_connection(UUID, UUID, UUID, UUID, UUID)
+ALTER FUNCTION public.confirm_accounting_connection(UUID, UUID, UUID, TEXT, TEXT, UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.confirm_accounting_connection(UUID, UUID, UUID, TEXT, TEXT, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.confirm_accounting_connection(UUID, UUID, UUID, UUID, UUID)
+GRANT EXECUTE ON FUNCTION public.confirm_accounting_connection(UUID, UUID, UUID, TEXT, TEXT, UUID, UUID)
   TO authenticated;
 
 COMMIT;
