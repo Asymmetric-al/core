@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
+import { waitForOverlayOpen } from "./helpers/overlay";
 import {
   createPerson,
   DEMO,
@@ -116,6 +118,20 @@ function createLoseTheAnswerRoute(reached: number[]) {
     reached.push((await route.fetch()).status());
     await route.abort("failed");
   };
+}
+
+async function expectNoAxeViolations(page: Page, area: string) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .include(area)
+    .analyze();
+
+  expect(
+    violations.map(({ id, nodes }) => ({
+      id,
+      nodes: nodes.map(({ html }) => html),
+    })),
+  ).toEqual([]);
 }
 
 function tabStorage(page: Page) {
@@ -288,6 +304,8 @@ test.describe("a missionary's own work (AL-2334)", () => {
     await page.getByRole("menuitem", { name: "Move to…" }).focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Move task" });
+    await waitForOverlayOpen(dialog);
+    await expectNoAxeViolations(page, '[role="dialog"]');
     await dialog.getByRole("combobox", { name: "Column" }).focus();
     await page.keyboard.press("Enter");
     await page.getByRole("option", { name: "Waiting" }).focus();
@@ -296,6 +314,7 @@ test.describe("a missionary's own work (AL-2334)", () => {
     await page.keyboard.press("Enter");
 
     await expect(dialog).toBeHidden();
+    await expectNoAxeViolations(page, "#workspace-content");
     await expect(
       column(page, "Waiting").getByRole("button", {
         name: `Actions for ${title}`,
@@ -328,6 +347,7 @@ test.describe("a missionary's own work (AL-2334)", () => {
     await page.getByRole("checkbox", { name: `Select ${fine}` }).click();
     await page.getByRole("checkbox", { name: `Select ${refused}` }).click();
     await expect(page.getByText("2 tasks selected")).toBeVisible();
+    await expectNoAxeViolations(page, "#workspace-content");
 
     await changeElsewhere(refused);
     await page.getByRole("button", { name: "Mark done", exact: true }).click();
