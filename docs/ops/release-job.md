@@ -3525,8 +3525,11 @@ From this migration on, the file check refuses a new gift dated after today in
 its legal entity's tax time zone. A row that was checked before the migration is
 not checked again: not when the rest of its file is checked, and not when the
 file is imported. Run this read-only query right after the migration, as role
-`postgres`. It uses the file check's own rule, so it needs the migration. From
-then on no new row can join the list:
+`postgres`. It uses the file check's own rule, so it needs the migration. Run it
+again a few minutes later: a part of a file that was being checked while the
+migration committed can still join the list. After that only a gift that was
+imported before and is checked again can, and it posts nothing. An import that is
+already `committing` is not listed, and its future gifts are posted:
 
 ```sql
 SELECT b.state, r.tenant_id, r.batch_id, count(*) AS future_gifts
