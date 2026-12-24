@@ -7,6 +7,7 @@ import {
   receiptStatementSentences,
 } from "./disclosure-wording";
 import { HIDDEN_WORKER_FUND_NAME } from "../admin/contribution-operations/worker-public-names";
+import { SHARED_NO_FUND_LABEL } from "../admin/contribution-shared/fund-display";
 import { formatMoney } from "../money";
 
 import type { Json } from "@asym/database/types";
@@ -180,7 +181,7 @@ export function receiptFileLineName(line: ReceiptFileLine): string {
     return name ?? "Processing costs";
   }
 
-  return name ?? "General fund";
+  return name ?? SHARED_NO_FUND_LABEL;
 }
 
 interface ReceiptAmounts {
