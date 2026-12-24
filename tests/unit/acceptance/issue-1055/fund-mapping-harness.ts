@@ -31,7 +31,11 @@ import {
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
-import { prepare, rowsOf } from "../issue-3702/native-books-harness";
+import {
+  confirmNativePolicy,
+  prepare,
+  rowsOf,
+} from "../issue-3702/native-books-harness";
 
 export const VERSIONS = "private.accounting_mapping_versions";
 
@@ -132,12 +136,16 @@ export type Change = { missionary_id: string; fund_id: string | null };
 
 export async function preparedWorld(
   db: Client,
-  options: { confirmed?: boolean } = {},
+  { confirmed = true }: { confirmed?: boolean } = {},
 ): Promise<World> {
-  const world = await effectsKit(db).books(options);
+  const world = await effectsKit(db).books({ confirmed: false });
 
   if (readRow((await prepare(db, world)).data).outcome !== "applied") {
     throw new Error("Expected the preparation to be kept");
+  }
+
+  if (confirmed) {
+    await confirmNativePolicy(db, world);
   }
 
   await grantAllEntities(db, world.admin);

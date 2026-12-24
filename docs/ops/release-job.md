@@ -1002,6 +1002,20 @@ count. If the marker does not read `disposable`, the step stops there, before
 the CMS role passwords and Payload's migrations, and says what it read. The
 preview rebuild makes the same check.
 
+### Why both rebuilds clear the database before the reset
+
+The pinned CLI's `drop.sql` drops everything in one transaction, and Postgres
+keeps a lock for every object until that transaction ends. A database that
+holds the whole chain has more objects than a small instance has room for, and
+the reset stops with `53200` ("out of shared memory", "You might need to
+increase max_locks_per_transaction"). So both rebuilds first drop the views,
+constraints, tables and routines of `public` and the schemas `cms`, `private`,
+`authz` and `tenant_guard` in steps that each commit. They start after every
+check above and after the default privileges are back, and leave the schema
+`platform` with the marker and the heads to the reset. If this step or the
+reset stops part way, the same recovery applies
+([below](#what-a-reset-keeps-of-the-default-privileges)).
+
 ### What the first rebuild does not remove
 
 The pinned CLI's reset (`drop.sql` of Supabase CLI 2.121.0) drops every schema

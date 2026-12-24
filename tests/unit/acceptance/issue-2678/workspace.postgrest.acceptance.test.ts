@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -68,6 +70,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const send = (method: string, path: string, body?: unknown) => {
         const request = f.request(who, method, path, body);
+        request.headers.set("idempotency-key", randomUUID());
         request.headers.set("x-asym-role-class", assignment.membershipRole);
         request.headers.set("x-asym-tenant", assignment.tenantId);
         request.headers.set("x-asym-assignment", assignment.assignmentId);
@@ -349,13 +352,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(
           (
             await task.PATCH(
-              c.send("PATCH", "/x", { title: "Taken" }),
+              c.send("PATCH", "/x", { title: "Taken", expectedVersion: 1 }),
               route(t),
             )
           ).status,
         ).toBe(404);
         expect(
-          (await task.DELETE(c.send("DELETE", "/x"), route(t))).status,
+          (
+            await task.DELETE(
+              c.send("DELETE", "/x", { expectedVersion: 1 }),
+              route(t),
+            )
+          ).status,
         ).toBe(404);
         expect(
           (await follower.DELETE(c.send("DELETE", "/x"), route(r))).status,
@@ -491,11 +499,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [
           "task edit",
           () =>
-            task.PATCH(c.send("PATCH", "/x", { title: "Dark" }), route(id.tXA)),
+            task.PATCH(
+              c.send("PATCH", "/x", { title: "Dark", expectedVersion: 1 }),
+              route(id.tXA),
+            ),
         ],
         [
           "task delete",
-          () => task.DELETE(c.send("DELETE", "/x"), route(id.tXA)),
+          () =>
+            task.DELETE(
+              c.send("DELETE", "/x", { expectedVersion: 1 }),
+              route(id.tXA),
+            ),
         ],
         [
           "follower requests",

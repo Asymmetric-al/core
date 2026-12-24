@@ -184,6 +184,7 @@ const as = (who: Person, role: CallerRole) => {
 
 function request(method: string, path: string, body?: unknown) {
   const headers = new Headers({
+    "idempotency-key": randomUUID(),
     "x-asym-role-class": currentRole,
     "x-asym-tenant": TA,
     "x-asym-assignment": assignment[currentWho],
@@ -379,6 +380,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 "delete from public.audit_logs where tenant_id = any($1::uuid[])",
                 "delete from public.account_links where tenant_id = any($1::uuid[])",
                 "delete from private.party_restricted where tenant_id = any($1::uuid[])",
+                "delete from public.crm_command_logs where tenant_id = any($1::uuid[])",
                 "delete from public.missionary_tasks where tenant_id = any($1::uuid[])",
                 "delete from public.follower_requests where tenant_id = any($1::uuid[])",
                 "delete from public.donor_feed_preferences where tenant_id = any($1::uuid[])",
@@ -769,6 +771,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           await task.PATCH(
             request("PATCH", `/api/missionary/tasks/${id.tR}`, {
               title: "Follow up again",
+              expectedVersion: 1,
             }),
             { params: Promise.resolve({ taskId: id.tR }) },
           ),

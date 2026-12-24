@@ -10,7 +10,12 @@ import { rpcFetch } from "../../packages/api/admin/organization-funds-fixture";
 import type { Caller } from "../../packages/api/admin/organization-funds-fixture";
 import { asCaller, role, staff } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
-import { readInteger, readRow, readRows } from "../issue-2681/postgres-result";
+import {
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 
 export const DOORWAY_CALLS = {
   read_accounting_doorway:
@@ -139,6 +144,26 @@ export async function oneEntityTenant(db: Client) {
   );
 
   return { tenant, entity, finance: await staff(db, { tenant }, "finance") };
+}
+
+export async function provisionedTenant(db: Client) {
+  await role(db, null);
+  const tenant = randomUUID();
+  await db.query(
+    "INSERT INTO public.tenants (id, name, slug) VALUES ($1::uuid, 'Quiet org', $1::uuid::text)",
+    [tenant],
+  );
+
+  const { rows } = await db.query(
+    "SELECT legal_entity_id FROM private.create_legal_entity_with_starter_funds($1, 'Quiet org', 'US', 'usd', 'Quiet Org Inc.')",
+    [tenant],
+  );
+
+  return {
+    tenant,
+    entity: readText(readRow(rows[0]).legal_entity_id),
+    finance: await staff(db, { tenant }, "finance"),
+  };
 }
 
 export async function addEntity(db: Client, tenant: string) {

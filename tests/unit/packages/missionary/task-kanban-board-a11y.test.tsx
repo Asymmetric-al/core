@@ -10,6 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
+import { toast } from "sonner";
 import { assert, afterEach, expect, test, vi } from "vitest";
 
 import { TaskKanbanBoard } from "../../../../packages/missionary/components/task-kanban-board";
@@ -453,4 +454,35 @@ test("keeps focus on the handle after a same-column keyboard drop", async () => 
     expect(onMoveTask).toHaveBeenCalledWith("task-anna", "not_started", 1),
   );
   await waitFor(() => expect(document.activeElement).toBe(handle));
+});
+
+test.each([
+  {
+    name: "the words of the answer",
+    refusal: { reason: "failed", message: "No task access" } as const,
+    said: ["No task access"],
+  },
+  {
+    name: "that the task was changed",
+    refusal: { reason: "changed", message: "Not saved" } as const,
+    said: ["This task was changed in the meantime. It was not moved."],
+  },
+  {
+    name: "nothing when the page turns to its not-set-up view",
+    refusal: { reason: "not_set_up", message: "Not connected" } as const,
+    said: [],
+  },
+])("after a failed move the board says $name", async ({ refusal, said }) => {
+  const toastError = vi.spyOn(toast, "error");
+  toastError.mockClear();
+  const onMoveTask = vi.fn(async () => ({ saved: false as const, ...refusal }));
+  render(<Board onMoveTask={onMoveTask} />);
+  await dropCallAnnaInWaiting();
+  await waitFor(() => expect(onMoveTask).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Move Call Anna" }),
+    ),
+  );
+  expect(toastError.mock.calls.map(([message]) => message)).toEqual(said);
 });

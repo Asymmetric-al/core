@@ -50,6 +50,8 @@ export type Organization = {
   unfilled: string[];
 };
 
+const importPlan = JSON.stringify({ schemaVersion: 2, rowCount: 1 });
+
 const WITH_THE_ACTIVE_LAUNCH = "Zephyrine";
 
 const hexDigest = () => `${randomUUID()}${randomUUID()}`.replaceAll("-", "");
@@ -276,15 +278,51 @@ const image = ({ marker }: Organization): Row => ({
   height: 10,
 });
 
+const importStaging = (rows: Organization["rows"]) => ({
+  environment: "preview",
+  import_id: rows.get("public.imports_migration_imports")?.id,
+  retention_class: "run_staging",
+});
+
 const EXPLICIT = new Map<string, (organization: Organization) => Row>(
   Object.entries({
     "authz.assignment_legal_entity_grants": ({ staff: holder }) => ({
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
     }),
+    "private.accounting_account_commands": ({ rows, marker }) => ({
+      command_id: rows.get("private.accounting_accounts")?.account_id,
+      account_id: rows.get("private.accounting_accounts")?.account_id,
+      action: "add",
+      expected_revision: 0,
+      account_role: "bank",
+      number: "1000",
+      name: "Bank account",
+      reason: `${marker} added this account`,
+      revision: 1,
+    }),
+    "private.accounting_accounts": () => ({
+      account_role: "bank",
+      number: "1000",
+      name: "Bank account",
+      revision: 1,
+    }),
+    "private.accounting_board_designations": ({ marker, cents }) => ({
+      revision: 1,
+      name: `${marker} reserve`,
+      amount_cents: cents,
+      decided_by: `${marker} board`,
+      decided_on: "2026-01-15",
+      reason: `${marker} set this aside`,
+    }),
     "private.accounting_coverage_units": () => ({
       disposition: "included",
       covered_by_ordinal: 1,
+    }),
+    "private.accounting_destinations": () => ({
+      kind: "core_ledger",
+      native_preparation: 1,
+      native_outcome: "approved",
     }),
     "private.accounting_effect_lines": ({ cents }) => ({
       account_role: "processor_clearing",
@@ -442,11 +480,44 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       gate_id: "sweep_gate",
       evidence_reference: `${marker}/evidence`,
     }),
+    "public.imports_migration_import_steps": () => ({
+      ...runEvidence,
+      step: "draft_started",
+    }),
+    "public.imports_migration_imports": () => ({
+      ...runEvidence,
+      kind: "people_import",
+      retention_class: "import_draft",
+    }),
+    "public.imports_migration_mapping_versions": ({ rows }) => ({
+      ...importStaging(rows),
+      separator: ",",
+      columns: "[]",
+    }),
+    "public.imports_migration_plan_revisions": ({ rows }) => ({
+      ...importStaging(rows),
+      mapping_version: 1,
+      schema_version: 2,
+      content: importPlan,
+      content_sha256: createHash("sha256").update(importPlan).digest("hex"),
+    }),
+    "public.imports_migration_row_outcomes": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      outcome: "not_added",
+      reason_code: "sweep_reason",
+    }),
     "public.imports_migration_source_namespaces": ({ marker }) => ({
       ...runEvidence,
       source_system: "sweep_source",
       installation: marker,
       mode: "live",
+    }),
+    "public.imports_migration_staged_rows": ({ rows }) => ({
+      ...importStaging(rows),
+      plan_revision: 1,
+      planned: "new",
+      content: JSON.stringify({ ordinal: 1, disposition: "proposed" }),
     }),
     "public.imports_migration_switch_changes": ({ marker, operator }) => ({
       ...runEvidence,
@@ -869,6 +940,17 @@ const releaseHead = ({ rows }: Organization, name: string): Row => {
 };
 
 const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
+  [
+    "people import switch",
+    "public.imports_migration_switch_changes",
+    ({ operator }) => ({
+      ...runEvidence,
+      target: "people_import",
+      was_on: false,
+      is_on: true,
+      operator_id: operator.user,
+    }),
+  ],
   ["missionary photo", "public.media_assets", image],
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],
@@ -958,6 +1040,19 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     (organization) => ({
       ...EXPLICIT.get("public.missionary_tasks")?.(organization),
       title: `${organization.marker} other task`,
+    }),
+  ],
+  [
+    "task receipt",
+    "public.crm_command_logs",
+    ({ rows, missionary }) => ({
+      actor_user_id: missionary.user,
+      idempotency_key: randomUUID(),
+      request_id: randomUUID(),
+      action: "missionary.task.edit",
+      resource_type: "missionary_task",
+      resource_id: rows.get("other task")?.id,
+      status: "succeeded",
     }),
   ],
   [
@@ -1577,6 +1672,17 @@ async function seedOrganization(
   }
 
   await insertNamed(LATE_ROWS);
+  await db.query(
+    `INSERT INTO private.accounting_accounts
+       (tenant_id, legal_entity_id, native_preparation, account_id, account_role,
+        number, name, revision, changed_at, changed_by)
+     SELECT a.tenant_id, a.legal_entity_id, a.native_preparation, gen_random_uuid(),
+            r.account_role, r.starter_number, r.starter_name, 1, a.changed_at, a.changed_by
+       FROM private.accounting_accounts AS a
+      CROSS JOIN private.accounting_account_roles() AS r
+      WHERE a.tenant_id = $1 AND r.account_role <> a.account_role`,
+    [side.tenant],
+  );
   await db.query(
     "DELETE FROM private.crm_donor_giving_pending WHERE tenant_id = $1",
     [side.tenant],

@@ -201,6 +201,12 @@
       "skillPath": "skills/canvas-design/SKILL.md",
       "computedHash": "1f0341e58d0b1cfcd6b1bb86219ed6702027e6356aec952e6240b7bc85a1fe73"
     },
+    "chart-integrity": {
+      "source": "macintog/skills",
+      "sourceType": "github",
+      "skillPath": "skills/chart-integrity/SKILL.md",
+      "computedHash": "87433e9c02762b139b7b2e2382f00ca06f9105696604ef66c7dd96c2264e8a44"
+    },
     "check-compiler-errors": {
       "source": "cursor/plugins",
       "sourceType": "github",

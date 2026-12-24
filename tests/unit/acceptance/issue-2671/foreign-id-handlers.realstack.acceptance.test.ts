@@ -167,10 +167,18 @@ const ROUTES: RouteCase[] = [
     call: (target, send) => {
       const task = valueOf(target, "public.missionary_tasks");
 
-      return changeTask(
-        send("PATCH", `/missionary/tasks/${task}`, { title: "Sweep" }),
-        { params: Promise.resolve({ taskId: task }) },
-      );
+      const request = send("PATCH", `/missionary/tasks/${task}`, {
+        title: "Sweep",
+        expectedVersion: Number(
+          valueOf(target, "public.missionary_tasks", "row_version"),
+        ),
+      });
+
+      request.headers.set("idempotency-key", randomUUID());
+
+      return changeTask(request, {
+        params: Promise.resolve({ taskId: task }),
+      });
     },
   },
   {

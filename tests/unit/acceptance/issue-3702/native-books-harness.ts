@@ -11,7 +11,11 @@ import {
   callerOf,
   grantAllEntities,
 } from "../issue-1041/accounting-doorway-harness";
-import { startedOrg } from "../issue-1041/accounting-policy-harness";
+import {
+  START,
+  confirm,
+  startedOrg,
+} from "../issue-1041/accounting-policy-harness";
 import type { Org as OneEntityOrg } from "../issue-1041/accounting-policy-harness";
 import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
 import {
@@ -38,6 +42,7 @@ import {
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { createProviderSession } from "../shared/provider-session";
+import { OPENING, NATIVE_POLICY, ANSWERS } from "./native-books-answers";
 
 type Org = Omit<OneEntityOrg, "tenant"> & { tenant: string };
 
@@ -161,26 +166,6 @@ export function booksServiceFor(db: Client, who: Staff) {
     }),
   );
 }
-
-const YEAR = new Date().getUTCFullYear();
-
-export const OPENING = `${YEAR}-01-01`;
-
-export const NEXT_OPENING = `${YEAR + 1}-01-01`;
-
-export const LAST_OPENING = `${YEAR - 1}-01-01`;
-
-export const AFTER_NEXT_OPENING = `${YEAR + 2}-01-01`;
-
-export const ANSWERS = {
-  outside_books: "none",
-  basis: "accrual",
-  currency: "usd",
-  foreign_items: "none",
-  field_offices: "none",
-  fiscal_year_first_month: 1,
-  opening_date: OPENING,
-};
 
 export const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -329,12 +314,29 @@ export const start = async (
 ) =>
   await whileBooksCanStart(db, async () => await approve(db, org, extra, who));
 
+export async function confirmNativePolicy(
+  db: Client,
+  org: Org,
+  choices: JsonObject = {},
+) {
+  const { data } = await confirm(db, org, {
+    ...START,
+    native_books: { ...NATIVE_POLICY.native_books, ...choices },
+  });
+
+  if (readRow(data).outcome !== "applied") {
+    throw new Error("Expected the policy for Native books to be confirmed");
+  }
+}
+
 export async function preparedOrg(db: Client) {
   const org = await startedOrg(db);
 
   if (readRow((await prepare(db, org)).data).outcome !== "applied") {
     throw new Error("Expected the preparation to be kept");
   }
+
+  await confirmNativePolicy(db, org);
 
   return org;
 }
@@ -590,6 +592,7 @@ export async function withGiftOnItsWay(
     });
 
     expect((await prepare(db, org)).data).toMatchObject({ outcome: "applied" });
+    await confirmNativePolicy(db, org);
     await role(db, null);
     await db.query("COMMIT");
     committed.tenants.push(A.tenant, B.tenant);

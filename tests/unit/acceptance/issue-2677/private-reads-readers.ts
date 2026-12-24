@@ -500,6 +500,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   missionary_own_tasks: "a worker's own to-do list",
   missionary_task_counts: "how many of a worker's own tasks are open or late",
   missionary_task_page: "one page of a worker's own to-do list",
+  missionary_task_receipt:
+    "what a worker's own saved to-do change did, and that to-do",
   organization_fund_fixed_codes:
     "the ids of the caller's funds whose code can no longer change",
   organization_website_host: "the organization's public web address",
@@ -510,6 +512,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
   read_accounting_books:
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
+  read_accounting_chart:
+    "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
   read_accounting_fund_mapping:
@@ -564,6 +568,8 @@ export const CHANGES_SOMETHING = {
   begin_payment_account_onboarding: "opens a payment account",
   cancel_recurring: RECURRING,
   cancel_recurring_staff: RECURRING,
+  change_accounting_account:
+    "adds, changes or retires an account of a legal entity's books in Asym",
   change_recurring_amount: RECURRING,
   close_organization_fund: FUND,
   close_returned_staged_gift: "closes a returned gift",
@@ -591,6 +597,8 @@ export const CHANGES_SOMETHING = {
   prepare_native_books:
     "keeps what a person attested to start a legal entity's books in Asym",
   prepare_recurring_pm_setup: RECURRING,
+  record_board_designation:
+    "writes down what a board set aside or released in a legal entity's books",
   record_domain_attachment: "records that a web address is connected",
   record_missionary_partner_activity: "writes down a talk with a partner",
   relink_staged_gift_donor: "names another donor for a waiting gift",
