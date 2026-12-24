@@ -33,6 +33,7 @@ const GUARDED_COMMANDS = [
   "set_site_identity",
   "set_site_status",
   "start_domain_verification",
+  "start_sealed_care_emergency",
   "touch_domain_verification_check",
 ];
 

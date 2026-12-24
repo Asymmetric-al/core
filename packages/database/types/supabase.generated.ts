@@ -18070,6 +18070,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      add_sealed_care_entry: {
+        Args: {
+          p_case_id: string | null;
+          p_content: string | null;
+          p_corrects_no: number | null;
+          p_request_id: string | null;
+        };
+        Returns: Json;
+      };
       admin_comment_authors: {
         Args: { p_user_ids: string[] | null };
         Returns: {
@@ -20277,6 +20286,10 @@ export type Database = {
           p_template_id: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      end_sealed_care_emergency: {
+        Args: { p_emergency_id: string | null };
         Returns: Json;
       };
       end_unsent_protected_link: {
@@ -23409,6 +23422,14 @@ export type Database = {
         };
         Returns: undefined;
       };
+      review_sealed_care_emergency: {
+        Args: {
+          p_note: string | null;
+          p_review_id: string | null;
+          p_saw_take_over: boolean | null;
+        };
+        Returns: Json;
+      };
       review_staged_gift_allocations: {
         Args: {
           p_allocations: Json | null;
@@ -23573,6 +23594,24 @@ export type Database = {
         };
         Returns: Json;
       };
+      sealed_care_case: {
+        Args: { p_before_no: number | null; p_case_id: string | null };
+        Returns: Json;
+      };
+      sealed_care_case_log: {
+        Args: {
+          p_before: string | null;
+          p_before_id: string | null;
+          p_case_id: string | null;
+        };
+        Returns: Json;
+      };
+      sealed_care_cases: {
+        Args: { p_personnel_id: string | null };
+        Returns: Json;
+      };
+      sealed_care_people: { Args: { p_case_id: string | null }; Returns: Json };
+      sealed_care_reviews: { Args: Record<PropertyKey, never>; Returns: Json };
       search_crm_donors: {
         Args: { p_tenant_id: string; p_term: string | null };
         Returns: {
@@ -23872,6 +23911,18 @@ export type Database = {
           p_rev: number | null;
           p_setup: string | null;
           p_tenant: string;
+        };
+        Returns: Json;
+      };
+      set_sealed_care_case_closed: {
+        Args: { p_case_id: string | null; p_closed: boolean | null };
+        Returns: Json;
+      };
+      set_sealed_care_participant: {
+        Args: {
+          p_care_role: string | null;
+          p_case_id: string | null;
+          p_user_id: string | null;
         };
         Returns: Json;
       };
@@ -24558,6 +24609,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      start_sealed_care_case: {
+        Args: {
+          p_personnel_id: string | null;
+          p_purpose: string | null;
+          p_request_id: string | null;
+        };
+        Returns: Json;
+      };
+      start_sealed_care_emergency: {
+        Args: {
+          p_personnel_id: string | null;
+          p_reason: string | null;
+          p_request_id: string | null;
+        };
+        Returns: Json;
+      };
       stash_protected_landing_session: {
         Args: {
           p_kind: string | null;
@@ -24743,6 +24810,10 @@ export type Database = {
       take_link_issuance_lease: {
         Args: { p_account: string | null };
         Returns: string;
+      };
+      take_over_sealed_care_case: {
+        Args: { p_case_id: string | null };
+        Returns: Json;
       };
       take_sign_in_attempt: {
         Args: { p_account: string | null; p_address: string | null };
