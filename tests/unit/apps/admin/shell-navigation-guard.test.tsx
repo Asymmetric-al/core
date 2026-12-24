@@ -236,6 +236,53 @@ describe("shell editor navigation", () => {
     expect(location.href).toMatch(/\/email$/);
   });
 
+  it("returns over every entry a jump crossed, also the ones of a page's own places (FR-179)", () => {
+    const go = vi.spyOn(history, "go").mockImplementation(() => {});
+
+    const entries = Object.assign(new EventTarget(), {
+      currentEntry: { index: 3 },
+    });
+
+    vi.stubGlobal("navigation", entries);
+
+    const traverse = (to: number, coreShellIndex: number) => {
+      const from = entries.currentEntry;
+      entries.currentEntry = { index: to };
+      entries.dispatchEvent(
+        Object.assign(new Event("currententrychange"), {
+          navigationType: "traverse",
+          from,
+        }),
+      );
+      fireEvent.popState(window, { state: { coreShellIndex } });
+    };
+
+    const shellIndex = () =>
+      z.object({ coreShellIndex: z.number() }).parse(history.state)
+        .coreShellIndex;
+
+    try {
+      const view = render(
+        <ShellNavigationProvider>
+          <Editor />
+        </ShellNavigationProvider>,
+      );
+
+      const list = shellIndex();
+      history.pushState({}, "", "/contributions");
+      history.pushState({}, "", "/email");
+      const editor = shellIndex();
+
+      traverse(0, list);
+      expect(go).toHaveBeenLastCalledWith(3);
+      traverse(3, editor);
+      fireEvent.click(view.getByRole("button", { name: "Discard changes" }));
+      expect(go).toHaveBeenLastCalledWith(-3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("does not overwrite a later framework history wrapper during cleanup", () => {
     const originalPush = Object.getOwnPropertyDescriptor(history, "pushState");
 

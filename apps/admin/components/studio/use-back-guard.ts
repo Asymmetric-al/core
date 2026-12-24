@@ -30,6 +30,16 @@ export function useBackGuard(
     let restoring = false;
     let approved = false;
     let afterRestore: (() => void) | null = null;
+    let entriesCrossed: number | null = null;
+    const entries = "navigation" in window ? window.navigation : null;
+
+    const countEntriesCrossed = (event: NavigationCurrentEntryChangeEvent) => {
+      entriesCrossed =
+        event.navigationType === "traverse" && entries?.currentEntry
+          ? entries.currentEntry.index - event.from.index
+          : null;
+    };
+
     originalReplace(
       isPlainObject(initialHistoryState)
         ? { ...initialHistoryState, coreShellIndex: currentIndex }
@@ -106,21 +116,25 @@ export function useBackGuard(
         return;
       }
 
+      const steps = entriesCrossed ?? delta;
+
       event.stopImmediatePropagation();
       restoring = true;
       afterRestore = () =>
         ask(() => {
           approved = true;
-          history.go(delta);
+          history.go(steps);
         });
-      history.go(-delta);
+      history.go(-steps);
     };
 
+    entries?.addEventListener("currententrychange", countEntriesCrossed);
     listenForBack();
     const stopAnswering = answerBack(onPopState);
 
     return () => {
       active = false;
+      entries?.removeEventListener("currententrychange", countEntriesCrossed);
 
       if (history.pushState === pushState) {
         history.pushState = originalPush;
