@@ -276,7 +276,9 @@ describe("FR-179: Back and Forward ask the same question", () => {
   const LIST = "/web-studio/collections/pages";
   const heardByTheRouter: string[] = [];
 
-  const hear = () => heardByTheRouter.push(window.location.pathname);
+  const hear = () => {
+    heardByTheRouter.push(window.location.pathname);
+  };
 
   beforeEach(() => {
     heardByTheRouter.length = 0;
