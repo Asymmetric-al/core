@@ -53,9 +53,9 @@
 -- SELECT pg_catalog.to_regprocedure('public.staff_crm_person_record(uuid,integer)') IS NOT NULL
 --     AS committed;
 -- Check ends
---   Version: 20270357321000.
+--   Version: 20270357337000.
 --
--- Down: rollback_20270357321000_al2671_staff_crm_person_record.sql.
+-- Down: rollback_20270357337000_al2671_staff_crm_person_record.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
