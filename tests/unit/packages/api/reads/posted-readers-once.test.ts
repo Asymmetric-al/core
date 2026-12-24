@@ -1433,7 +1433,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
       });
       expect(sessionRpc).toHaveBeenCalledWith(
         "posted_gift_effective_lines_for_staff",
-        { p_date_from: "2025-11-01" },
+        { p_date_from: "2025-11-01", p_date_to: "2026-11-20" },
       );
       expect(
         sessionTables.mock.contexts.every((context) => context === client),
@@ -1460,7 +1460,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     }
   });
 
-  it("Mission Control dashboard stats adds the ready kept months to legacy gifts once and reads no posted line", async () => {
+  it("Mission Control dashboard stats adds the ready kept months to legacy gifts once and reads only the posted lines of the days to come", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
 
@@ -1473,6 +1473,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         {
           staff_home_counts: () => [HOME_COUNTS],
           staff_giving_months: () => [KEPT_NOVEMBER_FROM_POSTED_LINES],
+          posted_gift_effective_lines_for_staff: (args) =>
+            filterPostedLines(POSTED_LINES_TENANT, args),
         },
       );
 
@@ -1483,6 +1485,10 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         {
           fn: "staff_giving_months",
           args: { p_from_month: "2025-11-01", p_to_month: "2026-11-01" },
+        },
+        {
+          fn: "posted_gift_effective_lines_for_staff",
+          args: { p_date_from: "2026-11-21", p_date_to: "2026-11-30" },
         },
       ]);
       expect(unexpected).not.toHaveBeenCalled();

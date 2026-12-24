@@ -130,6 +130,10 @@ function utcMonthStart(now: Date, offset = 0): Date {
   );
 }
 
+function utcDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
 type NetGiftValues = {
   netCents: number;
   currency: string | null;
@@ -253,11 +257,9 @@ async function listSettledGifts(
 
 async function listPostedMonthsFromLines(
   client: DashboardStatsClient,
-  periodStartIso: string,
+  dates: { dateFrom: string; dateTo: string },
 ): Promise<PostedMonth[]> {
-  const lines = await loadPostedEffectiveLinesForStaff(client, {
-    dateFrom: periodStartIso.slice(0, 10),
-  });
+  const lines = await loadPostedEffectiveLinesForStaff(client, dates);
 
   const byGift = new Map<
     string,
@@ -332,6 +334,44 @@ async function listKeptPostedMonths(
       currency: row.currency,
       netCents: row.designated_cents,
       giftCount: row.designated_gift_count,
+    };
+  });
+}
+
+async function leaveOutDaysToCome(
+  client: DashboardStatsClient,
+  keptMonths: PostedMonth[],
+  now: Date,
+): Promise<PostedMonth[]> {
+  const currentMonth = utcDay(now).slice(0, 7);
+
+  if (
+    !keptMonths.some(
+      (kept) => kept.month === currentMonth && kept.giftCount > 0,
+    )
+  ) {
+    return keptMonths;
+  }
+
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+
+  const giftsToCome = await listPostedMonthsFromLines(client, {
+    dateFrom: utcDay(new Date(Date.UTC(year, month, now.getUTCDate() + 1))),
+    dateTo: utcDay(new Date(Date.UTC(year, month + 1, 0))),
+  });
+
+  return keptMonths.map((kept) => {
+    const own = giftsToCome.filter(
+      (gift) => gift.month === kept.month && gift.currency === kept.currency,
+    );
+
+    const cents = own.reduce((total, gift) => total + gift.netCents, 0);
+
+    return {
+      ...kept,
+      netCents: Math.max(0, kept.netCents - cents),
+      giftCount: Math.max(0, kept.giftCount - own.length),
     };
   });
 }
@@ -448,6 +488,10 @@ function buildGivingTrend(
       throw new TypeError("A settled gift has an unreadable gift date.");
     }
 
+    if (row.gift_date && utcDay(giftDate) > utcDay(now)) {
+      continue;
+    }
+
     // Clock skew can stamp a gift after now; it still belongs to this month,
     // as it does in "Net giving this month".
     const key =
@@ -558,14 +602,19 @@ export async function getDashboardStats(
     ),
   ]);
 
-  const postedMonths =
-    keptMonths ?? (await listPostedMonthsFromLines(client, trendStartIso));
-
-  const adjustments = await listAppliedAdjustments(
-    client,
-    tenantId,
-    settledGifts.map((row) => row.id),
-  );
+  const [postedMonths, adjustments] = await Promise.all([
+    keptMonths
+      ? leaveOutDaysToCome(client, keptMonths, now)
+      : listPostedMonthsFromLines(client, {
+          dateFrom: trendStartIso.slice(0, 10),
+          dateTo: utcDay(now),
+        }),
+    listAppliedAdjustments(
+      client,
+      tenantId,
+      settledGifts.map((row) => row.id),
+    ),
+  ]);
 
   const { trend, revenueThisMonthCents, totalDonationsThisMonth } =
     buildGivingTrend(settledGifts, adjustments, postedMonths, now);

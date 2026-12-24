@@ -19,6 +19,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboard-stats";
 import type { DashboardStatsClient } from "../../../../../packages/api/src/reads/dashboard-stats";
 import type { Json } from "@asym/database/types";
@@ -132,6 +133,11 @@ function postedLines(lineCount: number, giftDate = "2026-11-03") {
   }));
 }
 
+const lineDatesSchema = z.strictObject({
+  p_date_from: z.iso.date().optional(),
+  p_date_to: z.iso.date().optional(),
+});
+
 function dashboardClient(
   queries: Page[],
   adjustments: Page[],
@@ -139,9 +145,11 @@ function dashboardClient(
     months = NOT_READY,
     monthsError,
     lines = [],
+    linesError,
   }: {
     months?: unknown;
     monthsError?: { message: string };
+    linesError?: { message: string };
     lines?: ReturnType<typeof postedLines>;
   } = {},
 ) {
@@ -156,6 +164,7 @@ function dashboardClient(
   ]);
 
   let requests = 0;
+  const lineReads: z.infer<typeof lineDatesSchema>[] = [];
 
   const client = createFakeSupabaseClient(
     checkedFetch(async (input, init) => {
@@ -205,11 +214,24 @@ function dashboardClient(
         pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff" &&
         init?.method === "POST"
       ) {
-        await parsePostgrestJsonBody(init, jsonObjectSchema);
-        const offset = Number(searchParams.get("offset") ?? 0);
-        const limit = Number(searchParams.get("limit") ?? lines.length);
+        const dates = await parsePostgrestJsonBody(init, lineDatesSchema);
 
-        return Response.json(lines.slice(offset, offset + limit));
+        lineReads.push(dates);
+
+        if (linesError) {
+          return Response.json(linesError, { status: 400 });
+        }
+
+        const inDates = lines.filter(
+          ({ gift_date }) =>
+            (dates.p_date_from ?? gift_date) <= gift_date &&
+            gift_date <= (dates.p_date_to ?? gift_date),
+        );
+
+        const offset = Number(searchParams.get("offset") ?? 0);
+        const limit = Number(searchParams.get("limit") ?? inDates.length);
+
+        return Response.json(inDates.slice(offset, offset + limit));
       }
 
       const table = pathname.slice(9);
@@ -255,6 +277,7 @@ function dashboardClient(
     from: vi.spyOn(client, "from"),
     rpc: vi.spyOn(client, "rpc"),
     requests: () => requests,
+    lineReads,
   };
 }
 
@@ -419,6 +442,7 @@ describe("api/reads/dashboard-stats", () => {
     );
     expect(rpc).toHaveBeenCalledWith("posted_gift_effective_lines_for_staff", {
       p_date_from: "2025-11-01",
+      p_date_to: "2026-11-11",
     });
     expect(rpc).not.toHaveBeenCalledWith(
       "posted_gift_effective_lines_for_tenant",
@@ -1255,6 +1279,7 @@ describe("api/reads/dashboard-stats", () => {
       months?: unknown;
       monthsError?: { message: string };
       lines?: ReturnType<typeof postedLines>;
+      linesError?: { message: string };
       legacy?: GiftRow[];
     }) {
       return dashboardClient(
@@ -1266,7 +1291,15 @@ describe("api/reads/dashboard-stats", () => {
 
     const calls = (spies: { requests: () => number }) => spies.requests();
 
-    it("answers the home in at most four Data API calls however many posted lines exist, once the organization's months are recorded", async () => {
+    const giftOn = (giftDate: string, cents: number, currency = "usd") =>
+      postedLines(1, giftDate).map((line) => ({
+        ...line,
+        posted_gift_id: `${giftDate}-${currency}-${cents}`,
+        effective_amount_cents: cents,
+        currency,
+      }));
+
+    it("answers the home in as many Data API calls however many posted lines exist, once the organization's months are recorded, and reads only the lines of the days to come", async () => {
       const spies = homeClient({
         months: keptMonths([
           {
@@ -1282,11 +1315,10 @@ describe("api/reads/dashboard-stats", () => {
 
       const stats = await getDashboardStats(activeClient, "tenant-1");
 
-      expect(calls(spies)).toBeLessThanOrEqual(4);
-      expect(spies.rpc).not.toHaveBeenCalledWith(
-        "posted_gift_effective_lines_for_staff",
-        expect.anything(),
-      );
+      expect(calls(spies)).toBe(5);
+      expect(spies.lineReads).toEqual([
+        { p_date_from: "2026-11-12", p_date_to: "2026-11-30" },
+      ]);
       expect(stats).toMatchObject({
         crmRecordCount: 3,
         totalMissionaries: 2,
@@ -1362,11 +1394,167 @@ describe("api/reads/dashboard-stats", () => {
         "posted_gift_effective_lines_for_staff",
         {
           p_date_from: "2025-11-01",
+          p_date_to: "2026-11-11",
         },
       );
       expect(stats).toMatchObject({
         totalDonationsThisMonth: 2,
         revenueThisMonthCents: 200,
+      });
+    });
+
+    describe("a gift dated after today", () => {
+      const november = (designated_cents: number, gifts: number) => ({
+        month_start: "2026-11-01",
+        currency: "usd",
+        designated_cents,
+        designated_gift_count: gifts,
+      });
+
+      it("is not in this month's giving, and a gift dated today is, from the kept months and from the posted lines alike", async () => {
+        const lines = [
+          ...giftOn("2026-11-11", 600),
+          ...giftOn("2026-11-12", 300),
+          ...giftOn("2026-11-30", 50),
+        ];
+
+        homeClient({ months: keptMonths([november(950, 3)]), lines });
+        const fromMonths = await getDashboardStats(activeClient, "tenant-1");
+
+        homeClient({ lines });
+        const fromLines = await getDashboardStats(activeClient, "tenant-1");
+
+        expect(fromMonths).toMatchObject({
+          totalDonationsThisMonth: 1,
+          revenueThisMonthCents: 600,
+        });
+        expect(fromMonths.givingTrend.months.at(-1)).toEqual({
+          month: "2026-11",
+          soFar: true,
+          giftCount: 1,
+          netCents: 600,
+        });
+        expect(fromLines).toEqual(fromMonths);
+      });
+
+      it("counts by itself when its day arrives", async () => {
+        vi.setSystemTime(new Date("2026-11-12T00:00:00.000Z"));
+        homeClient({
+          months: keptMonths([november(950, 3)]),
+          lines: [
+            ...giftOn("2026-11-11", 600),
+            ...giftOn("2026-11-12", 300),
+            ...giftOn("2026-11-30", 50),
+          ],
+        });
+
+        await expect(
+          getDashboardStats(activeClient, "tenant-1"),
+        ).resolves.toMatchObject({
+          totalDonationsThisMonth: 2,
+          revenueThisMonthCents: 900,
+        });
+      });
+
+      it("is taken from its own currency, which the trend then no longer names", async () => {
+        homeClient({
+          months: keptMonths([
+            november(600, 1),
+            { ...november(700, 1), currency: "cad" },
+          ]),
+          lines: [
+            ...giftOn("2026-11-11", 600),
+            ...giftOn("2026-11-20", 700, "cad"),
+          ],
+        });
+
+        const stats = await getDashboardStats(activeClient, "tenant-1");
+
+        expect(stats).toMatchObject({
+          totalDonationsThisMonth: 1,
+          revenueThisMonthCents: 600,
+          givingTrend: { currency: "USD", currencies: ["USD"] },
+        });
+      });
+
+      it("counts a gift split over two funds once", async () => {
+        homeClient({
+          months: keptMonths([november(1000, 2)]),
+          lines: [
+            ...giftOn("2026-11-02", 900),
+            ...postedLines(2, "2026-11-13"),
+          ],
+        });
+
+        await expect(
+          getDashboardStats(activeClient, "tenant-1"),
+        ).resolves.toMatchObject({
+          totalDonationsThisMonth: 1,
+          revenueThisMonthCents: 900,
+        });
+      });
+
+      it("never takes this month below zero when it was posted between the two reads", async () => {
+        homeClient({
+          months: keptMonths([november(100, 1)]),
+          lines: [...giftOn("2026-11-20", 100), ...giftOn("2026-11-21", 250)],
+        });
+
+        await expect(
+          getDashboardStats(activeClient, "tenant-1"),
+        ).resolves.toMatchObject({
+          totalDonationsThisMonth: 0,
+          revenueThisMonthCents: 0,
+        });
+      });
+
+      it("is left out of the older gifts too, by its gift date alone", async () => {
+        homeClient({
+          months: [],
+          legacy: [
+            gift(100, { id: "today", giftDate: "2026-11-11" }),
+            gift(200, { id: "tomorrow", giftDate: "2026-11-12" }),
+            gift(400, {
+              id: "tomorrow-in-cad",
+              giftDate: "2026-11-12",
+              currency: "cad",
+            }),
+            gift(800, { id: "no-gift-date", at: "2026-11-11T23:00:00.000Z" }),
+          ],
+        });
+
+        await expect(
+          getDashboardStats(activeClient, "tenant-1"),
+        ).resolves.toMatchObject({
+          totalDonationsThisMonth: 2,
+          revenueThisMonthCents: 900,
+          givingTrend: { currency: "USD", currencies: ["USD"] },
+        });
+      });
+
+      it("is not looked for while this month has no posted gift", async () => {
+        const spies = homeClient({
+          months: keptMonths([
+            { ...november(500, 1), month_start: "2026-10-01" },
+            november(0, 0),
+          ]),
+        });
+
+        await getDashboardStats(activeClient, "tenant-1");
+
+        expect(spies.lineReads).toEqual([]);
+        expect(calls(spies)).toBe(3);
+      });
+
+      it("fails the home rather than counting it when its read fails", async () => {
+        homeClient({
+          months: keptMonths([november(950, 3)]),
+          linesError: { message: "posted lines unavailable" },
+        });
+
+        await expect(
+          getDashboardStats(activeClient, "tenant-1"),
+        ).rejects.toThrow("Internal error");
       });
     });
 
