@@ -50,7 +50,8 @@ import {
   YEAR_OVER_YEAR_SERIES,
   yearOverYearTable,
 } from "./analytics-model";
-import type { AnalyticsGift, YearOverYearMonth } from "./analytics-model";
+import type { YearOverYearMonth } from "./analytics-model";
+import type { GivingDay, GivingLastYear } from "@asym/lib/hooks";
 
 // Recharts loads only on this page, after the numbers have rendered.
 const YearOverYearChart = dynamic(() => import("./analytics-charts"), {
@@ -227,12 +228,19 @@ function typicalGiftDescription(year: ReturnType<typeof givingYear>) {
   return `Middle of ${year.giftCount} gifts · average ${formatMoney(year.averageGiftCents, year.currency)}`;
 }
 
-function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
-  const [now] = React.useState(() => new Date());
-  const year = givingYear(gifts, now);
-  const retention = partnerRetention(gifts, now);
-  const mix = givingMix(gifts, now);
-  const months = monthlyYearOverYear(gifts, now);
+function AnalyticsContent({
+  days,
+  lastYear,
+  now,
+}: {
+  days: GivingDay[];
+  lastYear: GivingLastYear;
+  now: Date;
+}) {
+  const year = givingYear(days, lastYear, now);
+  const retention = partnerRetention(lastYear);
+  const mix = givingMix(days, now);
+  const months = monthlyYearOverYear(days, now);
 
   const chartData = months.map((month) => ({
     label: month.label,
@@ -244,7 +252,7 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
     (a, b) => b.thisYearCents - a.thisYearCents,
   )[0];
 
-  if (!hasGiftsToReport(gifts, now)) {
+  if (!hasGiftsToReport(days, now)) {
     return (
       <Card>
         <CardContent className="flex flex-col gap-2">
@@ -424,13 +432,15 @@ export default function AnalyticsPage() {
   );
 
   const metrics = useDonationMetrics(loading ? "" : (profile?.id ?? ""));
-  const gifts = metrics.gifts ?? [];
+  const { asOf, givingDays, lastYear } = metrics;
+  const pending = loading || metrics.isLoading;
   const loadRetryButton = React.useRef<HTMLButtonElement>(null);
 
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
-    error: metrics.error,
-    loading: loading || metrics.isLoading,
+    error:
+      metrics.error ?? (!pending && Boolean(profile?.id) && lastYear === null),
+    loading: pending,
     onRetry: metrics.retry,
     landing: pageHeading,
   });
@@ -467,7 +477,7 @@ export default function AnalyticsPage() {
     pageBody = sessionFailure ?? (
       <p role="status">Your giving history is unavailable in this account.</p>
     );
-  } else if (loading || metrics.isLoading) {
+  } else if (pending || !asOf || !lastYear) {
     pageBody = (
       <div
         role="status"
@@ -483,7 +493,9 @@ export default function AnalyticsPage() {
       </div>
     );
   } else {
-    pageBody = <AnalyticsContent gifts={gifts} />;
+    pageBody = (
+      <AnalyticsContent days={givingDays} lastYear={lastYear} now={asOf} />
+    );
   }
 
   return (

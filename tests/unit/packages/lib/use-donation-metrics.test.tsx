@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { useDonationMetrics } from "../../../../packages/lib/hooks/use-donation-metrics";
+import { metricsPath } from "../../../fixtures/missionary-metrics";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -47,10 +48,6 @@ function donation(amount: number) {
   };
 }
 
-function metricsUrl(missionaryId: string) {
-  return `/api/missionaries/${missionaryId}/metrics?months=25`;
-}
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -67,7 +64,7 @@ describe("useDonationMetrics", () => {
     const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/missionaries/missionary-a/metrics?months=25",
+      metricsPath(MISSIONARY_A),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.monthlyBreakdown).toHaveLength(13);
@@ -180,7 +177,7 @@ describe("useDonationMetrics", () => {
       expect(result.current.isLoading).toBe(false);
     });
     expect(fetchMock).toHaveBeenCalledWith(
-      metricsUrl(MISSIONARY_A),
+      metricsPath(MISSIONARY_A),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.error).toBeInstanceOf(Error);
@@ -280,12 +277,12 @@ describe("useDonationMetrics", () => {
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      metricsUrl(MISSIONARY_A),
+      metricsPath(MISSIONARY_A),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      metricsUrl(MISSIONARY_B),
+      metricsPath(MISSIONARY_B),
       expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.error).toBeNull();
@@ -332,7 +329,7 @@ describe("useDonationMetrics", () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        metricsUrl(MISSIONARY_A),
+        metricsPath(MISSIONARY_A),
         expect.objectContaining({ signal: requestSignal }),
       );
     });
@@ -344,7 +341,7 @@ describe("useDonationMetrics", () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        metricsUrl(MISSIONARY_B),
+        metricsPath(MISSIONARY_B),
         expect.objectContaining({ signal: requestSignal }),
       );
     });
@@ -523,7 +520,7 @@ describe("donation metrics period windows", () => {
       year: 2026,
       total: 2000,
     });
-    expect(result.current.gifts[0]?.date).toBe(
+    expect(result.current.givingDays[0]?.date).toBe(
       new Date(2026, 10, 1).toISOString(),
     );
 
@@ -607,7 +604,7 @@ describe("donation metrics gift dates", () => {
     const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    const gift = result.current.gifts?.[0];
+    const gift = result.current.givingDays?.[0];
     assert.isDefined(gift);
     const when = new Date(gift.date);
     expect([when.getFullYear(), when.getMonth(), when.getDate()]).toEqual([
@@ -763,7 +760,7 @@ describe("donation metrics currency", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.currency).toBe("USD");
     expect(result.current.thisMonth.total).toBe(5500);
-    expect(result.current.gifts).toHaveLength(5);
+    expect(result.current.givingDays).toHaveLength(5);
   });
 });
 
@@ -838,7 +835,7 @@ describe("donation metrics missionary transitions", () => {
       expect(snapshot.lastMonth.total).toBeNull();
       expect(snapshot.yearToDate.total).toBeNull();
       expect(snapshot.monthlyBreakdown).toEqual([]);
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
     }
 
     await act(async () => {
@@ -862,7 +859,7 @@ describe("donation metrics missionary transitions", () => {
       expect(result.current.isLoading).toBe(false);
       expect(result.current.currency).toBe("EUR");
       expect(result.current.thisMonth.total).toBe(1375);
-      expect(result.current.gifts).toHaveLength(1);
+      expect(result.current.givingDays).toHaveLength(1);
     });
   });
 
@@ -981,7 +978,7 @@ describe("donation metrics missionary transitions", () => {
     for (const snapshot of renders) {
       expect(snapshot.isLoading).toBe(true);
       expect(snapshot.thisMonth.total).toBeNull();
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
     }
 
     await act(async () => {
@@ -996,7 +993,7 @@ describe("donation metrics missionary transitions", () => {
     expect(result.current.currency).toBeNull();
     expect(result.current.thisMonth.total).toBeNull();
     expect(result.current.monthlyBreakdown).toEqual([]);
-    expect(result.current.gifts).toEqual([]);
+    expect(result.current.givingDays).toEqual([]);
     expect(result.current.noGifts).toBe(false);
   });
 
@@ -1047,7 +1044,7 @@ describe("donation metrics missionary transitions", () => {
       expect(snapshot.noGifts).toBe(false);
       expect(snapshot.thisMonth.total).toBeNull();
       expect(snapshot.monthlyBreakdown).toEqual([]);
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
       expect(snapshot.error).toBeNull();
     }
 
@@ -1061,7 +1058,7 @@ describe("donation metrics missionary transitions", () => {
       expect(snapshot.currency).toBeNull();
       expect(snapshot.noGifts).toBe(false);
       expect(snapshot.thisMonth.total).toBeNull();
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
     }
 
     await act(async () => {
@@ -1146,7 +1143,7 @@ describe("donation metrics missionary transitions", () => {
       expect(snapshot.isLoading).toBe(true);
       expect(snapshot.currency).toBeNull();
       expect(snapshot.thisMonth.total).toBeNull();
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
     }
 
     await act(async () => {
@@ -1168,7 +1165,7 @@ describe("donation metrics missionary transitions", () => {
       expect(snapshot.isLoading).toBe(true);
       expect(snapshot.currency).toBeNull();
       expect(snapshot.thisMonth.total).toBeNull();
-      expect(snapshot.gifts).toEqual([]);
+      expect(snapshot.givingDays).toEqual([]);
     }
 
     await act(async () => {

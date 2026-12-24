@@ -27,6 +27,8 @@ export type {
   MonthlyChartDataPoint,
   MetricData,
   DonationMetrics,
+  GivingDay,
+  GivingLastYear,
 } from "./use-donation-metrics";
 
 export { useTimeAgo, TimeAgo } from "./use-time-ago";

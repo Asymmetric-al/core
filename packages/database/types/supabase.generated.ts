@@ -21485,6 +21485,10 @@ export type Database = {
         Args: { p_donor_ids?: string[] | null };
         Returns: Json;
       };
+      missionary_giving_summary: {
+        Args: { p_month: string; p_since: string };
+        Returns: Json;
+      };
       missionary_named_partners: {
         Args: { p_donor_ids: string[] | null };
         Returns: {

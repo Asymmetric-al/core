@@ -2166,7 +2166,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           donations: [
             {
               id: "gift-2",
-              donor_id: "partner-grace",
               created_at: date,
               amount: 271_607_226,
               currency: "USD",
@@ -2174,6 +2173,12 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
               donation_type: "one_time",
             },
           ],
+          lastYear: {
+            giftCount: 1,
+            medianGiftCents: 271_607_226,
+            priorPartners: 0,
+            retainedPartners: 0,
+          },
         }),
       );
       await open(page, MISSIONARY_APP, "/analytics");

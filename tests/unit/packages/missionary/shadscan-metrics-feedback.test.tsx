@@ -34,7 +34,8 @@ afterEach(() => {
 
   if (
     requests.mock.calls.length !== 1 ||
-    request?.[0] !== "/api/missionaries/fixture/metrics?months=25" ||
+    request?.[0] !==
+      "/api/missionaries/fixture/metrics?months=25&month=2026-01" ||
     (request[1]?.method ?? "GET") !== "GET" ||
     !(request[1]?.signal instanceof AbortSignal) ||
     requests.mock.settledResults[0]?.type !== "fulfilled"
