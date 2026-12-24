@@ -35,6 +35,7 @@ export const FRAME_WORDS = {
   orgFund: "Mission Fund",
   orgNote: "Where help is needed most.",
   unboundFund: "Unbound Fund",
+  missionariesTitle: "People we have sent",
 } as const;
 
 export type FrameWorld = {
@@ -455,6 +456,31 @@ export async function seedFrameWorld(
     futureHost,
     paths,
   };
+}
+
+export async function publishMissionaries(
+  db: pg.Client,
+  world: FrameWorld,
+  reach: "listed" | "link_only",
+) {
+  const path = "/missionaries";
+
+  await insertRelease(
+    db,
+    { user: world.user, assignment: randomUUID() },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path,
+      kind: "page",
+      reach,
+      body: pageBody({
+        title: FRAME_WORDS.missionariesTitle,
+        path,
+        blocks: [],
+      }),
+    },
+  );
 }
 
 export async function checkoutTakes(

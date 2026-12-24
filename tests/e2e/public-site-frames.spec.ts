@@ -14,11 +14,12 @@ import {
   stubStripeAtTheNetwork,
 } from "./helpers/guest-giving";
 import type { GivingWorld } from "./helpers/guest-giving";
-import { releaseOrigin, WORDS } from "./helpers/public-release";
+import { releaseOrigin, withdrawPath, WORDS } from "./helpers/public-release";
 import {
   checkoutTakes,
   closeFund,
   FRAME_WORDS,
+  publishMissionaries,
   restrictFrameWorker,
   seedFrameWorld,
 } from "./helpers/public-site-frames";
@@ -358,6 +359,94 @@ test("a link to the home page's Support our ministry lands on the list, though t
   ).toBeVisible();
   await expect(list).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+});
+
+test("AL-2671: while no fund of the organization takes a gift, Give leads to a sentence that says so, and on to the missionaries only while that page is listed", async ({
+  page,
+}) => {
+  const activeDb = requireDb();
+  const activeWorld = requireWorld();
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const place = page
+    .locator("#support-our-ministry")
+    .getByRole("region", { name: "Support our ministry" });
+
+  const onward = place.getByRole("link", { name: "Meet our missionaries" });
+
+  const expectToldSo = async () => {
+    await expect(page).toHaveURL(at("/#support-our-ministry"));
+    await expect(place).toBeInViewport();
+    await expect(place).toContainText(
+      "Gifts to the organization can’t be made here right now.",
+    );
+    expect(await giveAddresses(place)).toEqual([]);
+  };
+
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "HEAD") {
+      asked.push(new URL(request.url()).pathname);
+    }
+  });
+
+  const pressGive = async (button: number, missionariesAnswer: number) => {
+    expect(
+      (await page.goto(at(activeWorld.paths.untouchedStandard)))?.status(),
+    ).toBe(200);
+
+    const answered = page.waitForResponse(
+      (response) =>
+        response.request().method() === "HEAD" &&
+        response.url() === at("/missionaries"),
+    );
+
+    await page
+      .getByRole("article")
+      .getByRole("link", { name: "Give", exact: true })
+      .nth(button)
+      .click();
+    expect((await answered).status()).toBe(missionariesAnswer);
+    await expectToldSo();
+  };
+
+  await closeFund(activeDb, activeWorld, activeWorld.funds.org);
+
+  try {
+    expect((await page.goto(at("/")))?.status()).toBe(200);
+    await expect(page.locator("#support-our-ministry section")).toHaveCount(1);
+    await expect(place).toBeHidden();
+
+    await pressGive(0, 404);
+    expect(asked).toEqual(["/missionaries"]);
+    await expect(onward).toHaveCount(0);
+
+    await publishMissionaries(activeDb, activeWorld, "link_only");
+    await pressGive(1, 200);
+    await expect(onward).toHaveCount(0);
+    await withdrawPath(activeDb, activeWorld, "/missionaries");
+
+    await publishMissionaries(activeDb, activeWorld, "listed");
+    await pressGive(0, 200);
+    await onward.click();
+    await expect(
+      page.getByRole("heading", { name: FRAME_WORDS.missionariesTitle }),
+    ).toBeVisible();
+    await page.goBack();
+    await expectToldSo();
+  } finally {
+    await withdrawPath(activeDb, activeWorld, "/missionaries");
+    await activeDb.query(
+      "UPDATE public.funds SET is_active = true WHERE tenant_id = $1 AND id = $2",
+      [activeWorld.tenant, activeWorld.funds.org],
+    );
+  }
+
+  await page.goto("about:blank");
+  await page.goto(at("/#support-our-ministry"));
+  await expect(
+    place.getByRole("link", { name: `Give to ${FRAME_WORDS.orgFund}` }),
+  ).toBeInViewport();
 });
 
 test("every call to give the frames and the home page's list draw addresses checkout by a fund's or worker's ID, and none names a fund", async ({
