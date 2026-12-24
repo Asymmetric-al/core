@@ -25,7 +25,6 @@ import {
   mappingChangesArgument,
   mappingNotNeededRow,
   mappingRefusedRow,
-  mappingStaleRow,
 } from "./mapping-rows";
 import {
   accountChangedRow,
@@ -169,15 +168,10 @@ export type FundMappingResult =
   | NotFound
   | Unavailable;
 
-export type ActivateMappingResult =
-  | MappingActivated
-  | { readonly outcome: "stale" }
-  | SemanticConflict
-  | { readonly outcome: "invalid"; readonly reason?: MappingRefusal }
-  | PolicyBlocked
-  | NotFound
-  | Unavailable
-  | Unconfirmed;
+export type ActivateMappingResult = ChangeResult<
+  MappingActivated,
+  MappingRefusal
+>;
 
 const SETUP_NOT_STARTED: PolicyBlocked = {
   outcome: "blocked",
@@ -436,38 +430,6 @@ function changeOf<Changed, Refusal extends string>(
   return changed.success
     ? changed.data
     : { outcome: "unconfirmed", cause: changed.error };
-}
-
-function activationOf(data: Json): ActivateMappingResult {
-  const refusal = refusalOf(data);
-
-  if (refusal) {
-    return refusal;
-  }
-
-  if (setupNotStartedRow.safeParse(data).success) {
-    return SETUP_NOT_STARTED;
-  }
-
-  if (semanticConflictRow.safeParse(data).success) {
-    return { outcome: "semantic_conflict" };
-  }
-
-  if (mappingStaleRow.safeParse(data).success) {
-    return { outcome: "stale" };
-  }
-
-  const refused = mappingRefusedRow.safeParse(data);
-
-  if (refused.success) {
-    return { outcome: "invalid", reason: refused.data.reason };
-  }
-
-  const activated = mappingActivatedRow.safeParse(data);
-
-  return activated.success
-    ? activated.data
-    : { outcome: "unconfirmed", cause: activated.error };
 }
 
 const booksChangeOf = (data: Json) =>
@@ -1026,7 +988,9 @@ export function createAccountingOperationsService(
         },
       );
 
-      return error ? failureOf(error) : activationOf(data);
+      return error
+        ? failureOf(error)
+        : changeOf(data, mappingRefusedRow, mappingActivatedRow);
     },
   };
 }

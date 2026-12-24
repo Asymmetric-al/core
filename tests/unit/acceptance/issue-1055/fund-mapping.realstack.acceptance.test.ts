@@ -31,9 +31,8 @@ import {
   role,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
+import { LAST_OPENING, OPENING } from "../issue-3702/native-books-answers";
 import {
-  LAST_OPENING,
-  OPENING,
   abandon,
   approval,
   callBooks,
