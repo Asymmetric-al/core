@@ -3332,7 +3332,7 @@
   {
     "file": "packages/api/tests/fixtures/missionary-donors-client.ts",
     "scope": "fixture",
-    "line": 185,
+    "line": 190,
     "column": 1,
     "kind": "wrapper",
     "name": "createDonorListClient",
@@ -3341,7 +3341,7 @@
   {
     "file": "packages/api/tests/fixtures/missionary-donors-client.ts",
     "scope": "fixture",
-    "line": 195,
+    "line": 204,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -3441,7 +3441,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 655,
+    "line": 663,
     "column": 1,
     "kind": "wrapper",
     "name": "createFakeSupabaseAdmin",
@@ -3450,7 +3450,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 656,
+    "line": 667,
     "column": 10,
     "kind": "call",
     "name": "createDonorListClient",
@@ -3459,7 +3459,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 665,
+    "line": 677,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3468,7 +3468,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 789,
+    "line": 811,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3477,7 +3477,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 818,
+    "line": 840,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3486,7 +3486,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 837,
+    "line": 859,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3495,7 +3495,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 865,
+    "line": 887,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -3504,7 +3504,7 @@
   {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
-    "line": 893,
+    "line": 915,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseAdmin",
@@ -10056,7 +10056,7 @@
   {
     "file": "tests/unit/apps/missionary/partner-gift-history.test.tsx",
     "scope": "test",
-    "line": 141,
+    "line": 142,
     "column": 1,
     "kind": "wrapper",
     "name": "workspaceClient",
@@ -10065,7 +10065,7 @@
   {
     "file": "tests/unit/apps/missionary/partner-gift-history.test.tsx",
     "scope": "test",
-    "line": 173,
+    "line": 174,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10074,7 +10074,7 @@
   {
     "file": "tests/unit/apps/missionary/partner-gift-history.test.tsx",
     "scope": "test",
-    "line": 227,
+    "line": 233,
     "column": 20,
     "kind": "call",
     "name": "workspaceClient",
@@ -16363,7 +16363,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 80,
+    "line": 81,
     "column": 1,
     "kind": "wrapper",
     "name": "fakeClient",
@@ -16372,7 +16372,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 165,
+    "line": 166,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -16381,7 +16381,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 255,
+    "line": 257,
     "column": 18,
     "kind": "call",
     "name": "fakeClient",
@@ -16390,7 +16390,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 336,
+    "line": 338,
     "column": 22,
     "kind": "call",
     "name": "fakeClient",
@@ -16399,7 +16399,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 362,
+    "line": 364,
     "column": 7,
     "kind": "call",
     "name": "fakeClient",
@@ -16408,7 +16408,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 381,
+    "line": 383,
     "column": 22,
     "kind": "call",
     "name": "fakeClient",
@@ -16417,7 +16417,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/a4-moved-legacy-gift.test.ts",
     "scope": "test",
-    "line": 401,
+    "line": 403,
     "column": 20,
     "kind": "call",
     "name": "fakeClient",
@@ -16436,7 +16436,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-effective-legacy-tasks.test.ts",
     "scope": "test",
-    "line": 59,
+    "line": 60,
     "column": 1,
     "kind": "wrapper",
     "name": "createFakeClient",
@@ -16445,7 +16445,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-effective-legacy-tasks.test.ts",
     "scope": "test",
-    "line": 126,
+    "line": 124,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -16454,7 +16454,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-effective-legacy-tasks.test.ts",
     "scope": "test",
-    "line": 293,
+    "line": 295,
     "column": 20,
     "kind": "call",
     "name": "createFakeClient",
@@ -16463,7 +16463,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-effective-legacy-tasks.test.ts",
     "scope": "test",
-    "line": 436,
+    "line": 438,
     "column": 20,
     "kind": "call",
     "name": "createFakeClient",
@@ -16472,7 +16472,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-effective-legacy-tasks.test.ts",
     "scope": "test",
-    "line": 570,
+    "line": 572,
     "column": 22,
     "kind": "call",
     "name": "createFakeClient",
@@ -16517,7 +16517,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 179,
+    "line": 176,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -16526,7 +16526,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 295,
+    "line": 312,
     "column": 20,
     "kind": "call",
     "name": "createCappedClient",
@@ -16535,7 +16535,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-partner-projection-export.test.ts",
     "scope": "test",
-    "line": 501,
+    "line": 518,
     "column": 20,
     "kind": "call",
     "name": "createCappedClient",
@@ -16614,9 +16614,63 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/missionary-portal/monthly-support.test.ts",
+    "scope": "test",
+    "line": 31,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/missionary-portal/monthly-support.test.ts",
+    "scope": "test",
+    "line": 34,
+    "column": 25,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/missionary-portal/monthly-support.test.ts",
+    "scope": "test",
+    "line": 91,
+    "column": 38,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/missionary-portal/monthly-support.test.ts",
+    "scope": "test",
+    "line": 103,
+    "column": 31,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/missionary-portal/monthly-support.test.ts",
+    "scope": "test",
+    "line": 149,
+    "column": 31,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/missionary-portal/monthly-support.test.ts",
+    "scope": "test",
+    "line": 158,
+    "column": 38,
+    "kind": "call",
+    "name": "client",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/packages/api/missionary-portal/selected-authority.test.ts",
     "scope": "test",
-    "line": 191,
+    "line": 196,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
@@ -16624,81 +16678,9 @@
     "generic": "Database"
   },
   {
-    "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
-    "scope": "test",
-    "line": 55,
-    "column": 1,
-    "kind": "wrapper",
-    "name": "fakeDatabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
-    "scope": "test",
-    "line": 69,
-    "column": 10,
-    "kind": "call",
-    "name": "createFakeSupabaseClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
-    "scope": "test",
-    "line": 228,
-    "column": 22,
-    "kind": "call",
-    "name": "fakeDatabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
-    "scope": "test",
-    "line": 305,
-    "column": 22,
-    "kind": "call",
-    "name": "fakeDatabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
-    "scope": "test",
-    "line": 347,
-    "column": 24,
-    "kind": "call",
-    "name": "fakeDatabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
-    "scope": "test",
-    "line": 379,
-    "column": 22,
-    "kind": "call",
-    "name": "fakeDatabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
-    "scope": "test",
-    "line": 403,
-    "column": 22,
-    "kind": "call",
-    "name": "fakeDatabase",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
-    "scope": "test",
-    "line": 440,
-    "column": 22,
-    "kind": "call",
-    "name": "fakeDatabase",
-    "database": "generated"
-  },
-  {
     "file": "tests/unit/packages/api/missionary-portal/snapshot-select-schema.test.ts",
     "scope": "test",
-    "line": 146,
+    "line": 147,
     "column": 1,
     "kind": "wrapper",
     "name": "recordingClient",
@@ -16716,7 +16698,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/snapshot-select-schema.test.ts",
     "scope": "test",
-    "line": 193,
+    "line": 197,
     "column": 22,
     "kind": "call",
     "name": "recordingClient",
@@ -16725,7 +16707,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/workspace-routes.test.ts",
     "scope": "test",
-    "line": 245,
+    "line": 247,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
@@ -17060,7 +17042,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 412,
+    "line": 413,
     "column": 1,
     "kind": "wrapper",
     "name": "createFakeClient",
@@ -17069,7 +17051,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 649,
+    "line": 654,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17078,7 +17060,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 987,
+    "line": 992,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -17087,7 +17069,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1077,
+    "line": 1082,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -17096,7 +17078,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1128,
+    "line": 1133,
     "column": 42,
     "kind": "call",
     "name": "createFakeClient",
@@ -17105,7 +17087,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1156,
+    "line": 1161,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -17114,7 +17096,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1240,
+    "line": 1245,
     "column": 47,
     "kind": "call",
     "name": "createFakeClient",
@@ -17123,7 +17105,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1276,
+    "line": 1281,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -17132,7 +17114,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1334,
+    "line": 1339,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -17141,7 +17123,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1378,
+    "line": 1383,
     "column": 26,
     "kind": "call",
     "name": "createFakeClient",
@@ -17150,7 +17132,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1463,
+    "line": 1468,
     "column": 36,
     "kind": "call",
     "name": "createFakeClient",
@@ -17159,7 +17141,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1497,
+    "line": 1502,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -17168,7 +17150,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1544,
+    "line": 1549,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -17177,7 +17159,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1612,
+    "line": 1617,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -17186,7 +17168,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1782,
+    "line": 1787,
     "column": 24,
     "kind": "call",
     "name": "createFakeClient",
@@ -17195,7 +17177,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1909,
+    "line": 1914,
     "column": 38,
     "kind": "call",
     "name": "createFakeClient",
@@ -17204,7 +17186,7 @@
   {
     "file": "tests/unit/packages/api/reads/posted-readers-once.test.ts",
     "scope": "test",
-    "line": 1989,
+    "line": 1994,
     "column": 37,
     "kind": "call",
     "name": "createFakeClient",
@@ -22025,7 +22007,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 244,
+    "line": 249,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22034,7 +22016,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 473,
+    "line": 478,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22043,7 +22025,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 572,
+    "line": 577,
     "column": 28,
     "kind": "wrapper",
     "name": "rpcErrorClient",
@@ -22052,7 +22034,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 577,
+    "line": 582,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -22062,7 +22044,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 584,
+    "line": 589,
     "column": 34,
     "kind": "call",
     "name": "rpcErrorClient",
@@ -22071,7 +22053,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 599,
+    "line": 604,
     "column": 29,
     "kind": "call",
     "name": "rpcErrorClient",
@@ -22080,7 +22062,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 729,
+    "line": 734,
     "column": 26,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22089,7 +22071,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 776,
+    "line": 781,
     "column": 26,
     "kind": "factory",
     "name": "createClient",
@@ -22099,7 +22081,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-zero-admin-fallback.test.ts",
     "scope": "test",
-    "line": 199,
+    "line": 200,
     "column": 20,
     "kind": "call",
     "name": "createAdminClient",
