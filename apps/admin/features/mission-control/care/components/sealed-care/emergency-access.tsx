@@ -79,7 +79,7 @@ export function EmergencyAccessDialog({
           Use this only when this person needs help now and nobody who already
           cares for them can be reached.
         </p>
-        <ul className="list-disc ps-5">
+        <ul className="list-disc ps-5 text-start">
           <li>You can read this person’s sealed cases for 24 hours.</li>
           <li>
             Colleagues see your name, the time and your reason right away, and

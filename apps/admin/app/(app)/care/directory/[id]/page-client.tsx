@@ -312,6 +312,7 @@ function CareProfileContent({ id }: { id: string }) {
       description={`${personnel.nameMissing ? "Name not set · " : ""}${personnel.role} · ${personnel.location}`}
       density="compact"
       actions={<PersonnelProfileActions personnel={personnel} />}
+      contentClassName="flex flex-col gap-6"
     >
       <WorkerEmergencyBanner personnelId={id} />
       <div className="grid items-start gap-6 xl:grid-cols-3">
