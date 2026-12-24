@@ -307,6 +307,22 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
       .getByLabel("What did you find or do?")
       .fill("We spoke. Wyn is safe.");
     await counselor.getByRole("button", { name: "Mark as reviewed" }).click();
+    await expect(counselor.getByRole("dialog")).toHaveCount(0);
+
+    const followUp = counselor.getByRole("heading", { name: "Follow-up due" });
+
+    await expect(followUp).toBeVisible();
+    await expect(alert).toHaveCount(0);
+
+    const reviews = counselor.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+        "/api/admin/member-care/emergency-access/reviews",
+    );
+
+    await counselor.reload();
+    expect((await reviews).status()).toBe(200);
+    await expect(followUp).toBeVisible();
     await expect(alert).toHaveCount(0);
   });
 });

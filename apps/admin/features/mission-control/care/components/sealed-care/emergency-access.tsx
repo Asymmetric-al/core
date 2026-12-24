@@ -107,7 +107,9 @@ export function EmergencyAccessBanner({
   return (
     <Alert variant="warning" role="note">
       <ShieldAlert aria-hidden="true" />
-      <AlertTitle>Emergency access is on · {clock.label}</AlertTitle>
+      <AlertTitle className="line-clamp-none">
+        Emergency access is on · {clock.label}
+      </AlertTitle>
       <AlertDescription>
         <p>
           {emergency.opened === 0
