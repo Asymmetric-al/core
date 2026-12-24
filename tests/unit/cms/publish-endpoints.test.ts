@@ -1361,14 +1361,14 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
   describe("AL-2671 FR-181: a linked page that is live but that visitors do not get", () => {
     const LIVE_RELEASE = randomUUID();
 
-    const live = (served: boolean | "down") => {
-      mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path: "/" }]);
+    const live = (served: boolean | "down", docId = OTHER_PAGE, path = "/") => {
+      mocks.livePages.mockReturnValue([{ doc_id: docId, path }]);
       mocks.from.mockImplementation(async (_table, columns) => ({
         data:
           {
             "doc_id,status,release_id,withdrawal_cause": [
               {
-                doc_id: OTHER_PAGE,
+                doc_id: docId,
                 status: "live",
                 release_id: LIVE_RELEASE,
                 withdrawal_cause: null,
@@ -1425,6 +1425,14 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
       },
     );
 
+    it("is not named when it is the page being published", async () => {
+      live(false, PAGE_DOC, "/about");
+      await expect(answer("/about")).resolves.toMatchObject({
+        missingPagePaths: [],
+        hiddenPagePaths: [],
+      });
+    });
+
     it("asks about no page that this one does not link to", async () => {
       live(false);
       await expect(answer("/checkout")).resolves.toMatchObject({
@@ -1462,6 +1470,12 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
       await expect(heads({ docKind: "navigation" })).resolves.toMatchObject({
         missingPagePaths: ["/about-us", "/help"],
         linksToEmptyGivingList: true,
+      });
+      expect(mocks.actorFind).toHaveBeenCalledWith(expect.anything(), {
+        collection: "navigation",
+        where: {
+          and: [{ id: { equals: PAGE_DOC } }, { site: { equals: SITE } }],
+        },
       });
     });
 

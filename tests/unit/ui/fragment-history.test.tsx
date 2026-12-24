@@ -216,6 +216,13 @@ describe("FR-178: Back to an entry that was left before the router had finished 
     expect(heard).toEqual([state]);
   });
 
+  it("adds nothing to an entry that the router finished already", () => {
+    render(<FragmentHistory />);
+    window.history.replaceState(KNOWN, "", "/#a");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(window.history.state).toEqual(KNOWN);
+  });
+
   it("stops once its pages are left", () => {
     const { unmount } = render(<FragmentHistory />);
     press(PLACE);
