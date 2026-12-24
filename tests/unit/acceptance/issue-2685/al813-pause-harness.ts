@@ -31,6 +31,7 @@ import {
   dayFrom,
   donorPage,
   makeDue,
+  monthAfter,
   report,
   rowsOf,
   skippableGift,
@@ -275,6 +276,12 @@ export async function reschedule(
 }
 
 export async function daysPass(db: Client, gift: Gift, days: number) {
+  const due = new Date(Date.parse(gift.next) - days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+  const anchorDay = Number(due.slice(8));
+
   await rowsOf(
     db,
     `WITH open AS (
@@ -288,9 +295,10 @@ export async function daysPass(db: Client, gift: Gift, days: number) {
      )
      INSERT INTO public.recurring_pause_events
        (tenant_id,group_id,cohort_id,event_num,kind,pred_id,starts_on,resumes_on,by_kind,op_id,created_at)
-     SELECT tenant_id,group_id,cohort_id,last+2,'opened',id,starts_on-$2::integer,resumes_on-$2::integer,
+     SELECT tenant_id,group_id,cohort_id,last+2,'opened',id,starts_on-$2::integer,
+            CASE WHEN resumes_on=$3::date THEN $4::date ELSE resumes_on-$2::integer END,
             'system',op_id,created_at-make_interval(days=>$2::integer) FROM open`,
-    [gift.cohort, days],
+    [gift.cohort, days, gift.following, monthAfter(due, anchorDay)],
   );
   await rowsOf(
     db,
@@ -335,11 +343,7 @@ export async function daysPass(db: Client, gift: Gift, days: number) {
     [gift.cohort, days],
   );
 
-  const due = new Date(Date.parse(gift.next) - days * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-
-  await reschedule(db, gift, { anchorDay: Number(due.slice(8)), days });
+  await reschedule(db, gift, { anchorDay, days });
 
   return due;
 }

@@ -389,10 +389,11 @@ describe("donor overview", () => {
     const monthly = (
       state: "paused" | "resume_blocked" | "changed" | "requested" | null,
       startsOn: string | null = "2026-11-01",
+      status: "active" | "pending" = "active",
     ) =>
       DonorCommitment.parse({
         group_id: "8d0f6c1e-9c1f-4a57-9a3c-0c6a3f1d2b4e",
-        status: "active",
+        status,
         revision: 1,
         ctrl_state: "managed",
         amount_cents: 5000,
@@ -424,6 +425,8 @@ describe("donor overview", () => {
       [[monthly("paused"), monthly("changed")], changed],
       [[monthly("paused"), monthly(null)], unset],
       [[monthly("requested")], unset],
+      [[monthly("paused"), monthly(null, null, "pending")], unset],
+      [[monthly("changed"), monthly(null, null, "pending")], unset],
     ])("says why it has none %#", (gifts, note) => {
       expect(noNextGift(snapshot({ recurringGifts: [] }), gifts)).toEqual({
         value: "None scheduled",

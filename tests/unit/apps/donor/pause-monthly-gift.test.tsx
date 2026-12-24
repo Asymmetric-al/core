@@ -117,6 +117,7 @@ const indefinite: RecurringPausePreviewRow = {
 const resumePlan: RecurringPausePreviewRow = {
   ...plan,
   action: "resume",
+  revision: 5,
   starts_on: null,
   resumes_on: null,
   ends_on: "2027-02-15",
@@ -251,6 +252,51 @@ test("moving through the calendar chooses nothing, choosing a day shows the whol
   expect(send.mock.calls[1]?.[1]?.method ?? "GET").toBe("GET");
 });
 
+test("shows no review of an earlier amount, and the changed gift on request", async () => {
+  const changed: GiftRow = {
+    ...gift,
+    revision: 5,
+    amount_cents: 9000,
+    lines: gift.lines.map((line, index) =>
+      index === 0 ? { ...line, amount_cents: 5500 } : line,
+    ),
+  };
+
+  await open();
+  press("Pause monthly gift");
+  send.mockResolvedValueOnce(Response.json({ ...indefinite, revision: 5 }));
+  choose("I’ll resume it myself");
+
+  await waitFor(() => {
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This gift has changed since you opened it, so nothing was changed here.",
+    );
+  });
+  expect(review()).toEqual([]);
+  expect(confirmButton("Pause giving").hasAttribute("disabled")).toBe(true);
+
+  send.mockResolvedValueOnce(list(changed));
+  press("Show its current details");
+
+  const heading = await screen.findByRole("heading", {
+    name: "$90.00 a month",
+  });
+
+  expect(document.activeElement).toBe(heading);
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  press("Pause monthly gift");
+  send.mockResolvedValueOnce(Response.json({ ...indefinite, revision: 5 }));
+  choose("I’ll resume it myself");
+
+  await waitFor(() => {
+    expect(review()[0]).toBe(
+      "Pause your monthly gift of $90.00: General fund ($55.00) and Ruth Example ($35.00).",
+    );
+  });
+  expect(confirmButton("Pause giving").hasAttribute("disabled")).toBe(false);
+});
+
 test("offers no day that is over", async () => {
   await open();
   press("Pause monthly gift");
@@ -301,7 +347,7 @@ test.each([
 test("changing a pause that starts tomorrow offers the day after it first", async () => {
   await open(pausedGift({ state: "requested", starts_on: "2027-02-16" }));
   send.mockResolvedValueOnce(
-    Response.json({ ...plan, resumes_on: "2027-09-01" }),
+    Response.json({ ...plan, revision: 5, resumes_on: "2027-09-01" }),
   );
   press("Change pause");
 
@@ -340,14 +386,14 @@ test("starts empty when the last pause is over but the gift could not start agai
       .getAllByRole("radio")
       .map((radio) => radio.getAttribute("aria-checked")),
   ).toEqual(["false", "false"]);
-  send.mockResolvedValueOnce(Response.json(indefinite));
+  send.mockResolvedValueOnce(Response.json({ ...indefinite, revision: 5 }));
   choose("I’ll resume it myself");
   await screen.findByText("Your gift stays paused until you resume it here.");
   expect(screen.queryByText("This is how your pause is set now.")).toBeNull();
   expect(confirmButton("Pause giving").hasAttribute("disabled")).toBe(false);
 
   choose("Resume on a date");
-  send.mockResolvedValueOnce(Response.json(plan));
+  send.mockResolvedValueOnce(Response.json({ ...plan, revision: 5 }));
   fireEvent.click(screen.getByRole("button", { name: /February 20, 2027/ }));
   await screen.findByText(/^These gifts will not be taken/);
   expect(confirmButton("Pause giving").hasAttribute("disabled")).toBe(false);
@@ -561,7 +607,7 @@ test("repeats the same request after a lost answer, and a new one after another 
 test("starts a change from the present pause and sends nothing that is already so", async () => {
   await open(pausedGift());
   send.mockResolvedValueOnce(
-    Response.json({ ...plan, resumes_on: "2027-09-01" }),
+    Response.json({ ...plan, revision: 5, resumes_on: "2027-09-01" }),
   );
   press("Change pause");
 
@@ -579,7 +625,7 @@ test("starts a change from the present pause and sends nothing that is already s
     true,
   );
 
-  send.mockResolvedValueOnce(Response.json(indefinite));
+  send.mockResolvedValueOnce(Response.json({ ...indefinite, revision: 5 }));
   choose("I’ll resume it myself");
   await screen.findByText("Your gift stays paused until you resume it here.");
   expect(confirmButton("Save pause changes").hasAttribute("disabled")).toBe(
