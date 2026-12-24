@@ -6635,7 +6635,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 306,
+    "line": 313,
     "column": 54,
     "kind": "call",
     "name": "clientOf",
@@ -6644,7 +6644,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 309,
+    "line": 316,
     "column": 18,
     "kind": "wrapper",
     "name": "caller",
@@ -6653,7 +6653,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 312,
+    "line": 319,
     "column": 13,
     "kind": "call",
     "name": "clientOf",
@@ -6662,7 +6662,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 376,
+    "line": 383,
     "column": 31,
     "kind": "call",
     "name": "caller",
@@ -6671,7 +6671,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 393,
+    "line": 400,
     "column": 46,
     "kind": "call",
     "name": "caller",
@@ -6680,7 +6680,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 420,
+    "line": 427,
     "column": 26,
     "kind": "call",
     "name": "caller",
@@ -6689,7 +6689,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 432,
+    "line": 439,
     "column": 5,
     "kind": "call",
     "name": "caller",
@@ -6698,7 +6698,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 447,
+    "line": 454,
     "column": 32,
     "kind": "call",
     "name": "caller",
@@ -6707,7 +6707,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/harness.ts",
     "scope": "test",
-    "line": 479,
+    "line": 486,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -7887,7 +7887,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
     "scope": "test",
-    "line": 161,
+    "line": 162,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -7896,7 +7896,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
     "scope": "test",
-    "line": 185,
+    "line": 186,
     "column": 49,
     "kind": "call",
     "name": "caller",
@@ -7905,7 +7905,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
     "scope": "test",
-    "line": 200,
+    "line": 201,
     "column": 47,
     "kind": "call",
     "name": "caller",
@@ -7914,7 +7914,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
     "scope": "test",
-    "line": 230,
+    "line": 231,
     "column": 50,
     "kind": "call",
     "name": "caller",
@@ -7923,7 +7923,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
     "scope": "test",
-    "line": 460,
+    "line": 461,
     "column": 40,
     "kind": "call",
     "name": "caller",
@@ -7932,7 +7932,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
     "scope": "test",
-    "line": 488,
+    "line": 489,
     "column": 52,
     "kind": "call",
     "name": "caller",
@@ -7941,7 +7941,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
     "scope": "test",
-    "line": 573,
+    "line": 574,
     "column": 39,
     "kind": "call",
     "name": "caller",
@@ -7950,7 +7950,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
     "scope": "test",
-    "line": 840,
+    "line": 841,
     "column": 43,
     "kind": "call",
     "name": "caller",
@@ -7959,7 +7959,25 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
     "scope": "test",
-    "line": 1095,
+    "line": 881,
+    "column": 15,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
+    "scope": "test",
+    "line": 893,
+    "column": 43,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
+    "scope": "test",
+    "line": 1136,
     "column": 38,
     "kind": "call",
     "name": "caller",
@@ -7968,7 +7986,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held-scenarios.ts",
     "scope": "test",
-    "line": 1134,
+    "line": 1175,
     "column": 28,
     "kind": "call",
     "name": "caller",
@@ -7977,7 +7995,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 103,
+    "line": 104,
     "column": 39,
     "kind": "call",
     "name": "caller",
@@ -7986,7 +8004,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 241,
+    "line": 242,
     "column": 45,
     "kind": "call",
     "name": "caller",
