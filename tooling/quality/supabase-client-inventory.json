@@ -5813,7 +5813,7 @@
   {
     "file": "tests/unit/acceptance/issue-1047/connection-harness.ts",
     "scope": "test",
-    "line": 168,
+    "line": 170,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
