@@ -5228,7 +5228,7 @@
   {
     "file": "tests/integration/api-contract/missionary-portal.live.test.ts",
     "scope": "test",
-    "line": 60,
+    "line": 59,
     "column": 21,
     "kind": "call",
     "name": "userClient",
@@ -5237,7 +5237,7 @@
   {
     "file": "tests/integration/api-contract/missionary-portal.live.test.ts",
     "scope": "test",
-    "line": 64,
+    "line": 63,
     "column": 21,
     "kind": "call",
     "name": "userClient",
@@ -5246,7 +5246,7 @@
   {
     "file": "tests/integration/api-contract/missionary-portal.live.test.ts",
     "scope": "test",
-    "line": 68,
+    "line": 67,
     "column": 31,
     "kind": "call",
     "name": "userClient",
@@ -6587,7 +6587,7 @@
   {
     "file": "tests/unit/acceptance/issue-2675/missionary-handler-authority.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 168,
+    "line": 178,
     "column": 16,
     "kind": "factory",
     "name": "createClient",
@@ -7043,7 +7043,7 @@
   {
     "file": "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 32,
+    "line": 30,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
@@ -16597,7 +16597,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/selected-authority.test.ts",
     "scope": "test",
-    "line": 191,
+    "line": 195,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
@@ -16706,7 +16706,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/workspace-routes.test.ts",
     "scope": "test",
-    "line": 245,
+    "line": 246,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
@@ -22006,7 +22006,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 244,
+    "line": 246,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22015,7 +22015,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 473,
+    "line": 475,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22024,7 +22024,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 572,
+    "line": 574,
     "column": 28,
     "kind": "wrapper",
     "name": "rpcErrorClient",
@@ -22033,7 +22033,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 577,
+    "line": 579,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
@@ -22043,7 +22043,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 584,
+    "line": 586,
     "column": 34,
     "kind": "call",
     "name": "rpcErrorClient",
@@ -22052,7 +22052,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 599,
+    "line": 601,
     "column": 29,
     "kind": "call",
     "name": "rpcErrorClient",
@@ -22061,7 +22061,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 729,
+    "line": 720,
     "column": 26,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -22070,7 +22070,7 @@
   {
     "file": "tests/unit/packages/api/wp4b-wave2a-fix-r1.test.ts",
     "scope": "test",
-    "line": 776,
+    "line": 752,
     "column": 26,
     "kind": "factory",
     "name": "createClient",
