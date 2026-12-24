@@ -454,6 +454,38 @@ describe("donor overview", () => {
       })[0]?.detail,
     ).toMatch(/^Your \$50\.00 gift to 3 purposes on Nov 8 /);
   });
+
+  it.each([
+    ["the split gift comes last", false],
+    ["the split gift comes first", true],
+  ])("keeps a worker's photo when %s", (_when, splitFirst) => {
+    const pictured = { ...jordan, avatarUrl: "/photos/jordan.jpg" };
+    const single = donation({ id: "single", missionary: pictured });
+
+    const split = donation({
+      id: "split",
+      missionary: null,
+      purposes: [
+        { id: "f-1", name: "Water Wells", type: "fund", amountCents: 1000 },
+        {
+          id: jordan.id,
+          name: jordan.name,
+          type: "missionary",
+          amountCents: 4000,
+        },
+      ],
+    });
+
+    expect(
+      supportedMissionaries(
+        snapshot({
+          donations: splitFirst ? [split, single] : [single, split],
+          recurringGifts: [],
+        }),
+        NOW,
+      ),
+    ).toEqual([pictured]);
+  });
 });
 
 describe("giveHref", () => {

@@ -522,7 +522,10 @@ export function supportedMissionaries(
       makeDisplayDate(gift.date).getFullYear() === year
     ) {
       for (const missionary of giftMissionaries(gift)) {
-        seen.set(missionary.id, missionary);
+        const avatarUrl =
+          missionary.avatarUrl ?? seen.get(missionary.id)?.avatarUrl ?? null;
+
+        seen.set(missionary.id, { ...missionary, avatarUrl });
       }
     }
   }

@@ -96,6 +96,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -249,6 +250,58 @@ describe("a split gift in giving history", () => {
         card.getAttribute("aria-label"),
       ),
     ).toEqual(["Gift to 2 purposes"]);
+  });
+
+  it("stays on the wide table while the gifts below it are in view", async () => {
+    stubLayout(false);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(640);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1280);
+    render(
+      <HistoryTransactionsCard
+        filteredTransactions={Array.from({ length: 10 }, (_, index) =>
+          toDonorHistoryTransaction(splitGift({ id: `g-${index}` })),
+        )}
+      />,
+    );
+
+    const region = await screen.findByRole("region", {
+      name: "Giving history",
+    });
+
+    const lists = () =>
+      screen.getAllByRole("list", { name: "What this gift was for" });
+
+    expect(lists()).toHaveLength(10);
+
+    for (const box of region.querySelectorAll<HTMLElement>("div")) {
+      box.scrollTop = 1200;
+      fireEvent.scroll(box);
+    }
+
+    expect(lists()).toHaveLength(10);
+  });
+
+  it("ranks its purposes by what was kept after a refund, as other gifts are", () => {
+    const refunded = toDonorHistoryTransaction(
+      splitGift({
+        amount: 100,
+        amountCents: 10_000,
+        refundedAmount: 90,
+        refundedAmountCents: 9000,
+        purposes: [
+          { name: "Water Wells", amountCents: 9000 },
+          { name: "Jordan Hale", amountCents: 1000 },
+        ],
+        feeCoverCents: undefined,
+      }),
+    );
+
+    const relief = toDonorHistoryTransaction(reliefGift);
+    const year = String(thisYear);
+
+    expect(yearSummary([refunded, relief], year, year)).toBe(
+      "2 gifts to Winter Relief and 2 others so far this year.",
+    );
   });
 
   it("counts in the year's sentence for each purpose, not as a recipient of its own", () => {

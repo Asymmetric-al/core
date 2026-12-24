@@ -65,6 +65,7 @@ import {
   formatGiftMoney,
   giftCurrencyTotals,
   isSettledGift,
+  originalGiftUnits,
   settledGiftCents,
 } from "@/lib/gift-status";
 
@@ -267,10 +268,17 @@ export function yearSummary(
   const byRecipient = new Map<string, number>();
 
   for (const t of paid) {
+    const originalCents = originalGiftUnits(t);
+    const keptCents = settledGiftCents(t);
+
     for (const { name, amountCents } of t.purposes ?? [
-      { name: t.recipient, amountCents: settledGiftCents(t) },
+      { name: t.recipient, amountCents: originalCents },
     ]) {
-      byRecipient.set(name, (byRecipient.get(name) ?? 0) + (amountCents ?? 0));
+      byRecipient.set(
+        name,
+        (byRecipient.get(name) ?? 0) +
+          ((amountCents ?? 0) * keptCents) / originalCents,
+      );
     }
   }
 
@@ -669,12 +677,6 @@ export function HistoryTransactionsCard({
           enablePagination: true,
           enableFilters: false,
           enableSorting: true,
-          virtualization: {
-            enabled: true,
-            estimateSize: 72,
-            overscan: 8,
-            containerHeight: 640,
-          },
         }}
         emptyState={
           <div className="flex flex-col items-center justify-center py-12 text-center">
