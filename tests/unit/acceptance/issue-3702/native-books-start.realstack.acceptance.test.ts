@@ -1699,16 +1699,21 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows.map(({ name }) => name)).toEqual([
           "private.accounting_books_state",
           "private.accounting_earlier_activity",
+          "private.guard_accounting_period_change",
           "private.native_books_refusal",
           "private.native_books_waiting_for",
+          "private.native_period_admission",
+          "private.native_periods",
           "private.native_policy_asked",
           "private.native_posting_admission",
           "tenant_guard.abandon_native_books",
           "tenant_guard.approve_native_books",
           "tenant_guard.change_accounting_account",
+          "tenant_guard.change_accounting_period",
           "tenant_guard.prepare_native_books",
           "tenant_guard.read_accounting_books",
           "tenant_guard.read_accounting_chart",
+          "tenant_guard.read_accounting_periods",
           "tenant_guard.record_board_designation",
         ]);
       });

@@ -80,6 +80,8 @@ const MIGRATIONS = path.resolve(
 
 const MIGRATION = "20270357270000_al1136_support_assignments.sql";
 
+const LATER_MIGRATION = "20270357510000_al3702_accounting_periods.sql";
+
 const RIGHTS = [
   "field_accounts.manage_assignments",
   "field_accounts.view_assignments",
@@ -1175,6 +1177,8 @@ describe.skipIf(!ADMIN_URL)(
           db.query(insideOneTransaction(`rollback_${MIGRATION}`)),
         ).rejects.toMatchObject({ code: "23514" });
         await db.query("ROLLBACK TO SAVEPOINT filled");
+
+        await db.query(insideOneTransaction(`rollback_${LATER_MIGRATION}`));
 
         const rights = await rightsOf();
         const catalog = await catalogOf(db);
