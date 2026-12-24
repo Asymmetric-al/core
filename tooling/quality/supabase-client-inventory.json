@@ -5858,7 +5858,7 @@
   {
     "file": "tests/unit/acceptance/issue-1055/fund-mapping-harness.ts",
     "scope": "test",
-    "line": 117,
+    "line": 118,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
