@@ -3,15 +3,15 @@
   "reviewedAt": "2026-12-01",
   "baselineCommit": "c4d36cb029121641b8882237632d0d6da434049e",
   "counts": {
-    "canonical": 203,
-    "runtimePerClient": 282,
-    "lockEntries": 231,
+    "canonical": 204,
+    "runtimePerClient": 283,
+    "lockEntries": 232,
     "outcomes": {
       "current": 74,
       "excluded": 1,
       "retained-snapshot": 5,
       "unresolved": 7,
-      "updated": 195
+      "updated": 196
     }
   },
   "treeHashAlgorithm": "SHA-256 of sorted POSIX relative path, NUL, file bytes, NUL; symlinks rejected.",
@@ -1683,6 +1683,43 @@
             "Reviewed immutable upstream commit, preserved license notices, applied Core overlay/explicit-only boundaries, and scanned for prompt injection (2026-12-01)."
           ],
           "method": "Pinned immutable Git checkout and automated prompt-injection scan; no imported scripts executed."
+        }
+      ]
+    },
+    {
+      "name": "chart-integrity",
+      "status": "updated",
+      "ownership": "canonical",
+      "authorship": "upstream with Core adaptations",
+      "source": "macintog/skills",
+      "importedRef": "70303b27587a1ab33de45e270b34fbb12e5096aa",
+      "examinedRef": "70303b27587a1ab33de45e270b34fbb12e5096aa",
+      "sourcePath": "skills/chart-integrity/SKILL.md",
+      "rawSkillHash": "46692101e869276916cfeeaee4f8f305253cb5ea26a4562dbd0c87637d3232ec",
+      "lockHash": "87433e9c02762b139b7b2e2382f00ca06f9105696604ef66c7dd96c2264e8a44",
+      "entrypointHash": "ec5965e72e22f8b0b98c330faa35484d8cade760541d473d2de61df630330cad",
+      "treeHash": "69ac423e1f060bf5a61b425a11d521c823001a326a82fecf20d517c08569c8f0",
+      "license": {
+        "identifier": "MIT",
+        "status": "notice-preserved",
+        "noticeFiles": [
+          {
+            "path": "LICENSE",
+            "sha256": "40ed983682990c3764939ac6b0245a09fe3ae5e9cff2cf9176552440bd98c211"
+          }
+        ]
+      },
+      "adaptations": [
+        "Unchanged upstream text with a marked Core overlay for chart, UI, accessibility and data ownership."
+      ],
+      "evidence": "docs/ai/skills/chart-integrity/references/upstream.md",
+      "reviewEvidence": [
+        {
+          "kind": "complete-pinned-import",
+          "url": "https://github.com/macintog/skills/tree/70303b27587a1ab33de45e270b34fbb12e5096aa/skills/chart-integrity",
+          "rawSkillSha256": "46692101e869276916cfeeaee4f8f305253cb5ea26a4562dbd0c87637d3232ec",
+          "licenseSha256": "40ed983682990c3764939ac6b0245a09fe3ae5e9cff2cf9176552440bd98c211",
+          "claim": "Complete reviewed source, root MIT notice, and marked Core overlay; the skill ships no executable code."
         }
       ]
     },
