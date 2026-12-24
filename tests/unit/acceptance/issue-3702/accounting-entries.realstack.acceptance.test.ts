@@ -1697,7 +1697,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
         const sending = (extra: JsonObject) =>
           post(db, org, entryOf(books, extra));
 
-        for (const [extra, places] of [
+        const asked: [JsonObject, number[]][] = [
           [paying(books, [12_501]), [1]],
           [paying(books, [7000, 5501]), [1, 2]],
           [paying(books, [100], relief), [1]],
@@ -1711,7 +1711,9 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
             },
             [1, 2],
           ],
-        ] as const) {
+        ];
+
+        for (const [extra, places] of asked) {
           await expect(sending(extra), JSON.stringify(extra)).resolves.toEqual(
             onLines(...places),
           );
@@ -2340,9 +2342,9 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       }
     };
 
-    const race = async <Answer>(
-      first: Promise<Answer>,
-      second: () => Promise<Answer>,
+    const race = async <First, Second>(
+      first: Promise<First>,
+      second: () => Promise<Second>,
       { s1, s2, pid }: { s1: Client; s2: Client; pid: number },
     ) => {
       const one = await first;
