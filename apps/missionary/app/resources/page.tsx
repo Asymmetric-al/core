@@ -1,3 +1,6 @@
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { Suspense } from "react";
+
 import PageClient from "./page-client";
 
 import type { Metadata } from "next";
@@ -8,5 +11,16 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <PageClient />;
+  return (
+    <Suspense
+      fallback={
+        <Skeleton
+          aria-busy="true"
+          className="mx-auto h-64 max-w-6xl rounded-lg"
+        />
+      }
+    >
+      <PageClient />
+    </Suspense>
+  );
 }

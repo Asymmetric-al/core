@@ -378,6 +378,7 @@ export const navigation: NavItem[] = [
       "contributions.manage_settings",
       "sites.manage",
       "workspace_guide.manage",
+      "workspace_resources.manage",
     ],
     section: "system",
     keywords: ["settings", "access", "roles"],
@@ -412,6 +413,13 @@ export const navigation: NavItem[] = [
         href: "/settings/starting-guide",
         requiredCapability: "workspace_guide.manage",
         keywords: ["getting started", "missionary resources", "onboarding"],
+      },
+      {
+        id: "admin-resource-library",
+        title: "Resource library",
+        href: "/settings/resource-library",
+        requiredCapability: "workspace_resources.manage",
+        keywords: ["missionary resources", "links", "training material"],
       },
       {
         id: "admin-email-delivery",

@@ -77,7 +77,8 @@ export function NothingOffered() {
         </EmptyMedia>
         <EmptyTitle>Nothing here right now</EmptyTitle>
         <EmptyDescription>
-          When your organization offers a guide, you’ll find it here.
+          When your organization offers a guide or other resources, you’ll find
+          them here.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

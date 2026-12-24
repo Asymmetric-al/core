@@ -49,7 +49,11 @@ const LATER_FINANCE = new Set([
   "field_accounts.view_assignments",
 ]);
 
-const WORKSPACE_GUIDE = "workspace_guide.manage";
+const LATER_ADMINISTRATION = new Set([
+  "workspace_guide.manage",
+  "workspace_resources.manage",
+]);
+
 const KEPT_MARK = "PARALLEL SAFE";
 
 const MARK_BEFORE =
@@ -975,14 +979,19 @@ describe.skipIf(!ADMIN_URL)(
               now.filter((capability) => LATER_FINANCE.has(capability)),
               label,
             ).toEqual(isFinanceOrAdmin ? [...LATER_FINANCE] : []);
-            expect(now.includes(WORKSPACE_GUIDE), label).toBe(
-              live && roleName === "staff" && flag,
+            expect(
+              now.filter((capability) => LATER_ADMINISTRATION.has(capability)),
+              label,
+            ).toEqual(
+              live && roleName === "staff" && flag
+                ? [...LATER_ADMINISTRATION]
+                : [],
             );
             expect(
               now.filter(
                 (capability) =>
                   !LATER_FINANCE.has(capability) &&
-                  capability !== WORKSPACE_GUIDE,
+                  !LATER_ADMINISTRATION.has(capability),
               ),
               label,
             ).toEqual(

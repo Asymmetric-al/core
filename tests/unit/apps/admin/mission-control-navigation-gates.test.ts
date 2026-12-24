@@ -31,6 +31,7 @@ import { GET as organizationFunds } from "../../../../apps/admin/app/api/admin/o
 import { GET as paymentAccounts } from "../../../../apps/admin/app/api/admin/payment-accounts/route";
 import { GET as posts } from "../../../../apps/admin/app/api/admin/posts/route";
 import { GET as sites } from "../../../../apps/admin/app/api/admin/sites/route";
+import { GET as resourceLibrary } from "../../../../apps/admin/app/api/admin/resource-library/route";
 import { GET as startingGuide } from "../../../../apps/admin/app/api/admin/starting-guide/route";
 import { GET as supportConversations } from "../../../../apps/admin/app/api/admin/support/conversations/route";
 import { GET as supportInboxSettings } from "../../../../apps/admin/app/api/admin/support/inbox-settings/route";
@@ -85,6 +86,7 @@ const PAGE_READS = {
   "/settings/funds": organizationFunds,
   "/settings/approval-policy": approvalPolicy,
   "/settings/sites": sites,
+  "/settings/resource-library": resourceLibrary,
   "/settings/starting-guide": startingGuide,
 } satisfies Record<string, RouteRead>;
 

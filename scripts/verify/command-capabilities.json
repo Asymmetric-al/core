@@ -41,5 +41,6 @@
   "updates.review",
   "web_studio.edit",
   "web_studio.publish",
-  "workspace_guide.manage"
+  "workspace_guide.manage",
+  "workspace_resources.manage"
 ]

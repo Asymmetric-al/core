@@ -80,6 +80,8 @@ const MIGRATIONS = path.resolve(
 
 const MIGRATION = "20270357270000_al1136_support_assignments.sql";
 
+const NEXT_MIGRATION = "20270357292000_al2145_resource_library.sql";
+
 const RIGHTS = [
   "field_accounts.manage_assignments",
   "field_accounts.view_assignments",
@@ -1166,6 +1168,8 @@ describe.skipIf(!ADMIN_URL)(
           return rows[0]?.rights ?? [];
         };
 
+        await role(db, null);
+        await db.query(insideOneTransaction(`rollback_${NEXT_MIGRATION}`));
         await db.query("SAVEPOINT filled");
         await fieldAccountsFor(db, org.finance).service.createSupportAssignment(
           creation(org.entity),

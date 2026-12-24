@@ -219,6 +219,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "workspace_guide",
     source: "code",
   },
+  "workspace_resources.manage": {
+    label: "Manage the resource library",
+    description:
+      "Prepare, publish, correct and withdraw the resources in the organization's library.",
+    domain: "workspace_resources",
+    source: "code",
+  },
   "imports.commit": {
     label: "Run imports",
     description:
