@@ -5,6 +5,7 @@ import {
 } from "./donor-policy-navigation-fixture";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
@@ -268,6 +269,74 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
       expect(section.classList).not.toContain("hidden");
       expect(asked).toHaveLength(2);
       expect(linksIn(section)).toEqual([]);
+    });
+
+    it("AL-2671 FR-168: believes the newest visit's answer, whichever answer comes last, and gives up the older question", async () => {
+      const questions: {
+        signal: AbortSignal;
+        answer: (response: Response) => void;
+      }[] = [];
+
+      vi.stubGlobal(
+        "fetch",
+        async (_address: string, init: { signal: AbortSignal }) =>
+          await new Promise<Response>((resolve) => {
+            questions.push({ signal: init.signal, answer: resolve });
+          }),
+      );
+      window.history.replaceState(null, "", "/#support-our-ministry");
+      await renderSection();
+      await follow("#elsewhere");
+      await follow("#support-our-ministry");
+
+      const [older, newer] = questions;
+      assert.isDefined(older);
+      assert.isDefined(newer);
+      expect(older.signal.aborted).toBe(true);
+      expect(newer.signal.aborted).toBe(false);
+
+      const section = screen.getByRole("region", {
+        name: "Support our ministry",
+      });
+
+      await act(async () => newer.answer(noPage()));
+      await act(async () => older.answer(listedPage()));
+      expect(linksIn(section)).toEqual([]);
+
+      await follow("#support-our-ministry");
+      const newest = questions[2];
+      assert.isDefined(newest);
+      await act(async () => newest.answer(listedPage()));
+      expect(linksIn(section)).toEqual(["/missionaries"]);
+      cleanup();
+      expect(newest.signal.aborted).toBe(true);
+    });
+
+    it("AL-2671 FR-168: an older question that is given up takes no link away from the newer answer", async () => {
+      vi.stubGlobal(
+        "fetch",
+        async (_address: string, init: { signal: AbortSignal }) =>
+          await new Promise<Response>((resolve, reject) => {
+            if (window.history.state === "second visit") {
+              resolve(listedPage());
+            }
+
+            init.signal.addEventListener("abort", () => {
+              setTimeout(() => reject(new Error("given up")), 0);
+            });
+          }),
+      );
+      window.history.replaceState(null, "", "/#support-our-ministry");
+      await renderSection();
+      window.history.replaceState("second visit", "", "/#support-our-ministry");
+      await act(async () => {
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+        await sleep(5);
+      });
+
+      expect(
+        linksIn(screen.getByRole("region", { name: "Support our ministry" })),
+      ).toEqual(["/missionaries"]);
     });
 
     it("shows a visitor who arrives at its address, whatever the browser marks as the place asked for (the browser marks the streamed copy, and React may draw its own in its stead)", async () => {
