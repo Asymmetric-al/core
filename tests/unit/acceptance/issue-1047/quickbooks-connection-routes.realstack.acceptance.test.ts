@@ -1,0 +1,297 @@
+import type { JsonObject } from "@asym/database/types";
+import { randomUUID } from "node:crypto";
+
+import { NextRequest } from "next/server";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  GET as UNCONFIGURED_GET,
+  BEGIN as UNCONFIGURED_BEGIN,
+  createConnectionRoutes,
+} from "../../../../packages/api/src/admin/accounting/connection";
+import {
+  CONNECTION_REFUSED,
+  accountingConnectionAnswerSchema,
+  connectionBegunSchema,
+} from "../../../../packages/api/src/admin/accounting/connection-answer";
+import { scopedClient } from "../../packages/api/admin/staff-clients";
+import {
+  staffRequests,
+  staffRpc,
+} from "../../packages/api/admin/staff-requests";
+import { callerOf } from "../issue-1041/accounting-doorway-harness";
+import { ADMIN_URL, inTx } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  EVERYTHING,
+  KEYS,
+  NOTHING,
+  callConnection,
+  connectionEffects,
+  connectionWorld,
+  letBooksConnect,
+} from "./connection-harness";
+import type { SignedIn, World } from "./connection-harness";
+import type { FakeIntuit } from "./fake-intuit";
+
+const ORIGIN = "https://admin.example.test";
+
+const ROUTE = `${ORIGIN}/api/admin/accounting/connection`;
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-1047: connecting a company through the routes",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+    let signedIn: SignedIn | null = null;
+    let intuit: FakeIntuit | null = null;
+
+    const routes = createConnectionRoutes(() =>
+      intuit ? { provider: intuit.provider, keys: KEYS } : null,
+    );
+
+    const caller = staffRequests("caller-token", async (url, request) => {
+      if (!signedIn) {
+        throw new Error("Select a staff member first");
+      }
+
+      const now = signedIn;
+
+      return await staffRpc(
+        url,
+        request,
+        now.who.user,
+        now.who.tenant,
+        async (name, args) => await callConnection(db, now, name, args),
+      );
+    });
+
+    const post = (path: string, body: JsonObject) =>
+      new NextRequest(`${ROUTE}/${path}`, {
+        method: "POST",
+        headers: { ...caller.headers(), "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    const returning = (query: Record<string, string>, cookie = "") =>
+      new NextRequest(
+        `${ROUTE}/quickbooks/callback?${new URLSearchParams(query)}`,
+        { headers: { ...caller.headers(), cookie } },
+      );
+
+    const locationOf = (response: Response) => {
+      expect(response.status).toBe(303);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      const location = new URL(response.headers.get("location") ?? "");
+      expect(location.origin).toBe(ORIGIN);
+
+      return `${location.pathname}${location.search}`;
+    };
+
+    const shown = async () => {
+      const response = await routes.GET(
+        new NextRequest(ROUTE, { headers: caller.headers() }),
+      );
+
+      expect(response.headers.get("cache-control")).toContain("no-store");
+
+      return accountingConnectionAnswerSchema.parse(await response.json());
+    };
+
+    beforeAll(() => db.connect());
+
+    afterAll(() => db.end());
+
+    const inWorld = async (run: (world: World) => Promise<void>) => {
+      await inTx(db, async () => {
+        const world = await connectionWorld(db);
+        await letBooksConnect(db, true);
+        ({ signedIn, intuit } = world);
+        caller.select(callerOf(world.finance, "finance"));
+        await run(world);
+      });
+    };
+
+    const beginSignIn = async () => {
+      const response = await routes.BEGIN(post("begin", {}));
+      expect(response.status).toBe(200);
+
+      return {
+        cookie: response.headers.get("set-cookie") ?? "",
+        ...connectionBegunSchema.parse(await response.json()),
+      };
+    };
+
+    it("leaves for QuickBooks, returns to a clean page, and connects once", async () => {
+      await inWorld(async (world) => {
+        const realm = world.intuit.addCompany({ name: "Hope Mission" });
+        const { authorizationUrl, cookie } = await beginSignIn();
+        expect(cookie).toContain(
+          `asym-accounting-connect=${world.tenant}.${world.finance.assignment}`,
+        );
+        expect(cookie).toMatch(/HttpOnly/iu);
+        expect(cookie).toMatch(/Secure/iu);
+        expect(cookie).toMatch(/SameSite=lax/iu);
+        expect(cookie).toContain(
+          "Path=/api/admin/accounting/connection/quickbooks/callback",
+        );
+
+        const answer = world.intuit.allow(authorizationUrl, realm);
+
+        const response = await routes.CALLBACK(
+          returning(answer, cookie.split(";")[0]),
+        );
+
+        expect(locationOf(response)).toBe(
+          `/${world.tenant}~finance/accounting?connect=review`,
+        );
+        expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+        const headers = JSON.stringify([...response.headers]);
+
+        for (const secret of [...world.intuit.secrets, realm]) {
+          expect(headers).not.toContain(secret);
+        }
+
+        const review = await shown();
+
+        const candidate =
+          review.state === "found" ? review.connection.candidate : null;
+
+        expect(candidate).toMatchObject({ companyName: "Hope Mission" });
+        expect(JSON.stringify(review)).not.toContain(realm);
+
+        const command = {
+          legalEntityId: world.entity,
+          attemptId: candidate?.attemptId ?? "",
+          commandId: randomUUID(),
+        };
+
+        const confirmed = await routes.CONFIRM(post("confirm", command));
+        expect(confirmed.status).toBe(200);
+        await expect(confirmed.json()).resolves.toMatchObject({
+          outcome: "applied",
+        });
+        await expect(
+          (await routes.CONFIRM(post("confirm", command))).json(),
+        ).resolves.toMatchObject({ outcome: "exact_replay" });
+        await expect(connectionEffects(db, [world.tenant])).resolves.toEqual(
+          EVERYTHING,
+        );
+      });
+    });
+
+    it("uses the scope the sign-in began with, and never a scope the person does not have", async () => {
+      await inWorld(async (world) => {
+        const { authorizationUrl } = await beginSignIn();
+        const answer = world.intuit.allow(authorizationUrl, "1");
+        scopedClient.mockClear();
+        expect(
+          locationOf(
+            await routes.CALLBACK(
+              returning(
+                answer,
+                `asym-accounting-connect=${randomUUID()}.${randomUUID()}`,
+              ),
+            ),
+          ),
+        ).toBe("/accounting?connect=wrong_session");
+        expect(scopedClient).not.toHaveBeenCalled();
+        expect(world.intuit.calls).toEqual([]);
+      });
+    });
+
+    it("cleans the address when the person is signed out, refused, or the return is malformed", async () => {
+      await inWorld(async (world) => {
+        const { authorizationUrl } = await beginSignIn();
+        const answer = world.intuit.allow(authorizationUrl, "1");
+        const page = `/${world.tenant}~finance/accounting?connect=`;
+
+        for (const [query, result] of [
+          [{ ...answer, state: "short" }, "provider_error"],
+          [{}, "provider_error"],
+          [{ state: answer.state, error: "access_denied" }, "declined"],
+          [answer, "replay"],
+        ] as const) {
+          expect(
+            locationOf(await routes.CALLBACK(returning(query))),
+          ).toBe(`${page}${result}`);
+        }
+
+        caller.select(callerOf(world.finance, "development"));
+        expect(locationOf(await routes.CALLBACK(returning(answer)))).toBe(
+          "/accounting?connect=not_permitted_or_not_found",
+        );
+        caller.select(null);
+        expect(locationOf(await routes.CALLBACK(returning(answer)))).toBe(
+          "/accounting?connect=wrong_session",
+        );
+      });
+    });
+
+    it("answers a refusal with its code and sentence, and reports a provider error without its content", async () => {
+      await inWorld(async (world) => {
+        const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+        const realm = world.intuit.addCompany({ name: "Hope Mission" });
+        const { authorizationUrl } = await beginSignIn();
+        const answer = world.intuit.allow(authorizationUrl, realm);
+        world.intuit.breakWith("company_down");
+        expect(locationOf(await routes.CALLBACK(returning(answer)))).toContain(
+          "connect=provider_error",
+        );
+        const said = JSON.stringify(logged.mock.calls);
+        logged.mockRestore();
+        expect(said).toContain("admin.accounting.finish_connection");
+
+        for (const secret of [...world.intuit.secrets, realm]) {
+          expect(said).not.toContain(secret);
+        }
+
+        const missing = await routes.CONFIRM(
+          post("confirm", { attemptId: randomUUID(), commandId: randomUUID() }),
+        );
+
+        expect(missing.status).toBe(404);
+
+        for (const bad of [
+          {},
+          { attemptId: "one", commandId: randomUUID() },
+          { attemptId: randomUUID() },
+        ]) {
+          expect((await routes.CONFIRM(post("confirm", bad))).status).toBe(400);
+        }
+
+        for (const typed of [
+          { realmId: realm },
+          { environment: "sandbox" },
+          { provider: "xero" },
+        ]) {
+          expect((await routes.BEGIN(post("begin", typed))).status).toBe(404);
+        }
+      });
+    });
+
+    it("says connecting is not available while this deployment has no switch or keys", async () => {
+      await inWorld(async (world) => {
+        const read = await UNCONFIGURED_GET(
+          new NextRequest(ROUTE, { headers: caller.headers() }),
+        );
+
+        await expect(read.json()).resolves.toMatchObject({
+          state: "found",
+          connection: { canConnect: false, connection: null, candidate: null },
+        });
+
+        const refused = await UNCONFIGURED_BEGIN(post("begin", {}));
+        expect(refused.status).toBe(409);
+        expect(refused.headers.get("set-cookie")).toBeNull();
+        await expect(refused.json()).resolves.toMatchObject({
+          code: "not_available",
+          error: CONNECTION_REFUSED.not_available,
+        });
+        await expect(connectionEffects(db, [world.tenant])).resolves.toEqual(
+          NOTHING,
+        );
+      });
+    });
+  },
+);

@@ -24,8 +24,16 @@
           "bodySha256": "c6e5d5e2fb6e4ceb4cb01265cecabf5923055a840be53d2fe804983ccafb13a4"
         },
         {
+          "signature": "private.accounting_attempt_problem(p_attempt private.accounting_connection_attempts, p_actor_id uuid, p_assignment_id uuid, p_expected_status text)",
+          "bodySha256": "6bbf1ecab774ab0146002cbc047b52a3ee001e37f42b2571d4658c7477e8ec49"
+        },
+        {
           "signature": "private.require_fresh_staff_proof(p_tenant_id uuid, p_user_id uuid)",
           "bodySha256": "c4a7b5e42d1a4ff4d8b88e2bc2ec0169fcc085b03e72b8e05fd4420e8db88d07"
+        },
+        {
+          "signature": "tenant_guard.begin_accounting_connection(p_tenant_id uuid, p_legal_entity_id uuid, p_provider text, p_environment text, p_scopes text[], p_state_sha256 text, p_correlation_id uuid)",
+          "bodySha256": "250fde7bb5eaee1e824a56c049056e7ded8846c0f7c3c5b6550ad7e8904ac45f"
         },
         {
           "signature": "tenant_guard.begin_donor_stop_command(p_tenant_id uuid)",

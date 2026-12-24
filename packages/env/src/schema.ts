@@ -118,6 +118,15 @@ const resendEncryptionKeyPreviousSchema = z
     "RESEND_ENCRYPTION_KEY_PREVIOUS must be at least 32 characters",
   );
 
+const accountingCredentialKeySchema = (name: string) =>
+  z
+    .string()
+    .optional()
+    .refine(
+      (value) => !value || value.length >= 32,
+      `${name} must be at least 32 characters`,
+    );
+
 const skipValidation =
   process.env.SKIP_ENV_VALIDATION === "1" ||
   process.env.SKIP_ENV_VALIDATION === "true";
@@ -210,6 +219,16 @@ export const env = createEnv({
     RESEND_WEBHOOK_SECRET: resendWebhookSecretSchema,
     RESEND_ENCRYPTION_KEY: resendEncryptionKeySchema,
     RESEND_ENCRYPTION_KEY_PREVIOUS: resendEncryptionKeyPreviousSchema,
+    QUICKBOOKS_CONNECT_ENABLED: optionalBoolean,
+    QUICKBOOKS_ENVIRONMENT: z.enum(["production", "sandbox"]).optional(),
+    QUICKBOOKS_CLIENT_ID: z.string().min(1).optional(),
+    QUICKBOOKS_CLIENT_SECRET: z.string().min(1).optional(),
+    ACCOUNTING_CREDENTIAL_KEY: accountingCredentialKeySchema(
+      "ACCOUNTING_CREDENTIAL_KEY",
+    ),
+    ACCOUNTING_CREDENTIAL_KEY_PREVIOUS: accountingCredentialKeySchema(
+      "ACCOUNTING_CREDENTIAL_KEY_PREVIOUS",
+    ),
     SENTRY_DSN: z
       .url()
       .optional()
@@ -400,6 +419,12 @@ export const env = createEnv({
     RESEND_WEBHOOK_SECRET: process.env.RESEND_WEBHOOK_SECRET,
     RESEND_ENCRYPTION_KEY: process.env.RESEND_ENCRYPTION_KEY,
     RESEND_ENCRYPTION_KEY_PREVIOUS: process.env.RESEND_ENCRYPTION_KEY_PREVIOUS,
+    QUICKBOOKS_CONNECT_ENABLED: process.env.QUICKBOOKS_CONNECT_ENABLED,
+    QUICKBOOKS_ENVIRONMENT: process.env.QUICKBOOKS_ENVIRONMENT,
+    QUICKBOOKS_CLIENT_ID: process.env.QUICKBOOKS_CLIENT_ID,
+    QUICKBOOKS_CLIENT_SECRET: process.env.QUICKBOOKS_CLIENT_SECRET,
+    ACCOUNTING_CREDENTIAL_KEY: process.env.ACCOUNTING_CREDENTIAL_KEY,
+    ACCOUNTING_CREDENTIAL_KEY_PREVIOUS: process.env.ACCOUNTING_CREDENTIAL_KEY_PREVIOUS,
     SENTRY_DSN: process.env.SENTRY_DSN,
     CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
     ALLOW_DEMO_ACCOUNTS: process.env.ALLOW_DEMO_ACCOUNTS,
