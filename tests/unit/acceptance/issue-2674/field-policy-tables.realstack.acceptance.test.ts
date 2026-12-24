@@ -20,7 +20,7 @@ const ROLLBACK =
   "supabase/migrations/rollback_20270321010000_al2671_field_policy_program_tables_and_columns.sql";
 
 const LATER_ROLLBACKS = [
-  "supabase/migrations/rollback_20270357195000_al2070_missionary_task_commands.sql",
+  "supabase/migrations/rollback_20270357299000_al2070_missionary_task_commands.sql",
 ];
 
 const FR61_RECORD_TYPES = [

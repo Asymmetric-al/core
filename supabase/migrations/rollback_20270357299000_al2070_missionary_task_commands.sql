@@ -1,99 +1,37 @@
--- AL-2070: a missionary's task command takes effect once.
+-- Down for 20270357299000_al2070_missionary_task_commands.sql. Run it after the
+-- release that calls missionary_task_command is rolled back.
 --
--- 1. missionary_tasks gains row_version (one higher after every change of the
---    row), meaning_revision (one higher when the title, the description, the
---    type or the partner changes) and deleted_at. A trigger sets the first two,
---    so no writer can set or forget them. Present rows start at 1 and 1 and
---    are not rewritten.
--- 2. Deleting a task hides it: every function that reads or writes tasks
---    passes over a row with deleted_at.
--- 3. public.missionary_task_command does one command in one transaction: the
---    caller's permission and own ministry, the receipt of an earlier send, the
---    version the person saw, the change (tenant_guard.write_missionary_task),
---    the receipt. The same key with the same request answers without a write;
---    with another request it is 23505, hint task_command_key.
--- 4. A receipt is a crm_command_logs row of resource_type 'missionary_task':
---    the task's ID, its versions and the SHA-256 of the request, never a title,
---    a description or a name. A restrictive policy keeps these rows from staff,
---    who cannot read missionary tasks either. public.missionary_task_receipt
---    gives a receipt to the person who made it.
--- 5. write_missionary_task keeps its signature for the release that is still
---    running: its delete hides, its changes are counted, and the time a task
---    was completed is the database's. The next release does not call its
---    public form.
--- 6. The retired service_role functions list the columns of missionary_tasks
---    by position, so they name the new ones.
+-- A task a person deleted is hidden by deleted_at, and the earlier release
+-- knows no hidden task: it removes the row. So this file removes the hidden
+-- rows; without that, every deleted task would come back. The receipts in
+-- crm_command_logs stay: they hold IDs, versions and digests.
 --
--- Locks: ACCESS EXCLUSIVE on missionary_tasks for three columns with constant
--- defaults and one trigger (no rewrite, no scan), and on crm_command_logs for
--- the policy.
---
--- Recovery. A second run fails at its first statement with 42701 (the column
--- exists) and changes nothing. This file has committed when this read-only
--- check returns true (false before it, never an error):
--- Check begins
---   SELECT to_regprocedure('public.missionary_task_receipt(uuid,uuid)') IS NOT NULL AS committed;
--- Check ends
--- Then follow docs/ops/release-job.md, "If the migration committed but its
--- ledger row is missing", with this check and version 20270357195000.
---
--- Down: rollback_20270357195000_al2070_missionary_task_commands.sql.
+-- After this file the policy that kept those receipts from staff is gone. Staff
+-- who may read the command log can then see who created, completed, deferred or
+-- deleted which task ID, and when. They see no title and no name.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+DROP FUNCTION public.missionary_task_command(uuid, uuid, text, uuid, integer, jsonb, jsonb, uuid);
+DROP FUNCTION public.missionary_task_receipt(uuid, uuid);
+SET LOCAL ROLE tenant_guard;
+DROP FUNCTION tenant_guard.missionary_task_command(uuid, uuid, text, uuid, integer, jsonb, jsonb, uuid);
+DROP FUNCTION tenant_guard.missionary_task_receipt(uuid, uuid);
+RESET ROLE;
+DROP FUNCTION private.missionary_task_now(uuid, uuid, uuid);
+DROP POLICY "missionary task receipts no signed-in read" ON public.crm_command_logs;
+
+DELETE FROM public.missionary_tasks WHERE deleted_at IS NOT NULL;
+
+DROP TRIGGER count_missionary_task_change ON public.missionary_tasks;
+DROP FUNCTION private.count_missionary_task_change();
+DELETE FROM public.field_policies
+ WHERE record_type = 'missionary_tasks'
+   AND field_key IN ('row_version', 'meaning_revision', 'deleted_at');
 ALTER TABLE public.missionary_tasks
-  ADD COLUMN row_version integer NOT NULL DEFAULT 1,
-  ADD COLUMN meaning_revision integer NOT NULL DEFAULT 1,
-  ADD COLUMN deleted_at timestamptz;
-
-COMMENT ON COLUMN public.missionary_tasks.row_version IS
-  'AL-2070: one higher after every change of the row; a command names the version its caller saw.';
-COMMENT ON COLUMN public.missionary_tasks.meaning_revision IS
-  'AL-2070: one higher when title, description, task_type or donor_id changes.';
-COMMENT ON COLUMN public.missionary_tasks.deleted_at IS
-  'AL-2070: when the missionary deleted the task. No reader shows such a row and no command changes it.';
-
-INSERT INTO public.field_policies (
-  record_type, field_key, surface, tenant_id, visible, editable, exportable, sensitivity_category
-)
-SELECT 'missionary_tasks', field.key, surface.name, NULL, FALSE, FALSE, FALSE, 'internal'
-  FROM (VALUES ('row_version'), ('meaning_revision'), ('deleted_at')) AS field(key)
- CROSS JOIN (VALUES ('mission_control'), ('donor'), ('missionary'), ('public'), ('export')) AS surface(name);
-
-CREATE FUNCTION private.count_missionary_task_change()
-RETURNS trigger
-LANGUAGE plpgsql
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-BEGIN
-  NEW.row_version := OLD.row_version + 1;
-  NEW.meaning_revision := OLD.meaning_revision + CASE
-    WHEN (NEW.title, NEW.description, NEW.task_type, NEW.donor_id)
-         IS DISTINCT FROM (OLD.title, OLD.description, OLD.task_type, OLD.donor_id) THEN 1
-    ELSE 0
-  END;
-  RETURN NEW;
-END;
-$$;
-
-REVOKE ALL ON FUNCTION private.count_missionary_task_change()
-  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-
-CREATE TRIGGER count_missionary_task_change
-  BEFORE UPDATE ON public.missionary_tasks
-  FOR EACH ROW
-  EXECUTE FUNCTION private.count_missionary_task_change();
-
-CREATE POLICY "missionary task receipts no signed-in read"
-  ON public.crm_command_logs
-  AS RESTRICTIVE
-  FOR SELECT
-  TO authenticated
-  USING (
-    tenant_id = (SELECT authz.current_tenant_id())
-    AND resource_type IS DISTINCT FROM 'missionary_task'
-  );
+  DROP COLUMN row_version,
+  DROP COLUMN meaning_revision,
+  DROP COLUMN deleted_at;
 
 CREATE OR REPLACE FUNCTION public.missionary_own_tasks()
  RETURNS TABLE(id uuid, tenant_id uuid, donor_id uuid, title text, description text, task_type text, status text, priority text, sort_key double precision, due_date timestamp with time zone, completed_at timestamp with time zone, created_at timestamp with time zone, updated_at timestamp with time zone, donor_name text, donor_email text, donor_avatar_url text, donor_giving_preferences jsonb, donor_is_restricted_party boolean, donor_named_to_worker boolean)
@@ -141,7 +79,6 @@ BEGIN
     ) AS flags
    WHERE task.tenant_id = v_scope.tenant_id
      AND task.ministry_assignment_id = v_scope.worker_id
-     AND task.deleted_at IS NULL
    ORDER BY task.sort_key ASC, task.due_date ASC NULLS LAST, task.created_at DESC;
 END;
 $function$;
@@ -233,7 +170,6 @@ BEGIN
       FROM public.missionary_tasks AS t
      WHERE t.tenant_id = v_tenant_id
        AND t.ministry_assignment_id = v_worker_id
-       AND t.deleted_at IS NULL
        AND private.task_in_view(p_view, private.task_status_of(t.status), t.due_date, p_day_start, p_day_end)
        AND (p_status IS NULL OR private.task_status_of(t.status) = p_status)
        AND (p_type IS NULL OR private.task_type_of(t.task_type) = p_type)
@@ -286,7 +222,6 @@ BEGIN
                       'completed_at', t.completed_at,
                       'created_at', t.created_at,
                       'updated_at', t.updated_at,
-                      'row_version', t.row_version,
                       'donor_named', COALESCE(who.named, FALSE),
                       'donor_name', CASE WHEN who.named THEN pg_catalog.left(d.name, 240) END,
                       'donor_email', CASE WHEN who.named THEN pg_catalog.left(d.email, 320) END,
@@ -371,7 +306,6 @@ BEGIN
       FROM public.missionary_tasks AS t
      WHERE t.tenant_id = v_tenant_id
        AND t.ministry_assignment_id = v_worker_id
-       AND t.deleted_at IS NULL
        AND (p_donor_id IS NULL
             OR t.donor_id = (
               SELECT d.id
@@ -447,7 +381,6 @@ BEGIN
       FROM public.missionary_tasks AS t
      WHERE t.tenant_id = v_tenant_id
        AND t.ministry_assignment_id = v_worker_id
-       AND t.deleted_at IS NULL
        AND t.id IS DISTINCT FROM p_task_id
        AND (p_task_id IS NULL OR private.task_status_of(t.status) = p_status);
 
@@ -465,7 +398,6 @@ BEGIN
       FROM public.missionary_tasks AS t
      WHERE t.tenant_id = v_tenant_id
        AND t.ministry_assignment_id = v_worker_id
-       AND t.deleted_at IS NULL
        AND t.id IS DISTINCT FROM p_task_id
        AND private.task_status_of(t.status) = p_status
     WINDOW shown AS (
@@ -499,14 +431,13 @@ AS $function$
     CASE WHEN donor.missionary_id = p_profile_id THEN donor.id END AS donor_id,
     task.title, task.description, task.task_type, task.status, task.priority,
     task.sort_key, task.due_date, task.completed_at, task.created_at, task.updated_at,
-    task.tenant_id, task.ministry_assignment_id, task.row_version, task.meaning_revision, task.deleted_at
+    task.tenant_id, task.ministry_assignment_id
   FROM public.missionary_tasks AS task
   LEFT JOIN public.donors AS donor
     ON donor.id = task.donor_id
    AND donor.tenant_id = task.tenant_id
   WHERE task.missionary_id = p_profile_id
     AND task.tenant_id = p_tenant_id
-    AND task.deleted_at IS NULL
     AND authz.selected_missionary(p_profile_id, p_tenant_id, p_assignment_id);
 $function$;
 
@@ -528,14 +459,13 @@ BEGIN
     CASE WHEN donor.ministry_assignment_id = task.ministry_assignment_id THEN donor.id END AS donor_id,
     task.title, task.description, task.task_type, task.status, task.priority,
     task.sort_key, task.due_date, task.completed_at, task.created_at, task.updated_at,
-    task.tenant_id, task.ministry_assignment_id, task.row_version, task.meaning_revision, task.deleted_at
+    task.tenant_id, task.ministry_assignment_id
     FROM public.missionary_tasks AS task
     LEFT JOIN public.donors AS donor
       ON donor.id = task.donor_id
      AND donor.tenant_id = task.tenant_id
    WHERE task.tenant_id = p_tenant_id
-     AND task.ministry_assignment_id = v_worker
-     AND task.deleted_at IS NULL;
+     AND task.ministry_assignment_id = v_worker;
 END;
 $function$;
 
@@ -585,7 +515,6 @@ BEGIN
     ),
     updated_at = now()
     WHERE task.id = p_id
-      AND task.deleted_at IS NULL
       AND task.missionary_id = p_profile_id
       AND task.tenant_id = p_tenant_id
       AND authz.selected_missionary(p_profile_id, p_tenant_id, p_assignment_id)
@@ -610,14 +539,12 @@ BEGIN
       ) AS donor_id,
       task.title, task.description, task.task_type, task.status, task.priority,
       task.sort_key, task.due_date, task.completed_at, task.created_at, task.updated_at,
-      task.tenant_id, task.ministry_assignment_id, task.row_version, task.meaning_revision, task.deleted_at;
+      task.tenant_id, task.ministry_assignment_id;
 
   ELSIF p_operation = 'delete' THEN
     RETURN QUERY
-    UPDATE public.missionary_tasks AS task
-       SET deleted_at = now(), updated_at = now()
+    DELETE FROM public.missionary_tasks AS task
     WHERE task.id = p_id
-      AND task.deleted_at IS NULL
       AND task.missionary_id = p_profile_id
       AND task.tenant_id = p_tenant_id
       AND authz.selected_missionary(p_profile_id, p_tenant_id, p_assignment_id)
@@ -683,7 +610,6 @@ BEGIN
        ),
        updated_at = pg_catalog.now()
      WHERE task.id = p_id
-       AND task.deleted_at IS NULL
        AND task.tenant_id = p_tenant_id
        AND task.ministry_assignment_id = v_worker
        AND (
@@ -707,14 +633,12 @@ BEGIN
       ),
       task.title, task.description, task.task_type, task.status, task.priority,
       task.sort_key, task.due_date, task.completed_at, task.created_at, task.updated_at,
-      task.tenant_id, task.ministry_assignment_id, task.row_version, task.meaning_revision, task.deleted_at
+      task.tenant_id, task.ministry_assignment_id
     INTO v_task;
 
   ELSIF p_operation = 'delete' THEN
-    UPDATE public.missionary_tasks AS task
-       SET deleted_at = pg_catalog.now(), updated_at = pg_catalog.now()
+    DELETE FROM public.missionary_tasks AS task
      WHERE task.id = p_id
-       AND task.deleted_at IS NULL
        AND task.tenant_id = p_tenant_id
        AND task.ministry_assignment_id = v_worker
     RETURNING task.* INTO v_task;
@@ -729,47 +653,6 @@ BEGIN
   RETURN NEXT v_task;
 END;
 $function$;
-
-CREATE FUNCTION private.missionary_task_now(p_tenant_id uuid, p_worker_id uuid, p_task_id uuid)
-RETURNS jsonb
-LANGUAGE sql
-STABLE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT pg_catalog.jsonb_build_object(
-           'id', task.id,
-           'donor_id', donor.id,
-           'title', task.title,
-           'description', task.description,
-           'task_type', task.task_type,
-           'status', task.status,
-           'priority', task.priority,
-           'sort_key', task.sort_key,
-           'due_date', task.due_date,
-           'completed_at', task.completed_at,
-           'created_at', task.created_at,
-           'updated_at', task.updated_at,
-           'row_version', task.row_version
-         )
-    FROM public.missionary_tasks AS task
-    LEFT JOIN public.donors AS donor
-      ON donor.tenant_id = p_tenant_id
-     AND donor.id = task.donor_id
-     AND donor.ministry_assignment_id = p_worker_id
-   WHERE task.tenant_id = p_tenant_id
-     AND task.ministry_assignment_id = p_worker_id
-     AND task.id = p_task_id
-     AND task.deleted_at IS NULL
-$$;
-
-REVOKE ALL ON FUNCTION private.missionary_task_now(uuid, uuid, uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
-
-GRANT EXECUTE ON FUNCTION private.missionary_task_now(uuid, uuid, uuid) TO tenant_guard;
-
-GRANT EXECUTE ON FUNCTION private.task_status_of(text) TO tenant_guard;
-GRANT EXECUTE ON FUNCTION public.missionary_task_sort_key(text, uuid, uuid, uuid) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -807,7 +690,7 @@ BEGIN
            COALESCE(patch.priority, 'medium'),
            COALESCE(patch.sort_key, 0),
            patch.due_date,
-           CASE WHEN patch.status = 'completed' THEN pg_catalog.now() END
+           patch.completed_at
       FROM pg_catalog.jsonb_populate_record(NULL::public.missionary_tasks, v_patch) AS patch
       LEFT JOIN public.donors AS donor
         ON donor.id = patch.donor_id
@@ -839,18 +722,11 @@ BEGIN
                 patch.priority,
                 patch.sort_key,
                 patch.due_date,
-                CASE
-                  WHEN NOT (v_patch ? 'status') THEN task.completed_at
-                  WHEN patch.status IS DISTINCT FROM 'completed' THEN NULL
-                  WHEN private.task_status_of(task.status) = 'completed'
-                    THEN COALESCE(task.completed_at, pg_catalog.now())
-                  ELSE pg_catalog.now()
-                END
+                patch.completed_at
            FROM pg_catalog.jsonb_populate_record(task, v_patch) AS patch
        ),
        updated_at = pg_catalog.now()
      WHERE task.id = p_task_id
-       AND task.deleted_at IS NULL
        AND task.tenant_id = p_tenant_id
        AND task.ministry_assignment_id = v_worker
        AND (
@@ -884,18 +760,12 @@ BEGIN
               task.created_at,
               task.updated_at,
               task.tenant_id,
-              task.ministry_assignment_id,
-              task.row_version,
-              task.meaning_revision,
-              task.deleted_at
+              task.ministry_assignment_id
     INTO v_task;
 
   ELSIF p_operation = 'delete' THEN
-    UPDATE public.missionary_tasks AS task
-       SET deleted_at = pg_catalog.now(),
-           updated_at = pg_catalog.now()
+    DELETE FROM public.missionary_tasks AS task
      WHERE task.id = p_task_id
-       AND task.deleted_at IS NULL
        AND task.tenant_id = p_tenant_id
        AND task.ministry_assignment_id = v_worker
     RETURNING task.* INTO v_task;
@@ -911,279 +781,10 @@ BEGIN
 END;
 $function$;
 
-CREATE FUNCTION tenant_guard.missionary_task_command(
-  p_tenant_id uuid,
-  p_command_id uuid,
-  p_operation text,
-  p_task_id uuid,
-  p_expected_version integer,
-  p_patch jsonb,
-  p_place jsonb,
-  p_request_id uuid
-)
-RETURNS jsonb
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-  v_ctx tenant_guard.command_context;
-  v_worker uuid;
-  v_patch jsonb;
-  v_digest jsonb;
-  v_receipt record;
-  v_version integer;
-  v_status text;
-  v_after public.missionary_tasks;
-  v_action text;
-  v_constraint text;
-BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'partners.add');
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'partners.add');
-  v_worker := tenant_guard.own_ministry(v_ctx);
-
-  v_patch := COALESCE(p_patch, '{}'::jsonb);
-
-  IF p_command_id IS NULL
-     OR p_operation IS NULL
-     OR p_operation NOT IN ('create', 'update', 'delete')
-     OR (p_operation = 'create') IS DISTINCT FROM (p_task_id IS NULL)
-     OR (p_operation = 'create') IS DISTINCT FROM (p_expected_version IS NULL) THEN
-    RAISE EXCEPTION 'task_command_invalid' USING ERRCODE = '22023';
-  END IF;
-
-  v_digest := pg_catalog.jsonb_build_object(
-    'sha256',
-    pg_catalog.encode(
-      pg_catalog.sha256(
-        pg_catalog.convert_to(
-          pg_catalog.jsonb_build_array(p_operation, p_task_id, p_expected_version, v_patch, p_place)::text,
-          'UTF8'
-        )
-      ),
-      'hex'
-    )
-  );
-
-  SELECT log.actor_user_id, log.action, log.resource_id, log.command_payload, log.result_summary
-    INTO v_receipt
-    FROM public.crm_command_logs AS log
-   WHERE log.tenant_id = v_ctx.tenant_id
-     AND log.idempotency_key = p_command_id::text;
-
-  IF FOUND THEN
-    IF v_receipt.actor_user_id IS DISTINCT FROM v_ctx.actor_id
-       OR NOT pg_catalog.starts_with(v_receipt.action, 'missionary.task.')
-       OR v_receipt.command_payload IS DISTINCT FROM v_digest THEN
-      RAISE EXCEPTION 'tenant_guard: this command key was used for another command'
-        USING ERRCODE = '23505', HINT = 'task_command_key';
-    END IF;
-
-    IF NOT EXISTS (
-      SELECT 1
-        FROM public.missionary_tasks AS task
-       WHERE task.tenant_id = v_ctx.tenant_id
-         AND task.ministry_assignment_id = v_worker
-         AND task.id = v_receipt.resource_id::uuid
-    ) THEN
-      RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-    END IF;
-
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'done',
-      'task_id', v_receipt.resource_id,
-      'row_version', v_receipt.result_summary -> 'rowVersion',
-      'task', private.missionary_task_now(v_ctx.tenant_id, v_worker, v_receipt.resource_id::uuid)
-    );
-  END IF;
-
-  IF p_operation <> 'create' THEN
-    SELECT task.row_version, private.task_status_of(task.status) AS status
-      INTO v_version, v_status
-      FROM public.missionary_tasks AS task
-     WHERE task.tenant_id = v_ctx.tenant_id
-       AND task.ministry_assignment_id = v_worker
-       AND task.id = p_task_id
-       AND task.deleted_at IS NULL
-       FOR UPDATE;
-
-    IF NOT FOUND THEN
-      RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-    END IF;
-
-    IF v_version <> p_expected_version THEN
-      RETURN pg_catalog.jsonb_build_object(
-        'outcome', 'changed',
-        'task_id', p_task_id,
-        'row_version', v_version,
-        'task', private.missionary_task_now(v_ctx.tenant_id, v_worker, p_task_id)
-      );
-    END IF;
-  END IF;
-
-  v_action := CASE
-    WHEN p_operation <> 'update' THEN p_operation
-    WHEN v_patch ->> 'status' = 'completed' AND v_status <> 'completed' THEN 'complete'
-    WHEN v_patch ->> 'status' = 'deferred' AND v_status <> 'deferred' THEN 'defer'
-    WHEN v_patch ? 'status' AND v_patch ->> 'status' <> 'completed' AND v_status = 'completed' THEN 'reopen'
-    WHEN (p_place IS NOT NULL OR v_patch ? 'sort_key')
-         AND v_patch - 'status' - 'sort_key' = '{}'::jsonb THEN 'move'
-    ELSE 'edit'
-  END;
-
-  IF p_operation = 'create' AND NOT (v_patch ? 'sort_key') OR p_place IS NOT NULL THEN
-    v_patch := v_patch || pg_catalog.jsonb_build_object(
-      'sort_key',
-      public.missionary_task_sort_key(
-        v_patch ->> 'status',
-        p_task_id,
-        (p_place ->> 'before_id')::uuid,
-        (p_place ->> 'after_id')::uuid
-      )
-    );
-  END IF;
-
-  SELECT written.*
-    INTO v_after
-    FROM tenant_guard.write_missionary_task(v_ctx.tenant_id, p_operation, p_task_id, v_patch) AS written;
-
-  IF v_after.id IS NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  BEGIN
-    INSERT INTO public.crm_command_logs (
-      tenant_id, actor_user_id, actor_profile_id, request_id, action, resource_type,
-      resource_id, idempotency_key, status, command_payload, result_summary
-    )
-    VALUES (
-      v_ctx.tenant_id,
-      v_ctx.actor_id,
-      private.caller_profile_id(),
-      p_request_id::text,
-      'missionary.task.' || v_action,
-      'missionary_task',
-      v_after.id::text,
-      p_command_id::text,
-      'succeeded',
-      v_digest,
-      pg_catalog.jsonb_build_object(
-        'rowVersion', v_after.row_version,
-        'meaningRevision', v_after.meaning_revision
-      )
-    );
-  EXCEPTION
-    WHEN unique_violation THEN
-      GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
-      IF v_constraint = 'idx_crm_command_logs_tenant_idempotency' THEN
-        RAISE EXCEPTION 'tenant_guard: this command key was used for another command'
-          USING ERRCODE = '23505', HINT = 'task_command_key';
-      END IF;
-      RAISE;
-  END;
-
-  RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'done',
-    'task_id', v_after.id,
-    'row_version', v_after.row_version,
-    'task', private.missionary_task_now(v_ctx.tenant_id, v_worker, v_after.id)
-  );
-END;
-$$;
-
-COMMENT ON FUNCTION tenant_guard.missionary_task_command(uuid, uuid, text, uuid, integer, jsonb, jsonb, uuid) IS
-  'Human command (AL-2070): one change of the caller''s own task, once per command key, against the version the caller saw, with a receipt of IDs, versions and a digest. '
-  'Outcome done, changed (with the present task) or not_found; needs partners.add and the caller''s own ministry before anything is answered.';
-
-REVOKE ALL ON FUNCTION tenant_guard.missionary_task_command(uuid, uuid, text, uuid, integer, jsonb, jsonb, uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.missionary_task_command(uuid, uuid, text, uuid, integer, jsonb, jsonb, uuid)
-  TO authenticated;
-
-CREATE FUNCTION tenant_guard.missionary_task_receipt(p_tenant_id uuid, p_command_id uuid)
-RETURNS jsonb
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-  v_ctx tenant_guard.command_context;
-  v_worker uuid;
-  v_answer jsonb;
-BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'partners.add');
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'partners.add');
-  v_worker := tenant_guard.own_ministry(v_ctx);
-
-  SELECT pg_catalog.jsonb_build_object(
-           'status', 'succeeded',
-           'task_id', log.resource_id,
-           'row_version', log.result_summary -> 'rowVersion',
-           'task', private.missionary_task_now(v_ctx.tenant_id, v_worker, task.id)
-         )
-    INTO v_answer
-    FROM public.crm_command_logs AS log
-    JOIN public.missionary_tasks AS task
-      ON task.tenant_id = v_ctx.tenant_id
-     AND task.ministry_assignment_id = v_worker
-     AND task.id::text = log.resource_id
-   WHERE log.tenant_id = v_ctx.tenant_id
-     AND log.idempotency_key = p_command_id::text
-     AND log.actor_user_id = v_ctx.actor_id
-     AND pg_catalog.starts_with(log.action, 'missionary.task.');
-
-  RETURN v_answer;
-END;
-$$;
-
-COMMENT ON FUNCTION tenant_guard.missionary_task_receipt(uuid, uuid) IS
-  'Human read (AL-2070): the receipt of the caller''s own task command and the task as it is now; NULL for any other key, another person''s receipt or a task outside the caller''s ministry.';
-
-REVOKE ALL ON FUNCTION tenant_guard.missionary_task_receipt(uuid, uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.missionary_task_receipt(uuid, uuid) TO authenticated;
-
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-CREATE FUNCTION public.missionary_task_command(
-  p_tenant_id uuid,
-  p_command_id uuid,
-  p_operation text,
-  p_task_id uuid DEFAULT NULL,
-  p_expected_version integer DEFAULT NULL,
-  p_patch jsonb DEFAULT '{}'::jsonb,
-  p_place jsonb DEFAULT NULL,
-  p_request_id uuid DEFAULT NULL
-)
-RETURNS jsonb
-LANGUAGE sql
-VOLATILE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT tenant_guard.missionary_task_command(
-    p_tenant_id, p_command_id, p_operation, p_task_id, p_expected_version, p_patch, p_place, p_request_id
-  );
-$$;
-
-REVOKE ALL ON FUNCTION public.missionary_task_command(uuid, uuid, text, uuid, integer, jsonb, jsonb, uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.missionary_task_command(uuid, uuid, text, uuid, integer, jsonb, jsonb, uuid)
-  TO authenticated;
-
-CREATE FUNCTION public.missionary_task_receipt(p_tenant_id uuid, p_command_id uuid)
-RETURNS jsonb
-LANGUAGE sql
-VOLATILE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT tenant_guard.missionary_task_receipt(p_tenant_id, p_command_id);
-$$;
-
-REVOKE ALL ON FUNCTION public.missionary_task_receipt(uuid, uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.missionary_task_receipt(uuid, uuid) TO authenticated;
+REVOKE EXECUTE ON FUNCTION private.task_status_of(text) FROM tenant_guard;
+REVOKE EXECUTE ON FUNCTION public.missionary_task_sort_key(text, uuid, uuid, uuid) FROM tenant_guard;
 
 COMMIT;
