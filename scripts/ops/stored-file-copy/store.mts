@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { LOOPBACK_DATABASE_HOSTS } from "../../../packages/env/src/database-url.mjs";
 
 export interface FileStore {
@@ -28,6 +30,32 @@ export interface S3ClientLike {
     options: { type: string },
   ) => Promise<number>;
   delete: (key: string) => Promise<void>;
+}
+
+interface S3Settings {
+  endpoint: string;
+  region: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucket: string;
+}
+
+const bunRuntime = z.object({
+  Bun: z.object({
+    S3Client: z.custom<new (settings: S3Settings) => S3ClientLike>(
+      (value) => value !== undefined,
+    ),
+  }),
+});
+
+export function openS3Client(settings: S3Settings) {
+  const runtime = bunRuntime.safeParse(globalThis);
+
+  if (!runtime.success) {
+    throw new Error("Run this script with Bun: it uses Bun's S3 client.");
+  }
+
+  return new runtime.data.Bun.S3Client(settings);
 }
 
 const isMissing = (error: unknown) =>

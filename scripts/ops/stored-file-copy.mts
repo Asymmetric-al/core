@@ -2,7 +2,6 @@ import os from "node:os";
 import { parseArgs } from "node:util";
 
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
-import { openS3Client } from "./stored-file-copy/bun-s3-client.mjs";
 import { runCheck } from "./stored-file-copy/check.mts";
 import { runCopy } from "./stored-file-copy/copy.mts";
 import { STORED_FILE_KINDS } from "./stored-file-copy/kinds.mts";
@@ -12,6 +11,7 @@ import {
   assertNoOutsideProxy,
   createS3Store,
   loopbackEndpoint,
+  openS3Client,
 } from "./stored-file-copy/store.mts";
 import type { FileStore } from "./stored-file-copy/store.mts";
 
@@ -124,7 +124,7 @@ function readOptions(argv: string[], env: NodeJS.ProcessEnv) {
     return {
       endpoint: settings.endpoint,
       open: async (bucket: string) =>
-        createS3Store(await openS3Client({ ...settings, bucket })),
+        createS3Store(openS3Client({ ...settings, bucket })),
     };
   };
 
