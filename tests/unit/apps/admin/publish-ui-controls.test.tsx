@@ -1336,6 +1336,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           head: {
             id: "66666666-6666-4666-8666-666666666666",
             status: "live",
+            visibility: "shown",
             path,
             releaseId: "77777777-7777-4777-8777-777777777777",
             headRevision: 1,
@@ -1512,6 +1513,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
           head: {
             id: "66666666-6666-4666-8666-666666666666",
             status: "live",
+            visibility: "shown",
             path: "/live-page",
             releaseId: "77777777-7777-4777-8777-777777777777",
             headRevision: 1,
@@ -1846,6 +1848,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         head: {
           id: "head-1",
           status: "live",
+          visibility: "unchecked",
           path: null,
           releaseId: "release-1",
           headRevision: 0,

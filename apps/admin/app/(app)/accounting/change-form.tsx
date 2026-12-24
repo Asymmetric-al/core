@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
 import { ProblemSummary, focusSoon } from "./books-form";
@@ -9,22 +9,24 @@ import { reasonProblem } from "./books-words";
 import { TextField } from "./text-field";
 
 import type { ShownProblem } from "./books-form";
+import type { Sending } from "./use-change";
 
 interface MaybeProblem {
   id: string;
   message: string | undefined;
 }
 
-export function ChangeForm({
+export function ChangeForm<Change>({
   id,
   title,
   description,
   reasonLabel,
   submitLabel,
+  pendingLabel = "Saving…",
   destructive = false,
-  pending,
+  sending: { pending, send, stored, onStored },
   problems: given,
-  onSubmit,
+  changeOf,
   onCancel,
   renderFields,
   children,
@@ -34,10 +36,11 @@ export function ChangeForm({
   description?: string;
   reasonLabel: string;
   submitLabel: string;
+  pendingLabel?: string;
   destructive?: boolean;
-  pending: boolean;
+  sending: Sending<Change>;
   problems: readonly MaybeProblem[];
-  onSubmit: (reason: string) => void;
+  changeOf: (reason: string) => Change | null;
   onCancel: () => void;
   renderFields?: (problemOf: (id: string) => string | undefined) => ReactNode;
   children?: ReactNode;
@@ -58,6 +61,16 @@ export function ChangeForm({
   const problemOf = (field: string) =>
     checked ? now.find((problem) => problem.id === field)?.message : undefined;
 
+  const compare = useEffectEvent((content: string) =>
+    onStored(JSON.stringify(changeOf(reason.trim())) === content),
+  );
+
+  useEffect(() => {
+    if (stored !== null) {
+      compare(stored);
+    }
+  }, [stored]);
+
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -72,7 +85,11 @@ export function ChangeForm({
       return;
     }
 
-    onSubmit(reason.trim());
+    const change = changeOf(reason.trim());
+
+    if (change !== null) {
+      send(change);
+    }
   };
 
   return (
@@ -116,7 +133,7 @@ export function ChangeForm({
           disabled={pending}
           focusableWhenDisabled
         >
-          {pending ? "Saving…" : submitLabel}
+          {pending ? pendingLabel : submitLabel}
         </Button>
         <Button
           type="button"

@@ -13,6 +13,7 @@ import {
   changeOf,
   commandOf,
   failureOf,
+  readFailureOf,
   refusalOf,
 } from "./service-answers";
 
@@ -107,9 +108,7 @@ export async function readBankEvidence(
   });
 
   if (error) {
-    return error.code === "42501" && !error.hint
-      ? NOT_FOUND
-      : { outcome: "unavailable", cause: error };
+    return readFailureOf(error);
   }
 
   const refusal = refusalOf(data);

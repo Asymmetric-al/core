@@ -36,7 +36,11 @@ export type ChangeResult<Changed, Refusal extends string> =
   | Changed
   | { readonly outcome: "stale" }
   | SemanticConflict
-  | { readonly outcome: "invalid"; readonly reason?: Refusal }
+  | {
+      readonly outcome: "invalid";
+      readonly reason?: Refusal;
+      readonly line?: number | undefined;
+    }
   | PolicyBlocked
   | NotFound
   | Unavailable
@@ -86,9 +90,17 @@ export function failureOf(error: {
     : { outcome: "unconfirmed", cause: error };
 }
 
+export const readFailureOf = (error: {
+  code: string;
+  hint: string;
+}): NotFound | Unavailable =>
+  error.code === "42501" && !error.hint
+    ? NOT_FOUND
+    : { outcome: "unavailable", cause: error };
+
 export function changeOf<Changed, Refusal extends string>(
   data: Json,
-  refusedRow: z.ZodType<{ reason: Refusal }>,
+  refusedRow: z.ZodType<{ reason: Refusal; line?: number | undefined }>,
   changedRow: z.ZodType<Changed>,
 ): ChangeResult<Changed, Refusal> {
   const refusal = refusalOf(data);
@@ -112,7 +124,9 @@ export function changeOf<Changed, Refusal extends string>(
   const refused = refusedRow.safeParse(data);
 
   if (refused.success) {
-    return { outcome: "invalid", reason: refused.data.reason };
+    const { reason, line } = refused.data;
+
+    return { outcome: "invalid", reason, line };
   }
 
   const changed = changedRow.safeParse(data);

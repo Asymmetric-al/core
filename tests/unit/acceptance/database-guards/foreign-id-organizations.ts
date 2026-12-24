@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import {
@@ -346,6 +346,63 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "private.tenant_bank_accounts": () => ({
       label: "Main checking",
       last4: "4417",
+    }),
+    "private.accounting_entries": ({ marker, cents, year, staff: actor }) => {
+      const content = JSON.stringify({ lines: [`${marker} entry line`] });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        origin: "by_hand",
+        entry_kind: "ordinary",
+        entry_date: `${year}-02-01`,
+        amount: cents,
+        reason: `${marker} paid the rent`,
+        policy_sha256: digest,
+        request_sha256: digest,
+        content,
+        content_sha256: digest,
+        posted_at: "now",
+        posted_by: actor.user,
+        posted_by_assignment_id: actor.assignment,
+      };
+    },
+    "private.accounting_entry_lines": ({ cents }) => ({
+      ordinal: 1,
+      account_role: "bank",
+      debit_amount: cents,
+      donor_restriction: "not_applicable",
+    }),
+    "private.accounting_period_changes": ({ marker, year }) => ({
+      sequence: 1,
+      period_start: `${year}-01-01`,
+      from_state: "open",
+      to_state: "soft_closed",
+      reason: `${marker} checked the month`,
+    }),
+    "private.accounting_connection_attempts": () => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      scopes: ["com.intuit.quickbooks.accounting"],
+      setup_revision: 1,
+      state_sha256: hexDigest(),
+      status: "started",
+      expires_at: minutesFromNow(10),
+    }),
+    "private.accounting_destination_connections": ({ marker }) => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      external_id: String(randomInt(1, 10 ** 14)),
+      external_name: `${marker} company`,
+    }),
+    "private.accounting_grant_credentials": ({ marker }) => ({
+      generation: 1,
+      sealed_credentials: `${marker} sealed`,
+      key_id: "sweep",
+    }),
+    "private.accounting_provider_grants": () => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      scopes: ["com.intuit.quickbooks.accounting"],
     }),
     "private.accounting_coverage_units": () => ({
       disposition: "included",

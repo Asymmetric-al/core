@@ -74,7 +74,7 @@ export const CAPABILITY_REGISTRY = deepFreeze({
   "accounting.manage_setup": {
     label: "Manage accounting setup",
     description:
-      "Start accounting setup for a legal entity, prepare, abandon or approve its books in Asym, change their accounts and board designations, choose the funds for gifts toward its missionaries, and import bank statements or confirm bank activity by hand.",
+      "Start accounting setup for a legal entity, prepare, abandon or approve its books in Asym, change their accounts and board designations, choose the funds for gifts toward its missionaries, soft close or reopen its months, connect the outside company that keeps its books, and import bank statements or confirm bank activity by hand.",
     domain: "accounting",
     source: "code",
   },
@@ -82,6 +82,20 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     label: "Confirm accounting rules",
     description:
       "Confirm how a legal entity’s gifts are recorded in its books.",
+    domain: "accounting",
+    source: "code",
+  },
+  "accounting.adjust_closed_periods": {
+    label: "Adjust soft-closed months",
+    description:
+      "Record reconciling and adjusting entries in a soft-closed month of the books in Asym, and let a release in.",
+    domain: "accounting",
+    source: "code",
+  },
+  "accounting.open_closed_periods": {
+    label: "Open hard-closed months fully",
+    description:
+      "Open a hard-closed month of the books in Asym fully, instead of back to soft closed.",
     domain: "accounting",
     source: "code",
   },

@@ -309,6 +309,27 @@ describe.skipIf(!ADMIN_URL)(
         await expect(admitted(id.hosts.b, assets.update)).resolves.toEqual([]);
       });
 
+      it.each([
+        ["closed", "is_active = false"],
+        ["hidden", "public_visibility = 'hidden'"],
+      ])(
+        "keeps the image of a live page that gives to a fund, as the page itself, once the fund is %s (AL-2671 FR-100)",
+        async (_state, change) => {
+          await within(async () => {
+            const image = randomUUID();
+            await db.query("set local session_replication_role = replica");
+            await insertAsset(image, id.TA);
+            await releaseUse(id.TA, image, releaseFor(pages, "/f-open"));
+            await db.query("set local session_replication_role = origin");
+            await expect(admitted(id.hosts.a, image)).resolves.toEqual([id.TA]);
+            await db.query(`update public.funds set ${change} where id = $1`, [
+              id.funds.open,
+            ]);
+            await expect(admitted(id.hosts.a, image)).resolves.toEqual([id.TA]);
+          });
+        },
+      );
+
       it("reads the name as admission does, whatever its case, trailing dot or port", async () => {
         for (const host of [
           id.hosts.a.toUpperCase(),

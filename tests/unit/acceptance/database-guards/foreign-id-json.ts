@@ -60,6 +60,29 @@ const accountingChoices: JsonArgument = {
   value: NATIVE_POLICY,
 };
 
+const entryByHand: JsonArgument = {
+  names: (organization) => {
+    const line = {
+      account_id: String(
+        seededRow(organization, "private.accounting_accounts").account_id,
+      ),
+      fund_id: idOf(organization, "public.funds"),
+    };
+
+    return {
+      entry_date: `${organization.year}-02-01`,
+      entry_kind: "ordinary",
+      reason: "The foreign ID sweep corrects this entry",
+      correction: "adjustment",
+      corrects_entry_id: idOf(organization, "private.accounting_entries"),
+      lines: [
+        { ...line, debit_amount: 1 },
+        { ...line, credit_amount: 1 },
+      ],
+    };
+  },
+};
+
 const deductibilityAnswer: JsonArgument = {
   namesNoRow: "A tax deductibility answer, checked by its shape",
   value: { deductibility_policy: "fully_deductible" },
@@ -211,6 +234,7 @@ const jsonArguments = {
       id: idOf(organization, "other task"),
     }),
   },
+  "post_accounting_entry.entry": entryByHand,
   "prepare_native_books.answers": {
     namesNoRow:
       "Answers from a closed list and an opening date, and other keys are refused",
@@ -221,6 +245,7 @@ const jsonArguments = {
     value: {},
   },
   "import_bank_statement.rows": bankRows,
+  "preview_accounting_entry.entry": entryByHand,
   "read_accounting_policy.choices": accountingChoices,
   "record_eve_governance_decision.record": {
     names: (organization) => ({

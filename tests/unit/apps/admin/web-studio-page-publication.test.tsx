@@ -72,6 +72,7 @@ describe("ISM-03: the Pages list asks Core for each shown page's publication sta
             .split(",")
             .map((id) => [id, id === page(1) ? "public" : "editors_only"]),
         ),
+        visibility: { [page(1)]: "shown" },
       });
     });
 
@@ -103,15 +104,16 @@ describe("ISM-03: the Pages list asks Core for each shown page's publication sta
     expect(screen.getAllByText("Editors only")).toHaveLength(100);
   });
 
-  it("shows unavailable only for a visible page omitted from an otherwise successful read", async () => {
+  it("says it couldn't check only for a visible page omitted from an otherwise successful read", async () => {
     vi.stubGlobal("fetch", async () =>
       Response.json({
         states: { [page(1)]: "shared_by_link" },
+        visibility: { [page(1)]: "shown" },
       }),
     );
     renderList([page(1), page(2)]);
     await screen.findByText("Shared by link");
-    expect(screen.getByText("Status unavailable")).toBeTruthy();
+    expect(screen.getByText("Couldn’t check")).toBeTruthy();
   });
 
   it("rechecks an in-place autosave and a withdrawal in another tab, even with focus refetch off by default", async () => {
@@ -122,7 +124,10 @@ describe("ISM-03: the Pages list asks Core for each shown page's publication sta
     const id = page(1);
     let state = "shared_by_link";
     vi.stubGlobal("fetch", async () =>
-      Response.json({ states: { [id]: state } }),
+      Response.json({
+        states: { [id]: state },
+        visibility: state === "withdrawn" ? {} : { [id]: "shown" },
+      }),
     );
 
     const list = (updatedAt: string) => (
@@ -147,7 +152,7 @@ describe("ISM-03: the Pages list asks Core for each shown page's publication sta
     expect(screen.queryByText("Older version shared by link")).toBeNull();
   });
 
-  it("shows the state as unavailable, never as a guess, when Core cannot answer", async () => {
+  it("says it couldn't check, never a guess, when Core cannot answer", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Response.json({ error: "down" }, { status: 503 })),
@@ -155,16 +160,56 @@ describe("ISM-03: the Pages list asks Core for each shown page's publication sta
     renderList([page(1), page(2)]);
 
     await waitFor(() =>
-      expect(screen.getAllByText("Status unavailable")).toHaveLength(2),
+      expect(screen.getAllByText("Couldn’t check")).toHaveLength(2),
     );
   });
+
+  it.each([
+    ["public", "shown", "Public"],
+    ["public", "giving_off", "Public · Giving is off"],
+    [
+      "older_version_public",
+      "giving_off",
+      "Older version public · Giving is off",
+    ],
+    ["shared_by_link", "giving_off", "Shared by link · Giving is off"],
+    ["public", "not_shown", "Not showing to visitors"],
+    ["shared_by_link", "not_shown", "Not showing to visitors"],
+    ["older_version_public", "not_shown", "Not showing to visitors"],
+    ["public", "unchecked", "Couldn’t check if visitors see it"],
+    ["older_version_public", "unchecked", "Couldn’t check if visitors see it"],
+    ["public", undefined, "Couldn’t check if visitors see it"],
+    [
+      "public",
+      "a word this version does not know",
+      "Couldn’t check if visitors see it",
+    ],
+    ["editors_only", undefined, "Editors only"],
+    ["withdrawn", undefined, "Withdrawn"],
+  ])(
+    "AL-2671 FR-65: badges a page that is %s and, for visitors, %s as “%s”",
+    async (state, visibility, label) => {
+      vi.stubGlobal("fetch", async () =>
+        Response.json({
+          states: { [page(1)]: state },
+          visibility: visibility ? { [page(1)]: visibility } : undefined,
+        }),
+      );
+      const view = renderList([page(1)]);
+      await screen.findByText("ready");
+
+      expect(
+        view.container.querySelector('[data-slot="badge"]')?.textContent,
+      ).toBe(label);
+    },
+  );
 
   it("reads a refused answer to its end, because Chromium never finishes an unread no-store request", async () => {
     const refused = Response.json({ error: "down" }, { status: 503 });
     vi.stubGlobal("fetch", async () => refused);
     renderList([page(1)]);
 
-    await screen.findByText("Status unavailable");
+    await screen.findByText("Couldn’t check");
     expect(refused.bodyUsed).toBe(true);
   });
 

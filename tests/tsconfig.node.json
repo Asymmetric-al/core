@@ -18,6 +18,7 @@
     "integration/**",
     "unit/acceptance/issue-492",
     "unit/acceptance/issue-1041",
+    "unit/acceptance/issue-1047",
     "unit/acceptance/issue-1055",
     "unit/acceptance/issue-1086",
     "unit/acceptance/issue-1133",
