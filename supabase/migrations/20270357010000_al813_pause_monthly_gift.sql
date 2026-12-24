@@ -33,7 +33,8 @@
 -- default. The two widened checks scan the operations and the cases under a
 -- short lock; neither is a listed large table.
 --
--- Read-only check:
+-- Recovery. A second run stops at ADD COLUMN pause_behavior (42701) and changes
+-- nothing. This file has committed when the read-only check below is true.
 -- Check begins
 -- SELECT has_function_privilege('authenticated', 'public.pause_recurring_gift(uuid,uuid,date,date,integer,text)', 'EXECUTE')
 --   AND NOT has_function_privilege('service_role', 'public.pause_recurring_gift(uuid,uuid,date,date,integer,text)', 'EXECUTE')
