@@ -206,8 +206,7 @@ export function createLocalPageLayout({ headline, mediaId, variant }) {
         "Seeded content that proves Payload CMS, public endpoints, preview, and donor rendering work without hosted services.",
       backgroundImage: mediaId,
       primaryCtaLabel: "Give locally",
-      primaryCtaHref:
-        variant === "project" ? "/projects/local-project" : "/give",
+      primaryCtaHref: "/#support-our-ministry",
     },
     {
       blockType: "rich-text",
