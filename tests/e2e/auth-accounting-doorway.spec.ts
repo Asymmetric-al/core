@@ -878,6 +878,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expectNoSidewaysScroll(page);
     await capture(page, "mapping-ready", funds);
 
+    await page.setViewportSize({ width: 320, height: 800 });
     await page.addStyleTag({ content: "html { font-size: 200%; }" });
     await expect(choose).toBeVisible();
     expect(await cutOff(funds)).toBe(false);
