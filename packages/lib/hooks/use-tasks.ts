@@ -713,7 +713,10 @@ function useTaskSource(
       };
 
       const changeOne = async (task: Task): Promise<TaskWriteResult> => {
-        if (change !== "delete" && task.status === change.status) {
+        if (
+          change !== "delete" &&
+          (shownTask(task.id) ?? task).status === change.status
+        ) {
           return { saved: true };
         }
 
@@ -740,7 +743,7 @@ function useTaskSource(
 
       try {
         await together(async () => {
-          for (const task of several) {
+          for (const [index, task] of several.entries()) {
             const result = await changeOne(task);
 
             if (result.saved) {
@@ -751,6 +754,12 @@ function useTaskSource(
             unchanged.push({ task, reason, message });
 
             if (reason === "not_set_up") {
+              unchanged.push(
+                ...several
+                  .slice(index + 1)
+                  .map((untried) => ({ task: untried, reason, message })),
+              );
+
               return { refused: true };
             }
           }

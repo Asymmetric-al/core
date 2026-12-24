@@ -56,7 +56,7 @@ export function bulkLeftMessage(
   done: number,
   left: number,
 ): string {
-  return `${partlyDoneMessage(change, done, left)}. ${left} ${left === 1 ? "was" : "were"} not ${change === "delete" ? "deleted" : "changed"}. Check your tasks.`;
+  return `${partlyDoneMessage(change, done, left)}. ${left} may not have been ${change === "delete" ? "deleted" : "changed"}. Check your tasks.`;
 }
 
 export function TaskBulkResult({

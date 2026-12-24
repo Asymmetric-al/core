@@ -148,7 +148,9 @@ async function askReceipts(
 export async function recoverTaskCommands(
   commands: readonly PendingTaskCommand[],
 ): Promise<void> {
-  const answers = await askReceipts(commands);
+  const received = await askReceipts(commands);
+  const pending = new Set(pendingTaskCommands().map(({ key }) => key));
+  const answers = received.filter(({ command }) => pending.has(command.key));
 
   for (const { command, learned } of answers) {
     if (learned === "unknown") {

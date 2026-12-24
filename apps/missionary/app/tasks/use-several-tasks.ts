@@ -137,7 +137,10 @@ export function useSeveralTasks({
         return;
       }
 
-      if (unchanged.some(({ reason }) => reason === "not_set_up")) {
+      if (
+        isShown.current &&
+        unchanged.some(({ reason }) => reason === "not_set_up")
+      ) {
         setResult(null);
 
         return;
@@ -226,6 +229,16 @@ export function useSeveralTasks({
       }
     },
     change: (change: SeveralTasksChange) => run(selected, change),
+    async deleteChosen() {
+      if (running === null && selected.length === 0) {
+        setAsking(false);
+        toast.info("The tasks you chose are no longer in this list.");
+
+        return;
+      }
+
+      await run(selected, "delete");
+    },
     async retry() {
       if (!result) {
         return;

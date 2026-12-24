@@ -73,12 +73,20 @@ const START = [
 let stored: Task[] = [];
 let sent: string[] = [];
 let hold: Promise<void> = Promise.resolve();
+let notSetUp: string | null = null;
 
 function answerWrite(path: string, method: string, body: unknown): Response {
   const id = path.split("/").at(-1);
   const task = stored.find((candidate) => candidate.id === id);
   const { status, expectedVersion } = change.parse(JSON.parse(String(body)));
   sent.push(`${method} ${id} ${status ?? ""} v${expectedVersion}`);
+
+  if (id === notSetUp) {
+    return Response.json(
+      { code: "WORKER_RECORD_NOT_SET_UP", error: "Not set up" },
+      { status: 409 },
+    );
+  }
 
   if (!task) {
     return Response.json(
@@ -163,6 +171,7 @@ beforeEach(() => {
   stored = START;
   sent = [];
   hold = Promise.resolve();
+  notSetUp = null;
   success.mockClear();
   serveWorkspace(
     "missionary-1",
@@ -339,7 +348,7 @@ test.each([
   },
 );
 
-test("a page left during the change says in a lasting message how many were not changed", async () => {
+test("a page left during the change says in a lasting message how many may not have been changed", async () => {
   const warning = vi.spyOn(toast, "warning");
   onTestFinished(() => warning.mockRestore());
   let release: () => void = () => {};
@@ -357,7 +366,7 @@ test("a page left during the change says in a lasting message how many were not 
   await waitFor(() =>
     expect(warning.mock.calls).toEqual([
       [
-        "1 of 2 tasks marked done. 1 was not changed. Check your tasks.",
+        "1 of 2 tasks marked done. 1 may not have been changed. Check your tasks.",
         {
           duration: Infinity,
           action: expect.objectContaining({ label: "Dismiss" }) as unknown,
@@ -365,6 +374,46 @@ test("a page left during the change says in a lasting message how many were not 
       ],
     ]),
   );
+});
+
+test("a page left before the last tasks were tried counts them too", async () => {
+  const warning = vi.spyOn(toast, "warning");
+  onTestFinished(() => warning.mockRestore());
+  let release: () => void = () => {};
+
+  hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  await openAndChoose("Call Anna", "Email Ben", "Thank Cara");
+  notSetUp = "ben";
+  pressFocused("Mark done");
+  cleanup();
+  release();
+  await waitFor(() =>
+    expect(warning.mock.calls.map(([message]) => message)).toEqual([
+      "1 of 3 tasks marked done. 2 may not have been changed. Check your tasks.",
+    ]),
+  );
+  expect(sent).toEqual(["PATCH anna completed v1", "PATCH ben completed v1"]);
+});
+
+test("Delete closes the question when a new read took the chosen tasks away", async () => {
+  const info = vi.spyOn(toast, "info");
+  onTestFinished(() => info.mockRestore());
+  await openAndChoose("Email Ben");
+  pressFocused("Delete");
+  const question = await screen.findByRole("alertdialog");
+  stored = stored.filter(({ id }) => id !== "ben");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Refresh tasks", hidden: true }),
+  );
+  await waitFor(() => expect(screen.queryByText("Email Ben")).toBeNull());
+  fireEvent.click(within(question).getByRole("button", { name: /^Delete/u }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(sent).toEqual([]);
+  expect(info.mock.calls).toEqual([
+    ["The tasks you chose are no longer in this list."],
+  ]);
 });
 
 test("Dismiss on the board gives focus to Add task", async () => {

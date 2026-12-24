@@ -1658,7 +1658,7 @@ export function TasksPageView({
                       several.cancelDelete();
                     }
                   }}
-                  handleDeleteConfirm={() => several.change("delete")}
+                  handleDeleteConfirm={() => several.deleteChosen()}
                 />
               </div>
             </div>

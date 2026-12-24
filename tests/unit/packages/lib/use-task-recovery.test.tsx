@@ -329,6 +329,22 @@ test("an answer that asks to come back later does not use up the five", async ()
   expect(window.sessionStorage).toHaveLength(1);
 });
 
+test("says nothing about a change whose second try succeeded while its receipt was asked for", async () => {
+  const lost = await loseAnswer(await load(HERE));
+  const page = await load(HERE);
+
+  receipt = () => {
+    window.sessionStorage.clear();
+
+    return refusal(503, "LATER");
+  };
+
+  await page.openPage();
+  expect(asked).toEqual([lost]);
+  expect(spoken(page)).toEqual([]);
+  expect(window.sessionStorage).toHaveLength(0);
+});
+
 test("several lost answers are told in one message", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const page = await load(HERE);

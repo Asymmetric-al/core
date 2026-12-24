@@ -600,6 +600,59 @@ test("says which of several tasks were not changed, goes on with the rest, and s
   expect(server.keys.at(-1)).toBe(lost);
 });
 
+test("names every task that was not tried once the worker record turns out not to be set up", async () => {
+  const { server, result } = await shown(several());
+  server.write = ({ path }) =>
+    idOf(path) === "one"
+      ? Response.json({ ok: true })
+      : Response.json(
+          { code: "WORKER_RECORD_NOT_SET_UP", error: "Not set up" },
+          { status: 409 },
+        );
+
+  let unchanged: Awaited<ReturnType<typeof result.current.changeSeveral>> =
+    null;
+
+  await act(async () => {
+    unchanged = await result.current.changeSeveral(
+      result.current.tasks,
+      "delete",
+    );
+  });
+  expect(server.writes.map(({ path }) => idOf(path))).toEqual(["one", "two"]);
+  expect(unchanged).toMatchObject([
+    { task: { id: "two" }, reason: "not_set_up" },
+    { task: { id: "three" }, reason: "not_set_up" },
+  ]);
+});
+
+test("a chosen task that a newer read shows with another status is sent, not taken as done", async () => {
+  const waiting = makeTask({
+    id: "one",
+    row_version: 1,
+    sort_key: 1,
+    status: "waiting",
+  });
+
+  const { server, result } = await shown([waiting]);
+  const chosen = result.current.tasks;
+  const newer: Task = { ...waiting, status: "in_progress", row_version: 2 };
+  server.tasks = [newer];
+  await act(async () => {
+    await result.current.refresh();
+  });
+  await waitFor(() =>
+    expect(result.current.tasks[0]?.status).toBe("in_progress"),
+  );
+  server.write = () => changed(newer);
+  await act(async () => {
+    await expect(
+      result.current.changeSeveral(chosen, { status: "waiting" }),
+    ).resolves.toMatchObject([{ task: { id: "one" }, reason: "changed" }]);
+  });
+  expect(server.writes).toHaveLength(1);
+});
+
 test("a second press while several tasks are being changed sends nothing", async () => {
   const { server, result } = await shown(several());
   server.holdWrites = true;
