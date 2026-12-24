@@ -30,10 +30,10 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const MIGRATION =
-  "supabase/migrations/20270357349000_al2899_sealed_care_cases.sql";
+  "supabase/migrations/20270357339700_al2899_sealed_care_cases.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357349000_al2899_sealed_care_cases.sql";
+  "supabase/migrations/rollback_20270357339700_al2899_sealed_care_cases.sql";
 
 const TABLES = [
   "sealed_care_cases",
