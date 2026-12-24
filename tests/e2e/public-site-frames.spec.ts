@@ -433,6 +433,39 @@ test("hiding the project starter fund keeps the page, removes every Give link wi
   await showFund();
 });
 
+test("an ordinary page whose button gives to a fund stays up without that button while the fund is closed, and has it again once the fund opens", async ({
+  page,
+}) => {
+  const activeDb = requireDb();
+  const { tenant, paths, funds } = requireWorld();
+  const article = page.getByRole("article");
+
+  const visit = async (open: boolean) => {
+    expect((await page.goto(at(paths.fundButton)))?.status()).toBe(200);
+    await expect(
+      article.getByRole("heading", { name: "Every child reads" }),
+    ).toBeVisible();
+    expect(await giveAddresses(article)).toEqual(
+      open ? [`/checkout?fund_id=${funds.org}`] : [],
+    );
+    await expect(article.getByRole("link")).toHaveCount(open ? 1 : 0);
+  };
+
+  await visit(true);
+  await closeFund(activeDb, requireWorld(), funds.org);
+
+  try {
+    await visit(false);
+  } finally {
+    await activeDb.query(
+      "update public.funds set is_active = true where tenant_id = $1 and id = $2",
+      [tenant, funds.org],
+    );
+  }
+
+  await visit(true);
+});
+
 test("a warm page and menu recheck a newly ready tenant domain and leave external links alone", async ({
   page,
 }) => {

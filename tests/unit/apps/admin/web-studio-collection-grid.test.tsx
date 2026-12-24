@@ -265,6 +265,7 @@ function setup({
   publication = {
     status: "ready",
     states: { "1": "public", "2": "older_version_public" },
+    visibility: { "1": "shown", "2": "shown" },
   },
 }: {
   bulk?: NativeCollectionGridProps["bulk"];
@@ -360,11 +361,14 @@ describe("NativeCollectionGrid", () => {
       { id: 2, title: "Shared page", _status: "draft" },
       { id: 3, title: "Pulled page", _status: "published" },
       { id: 4, title: "New page", _status: "published" },
+      { id: 5, title: "Hidden page", _status: "published" },
+      { id: 6, title: "Appeal page", _status: "published" },
+      { id: 7, title: "Unread page", _status: "published" },
     ];
 
     setup({
       docs,
-      totalDocs: 4,
+      totalDocs: 7,
       publication: {
         status: "ready",
         states: {
@@ -372,6 +376,15 @@ describe("NativeCollectionGrid", () => {
           "2": "shared_by_link",
           "3": "withdrawn_automatically",
           "4": "editors_only",
+          "5": "public",
+          "6": "older_version_public",
+          "7": "public",
+        },
+        visibility: {
+          "1": "shown",
+          "2": "shown",
+          "5": "not_shown",
+          "6": "giving_off",
         },
       },
     });
@@ -384,6 +397,9 @@ describe("NativeCollectionGrid", () => {
       "Shared by link",
       "Withdrawn automatically",
       "Editors only",
+      "Not showing to visitors",
+      "Older version public · Giving is off",
+      "Couldn’t check if visitors see it",
     ];
 
     for (const [index, status] of statuses.entries()) {
@@ -399,16 +415,16 @@ describe("NativeCollectionGrid", () => {
 
     setup({
       docs,
-      totalDocs: 4,
-      publication: { status: "unavailable", states: {} },
+      totalDocs: 7,
+      publication: { status: "unavailable", states: {}, visibility: {} },
     });
-    expect(screen.getAllByText("Status unavailable")).toHaveLength(4);
+    expect(screen.getAllByText("Couldn’t check")).toHaveLength(7);
     cleanup();
 
     setup({
       docs,
-      totalDocs: 4,
-      publication: { status: "loading", states: {} },
+      totalDocs: 7,
+      publication: { status: "loading", states: {}, visibility: {} },
     });
     const loading = screen.getByRole("region", { name: "Pages" });
     expect(
@@ -783,7 +799,11 @@ describe("NativeCollectionGrid", () => {
     ];
     view.rerender(
       <PagePublicationContext
-        value={{ status: "ready", states: { "1": "public" } }}
+        value={{
+          status: "ready",
+          states: { "1": "public" },
+          visibility: { "1": "shown" },
+        }}
       >
         <NativeCollectionGrid
           title="Pages"
