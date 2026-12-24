@@ -1,9 +1,8 @@
-import { describe, expect, it, test } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   buildMissionaryPortalSnapshot,
   mapMissionaryTask,
-  monthlyCommittedCents,
 } from "../../../../../packages/api/src/missionary-portal/model";
 
 describe("missionary portal model", () => {
@@ -107,38 +106,18 @@ describe("missionary portal model", () => {
           donor_is_restricted_party: false,
         },
       ],
-      // Monthly support counts each partner's active commitment once,
-      // normalised to a month (as the Partners page does).
-      pledges: [
-        {
-          donor_id: "donor-1",
-          amount: 20_000,
-          currency: "USD",
-          frequency: "monthly",
-          status: "active",
+      monthlySupport: {
+        current: {
+          giver_count: 3,
+          monthly: [{ currency: "usd", cents: 30_000 }],
         },
-        {
-          donor_id: "donor-1",
-          amount: 9000,
-          currency: "USD",
-          frequency: "monthly",
-          status: "active",
+        paused: {
+          giver_count: 1,
+          monthly: [{ currency: "eur", cents: 500 }],
         },
-        {
-          donor_id: "donor-2",
-          amount: 30_000,
-          currency: "USD",
-          frequency: "quarterly",
-          status: "active",
-        },
-        {
-          donor_id: "donor-2",
-          amount: 50_000,
-          currency: "USD",
-          frequency: "monthly",
-          status: "cancelled",
-        },
-      ],
+        uncollected: { giver_count: 2, monthly: null },
+        named_donor_ids: ["donor-1"],
+      },
       tasks: [
         {
           id: "task-1",
@@ -192,8 +171,14 @@ describe("missionary portal model", () => {
       goalCurrency: null,
       raisedCents: null,
       recurringCurrency: "USD",
-      // $200 monthly + $300 quarterly ($100/month) committed.
       recurringMonthlyCents: 30_000,
+      monthlyPartnerCount: 3,
+      unnamedMonthlyPartnerCount: 2,
+      pausedSupport: {
+        partnerCount: 1,
+        monthly: [{ currency: "eur", cents: 500 }],
+      },
+      uncollectedSupport: { partnerCount: 2, monthly: null },
       percentFunded: null,
       // Lapsed partners aren't counted as active.
       activeDonorCount: 1,
@@ -215,6 +200,10 @@ describe("missionary portal model", () => {
       frequency: "monthly",
       tags: ["church"],
       hasActivePledge: true,
+    });
+    expect(snapshot.donorRelationships[1]).toMatchObject({
+      id: "donor-2",
+      hasActivePledge: false,
     });
     expect(Object.keys(snapshot.donorRelationships[0] ?? {})).not.toEqual(
       expect.arrayContaining(["notes", "address", "score"]),
@@ -288,50 +277,4 @@ describe("mapMissionaryTask legacy values", () => {
       "none",
     );
   });
-});
-
-describe("monthlyCommittedCents", () => {
-  // Weekly and every-two-weeks pledges are supported schedules; leaving them
-  // out would understate committed support.
-  it("counts weekly and every-two-weeks pledges at their monthly rate", () => {
-    expect(
-      monthlyCommittedCents([
-        {
-          donor_id: "a",
-          amount: 1200,
-          currency: "USD",
-          frequency: "weekly",
-          status: "active",
-        },
-        {
-          donor_id: "b",
-          amount: 2400,
-          currency: "USD",
-          frequency: "biweekly",
-          status: "active",
-        },
-        {
-          donor_id: "c",
-          amount: 5000,
-          currency: "USD",
-          frequency: "monthly",
-          status: "active",
-        },
-      ]),
-    ).toBe(5200 + 5200 + 5000);
-  });
-});
-
-test("rounds the exact combined biweekly support once", () => {
-  expect(
-    monthlyCommittedCents(
-      ["a", "b", "c"].map((donor_id) => ({
-        donor_id,
-        amount: 1001,
-        currency: "USD",
-        frequency: "biweekly",
-        status: "active",
-      })),
-    ),
-  ).toBe(6507);
 });

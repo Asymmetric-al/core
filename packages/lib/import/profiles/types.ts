@@ -70,6 +70,7 @@ interface ImportFileCheckFacts extends ImportFileFacts {
 
 export interface ImportFileAccepted extends ImportFileCheckFacts {
   readonly ok: true;
+  readonly type: ImportTextFileType;
   readonly target: ImportTargetProfile;
 }
 

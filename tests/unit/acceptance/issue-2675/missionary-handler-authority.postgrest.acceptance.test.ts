@@ -53,6 +53,7 @@ function request(method: string, path: string, body?: unknown) {
   const token = tokens.get(caller);
 
   const headers = new Headers({
+    "idempotency-key": randomUUID(),
     "x-asym-role-class": role,
     "x-asym-name-tenant": selected.tenant,
     "x-asym-name-generation": "1",
@@ -101,6 +102,15 @@ describe.skipIf(!configured)(
       url: process.env.NEXT_PUBLIC_SUPABASE_URL,
       key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     };
+
+    async function versionOf(taskId: string) {
+      const { rows } = await db.query(
+        "select row_version from public.missionary_tasks where id = $1",
+        [taskId],
+      );
+
+      return z.object({ row_version: z.number() }).parse(rows[0]).row_version;
+    }
 
     async function createAuthUser(): Promise<{ id: string; token: string }> {
       const credentials = {
@@ -319,11 +329,10 @@ describe.skipIf(!configured)(
 
               const body = await json(
                 await task.PATCH(
-                  request(
-                    "PATCH",
-                    `/api/missionary/tasks/${scope.task}`,
-                    patch,
-                  ),
+                  request("PATCH", `/api/missionary/tasks/${scope.task}`, {
+                    ...patch,
+                    expectedVersion: await versionOf(scope.task),
+                  }),
                   { params: Promise.resolve({ taskId: scope.task }) },
                 ),
                 200,
@@ -392,7 +401,10 @@ describe.skipIf(!configured)(
           (
             await json(
               await task.PATCH(
-                request("PATCH", `${path}/${org.task}`, { title: "retained" }),
+                request("PATCH", `${path}/${org.task}`, {
+                  title: "retained",
+                  expectedVersion: await versionOf(org.task),
+                }),
                 { params: Promise.resolve({ taskId: org.task }) },
               ),
               200,
@@ -470,6 +482,7 @@ describe.skipIf(!configured)(
               await task.PATCH(
                 request("PATCH", `/api/missionary/tasks/${org.task}`, {
                   title: "edited",
+                  expectedVersion: await versionOf(org.task),
                 }),
                 params,
               ),
@@ -608,9 +621,14 @@ describe.skipIf(!configured)(
 
         await expect(
           json(
-            await task.DELETE(request("DELETE", `${taskPath}/${created.id}`), {
-              params: Promise.resolve({ taskId: created.id }),
-            }),
+            await task.DELETE(
+              request("DELETE", `${taskPath}/${created.id}`, {
+                expectedVersion: 1,
+              }),
+              {
+                params: Promise.resolve({ taskId: created.id }),
+              },
+            ),
             200,
           ),
         ).resolves.toEqual({ success: true });
@@ -670,6 +688,7 @@ describe.skipIf(!configured)(
           await task.PATCH(
             request("PATCH", `/api/missionary/tasks/${org.task}`, {
               title: "wrong",
+              expectedVersion: 1,
             }),
             params,
           ),

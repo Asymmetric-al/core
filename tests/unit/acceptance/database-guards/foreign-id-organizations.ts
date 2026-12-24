@@ -50,6 +50,8 @@ export type Organization = {
   unfilled: string[];
 };
 
+const importPlan = JSON.stringify({ schemaVersion: 2, rowCount: 1 });
+
 const WITH_THE_ACTIVE_LAUNCH = "Zephyrine";
 
 const hexDigest = () => `${randomUUID()}${randomUUID()}`.replaceAll("-", "");
@@ -276,6 +278,12 @@ const image = ({ marker }: Organization): Row => ({
   height: 10,
 });
 
+const importStaging = (rows: Organization["rows"]) => ({
+  environment: "preview",
+  import_id: rows.get("public.imports_migration_imports")?.id,
+  retention_class: "run_staging",
+});
+
 const EXPLICIT = new Map<string, (organization: Organization) => Row>(
   Object.entries({
     "authz.assignment_legal_entity_grants": ({ staff: holder }) => ({
@@ -479,11 +487,44 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       gate_id: "sweep_gate",
       evidence_reference: `${marker}/evidence`,
     }),
+    "public.imports_migration_import_steps": () => ({
+      ...runEvidence,
+      step: "draft_started",
+    }),
+    "public.imports_migration_imports": () => ({
+      ...runEvidence,
+      kind: "people_import",
+      retention_class: "import_draft",
+    }),
+    "public.imports_migration_mapping_versions": ({ rows }) => ({
+      ...importStaging(rows),
+      separator: ",",
+      columns: "[]",
+    }),
+    "public.imports_migration_plan_revisions": ({ rows }) => ({
+      ...importStaging(rows),
+      mapping_version: 1,
+      schema_version: 2,
+      content: importPlan,
+      content_sha256: createHash("sha256").update(importPlan).digest("hex"),
+    }),
+    "public.imports_migration_row_outcomes": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      outcome: "not_added",
+      reason_code: "sweep_reason",
+    }),
     "public.imports_migration_source_namespaces": ({ marker }) => ({
       ...runEvidence,
       source_system: "sweep_source",
       installation: marker,
       mode: "live",
+    }),
+    "public.imports_migration_staged_rows": ({ rows }) => ({
+      ...importStaging(rows),
+      plan_revision: 1,
+      planned: "new",
+      content: JSON.stringify({ ordinal: 1, disposition: "proposed" }),
     }),
     "public.imports_migration_switch_changes": ({ marker, operator }) => ({
       ...runEvidence,
@@ -906,6 +947,17 @@ const releaseHead = ({ rows }: Organization, name: string): Row => {
 };
 
 const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
+  [
+    "people import switch",
+    "public.imports_migration_switch_changes",
+    ({ operator }) => ({
+      ...runEvidence,
+      target: "people_import",
+      was_on: false,
+      is_on: true,
+      operator_id: operator.user,
+    }),
+  ],
   ["missionary photo", "public.media_assets", image],
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],
@@ -995,6 +1047,19 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     (organization) => ({
       ...EXPLICIT.get("public.missionary_tasks")?.(organization),
       title: `${organization.marker} other task`,
+    }),
+  ],
+  [
+    "task receipt",
+    "public.crm_command_logs",
+    ({ rows, missionary }) => ({
+      actor_user_id: missionary.user,
+      idempotency_key: randomUUID(),
+      request_id: randomUUID(),
+      action: "missionary.task.edit",
+      resource_type: "missionary_task",
+      resource_id: rows.get("other task")?.id,
+      status: "succeeded",
     }),
   ],
   [

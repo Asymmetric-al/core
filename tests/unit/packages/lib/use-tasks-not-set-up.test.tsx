@@ -26,7 +26,7 @@ test("a task change or removal that meets the not-set-up answer turns the page t
   for (const change of [
     (view: ReturnType<typeof useTasks>) => view.completeTask(TASK.id),
     (view: ReturnType<typeof useTasks>) => view.reopenTask(TASK.id),
-    (view: ReturnType<typeof useTasks>) => view.deleteTask(TASK.id),
+    (view: ReturnType<typeof useTasks>) => view.deleteTask(TASK),
     (view: ReturnType<typeof useTasks>) =>
       view.moveTask(TASK.id, "in_progress", 0),
   ]) {
@@ -52,7 +52,7 @@ test("WP7 1e, issue 2835 point 2: a read that started before a refusal does not 
   const { result } = renderTasks();
   await waitFor(() => expect(server.heldReads).toHaveLength(1));
   await act(async () => {
-    await result.current.deleteTask(TASK.id);
+    await result.current.deleteTask(TASK);
   });
   expect(result.current.notSetUp).toBe(true);
   await act(async () => {

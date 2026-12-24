@@ -316,6 +316,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     new RegExp(fixtureIds.entity),
   ),
   read("member_care_directory_rows", organization, ["care"], WORKER_PHOTO),
+  read("missionary_monthly_support", "", ["worker"], NOT_ZERO),
   read("missionary_own_donor_activities", list("donorRecord"), ["worker"]),
   read("missionary_own_follower_requests", "", ["worker"]),
   read("missionary_own_legacy_adjustments", list("legacyDonation"), ["worker"]),
@@ -498,6 +499,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   missionary_own_tasks: "a worker's own to-do list",
   missionary_task_counts: "how many of a worker's own tasks are open or late",
   missionary_task_page: "one page of a worker's own to-do list",
+  missionary_task_receipt:
+    "what a worker's own saved to-do change did, and that to-do",
   organization_fund_fixed_codes:
     "the ids of the caller's funds whose code can no longer change",
   organization_website_host: "the organization's public web address",

@@ -34,6 +34,7 @@ function makeTask(id: string, title: string, sortKey: number): Task {
     status: "not_started",
     priority: "none",
     sort_key: sortKey,
+    row_version: 1,
     is_auto_generated: false,
     created_at: "2026-10-05T00:00:00Z",
     updated_at: "2026-10-05T00:00:00Z",
@@ -116,11 +117,16 @@ beforeEach(() => {
       throw new Error(`Unexpected request ${init.method} ${path}`);
     }
 
-    if (init.body === JSON.stringify({ status: "completed" })) {
+    if (
+      init.body === JSON.stringify({ status: "completed", expectedVersion: 1 })
+    ) {
       return saveStatus(tasks.completeTask(found.id));
     }
 
-    if (init.body === JSON.stringify({ status: "not_started" })) {
+    if (
+      init.body ===
+      JSON.stringify({ status: "not_started", expectedVersion: 1 })
+    ) {
       return saveStatus(tasks.reopenTask(found.id));
     }
 

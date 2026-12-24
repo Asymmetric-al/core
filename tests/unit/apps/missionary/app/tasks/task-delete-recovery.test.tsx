@@ -101,7 +101,31 @@ test("keeps the same task confirmation open with an error when deletion returns 
     "Could not delete this task",
   );
   expect(screen.getByRole("alertdialog", { name: "Delete task" })).toBe(dialog);
-  expect(tasks.deleteTask).toHaveBeenCalledExactlyOnceWith(task.id);
+  expect(tasks.deleteTask).toHaveBeenCalledExactlyOnceWith(task);
+});
+
+test("shows the answer's own words, and closes when the task was changed", async () => {
+  const unknown =
+    "We couldn’t tell whether this task was deleted. Try again: that is safe.";
+
+  tasks.deleteTask.mockResolvedValueOnce({
+    saved: false,
+    reason: "failed",
+    message: unknown,
+  });
+  await renderLoaded(<TasksPage />);
+  const { dialog } = await openDeleteConfirmation();
+  const confirm = within(dialog).getByRole("button", { name: "Delete task" });
+  fireEvent.click(confirm);
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(unknown);
+
+  tasks.deleteTask.mockResolvedValueOnce({
+    saved: false,
+    reason: "changed",
+    message: "Changed",
+  });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
 
 test.each(["false", "rejection", "throw"])(
@@ -135,7 +159,7 @@ test.each(["false", "rejection", "throw"])(
       within(dialog).getByRole("button", { name: "Delete task" }),
     );
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(tasks.deleteTask.mock.calls).toEqual([[task.id], [task.id]]);
+    expect(tasks.deleteTask.mock.calls).toEqual([[task], [task]]);
     expect(tasks.completeTask).not.toHaveBeenCalled();
     expect(tasks.reopenTask).not.toHaveBeenCalled();
     expect(tasks.moveTask).not.toHaveBeenCalled();

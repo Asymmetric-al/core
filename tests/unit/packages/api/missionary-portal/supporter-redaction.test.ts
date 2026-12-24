@@ -1,3 +1,4 @@
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 import type { MissionaryDonorSourceRow } from "../../../../../packages/api/src/missionary-portal/donors";
 import type { MissionaryPortalTaskRow } from "../../../../../packages/api/src/missionary-portal/model";
 import { isObjectValue } from "../../../../../packages/auth/guards";
@@ -208,6 +209,7 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
   const build = (donor: MissionaryDonorSourceRow) =>
     buildMissionaryDonorRows({
       workerId: caller,
+      monthlyDonorIds: [],
       donors: [
         { ...donor, has_gift_history: true },
         { ...sageDonor, has_gift_history: true },
@@ -364,6 +366,7 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
         gift("gift-unread", "donor-not-read", 4444),
       ],
       donors: [rookDonor, sageDonor],
+      monthlySupport: NO_MONTHLY_SUPPORT,
       tasks: [
         taskFor("task-rook", embedOf(rookDonor)),
         taskFor("task-sage", embedOf(sageDonor)),

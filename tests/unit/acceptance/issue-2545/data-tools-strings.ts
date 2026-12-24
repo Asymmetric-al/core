@@ -2,6 +2,13 @@ import { importFileTooLargeText } from "@asym/lib/import/profiles";
 
 import { DATA_TOOLS_LEVELS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { DATA_TOOLS_WORDS } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
+import {
+  addPeople,
+  IMPORT_WORDS,
+  KIND_WORDS,
+  PROBLEM_WORDS,
+  STATUS_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { DATA_TOOLS_DESTINATION } from "../../../../packages/config/data-tools";
 import type { DataToolsString } from "./copy-rules";
@@ -28,6 +35,15 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     text: description,
   })),
   ...Object.values(DATA_TOOLS_WORDS).map((text) => ({ text })),
+  ...[KIND_WORDS, STATUS_WORDS, IMPORT_WORDS].flatMap((words) =>
+    Object.values(words).map((text) => ({ text })),
+  ),
+  ...Object.values(PROBLEM_WORDS).flatMap(({ happened, nextStep }) => [
+    { text: happened },
+    { text: nextStep },
+  ]),
+  { text: addPeople(1) },
+  { text: addPeople(1200) },
   ...[
     navigation.title,
     ...(navigation.keywords ?? []),

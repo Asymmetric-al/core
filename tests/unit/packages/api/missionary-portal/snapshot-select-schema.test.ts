@@ -9,6 +9,7 @@ import {
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 const MIGRATIONS = path.resolve(
   import.meta.dirname,
@@ -151,7 +152,6 @@ function recordingClient(selects: Map<string, string[]>) {
     ["missionary_posted_gift_history", "posted_gift_effective_lines"],
     ["posted_gift_effective_lines_for_tenant", "posted_gift_effective_lines"],
     ["missionary_own_legacy_gifts", "donations"],
-    ["missionary_own_pledge_rows", "donor_pledges"],
   ]);
 
   return createFakeSupabaseClient(async (input) => {
@@ -160,6 +160,10 @@ function recordingClient(selects: Map<string, string[]>) {
 
     if (name === "missionary_task_page") {
       return Response.json({ tasks: [], next: null });
+    }
+
+    if (name === "missionary_monthly_support") {
+      return Response.json(NO_MONTHLY_SUPPORT);
     }
 
     const table = url.pathname.includes("/rpc/") ? tables.get(name) : name;
