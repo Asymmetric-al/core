@@ -242,7 +242,6 @@ const tables = new Set([
   "posts",
   "donations",
   "posted_gifts",
-  "donor_activities",
   "donor_merge_candidates",
   "contribution_approval_policies",
   "donor_avatar_uploads",
@@ -271,6 +270,8 @@ const functions = new Set([
   "staff_donor_intake_gifts",
   "staff_donor_legacy_gifts",
   "admin_missionary_directory_rows",
+  "staff_donor_activities",
+  "staff_pledge_givers",
 ]);
 
 afterEach(() => {
@@ -818,36 +819,27 @@ describe("missionary handler delegation", () => {
     });
   });
 
-  it.each(["donor_activities", "missionaries"])(
+  it.each(["staff_donor_activities", "admin_missionary_directory_rows"])(
     "preserves staff read refusal on %s",
-    async (table) => {
+    async (reader) => {
       fake.role = "staff";
       fake.tableReply.mockImplementation((name: string) => {
-        if (name === table) {
-          return query(null, {
-            code: "42501",
-            message: "Insufficient privilege",
-          });
-        }
-
         if (name === "donors") {
           return query({ id });
         }
 
         return query(name === "contribution_approval_policies" ? null : []);
       });
-
-      if (table === "missionaries") {
-        fake.rpcReply.mockReturnValue({
-          data: null,
-          error: { code: "42501", message: "Insufficient privilege" },
-        });
-      }
+      fake.rpcReply.mockImplementation((name: string) =>
+        name === reader
+          ? query(null, { code: "42501", message: "Insufficient privilege" })
+          : query([]),
+      );
 
       expectedToken = "staff-fixture";
 
       const response =
-        table === "missionaries"
+        reader === "admin_missionary_directory_rows"
           ? await adminDirectory.GET(
               new NextRequest("https://app.test/api/admin/missionaries", {
                 headers: callerHeaders(caller(), "staff-fixture"),
@@ -855,14 +847,12 @@ describe("missionary handler delegation", () => {
             )
           : await crm.GET(crmRequest(id));
 
-      const read = table === "missionaries" ? observed.rpc : observed.from;
-
-      const expectedArgs =
-        table === "missionaries"
-          ? ["admin_missionary_directory_rows", { p_limit: 50, p_offset: 0 }]
-          : [table];
-
-      expect(read).toHaveBeenCalledWith(...expectedArgs);
+      expect(observed.rpc).toHaveBeenCalledWith(
+        reader,
+        reader === "admin_missionary_directory_rows"
+          ? { p_limit: 50, p_offset: 0 }
+          : { p_donor_id: id, p_limit: 51 },
+      );
 
       expect(response.status).toBe(403);
       const body: unknown = await response.json();

@@ -45,9 +45,14 @@ const session = {
   user: { id: USER },
 };
 
-const state = new NextRequest("https://admin.example.test/web-studio");
+const state = new NextRequest("https://admin.example.test/web-studio", {
+  headers: { host: "admin.example.test" },
+});
+
 let expireAfterAdmission = false;
 let userReads = 0;
+let openFunds: ReadonlySet<string> | null = new Set();
+let fundReads: string[] = [];
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Preview resolves the editor assignment and Payload headers from one Next request. The unit render has no request cookie store.
 vi.mock("next/headers", () => ({
@@ -76,6 +81,8 @@ async function installSession() {
   );
   expireAfterAdmission = false;
   userReads = 0;
+  openFunds = new Set();
+  fundReads = [];
   const unexpected: string[] = [];
   onTestFinished(() => expect(unexpected).toEqual([]));
   vi.stubGlobal(
@@ -131,6 +138,34 @@ async function installSession() {
               is_tenant_admin: false,
             },
           ]);
+        }
+
+        if (
+          call ===
+          "POST https://studio.example.test/rest/v1/rpc/web_studio_publish_hosts"
+        ) {
+          return Response.json([{ host: "give.alpha.example" }]);
+        }
+
+        if (
+          call ===
+          "POST https://studio.example.test/rest/v1/rpc/web_studio_fund_subject"
+        ) {
+          const { p_fund_id: fund } = z
+            .strictObject({ p_tenant_id: z.literal(TA), p_fund_id: z.string() })
+            .parse(await request.json());
+
+          fundReads.push(fund);
+
+          if (!openFunds) {
+            return Response.json({ message: "down" }, { status: 500 });
+          }
+
+          return Response.json(
+            openFunds.has(fund)
+              ? [{ id: fund, public_name: "Fund", is_active: true }]
+              : [],
+          );
         }
       }
 
@@ -388,6 +423,70 @@ describe("Web Studio private preview page", () => {
     expect(document.activeElement).toBe(give);
     more.focus();
     expect(document.activeElement).toBe(more);
+  });
+
+  describe("FR-80: the preview shows the buttons visitors will get", () => {
+    const FUND = "77777777-7777-4777-8777-777777777777";
+    const OTHER_FUND = "78888888-8888-4888-8888-888888888888";
+    const note = /couldn’t check whether the funds/;
+
+    const show = async (...actions: [label: string, href: string][]) => {
+      fixture.findByID.mockResolvedValue({
+        id: "page-1",
+        title: "School",
+        family: "project",
+        fundId: FUND,
+        layout: actions.map(([buttonLabel, buttonHref]) => ({
+          blockType: "call-to-action",
+          headline: `About ${buttonLabel}`,
+          buttonLabel,
+          buttonHref,
+        })),
+      });
+      await renderPreview();
+    };
+
+    it("shows an open fund's button with its checkout", async () => {
+      openFunds = new Set([FUND]);
+      await show(["Give", "/give"], ["Donate", "/give"]);
+
+      expect(screen.getByRole("button", { name: "Give" })).toBeTruthy();
+      expect(
+        screen.getByText(`Links to /checkout?fund_id=${FUND}`),
+      ).toBeTruthy();
+      expect(screen.getByText("Links to /give")).toBeTruthy();
+      expect(screen.queryByText(note)).toBeNull();
+      expect(fundReads).toEqual([FUND]);
+    });
+
+    it("hides every button to a closed fund, however it is written, and keeps the block and the other buttons", async () => {
+      openFunds = new Set([OTHER_FUND]);
+      await show(
+        ["Give", "/give"],
+        ["Closed", `https://give.alpha.example/checkout?fund_id=${FUND}`],
+        ["Partner", `https://partner.example/checkout?fund_id=${FUND}`],
+        ["Other", `/checkout?fund_id=${OTHER_FUND.toUpperCase()}`],
+        ["Read", "/about"],
+      );
+
+      expect(
+        ["Give", "Closed", "Partner", "Other", "Read"].filter((name) =>
+          screen.queryByRole("button", { name }),
+        ),
+      ).toEqual(["Partner", "Other", "Read"]);
+      expect(screen.getByText("About Give")).toBeTruthy();
+      expect(screen.getByText("About Closed")).toBeTruthy();
+      expect(screen.queryByText(note)).toBeNull();
+      expect([...fundReads].sort()).toEqual([FUND, OTHER_FUND].sort());
+    });
+
+    it("keeps the button and says so when the fund could not be checked", async () => {
+      openFunds = null;
+      await show(["Give", "/give"]);
+
+      expect(screen.getByRole("button", { name: "Give" })).toBeTruthy();
+      expect(screen.getByText(note)).toBeTruthy();
+    });
   });
 
   it.each(["published", undefined])(

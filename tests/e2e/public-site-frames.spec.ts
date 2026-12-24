@@ -483,3 +483,51 @@ test("a warm page and menu recheck a newly ready tenant domain and leave externa
 
   await check(true);
 });
+
+for (const { starter, path, target, place } of [
+  {
+    starter: "standard",
+    path: () => requireWorld().paths.untouchedStandard,
+    target: () => "/#support-our-ministry",
+    place: (page: Page) =>
+      page
+        .locator("#support-our-ministry")
+        .getByRole("link", { name: `Give to ${FRAME_WORDS.orgFund}` }),
+  },
+  {
+    starter: "missionary",
+    path: () => requireWorld().paths.untouchedMissionary,
+    target: () => `/checkout?missionary_id=${requireWorld().worker}`,
+    place: (page: Page) => page.getByLabel("Amount (USD)"),
+  },
+  {
+    starter: "project",
+    path: () => requireWorld().paths.organization,
+    target: () => `/checkout?fund_id=${requireWorld().funds.org}`,
+    place: (page: Page) => page.getByLabel("Amount (USD)"),
+  },
+]) {
+  test(`both Give buttons of a ${starter} page published as its starter wrote it lead somewhere a visitor can give`, async ({
+    page,
+  }) => {
+    await stubStripeAtTheNetwork(page);
+
+    const give = page
+      .getByRole("article")
+      .getByRole("link", { name: "Give", exact: true });
+
+    for (const button of [0, 1]) {
+      expect((await page.goto(at(path())))?.status()).toBe(200);
+      await expect(give).toHaveCount(2);
+      await give.nth(button).click();
+      await expect(page).toHaveURL(at(target()));
+      await expect(place(page)).toBeInViewport();
+      await expect(
+        page.getByRole("heading", { name: "Page not found" }),
+      ).toHaveCount(0);
+    }
+
+    await page.goto("about:blank");
+    expect((await page.goto(at(target())))?.status()).toBe(200);
+  });
+}

@@ -113,5 +113,6 @@ export function subscriptionApplyArgs(eventId: string, attempt: number) {
 export const PAYMENT_EVENT_LEASE_SECONDS = 30;
 export const PAYMENT_EVENT_RETRY_DELAY_SECONDS = 60;
 export const INVOICE_READ_TIMEOUT_MS = 8000;
+export const ACCOUNT_READ_DEADLINE_MS = 10_000;
 export const ACCOUNT_BUSY_WAIT_MS = 5000;
 export const PAYMENT_EVENT_REQUEST_BUDGET_MS = 10_000;

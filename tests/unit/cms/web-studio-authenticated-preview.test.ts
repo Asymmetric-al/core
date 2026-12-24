@@ -33,10 +33,16 @@ describe("authenticated Web Studio preview helpers (D-18: WP6 part 2b leaves pag
         layout: [
           {
             blockType: "call-to-action",
-            // oxlint-disable-next-line no-script-url -- AL-2728: Project preview must route the CTA through the fund despite the script target.
-            buttonHref: "javascript:alert(1)",
+            buttonHref: "/give",
             buttonLabel: "Give",
             headline: "Water Project",
+          },
+          {
+            blockType: "call-to-action",
+            // oxlint-disable-next-line no-script-url -- AL-2728: Project preview must drop a script target, whatever the button is called.
+            buttonHref: "javascript:alert(1)",
+            buttonLabel: "Give",
+            headline: "Unsafe",
           },
         ],
         family: "project",
@@ -51,6 +57,7 @@ describe("authenticated Web Studio preview helpers (D-18: WP6 part 2b leaves pag
       expect.objectContaining({
         buttonHref: "/checkout?fund_id=123e4567-e89b-42d3-a456-426614174222",
       }),
+      expect.objectContaining({ headline: "Unsafe", buttonHref: null }),
     ]);
   });
 

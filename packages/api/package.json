@@ -129,6 +129,8 @@
     "./admin/contribution-shared": "./src/admin/contribution-shared/index.ts",
     "./admin/contribution-operations": "./src/admin/contribution-operations/index.ts",
     "./admin/contribution-operations/answers": "./src/admin/contribution-operations/answers.ts",
+    "./admin/contribution-operations/approval-policy": "./src/admin/contribution-operations/approval-policy.ts",
+    "./admin/contribution-operations/approval-policy-answer": "./src/admin/contribution-operations/approval-policy-answer.ts",
     "./admin/contribution-operations/catalog": "./src/admin/contribution-operations/catalog.ts",
     "./admin/contribution-operations/route": "./src/admin/contribution-operations/route.ts",
     "./admin/contribution-operations/types": "./src/admin/contribution-operations/types.ts",
