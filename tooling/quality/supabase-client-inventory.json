@@ -5784,7 +5784,7 @@
   {
     "file": "tests/unit/acceptance/issue-1041/accounting-doorway-harness.ts",
     "scope": "test",
-    "line": 98,
+    "line": 103,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
