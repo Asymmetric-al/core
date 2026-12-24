@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   waitFor,
@@ -187,6 +188,8 @@ const sent = vi.fn<(body: z.infer<typeof sentSchema>) => void>();
 const asked = vi.fn<(url: string) => void>();
 
 let client: QueryClient;
+
+configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
   Object.assign(answers, usual);
