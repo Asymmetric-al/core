@@ -95,7 +95,7 @@ export async function loadFieldPolicies({
     .is("tenant_id", null);
 
   if (error) {
-    throw new Error("Unable to load field policies");
+    throw new Error("Unable to load field policies", { cause: error });
   }
 
   const duplicates = new Set<string>();

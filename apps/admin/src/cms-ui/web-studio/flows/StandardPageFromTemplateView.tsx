@@ -18,6 +18,7 @@ import { z } from "zod";
 import { runDetached } from "../../../../lib/detached";
 import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
+import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
 import { useRouter, useSearchParams } from "../routing";
 import { useStudioSites } from "../sites/studio-sites";
 import { slugFromTitle } from "./slug";
@@ -83,6 +84,7 @@ function StandardPageFromTemplateViewContent() {
   const [chosenSite, setChosenSite] = useState("");
   const [reference, setReference] = useState(missionaryParam);
   const [slugEdited, setSlugEdited] = useState(false);
+  const [isCreated, setIsCreated] = useState(false);
   const fieldErrors = useStudioFieldErrors(FIELD_IDS);
   const [onlyTemplate] = STUDIO_TEMPLATES;
 
@@ -237,6 +239,7 @@ function StandardPageFromTemplateViewContent() {
       const draft = draftResponseSchema.safeParse(body).data;
 
       if (draft && draft.id !== 0 && draft.id !== "" && draft.collectionSlug) {
+        setIsCreated(true);
         router.push(
           appPathname(
             formatAdminURL({
@@ -250,6 +253,10 @@ function StandardPageFromTemplateViewContent() {
   });
 
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
+
+  const hasTypedText = useSelector(form.store, ({ values }) =>
+    Boolean(values.title.trim() || values.slug.trim()),
+  );
 
   let siteFieldNote = null;
 
@@ -285,6 +292,9 @@ function StandardPageFromTemplateViewContent() {
         runDetached(form.handleSubmit());
       }}
     >
+      <DocumentLeaveGuard
+        isUnsaved={family === "standard" && hasTypedText && !isCreated}
+      />
       <StudioTemplateField
         id={FIELD_IDS.template}
         preselectedTemplateId={templateParam}

@@ -543,6 +543,15 @@ function safeErrorCode(chain: Iterable<object>): string | null {
   return null;
 }
 
+const CALLER_REFUSAL_STATUSES = new Set([401, 403, 409]);
+
+export function isCallerRefusal(error: ApiHttpError): boolean {
+  return (
+    CALLER_REFUSAL_STATUSES.has(error.status) ||
+    /^PGRST30\d$/.test(safeErrorCode(errorCauses(error)) ?? "")
+  );
+}
+
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Extract only allowlisted names and codes even when a provider throws a primitive or a plain object. AL-2728
 export function logApiError(operation: string, error: unknown): void {
   console.error(`[${operation}] Request failed`, {
