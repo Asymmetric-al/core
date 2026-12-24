@@ -1202,7 +1202,7 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
     ...row,
   });
 
-  function seedHeads() {
+  function seedHeads(docUpdatedAt: string | null = null) {
     const filters: Record<string, string> = {};
 
     mocks.rpc.mockResolvedValue({
@@ -1257,7 +1257,11 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
             { id: R_LIVE, reach: "listed", doc_version_id: V_LIVE },
             { id: R_OLDER, reach: "listed", doc_version_id: V_OLDER_SOURCE },
             { id: R_LINKED, reach: "link_only", doc_version_id: V_LINKED },
-          ].map((release) => ({ ...release, published_at: publishedAt })),
+          ].map((release) => ({
+            ...release,
+            doc_updated_at: docUpdatedAt,
+            published_at: publishedAt,
+          })),
           error: null,
         };
       }
@@ -1318,9 +1322,33 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
     });
     expect(findVersions).toHaveBeenCalledWith(
       expect.objectContaining({
-        select: { parent: true, updatedAt: true },
+        select: { parent: true, updatedAt: true, version: { updatedAt: true } },
       }),
     );
+  });
+
+  it("AL-2671: a page published from its first save is not an older version, though Payload stamps that version a moment after the page", async () => {
+    seedHeads(savedAt);
+    const req = await makeReq(url(LIVE), "GET");
+
+    const findVersions = vi.fn().mockResolvedValue({
+      docs: [
+        {
+          id: V_LIVE,
+          parent: LIVE,
+          updatedAt: "2026-12-16T10:00:00.139Z",
+          version: { updatedAt: savedAt },
+        },
+      ],
+    });
+
+    req.payload.findVersions = findVersions;
+
+    const response = await webStudioPagePublicationEndpoint.handler(req);
+    await expect(response.json()).resolves.toEqual({
+      states: { [LIVE]: "public" },
+      visibility: { [LIVE]: "shown" },
+    });
   });
 
   it("omits missing and malformed Payload versions instead of assuming a live page is current", async () => {

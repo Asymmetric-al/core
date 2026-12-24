@@ -6,6 +6,8 @@ import { z } from "zod";
 
 import { isCallable, isString } from "../../lib/value-guards";
 
+import { pageVersionSave } from "./ports/service-port";
+
 import type { CoreSession } from "./tenancy/core-session";
 import type {
   PagePublicationState,
@@ -23,7 +25,6 @@ const uuid = z.guid().toLowerCase();
 const latestPageVersionSchema = z.object({
   id: uuid,
   parent: z.union([uuid, z.object({ id: uuid })]),
-  updatedAt: z.iso.datetime({ offset: true }),
 });
 
 async function readLatestPageVersions(
@@ -43,7 +44,7 @@ async function readLatestPageVersions(
       overrideAccess: false,
       pagination: false,
       req,
-      select: { parent: true, updatedAt: true },
+      select: { parent: true, updatedAt: true, version: { updatedAt: true } },
       user: req.user,
       where: {
         and: [
@@ -57,12 +58,13 @@ async function readLatestPageVersions(
     return new Map(
       result.docs.flatMap((doc) => {
         const parsed = latestPageVersionSchema.safeParse(doc);
+        const updatedAt = pageVersionSave.parse(doc);
 
-        if (!parsed.success) {
+        if (!parsed.success || updatedAt === null) {
           return [];
         }
 
-        const { parent, id, updatedAt } = parsed.data;
+        const { parent, id } = parsed.data;
         const parentId = isString(parent) ? parent : parent.id;
 
         return [[parentId, { id, updatedAt }]];

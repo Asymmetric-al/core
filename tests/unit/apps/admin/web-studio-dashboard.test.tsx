@@ -190,7 +190,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
         .find((collection) => collection.slug === "pages"),
     ).toMatchObject({ total: 14, editorsOnly: 11, editorsOnlyFailed: false });
     expect(
-      fixture.count.mock.calls.flatMap(([{ where }]) => where ?? []),
+      fixture.count.mock.calls.flatMap(([{ where }]) => (where ? [where] : [])),
     ).toEqual([{ id: { not_in: [LATEST_PAGE, OTHER_PAGE, APPEAL_PAGE] } }]);
     expect(data.pagesToCheck).toEqual({
       items: [
@@ -238,7 +238,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
 
   it.each([
     ["Core does not answer", coreSession("down"), "all"],
-    ["there is no Core session", async () => null, "all"],
+    ["there is no Core session", async (): Promise<null> => null, "all"],
     [
       "one page is left out of the answer",
       coreSession({ [LATEST_PAGE]: "shown", [OTHER_PAGE]: "unchecked" }),
