@@ -266,10 +266,6 @@ async function loadTakenDown(
   opened: Session,
   live: Promise<LivePages>,
 ): Promise<WebStudioTakenDown> {
-  if (!(await live)) {
-    return { items: [], more: 0, failed: true };
-  }
-
   try {
     const session = await opened;
 
@@ -352,7 +348,9 @@ async function loadTakenDown(
       failed: false,
     };
   } catch (error) {
-    reportFailure(payload, "read of pages taken down", error);
+    if (await live) {
+      reportFailure(payload, "read of pages taken down", error);
+    }
 
     return { items: [], more: 0, failed: true };
   }

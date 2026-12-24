@@ -727,6 +727,27 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
     );
   });
 
+  it("lists them also when there are too many live pages to check each one", async () => {
+    const fixture = await fakePayload();
+
+    const data = await load(
+      fixture,
+      coreSession(
+        { [LATEST_PAGE]: "shown" },
+        { rows: [{ id: OTHER_PAGE, at: TODAY, canRepublish: true }] },
+        1200,
+      ),
+    );
+
+    expect(data.pagesToCheck.unchecked).toBe("all");
+    expect(data.takenDown).toMatchObject({
+      items: [{ id: OTHER_PAGE, canRepublish: true }],
+      more: 0,
+      failed: false,
+    });
+    expect(fixture.error).toHaveBeenCalledOnce();
+  });
+
   it("shows nothing when nothing is down", () => {
     renderDashboard(DATA);
     expect(screen.queryByRole("region", { name: SECTION })).toBeNull();

@@ -84,6 +84,7 @@ type TakenDown = {
 export function coreSession(
   live: Record<string, Standing> | "down",
   takenDown?: { rows: TakenDown[]; count?: number } | "down",
+  liveCount?: number,
 ) {
   const pages = live === "down" ? [] : Object.entries(live);
 
@@ -97,7 +98,11 @@ export function coreSession(
     if (pathname === "/rest/v1/site_release_heads") {
       return Response.json(
         pages.map(([id]) => ({ doc_id: id, release_id: id })),
-        { headers: { "content-range": `0-${pages.length}/${pages.length}` } },
+        {
+          headers: {
+            "content-range": `0-${pages.length}/${liveCount ?? pages.length}`,
+          },
+        },
       );
     }
 
