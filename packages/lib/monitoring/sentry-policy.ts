@@ -582,6 +582,7 @@ export function getSentryCompatibilityOptions() {
     "via",
     "-user",
     "x-asym-front-",
+    "x-import-",
   ];
 
   return {

@@ -135,6 +135,21 @@ function savedAs(result: CommandResult): NextResponse {
   return answerWith({ importId: id, revision } satisfies SavedAnswer);
 }
 
+const shownMapping = (
+  mapping: NonNullable<ImportView["prepared"]>["mapping"],
+  hidden: boolean,
+) =>
+  mapping === undefined
+    ? null
+    : {
+        ...mapping,
+        columns: mapping.columns.map((column) =>
+          hidden && column.proposed === null
+            ? { ...column, header: "" }
+            : column,
+        ),
+      };
+
 function shownImport(
   { outcome: _, prepared, kind, plan, ...view }: ImportView,
   hidden: boolean,
@@ -156,7 +171,7 @@ function shownImport(
             file: prepared.hasFile
               ? { name: shown(prepared.fileName ?? null) }
               : null,
-            mapping: prepared.mapping ?? null,
+            mapping: shownMapping(prepared.mapping, hidden),
             fields: [...prepared.fields],
           },
   };

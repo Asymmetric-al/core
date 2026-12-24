@@ -304,6 +304,7 @@ export type FileDropZoneProps = FileDropZoneName & {
   name?: string;
   transfer?: FileTransfer;
   onFileChange?: (file: File | null) => void;
+  shownFileName?: string;
   className?: string;
 };
 
@@ -315,6 +316,7 @@ export function FileDropZone({
   name,
   transfer,
   onFileChange,
+  shownFileName,
   className,
   ...label
 }: FileDropZoneProps) {
@@ -401,7 +403,7 @@ export function FileDropZone({
           <p className="flex min-w-0 items-center gap-2 text-sm">
             <FileIcon aria-hidden="true" className="size-4 shrink-0" />
             <span id={`${id}-file`} className="min-w-0 wrap-anywhere">
-              {file.name}
+              {shownFileName ?? file.name}
             </span>
           </p>
           <Button

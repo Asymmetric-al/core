@@ -404,7 +404,8 @@ describe("#2557 import routes", () => {
       expect(shown).not.toContain(value);
     }
 
-    expect(shown).toContain("Shoe size");
+    expect(shown).not.toContain("Shoe size");
+    expect(shown).toContain("First name");
     await expect(view(id)).resolves.toMatchObject({
       hidden: true,
       name: null,
@@ -414,6 +415,43 @@ describe("#2557 import routes", () => {
       answered(readColumnsStart, get(`imports/${id}/file`), fileStartAnswer),
     ).resolves.toMatchObject({
       rows: [{ row: 1, cells: null, count: 1 }, {}, {}, {}, {}],
+    });
+  });
+
+  it("gives no cell of a data row that was taken as the header row while values are hidden", async () => {
+    const { importId: id } = await started();
+    const file = "Ana,Reyes,ana@example.org\nBo,Okoro,\n";
+
+    const sent = await answered(
+      sendFile,
+      upload(id, { body: bodyOf(file), size: file.length }),
+      savedAnswer,
+    );
+
+    await answered(
+      sendHeaderRow,
+      post(`imports/${id}/header-row`, {
+        ...edit(sent.revision),
+        headerRow: 1,
+        separator: ",",
+      }),
+      savedAnswer,
+    );
+
+    hidden = true;
+    const shown = await (await ask(readImport, get(`imports/${id}`))).text();
+
+    expect(shown).not.toMatch(/Ana|Reyes|example|Okoro/);
+    await expect(view(id)).resolves.toMatchObject({
+      prepared: {
+        mapping: {
+          columns: [
+            { column: 1, header: "" },
+            { column: 2, header: "" },
+            { column: 3, header: "" },
+          ],
+        },
+      },
     });
   });
 

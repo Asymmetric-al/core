@@ -226,6 +226,44 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("filters the name and the size of an import file on both capture paths (AL-2557)", async () => {
+    const fileName = `Families ${randomUUID()}.csv`;
+
+    const headers = {
+      "x-import-file-name": encodeURIComponent(fileName),
+      "x-import-file-size": "4096",
+      "content-type": "application/octet-stream",
+    };
+
+    const request = await captureRequest(headers);
+
+    expect(request?.headers).toEqual({
+      "x-import-file-name": "[Filtered]",
+      "x-import-file-size": "[Filtered]",
+      "content-type": "application/octet-stream",
+    });
+
+    Sentry.captureRequestError(
+      new Error("local import upload fixture"),
+      {
+        method: "POST",
+        path: "/api/admin/data-tools/imports/1/file",
+        headers,
+      },
+      {
+        routerKind: "App Router",
+        routePath: "/api/admin/data-tools/imports/[importId]/file",
+        routeType: "route",
+      },
+    );
+    await Sentry.flush(1000);
+
+    const serialized = JSON.stringify(envelopes);
+    expect(serialized).toContain("application/octet-stream");
+    expect(serialized).not.toContain(encodeURIComponent(fileName));
+    expect(serialized).not.toContain("4096");
+  });
+
   it("filters x-asym-front-* headers so stamps never reach Sentry error events", async () => {
     const request = await captureRequest({
       "x-asym-front-stamp": stampSecret,

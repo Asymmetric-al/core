@@ -117,12 +117,16 @@ export function migrationProblems(migrations: Sources): string[] {
       const code = withoutComments(sql);
 
       const writes = [...code.matchAll(SQL_WRITE)].flatMap(
-        ([statement, schema = "", name = ""]) => {
+        ({ 0: verb, 1: schema = "", 2: name = "", index }) => {
           const table = `${schema}.${name}`.toLowerCase();
+          const [statement = ""] = code.slice(index).split(";", 1);
+
+          const onlyInserts =
+            /^insert/i.test(verb) && !/\bdo\s+update\b/i.test(statement);
 
           return table.startsWith(`public.${PHASE_30_TABLE_PREFIX}`) ||
             PLATFORM_WRITES.has(table) ||
-            (/^insert/i.test(statement) && PLATFORM_INSERTS.has(table))
+            (onlyInserts && PLATFORM_INSERTS.has(table))
             ? []
             : [table];
         },

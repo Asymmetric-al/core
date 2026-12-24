@@ -62,6 +62,7 @@ export function ChooseFile({ view, busy, change }: StepProps) {
         accept={FILE_EXTENSIONS}
         maxSize={REQUEST_FILE_BYTES}
         onFileChange={setFile}
+        shownFileName={view.hidden ? FILE_WORDS.hiddenName : undefined}
       />
       {file === null ? null : (
         <SubmitButton busy={busy} busyText={FILE_WORDS.sending}>

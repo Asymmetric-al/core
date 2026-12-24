@@ -6,7 +6,7 @@ import {
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Progress } from "@asym/ui/components/shadcn/progress";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Counts } from "./counts";
 import { importKey, readOutcomes } from "./import-api";
@@ -86,16 +86,17 @@ export function Results({ view }: { view: ImportAnswer }) {
   const finished = outcomes.written + outcomes.notWritten;
   const progress = rowsFinished(finished, rows);
 
-  const part =
-    rows === 0
-      ? 0
-      : Math.floor((finished / rows) * SPOKEN_PARTS) / SPOKEN_PARTS;
-
-  const spoken = `${status.label}. ${rowsFinished(Math.floor(part * rows), rows)}.`;
+  const part = rows === 0 ? 0 : Math.floor((finished / rows) * SPOKEN_PARTS);
+  const stage = `${status.code}/${part}`;
+  const spoken = `${status.label}. ${progress}.`;
+  const announced = useRef("");
 
   useEffect(() => {
-    announce(spoken);
-  }, [announce, spoken]);
+    if (announced.current !== stage) {
+      announced.current = stage;
+      announce(spoken);
+    }
+  }, [announce, spoken, stage]);
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
@@ -111,7 +112,7 @@ export function Results({ view }: { view: ImportAnswer }) {
         label={RESULT_WORDS.results}
         counts={[
           [RESULT_WORDS.added, outcomes.written],
-          [RESULT_WORDS.notAdded, outcomes.notWritten],
+          [RESULT_WORDS.notAdded, outcomes.notWritten, "attention"],
           [RESULT_WORDS.waiting, rows - finished],
         ]}
       />

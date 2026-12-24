@@ -65,9 +65,9 @@ const step = (page: Page, name: string) =>
 
 const counted = (page: Page, name: string) =>
   page
-    .locator("dl > div")
+    .locator('[data-slot="metric-card"]')
     .filter({ has: page.getByText(name, { exact: true }) })
-    .locator("dd");
+    .locator('[data-slot="card-title"]');
 
 async function tabTo(page: Page, target: Locator, steps = 40) {
   await expect(target).toBeVisible();

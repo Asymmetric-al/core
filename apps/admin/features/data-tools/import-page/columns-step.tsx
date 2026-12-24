@@ -141,6 +141,12 @@ export function ColumnsStep({
           </FieldLegend>
           <RadioGroup
             aria-labelledby={`${id}-${each.column}`}
+            {...(missing && !used.has(each.column)
+              ? {
+                  "aria-describedby": `${id}-missing`,
+                  "aria-invalid": true,
+                }
+              : {})}
             className="clear-both"
             value={choiceOf(used.get(each.column))}
             onValueChange={(value: string) => {
@@ -175,7 +181,9 @@ export function ColumnsStep({
           </ul>
         </section>
       )}
-      {missing ? <FieldError>{COLUMN_WORDS.confirmEach}</FieldError> : null}
+      {missing ? (
+        <FieldError id={`${id}-missing`}>{COLUMN_WORDS.confirmEach}</FieldError>
+      ) : null}
       <SubmitButton busy={busy} busyText={COLUMN_WORDS.checking}>
         {COLUMN_WORDS.next}
       </SubmitButton>

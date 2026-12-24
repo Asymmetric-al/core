@@ -1,3 +1,4 @@
+import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import {
   Alert,
   AlertDescription,
@@ -10,6 +11,28 @@ import { cn } from "@asym/ui/lib/utils";
 import type { ReactNode } from "react";
 
 import { refusalOf } from "./import-api";
+
+import { runDetached } from "@/lib/detached";
+
+export function Notice({
+  title,
+  nextStep,
+  children,
+}: {
+  title: string;
+  nextStep: string | undefined;
+  children?: ReactNode;
+}) {
+  return (
+    <Alert variant="warning">
+      <AlertTitle className="line-clamp-none">{title}</AlertTitle>
+      <AlertDescription>
+        {nextStep === undefined ? null : <p>{nextStep}</p>}
+        {children}
+      </AlertDescription>
+    </Alert>
+  );
+}
 
 export function Problem({
   error,
@@ -27,15 +50,29 @@ export function Problem({
   const refused = refusalOf(error);
 
   return (
-    <Alert variant="warning">
-      <AlertTitle className="line-clamp-none">
-        {refused?.error ?? otherwise}
-      </AlertTitle>
-      <AlertDescription>
-        {refused === undefined ? null : <p>{refused.nextStep}</p>}
-        {children}
-      </AlertDescription>
-    </Alert>
+    <Notice title={refused?.error ?? otherwise} nextStep={refused?.nextStep}>
+      {children}
+    </Notice>
+  );
+}
+
+export function TryAgain({
+  query,
+}: {
+  query: { refetch: () => Promise<object> };
+}) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="mt-2"
+      onClick={() => {
+        runDetached(query.refetch());
+      }}
+    >
+      {PAGE_WORDS.tryAgain}
+    </Button>
   );
 }
 

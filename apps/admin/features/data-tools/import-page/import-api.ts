@@ -171,6 +171,9 @@ export const confirmImport = async (
 ) =>
   await post(`${importRoute(importId)}/confirm`, { operationId, planRevision });
 
+export const isOutage = (error: Error): boolean =>
+  !(error instanceof RefusedWriteError) || error.status >= 500;
+
 export const refusalOf = (error: Error | null): RefusalAnswer | undefined =>
   error instanceof RefusedWriteError
     ? refusalAnswer.safeParse(error.payload).data

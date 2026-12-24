@@ -1,22 +1,30 @@
+import {
+  MetricCard,
+  MetricGrid,
+} from "@asym/ui/components/primitives/metric-card";
+
 export function Counts({
   label,
   counts,
 }: {
   label: string;
-  counts: readonly (readonly [string, number])[];
+  counts: readonly (readonly [
+    name: string,
+    count: number,
+    tone?: "attention",
+  ])[];
 }) {
   return (
-    <section aria-label={label}>
-      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {counts.map(([name, count]) => (
-          <div key={name} className="rounded-lg border p-4">
-            <dt className="text-sm text-muted-foreground">{name}</dt>
-            <dd className="text-2xl font-semibold tabular-nums">
-              {count.toLocaleString("en-US")}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+    <MetricGrid label={label}>
+      {counts.map(([name, count, tone]) => (
+        <MetricCard
+          key={name}
+          label={name}
+          value={count.toLocaleString("en-US")}
+          tone={count > 0 ? tone : undefined}
+          compactOnPhone
+        />
+      ))}
+    </MetricGrid>
   );
 }

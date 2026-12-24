@@ -10,7 +10,6 @@ import {
 import { Stepper } from "@asym/ui/components/primitives/stepper";
 import type { StepperStep } from "@asym/ui/components/primitives/stepper";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -20,13 +19,12 @@ import { ChooseFile } from "./choose-file";
 import { ColumnsStep } from "./columns-step";
 import { HeaderRow } from "./header-row";
 import { importKey, readImport, refusalOf } from "./import-api";
-import { Problem } from "./parts";
-import { askAgain, pollEvery } from "./polling";
+import { Notice, Problem, TryAgain } from "./parts";
+import { askAgain, isWithdrawn, pollEvery } from "./polling";
 import { Results } from "./results";
 import { ReviewStep } from "./review-step";
+import { StatusBadge } from "./status-badge";
 import { changeProblem, useImportChange } from "./use-import-change";
-
-import { runDetached } from "@/lib/detached";
 
 type Place = "choose" | "row" | "columns" | "review" | "results";
 
@@ -88,15 +86,15 @@ const notYet = (key: string, title: string, reason: string): StepperStep => ({
   reason,
 });
 
-function startedSteps({ status }: ImportAnswer): StepperStep[] {
-  const before = (key: string, title: string): StepperStep => ({
-    ...notYet(key, title, STEP_WORDS.started),
-    stateText: STEP_WORDS.finished,
-  });
+const closed = (key: string, title: string, reason: string): StepperStep => ({
+  ...notYet(key, title, reason),
+  stateText: STEP_WORDS.finished,
+});
 
+function startedSteps({ status }: ImportAnswer): StepperStep[] {
   return [
-    before("file", STEP_WORDS.file),
-    before("columns", STEP_WORDS.columns),
+    closed("file", STEP_WORDS.file, STEP_WORDS.started),
+    closed("columns", STEP_WORDS.columns, STEP_WORDS.started),
     {
       key: "review",
       title: STEP_WORDS.review,
@@ -124,7 +122,15 @@ function reviewStep(plan: ImportAnswer["plan"], reason: string): StepperStep {
 function preparingSteps({ plan, prepared }: ImportAnswer): StepperStep[] {
   const { file, columns } = STEP_WORDS;
 
-  if (!prepared?.mapping) {
+  if (prepared === null) {
+    return [
+      closed("file", file, STEP_WORDS.noPrepare),
+      closed("columns", columns, STEP_WORDS.noPrepare),
+      reviewStep(plan, STEP_WORDS.columnsFirst),
+    ];
+  }
+
+  if (!prepared.mapping) {
     return [
       toDo("file", file),
       notYet("columns", columns, STEP_WORDS.rowFirst),
@@ -147,18 +153,37 @@ function placeOfStep(step: string, { prepared }: ImportAnswer): Place {
   return step === "columns" ? "columns" : "review";
 }
 
-function Section({ place, children }: { place: Place; children: ReactNode }) {
+function Section({
+  place,
+  revision,
+  children,
+}: {
+  place: Place;
+  revision: number | null;
+  children: ReactNode;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const shown = useRef<Place>(null);
+
+  const shown = useRef<{
+    readonly place: Place;
+    readonly revision: number | null;
+  }>(null);
 
   useEffect(() => {
     const before = shown.current;
-    shown.current = place;
+    shown.current = { place, revision };
 
-    if (before !== null && before !== place) {
+    if (before === null) {
+      return;
+    }
+
+    const rebuilt =
+      before.revision !== revision && document.activeElement === document.body;
+
+    if (before.place !== place || rebuilt) {
       heading.current?.focus();
     }
-  }, [place]);
+  }, [place, revision]);
 
   return (
     <section className="flex flex-col gap-4">
@@ -188,7 +213,7 @@ function OpenImport({
 
   const change = useImportChange({
     onSaved: refresh,
-    onChangedElsewhere: refresh,
+    onOutOfDate: refresh,
   });
 
   const furthest = furthestPlace(view);
@@ -226,7 +251,7 @@ function OpenImport({
           pick(placeOfStep(key, view));
         }}
       />
-      <Section place={place}>
+      <Section place={place} revision={view.confirmed ? null : view.revision}>
         {place === "choose" && prepared !== null ? (
           <ChooseFile key={view.revision} {...step} />
         ) : null}
@@ -274,7 +299,7 @@ export function ImportSteps({
     queryFn: async ({ signal }) => await readImport(importId, signal),
     retry: askAgain,
     gcTime: 0,
-    refetchInterval: ({ state }) => pollEvery(state.data),
+    refetchInterval: ({ state }) => pollEvery(state.data, state.error),
   });
 
   if (found.isPending) {
@@ -285,20 +310,10 @@ export function ImportSteps({
     );
   }
 
-  if (found.data === undefined) {
+  if (found.data === undefined || isWithdrawn(found.error)) {
     return (
       <Problem error={found.error} otherwise={PAGE_WORDS.notLoaded}>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="mt-2"
-          onClick={() => {
-            runDetached(found.refetch());
-          }}
-        >
-          {PAGE_WORDS.tryAgain}
-        </Button>
+        <TryAgain query={found} />
       </Problem>
     );
   }
@@ -309,8 +324,16 @@ export function ImportSteps({
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap gap-2">
         <Badge variant="outline">{view.kind}</Badge>
-        <Badge variant="secondary">{view.status.label}</Badge>
+        <StatusBadge status={view.status} />
       </div>
+      {found.error === null ? null : (
+        <Notice
+          title={PAGE_WORDS.notRefreshed}
+          nextStep={PAGE_WORDS.notRefreshedNote}
+        >
+          <TryAgain query={found} />
+        </Notice>
+      )}
       {view.prepared === null && view.plan === null ? (
         <p>{PAGE_WORDS.beingPrepared}</p>
       ) : (
