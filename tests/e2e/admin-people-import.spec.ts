@@ -63,6 +63,8 @@ const step = (page: Page, name: string) =>
       has: page.getByRole("button", { name: new RegExp(`^${name}`) }),
     });
 
+const FLAGGED_ONE = "1Needs attention";
+
 const counted = (page: Page, name: string) =>
   page
     .locator('[data-slot="metric-card"]')
@@ -221,7 +223,7 @@ for (const width of [1280, 320]) {
       page.getByText("3 of 3 rows finished", { exact: true }),
     ).toBeVisible();
     await expect(counted(page, "Added")).toHaveText("2");
-    await expect(counted(page, "Not added")).toHaveText("1");
+    await expect(counted(page, "Not added")).toHaveText(FLAGGED_ONE);
     await expect(page.getByRole("status").getByText(/3 of 3/)).toHaveCount(1);
     await expect(
       page.getByRole("list", { name: "Not added" }).getByRole("listitem"),
@@ -277,7 +279,7 @@ test("offers no Confirm while a row needs fixing, and takes another file", async
     "First name,Last name,Email\nAna,,ana@example.org\nBen,Okoro,",
   );
   await confirmEach(page);
-  await expect(counted(page, "Rows to fix")).toHaveText("1");
+  await expect(counted(page, "Rows to fix")).toHaveText(FLAGGED_ONE);
   await expect(
     page.getByRole("list", { name: "Rows to fix" }).getByRole("listitem"),
   ).toContainText("Last name: A required value is missing.");
