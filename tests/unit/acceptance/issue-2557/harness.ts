@@ -153,8 +153,15 @@ export function ownerDoubles() {
         chunks.push(chunk);
       }
 
-      const fileId = byOperation.get(operationId) ?? randomUUID();
       const bytes = Buffer.concat(chunks);
+      const known = byOperation.get(operationId);
+      const kept = files.get(`${tenantId}/${known}`);
+
+      const fileId =
+        known !== undefined && kept !== undefined && bytes.equals(kept)
+          ? known
+          : randomUUID();
+
       byOperation.set(operationId, fileId);
       files.set(`${tenantId}/${fileId}`, bytes);
 

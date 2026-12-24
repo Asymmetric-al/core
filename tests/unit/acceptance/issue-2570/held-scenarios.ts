@@ -19,6 +19,7 @@ import { deliver, drain, recover } from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
+  bodyOf,
   checkRows,
   confirmHeader,
   MATCHES,
@@ -866,6 +867,46 @@ export function describeHeldRows(
         );
 
         expect(s.reported).toMatchObject(sameRowAndRecord);
+        expect(s.counted.size).toBe(2);
+      });
+
+      it("asks about the file it holds, also when its upload is repeated with other bytes", async () => {
+        const { s, id } = await oneHeld();
+        const sent = target(await readImport(s, id));
+        const first = fileOf(["Filled"]).replace("filled2x@", "another2x@");
+
+        const send = async (content: string) =>
+          saved(
+            await s.commands.recordUpload(
+              s.caller(),
+              {
+                ...sent,
+                fileName: "people of may.csv",
+                fileType: "csv",
+                sizeBytes: Buffer.byteLength(content),
+              },
+              bodyOf(content),
+            ),
+          );
+
+        const confirmed = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(saved(await confirmHeader(s, await send(first), 1))),
+            columns: MATCHES,
+          }),
+        );
+
+        await checkRows(s, target(confirmed));
+        await send(first.replace("another2x@", "a.third2x@"));
+        await checkAgain(s, id);
+
+        const emails = s.matched.flatMap(({ values }) =>
+          values.flatMap(({ field, value }) =>
+            field === "email" ? [value.split("@")[0]] : [],
+          ),
+        );
+
+        expect(emails).toEqual(["filled2x", "another2x", "another2x"]);
         expect(s.counted.size).toBe(2);
       });
 
