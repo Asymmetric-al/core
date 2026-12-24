@@ -128,6 +128,7 @@ export const READER_FUNCTIONS = {
   member_care_directory_rows: true,
   admin_missionary_directory_rows: true,
   admin_comment_authors: true,
+  care_worker_is_user: true,
 } satisfies Record<string, boolean>;
 
 /** §1.3 policy rows ("schema.table policy", sorted): #2256's profiles policy,

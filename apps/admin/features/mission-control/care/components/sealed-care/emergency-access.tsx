@@ -107,10 +107,9 @@ export function EmergencyAccessBanner({
   return (
     <Alert variant="warning" role="note">
       <ShieldAlert aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">
-        Emergency access is on · {clock.label}
-      </AlertTitle>
+      <AlertTitle>Emergency access is on</AlertTitle>
       <AlertDescription>
+        <p>{clock.label}</p>
         <p>
           {emergency.opened === 0
             ? "There were no sealed cases to open for this person."

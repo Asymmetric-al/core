@@ -32,6 +32,7 @@ DROP FUNCTION public.end_sealed_care_emergency(UUID);
 DROP FUNCTION public.take_over_sealed_care_case(UUID);
 DROP FUNCTION public.review_sealed_care_emergency(UUID, TEXT);
 
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.sealed_care_cases(UUID, UUID);
 DROP FUNCTION tenant_guard.sealed_care_case(UUID, UUID, INTEGER);
 DROP FUNCTION tenant_guard.sealed_care_case_log(UUID, UUID, TIMESTAMPTZ, UUID);
@@ -45,6 +46,8 @@ DROP FUNCTION tenant_guard.start_sealed_care_emergency(UUID, UUID, TEXT);
 DROP FUNCTION tenant_guard.end_sealed_care_emergency(UUID, UUID);
 DROP FUNCTION tenant_guard.take_over_sealed_care_case(UUID, UUID);
 DROP FUNCTION tenant_guard.review_sealed_care_emergency(UUID, UUID, TEXT);
+RESET ROLE;
+
 DROP FUNCTION tenant_guard.lock_sealed_care_case(UUID, UUID, UUID);
 DROP FUNCTION tenant_guard.sealed_care_review_audience(UUID, UUID, UUID);
 DROP FUNCTION tenant_guard.sealed_care_standing(UUID, UUID, UUID);

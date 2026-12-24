@@ -273,9 +273,8 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
       .getByRole("button", { name: "Start emergency access" })
       .click();
     await expect(outsider.getByRole("dialog")).toHaveCount(0);
-    await expect(
-      outsider.getByText(/^Emergency access is on · 2[34] h/),
-    ).toBeVisible();
+    await expect(outsider.getByText("Emergency access is on")).toBeVisible();
+    await expect(outsider.getByText(/^2[34] h left$/)).toBeVisible();
     await expectAccessible(outsider, "worker-emergency");
     await outsider.getByRole("tab", { name: "Sealed cases" }).click();
     await outsider.getByRole("link", { name: new RegExp(purpose) }).click();

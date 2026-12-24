@@ -272,7 +272,8 @@ describe("a sealed case page (AL-2899)", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     show(<SealedCaseView caseId={CASE} />);
     await screen.findByText(NOTE);
-    expect(screen.getByText("Emergency access is on · 1 h left")).toBeTruthy();
+    expect(screen.getByText("Emergency access is on")).toBeTruthy();
+    expect(screen.getByText("1 h left")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Take over this case" }),
     ).toBeTruthy();
