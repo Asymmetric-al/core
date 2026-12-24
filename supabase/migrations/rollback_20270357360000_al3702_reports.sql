@@ -18,6 +18,7 @@ DROP FUNCTION private.accounting_terms_not_decided(UUID, UUID, DATE, DATE);
 DROP FUNCTION private.accounting_report_figure_lines(
   UUID, UUID, BIGINT, DATE, UUID, BIGINT, DATE, DATE, TEXT[], UUID, UUID, TEXT, TEXT, UUID, INTEGER);
 DROP FUNCTION private.accounting_report_figures(UUID, UUID, BIGINT, DATE, DATE);
+DROP FUNCTION private.accounting_posted_gifts_changed(UUID, UUID, BIGINT, DATE);
 DROP FUNCTION private.accounting_gifts_not_released(UUID, UUID, DATE, DATE);
 
 COMMIT;

@@ -207,7 +207,7 @@ export const reportGapsSchema = z.object({
   entries: count,
   openingRecorded: z.boolean(),
   giftsNotReleased: count,
-  giftsReleased: count,
+  giftsChanged: count,
   termsNotDecided: count,
   giftsWithoutTerms: count,
   sharedCostMonths: count,

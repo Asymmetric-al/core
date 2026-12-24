@@ -28,14 +28,7 @@ import type {
 } from "../../../../packages/api/src/admin/accounting/reports-figures";
 import type { AccountingReport } from "../../../../packages/api/src/admin/accounting/reports-answer";
 import { startedOrg } from "../issue-1041/accounting-policy-harness";
-import {
-  giftIn,
-  keptBooks,
-  release,
-  releasing,
-  reviewOf,
-  settle,
-} from "../issue-1041/accounting-release-harness";
+import { giftIn, keptBooks } from "../issue-1041/accounting-release-harness";
 import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
 import {
   leftovers,
@@ -90,6 +83,7 @@ import {
   confirmNativePolicy,
   postGift,
 } from "./native-books-harness";
+import { released } from "./posted-gifts-harness";
 
 const committed: CommittedFixtures = { tenants: [], users: [] };
 
@@ -1128,7 +1122,7 @@ describe.skipIf(!ADMIN_URL)(
             gaps: {
               openingRecorded: true,
               giftsNotReleased: 1,
-              giftsReleased: 0,
+              giftsChanged: 0,
               termsNotDecided: 0,
               giftsWithoutTerms: 0,
               sharedCostMonths: 1,
@@ -1190,33 +1184,22 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("counts the gifts of the months that are released, and those that are not", async () => {
+      it("counts the gifts of the months that no release holds yet", async () => {
         await inTx(db, async () => {
           const org = await keptBooks(db);
           await giftIn(db, org, -2, undefined, 4);
-          await giftIn(db, org, -2, undefined, 9);
           await giftIn(db, org, -1);
           await decide(db, org, { fund: org.fund, key: NO_WORDS });
-
-          for (const start of [month(-2), month(-1)]) {
-            await expect(
-              release(db, org, releasing(org, await reviewOf(db, org, start))),
-            ).resolves.toMatchObject({ outcome: "applied" });
-            await settle(db);
-          }
-
+          await released(db, org, {}, month(-2));
           await giftIn(db, org, -2, undefined, 20);
 
-          for (const [lastMonth, giftsReleased] of [
+          for (const [lastMonth, giftsNotReleased] of [
             [month(-3), 0],
-            [month(-2), 2],
-            [LAST_MONTH, 3],
+            [month(-2), 1],
+            [LAST_MONTH, 2],
           ] as const) {
             await expect(gapsOf({ org }, lastMonth)).resolves.toMatchObject({
-              gaps: {
-                giftsReleased,
-                giftsNotReleased: lastMonth === month(-3) ? 0 : 1,
-              },
+              gaps: { giftsNotReleased, giftsChanged: 0 },
             });
           }
         });
@@ -1446,12 +1429,12 @@ describe.skipIf(!ADMIN_URL)(
         const functions = async () =>
           (
             await db.query<{ name: string; body: string; grants: string }>(
-              "SELECT oid::regprocedure::text AS name, pg_get_functiondef(oid) AS body, proacl::text AS grants FROM pg_proc WHERE proname ~ '^(read_accounting_report|accounting_gifts_not_released|accounting_report_figure|accounting_terms_not_decided)' ORDER BY 1",
+              "SELECT oid::regprocedure::text AS name, pg_get_functiondef(oid) AS body, proacl::text AS grants FROM pg_proc WHERE proname ~ '^(read_accounting_report|accounting_gifts_not_released|accounting_posted_gifts_changed|accounting_report_figure|accounting_terms_not_decided)' ORDER BY 1",
             )
           ).rows;
 
         const before = await functions();
-        expect(before).toHaveLength(10);
+        expect(before).toHaveLength(11);
         await db.query(read(`rollback_${FILE}`));
         await expect(functions()).resolves.toEqual([]);
         await db.query(read(FILE));

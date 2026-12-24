@@ -1874,6 +1874,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_gifts_not_released",
         "private.accounting_mapping_coverage",
         "private.accounting_mapping_waiting",
+        "private.accounting_posted_gifts_changed",
         "private.accounting_posting_intent_closed",
         "private.accounting_posting_intent_complete",
         "private.accounting_release_candidate",

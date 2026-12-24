@@ -22,8 +22,10 @@
 --    dates have newer entries than the report.
 -- 4. read_accounting_report_gaps(...): what Asym knows to be missing or unfinished
 --    up to a month, as counts. It is its own read, so a report does not wait for it.
--- 5. private.accounting_gifts_not_released(...): the count of gifts a release still
---    has to take. It is a definer, because the guard does not read what a gift names.
+-- 5. private.accounting_gifts_not_released(...) counts the gifts a release still has
+--    to take, and private.accounting_posted_gifts_changed(...) the gifts in the books
+--    that Giving knows more of. Both are definers, because the guard does not read
+--    these facts of a gift. Each returns one number.
 -- 6. private.accounting_report_figures(...), accounting_report_figure_lines(...) and
 --    accounting_terms_not_decided(...) hold the statements the commands run. They
 --    read as the guard, so its row policies and grants apply.
@@ -45,13 +47,27 @@
 -- no set of terms, and nobody can decide it. It has a count of its own
 -- (gifts_without_terms), as on the page of the donor terms.
 --
--- For the slice that posts released gifts:
--- - gifts_released counts every released gift, because none of them is in the books
---   yet. That slice has to leave out the posted ones.
--- - It has to say what happens to a refund or a dispute of a posted gift. A gift is
---   released at the amount it was given with, so money that went back later would be
---   known to Giving, missing from the books and on no list here. Either it posts
---   them, or read_accounting_report_gaps gets a count of them.
+-- There is no count of gifts that are released but not posted: a release and its
+-- entries are stored together, and the database proves it at commit (20270357359000).
+--
+-- What the books don't say about a posted gift. A release posts a gift at the amount
+-- it was given with. A refund, a dispute, a void, a write-off and a correction by staff
+-- reach the books only with a later slice, also when the money had already gone back
+-- before the release. Until then gifts_changed counts these gifts, each once:
+-- - Money went back when refunds and disputes, less what came back, are more than
+--   nothing. This is the amount "returned" of the release review. So a refund that
+--   failed and a dispute that was won leave the gift whole and don't count.
+-- - A void, a write-off, a correction or a gift date decided again counts, by the rule
+--   of private.accounting_gift_kind. A gift with one of these can't be released, so it
+--   came after the entry. This rule can't tell a correction that was taken back later,
+--   so the page says "corrected" and not that the gift differs. A gift that is only
+--   shown as anonymous has not changed.
+-- - The revision of the posting intent is not used: private.posted_gift_revision_state
+--   also counts a failed refund, a changed label and a gift shown as anonymous.
+-- - The count belongs to the months of the gift's entry, because there stands the
+--   figure that says too much or too little. The day on which a refund will be booked
+--   is for the slice that books it to decide.
+-- That slice has to leave out here what it books.
 --
 -- For the slice of the hard close: a report on screen notices new entries only, by
 -- their number. A month that is reopened, with nothing posted yet, would go on being
@@ -130,6 +146,64 @@ GRANT EXECUTE ON FUNCTION private.accounting_gifts_not_released(UUID, UUID, DATE
 
 COMMENT ON FUNCTION private.accounting_gifts_not_released(UUID, UUID, DATE, DATE) IS
   'How many posted gifts with a gift date from a day until before another are not released to the books yet. Gifts recorded outside Asym, test payments, and void or written-off gifts do not count (AL-3702).';
+
+CREATE FUNCTION private.accounting_posted_gifts_changed(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_native_preparation BIGINT,
+  p_before DATE
+)
+RETURNS BIGINT
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF (p_tenant_id = NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::UUID) IS NOT TRUE THEN
+    RAISE EXCEPTION 'accounting_tenant_not_entered'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN (
+    SELECT pg_catalog.count(*)
+      FROM private.accounting_entries AS e
+      JOIN private.accounting_posting_intents AS i
+        ON i.tenant_id = e.tenant_id AND i.id = e.posting_intent_id
+     WHERE e.tenant_id = p_tenant_id
+       AND e.legal_entity_id = p_legal_entity_id
+       AND e.native_preparation = p_native_preparation
+       AND e.entry_date < p_before
+       AND i.posted_gift_id IN (
+         SELECT l.posted_gift_id
+           FROM public.posted_gift_entries AS l
+          WHERE l.tenant_id = p_tenant_id
+          GROUP BY l.posted_gift_id
+         HAVING pg_catalog.sum(l.amount_delta_cents) FILTER (
+                  WHERE l.entry_kind IN ('refund_reversal', 'refund_reinstatement',
+                                         'dispute_reversal', 'dispute_reinstatement')) < 0
+             OR pg_catalog.bool_or(l.entry_kind IN ('void', 'write_off', 'correction_delta'))
+          UNION ALL
+         SELECT s.posted_gift_id
+           FROM public.posted_gift_successors AS s
+          WHERE s.tenant_id = p_tenant_id
+            AND s.action <> 'anonymity_correction'
+          UNION ALL
+         SELECT f.posted_gift_id
+           FROM public.contribution_dating_facts AS f
+          WHERE f.tenant_id = p_tenant_id
+            AND f.revision > 1)
+  );
+END;
+$$;
+
+ALTER FUNCTION private.accounting_posted_gifts_changed(UUID, UUID, BIGINT, DATE) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_posted_gifts_changed(UUID, UUID, BIGINT, DATE)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_posted_gifts_changed(UUID, UUID, BIGINT, DATE) TO tenant_guard;
+
+COMMENT ON FUNCTION private.accounting_posted_gifts_changed(UUID, UUID, BIGINT, DATE) IS
+  'How many gifts with an entry dated before a day had money go back, or were voided, written off or corrected by staff, which the books do not record yet. Each counts once. A refund that failed, a dispute that was won and a gift only shown as anonymous do not count (AL-3702).';
 
 CREATE FUNCTION private.accounting_report_figures(
   p_tenant_id UUID,
@@ -770,14 +844,8 @@ BEGIN
     ),
     'gifts_not_released', private.accounting_gifts_not_released(
       v_ctx.tenant_id, v_entity, v_opening, v_before),
-    'gifts_released', (
-      SELECT COALESCE(pg_catalog.sum(r.gift_count), 0)
-        FROM private.accounting_releases AS r
-       WHERE r.tenant_id = v_ctx.tenant_id
-         AND r.legal_entity_id = v_entity
-         AND r.native_preparation = v_books.native_preparation
-         AND r.period_start < v_before
-    ),
+    'gifts_changed', private.accounting_posted_gifts_changed(
+      v_ctx.tenant_id, v_entity, v_books.native_preparation, v_before),
     'shared_cost_months', (
       SELECT pg_catalog.count(*)
         FROM pg_catalog.generate_series(

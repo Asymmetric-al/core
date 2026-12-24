@@ -49,6 +49,8 @@ const ROUTE = "/api/admin/accounting";
 
 const PAGE = "/accounting/reports";
 
+const CONTRIBUTION = "88888888-8888-4888-8888-888888888888";
+
 const ENTRY_DETAIL: EntryDetail = {
   entryId: ENTRY,
   origin: "source_fact",
@@ -59,7 +61,11 @@ const ENTRY_DETAIL: EntryDetail = {
   reference: "RF-7",
   correction: null,
   correctsEntryId: null,
-  source: null,
+  source: {
+    contributionId: CONTRIBUTION,
+    releaseId: "77777777-7777-4777-8777-777777777777",
+    releaseSequence: 4,
+  },
   postedAt: "2026-02-11T10:00:00Z",
   postedByName: null,
   lines: [],
@@ -631,7 +637,7 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
 
     for (const words of [
       /^3 gifts aren’t released to these books yet/u,
-      /^1 gift is released but not posted yet/u,
+      /^For 1 posted gift, money went back, or it was voided or corrected\. These books still record it as it was released, because they don’t record refunds, disputes and corrections yet\./u,
       /^2 sets of donor terms aren’t decided yet/u,
       /^1 gift can’t be decided under “Donor terms”\. Your staff changed how it is split, or Asym can’t tell which terms it was given under/u,
       /^Shared costs of 1 month aren’t divided yet/u,
@@ -715,6 +721,11 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
       }),
     );
     await expect(within(lines).findByText("RF-7")).resolves.toBeTruthy();
+    expect(
+      within(lines)
+        .getByRole("link", { name: "A gift in Contributions" })
+        .getAttribute("href"),
+    ).toBe(`/contributions/${CONTRIBUTION}`);
     expect(
       within(lines).queryByRole("button", { name: "Reverse entry" }),
     ).toBeNull();
