@@ -195,6 +195,7 @@ export const tiles: Tile[] = [
       "contributions.manage_settings",
       "sites.manage",
       "workspace_guide.manage",
+      "workspace_resources.manage",
     ],
   },
   {

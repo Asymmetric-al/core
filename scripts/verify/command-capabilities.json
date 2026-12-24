@@ -18,7 +18,9 @@
   "contributions.view_detail",
   "crm.gift_history.manage_view_defaults",
   "eve.manage",
+  "field_accounts.manage_assignments",
   "field_accounts.view",
+  "field_accounts.view_assignments",
   "imports.clear_values",
   "imports.commit",
   "imports.prepare",
@@ -39,5 +41,6 @@
   "updates.review",
   "web_studio.edit",
   "web_studio.publish",
-  "workspace_guide.manage"
+  "workspace_guide.manage",
+  "workspace_resources.manage"
 ]

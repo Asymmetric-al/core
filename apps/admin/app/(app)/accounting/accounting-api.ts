@@ -10,6 +10,12 @@ import type {
   BooksAnswers,
   PolicyChoices,
 } from "@asym/api/admin/accounting/answer";
+import {
+  accountChangedSchema,
+  accountingChartAnswerSchema,
+  designationRecordedSchema,
+} from "@asym/api/admin/accounting/chart-answer";
+import type { ChartEntry } from "@asym/api/admin/accounting/native-choices";
 import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
@@ -89,11 +95,21 @@ const POLICY_ROUTE = `${ROUTE}/policy`;
 export const policyQueryKey = (choices: PolicyChoices | null) =>
   [...ACCOUNTING_QUERY_KEY, "policy", choices] as const;
 
+function policyQuery({ nativeBooks, ...choices }: PolicyChoices) {
+  const query = new URLSearchParams(choices);
+
+  if (nativeBooks) {
+    query.set("nativeBooks", JSON.stringify(nativeBooks));
+  }
+
+  return query;
+}
+
 export function loadPostingSetup(
   choices: PolicyChoices | null,
   signal?: AbortSignal,
 ) {
-  const query = choices ? `?${new URLSearchParams(choices)}` : "";
+  const query = choices ? `?${policyQuery(choices)}` : "";
 
   return readRoute(
     () => ownApiFetch(`${POLICY_ROUTE}${query}`, { signal }),
@@ -210,4 +226,77 @@ export function changeBooks({ action, body }: BooksChange, commandId: string) {
     booksChangedSchema,
     { refused, unknown },
   );
+}
+
+const CHART_ROUTE = `${ROUTE}/chart`;
+
+export const CHART_QUERY_KEY = [...ACCOUNTING_QUERY_KEY, "chart"] as const;
+
+export function loadChart(signal?: AbortSignal) {
+  return readRoute(
+    () => ownApiFetch(CHART_ROUTE, { signal }),
+    accountingChartAnswerSchema,
+    {
+      refused: "Your chart of accounts couldn’t be read.",
+      unread: "Your chart of accounts couldn’t be read.",
+    },
+  );
+}
+
+interface Reasoned {
+  legalEntityId: string;
+  reason: string;
+}
+
+interface PresentAccount {
+  accountId: string;
+  expectedRevision: number;
+}
+
+export type ChartChange =
+  | { kind: "add"; body: { action: "add" } & ChartEntry & Reasoned }
+  | {
+      kind: "change";
+      body: { action: "change" } & PresentAccount & ChartEntry & Reasoned;
+    }
+  | {
+      kind: "retire";
+      body: { action: "retire" } & PresentAccount & Reasoned;
+    }
+  | {
+      kind: "designate";
+      body: {
+        designationId: string | null;
+        expectedRevision: number;
+        name: string;
+        amountCents: number;
+        decidedBy: string;
+        decidedOn: string;
+      } & Reasoned;
+    };
+
+const RETRY = "You can try again: it won’t be saved twice.";
+
+export async function changeChart(
+  { kind, body }: ChartChange,
+  commandId: string,
+) {
+  const designation = kind === "designate";
+
+  const send = () =>
+    ownApiFetch(`${CHART_ROUTE}/${designation ? "designations" : "accounts"}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...body, commandId }),
+    });
+
+  await (designation
+    ? writeRoute(send, designationRecordedSchema, {
+        refused: "Your designation wasn’t saved.",
+        unknown: `We couldn’t tell whether the designation was saved. ${RETRY}`,
+      })
+    : writeRoute(send, accountChangedSchema, {
+        refused: "Your change to the account wasn’t saved.",
+        unknown: `We couldn’t tell whether the account was saved. ${RETRY}`,
+      }));
 }

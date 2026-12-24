@@ -17,7 +17,7 @@ const ENTRY_KEY = ["missionary", "starting-guide", "entry"] as const;
 
 const GUIDE_KEY = ["missionary", "starting-guide", "guide"] as const;
 
-async function readAnswer<Schema extends z.ZodType>(
+export async function readAnswer<Schema extends z.ZodType>(
   route: string,
   schema: Schema,
   signal: AbortSignal,
@@ -25,7 +25,7 @@ async function readAnswer<Schema extends z.ZodType>(
   const response = await ownApiFetch(route, { method: "GET", signal });
 
   if (!response.ok) {
-    throw new Error(`The guide answered ${response.status}`);
+    throw new Error(`Resources answered ${response.status}`);
   }
 
   return schema.parse(await response.json());
@@ -52,12 +52,6 @@ export function useStartingGuideEntry({ enabled }: { enabled: boolean }) {
     retry: false,
     staleTime: 0,
   });
-}
-
-export function useResourcesOffered({ enabled }: { enabled: boolean }) {
-  const entry = useStartingGuideEntry({ enabled });
-
-  return entry.data ? entry.data.state === "offered" : entry.isError;
 }
 
 export function useStartingGuide() {

@@ -36,6 +36,7 @@ import {
 import { staffReportAnswer } from "../admin/staff-report-document";
 import type { Row as PortalRow } from "../donor-portal/portal-admin-fake";
 import { fixtureGiftPage } from "../donor-portal/portal-admin-fake";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "dashboard-fixture");
@@ -453,6 +454,10 @@ function createFakeClient(
           data: { tasks: [], next: null },
           error: null,
         });
+      }
+
+      if (fn === "missionary_monthly_support") {
+        return Promise.resolve({ data: NO_MONTHLY_SUPPORT, error: null });
       }
 
       if (fn === "missionary_own_donor_activities") {

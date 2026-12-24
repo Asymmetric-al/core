@@ -36,12 +36,19 @@ export interface MissionaryTaskWrite {
 export class TaskRouteRefusedError extends Error {
   readonly status: number;
   readonly code: string | undefined;
+  readonly newest: Task | null;
 
-  constructor(message: string, status: number, code: string | undefined) {
+  constructor(
+    message: string,
+    status: number,
+    code: string | undefined,
+    newest: Task | null = null,
+  ) {
     super(message);
     this.name = "TaskRouteRefusedError";
     this.status = status;
     this.code = code;
+    this.newest = newest;
   }
 }
 
@@ -49,12 +56,18 @@ const PartnerSchema = TaskDonorSchema.extend({
   email: TaskDonorSchema.shape.email.transform((value) => value ?? undefined),
 });
 
-const TaskSaveResponseSchema = z.object({
-  task: TaskSchema.extend({
-    donor: PartnerSchema.nullish(),
-    auto_generation_source: z.string().nullish(),
-  }),
+const SavedTaskSchema = TaskSchema.extend({
+  donor: PartnerSchema.nullish(),
+  auto_generation_source: z.string().nullish(),
 });
+
+const TaskSaveResponseSchema = z.object({ task: SavedTaskSchema.nullable() });
+
+const newestTask = z
+  .object({ task: SavedTaskSchema })
+  .transform(({ task }) => task)
+  .nullable()
+  .catch(null);
 
 const PartnersPageResponseSchema = z.object({
   donors: z.array(PartnerSchema).optional(),
@@ -68,30 +81,42 @@ async function refused(response: Response, fallback: string) {
   return new TaskRouteRefusedError(error, response.status, code);
 }
 
-/** Creates a task, or changes `taskId`'s, and returns it as the route stored it. */
 export async function saveMissionaryTask(
-  taskId: string | null,
+  shown: Pick<Task, "id" | "row_version"> | null,
   task: MissionaryTaskWrite,
-): Promise<Task> {
+  key: string,
+): Promise<Task | null> {
   const response = await ownApiFetch(
-    taskId
-      ? `/api/missionary/tasks/${encodeURIComponent(taskId)}`
+    shown
+      ? `/api/missionary/tasks/${encodeURIComponent(shown.id)}`
       : "/api/missionary/tasks",
     {
-      method: taskId ? "PATCH" : "POST",
+      method: shown ? "PATCH" : "POST",
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
+        "Idempotency-Key": key,
       },
-      body: JSON.stringify(task),
+      body: JSON.stringify(
+        shown ? { ...task, expectedVersion: shown.row_version } : task,
+      ),
     },
   );
 
   if (!response.ok) {
-    throw await refused(
-      response,
-      taskId ? "Failed to update task" : "Failed to create task",
+    const newest = newestTask.parse(
+      await response
+        .clone()
+        .json()
+        .catch(() => null),
     );
+
+    const { error, code } = await readRouteRefusal(
+      response,
+      shown ? "Failed to update task" : "Failed to create task",
+    );
+
+    throw new TaskRouteRefusedError(error, response.status, code, newest);
   }
 
   const parsed = TaskSaveResponseSchema.safeParse(await response.json());

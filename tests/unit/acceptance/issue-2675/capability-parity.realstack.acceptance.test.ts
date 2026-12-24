@@ -86,6 +86,7 @@ const NEW_CAPABILITIES = {
   "safety.restrict_publication": (s) => s.isTenantAdmin,
   "care.access": (s) => s.staffRole === "member_care",
   "workspace_guide.manage": (s) => s.isTenantAdmin,
+  "workspace_resources.manage": (s) => s.isTenantAdmin,
   "imports.commit": (s) => s.isTenantAdmin,
   "partners.add": (s) => s.role === "missionary",
   "accounting.view": (s) => s.staffRole === "finance" || s.isTenantAdmin,
@@ -94,6 +95,10 @@ const NEW_CAPABILITIES = {
   "accounting.confirm_policy": (s) =>
     s.staffRole === "finance" || s.isTenantAdmin,
   "field_accounts.view": (s) => s.staffRole === "finance" || s.isTenantAdmin,
+  "field_accounts.view_assignments": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
+  "field_accounts.manage_assignments": (s) =>
+    s.staffRole === "finance" || s.isTenantAdmin,
 } satisfies Record<
   string,
   (assignment: (typeof ASSIGNMENTS)[number]) => boolean

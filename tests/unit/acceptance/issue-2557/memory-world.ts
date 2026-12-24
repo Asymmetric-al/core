@@ -1,0 +1,390 @@
+import { randomUUID } from "node:crypto";
+
+import type { Json } from "@asym/database/types";
+import { z } from "zod";
+
+import { staffTenant } from "../issue-2552/harness";
+import type { Arguments } from "../issue-2552/harness";
+import { memoryWorld as switchWorld } from "../issue-2552/memory-world";
+import type { World } from "./harness";
+
+const text = z.string();
+const whole = z.number().int();
+
+const contentSchema = z.looseObject({
+  schemaVersion: whole,
+  rowCount: whole.optional(),
+  rows: z.array(z.json()).optional(),
+});
+
+const problemSchema = z.object({
+  code: text,
+  column: whole,
+  field: text.nullable(),
+});
+
+const rowSchema = z.object({
+  ordinal: whole,
+  disposition: text,
+  problems: z.array(problemSchema),
+});
+
+interface Row {
+  tenant_id: string;
+  id: string;
+  kind: string;
+  name: string;
+  status: string;
+  revision: number;
+  file_id: string | null;
+  file_name: string | null;
+  file_type: string | null;
+  file_bytes: number | null;
+  mapping_version: number | null;
+  plan_revision: number | null;
+  row_count: number | null;
+  new_count: number | null;
+  needs_fixing_count: number | null;
+  written_count: number;
+  not_written_count: number;
+  confirmed_at: string | null;
+  confirmed_by: string | null;
+}
+
+interface Plan {
+  readonly operation: string;
+  readonly mapping: number | null;
+  readonly content: string;
+  readonly count: number;
+  readonly rows: Map<number, z.output<typeof rowSchema>>;
+}
+
+interface Stored {
+  row: Row;
+  readonly mappings: { [key: string]: Json }[];
+  readonly plans: Plan[];
+}
+
+const NO_PLAN = {
+  plan_revision: null,
+  row_count: null,
+  new_count: null,
+  needs_fixing_count: null,
+};
+
+export function memoryWorld(A?: string): World {
+  const switches = switchWorld(A);
+  const imports = new Map<string, Stored>();
+  const steps = new Map<string, string>();
+  const active = new Set<string>();
+
+  const people = new Map([
+    [switches.A, randomUUID()],
+    [switches.B, randomUUID()],
+  ]);
+
+  const answer = (outcome: string, { row }: Stored): Json => ({
+    outcome,
+    import: { ...row },
+  });
+
+  const isOn = async (tenant: string, kind: string) => {
+    const trail = await switches.trail();
+
+    return (
+      trail.findLast((row) => row.tenant_id === tenant && row.target === kind)
+        ?.is_on === true
+    );
+  };
+
+  const change = (stored: Stored, operation: string, changes: Partial<Row>) => {
+    stored.row = {
+      ...stored.row,
+      ...changes,
+      revision: stored.row.revision + 1,
+    };
+    steps.set(operation, stored.row.id);
+
+    return answer("recorded", stored);
+  };
+
+  const planChange = (
+    name: string,
+    args: Arguments,
+    stored: Stored,
+    operation: string,
+  ): Json => {
+    const revision = whole.parse(args.p_plan_revision);
+    const plan = stored.plans[revision - 1];
+
+    if (
+      plan === undefined ||
+      stored.row.confirmed_at !== null ||
+      revision <= (stored.row.plan_revision ?? 0) ||
+      plan.mapping !== stored.row.mapping_version ||
+      (name === "finish_data_import_plan" && plan.operation !== operation)
+    ) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    if (name === "stage_data_import_rows") {
+      for (const row of z.array(rowSchema).parse(args.p_rows)) {
+        plan.rows.set(row.ordinal, row);
+      }
+
+      return { outcome: "staged" };
+    }
+
+    const planned = [...plan.rows.values()];
+
+    const fixing = planned.filter(
+      ({ disposition }) => disposition !== "proposed",
+    ).length;
+
+    if (planned.length !== plan.count) {
+      throw new Error("incomplete");
+    }
+
+    return change(stored, operation, {
+      status: "ready_to_review",
+      plan_revision: revision,
+      row_count: planned.length,
+      new_count: planned.length - fixing,
+      needs_fixing_count: fixing,
+    });
+  };
+
+  const confirm = (
+    tenant: string,
+    args: Arguments,
+    stored: Stored,
+    operation: string,
+  ): Json => {
+    const { row } = stored;
+
+    if (row.plan_revision !== args.p_plan_revision) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    if (row.confirmed_at !== null) {
+      return answer("existing", stored);
+    }
+
+    if (row.needs_fixing_count !== 0) {
+      return { outcome: "needs_fixing" };
+    }
+
+    if (row.row_count === 0) {
+      return { outcome: "nothing_to_add" };
+    }
+
+    return active.has(tenant)
+      ? { outcome: "other_import_running" }
+      : change(stored, operation, {
+          status: "importing",
+          confirmed_at: new Date().toISOString(),
+          confirmed_by: tenant,
+        });
+  };
+
+  const edit = (
+    name: string,
+    args: Arguments,
+    stored: Stored,
+    operation: string,
+  ): Json => {
+    const { row, mappings, plans } = stored;
+
+    if (
+      row.revision !== args.p_expected_revision ||
+      row.confirmed_at !== null
+    ) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    if (name === "record_data_import_file") {
+      return change(stored, operation, {
+        ...NO_PLAN,
+        status: row.status === "draft" ? "checking_file" : row.status,
+        file_id: text.parse(args.p_file_id),
+        file_name: text.parse(args.p_file_name),
+        file_type: text.parse(args.p_file_type),
+        file_bytes: whole.parse(args.p_file_bytes),
+        mapping_version: null,
+      });
+    }
+
+    if (name === "record_data_import_columns") {
+      mappings.push({
+        version: mappings.length + 1,
+        header_row: args.p_header_row ?? null,
+        separator: args.p_separator ?? null,
+        text_encoding: args.p_text_encoding ?? null,
+        columns: args.p_columns ?? null,
+        confirmed: args.p_confirmed ?? null,
+      });
+
+      return change(stored, operation, {
+        ...NO_PLAN,
+        mapping_version: mappings.length,
+      });
+    }
+
+    const content = text.parse(args.p_content);
+    const { rows, rowCount } = contentSchema.parse(JSON.parse(content));
+
+    plans.push({
+      operation,
+      mapping: row.mapping_version,
+      content,
+      count: rows?.length ?? rowCount ?? 0,
+      rows: new Map(),
+    });
+
+    return { outcome: "opened", plan_revision: plans.length };
+  };
+
+  const read = (name: string, args: Arguments, stored: Stored): Json => {
+    const { row, mappings, plans } = stored;
+
+    if (name === "read_data_import") {
+      return {
+        outcome: "found",
+        import: { ...row },
+        mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
+      };
+    }
+
+    if (name === "read_data_import_plan") {
+      const plan = plans[whole.parse(args.p_plan_revision) - 1];
+
+      return plan === undefined
+        ? { outcome: "not_found" }
+        : { outcome: "found", content: plan.content };
+    }
+
+    const planned = plans[(row.plan_revision ?? 0) - 1]?.rows.values() ?? [];
+
+    return {
+      outcome: "found",
+      rows: z.array(z.json()).parse(
+        [...planned]
+          .filter(
+            ({ ordinal, disposition }) =>
+              disposition !== "proposed" &&
+              ordinal > whole.parse(args.p_after_row),
+          )
+          .slice(0, whole.parse(args.p_limit))
+          .map(({ ordinal, problems }) => ({ ordinal, problems })),
+      ),
+    };
+  };
+
+  const run = async (name: string, args: Arguments): Promise<Json> => {
+    const tenant = text.parse(args.p_tenant_id);
+    const operation = text.safeParse(args.p_operation_id).data ?? "";
+
+    if (name === "start_data_import") {
+      const kind = text.parse(args.p_kind);
+
+      if (!(await isOn(tenant, kind))) {
+        return { outcome: "not_switched_on" };
+      }
+
+      const known = imports.get(`${tenant}/${operation}`);
+
+      if (known !== undefined) {
+        return answer("existing", known);
+      }
+
+      const stored: Stored = {
+        row: {
+          tenant_id: tenant,
+          id: operation,
+          kind,
+          name: "People import, 1 May 2027, 09:00",
+          status: "draft",
+          revision: 1,
+          file_id: null,
+          file_name: null,
+          file_type: null,
+          file_bytes: null,
+          mapping_version: null,
+          ...NO_PLAN,
+          written_count: 0,
+          not_written_count: 0,
+          confirmed_at: null,
+          confirmed_by: null,
+        },
+        mappings: [],
+        plans: [],
+      };
+
+      imports.set(`${tenant}/${operation}`, stored);
+
+      return answer("recorded", stored);
+    }
+
+    const stored = imports.get(`${tenant}/${text.parse(args.p_import_id)}`);
+
+    if (stored === undefined) {
+      return { outcome: "not_found" };
+    }
+
+    if (name.startsWith("read_")) {
+      return read(name, args, stored);
+    }
+
+    if (!(await isOn(tenant, stored.row.kind))) {
+      return { outcome: "not_switched_on" };
+    }
+
+    if (name !== "confirm_data_import" && steps.get(operation) !== undefined) {
+      return answer("existing", stored);
+    }
+
+    switch (name) {
+      case "confirm_data_import": {
+        return confirm(tenant, args, stored, operation);
+      }
+
+      case "stage_data_import_rows":
+      case "finish_data_import_plan": {
+        return planChange(name, args, stored, operation);
+      }
+
+      default: {
+        return edit(name, args, stored, operation);
+      }
+    }
+  };
+
+  return {
+    ...switches,
+    personOf: (tenant) => people.get(tenant) ?? randomUUID(),
+    recorded: async () =>
+      await Promise.resolve(
+        z
+          .json()
+          .parse(
+            [...imports.values()].map(({ row, mappings, plans }) => [
+              { ...row },
+              mappings,
+              plans.map(({ content }) => content),
+            ]),
+          ),
+      ),
+    startFirstImporter: async (tenant) => {
+      await Promise.resolve(active.add(tenant));
+    },
+    backend: async (caller, name, args) => {
+      if (!name.includes("data_import")) {
+        return await switches.backend(caller, name, args);
+      }
+
+      return staffTenant(caller) === args.p_tenant_id
+        ? { data: await run(name, args) }
+        : { code: "42501" };
+    },
+  };
+}

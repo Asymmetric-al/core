@@ -5,6 +5,7 @@ import { buildMissionaryDonorRows } from "../../../../../packages/api/src/missio
 function partnerWithFrequency(frequency: string | null) {
   const [partner] = buildMissionaryDonorRows({
     workerId: "worker",
+    monthlyDonorIds: [],
     donors: [
       {
         id: "partner",

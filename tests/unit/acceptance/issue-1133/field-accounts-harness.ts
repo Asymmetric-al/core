@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { Database } from "@asym/database/types";
+import type { Database, JsonObject } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import type { Client } from "pg";
 import { z } from "zod";
@@ -27,24 +27,57 @@ export function fieldAccountCallerOf(
 export const READ_DOORWAY =
   "SELECT public.read_field_accounts_doorway(p_tenant_id => $1, p_legal_entity_id => $2) AS r";
 
-const doorwayArguments = z.strictObject({
-  p_tenant_id: z.string(),
-  p_legal_entity_id: z.string().nullable(),
-});
+const FIELD_ACCOUNT_CALLS = {
+  read_field_accounts_doorway: {
+    sql: READ_DOORWAY,
+    names: ["p_tenant_id", "p_legal_entity_id"],
+  },
+  read_field_support_assignments: {
+    sql: "SELECT public.read_field_support_assignments(p_tenant_id => $1, p_before => $2) AS r",
+    names: ["p_tenant_id", "p_before"],
+  },
+  create_field_support_assignment: {
+    sql: `SELECT public.create_field_support_assignment(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_label => $3, p_currency => $4,
+            p_currency_version => $5, p_confirm_currency => $6,
+            p_command_id => $7, p_correlation_id => $8) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_label",
+      "p_currency",
+      "p_currency_version",
+      "p_confirm_currency",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
+} as const;
+
+const fieldAccountCall = z.enum([
+  "read_field_accounts_doorway",
+  "read_field_support_assignments",
+  "create_field_support_assignment",
+]);
 
 export async function callFieldAccounts(
   db: Client,
   who: FieldAccountCaller,
   name: string,
-  args: unknown,
+  args: JsonObject,
 ) {
-  z.literal("read_field_accounts_doorway").parse(name);
-  const { p_tenant_id, p_legal_entity_id } = doorwayArguments.parse(args);
+  const { sql, names } = FIELD_ACCOUNT_CALLS[fieldAccountCall.parse(name)];
 
-  const answer = await asCaller(db, who, READ_DOORWAY, [
-    p_tenant_id,
-    p_legal_entity_id,
-  ]);
+  if (Object.keys(args).sort().join(",") !== [...names].sort().join(",")) {
+    throw new Error(`Unexpected arguments for ${name}`);
+  }
+
+  const answer = await asCaller(
+    db,
+    who,
+    sql,
+    names.map((key) => args[key] ?? null),
+  );
 
   return answer.ok
     ? { data: answer.rows[0]?.r ?? null, error: null }
@@ -62,7 +95,7 @@ export async function callFieldAccounts(
 export function fieldAccountsFor(
   db: Client,
   who: FieldAccountCaller,
-  { tenantId = who.tenant } = {},
+  { tenantId = who.tenant, correlationId = randomUUID() } = {},
 ) {
   const calls: string[] = [];
 
@@ -85,7 +118,10 @@ export function fieldAccountsFor(
   });
 
   return {
-    service: createFieldAccountOperationsService({ tenantId }, database),
+    service: createFieldAccountOperationsService(
+      { tenantId, correlationId },
+      database,
+    ),
     calls,
   };
 }

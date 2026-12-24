@@ -1,22 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { buildMissionaryDonorRows } from "../../../../../packages/api/src/missionary-portal/donors";
-import {
-  buildMissionaryPortalSnapshot,
-  monthlyCommittedCents,
-} from "../../../../../packages/api/src/missionary-portal/model";
-import type { MissionaryPortalPledgeRow } from "../../../../../packages/api/src/missionary-portal/model";
+import { buildMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/model";
+import { committedAmount } from "../../../../../packages/api/src/missionary-portal/monthly-support";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
-const pledge = (
-  currency: string | null,
-  donor_id = "partner",
-): MissionaryPortalPledgeRow => ({
-  donor_id,
-  amount: 1000,
-  frequency: "monthly",
-  status: "active",
-  currency,
-});
+const committed = (...monthly: { currency: string; cents: number }[]) =>
+  committedAmount({
+    ...NO_MONTHLY_SUPPORT,
+    current: { giver_count: monthly.length, monthly },
+  });
+
+const UNAVAILABLE = { recurringMonthlyCents: null, recurringCurrency: null };
 
 const input = {
   profile: {
@@ -67,7 +62,13 @@ describe("missionary currency projections", () => {
           created_at: null,
         },
       ],
-      pledges: [pledge("JPY")],
+      monthlySupport: {
+        ...NO_MONTHLY_SUPPORT,
+        current: {
+          giver_count: 1,
+          monthly: [{ currency: "jpy", cents: 1000 }],
+        },
+      },
     });
 
     expect(snapshot.recentGifts[0]).toMatchObject({
@@ -86,18 +87,34 @@ describe("missionary currency projections", () => {
 
   it("never sums unlike or missing commitment currencies", () => {
     expect(
-      monthlyCommittedCents([pledge("JPY"), pledge("USD", "other")]),
-    ).toBeNull();
-    expect(monthlyCommittedCents([pledge(null)])).toBeNull();
-    expect(monthlyCommittedCents([pledge("ZZZ")])).toBeNull();
-    expect(monthlyCommittedCents([pledge("usd"), pledge("USD", "other")])).toBe(
-      2000,
+      committed(
+        { currency: "jpy", cents: 1000 },
+        { currency: "usd", cents: 1000 },
+      ),
+    ).toEqual(UNAVAILABLE);
+    expect(committed()).toEqual(UNAVAILABLE);
+    expect(committed({ currency: "", cents: 1000 })).toEqual(UNAVAILABLE);
+    expect(committed({ currency: "zzz", cents: 1000 })).toEqual(UNAVAILABLE);
+    expect(committed({ currency: "usd", cents: 2000 })).toEqual({
+      recurringMonthlyCents: 2000,
+      recurringCurrency: "USD",
+    });
+  });
+
+  it("shows no amount rather than one a number cannot hold exactly", () => {
+    const cents = Number.MAX_SAFE_INTEGER;
+    expect(committed({ currency: "usd", cents })).toMatchObject({
+      recurringMonthlyCents: cents,
+    });
+    expect(committed({ currency: "usd", cents: cents + 1 })).toEqual(
+      UNAVAILABLE,
     );
   });
 
   it("preserves unknown gifts as unknown instead of defaulting to USD", () => {
     const snapshot = buildMissionaryPortalSnapshot({
       ...input,
+      monthlySupport: NO_MONTHLY_SUPPORT,
       donations: [
         {
           id: "gift",
@@ -119,6 +136,7 @@ describe("missionary currency projections", () => {
   it("does not label donor lifetime, last-gift or activity scalars as money", () => {
     const [donor] = buildMissionaryDonorRows({
       workerId: "worker",
+      monthlyDonorIds: [],
       donors: [
         {
           id: "partner",

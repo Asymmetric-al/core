@@ -32,6 +32,7 @@ import {
   workerNamesResponse,
 } from "../../../../../packages/api/tests/fixtures/worker-names";
 import { recentGifts } from "../../../../../packages/missionary/components/home/home-model";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 function homeSnapshot(
   snapshot: Awaited<ReturnType<typeof getMissionaryPortalSnapshot>>,
@@ -74,10 +75,7 @@ function createFakeClient(
         return strict.from("donors");
       }
 
-      if (
-        name === "missionary_posted_gift_history" ||
-        name === "missionary_own_pledge_rows"
-      ) {
+      if (name === "missionary_posted_gift_history") {
         return answer(name, []);
       }
 
@@ -131,6 +129,10 @@ function createFakeClient(
       taskPageCalls.push(await new Response(init?.body).json());
 
       return Response.json({ tasks: [], next: null });
+    }
+
+    if (url.pathname.endsWith("/rpc/missionary_monthly_support")) {
+      return Response.json(NO_MONTHLY_SUPPORT);
     }
 
     const params = url.searchParams;

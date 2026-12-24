@@ -18,6 +18,14 @@ const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
 const screenshots = process.env.E2E_FIELD_ACCOUNTS_SCREENSHOT_DIR;
 const API = "/api/admin/field-accounts";
+const SUPPORT_ASSIGNMENTS = `${API}/support-assignments`;
+
+const TABLES = [
+  "field_accounts",
+  "field_support_assignments",
+  "field_account_default_currencies",
+];
+
 const NOT_STARTED = "Field Accounts haven’t started yet";
 let finance: Person | null = null;
 let development: Person | null = null;
@@ -56,7 +64,58 @@ async function demoEntityName() {
   });
 }
 
-test.describe("AL-1134: the Field Accounts doorway in Mission Control", () => {
+async function removeSupportAssignments() {
+  if (!env?.dbUrl) {
+    return;
+  }
+
+  await withOwner(env, async (db) => {
+    await db.query("begin");
+
+    for (const table of TABLES) {
+      await db.query(
+        `alter table private.${table} disable trigger ${table}_no_mutate`,
+      );
+      await db.query(`delete from private.${table} where tenant_id = $1`, [
+        DEMO,
+      ]);
+      await db.query(
+        `alter table private.${table} enable always trigger ${table}_no_mutate`,
+      );
+    }
+
+    await db.query("commit");
+  });
+}
+
+async function expectFitsAndAccessible(page: Page) {
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+
+  const cutOff = await page
+    .locator("main [data-slot=alert-title]")
+    .evaluateAll((titles) =>
+      titles
+        .filter((title) => title.scrollHeight > title.clientHeight)
+        .map((title) => title.textContent),
+    );
+
+  expect(cutOff).toEqual([]);
+
+  const { violations } = await new AxeBuilder({ page })
+    .include("main")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+
+  expect(violations).toEqual([]);
+}
+
+test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Control", () => {
   test.describe.configure({ mode: "serial" });
 
   test.beforeAll(async () => {
@@ -77,11 +136,13 @@ test.describe("AL-1134: the Field Accounts doorway in Mission Control", () => {
     development = await createPerson(env, `field-dev-${runTag}`, [
       { role: "staff", tenantId: DEMO, staffRole: "development", admin: false },
     ]);
+    await removeSupportAssignments();
     await warmUpRoutes(baseURL, [
       "/login",
       `/${DEMO}`,
       `/${DEMO}/field-accounts`,
       API,
+      SUPPORT_ASSIGNMENTS,
     ]);
   });
 
@@ -90,6 +151,7 @@ test.describe("AL-1134: the Field Accounts doorway in Mission Control", () => {
       return;
     }
 
+    await removeSupportAssignments();
     await deletePerson(env, finance);
     await deletePerson(env, development);
   });
@@ -98,7 +160,6 @@ test.describe("AL-1134: the Field Accounts doorway in Mission Control", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    const entity = await demoEntityName();
     await signInPerson(page, finance);
     await page.goto(`/${DEMO}`);
 
@@ -118,11 +179,11 @@ test.describe("AL-1134: the Field Accounts doorway in Mission Control", () => {
     await expect(
       main.getByRole("heading", { level: 2, name: NOT_STARTED }),
     ).toBeVisible();
-    await expect(main.getByText(entity, { exact: true })).toBeVisible();
+    await expect(main.getByText("No support assignments yet")).toBeVisible();
 
     const refresh = main.getByRole("button", { name: "Refresh" });
     const contributions = main.getByRole("link", { name: "Contributions" });
-    await expect(main.getByRole("button")).toHaveCount(1);
+    await expect(main.getByRole("button")).toHaveCount(2);
     await refresh.focus();
 
     const answered = page.waitForResponse(
@@ -155,24 +216,140 @@ test.describe("AL-1134: the Field Accounts doorway in Mission Control", () => {
       for (const width of [1280, 390, 320]) {
         await page.setViewportSize({ width, height: 844 });
         await expect(page.getByText(NOT_STARTED)).toBeVisible();
-        expect(
-          await page.evaluate(
-            () =>
-              document.documentElement.scrollWidth -
-              document.documentElement.clientWidth,
-          ),
-        ).toBeLessThanOrEqual(0);
-
-        const { violations } = await new AxeBuilder({ page })
-          .include("main")
-          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-          .analyze();
-
-        expect(violations).toEqual([]);
+        await expect(
+          page.getByText("No support assignments yet"),
+        ).toBeVisible();
+        await expectFitsAndAccessible(page);
 
         await capture(page, `not-started-${width}-${colorScheme}`);
       }
     }
+  });
+
+  test("finance staff confirm the currency and create a support assignment by keyboard alone", async ({
+    page,
+  }) => {
+    const label = `Coastal field ${runTag}`;
+    const entity = await demoEntityName();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/field-accounts`);
+
+    const main = page.getByRole("main");
+
+    const open = main.getByRole("button", {
+      name: "Create support assignment",
+    });
+
+    await open.focus();
+    await page.keyboard.press("Enter");
+
+    const form = main.getByRole("form", { name: "New support assignment" });
+    await expect(
+      form.getByRole("heading", { name: "New support assignment" }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(form.getByRole("textbox", { name: "Name" })).toBeFocused();
+    await expect(
+      form.getByText(
+        "Shown to finance staff and administrators only. You can’t rename it later.",
+      ),
+    ).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(
+      form.getByRole("alert").filter({ hasText: "wasn’t created" }),
+    ).toBeFocused();
+
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectFitsAndAccessible(page);
+      await capture(page, `create-problems-${width}`);
+    }
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await form.getByRole("textbox", { name: "Name" }).focus();
+    await page.keyboard.type(label);
+    await page.keyboard.press("Tab");
+
+    const currency = form.getByRole("checkbox", {
+      name: `Use USD for the Field Accounts of ${entity}`,
+    });
+
+    await expect(currency).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(currency).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(
+      form.getByRole("button", { name: "Create", exact: true }),
+    ).toBeFocused();
+
+    const answered = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === SUPPORT_ASSIGNMENTS,
+    );
+
+    await page.keyboard.press("Enter");
+    expect((await answered).status()).toBe(200);
+    await expect(
+      main.getByRole("heading", { level: 2, name: "Support Assignments" }),
+    ).toBeFocused();
+    await expect(
+      main.getByText("Support assignment created with its field account."),
+    ).toBeVisible();
+
+    const item = main
+      .getByRole("list", { name: "Support Assignments" })
+      .getByRole("listitem");
+
+    await expect(item).toHaveCount(1);
+    await expect(item).toContainText(label);
+    await expect(item).toContainText(entity);
+    await expect(item).toContainText("Field account in USD");
+    await expect(main.getByText(NOT_STARTED)).toBeVisible();
+    await expect(page).not.toHaveTitle(new RegExp(label, "u"));
+    expect(page.url()).not.toContain(runTag);
+
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectFitsAndAccessible(page);
+      await capture(page, `created-${width}`);
+    }
+  });
+
+  test("a second support assignment asks for no currency, and a name already used is refused", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/field-accounts`);
+
+    const main = page.getByRole("main");
+    await main
+      .getByRole("button", { name: "Create support assignment" })
+      .click();
+    await expect(
+      main.getByText(/Its field account will use USD/u),
+    ).toBeVisible();
+    await expect(main.getByRole("checkbox")).toHaveCount(0);
+    await main
+      .getByRole("textbox", { name: "Name" })
+      .fill(` COASTAL FIELD ${runTag} `);
+    await main.getByRole("button", { name: "Create", exact: true }).click();
+
+    const refusal = main.getByRole("alert");
+    await expect(refusal).toContainText(
+      "already has a support assignment with this name",
+    );
+    await expect(refusal).toBeFocused();
+    await expectFitsAndAccessible(page);
+    await capture(page, "name-taken-320");
+    await main.getByRole("button", { name: "Cancel" }).click();
+    await expect(
+      main.getByRole("button", { name: "Create support assignment" }),
+    ).toBeFocused();
+    await expect(main.getByRole("listitem")).toHaveCount(1);
   });
 
   test("staff without the right get no link, and the page asks the server nothing", async ({
@@ -182,7 +359,7 @@ test.describe("AL-1134: the Field Accounts doorway in Mission Control", () => {
     await signInPerson(page, development);
     const asked: string[] = [];
     page.on("request", (request) => {
-      if (new URL(request.url()).pathname === API) {
+      if (new URL(request.url()).pathname.startsWith(API)) {
         asked.push(request.url());
       }
     });
@@ -197,8 +374,11 @@ test.describe("AL-1134: the Field Accounts doorway in Mission Control", () => {
     await expect(page.getByText("No access to Field Accounts")).toBeVisible();
     await expect(page.getByText(NOT_STARTED)).toHaveCount(0);
     expect(asked).toEqual([]);
-    expect(
-      await page.evaluate(async (url) => (await fetch(url)).status, API),
-    ).toBe(403);
+
+    for (const route of [API, SUPPORT_ASSIGNMENTS]) {
+      expect(
+        await page.evaluate(async (url) => (await fetch(url)).status, route),
+      ).toBe(403);
+    }
   });
 });

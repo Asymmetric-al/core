@@ -31,9 +31,12 @@ function carriesNoSessionCookie(request: Request): boolean {
   const names = [policy, preReleaseSessionPolicy(policy)];
 
   return !cookie.split(";").some((pair) => {
-    const name = pair.split("=", 1)[0]?.trim() ?? "";
+    const [name = "", ...value] = pair.split("=");
 
-    return names.some((named) => named && isSessionCookieName(named, name));
+    return (
+      value.join("").trim() !== "" &&
+      names.some((named) => named && isSessionCookieName(named, name.trim()))
+    );
   });
 }
 

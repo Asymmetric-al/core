@@ -1309,6 +1309,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           buildMissionaryDonorRows({
             workerId: id.workerA,
+            monthlyDonorIds: [],
             donors: [
               {
                 ...z

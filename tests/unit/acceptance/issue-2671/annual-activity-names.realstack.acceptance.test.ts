@@ -1178,12 +1178,44 @@ describe.skipIf(!ADMIN_URL)(
             if (item.id === corrected.id) {
               item.gross = 800;
             }
+
+            if (item.id === imported.id) {
+              item.purposes = [
+                { name: "Field partner", gross: 8000 },
+                { name: "Project", gross: 4000 },
+              ];
+              item.fee_cover = 0;
+            }
+
+            if (item.id === direct.id) {
+              item.purposes = [
+                { name: "Field partner", gross: 100 },
+                { name: "Project", gross: 100 },
+                { name: "Field partner", gross: 100 },
+                { name: "Direct label", gross: 100 },
+                { name: "Relief fund", gross: 100 },
+              ];
+              item.fee_cover = 0;
+            }
           }
+        }
+
+        const heavySplit = (expectedCurrent["heavy 2024"] ?? [])
+          .flatMap((page) => giftRows(page.gifts))
+          .filter((item) => item.source === "posted");
+
+        expect(heavySplit).toHaveLength(20);
+
+        for (const item of heavySplit) {
+          item.purposes = readText(item.designation)
+            .split(", ")
+            .map((name) => ({ name, gross: 1000 }));
+          item.fee_cover = 0;
         }
 
         expect(
           current,
-          "D-18, AL-2681: 20270171010000 matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected",
+          "D-18, AL-2681, FR-139: 20270357285000 matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected, and naming each purpose of a split gift with its amount",
         ).toEqual(expectedCurrent);
       }));
   },

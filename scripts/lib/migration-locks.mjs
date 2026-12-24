@@ -132,6 +132,10 @@ export const LARGE_TABLES = Object.freeze({
     "one row per deleted import file, kept as evidence of the deletion",
   "public.workflow_chunk_leases":
     "one row per chunk of every long import or send, kept with its result",
+  "public.imports_migration_staged_rows":
+    "one row per file row of every checked import plan, up to millions in one file",
+  "public.imports_migration_row_outcomes":
+    "one row per file row an import has dealt with, kept as run evidence",
 });
 
 export const LOCK_KINDS = Object.freeze({
