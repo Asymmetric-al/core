@@ -163,6 +163,23 @@ export async function readLivePageVisibility(
   );
 }
 
+export async function readWithdrawnPageIds(
+  client: PublishReadClient,
+  input: { tenantId: string; locale: string },
+): Promise<string[] | null> {
+  const heads = await client
+    .from("site_release_heads")
+    .select("doc_id", { count: "exact" })
+    .eq("tenant_id", input.tenantId)
+    .eq("doc_kind", "page")
+    .eq("locale", input.locale)
+    .eq("status", "withdrawn");
+
+  return heads.error || heads.count !== heads.data.length
+    ? null
+    : heads.data.map((head) => head.doc_id.toLowerCase());
+}
+
 export async function readPagePublicationHeads(
   client: PublishReadClient,
   input: { tenantId: string; docIds: readonly string[]; locale: string },

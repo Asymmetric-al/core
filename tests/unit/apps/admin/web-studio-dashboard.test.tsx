@@ -212,6 +212,54 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
     });
   });
 
+  it("AL-2671 FR-168: does not count a withdrawn page as one that only editors have seen", async () => {
+    const fixture = await fakePayload();
+
+    const data = await loadWebStudioDashboardData({
+      payload: fixture.payload,
+      req: fixture.req,
+      open: coreSession({ [LATEST_PAGE]: "shown" }, [OTHER_PAGE, APPEAL_PAGE]),
+      permissions: undefined,
+    });
+
+    expect(
+      data.groups
+        .flatMap((group) => group.collections)
+        .find((collection) => collection.slug === "pages"),
+    ).toMatchObject({ total: 14, editorsOnly: 11, editorsOnlyFailed: false });
+    expect(
+      fixture.count.mock.calls.flatMap(([{ where }]) => (where ? [where] : [])),
+    ).toEqual([{ id: { not_in: [LATEST_PAGE, OTHER_PAGE, APPEAL_PAGE] } }]);
+    expect(data.pagesToCheck).toEqual({
+      items: [],
+      more: 0,
+      unchecked: "none",
+    });
+    expect(fixture.error).not.toHaveBeenCalled();
+  });
+
+  it("AL-2671 FR-168: leaves only the editors-only count unknown while the withdrawn pages cannot be read, and reports it", async () => {
+    const fixture = await fakePayload();
+
+    const data = await loadWebStudioDashboardData({
+      payload: fixture.payload,
+      req: fixture.req,
+      open: coreSession({ [LATEST_PAGE]: "not_shown" }, "down"),
+      permissions: undefined,
+    });
+
+    expect(
+      data.groups
+        .flatMap((group) => group.collections)
+        .find((collection) => collection.slug === "pages"),
+    ).toMatchObject({ total: 14, editorsOnly: null, editorsOnlyFailed: true });
+    expect(data.pagesToCheck).toMatchObject({
+      items: [{ id: LATEST_PAGE, visibility: "not_shown" }],
+      unchecked: "none",
+    });
+    expect(fixture.error).toHaveBeenCalledOnce();
+  });
+
   it("AL-2671: says how many more pages need a look than it lists", async () => {
     const fixture = await fakePayload();
 

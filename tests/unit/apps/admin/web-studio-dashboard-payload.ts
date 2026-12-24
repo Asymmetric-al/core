@@ -74,17 +74,38 @@ type Standing = "shown" | "giving_off" | "not_shown" | "unchecked";
 
 const TENANT = "00000000-0000-4000-8000-0000000000aa";
 
-export function coreSession(live: Record<string, Standing> | "down") {
+export function coreSession(
+  live: Record<string, Standing> | "down",
+  withdrawn: readonly string[] | "down" = [],
+) {
   const pages = live === "down" ? [] : Object.entries(live);
 
   const client = createFakeSupabaseClient(async (input) => {
-    const { pathname } = postgrestRequestUrl(input);
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const status = searchParams.get("status");
 
-    if (live === "down") {
+    if (
+      live === "down" ||
+      (status === "eq.withdrawn" && withdrawn === "down")
+    ) {
       return Response.json({ message: "down" }, { status: 500 });
     }
 
-    if (pathname === "/rest/v1/site_release_heads") {
+    if (
+      pathname === "/rest/v1/site_release_heads" &&
+      status === "eq.withdrawn"
+    ) {
+      return Response.json(
+        Array.from(withdrawn, (id) => ({ doc_id: id })),
+        {
+          headers: {
+            "content-range": `0-${withdrawn.length}/${withdrawn.length}`,
+          },
+        },
+      );
+    }
+
+    if (pathname === "/rest/v1/site_release_heads" && status === "eq.live") {
       return Response.json(
         pages.map(([id]) => ({ doc_id: id, release_id: id })),
         { headers: { "content-range": `0-${pages.length}/${pages.length}` } },

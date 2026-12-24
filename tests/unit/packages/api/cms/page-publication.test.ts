@@ -3,6 +3,7 @@ import {
   readLivePageVisibility,
   readPagePublicationHeads,
   readReleaseStandings,
+  readWithdrawnPageIds,
 } from "@asym/api/cms/publish/page-publication";
 import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -409,5 +410,30 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
     await expect(
       readLivePageVisibility(cut, { tenantId: TENANT, locale: "en" }),
     ).resolves.toBeNull();
+  });
+
+  it("AL-2671 FR-168: names every withdrawn page of one organization, and nothing when it cannot read them all", async () => {
+    const input = { tenantId: TENANT, locale: "en" };
+
+    await expect(
+      readWithdrawnPageIds(clientOf(store()), input),
+    ).resolves.toEqual([WITHDRAWN]);
+    await expect(
+      readWithdrawnPageIds(clientOf(store()), { ...input, tenantId: OTHER }),
+    ).resolves.toEqual([]);
+    await expect(
+      readWithdrawnPageIds(
+        clientOf(store({ site_release_heads: { message: "refused" } })),
+        input,
+      ),
+    ).resolves.toBeNull();
+
+    const cut = createFakeSupabaseClient(async () =>
+      Response.json([{ doc_id: WITHDRAWN }], {
+        headers: { "content-range": "0-0/2" },
+      }),
+    );
+
+    await expect(readWithdrawnPageIds(cut, input)).resolves.toBeNull();
   });
 });
