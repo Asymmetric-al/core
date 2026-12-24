@@ -626,6 +626,88 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the periods of Native books", () => {
       });
     });
 
+    it("asks for the right and a fresh proof to open fully what went from hard closed to soft closed", async () => {
+      await inTx(db, async () => {
+        const org = await booksSince(db, 4);
+        const administrator = await tenantAdmin(db, org);
+        await softClose(db, org, FOURTH);
+        await hardClose(db, org, FOURTH);
+        await act(db, org, "reopen_to_soft_closed", FOURTH);
+        await expect(act(db, org, "reopen_to_open", FOURTH)).resolves.toEqual(
+          refused("full_opening_not_allowed"),
+        );
+
+        const opening = async (proof: "missing" | "old") =>
+          await runWithProof(
+            db,
+            administrator,
+            proof,
+            periodSql("change_accounting_period"),
+            periodParams(
+              "change_accounting_period",
+              changing(org, "reopen_to_open", FOURTH, 3),
+            ),
+          );
+
+        for (const proof of ["missing", "old"] as const) {
+          await expect(opening(proof), proof).resolves.toMatchObject({
+            code: "42501",
+            hint: "FRESH_PROOF_REQUIRED",
+          });
+        }
+
+        await expect(revisionOf(db, org)).resolves.toBe(3);
+        await expect(
+          act(db, org, "reopen_to_open", FOURTH, administrator),
+        ).resolves.toMatchObject(APPLIED);
+        await softClose(db, org, FOURTH);
+        await expect(
+          act(db, org, "reopen_to_open", FOURTH),
+        ).resolves.toMatchObject(APPLIED);
+      });
+    });
+
+    it("closes no further month while an earlier one can be closed again", async () => {
+      await inTx(db, async () => {
+        const org = await booksSince(db, 4);
+        await softClose(db, org, FOURTH, THIRD, SECOND);
+        await act(db, org, "reopen_to_open", FOURTH);
+        await softClose(db, org, FOURTH);
+
+        for (const again of [THIRD, SECOND]) {
+          await expect(
+            act(db, org, "soft_close", LAST),
+            again,
+          ).resolves.toEqual(refused("earlier_period_out_of_date"));
+          await softClose(db, org, again);
+        }
+
+        await softClose(db, org, LAST);
+        await expect(standing(db, org, 4)).resolves.toEqual([
+          "soft_closed",
+          "soft_closed",
+          "soft_closed",
+          "soft_closed",
+        ]);
+      });
+    });
+
+    it("closes further months while the earlier one waits for a new hard close", async () => {
+      await inTx(db, async () => {
+        const org = await booksSince(db, 4);
+        await softClose(db, org, FOURTH, THIRD);
+        await hardClose(db, org, FOURTH);
+        await act(db, org, "reopen_to_soft_closed", FOURTH);
+        await softClose(db, org, SECOND, LAST);
+        await expect(standing(db, org, 4)).resolves.toEqual([
+          "soft_closed (out of date)",
+          "soft_closed (out of date)",
+          "soft_closed",
+          "soft_closed",
+        ]);
+      });
+    });
+
     it("refuses to reopen what is not closed, or is soft closed already", async () => {
       await inTx(db, async () => {
         const org = await booksSince(db, 4);

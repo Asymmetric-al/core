@@ -94,7 +94,7 @@ export const PERIOD_REFUSED: Record<PeriodRefusal, string> = {
     "An earlier month was reopened. Close that one again first.",
   period_is_open: "This month is already open.",
   full_opening_not_allowed:
-    "You can take this month back to soft closed. Only an administrator of this organization can open it fully.",
+    "Only an administrator of this organization can open this month fully.",
 };
 
 export const PERIODS_CHANGED =

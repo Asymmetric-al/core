@@ -72,7 +72,7 @@ function PeriodForm({
       title={closing ? `Soft close ${month}?` : `Reopen ${month}?`}
       description={
         closing
-          ? "After this, it only takes reconciling and adjusting entries, and releases that someone with that right lets in. You can reopen it."
+          ? "After this, only someone with that right can add reconciling and adjusting entries or let a release in. You can reopen it."
           : `${opens}${later}`
       }
       reasonLabel={
@@ -124,15 +124,17 @@ function Changed({ change }: { change: PeriodChange }) {
 
 function PeriodItem({
   period,
+  mayOpenFully,
   children,
 }: {
   period: Period;
+  mayOpenFully: boolean;
   children: ReactNode;
 }) {
   const month = useMonthName()(period.periodStart);
   const { title, variant } = STATE_WORDS[period.state];
   const [latest, ...earlier] = period.changes;
-  const waits = waitWords(period);
+  const waits = waitWords(period, mayOpenFully);
 
   return (
     <li className="flex flex-col gap-2 py-3 text-sm">
@@ -173,10 +175,12 @@ function PeriodItem({
 function FiscalYear({
   start,
   periods,
+  mayOpenFully,
   children,
 }: {
   start: string;
   periods: readonly Period[];
+  mayOpenFully: boolean;
   children: (period: Period) => ReactNode;
 }) {
   const headingId = useId();
@@ -191,7 +195,11 @@ function FiscalYear({
         className="flex flex-col divide-y divide-border"
       >
         {periods.map((period) => (
-          <PeriodItem key={period.periodStart} period={period}>
+          <PeriodItem
+            key={period.periodStart}
+            period={period}
+            mayOpenFully={mayOpenFully}
+          >
             {children(period)}
           </PeriodItem>
         ))}
@@ -202,13 +210,15 @@ function FiscalYear({
 
 function StepButton({
   period,
+  mayOpenFully,
   onStep,
 }: {
   period: Period;
+  mayOpenFully: boolean;
   onStep: (step: Step) => void;
 }) {
   const month = useMonthName()(period.periodStart);
-  const step = nextStep(period);
+  const step = nextStep(period, mayOpenFully);
 
   return step ? (
     <Button
@@ -247,6 +257,7 @@ function PeriodList({
     canManage && !writing ? (
       <StepButton
         period={period}
+        mayOpenFully={shown.mayOpenFully}
         onStep={(step) => {
           change.reset();
           setTask({
@@ -303,7 +314,9 @@ function PeriodList({
         change.problem
       )}
       {current ? (
-        <FiscalYear {...current}>{buttonFor}</FiscalYear>
+        <FiscalYear {...current} mayOpenFully={shown.mayOpenFully}>
+          {buttonFor}
+        </FiscalYear>
       ) : (
         <p className="text-sm text-muted-foreground">
           These books have no months yet.
@@ -316,7 +329,11 @@ function PeriodList({
           </summary>
           <div className="flex flex-col gap-6 pt-4">
             {earlier.map((year) => (
-              <FiscalYear key={year.start} {...year}>
+              <FiscalYear
+                key={year.start}
+                {...year}
+                mayOpenFully={shown.mayOpenFully}
+              >
                 {buttonFor}
               </FiscalYear>
             ))}

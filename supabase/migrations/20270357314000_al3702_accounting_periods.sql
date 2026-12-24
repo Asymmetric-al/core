@@ -18,7 +18,9 @@
 --    year, with the state of each period, whether its close is out of date, and
 --    why it can't be soft closed. The page and the command both read this.
 --    A close is out of date when that period or an earlier one was reopened after
---    it. It stays so until the period is closed again in the same way.
+--    it. It stays so until the period is closed again in the same way. No further
+--    period closes while an earlier one can be soft closed again; one that waits
+--    for a new hard close holds nobody up.
 -- 5. private.native_period_admission(...): the one question a posting asks about
 --    its date: may this date take this kind of entry? It is asked once for each
 --    entry. private.native_posting_admission (20270357275000) is asked once for
@@ -290,6 +292,16 @@ AS $$
       FROM standing AS s
     WINDOW earlier AS (
       ORDER BY s.starts ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+  ),
+  ruled AS (
+    SELECT r.*,
+           pg_catalog.bool_or(
+             r.state = 'soft_closed' AND r.closed_as = 'soft_closed'
+               AND r.out_of_date AND r.earlier_out_of_date IS NOT TRUE
+           ) OVER (
+             ORDER BY r.starts ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+           ) AS earlier_closes_again
+      FROM ordered AS r
   )
   SELECT o.starts, o.ends,
          (o.starts::TIMESTAMP - pg_catalog.make_interval(months => o.place))::DATE,
@@ -301,10 +313,11 @@ AS $$
              THEN 'period_is_soft_closed'
            WHEN o.ends >= p_today THEN 'period_not_over'
            WHEN o.earlier_open THEN 'earlier_period_open'
-           WHEN o.state = 'soft_closed' AND o.earlier_out_of_date
+           WHEN CASE o.state WHEN 'open' THEN o.earlier_closes_again
+                             ELSE o.earlier_out_of_date END
              THEN 'earlier_period_out_of_date'
          END
-    FROM ordered AS o
+    FROM ruled AS o
    ORDER BY o.starts;
 $$;
 
@@ -404,7 +417,7 @@ GRANT EXECUTE ON FUNCTION private.native_period_admission(UUID, UUID, DATE, TEXT
   TO tenant_guard;
 
 COMMENT ON FUNCTION private.native_period_admission(UUID, UUID, DATE, TEXT, tenant_guard.command_context, TEXT) IS
-  'What every posting to Native books asks once about its date: may this date take this kind of entry (ordinary, adjusting, reconciling or release)? p_person is the context of the person who posts it or lets a release in, and NULL when Core posts by itself. Held until the transaction ends, so no close overtakes the posting (AL-3702).';
+  'What every posting to Native books asks once about its date: may this date take this kind of entry (ordinary, adjusting, reconciling or release)? p_person is the context of the person who posts it or lets a release in, and NULL when Core posts by itself. Held until the transaction ends, so no close overtakes the posting. It sets no limit on how far ahead the date lies. It checks that the person belongs to the organization, not that their assignment covers the legal entity: the caller resolves the entity first (AL-3702).';
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -536,6 +549,7 @@ DECLARE
   v_reason TEXT;
   v_books RECORD;
   v_period RECORD;
+  v_from_hard_close BOOLEAN;
   v_change private.accounting_period_changes;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.manage_setup');
@@ -629,6 +643,18 @@ BEGIN
       )) AS p
    WHERE p.period_start = p_period_start;
 
+  v_from_hard_close := v_period.state = 'hard_closed'
+    OR (v_period.state = 'soft_closed' AND (
+      SELECT c.from_state
+        FROM private.accounting_period_changes AS c
+       WHERE c.tenant_id = v_ctx.tenant_id
+         AND c.legal_entity_id = v_entity
+         AND c.native_preparation = v_books.native_preparation
+         AND c.period_start = p_period_start
+       ORDER BY c.sequence DESC
+       LIMIT 1
+    ) = 'hard_closed');
+
   v_problem := CASE
     WHEN v_period.period_start IS NULL THEN 'period_unknown'
     WHEN v_reason IS NULL THEN 'reason_missing'
@@ -637,7 +663,7 @@ BEGIN
     WHEN v_period.state = 'open' THEN 'period_is_open'
     WHEN p_action = 'reopen_to_soft_closed' AND v_period.state = 'soft_closed'
       THEN 'period_is_soft_closed'
-    WHEN p_action = 'reopen_to_open' AND v_period.state = 'hard_closed'
+    WHEN p_action = 'reopen_to_open' AND v_from_hard_close
          AND ('accounting.open_closed_periods'
                 = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE
       THEN 'full_opening_not_allowed'
@@ -647,7 +673,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', v_problem);
   END IF;
 
-  IF v_period.state = 'hard_closed' THEN
+  IF v_from_hard_close THEN
     PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
   END IF;
 

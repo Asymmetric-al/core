@@ -342,27 +342,39 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     },
   );
 
-  it("says why a month that was hard closed can't be made up to date yet", async () => {
-    answers.read = found({
-      periods: [
-        month(2026, 1, {
-          state: "soft_closed",
-          outOfDate: true,
-          softCloseRefusal: "period_is_soft_closed",
-          changes: [
-            { ...closed, fromState: "hard_closed", toState: "soft_closed" },
-          ],
-        }),
-      ],
-    });
-    const view = await show();
-    expect(
-      view.getByText(
-        "It was hard closed before, so it needs a new hard close. That isn’t available yet.",
-      ),
-    ).toBeTruthy();
-    expect(view.queryByText("This month is already soft closed.")).toBeNull();
-  });
+  it.each([
+    [
+      true,
+      ["Reopen January 2026"],
+      "It was hard closed before, so it needs a new hard close. That isn’t available yet.",
+    ],
+    [
+      false,
+      [],
+      "It was hard closed before, so only an administrator of this organization can open it fully.",
+    ],
+  ])(
+    "offers to open what was hard closed only to a person who may, and says what it waits for (%s)",
+    async (mayOpenFully, offered, words) => {
+      answers.read = found({
+        mayOpenFully,
+        periods: [
+          month(2026, 1, {
+            state: "soft_closed",
+            outOfDate: true,
+            softCloseRefusal: "period_is_soft_closed",
+            changes: [
+              { ...closed, fromState: "hard_closed", toState: "soft_closed" },
+            ],
+          }),
+        ],
+      });
+      const view = await show();
+      expect(steps(view)).toEqual(offered);
+      expect(view.getByText(words)).toBeTruthy();
+      expect(view.queryByText("This month is already soft closed.")).toBeNull();
+    },
+  );
 
   it("says that somebody else was first", async () => {
     const view = await closing();
