@@ -18,7 +18,7 @@
 | `public.reject_accounting_connection(uuid, uuid, text, uuid)`                                                                           | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.confirm_accounting_connection(uuid, uuid, uuid, text, text, uuid, uuid)`                                                        | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357339500_al1047_quickbooks_connection.sql` adds six guarded human commands with their `public` wrappers. `read_accounting_connection` needs `accounting.view` and writes nothing. The other five need `accounting.manage_setup`, and `begin_accounting_connection` also a fresh sign-in proof. `confirm_accounting_connection` writes the destination line, the grant, its first encrypted credentials and the connection together, or none of them. Audit rows hold ids, a key id and a reason, never a company name, a code, a state or a credential.
+Migration `20270357347000_al1047_quickbooks_connection.sql` adds six guarded human commands with their `public` wrappers. `read_accounting_connection` needs `accounting.view` and writes nothing. The other five need `accounting.manage_setup`, and `begin_accounting_connection` also a fresh sign-in proof. `confirm_accounting_connection` writes the destination line, the grant, its first encrypted credentials and the connection together, or none of them. Audit rows hold ids, a key id and a reason, never a company name, a code, a state or a credential.
 
 `private.outside_books_can_connect` answers no. While it does, beginning, using up, keeping and confirming a sign-in are all refused before anything is written.
 
