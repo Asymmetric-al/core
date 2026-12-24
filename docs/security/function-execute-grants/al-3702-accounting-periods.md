@@ -12,7 +12,7 @@
 | `public.change_accounting_period(uuid, uuid, text, date, bigint, text, uuid, uuid)`           | INVOKER  | `postgres` (owner), `authenticated`     |
 | `authz.assignment_capabilities(uuid)`                                                         | DEFINER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357339600_al3702_accounting_periods.sql` adds two guarded human commands with their `public` wrappers. `read_accounting_periods` needs `accounting.view` and writes nothing. `change_accounting_period` needs `accounting.manage_setup`. Reopening a hard closed period also needs a fresh proof of identity, and opening it fully needs `accounting.open_closed_periods`. It writes one row of `private.accounting_period_changes` and one audit row, or nothing.
+Migration `20270357348000_al3702_accounting_periods.sql` adds two guarded human commands with their `public` wrappers. `read_accounting_periods` needs `accounting.view` and writes nothing. `change_accounting_period` needs `accounting.manage_setup`. Reopening a hard closed period also needs a fresh proof of identity, and opening it fully needs `accounting.open_closed_periods`. It writes one row of `private.accounting_period_changes` and one audit row, or nothing.
 
 The migration replaces one standing function with the same owner, mode and grantees: `authz.assignment_capabilities(uuid)`. Only its list grows, by `accounting.adjust_closed_periods` and `accounting.open_closed_periods`.
 

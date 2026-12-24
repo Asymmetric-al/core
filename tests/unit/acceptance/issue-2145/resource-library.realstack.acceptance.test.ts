@@ -51,7 +51,7 @@ const MIGRATIONS = path.resolve(
 
 const MIGRATION = "20270357296000_al2145_resource_library.sql";
 
-const NEWER_CAPABILITIES = "20270357339600_al3702_accounting_periods.sql";
+const NEWER_CAPABILITIES = "20270357348000_al3702_accounting_periods.sql";
 
 const insideOneTransaction = (file: string) =>
   readFileSync(path.join(MIGRATIONS, file), "utf-8")
