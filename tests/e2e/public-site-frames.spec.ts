@@ -674,17 +674,36 @@ test("AL-2671: Back from another page shows the page again whose content was ski
   await expect(privacyPolicy(page)).toBeVisible();
 });
 
-test("AL-2671: Back to a page left right after its skip link shows it without loading it again", async ({
+test("AL-2671: Back between two places of a page shows the first again without loading the page, however quickly both links were pressed", async ({
   page,
 }) => {
   const home = page.getByRole("heading", { name: "Home", level: 1 });
   await page.goto(at("/"));
   await expect(home).toBeVisible();
-  await page.evaluate(() => {
-    window.__sameDocument = true;
-  });
-  await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
-  await goToPrivacy(page);
+  await expect(giveButton(page)).toBeVisible();
+
+  await page
+    .getByRole("link", { name: "Skip to main content" })
+    .evaluate(async (skipLink: HTMLAnchorElement) => {
+      window.__sameDocument = true;
+
+      const give = [...document.querySelectorAll("a")].find(
+        ({ hash, textContent }) =>
+          hash === "#support-our-ministry" && textContent?.trim() === "Give",
+      );
+
+      const press = (link?: HTMLAnchorElement) =>
+        link?.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true }),
+        );
+
+      press(skipLink);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+      press(give);
+    });
+  await expect(page).toHaveURL(at("/#support-our-ministry"));
 
   await page.goBack();
   await expect(page).toHaveURL(at("/#main-content"));
