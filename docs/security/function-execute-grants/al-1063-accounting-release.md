@@ -1,4 +1,4 @@
-## AL-1063 the release of gifts to Native books, and AL-1062 its review
+## AL-1063 the accounting release of gifts to Native books, and AL-1062 its review
 
 | Function                                                                                       | Security | EXECUTE grantees (exact)                |
 | ---------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
