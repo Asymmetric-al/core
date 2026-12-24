@@ -252,10 +252,6 @@ export function leaveInsteadOfReloading(href: string): DocumentLeave {
 
   return {
     go() {
-      if (reloadBegun) {
-        return;
-      }
-
       reloadBegun = true;
       window.addEventListener("pagehide", forgetNavigation, { once: true });
       loadDocument(href);
