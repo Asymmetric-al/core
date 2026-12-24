@@ -8,9 +8,9 @@ import { createBankEvidenceService } from "../../../../packages/api/src/admin/ac
 import { createBankStatementService } from "../../../../packages/api/src/admin/accounting/bank-statement-service";
 import type { BankFiles } from "../../../../packages/api/src/admin/accounting/bank-statement-service";
 import { rpcFetch } from "../../packages/api/admin/organization-funds-fixture";
-import { callerOf } from "../issue-1041/accounting-doorway-harness";
+import { addEntity, callerOf } from "../issue-1041/accounting-doorway-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
-import { asCaller, role } from "../issue-2681/wp8a-rest2a-harness";
+import { asCaller, role, staff } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 
 const ARGUMENTS = {
@@ -27,8 +27,10 @@ const ARGUMENTS = {
     "p_tenant_id",
     "p_legal_entity_id",
     "p_bank_account_id",
+    "p_file_id",
     "p_file_sha256",
     "p_rows",
+    "p_left_out",
     "p_replaces_statement_id",
   ],
   import_bank_statement: [
@@ -39,6 +41,7 @@ const ARGUMENTS = {
     "p_file_sha256",
     "p_reading",
     "p_rows",
+    "p_left_out",
     "p_replaces_statement_id",
     "p_comparison_sha256",
     "p_accepts_changes",
@@ -152,7 +155,39 @@ export async function callBank(
       };
 }
 
+export async function openFile(db: Client, who: Staff, file: string) {
+  const answer = await asCaller(
+    db,
+    who,
+    "SELECT public.open_bank_statement_file($1) AS r",
+    [file],
+  );
+
+  if (!answer.ok) {
+    throw new Error(`${answer.code} ${answer.message}`);
+  }
+
+  return readRow(answer.rows[0]?.r);
+}
+
 export type Org = { tenant: string; entity: string; finance: Staff };
+
+export async function neighbourOf(db: Client, { tenant }: Org): Promise<Org> {
+  const entity = await addEntity(db, tenant);
+  const finance = await staff(db, { tenant }, "finance");
+  await role(db, null);
+  await db.query(
+    "UPDATE authz.assignment_legal_entity_grants SET withdrawn_at = now() WHERE assignment_id = $1",
+    [finance.assignment],
+  );
+  await db.query(
+    `INSERT INTO authz.assignment_legal_entity_grants (tenant_id, assignment_id, scope, legal_entity_id)
+     VALUES ($1, $2, 'legal_entity', $3)`,
+    [tenant, finance.assignment, entity],
+  );
+
+  return { tenant, entity, finance };
+}
 
 export const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -232,17 +267,71 @@ export type Sending = {
   account: string;
   rows: BankRow[];
   file?: string;
+  fileId?: string;
+  leftOut?: number[];
   replaces?: string | null;
 };
+
+type FileFacts = {
+  sha: string;
+  kind?: string;
+  status?: "uploading" | "checked" | "ready";
+};
+
+export async function storedFile(
+  db: Client,
+  { tenant, user }: Pick<Staff, "tenant" | "user">,
+  { sha, kind = "bank_statement", status = "checked" }: FileFacts,
+) {
+  await role(db, null);
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO private.stored_files
+       (id, tenant_id, kind, bucket, file_name, content_type, byte_size, retention_class, created_by)
+     VALUES ($1, $2, $3, 'private-files', 'march.csv', 'text/csv', 100, 'test', $4)`,
+    [id, tenant, kind, user],
+  );
+  await db.query(
+    "INSERT INTO storage.objects (id, bucket_id, name) VALUES ($1, 'private-files', $2)",
+    [randomUUID(), `${tenant}/${id}`],
+  );
+
+  if (status !== "uploading") {
+    await db.query(
+      `UPDATE private.stored_files
+          SET status = 'checked', sha256 = $2,
+              object_generation = private.stored_object_generation(tenant_id, id)
+        WHERE id = $1`,
+      [id, sha],
+    );
+  }
+
+  if (status === "ready") {
+    await db.query(
+      "UPDATE private.stored_files SET status = 'ready', ready_at = now() WHERE id = $1",
+      [id],
+    );
+  }
+
+  return id;
+}
 
 const fileOf = ({ rows, file }: Sending) =>
   sha256(file ?? JSON.stringify(rows));
 
-export const checking = (org: Org, sending: Sending): JsonObject => ({
+export const checking = async (
+  db: Client,
+  org: Org,
+  sending: Sending,
+): Promise<JsonObject> => ({
   ...scope(org),
   p_bank_account_id: sending.account,
+  p_file_id:
+    sending.fileId ??
+    (await storedFile(db, org.finance, { sha: fileOf(sending) })),
   p_file_sha256: fileOf(sending),
   p_rows: sent(sending.rows),
+  p_left_out: sending.leftOut ?? [],
   p_replaces_statement_id: sending.replaces ?? null,
 });
 
@@ -251,7 +340,13 @@ export const check = async (
   org: Org,
   sending: Sending,
   who = org.finance,
-) => await callBank(db, who, "check_bank_statement", checking(org, sending));
+) =>
+  await callBank(
+    db,
+    who,
+    "check_bank_statement",
+    await checking(db, org, sending),
+  );
 
 export async function importing(
   db: Client,
@@ -259,16 +354,15 @@ export async function importing(
   sending: Sending,
   extra: JsonObject = {},
 ): Promise<JsonObject> {
-  const checked = readRow((await check(db, org, sending)).data);
+  const command = await checking(db, org, sending);
+
+  const checked = readRow(
+    (await callBank(db, org.finance, "check_bank_statement", command)).data,
+  );
 
   return {
-    ...scope(org),
-    p_bank_account_id: sending.account,
-    p_file_id: randomUUID(),
-    p_file_sha256: fileOf(sending),
+    ...command,
     p_reading: { date: "Date" },
-    p_rows: sent(sending.rows),
-    p_replaces_statement_id: sending.replaces ?? null,
     p_comparison_sha256: String(checked.comparison_sha256),
     p_accepts_changes: false,
     ...ids(),

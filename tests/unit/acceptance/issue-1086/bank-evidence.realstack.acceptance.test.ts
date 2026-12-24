@@ -44,11 +44,15 @@ import {
   importing,
   lines,
   listOf,
+  neighbourOf,
+  openFile,
   read,
   reading,
   send,
   sent,
+  sha256,
   shown,
+  storedFile,
   takingBack,
   withdrawing,
 } from "./bank-evidence-harness";
@@ -153,6 +157,11 @@ describe.skipIf(!ADMIN_URL)(
         ["five last digits", { p_last4: "12345" }, "account_last4_invalid"],
         ["letters", { p_last4: "12a4" }, "account_last4_invalid"],
         ["no currency", { p_currency: null }, "account_currency_invalid"],
+        [
+          "a currency that Core doesn't know",
+          { p_label: "Other", p_currency: "zzz" },
+          "account_currency_invalid",
+        ],
         ["a name in use", { p_label: "MAIN CHECKING" }, "account_label_taken"],
       ])("refuses %s", async (_, extra, reason) => {
         await withAccount(async (org) => {
@@ -275,7 +284,8 @@ describe.skipIf(!ADMIN_URL)(
             already_count: 0,
             changed_count: 0,
             changed_rows: [],
-            already_rows: [],
+            edge_count: 0,
+            edge_rows: [],
             already_ranges: [],
             overlaps: [],
             let_go_count: 0,
@@ -342,6 +352,22 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("names no other account to a person who may not work for its entity", async () => {
+        await withAccount(async (org, account) => {
+          await admitted(db, org, { account, rows: MARCH, file: "march" });
+          const other = await neighbourOf(db, org);
+
+          const savings = await addAccount(db, other);
+          const sending = { account: savings, rows: MARCH, file: "march" };
+          const hidden = refused("file_needs_administrator");
+
+          expect((await check(db, other, sending)).data).toEqual(hidden);
+          await expect(
+            admit(db, other, sending, { p_comparison_sha256: "a".repeat(64) }),
+          ).resolves.toEqual(hidden);
+        });
+      });
+
       it("shows where a file covers the days of another, and adds only what is new", async () => {
         await withAccount(async (org, account) => {
           const first = await admitted(db, org, { account, rows: MARCH });
@@ -362,6 +388,7 @@ describe.skipIf(!ADMIN_URL)(
                 last_date: "2026-03-04",
                 new_inside_count: 1,
                 new_inside_rows: [3],
+                missing_inside_count: 0,
               },
             ],
           });
@@ -388,7 +415,8 @@ describe.skipIf(!ADMIN_URL)(
             new_count: 2,
             already_count: 1,
             already_ranges: [[2, 2]],
-            already_rows: [
+            edge_count: 1,
+            edge_rows: [
               {
                 row: 2,
                 bank_date: "2026-03-04",
@@ -404,34 +432,63 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("names every known row by number, and shows the first fifty of them", async () => {
+      it("shows the first fifty known rows on the first or last day of the other statement, and counts them all", async () => {
         await withAccount(async (org, account) => {
-          const known = Array.from({ length: 60 }, (_, index) =>
-            bankRow("2026-03-07", 100 + index, `ROW ${index}`),
-          );
+          const known = [
+            bankRow("2026-03-06", -100, "FIRST DAY"),
+            bankRow("2026-03-07", -100, "BETWEEN"),
+            ...Array.from({ length: 60 }, (_, index) =>
+              bankRow("2026-03-08", 100 + index, `ROW ${index}`),
+            ),
+          ];
 
           await admitted(db, org, { account, rows: known });
 
           const { data } = await check(db, org, {
             account,
-            rows: [
-              ...known.slice(0, 40),
-              bankRow("2026-03-08", 1, "NEW"),
-              ...known.slice(40),
-            ],
+            rows: [bankRow("2026-03-09", 1, "NEW"), ...known],
           });
 
           expect(data).toMatchObject({
-            already_count: 60,
-            already_ranges: [
-              [2, 41],
-              [43, 62],
-            ],
+            already_count: 62,
+            already_ranges: [[3, 64]],
+            edge_count: 61,
           });
-          expect(listOf(data.already_rows)).toHaveLength(50);
-          expect(listOf(data.already_rows)[49]).toMatchObject({
-            row: 52,
-            description: "ROW 49",
+          const edge = listOf(data.edge_rows);
+          expect(edge).toHaveLength(50);
+          expect(edge.slice(0, 2)).toMatchObject([
+            { row: 3, description: "FIRST DAY" },
+            { row: 5, description: "ROW 0" },
+          ]);
+        });
+      });
+
+      it("trusts the bank's own reference on the first and the last day", async () => {
+        await withAccount(async (org, account) => {
+          const row = { ...FEE, reference: "R-1" };
+          await admitted(db, org, { account, rows: [row] });
+          expect(
+            (
+              await check(db, org, {
+                account,
+                rows: [row, bankRow("2026-03-09", 1, "NEW")],
+              })
+            ).data,
+          ).toMatchObject({ already_count: 1, edge_count: 0, edge_rows: [] });
+        });
+      });
+
+      it("counts the rows of the other statement that this file lacks on the days they share", async () => {
+        await withAccount(async (org, account) => {
+          await admitted(db, org, { account, rows: MARCH });
+
+          const { data } = await check(db, org, {
+            account,
+            rows: [FEE, bankRow("2026-03-03", 1, "INTEREST")],
+          });
+
+          expect(data).toMatchObject({
+            overlaps: [{ new_inside_count: 1, missing_inside_count: 1 }],
           });
         });
       });
@@ -474,6 +531,7 @@ describe.skipIf(!ADMIN_URL)(
             { p_reading: { date: "Other" } },
             { p_file_id: randomUUID() },
             { p_accepts_changes: true },
+            { p_left_out: [9] },
           ];
 
           for (const other of others) {
@@ -516,7 +574,7 @@ describe.skipIf(!ADMIN_URL)(
           ] as const) {
             const args = {
               ...(name === "check_bank_statement"
-                ? checking(org, { account, rows: MARCH })
+                ? await checking(db, org, { account, rows: MARCH })
                 : command),
               p_rows: spoil(sent(MARCH)),
             };
@@ -531,6 +589,291 @@ describe.skipIf(!ADMIN_URL)(
           await expect(countsOf(db, org.tenant)).resolves.toMatchObject({
             "private.bank_statements": 0,
             "private.bank_evidence_observations": 0,
+          });
+        });
+      });
+    });
+
+    describe("the file of a statement", () => {
+      const missing = { data: refused("file_missing"), error: null };
+      const sha = sha256("march");
+      const other = "al1086_other";
+
+      const cases: [string, (org: Org) => Promise<{ fileId: string }>][] = [
+        ["an unknown file", async () => ({ fileId: randomUUID() })],
+        [
+          "a file whose upload was never checked",
+          async ({ finance }) => ({
+            fileId: await storedFile(db, finance, { sha, status: "uploading" }),
+          }),
+        ],
+        [
+          "a file with other bytes",
+          async ({ finance }) => ({
+            fileId: await storedFile(db, finance, { sha: sha256("april") }),
+          }),
+        ],
+        [
+          "a file of another kind",
+          async ({ finance }) => {
+            await role(db, null);
+            await db.query(
+              "INSERT INTO private.file_kinds SELECT $1, bucket, add_by, read_by, hold_by, retention_class, max_bytes, content_types FROM private.file_kinds WHERE kind = 'bank_statement'",
+              [other],
+            );
+
+            return {
+              fileId: await storedFile(db, finance, { sha, kind: other }),
+            };
+          },
+        ],
+        [
+          "a file of another organization",
+          async () => ({
+            fileId: await storedFile(db, (await oneEntityTenant(db)).finance, {
+              sha,
+            }),
+          }),
+        ],
+        [
+          "a file that a colleague uploaded",
+          async ({ tenant }) => ({
+            fileId: await storedFile(
+              db,
+              await staff(db, { tenant }, "finance"),
+              { sha },
+            ),
+          }),
+        ],
+        [
+          "a file that was replaced since the check",
+          async ({ finance, tenant }) => {
+            const fileId = await storedFile(db, finance, { sha });
+            await db.query(
+              "UPDATE storage.objects SET id = $1 WHERE name = $2",
+              [randomUUID(), `${tenant}/${fileId}`],
+            );
+
+            return { fileId };
+          },
+        ],
+        [
+          "an upload that has ended",
+          async ({ finance }) => {
+            const fileId = await storedFile(db, finance, { sha });
+            await db.query(
+              "ALTER TABLE private.stored_files DISABLE TRIGGER stored_file_is_written_once",
+            );
+            await db.query(
+              "UPDATE private.stored_files SET upload_ends_at = now() - interval '1 second' WHERE id = $1",
+              [fileId],
+            );
+            await db.query(
+              "ALTER TABLE private.stored_files ENABLE ALWAYS TRIGGER stored_file_is_written_once",
+            );
+
+            return { fileId };
+          },
+        ],
+      ];
+
+      it.each(cases)(
+        "answers for %s as for any that isn't here",
+        async (_, make) => {
+          await withAccount(async (org, account) => {
+            const sending = { account, rows: MARCH, file: "march" };
+            const good = await importing(db, org, sending);
+            const { fileId } = await make(org);
+
+            await expect(
+              check(db, org, { ...sending, fileId }),
+            ).resolves.toEqual(missing);
+            await expect(
+              callBank(db, org.finance, "import_bank_statement", {
+                ...good,
+                p_file_id: fileId,
+              }),
+            ).resolves.toEqual(missing);
+            await expect(countsOf(db, org.tenant)).resolves.toMatchObject({
+              "private.bank_statements": 0,
+            });
+          });
+        },
+      );
+
+      const statusOf = async (file: unknown) => {
+        await role(db, null);
+
+        const { rows } = await db.query(
+          "SELECT status FROM private.stored_files WHERE id = $1",
+          [file],
+        );
+
+        return readRows(rows).map((row) => row.status);
+      };
+
+      it("is kept with its statement, and not kept when nothing is imported", async () => {
+        await withAccount(async (org, account) => {
+          const command = await importing(db, org, { account, rows: MARCH });
+          await expect(
+            send(db, org, "import_bank_statement", {
+              ...command,
+              p_comparison_sha256: "a".repeat(64),
+            }),
+          ).resolves.toEqual(STALE);
+          await expect(statusOf(command.p_file_id)).resolves.toEqual([
+            "checked",
+          ]);
+
+          const first = await send(db, org, "import_bank_statement", command);
+          expect(first).toMatchObject(APPLIED);
+          await expect(statusOf(command.p_file_id)).resolves.toEqual(["ready"]);
+
+          await expect(
+            admit(db, org, {
+              account,
+              rows: [FEE],
+              file: JSON.stringify(MARCH),
+              fileId: readText(command.p_file_id),
+              replaces: readText(first.statement_id),
+            }),
+          ).resolves.toMatchObject(APPLIED);
+        });
+      });
+
+      it("must be a file of the store, also for the table itself", async () => {
+        await withAccount(async (org, account) => {
+          await admitted(db, org, { account, rows: MARCH });
+          await role(db, null);
+
+          const columns = readRows(
+            (
+              await db.query(
+                "SELECT attname AS name FROM pg_attribute WHERE attrelid = 'private.bank_statements'::regclass AND attnum > 0",
+              )
+            ).rows,
+          ).map((row) => readText(row.name));
+
+          await expect(
+            attempt(
+              db,
+              `INSERT INTO private.bank_statements (${columns.join(", ")})
+               SELECT ${columns
+                 .map((name) =>
+                   ["statement_id", "file_id"].includes(name)
+                     ? "gen_random_uuid()"
+                     : name,
+                 )
+                 .join(", ")}
+                 FROM private.bank_statements WHERE tenant_id = $1`,
+              [org.tenant],
+            ),
+          ).resolves.toMatchObject({
+            code: "23503",
+            message: expect.stringContaining("bank_statements_file_fk"),
+          });
+        });
+      });
+
+      it("opens for who may import for its entity, and every opening is on record", async () => {
+        await withAccount(async (org, account) => {
+          const statement = await admitted(db, org, { account, rows: MARCH });
+          const [one] = listOf((await read(db, org)).statements);
+          expect(one?.statement_id).toBe(statement);
+          const file = readText(one?.file_id);
+          const neighbour = await neighbourOf(db, org);
+
+          const viewer = await staff(db, { tenant: org.tenant }, "development");
+
+          const waiting = await storedFile(db, org.finance, { sha });
+          const closed = { opened: false, refusal: "not_found" };
+
+          await expect(openFile(db, org.finance, file)).resolves.toMatchObject({
+            opened: true,
+            file_id: file,
+            file_name: "march.csv",
+          });
+          await expect(openFile(db, neighbour.finance, file)).resolves.toEqual(
+            closed,
+          );
+          await expect(openFile(db, org.finance, waiting)).resolves.toEqual(
+            closed,
+          );
+          await expect(openFile(db, viewer, file)).resolves.toEqual({
+            opened: false,
+            refusal: "not_permitted",
+          });
+          await role(db, null);
+
+          const { rows } = await db.query(
+            "SELECT user_id, action, details->>'purpose' AS purpose FROM public.audit_logs WHERE resource_id = $1 AND resource_type = 'private_file' ORDER BY created_at",
+            [file],
+          );
+
+          expect(rows).toEqual(
+            [
+              [org.finance.user, "private_file.opening_allowed"],
+              [neighbour.finance.user, "private_file.opening_refused"],
+              [viewer.user, "private_file.opening_refused"],
+            ].map(([user_id, action]) => ({
+              user_id,
+              action,
+              purpose: "bank_statement_review",
+            })),
+          );
+        });
+      });
+    });
+
+    describe("rows that move no money", () => {
+      it("stay with the statement as numbers, and are no evidence", async () => {
+        await withAccount(async (org, account) => {
+          const leftOut = Array.from({ length: 60 }, (_, index) => 10 + index);
+          await admitted(db, org, { account, rows: MARCH, leftOut });
+          const page = await read(db, org);
+
+          expect(listOf(page.statements)).toMatchObject([
+            {
+              row_count: 3,
+              left_out_count: 60,
+              left_out_rows: leftOut.slice(0, 50),
+            },
+          ]);
+          expect(page.observations).toHaveLength(3);
+        });
+      });
+
+      it("make the same rows another reading of the file", async () => {
+        await withAccount(async (org, account) => {
+          await admitted(db, org, { account, rows: MARCH, leftOut: [9] });
+          expect((await check(db, org, { account, rows: MARCH })).data).toEqual(
+            refused("file_read_differently"),
+          );
+        });
+      });
+
+      it.each<[string, Json]>([
+        ["a row that is also evidence", [2]],
+        ["one row twice", [9, 9]],
+        ["row zero", [0]],
+        ["another order", [9, 8]],
+        ["no number", [null]],
+        ["no list", null],
+        [
+          "more rows than a statement may have",
+          Array.from({ length: 49_998 }, (_, index) => index + 10),
+        ],
+      ])("are refused with %s", async (_, p_left_out) => {
+        await withAccount(async (org, account) => {
+          const command = await importing(db, org, { account, rows: MARCH });
+
+          await expect(
+            callBank(db, org.finance, "import_bank_statement", {
+              ...command,
+              p_left_out,
+            }),
+          ).resolves.toMatchObject({
+            error: { code: "22023", message: "bank_statement_invalid" },
           });
         });
       });
@@ -606,7 +949,11 @@ describe.skipIf(!ADMIN_URL)(
             org.finance,
             "check_bank_statement",
             {
-              ...checking(org, { account, rows: [later], file: "again" }),
+              ...(await checking(db, org, {
+                account,
+                rows: [later],
+                file: "again",
+              })),
               p_rows: row.map((one) => ({ ...one, sha256: "a".repeat(64) })),
             },
           );
@@ -628,7 +975,11 @@ describe.skipIf(!ADMIN_URL)(
 
           await expect(
             callBank(db, org.finance, "check_bank_statement", {
-              ...checking(org, { account, rows: [later], file: "twice" }),
+              ...(await checking(db, org, {
+                account,
+                rows: [later],
+                file: "twice",
+              })),
               p_rows: rows,
             }),
           ).resolves.toMatchObject({ data: refused("rows_match_twice") });
@@ -660,6 +1011,16 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             lines(db, org, { p_statement_id: second }),
           ).resolves.toHaveLength(2);
+          expect(
+            (await shown(db, org)).map((row) => [
+              row.description,
+              row.statement_id,
+              row.row_number,
+            ]),
+          ).toEqual([
+            ["DEPOSIT", second, 3],
+            ["CARD FEE", second, 2],
+          ]);
 
           const page = await read(db, org, { p_with_earlier: true });
           expect(
@@ -718,6 +1079,52 @@ describe.skipIf(!ADMIN_URL)(
           await expect(shown(db, org)).resolves.toMatchObject([
             { amount_minor: 700, statement_id: first, row_number: 2 },
           ]);
+        });
+      });
+
+      it("refuses a replacement that would bring back a row beside the same one without its reference", async () => {
+        await withAccount(async (org, account) => {
+          const before = bankRow("2026-03-05", -700, "SHOP", {
+            reference: "R-1",
+          });
+
+          await admitted(db, org, { account, rows: [before] });
+
+          const second = await admitted(
+            db,
+            org,
+            { account, rows: [{ ...before, cents: -750 }] },
+            { p_accepts_changes: true },
+          );
+
+          const command = await importing(db, org, {
+            account,
+            rows: [GIFT],
+            replaces: second,
+          });
+
+          const without = {
+            p_rows: sent([before]).map((row) => ({ ...row, reference: null })),
+          };
+
+          const refusal = { data: refused("reference_left_out"), error: null };
+
+          await expect(
+            callBank(db, org.finance, "check_bank_statement", {
+              ...(await checking(db, org, {
+                account,
+                rows: [GIFT],
+                replaces: second,
+              })),
+              ...without,
+            }),
+          ).resolves.toEqual(refusal);
+          await expect(
+            callBank(db, org.finance, "import_bank_statement", {
+              ...command,
+              ...without,
+            }),
+          ).resolves.toEqual(refusal);
         });
       });
 
@@ -1030,7 +1437,10 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           add_bank_account: adding(org, { p_label: "Third" }),
-          check_bank_statement: checking(org, { account, rows: [GIFT] }),
+          check_bank_statement: await checking(db, org, {
+            account,
+            rows: [GIFT],
+          }),
           import_bank_statement: await importing(db, org, {
             account,
             rows: [RENT],

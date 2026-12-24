@@ -320,6 +320,152 @@ describe("AL-1086: reading a bank statement file", () => {
     });
   });
 
+  describe("rows above the first row that is read", () => {
+    const TWO_COLUMNS: BankReading = {
+      ...SHORT,
+      amount: {
+        kind: "two_columns",
+        moneyInColumn: 2,
+        moneyOutColumn: 4,
+        moneyOut: "plus",
+      },
+    };
+
+    const withHeaderRow = (
+      headerRow: number,
+      lines: string[],
+      reading: BankReading = SHORT,
+    ) =>
+      readBankStatement(
+        typed(...lines),
+        { ...reading, layout: { separator: ",", headerRow } },
+        USD,
+        TODAY,
+      );
+
+    const skipped = (...rows: [number, number][]) => ({
+      state: "problems",
+      problems: [{ code: "row_skipped", column: 1, rows }],
+    });
+
+    it("refuses to take a transaction for the row of column names", () => {
+      const lines = ["2026-03-02,-9,PARKING", "2026-03-03,5,GIFT"];
+
+      expect(withHeaderRow(1, lines)).toEqual(skipped([1, 1]));
+      expect(linesOf(withHeaderRow(0, lines))).toHaveLength(2);
+    });
+
+    it("names every transaction above the chosen row", () => {
+      expect(
+        withHeaderRow(3, [
+          "2026-03-02,-9,PARKING",
+          "2026-03-02,-8,PARKING",
+          "2026-03-03,5,GIFT",
+          "2026-03-04,6,GIFT",
+        ]),
+      ).toEqual(skipped([1, 3]));
+    });
+
+    it.each<[string, string]>([
+      ["money in", "2026-03-02,5,GIFT,"],
+      ["money out", "2026-03-02,,RENT,7"],
+    ])("finds a transaction with %s in its own column", (_, first) => {
+      expect(
+        withHeaderRow(1, [first, "2026-03-03,5,GIFT,"], TWO_COLUMNS),
+      ).toEqual(skipped([1, 1]));
+    });
+
+    it("reads a file with a title block above its column names", () => {
+      expect(
+        linesOf(
+          withHeaderRow(5, [
+            "Example Bank",
+            "Account,4821,Main checking",
+            "2026-03-01,to,2026-03-31",
+            "",
+            "Date,Amount,Text",
+            "2026-03-02,-9,PARKING",
+          ]),
+        ),
+      ).toEqual(["6 2026-03-02 money_out 900 posted PARKING"]);
+    });
+  });
+
+  describe("rows that move no money", () => {
+    it("leaves them out, and says how many and which", () => {
+      const read = readBankStatement(
+        typed(
+          "Date,Amount,Text",
+          "2026-03-02,0.00,FEE WAIVED",
+          "2026-03-02,-9,PARKING",
+          "2026-03-03,0.00,FEE WAIVED",
+          "2026-03-03,-0.00,FEE WAIVED",
+        ),
+        SHORT,
+        USD,
+        TODAY,
+      );
+
+      expect(linesOf(read)).toEqual([
+        "3 2026-03-02 money_out 900 posted PARKING",
+      ]);
+      expect(read).toMatchObject({
+        leftOut: [2, 4, 5],
+        readBack: {
+          rowCount: 1,
+          leftOutCount: 3,
+          leftOutRanges: [
+            [2, 2],
+            [4, 5],
+          ],
+        },
+      });
+    });
+
+    it("leaves out zeros in both columns, and still wants a date and an amount", () => {
+      const read = (...lines: string[]) =>
+        readBankStatement(
+          typed("Date,In,Text,Out", "2026-03-02,5,GIFT,", ...lines),
+          {
+            ...SHORT,
+            amount: {
+              kind: "two_columns",
+              moneyInColumn: 2,
+              moneyOutColumn: 4,
+              moneyOut: "plus",
+            },
+          },
+          USD,
+          TODAY,
+        );
+
+      expect(
+        read("2026-03-02,0.00,A,0.00", "2026-03-02,,A,0.00"),
+      ).toMatchObject({ state: "read", leftOut: [3, 4] });
+      expect(read(",0.00,A,")).toMatchObject({
+        problems: [{ code: "date_missing", rows: [[3, 3]] }],
+      });
+      expect(read("2026-03-02,,A,")).toMatchObject({
+        problems: [{ code: "amount_missing", rows: [[3, 3]] }],
+      });
+    });
+
+    it("doesn't count their references as repeated", () => {
+      expect(
+        readBankStatement(
+          typed(
+            "Date,Amount,Text,Reference",
+            "2026-03-02,-9,PARKING,T-1",
+            "2026-03-02,0.00,FEE WAIVED,T-1",
+          ),
+          { ...SHORT, referenceColumn: 4 },
+          USD,
+          TODAY,
+        ).state,
+      ).toBe("read");
+    });
+  });
+
   describe("a file that is not right", () => {
     it("names every problem with its rows and its column, and never a value", () => {
       const read = readBankStatement(
@@ -362,7 +508,6 @@ describe("AL-1086: reading a bank statement file", () => {
               [12, 12],
             ],
           },
-          { code: "amount_zero", column: 4, rows: [[9, 9]] },
           { code: "amount_twice", column: 5, rows: [[10, 10]] },
           { code: "sign_unexpected", column: 4, rows: [[11, 11]] },
           { code: "status_unknown", column: 3, rows: [[13, 13]] },
@@ -428,6 +573,10 @@ describe("AL-1086: reading a bank statement file", () => {
       expect(readBankStatement(file(50_000), SHORT, USD, TODAY)).toMatchObject({
         state: "read",
         readBack: { rowCount: 50_000 },
+      });
+      expect(readBankColumns(file(50_000), {})).toMatchObject({
+        state: "read",
+        file: { rowCount: 50_000 },
       });
     });
 
@@ -522,10 +671,11 @@ describe("AL-1086: reading a bank statement file", () => {
     ["1 234.50", "money_in 123450"],
     ["1\u00A0234.50", "money_in 123450"],
     ["1'234.50", "money_in 123450"],
-    ["45.100", "money_in 4510"],
+    ["45.100", "amount_unreadable"],
+    ["45.1000", "money_in 4510"],
     ["0045.10", "money_in 4510"],
-    ["-(45.10)", "formula_cell"],
-    ["--45", "formula_cell"],
+    ["-(45.10)", "amount_unreadable"],
+    ["--45", "amount_unreadable"],
     ["(-45)", "amount_unreadable"],
     ["12,34.50", "amount_unreadable"],
     ["1,23", "amount_unreadable"],
@@ -535,7 +685,9 @@ describe("AL-1086: reading a bank statement file", () => {
     ["€45", "amount_unreadable"],
     ["4e5", "amount_unreadable"],
     ["45 CR", "amount_unreadable"],
-    ["0.00", "amount_zero"],
+    ["0.00", "no_money_moved"],
+    ["1.500", "amount_unreadable"],
+    ["12.5000", "money_in 1250"],
     ["1000000000000.00", "amount_too_large"],
     ["999999999999.99", "money_in 99999999999999"],
   ])("reads the amount %s as %s", (text, expected) => {
@@ -550,6 +702,22 @@ describe("AL-1086: reading a bank statement file", () => {
     expect(amountOf("12.5", {}, "jpy")).toBe("amount_unreadable");
     expect(amountOf("1.234", {}, "kwd")).toBe("money_in 1234");
   });
+
+  it.each<[string, string, BankReading["decimalMark"], string]>([
+    ["1,000", "jpy", ",", "amount_unreadable"],
+    ["1,500", "usd", ",", "amount_unreadable"],
+    ["1.500", "eur", ".", "amount_unreadable"],
+    ["1.000", "jpy", ".", "amount_unreadable"],
+    ["1000.00", "jpy", ".", "money_in 1000"],
+    ["1,500", "usd", ".", "money_in 150000"],
+    ["1.500", "eur", ",", "money_in 150000"],
+    ["1.500", "kwd", ".", "money_in 1500"],
+  ])(
+    "never takes the thousands of %s in %s for a fraction after '%s'",
+    (text, currency, decimalMark, expected) => {
+      expect(amountOf(text, { decimalMark }, currency)).toBe(expected);
+    },
+  );
 
   it.each<[string, BankReading["dateOrder"], string | null]>([
     ["2026-03-02", "ymd", "2026-03-02"],

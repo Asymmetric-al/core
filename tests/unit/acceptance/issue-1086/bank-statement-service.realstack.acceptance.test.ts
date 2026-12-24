@@ -15,8 +15,15 @@ import {
   role,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { addAccount, bankServiceFor, countsOf } from "./bank-evidence-harness";
+import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  addAccount,
+  bankServiceFor,
+  countsOf,
+  storedFile,
+} from "./bank-evidence-harness";
 import type { Org } from "./bank-evidence-harness";
+import type { BankFile } from "../../../../packages/api/src/admin/accounting/bank-reading";
 
 const SIGNED = {
   layout: { separator: ",", headerRow: 1 },
@@ -34,30 +41,25 @@ const SIGNED = {
 const golden = (name: string) =>
   readFileSync(path.join(import.meta.dirname, "files", name));
 
-function shelf() {
-  const kept = new Map<string, Uint8Array>();
+function shelf(db: Client, who: Staff) {
+  const kept = new Map<string, BankFile>();
 
   return {
-    put(bytes: Uint8Array) {
-      const id = randomUUID();
-      kept.set(id, bytes);
+    async put(bytes: Uint8Array) {
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const id = await storedFile(db, who, { sha: sha256 });
+      kept.set(id, { bytes, sha256 });
 
       return id;
     },
     files: {
       open: async (fileId: string) => {
-        const bytes = kept.get(fileId);
+        const file = kept.get(fileId);
 
         return await Promise.resolve(
-          bytes === undefined
-            ? { outcome: "not_permitted_or_not_found" as const }
-            : {
-                outcome: "opened" as const,
-                file: {
-                  bytes,
-                  sha256: createHash("sha256").update(bytes).digest("hex"),
-                },
-              },
+          file === undefined
+            ? { outcome: "missing" as const }
+            : { outcome: "opened" as const, file },
         );
       },
     },
@@ -83,13 +85,13 @@ describe.skipIf(!ADMIN_URL)(
         org: Org;
         account: string;
         service: ReturnType<typeof bankServiceFor>;
-        put: (bytes: Uint8Array) => string;
+        put: (bytes: Uint8Array) => Promise<string>;
       }) => Promise<void>,
     ) =>
       await inTx(db, async () => {
         const org = await oneEntityTenant(db);
         const account = await addAccount(db, org);
-        const { files, put } = shelf();
+        const { files, put } = shelf(db, org.finance);
         await run({
           org,
           account,
@@ -114,7 +116,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("reads the columns, checks, imports and shows a file", async () => {
       await withService(async ({ org, account, service, put }) => {
-        const fileId = put(golden("good-signed.csv"));
+        const fileId = await put(golden("good-signed.csv"));
         await expect(
           service.readColumns({
             legalEntityId: org.entity,
@@ -200,7 +202,12 @@ describe.skipIf(!ADMIN_URL)(
         const text = golden("good-signed.csv").toString("utf-8");
         const [, fee = ""] = text.split("\n");
 
-        const first = asking(org, account, put(golden("good-signed.csv")));
+        const first = asking(
+          org,
+          account,
+          await put(golden("good-signed.csv")),
+        );
+
         const checked = await service.checkStatement(first);
 
         if (checked.outcome !== "ready") {
@@ -214,7 +221,7 @@ describe.skipIf(!ADMIN_URL)(
           commandId: randomUUID(),
         });
 
-        const next = put(
+        const next = await put(
           Buffer.from(
             text.replace(fee, `${fee.replace("2.50", "3.75")}\n${fee}`),
           ),
@@ -228,13 +235,47 @@ describe.skipIf(!ADMIN_URL)(
             newCount: 1,
             alreadyCount: 5,
             alreadyRanges: [[3, 7]],
-            alreadyRows: [
+            edgeCount: 4,
+            edgeRows: [
               { row: 3, bankDate: "2026-03-04", amountMinor: 250 },
-              { row: 4, amountMinor: 5000 },
               { row: 5, amountMinor: 120_000 },
               { row: 6, amountMinor: 900 },
               { row: 7, amountMinor: 900 },
             ],
+            overlaps: [{ newInsideCount: 1, missingInsideCount: 0 }],
+          },
+        });
+      });
+    });
+
+    it("keeps which rows moved no money, and shows them before and after", async () => {
+      await withService(async ({ org, account, service, put }) => {
+        const text = golden("good-signed.csv").toString("utf-8");
+        const fileId = await put(Buffer.from(text.replace("-2.50", "0.00")));
+        const asked = asking(org, account, fileId);
+        const checked = await service.checkStatement(asked);
+        expect(checked).toMatchObject({
+          outcome: "ready",
+          readBack: { rowCount: 4, leftOutCount: 1, leftOutRanges: [[2, 2]] },
+        });
+
+        if (checked.outcome !== "ready") {
+          throw new Error("The file was not ready");
+        }
+
+        await expect(
+          service.importStatement({
+            ...asked,
+            comparisonSha256: checked.comparison.comparisonSha256,
+            acceptsChanges: false,
+            commandId: randomUUID(),
+          }),
+        ).resolves.toMatchObject({ rowCount: 4, leftOutCount: 1 });
+        await expect(
+          service.getEvidence({ legalEntityId: org.entity }),
+        ).resolves.toMatchObject({
+          evidence: {
+            statements: [{ leftOutCount: 1, leftOutRanges: [[2, 2]] }],
           },
         });
       });
@@ -243,7 +284,7 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps nothing of a file with one bad row, and names the row", async () => {
       await withService(async ({ org, account, service, put }) => {
         const text = golden("good-signed.csv").toString("utf-8");
-        const fileId = put(Buffer.from(text.replace("-2.50", "2,50")));
+        const fileId = await put(Buffer.from(text.replace("-2.50", "2,50")));
         const before = await countsOf(db, org.tenant);
 
         const problems = {
@@ -258,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(
           problems: [{ code: "extra_cell", column: 8, rows: [[2, 2]] }],
         });
 
-        const quoted = put(Buffer.from(text.replace("-2.50", '"2,50"')));
+        const quoted = await put(Buffer.from(text.replace("-2.50", '"2,50"')));
         await expect(
           service.checkStatement(asking(org, account, quoted)),
         ).resolves.toEqual(problems);
@@ -277,7 +318,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("answers what the database refuses in the same words", async () => {
       await withService(async ({ org, account, service, put }) => {
-        const fileId = put(golden("good-signed.csv"));
+        const fileId = await put(golden("good-signed.csv"));
         await expect(
           service.importStatement(
             asking(org, account, fileId, {
@@ -376,7 +417,7 @@ describe.skipIf(!ADMIN_URL)(
     it("finds nothing for another person, another file or a question it does not know", async () => {
       await withService(async ({ org, account, service, put }) => {
         const nothing = { outcome: "not_permitted_or_not_found" };
-        const fileId = put(golden("good-signed.csv"));
+        const fileId = await put(golden("good-signed.csv"));
         const reader = await staff(db, { tenant: org.tenant }, "development");
 
         const other = bankServiceFor(db, reader, {
@@ -391,7 +432,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual(nothing);
         await expect(
           service.checkStatement(asking(org, account, randomUUID())),
-        ).resolves.toEqual(nothing);
+        ).resolves.toEqual({ outcome: "invalid", reason: "file_missing" });
         await expect(
           service.checkStatement(asking(org, randomUUID(), fileId)),
         ).resolves.toEqual(nothing);
@@ -409,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("never repeats a description in an answer that names a problem", async () => {
       await withService(async ({ org, account, service, put }) => {
-        const fileId = put(golden("good-signed.csv"));
+        const fileId = await put(golden("good-signed.csv"));
 
         const answer = await service.checkStatement(
           asking(org, account, fileId, {
@@ -424,7 +465,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("writes no description into the audit log or the kept reading", async () => {
       await withService(async ({ org, account, service, put }) => {
-        const fileId = put(golden("good-signed.csv"));
+        const fileId = await put(golden("good-signed.csv"));
 
         const checked = await service.checkStatement(
           asking(org, account, fileId),

@@ -166,6 +166,7 @@ export const bankFileProblemSchema = z.enum([
   "cell_exceeded",
   "columns_exceeded",
   "no_rows",
+  "no_money_moved",
 ]);
 
 export type BankFileProblem = z.infer<typeof bankFileProblemSchema>;
@@ -183,9 +184,11 @@ export const BANK_FILE_PROBLEMS: Record<BankFileProblem, string> = {
     "One cell of this file is too long to be a bank statement. Check the file.",
   columns_exceeded: `This file has more than ${MOST_COLUMNS} columns. Check the file.`,
   no_rows: "This file has no rows.",
+  no_money_moved: "No row of this file moves any money.",
 };
 
 export const bankRowProblemSchema = z.enum([
+  "row_skipped",
   "extra_cell",
   "malformed_quote",
   "formula_cell",
@@ -194,7 +197,6 @@ export const bankRowProblemSchema = z.enum([
   "date_in_future",
   "amount_missing",
   "amount_unreadable",
-  "amount_zero",
   "amount_twice",
   "amount_too_large",
   "sign_unexpected",
@@ -209,6 +211,8 @@ export const bankRowProblemSchema = z.enum([
 export type BankRowProblemCode = z.infer<typeof bankRowProblemSchema>;
 
 export const BANK_ROW_PROBLEMS: Record<BankRowProblemCode, string> = {
+  row_skipped:
+    "This row holds a date and an amount, but it would be left out. Check which row holds the column names.",
   extra_cell:
     "This row has more cells than the others. An amount or a text may need quotation marks.",
   malformed_quote: "A quotation mark is open or in the wrong place.",
@@ -218,7 +222,6 @@ export const BANK_ROW_PROBLEMS: Record<BankRowProblemCode, string> = {
   date_in_future: "This date is more than a week ahead.",
   amount_missing: "There is no amount.",
   amount_unreadable: "This isn’t an amount in the form you chose.",
-  amount_zero: "The amount is zero.",
   amount_twice: "There is an amount for money in and one for money out.",
   amount_too_large: "This amount is too large.",
   sign_unexpected: "The sign here contradicts how you said money out is shown.",
@@ -262,6 +265,8 @@ export const bankReadBackSchema = z.object({
   moneyInMinor: minorUnits,
   moneyOutCount: z.number().int().nonnegative(),
   moneyOutMinor: minorUnits,
+  leftOutCount: z.number().int().nonnegative(),
+  leftOutRanges: z.array(rowRangeSchema),
   firstRows: z.array(shownRowSchema),
 });
 
@@ -297,7 +302,8 @@ export const bankComparisonSchema = z.object({
   changedCount: z.number().int().nonnegative(),
   letGoCount: z.number().int().nonnegative(),
   changedRows: z.array(shownRowSchema),
-  alreadyRows: z.array(shownRowSchema),
+  edgeCount: z.number().int().nonnegative(),
+  edgeRows: z.array(shownRowSchema),
   alreadyRanges: z.array(rowRangeSchema),
   overlaps: z.array(
     z.object({
@@ -306,6 +312,7 @@ export const bankComparisonSchema = z.object({
       lastDate: z.iso.date(),
       newInsideCount: z.number().int().nonnegative(),
       newInsideRows: z.array(z.number().int().positive()),
+      missingInsideCount: z.number().int().nonnegative(),
     }),
   ),
 });
@@ -331,6 +338,8 @@ const bankStatementSchema = z.object({
   newCount: z.number().int().nonnegative(),
   changedCount: z.number().int().nonnegative(),
   alreadyCount: z.number().int().nonnegative(),
+  leftOutCount: z.number().int().nonnegative(),
+  leftOutRanges: z.array(rowRangeSchema),
   importedAt: z.string(),
   importedByName: z.string().nullable(),
   standing: z.enum(["live", "withdrawn", "replaced"]),
@@ -421,10 +430,18 @@ export const bankImportAnswerSchema = z.discriminatedUnion("state", [
     newCount: z.number().int().nonnegative(),
     changedCount: z.number().int().nonnegative(),
     alreadyCount: z.number().int().nonnegative(),
+    leftOutCount: z.number().int().nonnegative(),
   }),
 ]);
 
 export type BankImportAnswer = z.infer<typeof bankImportAnswerSchema>;
+
+export const bankFileStartedSchema = z.object({
+  fileId: z.string(),
+  uploadUrl: z.string(),
+});
+
+export const bankFileCheckedSchema = z.object({ fileId: z.string() });
 
 const settled = { outcome: z.enum(["applied", "exact_replay"]) };
 
@@ -459,9 +476,12 @@ export const bankRefusalSchema = z.enum([
   "account_label_taken",
   "account_last4_invalid",
   "account_currency_invalid",
+  "file_missing",
   "file_read_differently",
   "file_in_other_account",
+  "file_needs_administrator",
   "rows_match_twice",
+  "reference_left_out",
   "changes_not_accepted",
   "reason_missing",
   "reason_too_long",
@@ -485,10 +505,15 @@ export const BANK_REFUSED: Record<BankRefusal, string> = {
   account_last4_invalid:
     "Enter exactly the last four digits, or leave it empty.",
   account_currency_invalid: "Choose the currency of this account.",
+  file_missing: "The uploaded file isn’t here any more. Choose the file again.",
   file_read_differently:
     "This file was already imported and read in another way. Replace that statement instead.",
   file_in_other_account:
     "This file was already imported for another bank account. Withdraw it there first.",
+  file_needs_administrator:
+    "This file can’t be imported here. Ask an administrator of your organization.",
+  reference_left_out:
+    "This file holds a row that is already here with the bank’s own reference, but you read the file without one. Choose the column that holds the reference.",
   rows_match_twice:
     "Two rows of this file match the same earlier row. Check which column holds the bank’s own reference.",
   changes_not_accepted:

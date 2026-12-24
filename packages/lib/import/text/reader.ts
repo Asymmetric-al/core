@@ -146,6 +146,37 @@ export async function readFirstRows(
   return { ok: true, value: rows };
 }
 
+export function* readRowsInOrder(
+  source: Pick<ImportTextSource, "bytes">,
+  { separator, encoding }: Omit<ImportTextOptions, "headerRow">,
+  profile: ImportTargetProfile,
+): Generator<ImportTextResult<ImportTextRow>, void> {
+  const readRecords = createRecordReader(
+    separator,
+    resolveProfile(profile).bounds,
+  );
+
+  const decode = createDecoder(encoding);
+
+  for (const block of blocksOf(source.bytes)) {
+    const decoded = decode(block);
+
+    if (decoded === null) {
+      yield { ok: false, code: "encoding_unknown" };
+
+      return;
+    }
+
+    for (const record of readRecords(decoded.content, block.last)) {
+      yield record;
+
+      if (!record.ok) {
+        return;
+      }
+    }
+  }
+}
+
 function createRowReader(
   { separator, headerRow }: ImportTextOptions,
   target: ImportTargetProfile,

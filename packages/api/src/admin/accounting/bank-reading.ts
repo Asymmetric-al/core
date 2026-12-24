@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 
 import { startsFormula } from "@asym/lib/csv";
 import { checkImportFile } from "@asym/lib/import/profiles";
-import { buildPlan, proposeSeparator, readText } from "@asym/lib/import/text";
+import {
+  buildPlan,
+  proposeSeparator,
+  readRowsInOrder,
+  readText,
+} from "@asym/lib/import/text";
 
 import { minorUnitExponent, parseMoneyToMinorUnits } from "../../money";
 import {
@@ -11,10 +16,12 @@ import {
   BANK_WORDS,
   columnsOf,
 } from "./bank-answer";
+import { rangesOf } from "./bank-rows";
 
 import type {
   ImportPlanRow,
   ImportTargetField,
+  ImportTargetProfile,
   ImportText,
   ImportTextErrorCode,
   ImportTextRow,
@@ -49,6 +56,8 @@ const TARGET_FIELDS: readonly ImportTargetField[] = FIELDS.map((key) => ({
   cardinality: "single",
   kind: "text",
 }));
+
+const MONEY_FIELDS: readonly BankFields[] = ["amount", "money_in", "money_out"];
 
 const READER_PROBLEMS: Record<ImportTextErrorCode, BankFileProblem> = {
   encoding_unknown: "encoding_unknown",
@@ -125,6 +134,7 @@ export type BankFileRead =
   | {
       readonly state: "read";
       readonly rows: readonly BankStatementRow[];
+      readonly leftOut: readonly number[];
       readonly readBack: BankReadBack;
     };
 
@@ -167,6 +177,27 @@ function textOf(
   return text.value.rows.length === 0
     ? unreadable("no_rows")
     : { state: "text", text: text.value };
+}
+
+function rowsFromTheTop(
+  file: BankFile,
+  layout: BankFileLayout,
+  target: ImportTargetProfile,
+  goesOn: (row: ImportTextRow, taken: number) => boolean,
+) {
+  const rows: ImportTextRow[] = [];
+
+  for (const row of readRowsInOrder(file, layout, target)) {
+    if (!row.ok || !goesOn(row.value, rows.length)) {
+      break;
+    }
+
+    if (row.value.cells.some((cell) => cell.trim() !== "")) {
+      rows.push(row.value);
+    }
+  }
+
+  return rows;
 }
 
 function wordsOf(rows: readonly ImportTextRow[], index: number) {
@@ -225,14 +256,9 @@ export function readBankColumns(
   const layout: BankFileLayout = { separator, headerRow, encoding };
 
   const read = textOf(file, layout);
-  const whole = textOf(file, { ...layout, headerRow: 0 });
 
   if (read.state === "unreadable") {
     return read;
-  }
-
-  if (whole.state === "unreadable") {
-    return whole;
   }
 
   const { rows, columns } = read.text;
@@ -252,9 +278,12 @@ export function readBankColumns(
             .map(({ cells }) => cells[ordinal - 1]?.trim() ?? ""),
           words: wordsOf(rows, ordinal - 1),
         })),
-      firstRows: whole.text.rows
-        .slice(0, FIRST_ROWS)
-        .map(({ ordinal, cells }) => ({ row: ordinal, cells: [...cells] })),
+      firstRows: rowsFromTheTop(
+        file,
+        layout,
+        check.target,
+        (_, taken) => taken < FIRST_ROWS,
+      ).map(({ ordinal, cells }) => ({ row: ordinal, cells: [...cells] })),
     },
   };
 }
@@ -406,7 +435,9 @@ function amountReader(currency: string, decimalMark: "." | ",") {
       signs + plus > 1 ||
       !(digits.test(whole) || grouped.test(whole)) ||
       (fraction !== undefined &&
-        (!digits.test(fraction) || /[1-9]/u.test(fraction.slice(exponent))))
+        (!digits.test(fraction) ||
+          (fraction.length === 3 && exponent < 3) ||
+          /[1-9]/u.test(fraction.slice(exponent))))
     ) {
       return { ok: false, code: "amount_unreadable" };
     }
@@ -478,7 +509,7 @@ function moneyFrom(
   { amount }: BankReading,
   readAmount: ReadAmount,
   report: Report,
-): { direction: BankDirection; minor: number } | null {
+): { direction: BankDirection; minor: number } | "none_moved" | null {
   const read = (field: BankFields) => {
     const cell = cells(field);
 
@@ -522,7 +553,7 @@ function moneyFrom(
         : report("sign_unexpected", "money_out");
     }
 
-    return report("amount_zero", into === null ? "money_out" : "money_in");
+    return "none_moved";
   }
 
   const value = read("amount");
@@ -536,7 +567,7 @@ function moneyFrom(
   }
 
   if (value.minor === 0) {
-    return report("amount_zero", "amount");
+    return "none_moved";
   }
 
   if (amount.kind === "signed") {
@@ -630,7 +661,10 @@ function accountReader(facts: BankAccountFacts) {
   };
 }
 
-function readBackOf(rows: readonly BankStatementRow[]): BankReadBack {
+function readBackOf(
+  rows: readonly BankStatementRow[],
+  leftOut: readonly number[],
+): BankReadBack {
   const sums = { money_in: 0n, money_out: 0n };
   const counts = { money_in: 0, money_out: 0 };
 
@@ -646,6 +680,8 @@ function readBackOf(rows: readonly BankStatementRow[]): BankReadBack {
     moneyInMinor: String(sums.money_in),
     moneyOutCount: counts.money_out,
     moneyOutMinor: String(sums.money_out),
+    leftOutCount: leftOut.length,
+    leftOutRanges: rangesOf(leftOut),
     firstRows: rows.slice(0, FIRST_ROWS).map((row) => ({
       row: row.row,
       bankDate: row.date,
@@ -749,6 +785,24 @@ export function readBankStatement(
   const latest = daysAfter(today, DAYS_AHEAD);
   const references = new Map<string, number[]>();
   const rows: BankStatementRow[] = [];
+  const leftOut: number[] = [];
+
+  const amounts = MONEY_FIELDS.flatMap((field) => columns.get(field) ?? []);
+
+  for (const { ordinal, cells } of rowsFromTheTop(
+    file,
+    reading.layout,
+    text.target,
+    (row) => row.ordinal <= reading.layout.headerRow,
+  )) {
+    if (
+      readBankDate(cells[reading.dateColumn - 1] ?? "", reading.dateOrder) !==
+        null &&
+      amounts.some((column) => readAmount(cells[column - 1] ?? "").ok)
+    ) {
+      problems.add("row_skipped", reading.dateColumn, ordinal);
+    }
+  }
 
   for (const [index, row] of plan.value.rows.entries()) {
     const { ordinal } = row;
@@ -762,7 +816,12 @@ export function readBankStatement(
     }
 
     for (const [at, cell] of (text.rows[index]?.cells ?? []).entries()) {
-      if (startsFormula(cell) && !DASHES.test(cell) && !readAmount(cell).ok) {
+      if (
+        startsFormula(cell) &&
+        !amounts.includes(at + 1) &&
+        !DASHES.test(cell) &&
+        !readAmount(cell).ok
+      ) {
         problems.add("formula_cell", at + 1, ordinal);
       }
     }
@@ -806,6 +865,14 @@ export function readBankStatement(
       report("currency_differs", "currency");
     }
 
+    if (money === "none_moved") {
+      if (date !== null && status !== null) {
+        leftOut.push(ordinal);
+      }
+
+      continue;
+    }
+
     if (reference !== null) {
       const same = references.get(reference) ?? [];
       same.push(ordinal);
@@ -844,7 +911,11 @@ export function readBankStatement(
 
   const found = problems.list();
 
-  return found.length > 0
-    ? { state: "problems", problems: found }
-    : { state: "read", rows, readBack: readBackOf(rows) };
+  if (found.length > 0) {
+    return { state: "problems", problems: found };
+  }
+
+  return rows.length === 0
+    ? unreadable("no_money_moved")
+    : { state: "read", rows, leftOut, readBack: readBackOf(rows, leftOut) };
 }

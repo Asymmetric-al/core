@@ -16,6 +16,7 @@ import {
   changeOf,
   commandOf,
   failureOf,
+  readFailureOf,
   recordSchema,
   scopeSchema,
 } from "./service-answers";
@@ -44,16 +45,27 @@ export interface BankFiles {
     fileId: string,
   ) => Promise<
     | { readonly outcome: "opened"; readonly file: BankFile }
-    | NotFound
+    | { readonly outcome: "missing" }
     | Unavailable
   >;
 }
 
 type Invalid = { readonly outcome: "invalid" };
 
+type FileMissing = {
+  readonly outcome: "invalid";
+  readonly reason: "file_missing";
+};
+
+const FILE_MISSING: FileMissing = {
+  outcome: "invalid",
+  reason: "file_missing",
+};
+
 export type BankColumnsResult =
   | { readonly outcome: "answered"; readonly answer: BankColumnsAnswer }
   | Invalid
+  | FileMissing
   | NotFound
   | Unavailable;
 
@@ -61,7 +73,7 @@ type NotRead =
   | { readonly outcome: "unreadable"; readonly problem: BankFileProblem }
   | {
       readonly outcome: "problems";
-      readonly problems: readonly BankRowProblems[];
+      readonly problems: BankRowProblems[];
     };
 
 type AlreadyImported = z.infer<typeof alreadyImportedRow>;
@@ -121,9 +133,11 @@ export function createBankStatementService(
         readonly outcome: "read";
         readonly sha256: string;
         readonly rows: readonly BankStatementRow[];
+        readonly leftOut: readonly number[];
         readonly readBack: BankReadBack;
       }
     | NotRead
+    | FileMissing
     | Blocked
     | NotFound
     | Unavailable
@@ -151,7 +165,7 @@ export function createBankStatementService(
     const opened = await files.open(command.fileId);
 
     if (opened.outcome !== "opened") {
-      return opened;
+      return opened.outcome === "missing" ? FILE_MISSING : opened;
     }
 
     const statement = readBankStatement(
@@ -175,6 +189,7 @@ export function createBankStatementService(
           outcome: "read",
           sha256: opened.file.sha256,
           rows: statement.rows,
+          leftOut: statement.leftOut,
           readBack: statement.readBack,
         };
       }
@@ -208,7 +223,7 @@ export function createBankStatementService(
       const opened = await files.open(command.data.fileId);
 
       if (opened.outcome !== "opened") {
-        return opened;
+        return opened.outcome === "missing" ? FILE_MISSING : opened;
       }
 
       return {
@@ -238,15 +253,15 @@ export function createBankStatementService(
         p_tenant_id: context.tenantId,
         p_legal_entity_id: asked.entity,
         p_bank_account_id: asked.command.bankAccountId,
+        p_file_id: asked.command.fileId,
         p_file_sha256: statement.sha256,
         p_rows: bankRowsArgument(statement.rows),
+        p_left_out: [...statement.leftOut],
         p_replaces_statement_id: asked.command.replacesStatementId,
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
       const already = alreadyImportedRow.safeParse(data);
@@ -292,6 +307,7 @@ export function createBankStatementService(
         p_file_sha256: statement.sha256,
         p_reading: bankReadingArgument(command.reading),
         p_rows: bankRowsArgument(statement.rows),
+        p_left_out: [...statement.leftOut],
         p_replaces_statement_id: command.replacesStatementId,
         p_comparison_sha256: command.comparisonSha256,
         p_accepts_changes: command.acceptsChanges,

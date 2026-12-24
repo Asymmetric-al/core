@@ -13,6 +13,22 @@ import type { BankReading } from "./bank-answer";
 import type { BankStatementRow } from "./bank-reading";
 import type { JsonObject } from "@asym/database/types";
 
+export function rangesOf(ordinals: readonly number[]) {
+  const ranges: [number, number][] = [];
+
+  for (const ordinal of ordinals) {
+    const last = ranges.at(-1);
+
+    if (last?.[1] === ordinal - 1) {
+      last[1] = ordinal;
+    } else {
+      ranges.push([ordinal, ordinal]);
+    }
+  }
+
+  return ranges;
+}
+
 const settledRow = {
   outcome: z.enum(["applied", "exact_replay"]),
   legal_entity_id: z.string(),
@@ -43,6 +59,8 @@ const statementRow = z
     new_count: z.number(),
     changed_count: z.number(),
     already_count: z.number(),
+    left_out_count: z.number(),
+    left_out_rows: z.array(z.number()),
     imported_at: z.string(),
     imported_by_name: z.string().nullable(),
     standing: z.string(),
@@ -58,6 +76,8 @@ const statementRow = z
     newCount: row.new_count,
     changedCount: row.changed_count,
     alreadyCount: row.already_count,
+    leftOutCount: row.left_out_count,
+    leftOutRanges: rangesOf(row.left_out_rows),
     importedAt: row.imported_at,
     importedByName: row.imported_by_name,
     standing: row.standing,
@@ -149,6 +169,7 @@ const overlapRow = z
     last_date: z.string(),
     new_inside_count: z.number(),
     new_inside_rows: z.array(z.number()),
+    missing_inside_count: z.number(),
   })
   .transform((row) => ({
     statementId: row.statement_id,
@@ -156,6 +177,7 @@ const overlapRow = z
     lastDate: row.last_date,
     newInsideCount: row.new_inside_count,
     newInsideRows: row.new_inside_rows,
+    missingInsideCount: row.missing_inside_count,
   }));
 
 export const bankComparisonRow = z
@@ -169,7 +191,8 @@ export const bankComparisonRow = z
     changed_count: z.number(),
     let_go_count: z.number(),
     changed_rows: z.array(shownRow),
-    already_rows: z.array(shownRow),
+    edge_count: z.number(),
+    edge_rows: z.array(shownRow),
     already_ranges: z.array(z.array(z.number())),
     overlaps: z.array(overlapRow),
   })
@@ -182,7 +205,8 @@ export const bankComparisonRow = z
     changedCount: row.changed_count,
     letGoCount: row.let_go_count,
     changedRows: row.changed_rows,
-    alreadyRows: row.already_rows,
+    edgeCount: row.edge_count,
+    edgeRows: row.edge_rows,
     alreadyRanges: row.already_ranges,
     overlaps: row.overlaps,
   }))
@@ -206,6 +230,7 @@ export const bankImportedRow = z
     new_count: z.number(),
     changed_count: z.number(),
     already_count: z.number(),
+    left_out_count: z.number(),
   })
   .transform((row) => ({
     outcome: row.outcome,
@@ -214,6 +239,7 @@ export const bankImportedRow = z
     newCount: row.new_count,
     changedCount: row.changed_count,
     alreadyCount: row.already_count,
+    leftOutCount: row.left_out_count,
   }));
 
 export const bankAccountAddedRow = z

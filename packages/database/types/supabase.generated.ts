@@ -18875,7 +18875,9 @@ export type Database = {
       check_bank_statement: {
         Args: {
           p_bank_account_id: string | null;
+          p_file_id: string | null;
           p_file_sha256: string | null;
+          p_left_out: number[] | null;
           p_legal_entity_id: string | null;
           p_replaces_statement_id: string | null;
           p_rows: Json | null;
@@ -20650,6 +20652,7 @@ export type Database = {
           p_correlation_id: string | null;
           p_file_id: string | null;
           p_file_sha256: string | null;
+          p_left_out: number[] | null;
           p_legal_entity_id: string | null;
           p_reading: Json | null;
           p_replaces_statement_id: string | null;
@@ -22003,6 +22006,10 @@ export type Database = {
         };
         Returns: boolean;
       };
+      open_bank_statement_file: {
+        Args: { p_file_id: string | null };
+        Returns: Json;
+      };
       open_data_import_plan: {
         Args: {
           p_content: string | null;
@@ -22083,6 +22090,10 @@ export type Database = {
           p_held_token: number | null;
           p_pause_seconds: number | null;
         };
+        Returns: Json;
+      };
+      pending_bank_statement_file: {
+        Args: { p_file_id: string | null };
         Returns: Json;
       };
       pin_organization_fund: {
@@ -24556,6 +24567,14 @@ export type Database = {
           p_mime_type: string | null;
           p_tenant_id: string;
           p_user_id: string | null;
+        };
+        Returns: Json;
+      };
+      start_bank_statement_file: {
+        Args: {
+          p_byte_size: number | null;
+          p_content_type: string | null;
+          p_file_name: string | null;
         };
         Returns: Json;
       };

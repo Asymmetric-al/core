@@ -2,21 +2,11 @@ import { NextResponse } from "next/server";
 
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
-import { BLOCKED } from "./answer";
-import { BANK_CHANGED, BANK_REFUSED } from "./bank-answer";
 import { createBankEvidenceService } from "./bank-service";
+import { BANK_ANSWERS } from "./bank-words";
 import { NO_STORE, answerChange, failed, notFound, scopeOf } from "./responses";
 
 import type { BankEvidenceAnswer } from "./bank-answer";
-
-const WORDS = {
-  refused: BANK_REFUSED,
-  stale: BANK_CHANGED,
-  blocked: {
-    ...BLOCKED,
-    setup_not_started: "Start accounting setup first.",
-  },
-};
 
 const answer = (body: BankEvidenceAnswer) =>
   NextResponse.json(body, { headers: NO_STORE });
@@ -71,7 +61,7 @@ export const ACCOUNT = withOperation(
     return answerChange(
       "admin.accounting.add_statement_account",
       await service.addAccount(await ensureJsonBody(request)),
-      WORDS,
+      BANK_ANSWERS,
     );
   },
   { capability: "accounting.manage_setup", roleClasses: ["staff"] },
@@ -87,7 +77,7 @@ export const STATEMENT_WITHDRAWAL = withOperation(
     return answerChange(
       "admin.accounting.withdraw_statement",
       await service.withdrawStatement(await ensureJsonBody(request)),
-      WORDS,
+      BANK_ANSWERS,
     );
   },
   { capability: "accounting.manage_setup", roleClasses: ["staff"] },
@@ -103,7 +93,7 @@ export const CONFIRMATION = withOperation(
     return answerChange(
       "admin.accounting.confirm_by_hand",
       await service.confirmEvidence(await ensureJsonBody(request)),
-      WORDS,
+      BANK_ANSWERS,
     );
   },
   { capability: "accounting.manage_setup", roleClasses: ["staff"] },
@@ -119,7 +109,7 @@ export const WITHDRAWAL = withOperation(
     return answerChange(
       "admin.accounting.withdraw_confirmation",
       await service.withdrawEvidence(await ensureJsonBody(request)),
-      WORDS,
+      BANK_ANSWERS,
     );
   },
   { capability: "accounting.manage_setup", roleClasses: ["staff"] },
