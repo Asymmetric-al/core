@@ -11070,6 +11070,16 @@
     "generic": "Database"
   },
   {
+    "file": "tests/unit/acceptance/issue-3702/accounting-reports-harness.ts",
+    "scope": "test",
+    "line": 104,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/acceptance/issue-3702/chart-of-accounts-harness.ts",
     "scope": "test",
     "line": 110,
