@@ -15,7 +15,9 @@
 --    its time from the transaction that writes it, which tells the two apart.
 --
 -- No table, row or grant changes. Locks: none beyond the function rows.
--- One transaction; it can run again.
+-- Recovery. One transaction that runs again unchanged. This file has committed
+-- when this read-only check is true:
+--   SELECT pg_get_functiondef('private.posted_gift_refunded_cents(uuid,uuid)'::regprocedure) LIKE '%expected_revision%';
 -- Down: rollback_20270357260000_al2896_waiting_refund_revision.sql.
 BEGIN;
 SET LOCAL lock_timeout='5s';
