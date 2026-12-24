@@ -131,6 +131,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "stage_accounting_connection.credential_key_id": null,
     "stage_accounting_connection.external_id": null,
     "assignment_legal_entities.assignment_id": "caller membership",
+    "close_monthly_follow_up.item": "monthly follow-up",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
     "missionary_own_pledge_rows.after_id": "first pledge",

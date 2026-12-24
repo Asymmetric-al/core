@@ -1,4 +1,4 @@
-## AL-2671 staff close a follow-up about a monthly gift
+## AL-2671 staff settle or dismiss a follow-up about a monthly gift
 
 | Function                                                       | Security | EXECUTE grantees (exact)                |
 | -------------------------------------------------------------- | -------- | --------------------------------------- |

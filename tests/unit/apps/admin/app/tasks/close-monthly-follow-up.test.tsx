@@ -89,10 +89,12 @@ function answer(outcome: string) {
   });
 }
 
-function sent() {
+async function sent() {
   const [url, init] = request.mock.calls[0] ?? [];
 
-  return { url, method: init?.method, body: JSON.parse(String(init?.body)) };
+  const body: unknown = await new Response(init?.body).json();
+
+  return { url, method: init?.method, body };
 }
 
 beforeEach(() => {
@@ -205,7 +207,7 @@ describe("closing a monthly gift follow-up", () => {
 
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(request).toHaveBeenCalledOnce();
-      expect(sent()).toEqual({
+      await expect(sent()).resolves.toEqual({
         url: `/api/admin/recurring/follow-ups/${ITEM}/close`,
         method: "POST",
         body: { outcome, reason: "Checked in the dashboard" },
@@ -263,9 +265,8 @@ describe("closing a monthly gift follow-up", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Dismiss follow-up" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(sent().body).toEqual({
-      outcome: "dismissed",
-      reason: "Refunded by the bank",
+    await expect(sent()).resolves.toMatchObject({
+      body: { outcome: "dismissed", reason: "Refunded by the bank" },
     });
   });
 

@@ -95,7 +95,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const close = (
       client: Client,
-      who: Staff,
+      who: Parameters<typeof asCaller>[1],
       item: string,
       outcome: string | null,
       reason: string | null = WHY,

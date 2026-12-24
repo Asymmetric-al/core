@@ -585,7 +585,6 @@ export const CHANGES_SOMETHING = {
   change_accounting_period:
     "soft closes or reopens a month of a legal entity's books in Asym",
   change_recurring_amount: RECURRING,
-  close_monthly_follow_up: RECURRING,
   close_organization_fund: FUND,
   close_returned_staged_gift: "closes a returned gift",
   complete_eve_replay_artifact: REPLAY,
