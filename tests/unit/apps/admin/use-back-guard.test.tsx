@@ -304,6 +304,19 @@ describe("FR-179: the question before Back and Forward", () => {
     expect(onAgreedArrival).not.toHaveBeenCalled();
   });
 
+  it("asks again when the browser lands on a place without a number instead of the agreed one", async () => {
+    await typeBetweenListAndNext();
+    await traverse(-1);
+    vi.spyOn(history, "go").mockImplementationOnce(() => {});
+    await agree();
+    fireEvent.popState(window, { state: null });
+
+    await traverse(-1);
+    expect(questions).toHaveLength(2);
+    expect(location.pathname).toBe("/form");
+    expect(onAgreedArrival).not.toHaveBeenCalled();
+  });
+
   it("asks about the same direction once the agreed traversal has not come in time", async () => {
     await typeBetweenListAndNext();
     const here = shellIndex();

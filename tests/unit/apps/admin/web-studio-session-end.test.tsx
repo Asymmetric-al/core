@@ -389,7 +389,7 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
     ["was refused while the page is covered", false],
     ["is the first to find the end", true],
   ])(
-    "reads the publication state again by itself after the return when a read %s",
+    "reads the publication state once more by itself after the return when a read %s",
     async (_name, isFirst) => {
       const publish = () => screen.queryByRole("button", { name: "Publish" });
 
@@ -417,7 +417,19 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
       await expectCovered("One");
 
       network.canPublish = true;
+      const { session: answerFor } = network;
+      const readsAfterReturn: string[] = [];
+
+      network.session = (pathname) => {
+        if (pathname.endsWith("/heads")) {
+          readsAfterReturn.push(pathname);
+        }
+
+        return answerFor(pathname);
+      };
+
       await comeBack();
+      expect(readsAfterReturn).toHaveLength(1);
       expect(unavailable()).toHaveLength(0);
       expect(publish()).not.toBeNull();
     },

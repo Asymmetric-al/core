@@ -449,6 +449,26 @@ describe("FR-179: Back and Forward ask the same question", () => {
     },
   );
 
+  it("keeps the browser's own question when an agreed Back only changes the page's own address", async () => {
+    await openStudioEditor();
+    network.otherwise = failed(503);
+    window.history.pushState({}, "", `${PAGE}?locale=en`);
+    type("title", "One");
+    await pass(100);
+    await traverse(-1);
+    expect(leaveButtons()).toHaveLength(1);
+    expect(window.location.search).toBe("?locale=en");
+
+    await answer("Leave anyway");
+    expect(window.location.pathname + window.location.search).toBe(PAGE);
+    expect(field("title").value).toBe("One");
+    expect(asksBeforeUnload()).toBe(true);
+
+    type("title", "Two");
+    await pass(100);
+    expect(asksBeforeUnload()).toBe(true);
+  });
+
   it("keeps the browser's own question for newer text when everything was stored before the answer", async () => {
     await openBetweenTwoPages();
     type("title", "One");
