@@ -1,4 +1,3 @@
--- EXPAND-EXCEPTION: The function and table REVOKEs clear default grants on functions and tables this file creates. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-1055
 -- AL-1055 (Phase 20, P20-15, first part): every Designation resolves to one
 -- exact Fund of Core's own books.
 --
