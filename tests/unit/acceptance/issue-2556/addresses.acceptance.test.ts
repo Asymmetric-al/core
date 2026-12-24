@@ -120,6 +120,15 @@ describe("#2556 answers at Data Tools addresses", () => {
     ).resolves.toEqual(open.map(opened));
   });
 
+  it("opens the page of a new import only for a person who may prepare one", async () => {
+    const address = importAddress("new");
+    world.permissions.grantLevel(PERSON, "view", { tenantId: world.A });
+    await expect(pageFor(address)).resolves.toBe(address);
+
+    world.permissions.grantLevel(PERSON, "manage", { tenantId: world.A });
+    await expect(pageFor(address)).resolves.toBe(opened(address));
+  });
+
   it.each([
     importAddress(FOREIGN_IMPORT),
     importAddress(UNKNOWN_IMPORT),

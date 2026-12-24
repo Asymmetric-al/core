@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 
 import { isPolicyReportMediaType, POLICY_REPORT_PATH } from "./policy-report";
 import {
+  FILE_BYTES_TYPE,
   mutationMediaType,
   sameOriginReport,
   STUDIO_ORIGIN_REFUSAL,
@@ -18,6 +19,9 @@ const signedRoutes = new Set([
   "/api/email/webhooks/resend",
   "/api/inngest",
 ]);
+
+const IMPORT_FILE =
+  /^\/api\/admin\/data-tools\/imports\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/file$/i;
 
 export function isPolicyReportAddress(request: NextRequest): boolean {
   return request.nextUrl.pathname === POLICY_REPORT_PATH;
@@ -146,6 +150,15 @@ export async function admitApiMutation(
       canonical === "/api/email/assets/upload" ||
       (surface === "donor" && canonical === "/api/upload/image") ||
       (surface === "staff" && canonical === "/api/upload/editor-image"))
+  ) {
+    return null;
+  }
+
+  if (
+    contentType === FILE_BYTES_TYPE &&
+    surface === "staff" &&
+    request.method === "POST" &&
+    IMPORT_FILE.test(canonical)
   ) {
     return null;
   }
