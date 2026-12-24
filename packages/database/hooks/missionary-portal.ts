@@ -57,6 +57,7 @@ export type MissionaryPortalSnapshot = {
     recurringCurrency?: string | null;
     /** Partners with an active recurring gift, anonymous ones included. */
     monthlyPartnerCount?: number;
+    unnamedMonthlyPartnerCount?: number;
     percentFunded?: number | null;
     activeDonorCount?: number;
     giftCount?: number;
@@ -162,6 +163,7 @@ const missionaryPortalSnapshotSchema: z.ZodType<MissionaryPortalSnapshot> =
         recurringMonthlyCents: z.number().nullish(),
         recurringCurrency: z.string().nullish(),
         monthlyPartnerCount: z.number().optional(),
+        unnamedMonthlyPartnerCount: z.number().optional(),
         percentFunded: z.number().nullish(),
         activeDonorCount: z.number().optional(),
         giftCount: z.number().optional(),

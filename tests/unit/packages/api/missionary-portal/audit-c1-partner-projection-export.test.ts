@@ -81,8 +81,7 @@ const ASSIGNMENT = "44444444-4444-4444-8444-444444444444";
 const POSTGREST_MAX_ROWS = 1000;
 
 const pledgeArgs = z.strictObject({
-  p_donor_ids: z.array(z.string()).optional(),
-  p_active_only: z.boolean().optional(),
+  p_donor_ids: z.array(z.string()),
   p_after_id: z.string().optional(),
   p_limit: z.number(),
 });
@@ -147,8 +146,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
     }
 
     if (name === "missionary_own_pledge_rows") {
-      const { p_donor_ids, p_active_only, p_after_id, p_limit } =
-        pledgeArgs.parse(args);
+      const { p_donor_ids, p_after_id, p_limit } = pledgeArgs.parse(args);
 
       return answer(
         name,
@@ -156,9 +154,7 @@ function createCappedClient(tables: Record<string, Row[]>) {
           .parse(tables.donor_pledges ?? [])
           .filter(
             (row) =>
-              (p_donor_ids?.includes(row.donor_id) ?? true) &&
-              (!p_active_only || row.status === "active") &&
-              row.id > (p_after_id ?? ""),
+              p_donor_ids.includes(row.donor_id) && row.id > (p_after_id ?? ""),
           )
           .sort((a, b) => (a.id < b.id ? -1 : 1))
           .slice(0, p_limit),
@@ -182,6 +178,26 @@ function createCappedClient(tables: Record<string, Row[]>) {
 
     if (name === "rpc/missionary_task_page") {
       return Response.json({ tasks: [], next: null });
+    }
+
+    if (name === "rpc/missionary_monthly_support") {
+      const { p_donor_ids } = await parsePostgrestJsonBody(
+        init,
+        z.object({ p_donor_ids: z.array(z.string()).optional() }),
+      );
+
+      const givers = pledgeRows
+        .parse(tables.donor_pledges ?? [])
+        .filter((row) => row.status === "active")
+        .map((row) => row.donor_id);
+
+      return Response.json({
+        giver_count: givers.length,
+        monthly: [],
+        named_donor_ids: givers.filter(
+          (id) => p_donor_ids?.includes(id) ?? true,
+        ),
+      });
     }
 
     const idFilter = searchParams.get("id");

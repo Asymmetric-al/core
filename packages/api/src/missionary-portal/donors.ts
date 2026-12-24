@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { knownCurrency } from "./currency";
+import { readMonthlySupport } from "./monthly-support";
 import { byNewestPledge, readOwnPledges } from "./own-pledges";
 import { isAnonymousToRecipient } from "./redaction";
 import type { GivingPreferences } from "./redaction";
@@ -454,6 +455,7 @@ export function buildMissionaryDonorRows(input: {
   donors: MissionaryDonorSourceRow[];
   activities: DonorActivitySourceRow[];
   pledges: DonorPledgeSourceRow[];
+  monthlyDonorIds: readonly string[];
   postedGiftDatesByDonor?: ReadonlyMap<string, readonly string[]>;
 }): MissionaryDonorRow[] {
   const activitiesByDonor = new Map<string, MissionaryDonorActivity[]>();
@@ -505,6 +507,8 @@ export function buildMissionaryDonorRows(input: {
     pledgesByDonor.set(pledge.donor_id, list);
   }
 
+  const monthlyDonorIds = new Set(input.monthlyDonorIds);
+
   return input.donors
     .filter(
       (donor) =>
@@ -529,9 +533,9 @@ export function buildMissionaryDonorRows(input: {
         frequency: normalizeFrequency(donor.frequency),
         score: donor.score ?? 0,
         recurring_donations: pledges,
-        has_active_pledge:
-          pledges.some((pledge) => pledge.status.toLowerCase() === "active") ||
-          (anonymous && donor.has_active_pledge === true),
+        has_active_pledge: anonymous
+          ? donor.has_active_pledge === true
+          : monthlyDonorIds.has(donor.id),
         joined_date: earliestDate([
           donor.joined_date ?? donor.first_gift_date ?? donor.created_at,
           ...pledges.map((pledge) => pledge.start_date),
@@ -747,32 +751,39 @@ export async function getMissionaryDonorRows(input: {
     };
   }
 
-  const [activities, pledges, postedLines, olderFormatGifts, donorPolicies] =
-    await Promise.all([
-      readRelatedRows<DonorActivitySourceRow>(
-        (from, to) =>
-          input.sessionClient
-            .rpc("missionary_own_donor_activities", {
-              p_donor_ids: donorIds,
-            })
-            .select(
-              "id, donor_id, type, date, created_at, title, description, amount, status, gift_type, note",
-            )
-            .order("date", { ascending: false, nullsFirst: false })
-            .order("created_at", { ascending: false })
-            .order("id", { ascending: true })
-            .range(from, to),
-        "Unable to load donor activities",
-      ),
-      readOwnPledges(
-        input.sessionClient,
-        { donorIds },
-        "Unable to load recurring donations",
-      ),
-      loadPostedEffectiveLinesForMissionary(input.sessionClient),
-      loadOlderFormatGifts(input, donorIds),
-      loadPortalFieldPolicy(input.sessionClient, "missionary", "donors"),
-    ]);
+  const [
+    activities,
+    pledges,
+    monthlySupport,
+    postedLines,
+    olderFormatGifts,
+    donorPolicies,
+  ] = await Promise.all([
+    readRelatedRows<DonorActivitySourceRow>(
+      (from, to) =>
+        input.sessionClient
+          .rpc("missionary_own_donor_activities", {
+            p_donor_ids: donorIds,
+          })
+          .select(
+            "id, donor_id, type, date, created_at, title, description, amount, status, gift_type, note",
+          )
+          .order("date", { ascending: false, nullsFirst: false })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to),
+      "Unable to load donor activities",
+    ),
+    readOwnPledges(
+      input.sessionClient,
+      donorIds,
+      "Unable to load recurring donations",
+    ),
+    readMonthlySupport(input.sessionClient, donorIds),
+    loadPostedEffectiveLinesForMissionary(input.sessionClient),
+    loadOlderFormatGifts(input, donorIds),
+    loadPortalFieldPolicy(input.sessionClient, "missionary", "donors"),
+  ]);
 
   pledges.sort((a, b) => byNewestPledge(a, b) || a.id.localeCompare(b.id));
 
@@ -904,6 +915,7 @@ export async function getMissionaryDonorRows(input: {
     donors: enrichedDonors,
     activities,
     pledges,
+    monthlyDonorIds: monthlySupport.named_donor_ids,
     postedGiftDatesByDonor,
   });
 

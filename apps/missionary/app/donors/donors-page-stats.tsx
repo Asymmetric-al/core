@@ -18,6 +18,9 @@ import { useDonorsPageViewFields } from "./use-donors-page-view";
 const COMMITTED_UNAVAILABLE =
   "Committed amount unavailable: currencies are mixed or unknown.";
 
+const MONTHLY_NOT_LOADED =
+  "We couldn’t load your monthly partners. Refresh the page to try again.";
+
 function StatCard({
   label,
   value,
@@ -109,7 +112,6 @@ export function PartnerStats({
   const { showMonthlyPartners } = view.actions;
   const rosterLoading = view.status.isLoading;
   const monthlyActive = pledgeFilter === "Active";
-  const { activePledgeCount } = view.summary;
   // Committed support comes from the same source as Home, so the two agree
   // and anonymous partners' gifts are counted.
   const portalQuery = useMissionaryPortalSnapshot();
@@ -120,7 +122,7 @@ export function PartnerStats({
   const portalLoading =
     portalQuery.isLoading || (portalQuery.isPending && portalQuery.isPaused);
 
-  const monthlyPartners = support?.monthlyPartnerCount ?? activePledgeCount;
+  const unnamed = support?.unnamedMonthlyPartnerCount ?? 0;
 
   const committedAmount = formatCurrency(
     support?.recurringMonthlyCents,
@@ -129,10 +131,16 @@ export function PartnerStats({
 
   let committedDetail = `${committedAmount} a month committed`;
 
-  if (support?.monthlyPartnerCount === 0) {
+  if (support?.monthlyPartnerCount === undefined) {
+    committedDetail = MONTHLY_NOT_LOADED;
+  } else if (support.monthlyPartnerCount === 0) {
     committedDetail = "No committed amount to show";
   } else if (committedAmount === "Unavailable") {
     committedDetail = COMMITTED_UNAVAILABLE;
+  }
+
+  if (unnamed > 0) {
+    committedDetail += ` · Includes ${unnamed} anonymous`;
   }
 
   return (
@@ -152,9 +160,8 @@ export function PartnerStats({
       />
       <StatCard
         label="Monthly partners"
-        value={monthlyPartners}
-        // Without the snapshot's support, the count falls back to the roster.
-        loading={portalLoading || (!support && rosterLoading)}
+        value={support?.monthlyPartnerCount ?? "Unavailable"}
+        loading={portalLoading}
         detail={committedDetail}
         reservedDetail={COMMITTED_UNAVAILABLE}
         onClick={() =>
