@@ -139,7 +139,7 @@ AL-1052 added `accounting.confirm_policy` (confirm how a Legal Entity's gifts
 are recorded in its books), with
 `20270277030000_al1052_accounting_policy.sql`. The same two subjects hold it.
 Confirming also needs a fresh sign-in proof, and it posts nothing. Since AL-3702
-(`20270357348000_al3702_donor_terms.sql`) it also lets them decide how gifts
+(`20270357352000_al3702_donor_terms.sql`) it also lets them decide how gifts
 under one set of donor terms are booked, with the same fresh proof and with
 nothing posted; `accounting.view` reads those terms and decisions.
 
