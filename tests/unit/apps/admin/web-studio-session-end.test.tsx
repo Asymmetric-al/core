@@ -1,0 +1,366 @@
+// @vitest-environment jsdom
+
+import { act, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
+
+import { readSaveStatus } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
+import {
+  asksBeforeUnload,
+  closeStudio,
+  connectStudio,
+  DOC,
+  failed,
+  field,
+  held,
+  openStudioEditor,
+  pass,
+  saved,
+  savedTitles,
+  sessionDeadlines,
+  state,
+  type,
+  typeUntilSaved,
+} from "./web-studio-payload-editor";
+
+import type { JSDOM } from "jsdom";
+
+declare const jsdom: JSDOM;
+
+const MINUTES = 60_000;
+
+const NOT_SAVED =
+  "Your session ended before your latest changes were saved. Save again to keep them.";
+
+const TOLD = "Your last change may not have been saved";
+
+let network: ReturnType<typeof connectStudio>;
+let signal: string | undefined;
+let sessions = 0;
+let isLive = true;
+
+const setCookie = (text: string) =>
+  jsdom.cookieJar.setCookieSync(`${text}; path=/`, document.URL);
+
+function signIn() {
+  sessions += 1;
+  signal = `session-${sessions}`;
+  isLive = true;
+  setCookie(`asym-session=${signal}`);
+}
+
+function nameTheEnd(reason: "expired" | "signed_out") {
+  const name = reason === "expired" ? "end" : "out";
+  setCookie(`asym-session-${name}=${reason}.${signal}.${Date.now()}`);
+}
+
+function endSession() {
+  isLive = false;
+}
+
+const expired = () => {
+  nameTheEnd("expired");
+
+  return Response.json(
+    { code: "SESSION_EXPIRED", error: "Sign in again." },
+    { status: 401 },
+  );
+};
+
+const refusedScope = () =>
+  Response.json(
+    { error: "Unauthorized" },
+    { headers: { "x-asym-scope-refused": "not_owned" }, status: 401 },
+  );
+
+let whoIsAsked = () => Response.json({ isTenantAdmin: false, state: "live" });
+
+beforeEach(() => {
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  network = connectStudio();
+
+  if (signal === undefined) {
+    signIn();
+  }
+
+  whoIsAsked = () => Response.json({ isTenantAdmin: false, state: "live" });
+  network.session = (pathname) => {
+    if (pathname === "/api/assignment") {
+      return isLive ? whoIsAsked() : expired();
+    }
+
+    if (pathname === "/api/auth/activity") {
+      return isLive ? Response.json(sessionDeadlines()) : expired();
+    }
+
+    return isLive ? null : expired();
+  };
+});
+
+afterEach(closeStudio);
+
+const open = () => openStudioEditor({ sessionSignal: signal });
+const titles = () => savedTitles(network);
+
+const isCovered = () =>
+  document.querySelector("[data-staff-session-concealed]") !== null;
+
+const cover = () => screen.queryByRole("link", { name: "Sign in again" });
+
+const kept = () =>
+  document.querySelector<HTMLInputElement>('input[name="title"]')?.value ??
+  null;
+
+async function expectCovered(text: string) {
+  expect({
+    asks: asksBeforeUnload(),
+    covered: isCovered(),
+    signIn: cover() !== null,
+    text: kept(),
+  }).toEqual({ asks: true, covered: true, signIn: true, text });
+}
+
+async function comeBack() {
+  signIn();
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await pass(2000);
+  expect(isCovered()).toBe(false);
+  expect(cover()).toBeNull();
+}
+
+function saveDraft() {
+  fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+}
+
+const NEWEST_IS_A_SAVE_DRAFT = { badge: "Draft saved", row: "On" };
+const NEWEST_IS_AN_AUTOSAVE = { badge: "Autosaved draft", row: "Saved" };
+
+async function expectKeptUntilSaved(
+  text: string,
+  sent: string[],
+  shown = NEWEST_IS_A_SAVE_DRAFT,
+) {
+  expect(field("title").value).toBe(text);
+  expect(state().badge).toBe("Not saved");
+  expect(state().autosave).toEqual(["Stopped", NOT_SAVED]);
+  expect(asksBeforeUnload()).toBe(true);
+  const attempts = readSaveStatus(`pages/${DOC}`)?.attempt;
+  await pass(10 * MINUTES);
+  expect(titles()).toEqual(sent);
+  expect(readSaveStatus(`pages/${DOC}`)?.attempt).toBe(attempts);
+
+  saveDraft();
+  await pass(3000);
+  expect(titles()).toEqual([...sent, text]);
+  expect({ badge: state().badge, row: state().autosave[0] }).toEqual(shown);
+  expect(asksBeforeUnload()).toBe(false);
+
+  await typeUntilSaved(network, `${text}, and more`);
+  await pass(500);
+  expect(titles()).toEqual([...sent, text, `${text}, and more`]);
+  expect(state().autosave[0]).toBe("Saved");
+}
+
+describe("FR-170: text typed in Web Studio outlives an expired session, for the same person only", () => {
+  it.each([
+    ["Retry-After: 30", { "retry-after": "30" }],
+    ["Retry-After: 300", { "retry-after": "300" }],
+    ["no Retry-After", undefined],
+  ])(
+    "keeps text whose save waits for its next try (%s), and sends it only when the person saves",
+    async (_name, headers) => {
+      await open();
+      network.answers.push(failed(503, undefined, headers));
+      await typeUntilSaved(network, "One");
+      type("title", "Typed in the wait");
+      await pass(1000);
+      endSession();
+      await pass(4000);
+      await expectCovered("Typed in the wait");
+      expect(cover()?.closest('[role="alertdialog"]')?.textContent).toContain(
+        TOLD,
+      );
+      await pass(10 * MINUTES);
+      expect(titles()).toEqual(["One"]);
+
+      await comeBack();
+      await expectKeptUntilSaved("Typed in the wait", ["One"]);
+    },
+  );
+
+  it("keeps text whose save met the end of the session", async () => {
+    await open();
+    network.answers.push(() => {
+      endSession();
+
+      return expired();
+    });
+    await typeUntilSaved(network, "Met the end");
+    await pass(4000);
+    expect(titles()).toEqual(["Met the end"]);
+    await expectCovered("Met the end");
+
+    await comeBack();
+    await expectKeptUntilSaved("Met the end", ["Met the end"]);
+  });
+
+  it.each([
+    ["while the page is covered", false],
+    ["only after the return", true],
+  ])(
+    "does not send the copy that waited behind a save which is answered %s",
+    async (_name, isAnsweredLate) => {
+      await open();
+      const slow = held();
+      network.answers.push(slow.answer);
+      await typeUntilSaved(network, "One");
+      type("title", "One two");
+      await pass(2600);
+      endSession();
+      await pass(3000);
+      await expectCovered("One two");
+
+      if (isAnsweredLate) {
+        await comeBack();
+      }
+
+      slow.release(saved);
+      await pass(5000);
+      expect(titles()).toEqual(["One"]);
+
+      if (!isAnsweredLate) {
+        await comeBack();
+      }
+
+      await expectKeptUntilSaved("One two", ["One"], NEWEST_IS_AN_AUTOSAVE);
+    },
+  );
+
+  it("does not send a copy that waited behind Core's own save when that save is answered after the return", async () => {
+    await open();
+    const slow = held();
+    network.answers.push(failed(503), slow.answer);
+    await typeUntilSaved(network, "One");
+    await pass(6500);
+    expect(titles()).toEqual(["One", "One"]);
+    type("title", "One two");
+    await pass(3000);
+    expect(readSaveStatus(`pages/${DOC}`)?.inFlight.size).toBe(2);
+    endSession();
+    await pass(4000);
+    await expectCovered("One two");
+
+    await comeBack();
+    slow.release(saved);
+    await pass(5000);
+    await expectKeptUntilSaved(
+      "One two",
+      ["One", "One"],
+      NEWEST_IS_AN_AUTOSAVE,
+    );
+  });
+
+  it("says Saved after the return when the save under way held everything and was stored", async () => {
+    await open();
+    const slow = held();
+    network.answers.push(slow.answer);
+    await typeUntilSaved(network, "One");
+    endSession();
+    await pass(4000);
+    await expectCovered("One");
+    slow.release(saved);
+    await pass(1000);
+    expect(cover()?.closest('[role="alertdialog"]')?.textContent).not.toContain(
+      TOLD,
+    );
+
+    await comeBack();
+    expect(titles()).toEqual(["One"]);
+    expect(state().autosave[0]).toBe("Saved");
+    expect(asksBeforeUnload()).toBe(false);
+  });
+
+  it("goes on saving by itself after the return when every change was saved before the session ended", async () => {
+    await open();
+    await typeUntilSaved(network, "One");
+    await pass(1000);
+    expect(state().autosave[0]).toBe("Saved");
+    const forgetTyping = registerUnsavedWork(() => true);
+    endSession();
+    await pass(4000);
+    expect(isCovered()).toBe(true);
+    expect(cover()?.closest('[role="alertdialog"]')?.textContent).not.toContain(
+      TOLD,
+    );
+
+    await comeBack();
+    forgetTyping();
+    expect(state().autosave[0]).toBe("Saved");
+    expect(asksBeforeUnload()).toBe(false);
+    await typeUntilSaved(network, "Two");
+    await pass(500);
+    expect(titles()).toEqual(["One", "Two"]);
+    expect(state().autosave[0]).toBe("Saved");
+  });
+
+  it.each<[string, string, RequestInit, boolean]>([
+    ["tells of a change", "media/1", { method: "PATCH" }, true],
+    [
+      "does not tell of a read that Payload sends as a POST",
+      "media",
+      { headers: { "X-Payload-HTTP-Method-Override": "GET" }, method: "POST" },
+      false,
+    ],
+    [
+      "does not tell of Payload's own lock",
+      "payload-locked-documents/1",
+      { method: "PATCH" },
+      false,
+    ],
+  ])("%s that met the end", async (_name, path, init, isTold) => {
+    await open();
+    const forgetTyping = registerUnsavedWork(() => true);
+    endSession();
+    await act(async () => {
+      await window.fetch(`/web-studio/api/${path}`, init);
+    });
+    await pass(4000);
+    expect(isCovered()).toBe(true);
+    expect(
+      cover()?.closest('[role="alertdialog"]')?.textContent?.includes(TOLD),
+    ).toBe(isTold);
+    forgetTyping();
+    await comeBack();
+  });
+
+  it("wipes the page for another person, and nothing of it is sent", async () => {
+    await open();
+    network.answers.push(failed(503));
+    await typeUntilSaved(network, "One");
+    type("title", "Typed in the wait");
+    await pass(1000);
+    endSession();
+    await pass(4000);
+    await expectCovered("Typed in the wait");
+
+    whoIsAsked = refusedScope;
+    signIn();
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await pass(2000);
+    expect(kept()).toBeNull();
+    expect(document.body.innerHTML).not.toContain("Typed in the wait");
+    await pass(10 * MINUTES);
+    expect(titles()).toEqual(["One"]);
+    expect(
+      JSON.stringify([
+        Object.entries(window.localStorage),
+        Object.entries(window.sessionStorage),
+      ]),
+    ).not.toContain("Typed in the wait");
+  });
+});

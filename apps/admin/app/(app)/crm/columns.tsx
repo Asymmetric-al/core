@@ -36,6 +36,7 @@ import {
   crmInitials,
   crmRecordOwner,
   formatCrmDate,
+  formatCrmGiftDay,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
   crmRecordTypeLabel,
@@ -180,12 +181,10 @@ function TextCell({
   );
 }
 
-function DateCell({ value }: { value: string | null | undefined }) {
-  const formatted = formatCrmDate(value);
-
-  return formatted ? (
+function DateCell({ day }: { day: string | null }) {
+  return day ? (
     <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
-      {formatted}
+      {day}
     </span>
   ) : (
     <CrmEmptyValue />
@@ -539,7 +538,9 @@ export function getCrmColumns({
     {
       accessorKey: "lastGiftAt",
       header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => <DateCell value={row.original.lastGiftAt} />,
+      cell: ({ row }) => (
+        <DateCell day={formatCrmGiftDay(row.original.lastGiftAt)} />
+      ),
       // Room for the sort icon before the next (right-aligned) header.
       size: 124,
       meta: { headerTitle: "Last gift", skeleton: textSkeleton },
@@ -565,7 +566,9 @@ export function getCrmColumns({
     {
       accessorKey: "lastTouchAt",
       header: ({ column }) => <DataGridColumnHeader column={column} />,
-      cell: ({ row }) => <DateCell value={row.original.lastTouchAt} />,
+      cell: ({ row }) => (
+        <DateCell day={formatCrmDate(row.original.lastTouchAt)} />
+      ),
       size: 112,
       // The record's last update (donors.updated_at), not its last
       // interaction. The id stays lastTouchAt for saved sorts and links.

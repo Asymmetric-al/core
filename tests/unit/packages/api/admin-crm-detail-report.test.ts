@@ -829,6 +829,26 @@ describe("Phase 5 CRM donor detail and reports", () => {
       expect(JSON.stringify(unseen)).not.toMatch(/dispute/i);
     });
 
+    it("a dispute on a gift from before split gifts is not on it, as in the contributions list", async () => {
+      const { row } = await recordOf({
+        donation: { intake_format: "legacy_header" },
+        extra: {
+          gift_disputes: [
+            {
+              tenant_id: "tenant-1",
+              donation_id: "paid",
+              status: "open",
+              reserved_cents: 4000,
+              amount_cents: 4000,
+              currency: "usd",
+            },
+          ],
+        },
+      });
+
+      expect(row.shared).not.toHaveProperty("dispute");
+    });
+
     it("shows the receipt state the contributions list shows, without its version", async () => {
       const { row } = await recordOf({
         extra: {
