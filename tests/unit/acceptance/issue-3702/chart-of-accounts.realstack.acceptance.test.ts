@@ -99,8 +99,8 @@ const CONFLICT = { outcome: "semantic_conflict" };
 const DENIED = { code: "42501" };
 
 const DIGESTS = {
-  start: "99706521df6109edda23a6a67362f03a85fa2a52911f50e26b9fe3dd8714b8d6",
-  separate: "cacbc4963b0ac73bfbba64ef276477ca15b0f1313f26067575c8a2f96b6442f8",
+  start: "7b55c08f9d9edc28a73a144758222ba6d7ee66a8b7680cbfcf9b5028384b5f19",
+  separate: "be267bd0267d9cff5b69d8d4da04122a14b0b85aca1c805736e8b0392c34432f",
 };
 
 const without = (accountRole: string) =>
@@ -1575,7 +1575,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(proposed.choices).toEqual({ ...START, native_books: NATIVE });
-          expect(proposed.rules_version).toBe(1);
+          expect(proposed.rules_version).toBe(2);
           await confirmNativePolicy(db, org);
           const versions = await versionsOf(db, org.tenant);
           expect(versions[0]).toEqual(before);

@@ -27,7 +27,7 @@ import {
   connectionStepRow,
 } from "./connection-rows";
 import { loginDigest, sealCredentials } from "./credential-seal";
-import { askedEntrySchema } from "./entries-answer";
+import { ENTRY_ORIGINS, askedEntrySchema } from "./entries-answer";
 import {
   accountingEntriesRow,
   entryArgument,
@@ -486,6 +486,7 @@ const entriesScopeSchema = scopeSchema.extend({
   periodStart: z.iso.date().optional(),
   fundId: z.guid().optional(),
   accountId: z.guid().optional(),
+  origin: z.enum(ENTRY_ORIGINS).optional(),
   afterEntryId: z.guid().optional(),
 });
 
@@ -1508,6 +1509,7 @@ export function createAccountingOperationsService(
         p_fund_id: scope.data.fundId ?? null,
         p_chart_entry_id: scope.data.accountId ?? null,
         p_after_entry_id: scope.data.afterEntryId ?? null,
+        p_origin: scope.data.origin ?? null,
       });
 
       if (error) {

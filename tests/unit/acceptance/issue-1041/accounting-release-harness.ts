@@ -247,6 +247,7 @@ export async function storedReleases(db: Client, tenant: string) {
                 (SELECT count(*)::int FROM ${RELEASE_GIFTS} WHERE tenant_id = $1) AS gifts,
                 (SELECT count(*)::int FROM ${EVIDENCE} WHERE tenant_id = $1) AS evidence,
                 (SELECT count(*)::int FROM private.accounting_posting_intents WHERE tenant_id = $1) AS intents,
+                (SELECT count(*)::int FROM private.accounting_entries WHERE tenant_id = $1) AS entries,
                 (SELECT count(*)::int FROM public.audit_logs
                   WHERE tenant_id = $1 AND action = 'accounting_release_created') AS audits`,
         [tenant],
@@ -259,6 +260,7 @@ export async function storedReleases(db: Client, tenant: string) {
     gifts: readInteger(row.gifts),
     evidence: readInteger(row.evidence),
     intents: readInteger(row.intents),
+    entries: readInteger(row.entries),
     audits: readInteger(row.audits),
   };
 }
@@ -268,6 +270,7 @@ export const NOTHING = {
   gifts: 0,
   evidence: 0,
   intents: 0,
+  entries: 0,
   audits: 0,
 };
 

@@ -100,6 +100,12 @@ export function ReadingStatus({
   );
 }
 
+export const LoadingChoice = ({ title }: { title: string }) => (
+  <p role="status" className="text-sm text-muted-foreground">
+    {title}…
+  </p>
+);
+
 const keyOf = ({ legalEntityId, entry }: EntryToPost) =>
   JSON.stringify([legalEntityId, entry]);
 

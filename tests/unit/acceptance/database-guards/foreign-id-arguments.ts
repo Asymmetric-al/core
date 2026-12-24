@@ -554,6 +554,7 @@ const VALUES = new Map<string, Json>(
     "correct_posted_gift.revision": 0,
     "claim_eve_session_ownership_for_session.initiator_type":
       "authenticated_admin",
+    "read_accounting_entries.origin": null,
     "read_accounting_release_review.period_start": null,
     "read_accounting_releases.before_sequence": null,
     "create_crm_note.linked_record_type": "donor_profile",

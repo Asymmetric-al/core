@@ -52,6 +52,7 @@ export interface ChangeRules<Change, Shown, Answer = void> {
   titlesOf: (change: Change) => ChangeTitles;
   overtaken: string;
   repeatable?: boolean;
+  finalWords?: (stored: Change | null) => string;
 }
 
 export interface Attempts<Change> {
@@ -62,11 +63,26 @@ export interface Attempts<Change> {
 
 const EARLIER = "Your earlier version was saved. Check what it says now.";
 
-function fateIn<Change, Shown, Answer>(
+const EDITABLE =
+  "That was your earlier version. To change it, close this form and edit it from the list.";
+
+const MAY_BE_SAVED = "An earlier try may still have gone through.";
+
+const earlierIn = <Change, Shown, Answer>(
   { fateOf }: ChangeRules<Change, Shown, Answer>,
-  { change, commandId, earlier }: Attempt<Change>,
+  { commandId, earlier }: Attempt<Change>,
+  shown: Shown,
+) =>
+  earlier.find((change) => fateOf({ change, commandId }, shown) === "stored") ??
+  null;
+
+function fateIn<Change, Shown, Answer>(
+  rules: ChangeRules<Change, Shown, Answer>,
+  attempt: Attempt<Change>,
   shown: Shown,
 ): Fate {
+  const { fateOf } = rules;
+  const { change, commandId, earlier } = attempt;
   const fate = fateOf({ change, commandId }, shown);
 
   if (fate === "earlier" && earlier.length === 0) {
@@ -74,10 +90,7 @@ function fateIn<Change, Shown, Answer>(
   }
 
   const earlierStored =
-    fate === "overtaken" &&
-    earlier.some(
-      (version) => fateOf({ change: version, commandId }, shown) === "stored",
-    );
+    fate === "overtaken" && earlierIn(rules, attempt, shown) !== null;
 
   return earlierStored ? "earlier" : fate;
 }
@@ -96,33 +109,35 @@ function ChangeProblem({
   overtaken: string;
 }) {
   const lost = isUnknownOutcome(error);
+  const unanswered = lost || unsure;
 
-  if (fate === "stored" && (lost || unsure)) {
+  if (fate === "stored" && unanswered) {
     return null;
   }
 
   const refusal = isNotAllowed(error) ? NOT_ALLOWED : error.message;
-  const said = lost && fate === "overtaken" ? overtaken : refusal;
+  const said = unanswered && fate === "overtaken" ? overtaken : refusal;
+  const unconfirmed = unanswered && fate === "unknown";
 
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden="true" />
-      <AlertTitle>
-        {lost && fate === "unknown" ? titles.lost : titles.refused}
-      </AlertTitle>
-      <AlertDescription>{fate === "earlier" ? EARLIER : said}</AlertDescription>
+      <AlertTitle>{unconfirmed ? titles.lost : titles.refused}</AlertTitle>
+      <AlertDescription>
+        <p>{fate === "earlier" ? EARLIER : said}</p>
+        {unconfirmed && !lost ? <p>{MAY_BE_SAVED}</p> : null}
+      </AlertDescription>
     </Alert>
   );
 }
 
-function EarlierSaved({ title }: { title: string }) {
+function EarlierSaved({ title, says }: { title: string; says: string }) {
   return (
     <Alert role="status">
       <CircleCheck aria-hidden="true" />
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
-        That was your earlier version. To change it, close this form and edit it
-        from the list.
+        <p className="wrap-anywhere">{says}</p>
       </AlertDescription>
     </Alert>
   );
@@ -160,7 +175,7 @@ export function useChange<Change, Shown, Answer = void>(
 
   const [announced, setAnnounced] = useState<string | null>(null);
   const [settled, setSettled] = useState<Fate | null>(null);
-  const [kept, setKept] = useState(false);
+  const [kept, setKept] = useState<string | null>(null);
 
   const fateNow = async (sent: Attempt<Change>) => {
     await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
@@ -236,7 +251,16 @@ export function useChange<Change, Shown, Answer = void>(
         return;
       }
 
-      if (fate === "stored" && sent.unsure) {
+      const earlierWentThrough =
+        fate === "earlier" || (fate === "stored" && sent.unsure);
+
+      if (rules.finalWords && earlierWentThrough) {
+        const latest = rules.latest(queryClient);
+
+        const earlier = latest === null ? null : earlierIn(rules, sent, latest);
+
+        setKept(rules.finalWords(fate === "stored" ? sent.change : earlier));
+      } else if (fate === "stored" && sent.unsure) {
         setAnnounced(rules.titlesOf(sent.change).saved);
       }
 
@@ -274,7 +298,7 @@ export function useChange<Change, Shown, Answer = void>(
     const attempt = nextAttempt(change);
     setAnnounced(null);
     setSettled(null);
-    setKept(false);
+    setKept(null);
     mutation.mutate(attempt);
   };
 
@@ -283,13 +307,29 @@ export function useChange<Change, Shown, Answer = void>(
       ? "unknown"
       : (settled ?? fateIn(rules, mutation.variables, shown));
 
-  const stored =
+  const lost = isUnknownOutcome(mutation.error);
+
+  const unsettled =
     mutation.status === "error" &&
     settled === null &&
-    (mutation.variables.unsure || isUnknownOutcome(mutation.error)) &&
-    fate === "stored"
+    (mutation.variables.unsure || lost)
       ? mutation.variables
       : null;
+
+  const storedIn = (attempt: Attempt<Change>): Sent<Change> | null => {
+    if (fate === "stored") {
+      return attempt;
+    }
+
+    const change =
+      rules.finalWords && fate === "earlier"
+        ? earlierIn(rules, attempt, shown)
+        : null;
+
+    return change === null ? null : { ...attempt, change };
+  };
+
+  const stored = unsettled === null ? null : storedIn(unsettled);
 
   const onStored = (asWritten: boolean) => {
     if (stored === null) {
@@ -298,12 +338,16 @@ export function useChange<Change, Shown, Answer = void>(
 
     setSettled("stored");
 
-    if (asWritten) {
+    if (rules.finalWords) {
+      forget(stored);
+      setKept(rules.finalWords(stored.change));
+      finish(null);
+    } else if (asWritten) {
       forget(stored);
       setAnnounced(rules.titlesOf(stored.change).saved);
       finish(null);
     } else {
-      setKept(true);
+      setKept(EDITABLE);
     }
   };
 
@@ -311,7 +355,7 @@ export function useChange<Change, Shown, Answer = void>(
     request.current.unsure = false;
     setAnnounced(null);
     setSettled(null);
-    setKept(false);
+    setKept(null);
     mutation.reset();
   };
 
@@ -334,8 +378,11 @@ export function useChange<Change, Shown, Answer = void>(
     ) : null;
 
   const problem =
-    kept && mutation.variables !== undefined ? (
-      <EarlierSaved title={rules.titlesOf(mutation.variables.change).saved} />
+    kept !== null && mutation.variables !== undefined ? (
+      <EarlierSaved
+        title={rules.titlesOf(mutation.variables.change).saved}
+        says={kept}
+      />
     ) : (
       refused
     );
@@ -356,7 +403,8 @@ export function useChange<Change, Shown, Answer = void>(
 
   return {
     sending,
-    refused: mutation.status === "error" && !isUnknownOutcome(mutation.error),
+    refused: mutation.status === "error" && unsettled === null,
+    lastTryRefused: mutation.status === "error" && !lost,
     reset,
     problem,
     saved,

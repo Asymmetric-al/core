@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import type { Database, JsonObject } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
@@ -247,6 +248,38 @@ export async function confirm(
     "confirm_accounting_policy",
     await confirmation(db, org, choices, extra),
   );
+}
+
+const FIRST_RULES = new URL(
+  "../../../../supabase/migrations/20270357312000_al3702_chart_of_accounts.sql",
+  import.meta.url,
+);
+
+export async function underFirstRules<Answer>(
+  db: Client,
+  run: () => Promise<Answer>,
+) {
+  await role(db, null);
+
+  const { rows } = await db.query(
+    "SELECT pg_get_functiondef('private.accounting_policy_content(text, integer, jsonb)'::regprocedure) AS source",
+  );
+
+  const [first] =
+    /CREATE OR REPLACE FUNCTION private\.accounting_policy_content\(.*?\n\$\$;/su.exec(
+      readFileSync(FIRST_RULES, "utf-8"),
+    ) ?? [];
+
+  if (!first) {
+    throw new Error("Expected the first rules");
+  }
+
+  await db.query(first);
+  const answer = await run();
+  await role(db, null);
+  await db.query(readText(readRow(rows[0]).source));
+
+  return answer;
 }
 
 export async function versionsOf(db: Client, tenant: string) {

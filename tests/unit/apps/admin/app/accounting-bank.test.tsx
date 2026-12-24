@@ -515,6 +515,25 @@ describe("AL-1086: what the bank activity shows", () => {
     );
   });
 
+  it("keeps old rows apart from a new choice while that loads", async () => {
+    const view = await ready();
+    answers.GET = found({ observations: [] });
+    await choose(view, "Statement", /March 1/u);
+    await view.findByText("No row matches these choices.");
+    const load = Promise.withResolvers<Response>();
+    answers.GET = () => load.promise;
+    fireEvent.click(view.getByRole("checkbox", { name: /Show earlier rows/u }));
+    expect(view.getByText("Loading your bank activity…")).toBeTruthy();
+    expect(view.queryByText("No row matches these choices.")).toBeNull();
+    load.resolve(await found({ observations: [fromBank], hasMore: true })());
+    await view.findByRole("button", { name: "Show older rows" });
+    expect(view.queryByText("Loading your bank activity…")).toBeNull();
+    answers.GET = () => Promise.withResolvers<Response>().promise;
+    await choose(view, "Bank account", /Operating/u);
+    expect(view.getByText("Loading your bank activity…")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Show older rows" })).toBeNull();
+  });
+
   it("adds older rows below, and keeps the newer ones when that fails", async () => {
     answers.GET = found({ observations: [fromBank], hasMore: true });
     const view = await ready();
@@ -1142,6 +1161,19 @@ describe("AL-1086: importing a statement", () => {
     const [first, second] = bodiesOf("statements");
     expect(second).toEqual(first);
     await headed();
+  });
+
+  it("still offers a new check when a refusal follows a lost import", async () => {
+    answers.statements = lost;
+    const view = await look();
+    click(view, "Import statement");
+    await view.findByText("The import isn’t confirmed");
+    answers.statements = refused("stale", BANK_CHANGED, 409);
+    click(view, "Import statement");
+    await view.findByText(BANK_CHANGED);
+    expect(view.getByText("The import isn’t confirmed")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Check again" })).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Import statement" })).toBeNull();
   });
 
   const framesRunAtOnce = () =>

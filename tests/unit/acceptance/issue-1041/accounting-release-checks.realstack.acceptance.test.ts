@@ -34,6 +34,10 @@ import {
   reviewOf,
   storedReleases,
 } from "./accounting-release-harness";
+import {
+  ENTRIES,
+  LINES as ENTRY_LINES,
+} from "../issue-3702/accounting-entries-harness";
 
 const GRAPH = [
   INTENTS,
@@ -42,6 +46,8 @@ const GRAPH = [
   RELEASES,
   RELEASE_GIFTS,
   EVIDENCE,
+  ENTRIES,
+  ENTRY_LINES,
 ] as const;
 
 type Table = (typeof GRAPH)[number];
@@ -128,6 +134,8 @@ describe.skipIf(!ADMIN_URL)(
         [RELEASES]: await rowsOf(RELEASES, org.tenant),
         [RELEASE_GIFTS]: await rowsOf(RELEASE_GIFTS, org.tenant),
         [EVIDENCE]: await rowsOf(EVIDENCE, org.tenant),
+        [ENTRIES]: await rowsOf(ENTRIES, org.tenant),
+        [ENTRY_LINES]: await rowsOf(ENTRY_LINES, org.tenant),
       };
 
       await rows("ROLLBACK TO SAVEPOINT before_release");
@@ -223,6 +231,8 @@ describe.skipIf(!ADMIN_URL)(
           [LINES]: [],
           [UNITS]: [],
           [RELEASE_GIFTS]: [],
+          [ENTRIES]: [],
+          [ENTRY_LINES]: [],
         }),
       ],
       [
@@ -630,6 +640,267 @@ describe.skipIf(!ADMIN_URL)(
       }),
     );
 
+    const entryFor = (graph: Graph, amount: number) => {
+      const entry = graph[ENTRIES].find((row) => Number(row.amount) === amount);
+
+      if (!entry) {
+        throw new Error(`Expected the entry of ${amount}`);
+      }
+
+      return entry;
+    };
+
+    async function rebooked(
+      graph: Graph,
+      edit: (
+        entry: JsonObject,
+        lines: JsonObject[],
+      ) => { entry?: JsonObject; lines?: JsonObject[] },
+    ): Promise<Graph> {
+      const kept = entryFor(graph, 5900);
+
+      const mine = graph[ENTRY_LINES]
+        .filter((line) => line.entry_id === kept.id)
+        .toSorted((one, other) => Number(one.ordinal) - Number(other.ordinal));
+
+      const { entry = kept, lines = mine } = edit(kept, mine);
+
+      const [text] = await rows(
+        `SELECT private.native_entry_content(jsonb_populate_record(NULL::${ENTRIES}, $1::jsonb), $2::jsonb) AS content`,
+        [JSON.stringify(entry), JSON.stringify(lines)],
+      );
+
+      const content = readText(text?.content);
+
+      return {
+        ...graph,
+        [ENTRIES]: graph[ENTRIES].map((row) =>
+          row === kept
+            ? { ...entry, content, content_sha256: sha256(content) }
+            : row,
+        ),
+        [ENTRY_LINES]: [
+          ...graph[ENTRY_LINES].filter((line) => line.entry_id !== kept.id),
+          ...lines,
+        ],
+      };
+    }
+
+    const NOT_POSTED = "accounting_release_not_posted";
+
+    const swapped = (line: JsonObject): JsonObject => ({
+      ...line,
+      debit_amount: line.credit_amount ?? null,
+      credit_amount: line.debit_amount ?? null,
+    });
+
+    const REBOOKED: [
+      string,
+      (
+        entry: JsonObject,
+        lines: JsonObject[],
+        org: Books,
+      ) => { entry?: JsonObject; lines?: JsonObject[] },
+    ][] = [
+      [
+        "another date",
+        (entry) => ({
+          entry: {
+            ...entry,
+            entry_date: `${readText(entry.entry_date).slice(0, 8)}09`,
+          },
+        }),
+      ],
+      [
+        "another reason",
+        (entry) => ({ entry: { ...entry, reason: "Something else." } }),
+      ],
+      [
+        "a reference of its own",
+        (entry) => ({ entry: { ...entry, reference: "INV-204" } }),
+      ],
+      [
+        "another person",
+        (entry, _, org) => ({
+          entry: {
+            ...entry,
+            posted_by: org.admin.user,
+            posted_by_assignment_id: org.admin.assignment,
+          },
+        }),
+      ],
+      [
+        "another amount",
+        (entry, lines) => ({
+          entry: { ...entry, amount: 5800 },
+          lines: lines.map((line) => ({
+            ...line,
+            debit_amount:
+              line.debit_amount === 5000 ? 4900 : (line.debit_amount ?? null),
+            credit_amount:
+              line.credit_amount === 5000 ? 4900 : (line.credit_amount ?? null),
+          })),
+        }),
+      ],
+      [
+        "debits and credits the other way round",
+        (_, lines) => ({ lines: lines.map((line) => swapped(line)) }),
+      ],
+      [
+        "its two Funds the other way round",
+        (_, lines) => {
+          const funds = [...new Set(lines.map(({ fund_id: fund }) => fund))];
+
+          return {
+            lines: lines.map((line) => ({
+              ...line,
+              fund_id: funds.find((fund) => fund !== line.fund_id) ?? null,
+            })),
+          };
+        },
+      ],
+      [
+        "income in another class",
+        (_, lines) => ({
+          lines: lines.map((line) => ({
+            ...line,
+            donor_restriction:
+              line.credit_amount === 900
+                ? "with_donor_restrictions"
+                : (line.donor_restriction ?? null),
+          })),
+        }),
+      ],
+      [
+        "a line cut in two",
+        (_, lines) => ({
+          lines: [
+            ...lines.map((line) =>
+              line.credit_amount === 5000
+                ? { ...line, credit_amount: 4000 }
+                : line,
+            ),
+            ...lines
+              .filter((line) => line.credit_amount === 5000)
+              .map((line) => ({ ...line, ordinal: 5, credit_amount: 1000 })),
+          ],
+        }),
+      ],
+    ];
+
+    describe.each(["origin", "replica"])(
+      "with session_replication_role %s",
+      (mode) => {
+        it.each(REBOOKED)("refuses an entry with %s", (_, edit) =>
+          inTx(db, async () => {
+            const { org, graph } = await wholeRelease();
+
+            const planted = await rebooked(graph, (entry, lines) =>
+              edit(entry, lines, org),
+            );
+
+            await rows(`SET LOCAL session_replication_role = ${mode}`);
+            await expect(commitOf(planted)).resolves.toBe(NOT_POSTED);
+          }),
+        );
+
+        it("takes the entries as the release wrote them", () =>
+          inTx(db, async () => {
+            const { graph } = await wholeRelease();
+            const planted = await rebooked(graph, () => ({}));
+            await rows(`SET LOCAL session_replication_role = ${mode}`);
+            await expect(commitOf(planted)).resolves.toBe("committed");
+          }));
+
+        it("refuses a release that skips the entry of a gift", () =>
+          inTx(db, async () => {
+            const { graph } = await wholeRelease();
+            const skipped = entryFor(graph, 700);
+            await rows(`SET LOCAL session_replication_role = ${mode}`);
+            await expect(
+              commitOf({
+                ...graph,
+                [ENTRIES]: graph[ENTRIES].filter((row) => row !== skipped),
+                [ENTRY_LINES]: graph[ENTRY_LINES].filter(
+                  (line) => line.entry_id !== skipped.id,
+                ),
+              }),
+            ).resolves.toBe(NOT_POSTED);
+          }));
+
+        it.each<[string, (entry: JsonObject) => JsonObject, RegExp]>([
+          [
+            "a second entry for a gift",
+            (entry) => entry,
+            /accounting_entries_intent_key/u,
+          ],
+          [
+            "an entry from a source that names no gift",
+            (entry) => ({ ...entry, posting_intent_id: null }),
+            /^accounting_entry_without_release$/u,
+          ],
+          [
+            "an entry by hand that names a gift",
+            (entry) => ({ ...entry, origin: "by_hand" }),
+            /accounting_entries_intent_check/u,
+          ],
+        ])("refuses %s", (_, edit, message) =>
+          inTx(db, async () => {
+            const { graph } = await wholeRelease();
+            const kept = entryFor(graph, 700);
+            const id = randomUUID();
+
+            const entry = {
+              ...edit(kept),
+              id,
+              command_id: randomUUID(),
+            };
+
+            const lines = graph[ENTRY_LINES]
+              .filter((line) => line.entry_id === kept.id)
+              .map((line) => ({ ...line, entry_id: id }));
+
+            const [text] = await rows(
+              `SELECT private.native_entry_content(jsonb_populate_record(NULL::${ENTRIES}, $1::jsonb), $2::jsonb) AS content`,
+              [JSON.stringify(entry), JSON.stringify(lines)],
+            );
+
+            const content = readText(text?.content);
+            await rows(`SET LOCAL session_replication_role = ${mode}`);
+            await expect(
+              commitOf({
+                ...graph,
+                [ENTRIES]: [
+                  ...graph[ENTRIES],
+                  { ...entry, content, content_sha256: sha256(content) },
+                ],
+                [ENTRY_LINES]: [...graph[ENTRY_LINES], ...lines],
+              }),
+            ).resolves.toMatch(message);
+          }),
+        );
+      },
+    );
+
+    it("refuses an entry of a gift that was admitted and never released", () =>
+      inTx(db, async () => {
+        const { graph } = await wholeRelease();
+        await rows(
+          `ALTER TABLE ${INTENTS} DISABLE TRIGGER accounting_posting_intents_released`,
+        );
+        await expect(
+          commitOf(
+            {
+              ...graph,
+              [RELEASES]: [],
+              [RELEASE_GIFTS]: [],
+              [EVIDENCE]: [],
+            },
+            { evidence: "given" },
+          ),
+        ).resolves.toBe("accounting_entry_without_release");
+      }));
+
     it("refuses a gap in the order that hides a missing gift", () =>
       inTx(db, async () => {
         const { graph } = await wholeRelease();
@@ -774,6 +1045,8 @@ describe.skipIf(!ADMIN_URL)(
         [RELEASES]: [],
         [RELEASE_GIFTS]: [],
         [EVIDENCE]: [],
+        [ENTRIES]: [],
+        [ENTRY_LINES]: [],
       };
     };
 
