@@ -11,7 +11,7 @@ import {
 } from "../issue-1041/accounting-doorway-harness";
 import {
   admit,
-  copyWithSourceOwners,
+  copyWithBooksOwner,
 } from "../issue-1041/accounting-effects-harness";
 import {
   askWithProof,
@@ -1065,13 +1065,13 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-3702: a decision beside the step into the books",
   () => {
-    let copy: Awaited<ReturnType<typeof copyWithSourceOwners>>;
+    let copy: Awaited<ReturnType<typeof copyWithBooksOwner>>;
     let db: Client;
     let s1: Client;
     let s2: Client;
 
     beforeAll(async () => {
-      copy = await copyWithSourceOwners({ terms: false });
+      copy = await copyWithBooksOwner();
       db = new Client({ connectionString: copy.url });
       s1 = new Client({ connectionString: copy.url });
       s2 = new Client({ connectionString: copy.url });
