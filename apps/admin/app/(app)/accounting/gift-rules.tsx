@@ -234,20 +234,21 @@ function Rules({
   canConfirm: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(setup.version === 0);
 
   const { confirm, fateAtReread } = useConfirmRules(heading, () =>
     setEditing(false),
   );
 
   const [inForce, ...earlier] = setup.versions;
-  const open = canConfirm && (editing || !inForce);
   const asksNative = setup.proposed.choices.nativeBooks !== undefined;
 
   const fateNow =
     confirm.variables === undefined
       ? "unknown"
       : fateOf(confirm.variables, setup.versions);
+
+  const open = canConfirm && (editing || !inForce) && fateNow !== "stored";
 
   const problem = confirm.error ? (
     <ConfirmProblem
@@ -268,7 +269,7 @@ function Rules({
       ) : null}
       {open ? (
         <GiftRulesForm
-          key={`${setup.version}-${asksNative}`}
+          key={String(asksNative)}
           setup={setup}
           pending={confirm.isPending}
           onConfirm={(confirmation) => confirm.mutate(confirmation)}

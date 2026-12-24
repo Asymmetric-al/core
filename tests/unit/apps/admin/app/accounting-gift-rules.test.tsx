@@ -62,6 +62,7 @@ interface Server {
   words: string;
   versions: Stored[];
   readable: boolean;
+  blocked: boolean;
   write: () => Response | null;
 }
 
@@ -70,6 +71,7 @@ const server: Server = {
   words: ACCEPTANCE,
   versions: [],
   readable: true,
+  blocked: false,
   write: () => null,
 };
 
@@ -88,6 +90,13 @@ const sent: z.infer<typeof commandSchema>[] = [];
 function answer(search: URLSearchParams) {
   const nativeBooks: unknown = JSON.parse(search.get("nativeBooks") ?? "null");
   const given = Object.fromEntries(search);
+
+  if (server.blocked && search.size > 0) {
+    return Response.json({
+      state: "blocked",
+      reason: "multi_entity_not_ready",
+    });
+  }
 
   const asked = policyChoicesSchema.safeParse(
     nativeBooks === null ? given : { ...given, nativeBooks },
@@ -144,6 +153,7 @@ beforeEach(() => {
   server.words = ACCEPTANCE;
   server.versions = [];
   server.readable = true;
+  server.blocked = false;
   server.write = () => null;
   sent.length = 0;
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -356,6 +366,7 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
 
     fireEvent.click(await confirmButton(view));
     await view.findByText("The rules changed.");
+    fireEvent.click(view.getByRole("button", { name: "Keep current rules" }));
     await view.findByText(/A refund goes on a line of its own/u);
     expect(view.getByRole("button", { name: "Change rules" })).toBeTruthy();
   });
@@ -547,6 +558,93 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     },
   );
 
+  it("says why the rules for other answers can't be shown, and offers to try again", async () => {
+    const view = show();
+    await confirmButton(view);
+    server.blocked = true;
+    choose(view, /show refunds/u, "On a line of their own");
+    await view.findByText(/Accounting works with one legal entity for now/u);
+    expect(view.queryByText("Loading the rules…")).toBeNull();
+    server.blocked = false;
+    fireEvent.click(view.getByRole("button", { name: "Try again" }));
+    await view.findByText("The rules you’re confirming");
+    expect(
+      view.queryByText(/Accounting works with one legal entity/u),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["the first rules", 0],
+    ["a change of the rules", 1],
+  ])(
+    "keeps %s as typed while somebody else confirms other rules, and never saves over them",
+    async (_, version) => {
+      server.start = withNative;
+      server.versions = version ? [{ choices: withNative, reason: null }] : [];
+      const view = show();
+
+      if (version) {
+        fireEvent.click(
+          await view.findByRole("button", { name: "Change rules" }),
+        );
+        fireEvent.change(view.getByLabelText(/Why are the rules changing/u), {
+          target: { value: "Mine" },
+        });
+      }
+
+      await confirmButton(view);
+      choose(view, /work in U\.S\. dollars only/u, "Yes, every one of them");
+      await view.findByText("The rules you’re confirming");
+
+      const theirs = {
+        refunds: SEPARATE,
+        lostDisputes: SEPARATE,
+        nativeBooks: NATIVE,
+      } as const;
+
+      server.start = theirs;
+      server.versions.push({ choices: theirs, reason: "Theirs" });
+      await act(() =>
+        client.invalidateQueries({ queryKey: ["admin", "accounting"] }),
+      );
+      await view.findByText("Why it changed: Theirs");
+
+      expect(
+        within(
+          view.getByRole("radiogroup", {
+            name: /work in U\.S\. dollars only/u,
+          }),
+        )
+          .getByRole("radio", { name: "Yes, every one of them" })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+
+      expect(view.queryAllByDisplayValue("Mine")).toHaveLength(version);
+
+      server.write = () =>
+        Response.json(
+          { code: "stale", error: "The rules changed.", currentVersion: 2 },
+          { status: 409 },
+        );
+      await accept(view);
+      fireEvent.click(await confirmButton(view));
+      await view.findByText("The rules changed.");
+      expect(sent).toMatchObject([
+        {
+          expectedVersion: version,
+          choices: {
+            ...START,
+            nativeBooks: { ...NATIVE, operations_in_usd: "confirmed" },
+          },
+          reason: version ? "Mine" : null,
+        },
+      ]);
+      expect(
+        view.getByRole("radiogroup", { name: /work in U\.S\. dollars only/u }),
+      ).toBeTruthy();
+    },
+  );
+
   it("asks every choice for books kept in Asym, and sends the answers with the digest of what was shown", async () => {
     server.start = withNative;
     const view = show();
@@ -554,6 +652,14 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     expect(view.getAllByRole("radiogroup")).toHaveLength(
       2 + Object.keys(NATIVE).length,
     );
+    expect(
+      view.getByText(/every posting waits until you confirm it again/u),
+    ).toBeTruthy();
+    expect(
+      view.getByRole("radiogroup", {
+        name: /statement of financial position order assets and liabilities/u,
+      }),
+    ).toBeTruthy();
     choose(view, /work in U\.S\. dollars only/u, "Yes, every one of them");
     choose(view, /unexplained difference/u, "Yes, up to an amount");
     fireEvent.change(

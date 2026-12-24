@@ -228,7 +228,7 @@ const NEW_ROW_ID = new Map(
     "approve_native_books.command_id":
       "private.accounting_native_decisions:command_id",
     "change_accounting_account.command_id":
-      "private.accounting_accounts:command_id",
+      "private.accounting_account_commands:command_id",
     "change_accounting_period.command_id":
       "private.accounting_period_changes:command_id",
     "confirm_accounting_policy.command_id":

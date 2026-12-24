@@ -19,6 +19,8 @@ import { preparedOrg, start } from "./native-books-harness";
 
 export const ACCOUNTS = "private.accounting_accounts";
 
+export const COMMANDS = "private.accounting_account_commands";
+
 export const DESIGNATIONS = "private.accounting_board_designations";
 
 export type Org = Awaited<ReturnType<typeof preparedOrg>>;

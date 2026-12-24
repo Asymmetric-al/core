@@ -531,9 +531,10 @@ describe("AL-3702: Giving's Funds beside the books", () => {
     const view = await show();
     const section = within(view.getByRole("region", { name: "Funds" }));
     const [water, needed] = section.getAllByRole("listitem");
-    expect(water?.textContent).toBe("Clean waterFor a purpose");
-    expect(needed?.textContent).toBe("Where most neededFor general useClosed");
+    expect(water?.textContent).toBe("Clean waterPurpose-restricted");
+    expect(needed?.textContent).toBe("Where most neededUnrestrictedClosed");
     expect(section.queryByRole("button")).toBeNull();
+    expect(section.getByText(/funds donors give to/u)).toBeTruthy();
     expect(
       section.getByText(
         /What a donor accepted is kept with each gift, not here/u,

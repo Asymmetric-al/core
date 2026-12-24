@@ -138,7 +138,7 @@ export const NATIVE_WORDS: NativeWords = {
     title: "U.S. dollars only",
     question: "Does every operation work in U.S. dollars only?",
     description:
-      "Offices and field work count too. Your books can’t start in Asym until you confirm this.",
+      "Offices and field work count too. Your books can’t start in Asym until you confirm this. If you take it back later, every posting waits until you confirm it again.",
     answers: { confirmed: "Yes, every one of them", not_decided: LATER },
   },
   field_and_partner_advances: {
@@ -180,9 +180,12 @@ export const NATIVE_WORDS: NativeWords = {
   },
   liquidity_order: {
     title: "Order of liquidity",
-    question: "How do your statements show what you can spend soon?",
+    question:
+      "How does your statement of financial position order assets and liabilities?",
+    description:
+      "This statement is also called the balance sheet. The order says nothing about what you may spend.",
     answers: {
-      nearness_to_cash: "In order of how soon it becomes cash",
+      nearness_to_cash: "By how soon they become cash or are due",
       current_and_noncurrent: "As current and noncurrent",
       not_decided: LATER,
     },

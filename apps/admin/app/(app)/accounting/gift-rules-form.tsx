@@ -2,6 +2,7 @@
 
 import {
   POLICY_ANSWERS,
+  POLICY_BLOCKED,
   POLICY_REASON_LIMIT,
   policyChoicesSchema,
 } from "@asym/api/admin/accounting/answer";
@@ -189,13 +190,13 @@ function Changes({ from, to }: { from: PolicyChoices; to: PolicyChoices }) {
 }
 
 function RulesNotShown({
-  error,
+  problem,
   onRetry,
 }: {
-  error: Error | null;
+  problem: string | undefined;
   onRetry: () => void;
 }) {
-  if (!error) {
+  if (problem === undefined) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
         Loading the rules…
@@ -208,7 +209,7 @@ function RulesNotShown({
       <AlertCircle aria-hidden="true" />
       <AlertTitle>These rules couldn’t load</AlertTitle>
       <AlertDescription>
-        <p>{error.message}</p>
+        <p>{problem}</p>
         <Button type="button" variant="outline" size="sm" onClick={onRetry}>
           Try again
         </Button>
@@ -251,7 +252,12 @@ export function GiftRulesForm({
   const [reason, setReason] = useState("");
   const [ticked, setTicked] = useState("");
   const [checked, setChecked] = useState(false);
-  const [inForce] = setup.versions;
+
+  const [{ expectedVersion, inForce }] = useState({
+    expectedVersion: setup.version,
+    inForce: setup.versions[0],
+  });
+
   const wrongAmounts = native ? nativeProblems(id, native) : [];
   const nativeBooks = native ? nativeChoicesOf(native) : undefined;
   const choices = nativeBooks === null ? null : { ...gifts, nativeBooks };
@@ -270,6 +276,11 @@ export function GiftRulesForm({
 
   const loaded =
     choices && other.data?.state === "found" ? other.data.setup : null;
+
+  const notLoaded =
+    other.data?.state === "blocked"
+      ? POLICY_BLOCKED[other.data.reason]
+      : other.error?.message;
 
   const shown = asShown ? setup : loaded;
   const waitsForRules = choices !== null && shown === null;
@@ -323,7 +334,7 @@ export function GiftRulesForm({
       command: {
         legalEntityId: shown.legalEntityId,
         choices,
-        expectedVersion: setup.version,
+        expectedVersion,
         contentSha256: ticked,
         accepted: true,
         reason: inForce ? reason.trim() : null,
@@ -380,7 +391,7 @@ export function GiftRulesForm({
       ) : null}
       {waitsForRules ? (
         <RulesNotShown
-          error={other.error}
+          problem={notLoaded}
           onRetry={() =>
             runDetached(
               queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY }),
