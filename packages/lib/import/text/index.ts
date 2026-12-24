@@ -4,6 +4,7 @@ export {
   proposeSeparator,
   proposeSeparatorInParts,
   readFirstRows,
+  readRowsInOrder,
   readText,
   readTextInParts,
 } from "./reader";

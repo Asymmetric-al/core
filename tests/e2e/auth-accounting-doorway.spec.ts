@@ -653,6 +653,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       "/api/admin/accounting",
       "/api/admin/accounting/policy",
       "/api/admin/accounting/books",
+      "/api/admin/accounting/bank",
       "/api/admin/accounting/chart",
       "/api/admin/accounting/mapping",
       "/api/admin/accounting/connection",

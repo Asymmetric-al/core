@@ -315,6 +315,12 @@ export const FUNCTION_READS: FunctionRead[] = [
     ["administrator", "operatorWithSecondFactor"],
     new RegExp(fixtureIds.entity),
   ),
+  read(
+    "read_bank_evidence",
+    `${organization}, ${id("entity")}, null, null, false, null, null, 50`,
+    MONEY_STAFF,
+    new RegExp(String(GIFT_CENTS)),
+  ),
   read("member_care_directory_rows", organization, ["care"], WORKER_PHOTO),
   read("missionary_monthly_support", "", ["worker"], NOT_ZERO),
   read("missionary_own_donor_activities", list("donorRecord"), ["worker"]),
@@ -515,6 +521,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
   read_accounting_chart:
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
+  check_bank_statement:
+    "how the rows of a bank statement the caller gives compare with what is here, never a gift or whom it is for",
   read_accounting_connection:
     "which outside company keeps a legal entity's books and who connected it, never a credential",
   read_accounting_donor_terms:
@@ -585,6 +593,8 @@ export const CHANGES_SOMETHING = {
   activate_accounting_fund_mapping:
     "chooses which fund a legal entity's books use for each missionary",
   adopt_recurring_invoice_case: RECURRING,
+  add_bank_account:
+    "names a bank account of a legal entity, by at most its last four digits",
   apply_posted_gift_item: "corrects a gift",
   approve_and_post_staged_gift: "posts a gift",
   approve_native_books: "starts a legal entity's books in Asym",
@@ -633,6 +643,11 @@ export const CHANGES_SOMETHING = {
   prepare_eve_replay_artifact: REPLAY,
   prepare_native_books:
     "keeps what a person attested to start a legal entity's books in Asym",
+  confirm_bank_evidence: "writes down a payment a staff member saw at the bank",
+  import_bank_statement: "adds the rows of a bank statement",
+  withdraw_bank_evidence:
+    "takes back a payment a staff member confirmed by hand",
+  withdraw_bank_statement: "takes back an imported bank statement",
   prepare_recurring_pm_setup: RECURRING,
   record_board_designation:
     "writes down what a board set aside or released in a legal entity's books",
