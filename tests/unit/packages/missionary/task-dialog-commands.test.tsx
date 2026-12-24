@@ -282,3 +282,14 @@ test.each(["expected_version_required", "idempotency_key_required"])(
     expect(onOutOfDate).toHaveBeenCalledOnce();
   },
 );
+
+test("closing the form after a lost answer asks what became of it and refreshes the list", async () => {
+  const props = await open();
+  type("Thank Ben");
+  answers = [() => Response.json({ error: "Not now" }, { status: 503 })];
+  await save("Create Task");
+  props.onOutOfDate.mockClear();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(props.onOutOfDate).toHaveBeenCalledOnce());
+  expect(sent).toHaveLength(1);
+});

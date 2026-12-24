@@ -1,0 +1,168 @@
+"use client";
+
+import { isFinalAnswer } from "@asym/database/command-keys";
+import { useMissionaryTaskCache } from "@asym/database/hooks";
+import {
+  forgetTaskCommand,
+  pendingTaskCommands,
+} from "@asym/database/pending-task-commands";
+import type { PendingTaskCommand } from "@asym/database/pending-task-commands";
+import { answeredCode } from "@asym/database/worker-record-state";
+import { useEffect, useRef } from "react";
+import { toast } from "sonner";
+import { z } from "zod";
+
+import { fetchJsonResult } from "../http/fetch-result";
+
+const receiptAnswer = z.object({ task: z.looseObject({}).nullable() });
+
+type Learned = "saved" | "deleted_since" | "no_record" | "unknown" | "hidden";
+
+const CHECK_FIRST = "Check your tasks before you";
+
+const SAID: Record<
+  PendingTaskCommand["command"],
+  Record<Exclude<Learned, "hidden">, string>
+> = {
+  create: {
+    saved: "The task you added was saved.",
+    deleted_since: "The task you added was saved, and has been deleted since.",
+    no_record: `We found no record of the task you added. ${CHECK_FIRST} add it again.`,
+    unknown: `We couldn’t check whether the task you added was saved. ${CHECK_FIRST} add it again.`,
+  },
+  update: {
+    saved: "Your last change to a task was saved.",
+    deleted_since:
+      "Your last change to a task was saved, and the task has been deleted since.",
+    no_record: `We found no record of your last change to a task. ${CHECK_FIRST} change it again.`,
+    unknown: `We couldn’t check whether your last change to a task was saved. ${CHECK_FIRST} change it again.`,
+  },
+  delete: {
+    saved: "The task you deleted is gone.",
+    deleted_since: "The task you deleted is gone.",
+    no_record: `We found no record that your task was deleted. ${CHECK_FIRST} delete it again.`,
+    unknown: `We couldn’t check whether your task was deleted. ${CHECK_FIRST} delete it again.`,
+  },
+};
+
+async function askReceipt(key: string): Promise<Learned> {
+  const result = await fetchJsonResult(
+    `/api/missionary/tasks/receipts/${encodeURIComponent(key)}`,
+    { credentials: "same-origin", headers: { Accept: "application/json" } },
+  );
+
+  if (result.ok) {
+    const receipt = receiptAnswer.safeParse(result.data);
+
+    if (!receipt.success) {
+      return "unknown";
+    }
+
+    return receipt.data.task === null ? "deleted_since" : "saved";
+  }
+
+  const { error } = result;
+
+  if (error.kind !== "http" || !isFinalAnswer(error.status)) {
+    return "unknown";
+  }
+
+  return answeredCode(error.payload) === "receipt_not_found"
+    ? "no_record"
+    : "hidden";
+}
+
+function counted(count: number, one: string, several: string): string[] {
+  if (count === 0) {
+    return [];
+  }
+
+  return [count === 1 ? `1 ${one}` : `${count} ${several}`];
+}
+
+function summaryOf(learned: readonly Learned[]): string {
+  const count = (...kinds: Learned[]) =>
+    learned.filter((kind) => kinds.includes(kind)).length;
+
+  const parts = [
+    ...counted(
+      count("saved", "deleted_since"),
+      "of your last task changes was saved.",
+      "of your last task changes were saved.",
+    ),
+    ...counted(count("no_record"), "has no record.", "have no record."),
+    ...counted(
+      count("unknown"),
+      "couldn’t be checked.",
+      "couldn’t be checked.",
+    ),
+  ];
+
+  return count("no_record", "unknown") > 0
+    ? `${parts.join(" ")} ${CHECK_FIRST} repeat a change.`
+    : parts.join(" ");
+}
+
+export async function recoverTaskCommands(
+  commands: readonly PendingTaskCommand[],
+): Promise<void> {
+  const answers: { command: PendingTaskCommand; learned: Learned }[] = [];
+
+  for (const command of commands) {
+    const learned = await askReceipt(command.key);
+
+    if (learned !== "unknown") {
+      forgetTaskCommand(command.key);
+    }
+
+    answers.push({ command, learned });
+  }
+
+  const told = answers.filter(({ learned }) => learned !== "hidden");
+  const [first] = told;
+
+  if (!first || first.learned === "hidden") {
+    return;
+  }
+
+  const message =
+    told.length === 1
+      ? SAID[first.command.command][first.learned]
+      : summaryOf(told.map(({ learned }) => learned));
+
+  if (
+    told.some(({ learned }) => learned === "no_record" || learned === "unknown")
+  ) {
+    toast.warning(message, { duration: 15_000 });
+  } else {
+    toast.success(message);
+  }
+}
+
+export async function recoverTaskCommand(key: string): Promise<void> {
+  await recoverTaskCommands(
+    pendingTaskCommands().filter((command) => command.key === key),
+  );
+}
+
+export function useTaskRecovery(): void {
+  const cache = useMissionaryTaskCache();
+  const asked = useRef(false);
+
+  useEffect(() => {
+    if (asked.current) {
+      return;
+    }
+
+    asked.current = true;
+    const commands = pendingTaskCommands();
+
+    if (commands.length === 0) {
+      return;
+    }
+
+    recoverTaskCommands(commands)
+      .then(() => cache.readAgain())
+      .catch(() => undefined);
+  }, [cache]);
+}

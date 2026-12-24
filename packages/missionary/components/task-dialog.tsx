@@ -6,6 +6,7 @@ import {
 } from "@asym/database/command-keys";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth } from "@asym/lib/hooks";
+import { recoverTaskCommand } from "@asym/lib/hooks/use-task-recovery";
 import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -799,12 +800,20 @@ export function TaskDialog({
   };
 
   const handleClose = React.useCallback(() => {
+    const unanswered = form.state.isSubmitting ? null : commandKeyRef.current;
     commandKeyRef.current = null;
+
+    if (unanswered) {
+      recoverTaskCommand(unanswered)
+        .then(onOutOfDate)
+        .catch(() => undefined);
+    }
+
     form.reset(initialFormValues);
     setDonorSearchOpen(false);
     setOpen?.(false);
     onClose?.();
-  }, [form, initialFormValues, onClose, setOpen]);
+  }, [form, initialFormValues, onClose, onOutOfDate, setOpen]);
 
   return (
     <Dialog

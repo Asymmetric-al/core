@@ -496,3 +496,139 @@ test("several tasks at once are separate actions: one key each, and one refusal 
   });
   expect(server.keys[3]).toBe(server.keys[1]);
 });
+
+const several = () => [
+  makeTask({ id: "one", row_version: 1, sort_key: 1 }),
+  makeTask({ id: "two", row_version: 5, sort_key: 2 }),
+  makeTask({ id: "three", row_version: 2, sort_key: 3 }),
+];
+
+const idOf = (path: string) => path.split("/").at(-1);
+
+test("marks several tasks done with one key and one version each, and reads the page again once", async () => {
+  const { server, result } = await shown(several());
+  const reads = server.reads.length;
+  const counts = server.counts.length;
+  server.write = ({ path }) => {
+    const task = several().find(({ id }) => id === idOf(path));
+
+    if (!task) {
+      throw new Error("Unknown task");
+    }
+
+    const done: Task = {
+      ...task,
+      status: "completed",
+      completed_at: "2026-12-24T08:00:00Z",
+      row_version: (task.row_version ?? 0) + 1,
+    };
+
+    server.tasks = server.tasks.map((other) =>
+      other.id === done.id ? done : other,
+    );
+
+    return saved(done);
+  };
+
+  await act(async () => {
+    await expect(
+      result.current.changeSeveral(result.current.tasks, {
+        status: "completed",
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  expect(server.writes.map(({ path, body }) => [idOf(path), body])).toEqual([
+    ["one", { status: "completed", expectedVersion: 1 }],
+    ["two", { status: "completed", expectedVersion: 5 }],
+    ["three", { status: "completed", expectedVersion: 2 }],
+  ]);
+  expect(new Set(server.keys).size).toBe(3);
+  await waitFor(() => expect(result.current.tasks).toEqual([]));
+  await rendered();
+  expect(server.reads).toHaveLength(reads + 1);
+  expect(server.counts).toHaveLength(counts + 1);
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+test("says which of several tasks were not changed, goes on with the rest, and sends an unanswered one again with its key", async () => {
+  const { server, result } = await shown(several());
+  const tasks = result.current.tasks;
+  server.write = ({ path }) => {
+    if (idOf(path) === "one") {
+      return changed(makeTask({ id: "one", row_version: 9 }));
+    }
+
+    if (idOf(path) === "two") {
+      throw new TypeError("Failed to fetch");
+    }
+
+    return Response.json({ ok: true });
+  };
+
+  let unchanged: Awaited<ReturnType<typeof result.current.changeSeveral>> =
+    null;
+
+  await act(async () => {
+    unchanged = await result.current.changeSeveral(tasks, "delete");
+  });
+  expect(unchanged).toMatchObject([
+    {
+      task: { id: "one" },
+      reason: "changed",
+      message: "This task was changed in the meantime. It was not deleted.",
+    },
+    { task: { id: "two" }, reason: "failed" },
+  ]);
+  expect(server.writes).toHaveLength(3);
+
+  const lost = server.keys[1];
+  server.write = () => Response.json({ ok: true });
+  await act(async () => {
+    await result.current.changeSeveral(
+      tasks.filter(({ id }) => id === "two"),
+      "delete",
+    );
+  });
+  expect(server.keys.at(-1)).toBe(lost);
+});
+
+test("a second press while several tasks are being changed sends nothing", async () => {
+  const { server, result } = await shown(several());
+  server.holdWrites = true;
+  let first: Promise<unknown> = Promise.resolve();
+  act(() => {
+    first = result.current.changeSeveral(result.current.tasks.slice(0, 1), {
+      status: "waiting",
+    });
+  });
+  await waitFor(() => expect(server.heldWrites).toHaveLength(1));
+  await act(async () => {
+    await expect(
+      result.current.changeSeveral(result.current.tasks, { status: "waiting" }),
+    ).resolves.toBeNull();
+    server.heldWrites[0]?.answer();
+    await first;
+  });
+  expect(server.writes).toHaveLength(1);
+});
+
+test("a task that is already deleted counts as deleted, and as unchanged for another change", async () => {
+  const { server, result } = await shown(several());
+  const tasks = result.current.tasks;
+  server.write = () =>
+    Response.json(
+      { code: "task_not_found", error: "Not found" },
+      { status: 404 },
+    );
+  await act(async () => {
+    await expect(
+      result.current.changeSeveral(tasks.slice(0, 1), "delete"),
+    ).resolves.toEqual([]);
+    await expect(
+      result.current.changeSeveral(tasks.slice(1, 2), { status: "waiting" }),
+    ).resolves.toMatchObject([
+      { reason: "gone", message: "This task was deleted in the meantime." },
+    ]);
+  });
+});

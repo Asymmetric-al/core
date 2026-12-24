@@ -31,7 +31,12 @@ import type {
   Task,
   TaskCounts,
   TaskStatus,
+  UnknownTaskCounts,
 } from "@asym/database/missionary-tasks";
+import {
+  forgetTaskCommand,
+  rememberTaskCommand,
+} from "@asym/database/pending-task-commands";
 import {
   answeredCode,
   isWorkerRecordNotSetUpError,
@@ -57,7 +62,7 @@ export type { TaskLane } from "@asym/database/missionary-task-views";
 
 export type TaskQuery = Omit<TaskViewRequest, "day" | "donorId">;
 
-export type TaskCountsState = TaskCounts | "loading" | "unavailable";
+export type TaskCountsState = TaskCounts | UnknownTaskCounts;
 
 const WHOLE_BOARD: TaskQuery = { view: "board" };
 const DONOR_OPEN: TaskQuery = { view: "open" };
@@ -83,19 +88,31 @@ function useTaskDay(): TaskDay | null {
   }, [today]);
 }
 
+const refusedStatus = z.looseObject({ status: z.literal(403) });
+
 function useCounts(
   day: TaskDay | null,
   donorId?: string,
   enabled = true,
 ): TaskCountsState {
-  const { data, isError, isFetching } = useMissionaryTaskCounts({
+  const { data, error, isError, isFetching } = useMissionaryTaskCounts({
     day,
     donorId,
     enabled,
   });
 
   if (isError) {
-    return isFetching ? "loading" : "unavailable";
+    if (isFetching) {
+      return "loading";
+    }
+
+    if (isWorkerRecordNotSetUpError(error)) {
+      return "not_set_up";
+    }
+
+    return refusedStatus.safeParse(error).success
+      ? "not_allowed"
+      : "unavailable";
   }
 
   return data ?? "loading";
@@ -126,6 +143,16 @@ export type TaskRefusal = {
 
 type TaskWriteResult = { saved: true } | TaskRefusal;
 
+export type SeveralTasksChange = { status: TaskStatus } | "delete";
+
+export type UnchangedTask = {
+  task: Task;
+  reason: TaskRefusal["reason"];
+  message: string;
+};
+
+const GONE_MESSAGE = "This task was deleted in the meantime.";
+
 const DELETE_UNKNOWN_MESSAGE =
   "We couldn’t tell whether this task was deleted. Try again: that is safe.";
 
@@ -141,6 +168,13 @@ async function sendTaskWrite(
 ) {
   const body = JSON.stringify({ ...change, expectedVersion });
   const command = `${method} ${taskId} ${body}`;
+  const key = commandKeys.keyFor(command);
+
+  rememberTaskCommand({
+    key,
+    command: method === "DELETE" ? "delete" : "update",
+    taskId,
+  });
 
   const result = await fetchJsonResult(
     `/api/missionary/tasks/${encodeURIComponent(taskId)}`,
@@ -151,7 +185,7 @@ async function sendTaskWrite(
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
-        "Idempotency-Key": commandKeys.keyFor(command),
+        "Idempotency-Key": key,
       },
     },
   );
@@ -161,6 +195,7 @@ async function sendTaskWrite(
     (result.error.kind === "http" && isFinalAnswer(result.error.status))
   ) {
     commandKeys.answered(command);
+    forgetTaskCommand(key);
   }
 
   return result;
@@ -209,10 +244,29 @@ function useTaskWrites(cache: MissionaryTaskCache, refuse: () => void) {
   const lastWrite = useRef(new Map<string, Promise<TaskRefusal | null>>());
   const ownChanges = useRef(new Map<string, number>());
 
-  return useCallback(
+  const together = useCallback(
+    async (run: () => Promise<{ refused: boolean }>) => {
+      writes.current.open += 1;
+      let refused = false;
+
+      try {
+        ({ refused } = await run());
+      } finally {
+        writes.current.open -= 1;
+
+        if (writes.current.open === 0 && writes.current.readAfter && !refused) {
+          writes.current.readAfter = false;
+          cache.readAgain().catch(() => undefined);
+        }
+      }
+    },
+    [cache],
+  );
+
+  const write = useCallback(
     async (
       { id: taskId, row_version: seen }: ShownTask,
-      write: TaskWrite,
+      request: TaskWrite,
       settle: (saved: boolean, stored?: StoredTask) => void,
     ): Promise<TaskWriteResult> => {
       writes.current.open += 1;
@@ -235,12 +289,12 @@ function useTaskWrites(cache: MissionaryTaskCache, refuse: () => void) {
           version = next;
         }
 
-        const answer = await sendTaskWrite(taskId, write, version);
+        const answer = await sendTaskWrite(taskId, request, version);
 
         if (!answer.ok) {
           console.error("Task request error:", answer.error);
 
-          return { failure: failureOf(answer.error, write.method) };
+          return { failure: failureOf(answer.error, request.method) };
         }
 
         const parsed = storedTaskAnswer.safeParse(answer.data);
@@ -298,6 +352,8 @@ function useTaskWrites(cache: MissionaryTaskCache, refuse: () => void) {
     },
     [cache, refuse],
   );
+
+  return { write, together };
 }
 
 function useOneAtATime() {
@@ -389,7 +445,8 @@ function useTaskSource(
 
   useAskAgainWhile(refusalStands && askAgain, refresh);
 
-  const write = useTaskWrites(cache, refuse);
+  const { write, together } = useTaskWrites(cache, refuse);
+  const changingSeveral = useRef(false);
   const once = useOneAtATime();
   const moving = useRef(new Map<string, { home: CardSpot; waiting: number }>());
 
@@ -554,6 +611,93 @@ function useTaskSource(
     [cache, request, shownTask, write],
   );
 
+  const changeSeveral = useCallback(
+    async (
+      several: readonly Task[],
+      change: SeveralTasksChange,
+    ): Promise<UnchangedTask[] | null> => {
+      if (changingSeveral.current) {
+        return null;
+      }
+
+      changingSeveral.current = true;
+      const unchanged: UnchangedTask[] = [];
+
+      const settle = (task: Task, stored?: StoredTask) => {
+        cache.changeShown((view) => {
+          if (change === "delete") {
+            return removeTask(view, task.id);
+          }
+
+          const { status } = change;
+
+          return settleTask(view, {
+            ...(shownTask(task.id) ?? task),
+            status,
+            completed_at:
+              status === "completed"
+                ? (stored?.completed_at ?? new Date().toISOString())
+                : null,
+          });
+        });
+      };
+
+      const changeOne = async (task: Task): Promise<TaskWriteResult> => {
+        if (change !== "delete" && task.status === change.status) {
+          return { saved: true };
+        }
+
+        const result = await write(
+          task,
+          change === "delete"
+            ? { method: "DELETE" }
+            : { method: "PATCH", change },
+          (ok, stored) => {
+            if (ok) {
+              settle(task, stored);
+            }
+          },
+        );
+
+        if (result.saved || result.reason !== "gone") {
+          return result;
+        }
+
+        cache.changeShown((view) => removeTask(view, task.id));
+
+        return change === "delete"
+          ? { saved: true }
+          : { ...result, message: GONE_MESSAGE };
+      };
+
+      try {
+        await together(async () => {
+          for (const task of several) {
+            const result = await changeOne(task);
+
+            if (result.saved) {
+              continue;
+            }
+
+            const { reason, message } = result;
+            unchanged.push({ task, reason, message });
+
+            if (reason === "not_set_up") {
+              return { refused: true };
+            }
+          }
+
+          return { refused: false };
+        });
+      } finally {
+        changingSeveral.current = false;
+      }
+
+      return unchanged;
+    },
+    [cache, shownTask, together, write],
+  );
+
   const loadMore = useCallback(
     async (lane: TaskLane = "list"): Promise<void> => {
       if (!request) {
@@ -593,6 +737,7 @@ function useTaskSource(
     markNotSetUp: refuse,
     moveTask,
     deleteTask,
+    changeSeveral,
     completeTask,
     reopenTask,
     loadMore,

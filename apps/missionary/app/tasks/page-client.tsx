@@ -1,5 +1,6 @@
 "use client";
 
+import { knownCounts } from "@asym/database/missionary-tasks";
 import { useTasks } from "@asym/lib/hooks";
 import { useMediaQuery } from "@asym/lib/hooks/use-mobile";
 import { motion, AnimatePresence } from "@asym/lib/motion";
@@ -831,11 +832,13 @@ export function useTasksPageView() {
 }
 
 function summaryOf(counts: TaskCountsState): TasksSummary {
-  if (counts === "loading" || counts === "unavailable") {
-    return counts;
+  const known = knownCounts(counts);
+
+  if (!known) {
+    return counts === "loading" ? "loading" : "unavailable";
   }
 
-  const { by_status, overdue, due_today } = counts;
+  const { by_status, overdue, due_today } = known;
 
   return {
     notStarted: by_status.not_started,
@@ -847,10 +850,11 @@ function summaryOf(counts: TaskCountsState): TasksSummary {
 }
 
 function hasNoTasks(counts: TaskCountsState): boolean {
+  const known = knownCounts(counts);
+
   return (
-    counts !== "loading" &&
-    counts !== "unavailable" &&
-    Object.values(counts.by_status).every((count) => count === 0)
+    known !== null &&
+    Object.values(known.by_status).every((count) => count === 0)
   );
 }
 

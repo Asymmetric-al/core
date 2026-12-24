@@ -1,7 +1,12 @@
 "use client";
 
+import { isFinalAnswer } from "@asym/database/command-keys";
 import { TaskDonorSchema, TaskSchema } from "@asym/database/missionary-tasks";
 import { ownApiFetch } from "@asym/database/own-api";
+import {
+  forgetTaskCommand,
+  rememberTaskCommand,
+} from "@asym/database/pending-task-commands";
 import { readRouteRefusal } from "@asym/database/worker-record-state";
 import { z } from "zod";
 
@@ -86,6 +91,12 @@ export async function saveMissionaryTask(
   task: MissionaryTaskWrite,
   key: string,
 ): Promise<Task | null> {
+  rememberTaskCommand({
+    key,
+    command: shown ? "update" : "create",
+    taskId: shown?.id ?? null,
+  });
+
   const response = await ownApiFetch(
     shown
       ? `/api/missionary/tasks/${encodeURIComponent(shown.id)}`
@@ -104,6 +115,10 @@ export async function saveMissionaryTask(
   );
 
   if (!response.ok) {
+    if (isFinalAnswer(response.status)) {
+      forgetTaskCommand(key);
+    }
+
     const newest = newestTask.parse(
       await response
         .clone()
@@ -124,6 +139,8 @@ export async function saveMissionaryTask(
   if (!parsed.success) {
     throw new Error("The task route returned no task");
   }
+
+  forgetTaskCommand(key);
 
   return parsed.data.task;
 }
