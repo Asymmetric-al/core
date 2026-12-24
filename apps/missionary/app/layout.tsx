@@ -11,6 +11,7 @@ import { readDocumentScope, redirectInTenant } from "@asym/auth/tenant-server";
 import { siteConfig } from "@asym/config/site";
 import { QueryProvider } from "@asym/database/providers";
 import { MotionProvider } from "@asym/lib/motion-provider";
+import { FragmentHistory } from "@asym/ui/components/fragment-history";
 import { ScopeReloadNotices } from "@asym/ui/components/scope-reload-notices";
 import { Toaster } from "@asym/ui/components/shadcn/sonner";
 import { TooltipProvider } from "@asym/ui/components/shadcn/tooltip";
@@ -97,6 +98,7 @@ async function MissionaryWorkspace({
   // fixes (AL-2675; council round 1, A13).
   return (
     <TenantDocument scope={scope}>
+      <FragmentHistory />
       <StaffIdleLimitFromRequest appName="Missionary Dashboard" holdTypedWork />
       <MissionaryWorkspaceChrome>{children}</MissionaryWorkspaceChrome>
     </TenantDocument>

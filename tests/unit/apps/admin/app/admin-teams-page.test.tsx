@@ -5,6 +5,7 @@ import { withAppBasePath } from "@asym/database/app-base-path";
 import { Toaster } from "@asym/ui/components/shadcn/sonner";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -3020,5 +3021,70 @@ describe("inviting a missionary names their worker record (FR-109)", () => {
     onlineManager.setOnline(true);
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]?.url).toBe(`/api/admin/workers/${MARIA}/invite`);
+  });
+});
+
+describe("an invitation being typed when the first session answer comes late (FR-172)", () => {
+  async function typeThenAnswer(give: () => Promise<Response>) {
+    const page = globalThis.fetch;
+    const late = Promise.withResolvers<typeof give>();
+
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === withAppBasePath("/api/auth/session")) {
+        const answer = await late.promise;
+
+        return await answer();
+      }
+
+      return await page(url, init);
+    });
+
+    const view = show();
+    await view.findByText("No members found");
+    fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+    const email = view.getByLabelText("Email address");
+    fireEvent.change(email, { target: { value: "new.person@example.org" } });
+
+    await act(async () => {
+      late.resolve(give);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    return { view, email };
+  }
+
+  it.each([
+    [
+      "names the same person",
+      async () => Response.json({ user: { id: "u-self", email: null } }),
+    ],
+    ["is a 503", async () => Response.json({ user: null }, { status: 503 })],
+    [
+      "is lost with the connection",
+      async () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+  ])("keeps the dialog and its text when the answer %s", async (_, give) => {
+    const { view, email } = await typeThenAnswer(give);
+
+    expect(view.getByLabelText("Email address")).toBe(email);
+    expect(email).toHaveProperty("value", "new.person@example.org");
+  });
+
+  it.each([
+    ["names another person", { user: { id: "u-other", email: null } }, 200],
+    ["says that nobody is signed in", { user: null }, 200],
+    ["refuses the session", { user: null }, 401],
+    ["forbids the session", { user: null }, 403],
+  ])("drops both when the answer %s", async (_, body, status) => {
+    const { view, email } = await typeThenAnswer(async () =>
+      Response.json(body, { status }),
+    );
+
+    expect(email.isConnected).toBe(false);
+    expect(view.queryByDisplayValue("new.person@example.org")).toBeNull();
   });
 });

@@ -252,6 +252,8 @@ export type WorkersOperation =
   | "aliasWarnings"
   | "record"
   | "restrict"
+  | "restrictPreview"
+  | "withdrawnPages"
   | "lift"
   | "confirm"
   | "reveal"

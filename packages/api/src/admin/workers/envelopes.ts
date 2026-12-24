@@ -133,6 +133,37 @@ export const aliasWarningsEnvelopeSchema = z.strictObject({
   ),
 });
 
+export const RESTRICTION_BASES = ["worker", "name", "unreadable"] as const;
+
+export type RestrictionBasis = (typeof RESTRICTION_BASES)[number];
+
+const restrictionPageSchema = z.strictObject({
+  docKind: z.enum(["page", "navigation"]),
+  docId: z.guid(),
+  locale: z.string(),
+  title: z.string().nullable(),
+  path: z.string().nullable(),
+  basis: z.enum(RESTRICTION_BASES),
+});
+
+export type RestrictionPage = z.infer<typeof restrictionPageSchema>;
+
+export const restrictPreviewEnvelopeSchema = z.strictObject({
+  count: z.int().min(0),
+  pages: z.array(restrictionPageSchema),
+});
+
+const withdrawnPageSchema = restrictionPageSchema.extend({
+  withdrawnAt: z.string(),
+});
+
+export type WithdrawnPage = z.infer<typeof withdrawnPageSchema>;
+
+export const withdrawnPagesEnvelopeSchema = z.strictObject({
+  count: z.int().min(0),
+  pages: z.array(withdrawnPageSchema),
+});
+
 export type AliasWarning = z.infer<
   typeof aliasWarningsEnvelopeSchema
 >["warnings"][number];
