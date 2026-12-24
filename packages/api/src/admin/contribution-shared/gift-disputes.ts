@@ -5,6 +5,43 @@ import type { SharedContributionDispute } from "@asym/database/types";
 
 const DISPUTE_ID_CHUNK = 150;
 
+export interface SharedGiftDisputeSource {
+  donation_id: string;
+  status: string;
+  amount_cents: number;
+  reserved_cents: number;
+  currency: string;
+}
+
+export function summarizeSharedGiftDisputes(
+  rows: readonly SharedGiftDisputeSource[],
+): Map<string, SharedContributionDispute> {
+  const disputes = new Map<string, SharedContributionDispute>();
+
+  for (const row of rows) {
+    const state = row.status === "open" ? "open" : "lost";
+    const current = disputes.get(row.donation_id);
+
+    if (current?.state === "open" && state === "lost") {
+      continue;
+    }
+
+    const amountCents =
+      state === "open" ? row.reserved_cents : row.amount_cents;
+
+    disputes.set(row.donation_id, {
+      state,
+      amountCents:
+        current?.state === state
+          ? current.amountCents + amountCents
+          : amountCents,
+      currencyCode: row.currency.toUpperCase(),
+    });
+  }
+
+  return disputes;
+}
+
 export async function loadSharedGiftDisputes(
   client: Pick<RequestSessionClient, "from">,
   tenantId: string,
@@ -34,28 +71,5 @@ export async function loadSharedGiftDisputes(
     }),
   );
 
-  const disputes = new Map<string, SharedContributionDispute>();
-
-  for (const row of pages.flat()) {
-    const state = row.status === "open" ? "open" : "lost";
-    const current = disputes.get(row.donation_id);
-
-    if (current?.state === "open" && state === "lost") {
-      continue;
-    }
-
-    const amountCents =
-      state === "open" ? row.reserved_cents : row.amount_cents;
-
-    disputes.set(row.donation_id, {
-      state,
-      amountCents:
-        current?.state === state
-          ? current.amountCents + amountCents
-          : amountCents,
-      currencyCode: row.currency.toUpperCase(),
-    });
-  }
-
-  return disputes;
+  return summarizeSharedGiftDisputes(pages.flat());
 }
