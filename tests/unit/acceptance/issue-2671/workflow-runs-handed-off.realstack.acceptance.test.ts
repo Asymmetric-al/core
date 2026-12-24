@@ -66,7 +66,7 @@ describe.skipIf(!ADMIN_URL)(
       kind: typeof INVITATION,
       status: string,
       subjectId: string = randomUUID(),
-      context: Record<string, string> = {},
+      context: Record<string, string | null> = {},
     ) {
       await role(db, null);
 
@@ -106,7 +106,7 @@ describe.skipIf(!ADMIN_URL)(
       return id;
     }
 
-    async function runsAs(side: Side, kind: Parameters<typeof staff>[2]) {
+    async function summariesAs(side: Side, kind: Parameters<typeof staff>[2]) {
       const caller = await staff(db, side, kind);
       const refusals: string[] = [];
       staffOverPg(
@@ -137,8 +137,15 @@ describe.skipIf(!ADMIN_URL)(
         await response.json(),
       );
 
+      return summaries;
+    }
+
+    async function runsAs(side: Side, kind: Parameters<typeof staff>[2]) {
       return Object.fromEntries(
-        summaries.map((row) => [row.dispatchRequestId, row.state]),
+        (await summariesAs(side, kind)).map((row) => [
+          row.dispatchRequestId,
+          row.state,
+        ]),
       );
     }
 
@@ -165,6 +172,53 @@ describe.skipIf(!ADMIN_URL)(
             [resend]: "processing",
           });
         }
+      }));
+
+    it("FR-146: a receipt resend without a receipt version is running for a day at most, then says that no result was recorded, unless its failure was", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+
+        const resend = () =>
+          run(A, RECEIPT_RESEND, "dispatched", randomUUID(), {
+            donationId: randomUUID(),
+            requestedBy: randomUUID(),
+            resendOf: null,
+          });
+
+        const recent = await resend();
+        const silent = await resend();
+        const failed = await resend();
+        await role(db, null);
+        await db.query(
+          "UPDATE public.workflow_dispatch_requests SET dispatched_at = now() - interval '25 hours' WHERE id = ANY($1::uuid[])",
+          [[silent, failed]],
+        );
+        await db.query(
+          "UPDATE public.workflow_dispatch_requests SET dispatched_at = now() - interval '23 hours' WHERE id = $1",
+          [recent],
+        );
+        await db.query(
+          "INSERT INTO private.workflow_mail_outcomes (tenant_id, dispatch_id, outcome) VALUES ($1, $2, 'receipt_failed')",
+          [A.tenant, failed],
+        );
+
+        await expect(runsAs(A, "finance")).resolves.toEqual({
+          [recent]: "processing",
+          [silent]: "unconfirmed",
+          [failed]: "failed",
+        });
+        expect(
+          (await summariesAs(A, "finance")).find(
+            (row) => row.dispatchRequestId === silent,
+          ),
+        ).toMatchObject({
+          lastErrorCode: null,
+          notification: {
+            level: "visible",
+            reason:
+              "No result was recorded for this receipt resend. Check the gift’s receipt before sending another copy.",
+          },
+        });
       }));
 
     it("keeps every invitation and resend that is still queued, starting, retrying or stopped in that state", () =>
