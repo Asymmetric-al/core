@@ -10723,7 +10723,7 @@
   {
     "file": "tests/unit/acceptance/issue-3702/accounting-entries-harness.ts",
     "scope": "test",
-    "line": 109,
+    "line": 113,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
