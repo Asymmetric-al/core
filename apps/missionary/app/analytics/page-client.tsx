@@ -421,6 +421,8 @@ function AnalyticsContent({
   );
 }
 
+const INCOMPLETE_ANSWER = new Error("The giving of the last year is missing.");
+
 export default function AnalyticsPage() {
   // Route VT owns the entrance when active; only animate on plain mounts.
   const withinRouteVt = useWithinViewTransitionRouteLayer();
@@ -439,7 +441,8 @@ export default function AnalyticsPage() {
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
     error:
-      metrics.error ?? (!pending && Boolean(profile?.id) && lastYear === null),
+      metrics.error ??
+      (!pending && profile?.id && lastYear === null ? INCOMPLETE_ANSWER : null),
     loading: pending,
     onRetry: metrics.retry,
     landing: pageHeading,
