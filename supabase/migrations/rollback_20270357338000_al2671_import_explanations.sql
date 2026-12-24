@@ -1,4 +1,4 @@
--- Down for 20270357335000_al2671_import_explanations.sql. Run it only while
+-- Down for 20270357338000_al2671_import_explanations.sql. Run it only while
 -- that file is the newest migration; the application may stay as it is.
 -- Explanations of rejected rows are lost. Rows, codes, digests and states are
 -- not: a row rejected as gift_date_in_future stays rejected, and its file can

@@ -677,16 +677,16 @@ test("Rejected rows, the reversal and its dialog fit a 320 pixel screen", async 
         {
           row_no: 5,
           code: "target_unavailable",
-          detail: {
-            field: "lines.2.target_ref",
-            reason: "not_found",
-            value: `ext:${"a".repeat(96)}`,
-          },
+          detail: { field: "lines.2.target_ref", reason: "not_found" },
         },
         {
           row_no: 104_857,
-          code: "invalid_email",
-          detail: { field: "email", reason: "format" },
+          code: "invalid_gift",
+          detail: {
+            field: "amount",
+            reason: "amount_format",
+            value: "-999999999999.999",
+          },
         },
       ],
     }),

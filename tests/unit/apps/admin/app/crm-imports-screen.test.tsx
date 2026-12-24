@@ -27,7 +27,7 @@ import {
 
 import { BatchView } from "../../../../../apps/admin/app/(app)/crm/imports/page-client";
 
-import type { Status } from "@asym/database/types";
+import type { ImportRowDetail, Status } from "@asym/database/types";
 
 const BATCH_ID = "11111111-1111-4111-8111-111111111111";
 const ENTITY_ID = "33333333-3333-4333-8333-333333333333";
@@ -572,11 +572,7 @@ describe("AL-2686 the import screen", () => {
               {
                 row_no: 7,
                 code: "invalid_donor_type",
-                detail: {
-                  field: "type",
-                  reason: "not_allowed",
-                  value: "household",
-                },
+                detail: { field: "type", reason: "not_allowed" },
               },
             ],
           })}
@@ -588,7 +584,7 @@ describe("AL-2686 the import screen", () => {
       within(screen.getByRole("table", { name: "Rejected rows" })).getByRole(
         "row",
         {
-          name: '7 "type" must be one of: individual, church, foundation, organization. In the file: household invalid_donor_type',
+          name: '7 "type" must be one of: individual, church, foundation, organization. What the file says isn\'t shown here. Look at row 7 in your file. invalid_donor_type',
         },
       ),
     ).toBeTruthy();
@@ -598,7 +594,7 @@ describe("AL-2686 the import screen", () => {
     const entries = Array.from({ length: 51 }, (_, i) => ({
       row_no: i + 1,
       code: "invalid_row",
-      detail: { field: `extra_${i + 1}`, reason: "unknown_field" },
+      detail: { field: `lines.${i + 1}`, reason: "unknown_field" },
     }));
 
     const rejected = status({
@@ -629,7 +625,7 @@ describe("AL-2686 the import screen", () => {
       screen.getByRole("button", { name: "Show more rejected rows" }),
     );
     await expect(
-      within(table).findByRole("row", { name: /^51 "extra_51" isn't a field/ }),
+      within(table).findByRole("row", { name: /^51 Line 51 has a field/ }),
     ).resolves.toBeTruthy();
     expect(within(table).getAllByRole("row")).toHaveLength(52);
     expect(
@@ -978,13 +974,93 @@ describe("AL-2671 FR-73: the import screen explains itself", () => {
       ],
       [
         "9",
-        "This isn't a complete email address.The value isn't shown here. Look at row 9 in your file.invalid_email",
+        "This isn't a complete email address.What the file says isn't shown here. Look at row 9 in your file.invalid_email",
       ],
     ]);
     expect(table.querySelector('.sr-only, [aria-hidden="true"]')).toBeNull();
     expect(screen.getByText(/more than one problem/).textContent).toContain(
       "check the file again after you fix it",
     );
+  });
+
+  it("says where to look in the file, and not what the file says, for every field but an amount or a date", () => {
+    const look = (row: number) =>
+      `What the file says isn't shown here. Look at row ${row} in your file.`;
+
+    const cases: [string, ImportRowDetail, string][] = [
+      [
+        "invalid_row",
+        { reason: "unknown_field" },
+        `This row has a field Core doesn't know for this kind of record. Remove it.${look(1)}invalid_row`,
+      ],
+      [
+        "invalid_row",
+        { field: "lines.1", reason: "unknown_field" },
+        `Line 1 has a field Core doesn't know. A line can have only "kind", "target_ref" and "amount".${look(2)}invalid_row`,
+      ],
+      [
+        "invalid_row",
+        { field: "source", reason: "other_source" },
+        `"source" must be "old-crm", the source of this import.${look(3)}invalid_row`,
+      ],
+      [
+        "invalid_row",
+        { field: "kind", reason: "not_allowed" },
+        `"kind" must be one of: worker, fund, donor, gift.${look(4)}invalid_row`,
+      ],
+      [
+        "duplicate_id",
+        { field: "external_id", reason: "repeated" },
+        `An earlier row in this file already uses this ID.${look(5)}duplicate_id`,
+      ],
+      [
+        "target_unavailable",
+        { field: "donor_ref", reason: "not_found" },
+        `This gift's donor isn't earlier in this file or active in Core.${look(6)}target_unavailable`,
+      ],
+      [
+        "target_unavailable",
+        { field: "lines.1.target_ref", reason: "not_found" },
+        `Line 1 names a worker or fund that isn't earlier in this file or can't take gifts in Core.${look(7)}target_unavailable`,
+      ],
+      [
+        "currency_mismatch",
+        { field: "currency", reason: "entity_currency" },
+        `This gift's currency isn't the legal entity's currency.${look(8)}currency_mismatch`,
+      ],
+      [
+        "invalid_gift",
+        { field: "gift_date", reason: "format", value: "2026-02-30" },
+        '"gift_date" must be a real date, written like 2026-05-31.In the file: 2026-02-30invalid_gift',
+      ],
+      [
+        "invalid_gift",
+        { field: "gift_date", reason: "format" },
+        `"gift_date" must be a real date, written like 2026-05-31.${look(10)}invalid_gift`,
+      ],
+      [
+        "invalid_gift",
+        { field: "amount", reason: "amount_format" },
+        `"amount" must be a whole number of the smallest currency unit, such as cents, above zero.${look(11)}invalid_gift`,
+      ],
+    ];
+
+    show({
+      state: "rejected",
+      rejected: cases.length,
+      errors: cases.map(([code, detail], index) => ({
+        row_no: index + 1,
+        code,
+        detail,
+      })),
+    });
+
+    expect(
+      within(screen.getByRole("table", { name: "Rejected rows" }))
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[1]?.textContent),
+    ).toEqual(cases.map((entry) => entry[2]));
   });
 
   it("names a legal entity, and falls back to its short ID", () => {

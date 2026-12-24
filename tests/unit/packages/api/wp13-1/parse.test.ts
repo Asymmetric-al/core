@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { parseImportChunk } from "../../../../../packages/api/src/admin/crm/imports/parse";
 import type { Claim } from "../../../../../packages/api/src/admin/crm/imports/contract";
@@ -216,12 +217,12 @@ describe("the explanation of a row the parser rejects", () => {
     [
       "a field this kind of row can't have",
       { ...donor, phone: "555" },
-      { field: "phone", reason: "unknown_field" },
+      { reason: "unknown_field" },
     ],
     [
       "a field a gift's second line can't have",
       { ...gift, lines: [gift.lines[0], { ...gift.lines[0], note: "x" }] },
-      { field: "lines.2.note", reason: "unknown_field" },
+      { field: "lines.2", reason: "unknown_field" },
     ],
     [
       "a missing field",
@@ -236,11 +237,7 @@ describe("the explanation of a row the parser rejects", () => {
     [
       "a value outside the list",
       { ...fund, restriction_class: "permanent" },
-      {
-        field: "restriction_class",
-        reason: "not_allowed",
-        value: "permanent",
-      },
+      { field: "restriction_class", reason: "not_allowed" },
     ],
     [
       "a number where text belongs",
@@ -270,7 +267,7 @@ describe("the explanation of a row the parser rejects", () => {
     [
       "a kind Core doesn't know",
       { ...donor, kind: "person" },
-      { field: "kind", reason: "not_allowed", value: "person" },
+      { field: "kind", reason: "not_allowed" },
     ],
     [
       "a missing kind",
@@ -290,7 +287,7 @@ describe("the explanation of a row the parser rejects", () => {
   it("names a donor's type and keeps its own code", () => {
     expect(explain({ ...donor, type: "household" })).toEqual([
       "invalid_donor_type",
-      { field: "type", reason: "not_allowed", value: "household" },
+      { field: "type", reason: "not_allowed" },
     ]);
     expect(explain({ ...donor, type: 7 })).toEqual([
       "invalid_donor_type",
@@ -307,6 +304,29 @@ describe("the explanation of a row the parser rejects", () => {
       "duplicate_field",
       { field: "email", reason: "repeated" },
     ]);
+
+    const inLine = parseText(
+      JSON.stringify(gift).replace(
+        '"target_ref"',
+        '"kind":"fund","target_ref"',
+      ),
+    );
+
+    expect([inLine?.code, inLine?.detail]).toEqual([
+      "duplicate_field",
+      { field: "kind", reason: "repeated" },
+    ]);
+  });
+
+  it("does not name a repeated field that no row can have", () => {
+    const row = parseText(
+      `{"name":{"Philippa":1,"Philippa":2},${json.slice(1)}`,
+    );
+
+    expect([row?.code, row?.detail]).toEqual([
+      "duplicate_field",
+      { reason: "repeated" },
+    ]);
   });
 
   it("adds nothing to an accepted row, or to a row it can't read at all", () => {
@@ -316,7 +336,7 @@ describe("the explanation of a row the parser rejects", () => {
     expect(parseText(`${atLimit}  `)).not.toHaveProperty("detail");
   });
 
-  it("leaves out text the database can't store, and never cuts a character in half", () => {
+  it("leaves out text the database can't store", () => {
     const nul = "a\u0000b";
     const lone = "a\uD800b";
 
@@ -340,20 +360,40 @@ describe("the explanation of a row the parser rejects", () => {
       "invalid_donor_type",
       { field: "type", reason: "not_allowed" },
     ]);
-    expect(explain({ ...donor, type: `${"a".repeat(63)}\u{1F600}` })).toEqual([
-      "invalid_donor_type",
-      { field: "type", reason: "not_allowed" },
-    ]);
-    expect(explain({ ...donor, type: "b".repeat(80) })).toEqual([
-      "invalid_donor_type",
-      { field: "type", reason: "not_allowed", value: "b".repeat(64) },
-    ]);
   });
 
-  it("never sends a value from a worker's row", () => {
-    expect(explain({ ...worker, security_level: "Ana Example" })).toEqual([
-      "invalid_row",
-      { field: "security_level", reason: "not_allowed" },
-    ]);
+  it("never sends a word of the file, whichever field of whichever kind holds it", () => {
+    const word = "Philippa";
+    const forms = [word, [word], { [word]: word }];
+    const [line] = gift.lines;
+    const notes: unknown[] = [];
+
+    for (const row of [worker, fund, donor, gift]) {
+      const changes = [
+        { [word]: word },
+        ...Object.keys(row).flatMap((field) =>
+          forms.map((form) => ({ [field]: form })),
+        ),
+        ...Object.keys({ ...line, [word]: word }).flatMap((field) =>
+          forms.map((form) => ({ lines: [{ ...line, [field]: form }] })),
+        ),
+      ];
+
+      for (const change of changes) {
+        const parsed = parseText(JSON.stringify({ ...row, ...change }));
+
+        if (parsed?.code) {
+          notes.push(parsed.detail);
+        }
+      }
+    }
+
+    expect(notes.length).toBeGreaterThan(80);
+    expect(JSON.stringify(notes)).not.toContain(word);
+    expect(
+      notes.every(
+        (note) => !Object.hasOwn(z.looseObject({}).parse(note), "value"),
+      ),
+    ).toBe(true);
   });
 });

@@ -18,10 +18,6 @@ import type {
   StageImportChunkArgs,
 } from "./contract";
 
-const MAX_SHOWN_VALUE_LENGTH = 64;
-
-const SHOWN_FIELDS = new Set(["kind", "restriction_class", "type"]);
-
 const text = z
   .string()
   .refine((value) => !value.includes("\0") && !/\p{Surrogate}/u.test(value));
@@ -141,35 +137,22 @@ function rejectReason(issue: z.core.$ZodIssue): string {
 }
 
 function explainIssue(issue: z.core.$ZodIssue): ImportRowDetail {
-  const detail: ImportRowDetail = { reason: rejectReason(issue) };
-  const extraKeys = issue.code === "unrecognized_keys" ? issue.keys : [];
+  const reason = rejectReason(issue);
 
-  const path = [...issue.path, ...extraKeys.slice(0, 1)].map((part) =>
-    Number.isInteger(part) ? Number(part) + 1 : String(part),
-  );
+  const field = issue.path
+    .map((part) => (Number.isInteger(part) ? Number(part) + 1 : String(part)))
+    .join(".");
 
-  const field = text.safeParse(path.join(".")).data;
+  return field ? { field, reason } : { reason };
+}
 
-  if (field) {
-    detail.field = field;
-  }
+function explainRepeatedKey(row: FileRow, key: string): ImportRowDetail {
+  const parts = row.kind === "gift" ? [row, ...row.lines] : [row];
+  const isRowField = parts.some((part) => Object.hasOwn(part, key));
 
-  if (
-    detail.reason === "not_allowed" &&
-    SHOWN_FIELDS.has(String(path.at(-1)))
-  ) {
-    const value = z
-      .string()
-      .transform((input) => input.slice(0, MAX_SHOWN_VALUE_LENGTH))
-      .pipe(text)
-      .safeParse(rejectedInput(issue)).data;
-
-    if (value) {
-      detail.value = value;
-    }
-  }
-
-  return detail;
+  return isRowField
+    ? { field: key, reason: "repeated" }
+    : { reason: "repeated" };
 }
 
 function parseLine(
@@ -224,10 +207,10 @@ function parseLine(
     const repeatedKey = findRepeatedKey(json);
 
     if (repeatedKey !== null) {
-      return reject("duplicate_field", {
-        field: repeatedKey,
-        reason: "repeated",
-      });
+      return reject(
+        "duplicate_field",
+        explainRepeatedKey(parsed.data, repeatedKey),
+      );
     }
 
     return { row_no, raw_hash, row: parsed.data, code: null };

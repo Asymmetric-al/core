@@ -4,13 +4,24 @@
 
 ### Requirement: A People Import Says What Is Wrong, What It Will Do And What It Did
 
-The People import MUST tell an administrator, for each rejected row, which field is wrong and why, in words, with the value from the file only where that value cannot name a person. It MUST refuse a new gift dated after today in the legal entity's tax time zone, name each legal entity it totals, and count what a reversal archived, kept and left in place. A reversal or a stop MUST NOT start before the administrator confirms its stated result with a reason.
+The People import MUST tell an administrator, for each rejected row, which field is wrong and why, in words, with the value from the file only for a date and an amount, and only in the form of one. It MUST refuse a new gift dated after today in the legal entity's tax time zone, name each legal entity it totals, and count what a reversal archived, kept and left in place. A reversal or a stop MUST NOT start before the administrator confirms its stated result with a reason.
 
 #### Scenario: A row is rejected
 
 - **WHEN** an administrator opens an import whose file has rejected rows
 - **THEN** each row shows its number, one sentence that names the field and the reason, and the code
 - **AND** no name, email address, alias or worker's identifier from the file is stored with the explanation or shown
+
+#### Scenario: A rejected field holds text that is not a date or an amount
+
+- **WHEN** a row is rejected for a field other than a gift's date or an amount, or for a date or an amount in another form
+- **THEN** the field and the reason are stored and shown, and the text from the file is not
+- **AND** the page says which row of the file to look at
+
+#### Scenario: A row has a field Core does not know
+
+- **WHEN** a row or one of a gift's lines has a field Core does not know
+- **THEN** the page says so and names the row, and the line if there is one, but not the field
 
 #### Scenario: A gift is dated after today
 

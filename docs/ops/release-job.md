@@ -3507,9 +3507,9 @@ For a release that carries it:
 - Its committed-check, its locks, its Recovery and its Down are in the file's
   header.
 
-### Import explanations and gifts dated in the future (AL-2671: `20270357335000`)
+### Import explanations and gifts dated in the future (AL-2671: `20270357338000`)
 
-`20270357335000_al2671_import_explanations.sql` adds
+`20270357338000_al2671_import_explanations.sql` adds
 `private.import_rows.detail`, two functions that only `tenant_guard` executes,
 and replaces `tenant_guard.stage_import_chunk` and
 `tenant_guard.import_batch_status` in place. It rewrites no row and sets
@@ -3522,25 +3522,38 @@ general sentence for a row without an explanation, and a short ID for a legal
 entity without a name.
 
 From this migration on, the file check refuses a new gift dated after today in
-its legal entity's tax time zone. A file that was checked before the migration
-and not yet imported is not checked again when it is imported. Before the
-release, run this read-only query as a role that bypasses row security. For
-each import it lists, ask the organization to check the file again instead of
-importing it:
+its legal entity's tax time zone. A row that was checked before the migration is
+not checked again: not when the rest of its file is checked, and not when the
+file is imported. Run this read-only query right after the migration, as a role
+that bypasses row security. From then on no new row can join the list:
 
 ```sql
-SELECT r.tenant_id, r.batch_id, count(*) AS future_gifts
+SELECT b.state, r.tenant_id, r.batch_id, count(*) AS future_gifts
   FROM private.import_batches AS b
   JOIN private.import_rows AS r ON r.tenant_id = b.tenant_id AND r.batch_id = b.id
- WHERE b.state = 'ready' AND r.kind = 'gift'
+ WHERE (b.state IN ('validating', 'ready') OR (b.state = 'paused' AND b.phase = 'validate'))
+   AND r.kind = 'gift'
    AND (r.payload->>'gift_date')::date > (now() AT TIME ZONE 'UTC' + INTERVAL '14 hours')::date
- GROUP BY 1, 2;
+ GROUP BY 1, 2, 3;
 ```
+
+For each import it lists:
+
+- `ready`: ask the organization not to import it. They start a new import with the
+  same file, which checks every row again and refuses the future gifts. The old
+  import does not block the new one, and the purge deletes its rows after 14
+  days.
+- `validating` or `paused`: change nothing in the database. Tell the organization
+  now that this file must be checked again. Its check can still end as `ready`,
+  because the rows already checked keep their result. Run the query again until
+  its check has ended. If it is then `ready`, do the same as above. If it was
+  rejected or discarded, it is no longer listed and nothing of it can be
+  imported.
 
 If the connection is lost, follow `Recovery` in the file's header. A second run
 stops at its first check and changes nothing.
 
-`rollback_20270357335000_al2671_import_explanations.sql`, run as role
+`rollback_20270357338000_al2671_import_explanations.sql`, run as role
 `postgres`, restores both functions and drops the column and the two new
 functions. Explanations are lost; rows, codes, digests and states are not. It
 can run while the apps serve requests, and the forward file can be applied

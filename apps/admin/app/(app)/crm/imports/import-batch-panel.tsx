@@ -132,7 +132,7 @@ function RowProblem({
       )}
       {value.hidden ? (
         <p className="text-muted-foreground">
-          {`The value isn't shown here. Look at row ${error.row_no} in your file.`}
+          {`What the file says isn't shown here. Look at row ${error.row_no} in your file.`}
         </p>
       ) : null}
       <code className="font-mono text-xs text-muted-foreground">

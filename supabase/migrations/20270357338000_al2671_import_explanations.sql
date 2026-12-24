@@ -2,9 +2,11 @@
 -- rejected row, names its legal entities, counts what a reversal did, and
 -- refuses a new gift dated in the future.
 --
--- 1. private.import_rows.detail: the field, the reason and, where it is safe
---    to show, the value from the file. It is empty for an accepted row and it
---    is deleted with its row. It is not part of the file's digest.
+-- 1. private.import_rows.detail: the field and the reason. The value from the
+--    file is kept only for an amount or a date that has the form of one. No
+--    other text of the file is kept, not even the name of a field that Core
+--    does not know. It is empty for an accepted row and it is deleted with its
+--    row. It is not part of the file's digest.
 -- 2. tenant_guard.import_gift_date_in_future: whether a date is after today in
 --    the legal entity's tax time zone. While no zone is set, only a date that
 --    has not begun anywhere (UTC+14) counts as future.
@@ -38,9 +40,9 @@
 -- Check ends
 -- When it is true and the ledger row is missing, follow
 -- docs/ops/release-job.md, "If the migration committed but its ledger row is
--- missing", with this check and this file's version, 20270357335000.
+-- missing", with this check and this file's version, 20270357338000.
 --
--- Down: rollback_20270357335000_al2671_import_explanations.sql
+-- Down: rollback_20270357338000_al2671_import_explanations.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -71,12 +73,13 @@ ALTER TABLE private.import_rows
       WHEN pg_catalog.jsonb_typeof(detail) <> 'object' THEN FALSE
       ELSE code IS NOT NULL
        AND detail - ARRAY['field', 'reason', 'value', 'total'] = '{}'::jsonb
+       AND (NOT detail ? 'value' OR COALESCE(detail->>'field', '') ~ '^(gift_date|(lines\.[0-9]+\.)?amount)$')
        AND pg_catalog.octet_length(detail::text) <= 1024
     END
   );
 
 COMMENT ON COLUMN private.import_rows.detail IS
-  'Why a rejected row was rejected: field, reason and, where it is safe to show, the value from the file. Never a name, an email, a worker''s identifier or anything Core holds. Deleted with the row.';
+  'Why a rejected row was rejected: field and reason, and the value from the file only for an amount or a date in the form of one. Never any other text of the file, so no name, email, alias or worker''s identifier, and nothing Core holds. Deleted with the row.';
 
 CREATE FUNCTION tenant_guard.import_gift_date_in_future(
   p_tenant_id UUID,
@@ -119,10 +122,17 @@ SET search_path = ''
 AS $$
 DECLARE
   slug CONSTANT TEXT := '^[A-Za-z0-9_-]{1,100}$';
-  uuid_text CONSTANT TEXT := '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
-  reference CONSTANT TEXT := '^(ext:[A-Za-z0-9_-]{1,100}|core:' || uuid_text || ')$';
+  reference CONSTANT TEXT := '^(ext:[A-Za-z0-9_-]{1,100}|core:[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$';
   cents CONSTANT TEXT := '^[1-9][0-9]{0,14}$';
-  from_file BOOLEAN := pg_catalog.jsonb_typeof(p_row) IS NOT DISTINCT FROM 'object';
+  -- The fields and reasons the worker can name. Any other text may come from
+  -- the file.
+  known_field CONSTANT TEXT := '^(kind|source|external_id|legal_name|alias|security_level|legal_entity_id'
+    || '|name|email|type|restriction_class|donor_ref|gift_date|currency|amount|is_anonymous|target_ref'
+    || '|lines(\.[0-9]{1,4}(\.(kind|target_ref|amount))?)?)$';
+  known_reason CONSTANT TEXT := '^(missing|wrong_type|not_allowed|characters|count|repeated|unknown_field)$';
+  -- At most 12 digits before the point, and no leading zero.
+  amount_form CONSTANT TEXT := '^-?(0|[1-9][0-9]{0,11})(\.[0-9]{1,3})?$';
+  date_form CONSTANT TEXT := '^[0-9]{4}-[0-9]{2}-[0-9]{2}$';
   k TEXT;
   lines JSONB := '[]';
   line JSONB;
@@ -133,15 +143,13 @@ DECLARE
   field TEXT;
   why TEXT;
   raw TEXT;
-  leaf TEXT;
   shown TEXT;
   total NUMERIC;
 BEGIN
-  IF NOT from_file THEN
+  IF pg_catalog.jsonb_typeof(p_row) IS DISTINCT FROM 'object' THEN
     -- The worker could not read the row, so only its own note is there.
-    field := p_parsed->>'field';
-    why := p_parsed->>'reason';
-    raw := p_parsed->>'value';
+    field := CASE WHEN p_parsed->>'field' ~ known_field THEN p_parsed->>'field' END;
+    why := CASE WHEN p_parsed->>'reason' ~ known_reason THEN p_parsed->>'reason' END;
   ELSE
     k := p_row->>'kind';
     IF pg_catalog.jsonb_typeof(p_row->'lines') = 'array' THEN
@@ -151,16 +159,16 @@ BEGIN
     CASE p_code
     WHEN 'invalid_row' THEN
       IF p_row->>'source' IS DISTINCT FROM p_source THEN
-        field := 'source'; why := 'other_source'; raw := p_row->>'source';
+        field := 'source'; why := 'other_source';
       ELSIF COALESCE(p_row->>'external_id', '') !~ slug THEN
         field := 'external_id'; why := 'format';
       END IF;
     WHEN 'wrong_order' THEN
-      field := 'kind'; why := 'order'; raw := k;
+      field := 'kind'; why := 'order';
     WHEN 'duplicate_id' THEN
-      field := 'external_id'; why := 'repeated'; raw := p_row->>'external_id';
+      field := 'external_id'; why := 'repeated';
     WHEN 'binding_conflict', 'identifier_conflict' THEN
-      field := 'external_id'; why := 'already_imported'; raw := p_row->>'external_id';
+      field := 'external_id'; why := 'already_imported';
     WHEN 'invalid_name' THEN
       field := CASE
         WHEN k <> 'worker' THEN 'name'
@@ -171,16 +179,16 @@ BEGIN
     WHEN 'fund_text_invalid_characters' THEN
       field := 'name'; why := 'characters';
     WHEN 'invalid_entity' THEN
-      field := 'legal_entity_id'; raw := p_row->>'legal_entity_id';
-      why := CASE WHEN raw IS NULL THEN 'missing' ELSE 'not_found' END;
+      field := 'legal_entity_id';
+      why := CASE WHEN p_row->>'legal_entity_id' IS NULL THEN 'missing' ELSE 'not_found' END;
     WHEN 'invalid_worker' THEN
       field := 'security_level'; why := 'not_allowed';
     WHEN 'distinct_alias_required' THEN
       field := 'alias'; why := 'needs_other_name';
     WHEN 'invalid_restriction' THEN
-      field := 'restriction_class'; why := 'not_allowed'; raw := p_row->>'restriction_class';
+      field := 'restriction_class'; why := 'not_allowed';
     WHEN 'invalid_donor_type' THEN
-      field := 'type'; why := 'not_allowed'; raw := p_row->>'type';
+      field := 'type'; why := 'not_allowed';
     WHEN 'invalid_email' THEN
       field := 'email'; why := 'format';
     WHEN 'email_conflict' THEN
@@ -191,8 +199,8 @@ BEGIN
       ELSIF pg_catalog.jsonb_typeof(p_row->'is_anonymous') IS DISTINCT FROM 'boolean' THEN
         field := 'is_anonymous'; why := 'wrong_type';
       ELSIF COALESCE(p_row->>'currency', '') !~ '^[a-z]{3}$' THEN
-        field := 'currency'; why := 'format'; raw := p_row->>'currency';
-      ELSIF COALESCE(p_row->>'gift_date', '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+        field := 'currency'; why := 'format';
+      ELSIF COALESCE(p_row->>'gift_date', '') !~ date_form
          OR NOT pg_catalog.pg_input_is_valid(p_row->>'gift_date', 'date') THEN
         field := 'gift_date'; why := 'format'; raw := p_row->>'gift_date';
       ELSE
@@ -202,7 +210,7 @@ BEGIN
       FOR i IN 1..LEAST(pg_catalog.jsonb_array_length(lines), 20) LOOP
         line := lines->(i - 1);
         IF COALESCE(line->>'kind', '') NOT IN ('worker', 'fund') THEN
-          field := 'lines.' || i || '.kind'; why := 'not_allowed'; raw := line->>'kind';
+          field := 'lines.' || i || '.kind'; why := 'not_allowed';
         ELSIF pg_catalog.jsonb_typeof(line->'amount') IS DISTINCT FROM 'string' OR line->>'amount' !~ cents THEN
           field := 'lines.' || i || '.amount'; why := 'amount_format'; raw := line->>'amount';
         END IF;
@@ -211,7 +219,7 @@ BEGIN
     WHEN 'invalid_reference', 'target_unavailable' THEN
       why := CASE WHEN p_code = 'invalid_reference' THEN 'format' ELSE 'not_found' END;
       IF k <> 'gift' THEN
-        field := 'external_id'; raw := p_row->>'external_id';
+        field := 'external_id';
       ELSE
         -- Position zero is the donor, as in the check itself.
         FOR i IN 0..LEAST(pg_catalog.jsonb_array_length(lines), 20) LOOP
@@ -259,8 +267,6 @@ BEGIN
 
           IF bad THEN
             field := CASE WHEN i = 0 THEN 'donor_ref' ELSE 'lines.' || i || '.target_ref' END;
-            -- An imported worker's identifier can spell their name.
-            raw := CASE WHEN ref_kind = 'worker' AND ref LIKE 'ext:%' THEN NULL ELSE ref END;
             EXIT;
           END IF;
         END LOOP;
@@ -274,7 +280,7 @@ BEGIN
         INTO total
         FROM pg_catalog.jsonb_array_elements(lines) AS l;
     WHEN 'currency_mismatch' THEN
-      field := 'currency'; why := 'entity_currency'; raw := p_row->>'currency';
+      field := 'currency'; why := 'entity_currency';
     WHEN 'gift_date_in_future' THEN
       field := 'gift_date'; why := 'future'; raw := p_row->>'gift_date';
     ELSE
@@ -282,28 +288,11 @@ BEGIN
     END CASE;
   END IF;
 
-  IF field !~ '^[A-Za-z][A-Za-z0-9_-]{0,63}(\.[0-9]{1,6}(\.[A-Za-z][A-Za-z0-9_-]{0,63})?)?$' THEN
-    field := NULL;
-  END IF;
-  IF why !~ '^[a-z_]{1,32}$' THEN
-    why := NULL;
-  END IF;
-
-  -- Show a value only in the form its own field uses. Everything else, and
-  -- every value of a worker's row, is left out.
-  leaf := pg_catalog.regexp_replace(field, '^lines\.[0-9]+\.', '');
+  -- Any other field can hold a name or a worker's identifier, and an
+  -- ordinary word cannot be told from a name.
   shown := CASE
-    WHEN raw IS NULL OR k = 'worker' THEN NULL
-    WHEN NOT from_file AND leaf NOT IN ('kind', 'restriction_class', 'type') THEN NULL
-    WHEN leaf IN ('kind', 'restriction_class', 'type') AND raw ~ '^[A-Za-z_]{1,24}$' THEN raw
-    WHEN leaf IN ('source', 'external_id') AND raw ~ slug THEN raw
-    WHEN leaf = 'legal_entity_id' AND raw ~ ('^' || uuid_text || '$') THEN raw
-    WHEN leaf IN ('donor_ref', 'target_ref') AND raw ~ reference THEN raw
-    WHEN leaf = 'currency' AND raw ~ '^[A-Za-z]{3}$' THEN raw
-    WHEN leaf = 'amount' AND raw ~ '^-?[0-9.,]{1,20}$'
-     AND pg_catalog.length(pg_catalog.regexp_replace(raw, '[^0-9]', '', 'g')) <= 12 THEN raw
-    WHEN leaf = 'gift_date'
-     AND raw ~ '^[0-9]{1,4}[-/.][0-9]{1,2}[-/.][0-9]{1,4}([T ][0-9:.]{0,12}Z?)?$' THEN raw
+    WHEN field = 'gift_date' AND raw ~ date_form THEN raw
+    WHEN field ~ '^(lines\.[0-9]+\.)?amount$' AND raw ~ amount_form THEN raw
   END;
 
   IF field IS NULL AND why IS NULL THEN

@@ -77,7 +77,7 @@ const FIELD_PROBLEMS = new Map<string, (field: NamedField) => string | null>([
   [
     "unknown_field",
     ({ name }) =>
-      `${name} isn't a field this kind of record can have. Remove it.`,
+      `${name} has a field Core doesn't know. A line can have only "kind", "target_ref" and "amount".`,
   ],
   ["missing", ({ name }) => `${name} is missing.`],
   ["wrong_type", wrongType],
@@ -95,7 +95,7 @@ const FIELD_PROBLEMS = new Map<string, (field: NamedField) => string | null>([
 const UNNAMED_FIELD_PROBLEMS = new Map([
   [
     "unknown_field",
-    "This row has a field this kind of record can't have. Remove it.",
+    "This row has a field Core doesn't know for this kind of record. Remove it.",
   ],
   ["wrong_type", "This row must be one JSON object."],
 ]);
@@ -195,7 +195,7 @@ const ROW_PROBLEMS = new Map<
     "invalid_entity",
     (detail) =>
       detail?.reason === "missing"
-        ? 'Add "legal_entity_id". Your organization has more than one legal entity.'
+        ? 'Add "legal_entity_id". It can be left out only when your organization has exactly one legal entity.'
         : "Your organization has no legal entity with this ID.",
   ],
   [
@@ -277,6 +277,8 @@ const HELD_BACK_REASONS = new Set([
   "not_allowed",
   "not_found",
   "other_source",
+  "repeated",
+  "unknown_field",
   "wrong_type",
 ]);
 

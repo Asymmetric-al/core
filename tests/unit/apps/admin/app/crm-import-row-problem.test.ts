@@ -12,7 +12,7 @@ type Case = [code: string, detail: ImportRowDetail | null, sentence: string];
 const explained: Case[] = [
   [
     "invalid_row",
-    { field: "source", reason: "other_source", value: "another-crm" },
+    { field: "source", reason: "other_source" },
     '"source" must be "old-crm", the source of this import.',
   ],
   [
@@ -22,18 +22,13 @@ const explained: Case[] = [
   ],
   [
     "invalid_row",
-    { field: "phone", reason: "unknown_field" },
-    '"phone" isn\'t a field this kind of record can have. Remove it.',
-  ],
-  [
-    "invalid_row",
-    { field: "lines.2.note", reason: "unknown_field" },
-    '"note" on line 2 isn\'t a field this kind of record can have. Remove it.',
+    { field: "lines.2", reason: "unknown_field" },
+    'Line 2 has a field Core doesn\'t know. A line can have only "kind", "target_ref" and "amount".',
   ],
   [
     "invalid_row",
     { reason: "unknown_field" },
-    "This row has a field this kind of record can't have. Remove it.",
+    "This row has a field Core doesn't know for this kind of record. Remove it.",
   ],
   [
     "invalid_row",
@@ -47,12 +42,12 @@ const explained: Case[] = [
   ],
   [
     "invalid_row",
-    { field: "kind", reason: "not_allowed", value: "person" },
+    { field: "kind", reason: "not_allowed" },
     '"kind" must be one of: worker, fund, donor, gift.',
   ],
   [
     "invalid_row",
-    { field: "lines.3.kind", reason: "not_allowed", value: "donor" },
+    { field: "lines.3.kind", reason: "not_allowed" },
     '"kind" on line 3 must be one of: worker, fund.',
   ],
   [
@@ -118,22 +113,22 @@ const explained: Case[] = [
   ],
   [
     "wrong_order",
-    { field: "kind", reason: "order", value: "donor" },
+    { field: "kind", reason: "order" },
     "Put rows in this order: workers, funds, donors, gifts.",
   ],
   [
     "duplicate_id",
-    { field: "external_id", reason: "repeated", value: "e1" },
+    { field: "external_id", reason: "repeated" },
     "An earlier row in this file already uses this ID.",
   ],
   [
     "binding_conflict",
-    { field: "external_id", reason: "already_imported", value: "e1" },
+    { field: "external_id", reason: "already_imported" },
     "An earlier import used this ID for a record with other details, or one that has since been archived. Give a new record a new ID.",
   ],
   [
     "identifier_conflict",
-    { field: "external_id", reason: "already_imported", value: "e1" },
+    { field: "external_id", reason: "already_imported" },
     "Another record in Core already has this ID. Give a new record a new ID.",
   ],
   [
@@ -159,7 +154,7 @@ const explained: Case[] = [
   [
     "invalid_entity",
     { field: "legal_entity_id", reason: "missing" },
-    'Add "legal_entity_id". Your organization has more than one legal entity.',
+    'Add "legal_entity_id". It can be left out only when your organization has exactly one legal entity.',
   ],
   [
     "invalid_entity",
@@ -178,12 +173,12 @@ const explained: Case[] = [
   ],
   [
     "invalid_restriction",
-    { field: "restriction_class", reason: "not_allowed", value: "general" },
+    { field: "restriction_class", reason: "not_allowed" },
     '"restriction_class" must be one of: unrestricted, purpose_restricted.',
   ],
   [
     "invalid_donor_type",
-    { field: "type", reason: "not_allowed", value: "household" },
+    { field: "type", reason: "not_allowed" },
     '"type" must be one of: individual, church, foundation, organization.',
   ],
   [
@@ -203,12 +198,12 @@ const explained: Case[] = [
   ],
   [
     "invalid_gift",
-    { field: "gift_date", reason: "format", value: "05/01/2026" },
+    { field: "gift_date", reason: "format", value: "2026-02-30" },
     '"gift_date" must be a real date, written like 2026-05-31.',
   ],
   [
     "invalid_gift",
-    { field: "currency", reason: "format", value: "USD" },
+    { field: "currency", reason: "format" },
     '"currency" must be three lowercase letters, such as usd.',
   ],
   [
@@ -223,17 +218,17 @@ const explained: Case[] = [
   ],
   [
     "target_unavailable",
-    { field: "donor_ref", reason: "not_found", value: "ext:nobody" },
+    { field: "donor_ref", reason: "not_found" },
     "This gift's donor isn't earlier in this file or active in Core.",
   ],
   [
     "target_unavailable",
-    { field: "lines.2.target_ref", reason: "not_found", value: "ext:f9" },
+    { field: "lines.2.target_ref", reason: "not_found" },
     "Line 2 names a worker or fund that isn't earlier in this file or can't take gifts in Core.",
   ],
   [
     "target_unavailable",
-    { field: "external_id", reason: "not_found", value: "f1" },
+    { field: "external_id", reason: "not_found" },
     "This record was imported before, but it isn't active in Core any more.",
   ],
   [
@@ -253,7 +248,7 @@ const explained: Case[] = [
   ],
   [
     "currency_mismatch",
-    { field: "currency", reason: "entity_currency", value: "eur" },
+    { field: "currency", reason: "entity_currency" },
     "This gift's currency isn't the legal entity's currency.",
   ],
   [
@@ -320,9 +315,17 @@ describe("AL-2671 FR-73: what is wrong with a rejected row, in words", () => {
     expect(
       value("invalid_email", { field: "email", reason: "format" }),
     ).toEqual({ shown: null, hidden: true });
+    expect(value("invalid_row", { reason: "unknown_field" })).toEqual({
+      shown: null,
+      hidden: true,
+    });
     expect(
-      value("invalid_row", { field: "phone", reason: "unknown_field" }),
-    ).toEqual({ shown: null, hidden: false });
+      value("duplicate_id", { field: "external_id", reason: "repeated" }),
+    ).toEqual({ shown: null, hidden: true });
+    expect(value("invalid_row", { field: "name", reason: "missing" })).toEqual({
+      shown: null,
+      hidden: false,
+    });
     expect(
       value("allocation_sum", {
         field: "amount",

@@ -7,6 +7,10 @@ import { z } from "zod";
 
 import type { ImportRowDetail, Status } from "@asym/database/types";
 
+import {
+  rowProblem,
+  rowValue,
+} from "../../../../apps/admin/app/(app)/crm/imports/import-row-problem";
 import { parseImportChunk } from "../../../../packages/api/src/admin/crm/imports/parse";
 import { isText } from "../../../../packages/api/src/shared/json-coerce";
 import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
@@ -42,13 +46,21 @@ import type { ImportTenantFixture, ImportWorld } from "./wp13-0-harness";
 import { applyUntilSettled, batchRow, claimFor, ok } from "./wp13-3-harness";
 
 const SOURCE = "old-crm";
-const MIGRATION = "20270357335000_al2671_import_explanations.sql";
+const MIGRATION = "20270357338000_al2671_import_explanations.sql";
 const KIRITIMATI = "Pacific/Kiritimati";
 const PAGO_PAGO = "Pacific/Pago_Pago";
 
 type FileLine = UnvalidatedFields | string;
 
 const constraintError = z.object({ constraint: z.string() });
+
+const storedRow = z.looseObject({ detail: z.unknown() });
+
+const runbookRow = z.object({
+  state: z.string(),
+  tenant_id: z.string(),
+  batch_id: z.string(),
+});
 
 const person = (externalId: string, extra: UnvalidatedFields = {}) => ({
   kind: "donor",
@@ -94,6 +106,11 @@ const gift = (
 
 const detailsOf = (status: Status) =>
   status.errors.map(({ row_no, code, detail }) => [row_no, code, detail]);
+
+const shownFor = (status: Status) =>
+  status.errors.map((error) =>
+    [rowProblem(error, status.source), rowValue(error).shown ?? ""].join(" "),
+  );
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
   expect(ADMIN_URL).toBeTruthy();
@@ -300,6 +317,24 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
     }
   }
 
+  async function everyError(t: ImportTenantFixture, first: Status) {
+    const errors = [...first.errors];
+
+    while (errors.length < first.rejected) {
+      const page = ok(
+        await readImportBatchRpc(db, t.admin, {
+          p_batch_id: first.batch_id,
+          p_after: errors.at(-1)?.row_no ?? 0,
+        }),
+      );
+
+      expect(page.errors.length).toBeGreaterThan(0);
+      errors.push(...page.errors);
+    }
+
+    return { ...first, errors };
+  }
+
   async function storedRows(batch: string) {
     await resetRole(db);
 
@@ -314,8 +349,16 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
     );
   }
 
+  async function rejectedRows(batch: string) {
+    const rows = await storedRows(batch);
+
+    return rows
+      .filter(({ code }) => code !== null)
+      .map(({ stored }) => storedRow.parse(stored));
+  }
+
   describe("a rejected row", () => {
-    it("says which field is wrong and why, with the value from the file", async () => {
+    it("says which field is wrong and why, with the value from the file for an amount", async () => {
       const { A } = await world();
       const core = `core:${await addFund(A)}`;
 
@@ -342,12 +385,8 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
       expect(status).toMatchObject({ state: "rejected", rejected: 7 });
       expect(detailsOf(status)).toEqual([
         [2, "invalid_json", null],
-        [3, "invalid_row", { field: "phone", reason: "unknown_field" }],
-        [
-          4,
-          "duplicate_id",
-          { field: "external_id", reason: "repeated", value: "e1" },
-        ],
+        [3, "invalid_row", { reason: "unknown_field" }],
+        [4, "duplicate_id", { field: "external_id", reason: "repeated" }],
         [
           5,
           "allocation_sum",
@@ -358,17 +397,13 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
             total: "900",
           },
         ],
-        [
-          6,
-          "target_unavailable",
-          { field: "donor_ref", reason: "not_found", value: "ext:nobody" },
-        ],
+        [6, "target_unavailable", { field: "donor_ref", reason: "not_found" }],
         [
           7,
           "invalid_gift",
           { field: "amount", reason: "amount_format", value: "-500" },
         ],
-        [9, "wrong_order", { field: "kind", reason: "order", value: "donor" }],
+        [9, "wrong_order", { field: "kind", reason: "order" }],
       ]);
     });
 
@@ -450,16 +485,12 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
         [
           "invalid_entity",
           fund("f2", { legal_entity_id: B.entity }),
-          { field: "legal_entity_id", reason: "not_found", value: B.entity },
+          { field: "legal_entity_id", reason: "not_found" },
         ],
         [
           "invalid_restriction",
           fund("f3", { restriction_class: "general", ...entity }),
-          {
-            field: "restriction_class",
-            reason: "not_allowed",
-            value: "general",
-          },
+          { field: "restriction_class", reason: "not_allowed" },
         ],
         [
           "fund_text_invalid_characters",
@@ -474,7 +505,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
         [
           "binding_conflict",
           fund("bound", { name: "Another name", ...entity }),
-          { field: "external_id", reason: "already_imported", value: "bound" },
+          { field: "external_id", reason: "already_imported" },
         ],
       ];
 
@@ -482,12 +513,12 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
         [
           "identifier_conflict",
           person("taken"),
-          { field: "external_id", reason: "already_imported", value: "taken" },
+          { field: "external_id", reason: "already_imported" },
         ],
         [
           "invalid_donor_type",
           person("d2", { type: "household" }),
-          { field: "type", reason: "not_allowed", value: "household" },
+          { field: "type", reason: "not_allowed" },
         ],
         [
           "invalid_email",
@@ -502,17 +533,13 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
         [
           "duplicate_id",
           person("d1"),
-          { field: "external_id", reason: "repeated", value: "d1" },
+          { field: "external_id", reason: "repeated" },
         ],
-        [
-          "wrong_order",
-          fund("f6", entity),
-          { field: "kind", reason: "order", value: "fund" },
-        ],
+        ["wrong_order", fund("f6", entity), { field: "kind", reason: "order" }],
         [
           "invalid_gift",
           gift("g1", `core:${open}`, { currency: "USD" }),
-          { field: "currency", reason: "format", value: "USD" },
+          { field: "currency", reason: "format" },
         ],
         [
           "invalid_gift",
@@ -546,7 +573,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
               { kind: "team", target_ref: `core:${open}`, amount: "1000" },
             ],
           }),
-          { field: "lines.1.kind", reason: "not_allowed", value: "team" },
+          { field: "lines.1.kind", reason: "not_allowed" },
         ],
         [
           "invalid_reference",
@@ -556,11 +583,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
         [
           "target_unavailable",
           gift("g8", "ext:nothing"),
-          {
-            field: "lines.1.target_ref",
-            reason: "not_found",
-            value: "ext:nothing",
-          },
+          { field: "lines.1.target_ref", reason: "not_found" },
         ],
         [
           "entity_mismatch",
@@ -585,7 +608,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
         [
           "currency_mismatch",
           gift("g11", `core:${open}`, { currency: "eur" }),
-          { field: "currency", reason: "entity_currency", value: "eur" },
+          { field: "currency", reason: "entity_currency" },
         ],
       ];
 
@@ -657,11 +680,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
           "distinct_alias_required",
           { field: "alias", reason: "needs_other_name" },
         ],
-        [
-          2,
-          "invalid_donor_type",
-          { field: "type", reason: "not_allowed", value: "household" },
-        ],
+        [2, "invalid_donor_type", { field: "type", reason: "not_allowed" }],
       ]);
     });
 
@@ -732,28 +751,328 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
       }
     });
 
-    it("leaves out a value that is not in its own field's form", async () => {
+    it("shows an amount or a date only in the form of one", async () => {
       const { A } = await world();
       const core = `core:${await addFund(A)}`;
 
-      const status = await check(A, [
-        person("d1"),
-        gift("g1", core, { amount: "4242424242424242" }),
-        gift("g2", core, { amount: "-1234567890123" }),
-        gift("g3", core, { gift_date: "the first Sunday of May" }),
-        gift("g4", core, { currency: "US dollars" }),
-        gift("g5", core, { gift_date: "05/01/2026" }),
-        gift("g6", core, { amount: "10.00" }),
+      const amounts = {
+        shown: ["-500", "0", "10.00", "0.5", "-1234567.89", "999999999999.50"],
+        hidden: [
+          "0812345678",
+          "007.50",
+          "4242424242424242",
+          "-1234567890123",
+          "1.5551234567",
+          "1,000.00",
+          "10,50",
+          "555.123.4567",
+          "555-123-4567",
+          "123-45-6789",
+          "+500",
+          " 500",
+          "10 Philippa",
+          "",
+        ],
+      };
+
+      const dates = {
+        shown: ["2026-02-30", "2026-13-45", "0000-01-01"],
+        hidden: [
+          "123-45-6789",
+          "12-34-5678",
+          "2026-5-1",
+          "2026/05/01",
+          "05/01/2026",
+          "1.5.2026",
+          "2026-05-01T10:00:00Z",
+          "2026-05-01 5551234567",
+          "20260501",
+          "0812345678",
+          "Philippa 2026-05-01",
+          "",
+        ],
+      };
+
+      const cases = [
+        ...amounts.shown.map((value) => ({
+          row: { amount: value },
+          detail: { field: "amount", reason: "amount_format", value },
+        })),
+        ...amounts.hidden.map((value) => ({
+          row: { amount: value },
+          detail: { field: "amount", reason: "amount_format" },
+        })),
+        ...amounts.shown.map((value) => ({
+          row: { lines: [{ kind: "fund", target_ref: core, amount: value }] },
+          detail: { field: "lines.1.amount", reason: "amount_format", value },
+        })),
+        ...amounts.hidden.map((value) => ({
+          row: { lines: [{ kind: "fund", target_ref: core, amount: value }] },
+          detail: { field: "lines.1.amount", reason: "amount_format" },
+        })),
+        ...dates.shown.map((value) => ({
+          row: { gift_date: value },
+          detail: { field: "gift_date", reason: "format", value },
+        })),
+        ...dates.hidden.map((value) => ({
+          row: { gift_date: value },
+          detail: { field: "gift_date", reason: "format" },
+        })),
+        {
+          row: { amount: "9999999999999" },
+          detail: { field: "amount", reason: "lines_differ", total: "1000" },
+        },
+      ];
+
+      const status = await everyError(
+        A,
+        await check(A, [
+          person("d1"),
+          ...cases.map(({ row }, index) => gift(`g${index}`, core, row)),
+        ]),
+      );
+
+      expect(status.errors.map(({ detail }) => detail)).toEqual(
+        cases.map(({ detail }) => detail),
+      );
+    });
+
+    it("keeps the field and the reason, never the text, of every other field of all four kinds of row", async () => {
+      const { A } = await world();
+      const core = `core:${await addFund(A)}`;
+
+      await importFile(A, [
+        worker("maria-santos", {
+          legal_name: "Private Name",
+          alias: "Lantern",
+          security_level: "high_risk",
+        }),
+        worker("john-smith"),
       ]);
 
-      expect(status.errors.map(({ detail }) => detail)).toEqual([
-        { field: "amount", reason: "amount_format" },
-        { field: "amount", reason: "amount_format" },
-        { field: "gift_date", reason: "format" },
-        { field: "currency", reason: "format" },
-        { field: "gift_date", reason: "format", value: "05/01/2026" },
-        { field: "amount", reason: "amount_format", value: "10.00" },
+      const line = (extra: UnvalidatedFields) => ({
+        lines: [{ kind: "fund", target_ref: core, amount: "1000", ...extra }],
+      });
+
+      const unknown = { reason: "unknown_field" };
+      const source = { field: "source", reason: "other_source" };
+      const taken = { field: "external_id", reason: "already_imported" };
+      const entity = { field: "legal_entity_id", reason: "not_found" };
+      const donorRef = { field: "donor_ref", reason: "not_found" };
+      const target = { field: "lines.1.target_ref", reason: "not_found" };
+
+      const cases: [FileLine, string, ImportRowDetail][] = [
+        [worker("john-smith", { alias: "New" }), "binding_conflict", taken],
+        [worker("w1", { Philippa: "x" }), "invalid_row", unknown],
+        [worker("w1", { source: "Philippa" }), "invalid_row", source],
+        [
+          worker("w1", { security_level: "Philippa" }),
+          "invalid_row",
+          { field: "security_level", reason: "not_allowed" },
+        ],
+        [
+          worker("w1", { legal_entity_id: "Philippa" }),
+          "invalid_entity",
+          entity,
+        ],
+        [fund("maria-santos"), "binding_conflict", taken],
+        [fund("f1", { Philippa: "x" }), "invalid_row", unknown],
+        [fund("f1", { source: "Philippa" }), "invalid_row", source],
+        [
+          fund("f1", { restriction_class: "Philippa" }),
+          "invalid_row",
+          { field: "restriction_class", reason: "not_allowed" },
+        ],
+        [fund("f1", { legal_entity_id: "Philippa" }), "invalid_entity", entity],
+        [person("john-smith"), "binding_conflict", taken],
+        [person("d2", { Philippa: "x" }), "invalid_row", unknown],
+        [person("d2", { source: "Philippa" }), "invalid_row", source],
+        [
+          person("d2", { type: "Philippa" }),
+          "invalid_donor_type",
+          { field: "type", reason: "not_allowed" },
+        ],
+        [
+          person("d2", { kind: "Maria" }),
+          "invalid_row",
+          { field: "kind", reason: "not_allowed" },
+        ],
+        [
+          person("d1"),
+          "duplicate_id",
+          { field: "external_id", reason: "repeated" },
+        ],
+        [gift("john-smith", core), "binding_conflict", taken],
+        [gift("g1", "ext:maria-santos"), "target_unavailable", target],
+        [
+          gift(
+            "g1",
+            core,
+            line({ kind: "worker", target_ref: "ext:maria-santo" }),
+          ),
+          "target_unavailable",
+          target,
+        ],
+        [
+          gift("g1", core, { donor_ref: "ext:john-smith" }),
+          "target_unavailable",
+          donorRef,
+        ],
+        [
+          gift("g1", core, line({ kind: "Maria" })),
+          "invalid_row",
+          { field: "lines.1.kind", reason: "not_allowed" },
+        ],
+        [
+          gift("g1", core, line({ Philippa: "x" })),
+          "invalid_row",
+          { field: "lines.1", reason: "unknown_field" },
+        ],
+        [gift("g1", core, { Philippa: "x" }), "invalid_row", unknown],
+        [gift("g1", core, { source: "Philippa" }), "invalid_row", source],
+        [
+          gift("g1", core, { currency: "Tom" }),
+          "invalid_gift",
+          { field: "currency", reason: "format" },
+        ],
+        [
+          gift("g1", core, { currency: "tom" }),
+          "currency_mismatch",
+          { field: "currency", reason: "entity_currency" },
+        ],
+        [
+          gift("g1", core, { gift_date: "123-45-6789" }),
+          "invalid_gift",
+          { field: "gift_date", reason: "format" },
+        ],
+        [
+          gift("g1", core, { amount: "0812345678" }),
+          "invalid_gift",
+          { field: "amount", reason: "amount_format" },
+        ],
+      ];
+
+      const firstDonor = 10;
+
+      const status = await check(A, [
+        ...cases.slice(0, firstDonor).map(([row]) => row),
+        person("d1"),
+        ...cases.slice(firstDonor).map(([row]) => row),
       ]);
+
+      expect(status.errors.map(({ code, detail }) => [code, detail])).toEqual(
+        cases.map(([, code, detail]) => [code, detail]),
+      );
+
+      const stored = await rejectedRows(status.batch_id);
+      expect(stored.map(({ detail }) => detail)).toEqual(
+        cases.map((entry) => entry[2]),
+      );
+
+      const fromFile =
+        /philippa|maria|santo|john|smith|\btom\b|lantern|123-45|08123/i;
+
+      expect(JSON.stringify(stored)).not.toMatch(fromFile);
+      expect(JSON.stringify(status)).not.toMatch(fromFile);
+      expect(shownFor(status).join("\n")).not.toMatch(fromFile);
+    });
+
+    it("never repeats a word of the file, whichever field holds it and whatever else is wrong", async () => {
+      const { A } = await world();
+      const core = `core:${await addFund(A)}`;
+      const word = "Philippa";
+
+      const kinds = [
+        worker("", {
+          alias: "Lantern",
+          security_level: "standard",
+          legal_entity_id: A.entity,
+        }),
+        fund("", { legal_entity_id: A.entity }),
+        person("", { email: "someone@example.test", type: "individual" }),
+        gift("", core, { donor_ref: "ext:p0" }),
+      ];
+
+      const forms = [word, `ext:${word}`, { [word]: word }, [word]];
+      const faults = [7, "!", null];
+
+      const rows = kinds.flatMap((base, index) => {
+        const fields = Object.keys(base);
+        const [line] = gift("", core).lines;
+
+        const withWord: UnvalidatedFields[] = [
+          { [word]: "x" },
+          ...fields.flatMap((field) =>
+            forms.map((form) => ({ [field]: form })),
+          ),
+          ...("lines" in base
+            ? [
+                { lines: [{ ...line, [word]: "x" }] },
+                ...Object.keys(line ?? {}).flatMap((field) =>
+                  forms.map((form) => ({
+                    lines: [{ ...line, [field]: form }],
+                  })),
+                ),
+              ]
+            : []),
+        ];
+
+        return withWord.flatMap((change, position) => [
+          ...(position === 0 && base.kind === "donor" ? [person("p0")] : []),
+          { ...base, external_id: `k${index}n${position}`, ...change },
+          ...fields
+            .filter((field) => !(field in change))
+            .flatMap((field, fault) => ({
+              ...base,
+              external_id: `k${index}n${position}f${fault}`,
+              ...change,
+              [field]: faults[(position + fault) % faults.length],
+            })),
+        ]);
+      });
+
+      const parsed = await everyError(A, await check(A, rows));
+
+      const unread = await everyError(
+        A,
+        await checkParsed(
+          A,
+          rows.map((row) => ({ row })),
+        ),
+      );
+
+      const noted = await everyError(
+        A,
+        await checkParsed(A, [
+          ...[word, `lines.1.${word}`, `lines.${word}`, "name", "kind"].map(
+            (field) => ({
+              row: null,
+              code: "invalid_row",
+              detail: { field, reason: "unknown_field", value: word },
+            }),
+          ),
+          {
+            row: null,
+            code: "invalid_row",
+            detail: { field: "name", reason: word.toLowerCase() },
+          },
+        ]),
+      );
+
+      expect(parsed.rejected).toBeGreaterThan(400);
+      expect(unread.rejected).toBeGreaterThan(400);
+      expect(noted.rejected).toBe(6);
+      expect(
+        new Set(parsed.errors.map(({ detail }) => detail?.field)).size,
+      ).toBeGreaterThan(15);
+
+      for (const status of [parsed, unread, noted]) {
+        const stored = await rejectedRows(status.batch_id);
+        expect(stored).toHaveLength(status.rejected);
+        expect(JSON.stringify(stored)).not.toMatch(/philippa/i);
+        expect(JSON.stringify(status)).not.toMatch(/philippa/i);
+        expect(shownFor(status).join("\n")).not.toMatch(/philippa/i);
+      }
     });
 
     it("answers alike for a fund that is closed, reserved, unknown or another organization's", async () => {
@@ -772,10 +1091,10 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
       ]);
 
       expect(detailsOf(status)).toEqual(
-        targets.map((value, index) => [
+        targets.map((_target, index) => [
           index + 2,
           "target_unavailable",
-          { field: "lines.1.target_ref", reason: "not_found", value },
+          { field: "lines.1.target_ref", reason: "not_found" },
         ]),
       );
     });
@@ -800,7 +1119,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
         [
           3,
           "target_unavailable",
-          { field: "lines.3.target_ref", reason: "not_found", value: "ext:f2" },
+          { field: "lines.3.target_ref", reason: "not_found" },
         ],
       ]);
     });
@@ -827,6 +1146,21 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
           },
         },
         { row: null, code: "a_code_nobody_explained" },
+        {
+          row: null,
+          code: "invalid_row",
+          detail: { field: "lines.2", reason: "unknown_field" },
+        },
+        {
+          row: null,
+          code: "invalid_row",
+          detail: { field: "phone", reason: "unknown_field" },
+        },
+        {
+          row: null,
+          code: "invalid_row",
+          detail: { field: "amount", reason: "wrong_type", value: "500" },
+        },
       ]);
 
       expect(status.errors.map(({ detail }) => detail)).toEqual([
@@ -835,6 +1169,9 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
         null,
         { field: "name", reason: "wrong_type" },
         null,
+        { field: "lines.2", reason: "unknown_field" },
+        { reason: "unknown_field" },
+        { field: "amount", reason: "wrong_type" },
       ]);
     });
 
@@ -873,6 +1210,18 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
       await expect(insert("invalid_row", { field: "name" })).resolves.toBe(
         "stored",
       );
+      await expect(
+        insert("invalid_gift", { field: "gift_date", value: "2026-02-30" }),
+      ).resolves.toBe("stored");
+      await expect(
+        insert("invalid_allocation", { field: "lines.2.amount", value: "0" }),
+      ).resolves.toBe("stored");
+      await expect(
+        insert("invalid_row", { field: "name", value: "Ada" }),
+      ).resolves.toBe(refused);
+      await expect(insert("invalid_row", { value: "Ada" })).resolves.toBe(
+        refused,
+      );
       await expect(insert(null, { field: "name" })).resolves.toBe(refused);
       await expect(insert("invalid_row", "name")).resolves.toBe(refused);
       await expect(insert("invalid_row", ["name"])).resolves.toBe(refused);
@@ -880,7 +1229,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
         refused,
       );
       await expect(
-        insert("invalid_row", { value: "x".repeat(1100) }),
+        insert("invalid_gift", { field: "amount", value: "x".repeat(1100) }),
       ).resolves.toBe(refused);
     });
   });
@@ -945,6 +1294,75 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
       expect(edges.rows).toEqual([
         { last_day: false, next_day: true, elsewhere: true },
       ]);
+    });
+
+    it("is found by the release runbook in every import that is not confirmed yet", async () => {
+      const { A } = await world();
+      const target = `core:${await addFund(A)}`;
+      const file = [person("d1"), gift("g1", target)];
+      const finished = await openBatch(A);
+      const validating = await openBatch(A);
+      const paused = await openBatch(A);
+
+      const stage = async (batch: string, lines: unknown[], eof: boolean) => {
+        const claim = await claimFor(db, "validate", batch);
+
+        const bytes = Buffer.from(
+          lines.map((line) => `${JSON.stringify(line)}\n`).join(""),
+        );
+
+        return ok(
+          await stageImportChunkRpc(
+            db,
+            parseImportChunk(claim, { bytes, eof }),
+          ),
+        );
+      };
+
+      for (const batch of [finished, validating, paused]) {
+        await stage(batch, file, false);
+      }
+
+      await resetRole(db);
+      await db.query(
+        `INSERT INTO private.import_rows (tenant_id, batch_id, row_no, kind, external_id, payload, row_hash)
+         SELECT tenant_id, batch_id, row_no + 1, kind, 'checked-earlier',
+                jsonb_set(payload, '{gift_date}', '"2099-01-01"'), row_hash
+           FROM private.import_rows WHERE batch_id = ANY($1) AND kind = 'gift'`,
+        [[finished, validating, paused]],
+      );
+      await db.query(
+        "UPDATE private.import_batches SET state = 'paused', next_at = NULL, problem = 'authority_revoked' WHERE id = $1",
+        [paused],
+      );
+      await expect(stage(finished, [], true)).resolves.toMatchObject({
+        state: "ready",
+      });
+      await expect(check(A, file)).resolves.toMatchObject({ state: "ready" });
+      await resetRole(db);
+
+      const runbook = readFileSync(
+        new URL("../../../../docs/ops/release-job.md", import.meta.url),
+        "utf-8",
+      );
+
+      const [query] =
+        /SELECT b\.state, r\.tenant_id, r\.batch_id[^;]+/.exec(runbook) ?? [];
+
+      const found = await db.query(readText(query));
+
+      const listed = found.rows
+        .map((row) => runbookRow.parse(row))
+        .filter(({ tenant_id }) => tenant_id === A.tenant)
+        .map(({ state, batch_id }) => [state, batch_id]);
+
+      expect(new Map(listed.map(([state, id]) => [id, state]))).toEqual(
+        new Map([
+          [finished, "ready"],
+          [validating, "validating"],
+          [paused, "paused"],
+        ]),
+      );
     });
 
     it("stays unchanged when the same file is checked again, and is refused under a new ID", async () => {
