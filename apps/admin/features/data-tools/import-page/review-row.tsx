@@ -23,7 +23,7 @@ function Side({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function TheirDecision() {
+function EarlierDecision({ yours }: { yours: boolean }) {
   const message = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -37,8 +37,10 @@ function TheirDecision() {
       className="rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <Notice
-        title={REVIEW_WORDS.decidedByOther}
-        nextStep={REVIEW_WORDS.decideAgain}
+        title={yours ? REVIEW_WORDS.decidedByYou : REVIEW_WORDS.decidedByOther}
+        nextStep={
+          yours ? REVIEW_WORDS.decideAgainYours : REVIEW_WORDS.decideAgain
+        }
       />
     </div>
   );
@@ -47,13 +49,17 @@ function TheirDecision() {
 function DecideRow({
   row,
   contested,
+  current,
   decisions,
 }: {
   row: ReviewRow;
   contested: boolean;
+  current: boolean;
   decisions: Decisions;
 }) {
   const { decision, choices, notPossible } = row;
+
+  const idle = current && !decisions.busy;
 
   const others = (choices ?? []).filter(
     ({ choice }) => choice !== decision?.choice,
@@ -74,9 +80,9 @@ function DecideRow({
             <Button
               type="button"
               size="sm"
-              aria-disabled={decisions.busy ? true : undefined}
+              aria-disabled={idle ? undefined : true}
               onClick={() => {
-                if (!decisions.busy) {
+                if (idle) {
                   decisions.keepTheirs(row);
                 }
               }}
@@ -90,9 +96,11 @@ function DecideRow({
               type="button"
               variant="outline"
               size="sm"
-              aria-disabled={decisions.busy ? true : undefined}
+              aria-disabled={idle ? undefined : true}
               onClick={() => {
-                decisions.decideRow(row, offered);
+                if (idle) {
+                  decisions.decideRow(row, offered);
+                }
               }}
             >
               {offered.label}
@@ -127,19 +135,23 @@ function InAsym({ match }: Pick<ReviewRow, "match">) {
 export function ReviewRowDetail({
   row,
   hidden,
-  contested,
+  collision,
+  current,
   decisions,
 }: {
   row: ReviewRow;
   hidden: boolean;
-  contested: boolean;
+  collision: { readonly yours: boolean } | undefined;
+  current: boolean;
   decisions: Decisions;
 }) {
   const { cells, problems, reason, match, changes } = row;
 
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
-      {contested ? <TheirDecision /> : null}
+      {collision === undefined ? null : (
+        <EarlierDecision key={row.decision?.id} yours={collision.yours} />
+      )}
       {problems.map(({ label, happened, nextStep }) => (
         <p key={`${label}/${happened}`} className="wrap-anywhere">
           {label}: {happened}{" "}
@@ -154,7 +166,7 @@ export function ReviewRowDetail({
       )}
       <div className="grid gap-4 @2xl:grid-cols-2">
         <Side title={CHANGE_WORDS.inYourFile}>
-          <Cells cells={cells} />
+          <Cells row={row.row} cells={cells} />
         </Side>
         {reason === null && match === null ? null : (
           <Side title={REVIEW_WORDS.inAsym}>
@@ -177,7 +189,12 @@ export function ReviewRowDetail({
           <Changes label={rowName(row.row)} changes={changes} />
         </Side>
       )}
-      <DecideRow row={row} contested={contested} decisions={decisions} />
+      <DecideRow
+        row={row}
+        contested={collision !== undefined}
+        current={current}
+        decisions={decisions}
+      />
     </div>
   );
 }

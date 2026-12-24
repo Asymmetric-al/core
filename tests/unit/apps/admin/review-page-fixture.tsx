@@ -1,12 +1,9 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { z } from "zod";
 
 import { ImportSteps } from "../../../../apps/admin/features/data-tools/import-page/import-steps";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { QueryClientProvider } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type {
   DecidedAnswer,
@@ -24,6 +21,8 @@ import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-mig
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { REVIEW_GROUPS } from "../../../../packages/api/src/admin/imports-migration/plan-groups";
 import type { ReviewGroup } from "../../../../packages/api/src/admin/imports-migration/plan-groups";
+import { runDetached } from "../../../../packages/database/detached";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
 
 export const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 
@@ -180,6 +179,7 @@ const sentSchema = z.record(z.string(), z.json());
 export interface Asked {
   readonly address: string;
   readonly query: Readonly<Record<string, string>>;
+  readonly search: string | null;
   readonly sent: z.output<typeof sentSchema>;
 }
 
@@ -203,6 +203,7 @@ export function reviewServer() {
     const request: Asked = {
       address: `${init?.method ?? "GET"} ${step}`.trim(),
       query: Object.fromEntries(url.searchParams),
+      search: new Headers(init?.headers).get("x-import-search"),
       sent: body.success ? sentSchema.parse(JSON.parse(body.data)) : {},
     };
 
@@ -217,7 +218,22 @@ export function reviewServer() {
 
   document.querySelector('[aria-live="polite"]')?.replaceChildren();
 
-  const observer = new MutationObserver(() => {
+  const messages: string[] = [];
+
+  const observer = new MutationObserver((changes) => {
+    for (const { target, addedNodes } of changes) {
+      const text = target.textContent;
+
+      if (
+        addedNodes.length > 0 &&
+        text &&
+        target instanceof Element &&
+        target.matches('[aria-live="polite"]')
+      ) {
+        messages.push(text);
+      }
+    }
+
     const text = document.querySelector('[aria-live="polite"]')?.textContent;
 
     if (text && text !== spoken.at(-1)) {
@@ -230,6 +246,7 @@ export function reviewServer() {
   return {
     asked,
     spoken,
+    messages,
     addresses,
     observer,
     on: (address: string, reply: Reply) => {
@@ -256,6 +273,8 @@ export const openReview = async (
   search = "",
   hidden = false,
 ) => {
+  const client = getQueryClient();
+  client.clear();
   render(
     <NuqsTestingAdapter
       searchParams={search}
@@ -264,11 +283,24 @@ export const openReview = async (
         server.addresses.push(queryString);
       }}
     >
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={client}>
         <ImportSteps importId={ID} hidden={hidden} />
       </QueryClientProvider>
     </NuqsTestingAdapter>,
   );
+  await pass();
+};
+
+export const startReadingAgain = () => {
+  runDetached(
+    getQueryClient().invalidateQueries({
+      queryKey: ["data-tools", "import", ID],
+    }),
+  );
+};
+
+export const readAgain = async () => {
+  startReadingAgain();
   await pass();
 };
 
@@ -289,3 +321,58 @@ export const rowNamed = (row: number): HTMLElement => {
 
   return item;
 };
+
+export const SEARCH = "Search these rows";
+
+export const link = (name: RegExp | string) =>
+  screen.getByRole("link", { name });
+
+export const button = (name: RegExp | string) =>
+  screen.getByRole("button", { name });
+
+export const choiceIn = (row: number, name: string) =>
+  within(rowNamed(row)).getByRole("button", { name });
+
+export const saved = (revision = 8) => ({ importId: ID, revision });
+
+export const decided = (changes = {}) => ({
+  ...saved(),
+  decided: 1,
+  others: 0,
+  notPossible: 0,
+  ...changes,
+});
+
+export const REASONS = [
+  {
+    code: "email_in_use",
+    ...REASON_WORDS.email_in_use,
+    rows: 240,
+    choices: [
+      { ...CHOICES.add_as_new, rows: 240 },
+      { ...CHOICES.use_match, rows: 0 },
+      { ...CHOICES.leave_out, rows: 240 },
+    ],
+  },
+  {
+    code: "shared_mailbox",
+    ...REASON_WORDS.shared_mailbox,
+    rows: 3,
+    choices: [{ ...CHOICES.leave_out, rows: 3 }],
+  },
+];
+
+export function waiting(server: ReviewServer, ...first: Row[]) {
+  let rows = first;
+
+  server.shows(importWith({ needs_decision: rows.length, new: 2 }));
+  server.on("GET rows", () => answer(pageOf(rows, { reasons: REASONS })));
+  server.on("POST decisions", ({ sent }) => {
+    rows = rows.filter(({ row }) => row !== sent.row);
+    server.shows(
+      importWith({ needs_decision: rows.length, new: 2 }, { revision: 8 }),
+    );
+
+    return answer(decided());
+  });
+}

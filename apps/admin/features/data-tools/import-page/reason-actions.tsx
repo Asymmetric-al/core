@@ -27,10 +27,12 @@ type ReasonChoice = NonNullable<Reason["choices"]>[number];
 export function ReasonActions({
   reasons,
   current,
+  seenRevision,
   decisions,
 }: {
   reasons: readonly Reason[];
   current: boolean;
+  seenRevision: number;
   decisions: Decisions;
 }) {
   const id = useId();
@@ -39,6 +41,8 @@ export function ReasonActions({
   const [asked, setAsked] = useState<{
     readonly reason: Reason;
     readonly choice: ReasonChoice;
+    readonly planRevision: number;
+    readonly seenRevision: number;
   }>();
 
   const idle = current && !decisions.busy;
@@ -81,7 +85,12 @@ export function ReasonActions({
                     aria-disabled={idle ? undefined : true}
                     onClick={() => {
                       if (idle) {
-                        setAsked({ reason, choice });
+                        setAsked({
+                          reason,
+                          choice,
+                          planRevision: decisions.planRevision,
+                          seenRevision,
+                        });
                         setOpen(true);
                       }
                     }}
@@ -110,7 +119,12 @@ export function ReasonActions({
               <AlertDialogCancel>{REVIEW_WORDS.back}</AlertDialogCancel>
               <AlertDialogAction
                 onClick={() => {
-                  decisions.decideReason(asked.reason.code, asked.choice);
+                  decisions.decideReason({
+                    reason: asked.reason.code,
+                    choice: asked.choice.choice,
+                    planRevision: asked.planRevision,
+                    seenRevision: asked.seenRevision,
+                  });
                 }}
               >
                 {asked.choice.label}

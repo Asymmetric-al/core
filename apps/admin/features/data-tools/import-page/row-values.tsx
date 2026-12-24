@@ -3,6 +3,7 @@ import {
   CHANGE_WORDS,
   PAGE_WORDS,
   REVIEW_WORDS,
+  rowName,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
@@ -41,7 +42,7 @@ function Result({ now, result, note }: Change) {
   );
 }
 
-export function Cells({ cells }: Pick<ReviewRow, "cells">) {
+export function Cells({ row, cells }: Pick<ReviewRow, "cells" | "row">) {
   const id = useId();
   const [all, setAll] = useState(false);
 
@@ -50,6 +51,7 @@ export function Cells({ cells }: Pick<ReviewRow, "cells">) {
   }
 
   const shown = all ? cells : cells.slice(0, VALUES_AT_FIRST);
+  const words = all ? REVIEW_WORDS.fewerValues : allValues(cells.length);
 
   return (
     <div className="flex flex-col gap-2">
@@ -69,13 +71,14 @@ export function Cells({ cells }: Pick<ReviewRow, "cells">) {
           variant="outline"
           size="sm"
           className="self-start"
+          aria-label={`${words}: ${rowName(row)}`}
           aria-expanded={all}
           aria-controls={id}
           onClick={() => {
             setAll(!all);
           }}
         >
-          {all ? REVIEW_WORDS.fewerValues : allValues(cells.length)}
+          {words}
         </Button>
       )}
     </div>

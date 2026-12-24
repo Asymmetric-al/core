@@ -6,27 +6,34 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { REASON_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
   answer,
+  button,
   checking,
+  choiceIn,
   CHOICES,
-  ID,
+  decided,
   importWith,
+  link,
   openReview,
   pageOf,
   pass,
   plainRow,
   PREPARED,
   press,
+  REASONS,
   refuse,
   reviewServer,
   rowNamed,
+  saved,
+  SEARCH,
+  startReadingAgain,
+  waiting,
   waitingRow,
 } from "./review-page-fixture";
-import type { ReviewServer, Row } from "./review-page-fixture";
+import type { ReviewServer } from "./review-page-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const COUNTS = "What this import will do";
-const SEARCH = "Search these rows";
 
 let server: ReviewServer;
 
@@ -50,56 +57,6 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-
-const link = (name: RegExp | string) => screen.getByRole("link", { name });
-const button = (name: RegExp | string) => screen.getByRole("button", { name });
-
-const choiceIn = (row: number, name: string) =>
-  within(rowNamed(row)).getByRole("button", { name });
-
-const saved = (revision = 8) => ({ importId: ID, revision });
-
-const decided = (changes = {}) => ({
-  ...saved(),
-  decided: 1,
-  others: 0,
-  notPossible: 0,
-  ...changes,
-});
-
-const REASONS = [
-  {
-    code: "email_in_use",
-    ...REASON_WORDS.email_in_use,
-    rows: 240,
-    choices: [
-      { ...CHOICES.add_as_new, rows: 240 },
-      { ...CHOICES.use_match, rows: 0 },
-      { ...CHOICES.leave_out, rows: 240 },
-    ],
-  },
-  {
-    code: "shared_mailbox",
-    ...REASON_WORDS.shared_mailbox,
-    rows: 3,
-    choices: [{ ...CHOICES.leave_out, rows: 3 }],
-  },
-];
-
-function waiting(...first: Row[]) {
-  let rows = first;
-
-  server.shows(importWith({ needs_decision: rows.length, new: 2 }));
-  server.on("GET rows", () => answer(pageOf(rows, { reasons: REASONS })));
-  server.on("POST decisions", ({ sent }) => {
-    rows = rows.filter(({ row }) => row !== sent.row);
-    server.shows(
-      importWith({ needs_decision: rows.length, new: 2 }, { revision: 8 }),
-    );
-
-    return answer(decided());
-  });
-}
 
 describe("#2561 the check of the rows", () => {
   it("says that it runs, then says once that it is finished, and moves no focus", async () => {
@@ -276,9 +233,9 @@ describe("#2561 the rows of one group", () => {
 
   it("searches on the server, says what is shown, and keeps the word out of the address", async () => {
     server.shows(importWith({ new: 5 }));
-    server.on("GET rows", ({ query }) =>
+    server.on("GET rows", ({ search }) =>
       answer(
-        query.search === undefined
+        search === null
           ? pageOf([plainRow(2, "new"), plainRow(3, "new")])
           : pageOf([plainRow(77, "new")]),
       ),
@@ -290,10 +247,13 @@ describe("#2561 the rows of one group", () => {
     await pass(1000);
     await pass();
 
-    expect(server.askedFor("GET rows").at(-1)?.query.search).toBe("Reyes");
+    expect(server.askedFor("GET rows").at(-1)?.search).toBe("Reyes");
     expect(rowNamed(77)).toBeDefined();
     expect(screen.queryByRole("heading", { name: "Row 2" })).toBeNull();
     expect(server.spoken).toEqual(["1 row shown."]);
+    expect(JSON.stringify(server.asked.map(({ query }) => query))).not.toMatch(
+      /reyes/iu,
+    );
     expect(server.addresses.join("")).not.toContain("Reyes");
   });
 
@@ -382,6 +342,7 @@ describe("#2561 the rows of one group", () => {
       plan: { revision: 3, rows: 1, new: 1, needsFixing: 0 },
     });
     await press(button("Try again"));
+    await press(link(/^New/));
 
     expect(rowNamed(2)).toBeDefined();
   });
@@ -519,17 +480,18 @@ describe("#2561 the differences", () => {
 
     expect(screen.queryByText("value 200")).toBeNull();
     expect(rowNamed(2).querySelector("bdi")?.textContent).toBe("עברית\nline");
-    await press(button("Show all 200 values"));
+    await press(button("Show all 200 values: Row 2"));
     expect(screen.getByText("value 200")).toBeDefined();
-    expect(button("Show fewer values").getAttribute("aria-expanded")).toBe(
-      "true",
-    );
+    expect(
+      button("Show fewer values: Row 2").getAttribute("aria-expanded"),
+    ).toBe("true");
   });
 });
 
 describe("#2561 a decision for one row", () => {
   it("shows both sides, the reason and only the choices the server offers", async () => {
     waiting(
+      server,
       waitingRow(5, {
         choices: [CHOICES.add_as_new, CHOICES.leave_out],
         notPossible: [
@@ -558,7 +520,7 @@ describe("#2561 a decision for one row", () => {
   });
 
   it("sends the decision the page showed, then goes to the next row, and to the heading after the last", async () => {
-    waiting(waitingRow(5), waitingRow(9));
+    waiting(server, waitingRow(5), waitingRow(9));
     await openReview(server, "?group=needs_decision");
     await press(choiceIn(5, "Leave out"));
 
@@ -586,7 +548,7 @@ describe("#2561 a decision for one row", () => {
   });
 
   it("goes back to an earlier row that still needs a decision", async () => {
-    waiting(waitingRow(5), waitingRow(9));
+    waiting(server, waitingRow(5), waitingRow(9));
     await openReview(server, "?group=needs_decision");
     await press(choiceIn(9, "Leave out"));
 
@@ -646,50 +608,46 @@ describe("#2561 a decision for one row", () => {
     ).toBeNull();
   });
 
-  it.each([
-    ["the first rows of a search", "?group=needs_decision", "Rey"],
-    ["the rows that were already shown", "?group=needs_decision", ""],
-  ])(
-    "does not come back undecided with an older answer for %s",
-    async (_, address, word) => {
-      const late = Promise.withResolvers<Response>();
-      waiting(waitingRow(5), waitingRow(9));
-      await openReview(server, address);
+  it("does not come back undecided with an older answer", async () => {
+    const late = Promise.withResolvers<Response>();
+    waiting(server, waitingRow(5), waitingRow(9));
+    await openReview(server, "?group=needs_decision");
+    server.on("GET rows", async () => await late.promise);
+    fireEvent.change(screen.getByRole("textbox", { name: SEARCH }), {
+      target: { value: "Rey" },
+    });
+    await pass(1000);
+    await press(choiceIn(5, "Leave out"));
+    expect(server.askedFor("POST decisions")).toEqual([]);
 
-      const old = answer(
-        pageOf([waitingRow(5), waitingRow(9)], { reasons: REASONS }),
+    const old = pageOf([waitingRow(5), waitingRow(9)], { reasons: REASONS });
+    late.resolve(answer(old));
+    await pass(1000);
+
+    const later = Promise.withResolvers<Response>();
+    const known = server.askedFor("GET rows").length;
+    server.on("GET rows", async () => await later.promise);
+    startReadingAgain();
+    await pass(1000);
+    expect(server.askedFor("GET rows").length).toBeGreaterThan(known);
+    server.on("POST decisions", () => {
+      server.on("GET rows", () =>
+        answer(pageOf([waitingRow(9)], { reasons: REASONS })),
       );
 
-      server.on("GET rows", async () => await late.promise);
+      return answer(decided());
+    });
+    await press(choiceIn(5, "Leave out"));
+    later.resolve(answer(old));
+    await pass(1000);
 
-      if (word === "") {
-        fireEvent(globalThis.window, new Event("visibilitychange"));
-      } else {
-        fireEvent.change(screen.getByRole("textbox", { name: SEARCH }), {
-          target: { value: word },
-        });
-      }
-
-      await pass(1000);
-      expect(server.askedFor("GET rows").length).toBeGreaterThan(1);
-      server.on("POST decisions", () => {
-        server.on("GET rows", () =>
-          answer(pageOf([waitingRow(9)], { reasons: REASONS })),
-        );
-
-        return answer(decided());
-      });
-      await press(choiceIn(5, "Leave out"));
-      late.resolve(old);
-      await pass(1000);
-
-      expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
-      expect(rowNamed(9)).toBeDefined();
-    },
-  );
+    expect(server.askedFor("POST decisions")).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
+    expect(rowNamed(9)).toBeDefined();
+  });
 
   it("is not offered again when it was saved and only the reload failed", async () => {
-    waiting(waitingRow(5), waitingRow(9));
+    waiting(server, waitingRow(5), waitingRow(9));
     await openReview(server, "?group=needs_decision");
     server.on("POST decisions", () => {
       server.on("GET rows", () => refuse("temporarily_unavailable"));
@@ -711,7 +669,7 @@ describe("#2561 a decision for one row", () => {
   });
 
   it("is repeated as the same request when its answer was lost", async () => {
-    waiting(waitingRow(5));
+    waiting(server, waitingRow(5));
     await openReview(server, "?group=needs_decision");
     let lost = true;
     server.on("POST decisions", () => {
@@ -732,10 +690,10 @@ describe("#2561 a decision for one row", () => {
 });
 
 describe("#2561 a row that somebody else decided", () => {
-  const theirs = { ...CHOICES.leave_out, id: 8 };
+  const theirs = { ...CHOICES.leave_out, id: 8, yours: false };
 
   const collide = async () => {
-    waiting(waitingRow(5), waitingRow(9));
+    waiting(server, waitingRow(5), waitingRow(9));
     await openReview(server, "?group=needs_decision");
     server.on("POST decisions", () => {
       server.on("GET rows", () =>
@@ -786,7 +744,7 @@ describe("#2561 a row that somebody else decided", () => {
 
 describe("#2561 a decision for one reason", () => {
   it("asks first with the number of rows, and sends the reason with the revision the page showed", async () => {
-    waiting(waitingRow(5));
+    waiting(server, waitingRow(5));
     await openReview(server, "?group=needs_decision");
 
     expect(
@@ -831,7 +789,7 @@ describe("#2561 a decision for one reason", () => {
   });
 
   it("does nothing when the person goes back", async () => {
-    waiting(waitingRow(5));
+    waiting(server, waitingRow(5));
     await openReview(server, "?group=needs_decision");
     await press(button("Leave out: 3 rows"));
     await press(button("Go back"));
@@ -841,7 +799,7 @@ describe("#2561 a decision for one reason", () => {
   });
 
   it("has a control for each reason and none for every row", async () => {
-    waiting(waitingRow(5));
+    waiting(server, waitingRow(5));
     await openReview(server, "?group=needs_decision");
 
     expect(

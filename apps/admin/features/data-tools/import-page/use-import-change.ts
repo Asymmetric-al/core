@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
 
 import { refusalOf } from "./import-api";
+import { isWithdrawn } from "./polling";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -21,9 +22,11 @@ export const changeProblem = (error: Error | null): string =>
 export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onSaved,
   onOutOfDate,
+  onFailed,
 }: {
-  onSaved: (saved: Answer) => Promise<void> | void;
+  onSaved?: (saved: Answer) => Promise<void> | void;
   onOutOfDate?: () => Promise<void>;
+  onFailed?: () => void;
 }) {
   const known = useRef<{ readonly same: string; readonly ids: string[] }>(null);
 
@@ -46,13 +49,19 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
         known.current = null;
       }
 
-      if (partlySaved || refusalOf(error)?.code === "changed_elsewhere") {
+      onFailed?.();
+
+      if (
+        partlySaved ||
+        isWithdrawn(error) ||
+        refusalOf(error)?.code === "changed_elsewhere"
+      ) {
         await onOutOfDate?.();
       }
     },
     onSuccess: async (saved) => {
       known.current = null;
-      await onSaved(saved);
+      await onSaved?.(saved);
     },
   });
 }

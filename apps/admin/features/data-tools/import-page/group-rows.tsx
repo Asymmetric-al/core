@@ -1,6 +1,10 @@
-import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import type {
+  ImportAnswer,
+  RowsAnswer,
+} from "@asym/api/admin/imports-migration/import-answers";
 import {
   PROBLEM_WORDS,
+  REASON_WORDS,
   REVIEW_WORDS,
   rowsShown,
 } from "@asym/api/admin/imports-migration/import-words";
@@ -20,13 +24,16 @@ import type { RefObject } from "react";
 import { readRows, rowsKey, importKey } from "./import-api";
 import type { ReviewRow, RowGroup, RowsWanted } from "./import-api";
 import { Problem } from "./parts";
-import { askAgain } from "./polling";
+import { askAgain, isWithdrawn } from "./polling";
 import { ReasonActions } from "./reason-actions";
 import type { ReviewAddress } from "./review-address";
 import { ReviewRowDetail } from "./review-row";
 import { RowList, useRowPages } from "./row-list";
 import type { Decisions } from "./use-decisions";
 import { changeProblem } from "./use-import-change";
+
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+import { runDetached } from "@/lib/detached";
 
 const LONGEST_SEARCH = 200;
 const SEARCH_WAIT_MS = 300;
@@ -37,13 +44,36 @@ const PROBLEMS = Object.entries(PROBLEM_WORDS).map(([code, { happened }]) => ({
   label: happened,
 }));
 
+const REASONS = Object.entries(REASON_WORDS).map(([code, { happened }]) => ({
+  value: code,
+  label: happened,
+}));
+
+function useSayShown(asked: string, shown: string | undefined) {
+  const announce = useStatusAnnouncer();
+  const spoken = useRef<string>(null);
+
+  useEffect(() => {
+    if (shown === undefined || spoken.current === asked) {
+      return;
+    }
+
+    if (spoken.current !== null) {
+      announce("");
+      announce(shown);
+    }
+
+    spoken.current = asked;
+  }, [announce, asked, shown]);
+}
+
 function useSearch() {
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setSearch(typed.trim());
+      setSearch(typed.replaceAll(/\p{Surrogate}/gu, "").trim());
     }, SEARCH_WAIT_MS);
 
     return () => {
@@ -113,44 +143,81 @@ function filterOf(
   return filter;
 }
 
-const withContested = (
+const reasonNames = (
+  reasons: NonNullable<RowsAnswer["reasons"]>,
+  chosen: string | null,
+) => {
+  const known = reasons.map(({ code, happened }) => ({
+    value: code,
+    label: happened,
+  }));
+
+  return known.some(({ value }) => value === chosen)
+    ? known
+    : [...known, ...REASONS.filter(({ value }) => value === chosen)];
+};
+
+function withContested(
   rows: readonly ReviewRow[],
-  contested: ReadonlyMap<number, ReviewRow>,
+  contested: Decisions["contested"],
   group: RowGroup,
-) =>
-  [
-    ...rows.filter(({ row }) => !contested.has(row)),
-    ...[...contested.values()].filter((row) => row.group === group),
-  ].sort((first, second) => first.row - second.row);
+  { reason, search }: Pick<RowsWanted, "reason" | "search">,
+) {
+  const found = new Set(rows.map(({ row }) => row));
+
+  const shown = [...contested.values()].flatMap(({ row }) =>
+    row.group === group &&
+    (found.has(row.row) ||
+      (search === undefined &&
+        (reason === undefined || row.reason?.code === reason)))
+      ? [row]
+      : [],
+  );
+
+  const replaced = new Set(shown.map(({ row }) => row));
+
+  return [...rows.filter(({ row }) => !replaced.has(row)), ...shown].sort(
+    (first, second) => first.row - second.row,
+  );
+}
+
+const rowOf = (element: Element) => {
+  const row = element
+    .closest("li:has([data-row])")
+    ?.querySelector<HTMLElement>("[data-row]")?.dataset.row;
+
+  return row === undefined ? null : Number(row);
+};
 
 export function GroupRows({
   view,
-  planRevision,
   group,
   label,
   address,
   heading,
+  counted,
   decisions,
   refresh,
+  readImportAgain,
 }: {
   view: ImportAnswer;
-  planRevision: number;
   group: RowGroup;
   label: string;
   address: ReviewAddress;
   heading: RefObject<HTMLHeadingElement | null>;
+  counted: boolean;
   decisions: Decisions;
   refresh: () => Promise<void>;
+  readImportAgain: () => Promise<object>;
 }) {
-  const announce = useStatusAnnouncer();
   const section = useRef<HTMLElement>(null);
   const { typed, search, setTyped } = useSearch();
-  const { reason, open } = address;
+  const { reason, open, showEveryReason } = address;
   const { hidden } = view;
 
   const filter = filterOf(address, search);
   const filtered = Object.keys(filter).length > 0;
-  const wanted = { planRevision, group };
+  const wanted = { planRevision: decisions.planRevision, group };
 
   const pages = useRowPages({
     queryKey: [...rowsKey(view.id, hidden), wanted, filter],
@@ -167,62 +234,103 @@ export function GroupRows({
   });
 
   const source = filtered ? whole : pages;
-
   const reasons = (filtered ? whole.data : pages.data?.pages[0])?.reasons ?? [];
 
-  const rows = withContested(
-    pages.data?.pages.flatMap((page) => page.rows) ?? [],
-    decisions.contested,
-    group,
-  );
-
-  const settled = pages.data !== undefined && !pages.isPlaceholderData;
-  const shown = settled ? rowsShown(rows.length, pages.hasNextPage) : undefined;
-  const asked = `${JSON.stringify(filter)}/${pages.data?.pages.length ?? 0}`;
-  const spoken = useRef<string>(null);
+  const withoutRows =
+    reason !== null &&
+    whole.isSuccess &&
+    !whole.isFetching &&
+    !reasons.some(({ code }) => code === reason);
 
   useEffect(() => {
-    if (shown === undefined || spoken.current === asked) {
-      return;
+    if (withoutRows) {
+      showEveryReason();
     }
+  }, [showEveryReason, withoutRows]);
 
-    if (spoken.current !== null) {
-      announce("");
-      announce(shown);
+  const withdrawn = isWithdrawn(pages.error) || isWithdrawn(whole.error);
+
+  useEffect(() => {
+    if (withdrawn) {
+      runDetached(readImportAgain());
     }
+  }, [readImportAgain, withdrawn]);
 
-    spoken.current = asked;
-  }, [announce, asked, shown]);
+  const rows = withdrawn
+    ? []
+    : withContested(
+        pages.data?.pages.flatMap((page) => page.rows) ?? [],
+        decisions.contested,
+        group,
+        filter,
+      );
+
+  const settled =
+    pages.data !== undefined && !pages.isPlaceholderData && !withdrawn;
+
+  const last = decisions.last?.group === group ? decisions.last : undefined;
+
+  const wasSaved =
+    isUnknownOutcome(decisions.error) &&
+    last?.row !== undefined &&
+    settled &&
+    !pages.isFetching &&
+    !rows.some(({ row }) => row === last.row);
+
+  const problem = last === undefined || wasSaved ? null : decisions.error;
+  const shown = settled ? rowsShown(rows.length, pages.hasNextPage) : undefined;
+  const asked = `${JSON.stringify(filter)}/${pages.data?.pages.length ?? 0}`;
+  useSayShown(asked, shown);
 
   const { move } = decisions;
   const moved = useRef(move.turn);
+  const focused = useRef<number>(null);
+  const listed = rows.map(({ row }) => row).join(",");
 
   useEffect(() => {
-    if (moved.current === move.turn) {
+    const lost =
+      document.activeElement === document.body ? focused.current : null;
+
+    const from = moved.current === move.turn ? lost : move.from;
+    moved.current = move.turn;
+
+    if (from === null) {
       return;
     }
 
-    moved.current = move.turn;
-
     const waiting =
-      group === "needs_decision"
-        ? [
-            ...(section.current?.querySelectorAll<HTMLElement>("[data-row]") ??
-              []),
-          ].filter(({ dataset }) => Number(dataset.row) !== move.from)
+      group === "needs_decision" && listed !== ""
+        ? listed
+            .split(",")
+            .map(Number)
+            .filter((row) => row !== from)
         : [];
 
-    const next =
-      waiting.find(({ dataset }) => Number(dataset.row) > move.from) ??
-      waiting[0] ??
-      heading.current;
+    const next = waiting.find((row) => row > from) ?? waiting[0];
 
-    next?.focus();
-  }, [group, heading, move]);
+    const place =
+      next === undefined
+        ? heading.current
+        : section.current?.querySelector<HTMLElement>(`[data-row="${next}"]`);
+
+    place?.focus();
+  }, [group, heading, listed, move]);
+
+  const collisionOf = ({ row }: ReviewRow) => {
+    const collision = decisions.contested.get(row);
+
+    return collision?.row.group === group ? collision : undefined;
+  };
 
   return (
     <section
       ref={section}
+      onFocusCapture={({ target }) => {
+        focused.current = rowOf(target);
+      }}
+      onBlurCapture={() => {
+        focused.current = null;
+      }}
       aria-labelledby={`group-${group}`}
       className="flex flex-col gap-4"
     >
@@ -237,15 +345,16 @@ export function GroupRows({
       {group === "needs_fixing" ? (
         <p className="text-sm">{REVIEW_WORDS.fixInFile}</p>
       ) : null}
-      {decisions.said === undefined ? null : (
-        <p className="text-sm font-medium">{decisions.said}</p>
+      {last?.said === undefined ? null : (
+        <p className="text-sm font-medium">{last.said}</p>
       )}
       {group === "needs_decision" ? (
         <ReasonActions
           reasons={reasons.filter(
             ({ code }) => reason === null || code === reason,
           )}
-          current={source.isSuccess && !source.isFetching}
+          current={counted && source.isSuccess && !source.isFetching}
+          seenRevision={view.revision}
           decisions={decisions}
         />
       ) : null}
@@ -268,10 +377,7 @@ export function GroupRows({
               <Filter
                 label={REVIEW_WORDS.reason}
                 every={REVIEW_WORDS.everyReason}
-                options={reasons.map(({ code, happened }) => ({
-                  value: code,
-                  label: happened,
-                }))}
+                options={reasonNames(reasons, reason)}
                 value={reason}
                 onChange={(chosen) => {
                   open(group, chosen === undefined ? {} : { reason: chosen });
@@ -300,16 +406,14 @@ export function GroupRows({
       {shown === undefined ? null : (
         <p className="text-sm text-muted-foreground">{shown}</p>
       )}
-      <Problem
-        error={decisions.error}
-        otherwise={changeProblem(decisions.error)}
-      />
+      <Problem error={problem} otherwise={changeProblem(problem)} />
       <RowList label={label} pages={pages} rows={rows} refetch={refresh}>
         {(row) => (
           <ReviewRowDetail
             row={row}
             hidden={hidden}
-            contested={decisions.contested.has(row.row)}
+            collision={collisionOf(row)}
+            current={!pages.isPlaceholderData}
             decisions={decisions}
           />
         )}

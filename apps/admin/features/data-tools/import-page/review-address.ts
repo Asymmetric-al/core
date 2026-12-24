@@ -25,6 +25,14 @@ export function useReviewAddress() {
     history: "push",
   });
 
+  const clear = useCallback(() => {
+    runDetached(write(null, { history: "replace" }));
+  }, [write]);
+
+  const showEveryReason = useCallback(() => {
+    runDetached(write({ reason: null }, { history: "replace" }));
+  }, [write]);
+
   const open = useCallback(
     (
       wanted: RowGroup,
@@ -46,6 +54,8 @@ export function useReviewAddress() {
     reason: group === "needs_decision" ? reason : null,
     problem: group === "needs_fixing" ? problem : null,
     open,
+    clear,
+    showEveryReason,
   };
 }
 

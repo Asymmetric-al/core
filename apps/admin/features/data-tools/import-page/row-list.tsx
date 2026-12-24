@@ -87,9 +87,11 @@ export function RowList<Row extends { readonly row: number }>({
           variant="outline"
           size="sm"
           className="self-start"
-          aria-disabled={pages.isFetchingNextPage ? true : undefined}
+          aria-disabled={pages.isFetching ? true : undefined}
           onClick={() => {
-            runDetached(pages.fetchNextPage());
+            if (!pages.isFetching) {
+              runDetached(pages.fetchNextPage());
+            }
           }}
         >
           {REVIEW_WORDS.showMore}

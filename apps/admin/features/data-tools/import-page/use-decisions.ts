@@ -12,8 +12,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { decideRows, importKey, refusalOf, rowsKey } from "./import-api";
-import type { Offered, ReviewRow } from "./import-api";
+import { decideRows, importScope, refusalOf, rowsKey } from "./import-api";
+import type { Offered, ReviewRow, RowGroup } from "./import-api";
 import { useImportChange } from "./use-import-change";
 
 import { runDetached } from "@/lib/detached";
@@ -23,45 +23,67 @@ interface Move {
   readonly from: number;
 }
 
+interface Contested {
+  readonly row: ReviewRow;
+  readonly yours: boolean;
+}
+
+interface Last {
+  readonly group: RowGroup;
+  readonly row?: number;
+  readonly said?: string;
+}
+
+export interface Question {
+  readonly reason: string;
+  readonly choice: Offered["choice"];
+  readonly planRevision: number;
+  readonly seenRevision: number;
+}
+
 const FIRST_MOVE: Move = { turn: 0, from: 0 };
+
+const NONE: ReadonlyMap<number, Contested> = new Map();
 
 export function useDecisions({
   view,
-  planRevision,
+  hold,
   refresh,
+  countAgain,
 }: {
   view: ImportAnswer;
-  planRevision: number;
+  hold: () => void;
   refresh: () => Promise<void>;
+  countAgain: () => Promise<void>;
 }) {
   const client = useQueryClient();
   const announce = useStatusAnnouncer();
-  const [savedRevision, setSavedRevision] = useState(0);
   const [move, setMove] = useState(FIRST_MOVE);
-  const [said, setSaid] = useState<string>();
+  const [last, setLast] = useState<Last>();
 
-  const [contested, setContested] = useState<ReadonlyMap<number, ReviewRow>>(
-    new Map(),
-  );
+  const planRevision = view.plan?.revision ?? 0;
+  const shownNow = `${planRevision}/${view.hidden}`;
+
+  const [collisions, setCollisions] = useState({ at: shownNow, rows: NONE });
+  const contested = collisions.at === shownNow ? collisions.rows : NONE;
 
   const change = useImportChange<DecidedAnswer>({
-    onSaved: ({ revision }) => {
-      setSavedRevision(revision);
-    },
-    onOutOfDate: async () => {
-      runDetached(refresh());
-      await Promise.resolve();
+    onFailed: () => {
+      runDetached(countAgain());
     },
   });
+
+  const say = (words: string) => {
+    announce("");
+    announce(words);
+  };
 
   const goOn = (from: number) => {
     setMove(({ turn }) => ({ turn: turn + 1, from }));
   };
 
   const takeOut = async (isTaken: (row: ReviewRow) => boolean) => {
-    await client.cancelQueries({
-      queryKey: importKey(view.id, view.hidden),
-    });
+    await client.cancelQueries({ queryKey: importScope(view.id) });
     client.setQueriesData<InfiniteData<RowsAnswer>>(
       { queryKey: rowsKey(view.id, view.hidden) },
       (known) =>
@@ -76,11 +98,11 @@ export function useDecisions({
   };
 
   const settle = (row: number) => {
-    setContested((known) => {
-      const left = new Map(known);
+    setCollisions(({ at, rows }) => {
+      const left = new Map(rows);
       left.delete(row);
 
-      return left;
+      return { at, rows: left };
     });
   };
 
@@ -90,7 +112,8 @@ export function useDecisions({
     }
 
     const seenDecision = row.decision?.id ?? null;
-    setSaid(undefined);
+    hold();
+    setLast({ group: row.group, row: row.row });
     change.mutate({
       same: `row/${planRevision}/${row.row}/${choice}/${seenDecision}`,
       carryOut: async (operationId) => {
@@ -106,8 +129,8 @@ export function useDecisions({
           await takeOut((each) => each.row === row.row);
           settle(row.row);
           goOn(row.row);
-          announce(rowDecided(row.row, label));
-          runDetached(refresh());
+          say(rowDecided(row.row, label));
+          runDetached(countAgain());
 
           return saved;
         } catch (error) {
@@ -115,9 +138,15 @@ export function useDecisions({
             error instanceof Error ? refusalOf(error)?.present : undefined;
 
           if (present !== undefined) {
-            setContested((known) =>
-              new Map(known).set(row.row, { ...row, decision: present }),
-            );
+            const { yours, ...decision } = present;
+
+            setCollisions(({ at, rows }) => ({
+              at: shownNow,
+              rows: new Map(at === shownNow ? rows : NONE).set(row.row, {
+                row: { ...row, decision },
+                yours,
+              }),
+            }));
           }
 
           throw error;
@@ -134,26 +163,25 @@ export function useDecisions({
     await refresh();
   };
 
-  const refreshThenGoOn = async () => {
-    await refresh();
+  const countThenGoOn = async () => {
+    await countAgain();
     goOn(0);
   };
 
-  const decideReason = (reason: string, { choice }: Offered) => {
+  const decideReason = (question: Question) => {
     if (change.isPending) {
       return;
     }
 
-    setSaid(undefined);
+    const { reason, choice, seenRevision } = question;
+    hold();
+    setLast({ group: "needs_decision" });
     change.mutate({
-      same: `reason/${planRevision}/${reason}/${choice}/${view.revision}`,
+      same: `reason/${question.planRevision}/${reason}/${choice}/${seenRevision}`,
       carryOut: async (operationId) => {
         const saved = await decideRows(view.id, {
+          ...question,
           operationId: operationId(0),
-          planRevision,
-          choice,
-          reason,
-          seenRevision: view.revision,
         });
 
         await takeOut(
@@ -163,10 +191,10 @@ export function useDecisions({
             each.choices?.some((offered) => offered.choice === choice) === true,
         );
 
-        const words = reasonDecided(saved);
-        setSaid(words);
-        announce(words);
-        runDetached(refreshThenGoOn());
+        const said = reasonDecided(saved);
+        setLast({ group: "needs_decision", said });
+        say(said);
+        runDetached(countThenGoOn());
 
         return saved;
       },
@@ -176,14 +204,20 @@ export function useDecisions({
   return {
     contested,
     move,
-    said,
+    last,
+    planRevision,
     busy: change.isPending,
-    counted: view.revision >= savedRevision,
     error: refusalOf(change.error)?.present === undefined ? change.error : null,
     decideRow,
     decideReason,
     keepTheirs: (row: ReviewRow) => {
       runDetached(keepTheirs(row));
+    },
+    leave: () => {
+      if (!change.isPending) {
+        setLast(undefined);
+        change.reset();
+      }
     },
   };
 }

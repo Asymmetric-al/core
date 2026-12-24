@@ -6,7 +6,7 @@ import {
   rowsToFix,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { GroupCounts } from "./group-counts";
 import { GroupLink } from "./group-link";
@@ -14,9 +14,9 @@ import { GroupRows } from "./group-rows";
 import { confirmImport } from "./import-api";
 import type { RowGroup } from "./import-api";
 import { SubmitButton } from "./parts";
-import { useReviewAddress } from "./review-address";
+import type { ReviewAddress } from "./review-address";
 import type { StepProps } from "./step-props";
-import { useDecisions } from "./use-decisions";
+import type { Decisions } from "./use-decisions";
 
 const IN_THE_WAY = [
   ["needs_fixing", rowsToFix],
@@ -71,11 +71,13 @@ function NoConfirm({
       <p className="font-medium">
         {plan.new === 0 ? FILE_WORDS.noRows : REVIEW_WORDS.noRun}
       </p>
-      <p className="text-muted-foreground">
-        {plan.new === 0
-          ? FILE_WORDS.noRowsNextStep
-          : REVIEW_WORDS.noRunNextStep}
-      </p>
+      {plan.new === 0 && onOpen === undefined ? null : (
+        <p className="text-muted-foreground">
+          {plan.new === 0
+            ? FILE_WORDS.noRowsNextStep
+            : REVIEW_WORDS.noRunNextStep}
+        </p>
+      )}
     </div>
   );
 }
@@ -85,52 +87,69 @@ export function ReviewStep({
   plan,
   busy,
   change,
+  address,
+  replaced,
+  checkedAgain,
+  counted,
+  decisions,
   refresh,
+  readImportAgain,
   outOfDate,
   onCheck,
   onReplace,
 }: StepProps & {
   plan: Plan;
+  address: ReviewAddress;
+  replaced: boolean;
+  checkedAgain: boolean;
+  counted: boolean;
+  decisions: Decisions;
   refresh: () => Promise<void>;
+  readImportAgain: () => Promise<object>;
   outOfDate: boolean;
   onCheck: () => void;
   onReplace: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const address = useReviewAddress();
-
-  const decisions = useDecisions({
-    view,
-    planRevision: plan.revision,
-    refresh,
-  });
-
+  const [opened, setOpened] = useState<RowGroup | null>(null);
   const mayOpen = view.prepared !== null;
-  const group = mayOpen ? address.group : null;
-  const label = view.groups.find((each) => each.group === group)?.label;
+  const wanted = mayOpen && !replaced ? address.group : null;
+  const found = view.groups.find((each) => each.group === wanted);
+
+  if (found !== undefined && found.rows > 0 && opened !== wanted) {
+    setOpened(wanted);
+  }
+
+  const isOpen = found !== undefined && (found.rows > 0 || opened === wanted);
+  const group = isOpen ? found.group : null;
   const shown = useRef(group);
+  const { leave } = decisions;
 
   useEffect(() => {
     if (shown.current !== group) {
       shown.current = group;
+      leave();
       heading.current?.focus();
     }
-  }, [group]);
+  }, [group, leave]);
 
   const open = mayOpen
-    ? (wanted: RowGroup) => {
-        address.open(wanted);
+    ? (chosen: RowGroup) => {
+        address.open(chosen);
 
-        if (wanted === group) {
+        if (chosen === group) {
           heading.current?.focus();
         }
       }
     : undefined;
 
-  const waits = busy || decisions.busy || !decisions.counted;
+  const waits = busy || decisions.busy || !counted;
 
   return (
     <div className="flex max-w-4xl flex-col gap-6">
+      {checkedAgain && group === null ? (
+        <p className="text-sm font-medium">{REVIEW_WORDS.checkedAgain}</p>
+      ) : null}
       <GroupCounts
         groups={view.groups}
         rows={plan.rows}
@@ -163,7 +182,7 @@ export function ReviewStep({
             </SubmitButton>
           </form>
         )}
-        {outOfDate ? (
+        {outOfDate && mayOpen ? (
           <Button type="button" variant="outline" onClick={onCheck}>
             {REVIEW_WORDS.checkAgain}
           </Button>
@@ -174,17 +193,18 @@ export function ReviewStep({
           </Button>
         ) : null}
       </div>
-      {group === null || label === undefined ? null : (
+      {group === null || found === undefined ? null : (
         <GroupRows
-          key={group}
+          key={`${group}/${view.hidden}`}
           view={view}
-          planRevision={plan.revision}
           group={group}
-          label={label}
+          label={found.label}
           address={address}
           heading={heading}
+          counted={counted}
           decisions={decisions}
           refresh={refresh}
+          readImportAgain={readImportAgain}
         />
       )}
     </div>

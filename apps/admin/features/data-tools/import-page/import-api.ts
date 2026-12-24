@@ -8,6 +8,7 @@ import {
   refusalAnswer,
   rowsAnswer,
   savedAnswer,
+  SEARCH_HEADER,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
   RefusalAnswer,
@@ -29,8 +30,11 @@ const ROUTE = "/api/admin/data-tools";
 const importRoute = (importId: string) =>
   `${ROUTE}/imports/${encodeURIComponent(importId)}`;
 
+export const importScope = (importId: string) =>
+  ["data-tools", "import", importId] as const;
+
 export const importKey = (importId: string, hidden: boolean) =>
-  ["data-tools", "import", importId, { hidden }] as const;
+  [...importScope(importId), { hidden }] as const;
 
 export const rowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "rows"] as const;
@@ -41,9 +45,10 @@ const read = async <Schema extends z.ZodType>(
   address: string,
   schema: Schema,
   signal: AbortSignal,
+  headers: Readonly<Record<string, string>> = {},
 ): Promise<z.output<Schema>> =>
   await writeRouteWithRefusal(
-    () => ownApiFetch(address, { signal }),
+    () => ownApiFetch(address, { signal, headers }),
     schema,
     refusalAnswer,
     { refused: PAGE_WORDS.notLoaded, unknown: PAGE_WORDS.notLoaded },
@@ -130,7 +135,7 @@ export interface RowsWanted {
 
 export async function readRows(
   importId: string,
-  { planRevision, ...wanted }: RowsWanted,
+  { planRevision, search, ...wanted }: RowsWanted,
   afterRow: number,
   signal: AbortSignal,
 ) {
@@ -144,6 +149,7 @@ export async function readRows(
     `${importRoute(importId)}/rows?${query}`,
     rowsAnswer,
     signal,
+    search === undefined ? {} : { [SEARCH_HEADER]: encodeURIComponent(search) },
   );
 }
 
