@@ -291,7 +291,10 @@ export async function readLinkedSiteHosts(
   siteId: string,
   links: readonly string[],
   publishHosts: ReadonlySet<string>,
-): Promise<ReadonlySet<string>> {
+): Promise<{
+  siteHosts: ReadonlySet<string>;
+  uncheckedHosts: ReadonlySet<string>;
+}> {
   const linked = new Set(
     links.flatMap((href) => {
       const { host } = inspectCoreAddressCandidate(href);
@@ -311,17 +314,20 @@ export async function readLinkedSiteHosts(
     })),
   );
 
-  return new Set(
-    answers.flatMap(({ host, admission }) => {
-      if (admission.kind === "unavailable") {
-        throw new Error("Core could not check the Site of a linked name.");
-      }
-
-      return admission.kind === "admitted" && admission.siteId === siteId
-        ? [host]
-        : [];
-    }),
-  );
+  return {
+    siteHosts: new Set(
+      answers.flatMap(({ host, admission }) =>
+        admission.kind === "admitted" && admission.siteId === siteId
+          ? [host]
+          : [],
+      ),
+    ),
+    uncheckedHosts: new Set(
+      answers.flatMap(({ host, admission }) =>
+        admission.kind === "unavailable" ? [host] : [],
+      ),
+    ),
+  };
 }
 
 export async function readLiveSitePages(

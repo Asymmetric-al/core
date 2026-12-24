@@ -66,6 +66,7 @@ export async function setScenario(
     permissions: [...PERSONAS[persona].permissions],
     switches: await switchesWith(["people_import"]),
     failImportRead: false,
+    startedImport: null,
     ...changes,
   };
 

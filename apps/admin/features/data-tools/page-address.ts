@@ -6,7 +6,7 @@ import { bindDataTools } from "@/features/data-tools/bindings";
 import type { BindDataTools, ReadCookie } from "./binding-types";
 import { openDataTools } from "./open-data-tools";
 import type { OpenedDataTools } from "./open-data-tools";
-import { DATA_TOOLS_TABS } from "./tabs";
+import { DATA_TOOLS_TABS, NEW_IMPORT_ADDRESS } from "./tabs";
 
 export const GRANTED_PAGES = "/granted";
 export const UNKNOWN_PAGE = "/_unknown-page";
@@ -21,12 +21,18 @@ const withoutTrailingSlash = (pathname: string) =>
 
 async function isKnown(
   pathname: string,
-  { area, binding, subject }: OpenedDataTools,
+  { area, binding, decision, subject }: OpenedDataTools,
 ): Promise<boolean> {
   const tabs = [...DATA_TOOLS_TABS, ...(binding.addedTabs ?? [])];
 
   if (pathname === ROOT || tabs.some(({ href }) => href === pathname)) {
     return true;
+  }
+
+  if (pathname === NEW_IMPORT_ADDRESS) {
+    return (
+      decision.state === "open" && decision.held.includes("imports.prepare")
+    );
   }
 
   const importId = /^\/data-tools\/imports\/([^/]+)$/.exec(pathname)?.[1];

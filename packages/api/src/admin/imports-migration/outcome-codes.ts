@@ -117,6 +117,11 @@ export const OUTCOMES = {
     reason: "This file is larger than we can take.",
     nextStep: "Split the file into smaller files.",
   },
+  file_incomplete: {
+    status: 422,
+    reason: "We didn't receive the whole file.",
+    nextStep: "Choose the file again.",
+  },
   file_type_not_readable: {
     status: 415,
     reason: "We can't read this type of file yet.",

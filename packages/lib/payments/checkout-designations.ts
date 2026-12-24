@@ -1,4 +1,7 @@
-import { sanitizePublicCmsHref } from "../cms/public-page";
+import {
+  PERMANENT_PUBLIC_PAGE_SEGMENTS,
+  sanitizePublicCmsHref,
+} from "../cms/public-page";
 
 type CheckoutHrefInput = {
   amount?: number | string | null;
@@ -24,6 +27,8 @@ export type CoreAddressReferences = {
 
 export type CoreAddressCandidate = CoreAddressReferences & {
   host: string | null;
+  pathname: string | null;
+  segments: string[];
   internalPagePaths: string[];
   unreadable: boolean;
 };
@@ -78,32 +83,9 @@ const LOCALE_SEGMENT_RE = /^[a-z]{2}(?:-[a-z0-9]{2,8})?$/i;
 const APP_BASE_PREFIX_SET = new Set(["admin", "missionary"]);
 const SAFE_PAGE_SEGMENT_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-export const NON_PAGE_FIRST_SEGMENTS: ReadonlySet<string> = new Set([
-  "_next",
-  "admin",
-  "api",
-  "auth",
-  "care",
-  "checkout",
-  "cookies",
-  "donor-dashboard",
-  "forgot-password",
-  "funds",
-  "help",
-  "invite",
-  "lang",
-  "login",
-  "maplibre",
-  "missionary",
-  "no-access",
-  "privacy",
-  "projects",
-  "register",
-  "sign",
-  "terms",
-  "web-studio",
-  "workers",
-]);
+export const NON_PAGE_FIRST_SEGMENTS: ReadonlySet<string> = new Set(
+  PERMANENT_PUBLIC_PAGE_SEGMENTS.filter((segment) => segment !== "home"),
+);
 
 const RELATIVE_BASE = "https://core-relative.invalid";
 const LINK_TAB_OR_NEWLINE_RE = /[\t\n\r]+/g;
@@ -425,6 +407,8 @@ export function inspectCoreAddressCandidate(
 ): CoreAddressCandidate {
   const empty: CoreAddressCandidate = {
     host: null,
+    pathname: null,
+    segments: [],
     internalPagePaths: [],
     workerIds: [],
     fundIds: [],
@@ -516,6 +500,8 @@ export function inspectCoreAddressCandidate(
 
   return {
     host,
+    pathname: parsed.pathname,
+    segments,
     internalPagePaths:
       parsed.pathname === "/index" || parsed.pathname === "/index/"
         ? ["/"]
@@ -593,33 +579,57 @@ export function readCoreLinkTargets(
   };
 }
 
+function readOpenedPageAddress(pathname: string): string {
+  const requested = pathname
+    .replaceAll(/\/{2,}/g, "/")
+    .replace(/(?<=.)\/$/, "");
+
+  if (requested === "/index") {
+    return "/";
+  }
+
+  const address = requested.split("/").map(safeDecodeSegment).join("/");
+
+  if (address === "/home") {
+    return "/";
+  }
+
+  return address === "/index" || /\s/.test(address) ? pathname : address;
+}
+
 export function readLinkedPageAddress(
   href: string | null | undefined,
   siteHosts: ReadonlySet<string>,
+  isKeptAddress: (address: string) => boolean = () => false,
 ): string | null {
-  const { host, internalPagePaths } = inspectCoreAddressCandidate(href);
+  const { host, pathname, segments, internalPagePaths } =
+    inspectCoreAddressCandidate(href);
+
+  return pathname === null ||
+    (internalPagePaths.length === 0 &&
+      !isKeptAddress(`/${segments.join("/")}`.toLowerCase())) ||
+    (host !== null && !siteHosts.has(host))
+    ? null
+    : readOpenedPageAddress(pathname);
+}
+
+export function opensGivingList(
+  href: string,
+  { siteHosts, pagePath }: { siteHosts: ReadonlySet<string>; pagePath: string },
+): boolean {
+  const link = stripLinkControls(href);
+  const cut = link.indexOf("#");
 
   if (
-    !href ||
-    internalPagePaths.length === 0 ||
-    (host !== null && !siteHosts.has(host))
+    cut === -1 ||
+    safeDecodeSegment(link.slice(cut + 1)) !== "support-our-ministry"
   ) {
-    return null;
+    return false;
   }
 
-  const { pathname } = new URL(stripLinkControls(href), RELATIVE_BASE);
-
-  const written = `/${pathname
-    .split("/")
-    .map((segment) => safeDecodeSegment(segment).trim())
-    .filter(Boolean)
-    .join("/")}`;
-
-  if (written !== written.toLowerCase()) {
-    return written;
-  }
-
-  return written === "/home" || written === "/index" ? "/" : written;
+  return (
+    (cut === 0 ? pagePath : readLinkedPageAddress(link, siteHosts)) === "/"
+  );
 }
 
 export function extractCoreAddressReferences(
