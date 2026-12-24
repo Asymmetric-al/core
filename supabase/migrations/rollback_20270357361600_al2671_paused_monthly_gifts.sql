@@ -1,4 +1,4 @@
--- Down for 20270357361000_al2671_paused_monthly_gifts.sql.
+-- Down for 20270357361600_al2671_paused_monthly_gifts.sql.
 -- Restores the four functions as they were before that file and drops
 -- private.recurring_provider_paused. No row was written. Both releases of the
 -- application work with either text, so it can run before or after an
