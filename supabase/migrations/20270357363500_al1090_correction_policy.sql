@@ -163,7 +163,6 @@ DECLARE
   v_contract INTEGER;
   v_refund_role TEXT;
   v_dispute_role TEXT;
-  v_native BOOLEAN := pg_catalog.jsonb_exists(p_choices, 'native_books');
 BEGIN
   SELECT c.contract_version
     INTO v_contract
@@ -288,8 +287,8 @@ BEGIN
   v_dispute_role := CASE p_choices ->> 'lost_disputes'
     WHEN 'separate_reduction_line' THEN 'dispute' ELSE 'contribution_income' END;
 
-  content := (pg_catalog.jsonb_build_object(
-    'rules_version', CASE WHEN v_native THEN 3 ELSE 2 END,
+  content := pg_catalog.jsonb_build_object(
+    'rules_version', 2,
     'source_family', p_source_family,
     'contract_version', v_contract,
     'choices', p_choices,
@@ -370,21 +369,15 @@ BEGIN
       'gift_toward_missionary', 'gift_in_kind', 'gift_outside_online_processor', 'gift_in_other_currency',
       'gift_dated_before_the_books', 'gift_dated_in_a_closed_period',
       'exchange_payment', 'processor_fee', 'dispute_fee', 'payout'
-    ) OPERATOR(pg_catalog.-) CASE WHEN v_native THEN 'gift_toward_missionary' ELSE '' END,
-    'acceptance', CASE WHEN v_native
+    ),
+    'acceptance', CASE WHEN pg_catalog.jsonb_exists(p_choices, 'native_books')
       THEN 'Our organization and its accountant decide how our books are kept. '
         'We confirm these rules for our gifts and for our books in Asym. '
         'Asym applies the rules and does not certify them.'
       ELSE 'Our organization and its accountant decide how our books are kept. '
         'We confirm these rules for our gifts. Asym applies the rules and does not certify them.'
       END
-  ) || CASE WHEN v_native
-         THEN pg_catalog.jsonb_build_object(
-           'gift_toward_missionary', pg_catalog.jsonb_build_object(
-             'fund', 'program_fund_of_the_mapping_version',
-             'line_names', 'support_assignment',
-             'donor_preference_alone', 'restricts_nothing'))
-         ELSE '{}'::JSONB END)::TEXT;
+  )::TEXT;
 END;
 $$;
 

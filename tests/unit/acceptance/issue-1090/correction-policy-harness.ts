@@ -22,6 +22,9 @@ import {
 import { asGuard } from "../issue-3702/chart-of-accounts-harness";
 import type { Org } from "../issue-3702/chart-of-accounts-harness";
 
+export const CORRECTION_MIGRATION =
+  "20270357363500_al1090_correction_policy.sql";
+
 export const CORRECTIONS = "corrections";
 
 export const HARD_CLOSED_ANSWERS = [
