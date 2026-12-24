@@ -312,35 +312,39 @@ function CareProfileContent({ id }: { id: string }) {
       description={`${personnel.nameMissing ? "Name not set · " : ""}${personnel.role} · ${personnel.location}`}
       density="compact"
       actions={<PersonnelProfileActions personnel={personnel} />}
-      contentClassName="flex flex-col gap-6"
     >
-      <WorkerEmergencyBanner personnelId={id} />
-      <div className="grid items-start gap-6 xl:grid-cols-3">
-        <div className="flex min-w-0 flex-col gap-6 xl:col-start-3 xl:row-start-1">
-          <CareDetailsCard
-            personnel={personnel}
-            activities={activities}
-            requirements={requirements}
-            moreSchedules={history.requirements.hasMore}
-            openGoalCount={data.openGoalCount}
-          />
-          <div className="hidden xl:block">
+      <div className="flex flex-col gap-6">
+        <WorkerEmergencyBanner personnelId={id} />
+        <div className="grid items-start gap-6 xl:grid-cols-3">
+          <div className="flex min-w-0 flex-col gap-6 xl:col-start-3 xl:row-start-1">
+            <CareDetailsCard
+              personnel={personnel}
+              activities={activities}
+              requirements={requirements}
+              moreSchedules={history.requirements.hasMore}
+              openGoalCount={data.openGoalCount}
+            />
+            <div className="hidden xl:block">
+              <CareAssignmentCard personnel={personnel} />
+            </div>
+          </div>
+          <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-start-1">
+            <PersonnelProfile
+              personnel={personnel}
+              activities={activities}
+              privateNotes={[
+                ...data.privateNotes,
+                ...history.privateNotes.items,
+              ]}
+              goals={[...data.goals, ...history.goals.items]}
+              requirements={requirements}
+              history={history}
+              partialNeeds={Boolean(data.next.goals ?? data.next.requirements)}
+            />
+          </div>
+          <div className="min-w-0 xl:hidden">
             <CareAssignmentCard personnel={personnel} />
           </div>
-        </div>
-        <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-start-1">
-          <PersonnelProfile
-            personnel={personnel}
-            activities={activities}
-            privateNotes={[...data.privateNotes, ...history.privateNotes.items]}
-            goals={[...data.goals, ...history.goals.items]}
-            requirements={requirements}
-            history={history}
-            partialNeeds={Boolean(data.next.goals ?? data.next.requirements)}
-          />
-        </div>
-        <div className="min-w-0 xl:hidden">
-          <CareAssignmentCard personnel={personnel} />
         </div>
       </div>
     </PageShell>

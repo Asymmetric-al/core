@@ -103,10 +103,11 @@ function MemberCareDashboardContent() {
           Open directory
         </Link>
       }
-      contentClassName="flex flex-col gap-6"
     >
-      <EmergencyReviews />
-      {content}
+      <div className="flex flex-col gap-6">
+        <EmergencyReviews />
+        {content}
+      </div>
     </PageShell>
   );
 }

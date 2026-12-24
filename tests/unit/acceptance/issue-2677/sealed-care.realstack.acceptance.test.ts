@@ -201,7 +201,7 @@ async function run(
     const all =
       opts.schema === "tenant_guard"
         ? [id[opts.tenant ?? PEOPLE[who][0]], ...args]
-        : args;
+        : [...args];
 
     const result = await db.query(
       `select ${opts.schema ?? "public"}.${fn}(${all.map((_, index) => `$${index + 1}`).join(", ")}) as r`,

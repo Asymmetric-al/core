@@ -206,34 +206,35 @@ export function SealedCaseView({ caseId }: { caseId: string }) {
     <PageShell
       title={TITLE}
       density="compact"
-      contentClassName="flex flex-col gap-6"
       actions={<CaseActions sealed={sealed} />}
     >
-      {emergencyOnly && sealed.emergency ? (
-        <EmergencyAccessBanner emergency={sealed.emergency} />
-      ) : null}
-      {sealed.can_take_over ? <TakeOver caseId={sealed.id} /> : null}
-      <CaseFacts sealed={sealed} />
-      {emergencyOnly ? null : <EmergencyReviews caseId={sealed.id} />}
-      <div className="grid items-start gap-6 xl:grid-cols-3">
-        <div className="flex min-w-0 flex-col gap-6 xl:col-start-3 xl:row-start-1">
-          <CasePeople sealed={sealed} />
-          {sealed.standing === "lead" ? <CaseLog caseId={sealed.id} /> : null}
-        </div>
-        <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-start-1">
-          <CaseNotes
-            caseId={sealed.id}
-            entries={pages.flatMap((page) => page.entries)}
-            canWrite={!emergencyOnly && sealed.closed_at === null}
-            more={{
-              has: query.hasNextPage,
-              loading: query.isFetchingNextPage,
-              failed: query.isFetchNextPageError,
-              load: () => {
-                query.fetchNextPage().catch(globalThis.reportError);
-              },
-            }}
-          />
+      <div className="flex flex-col gap-6">
+        {emergencyOnly && sealed.emergency ? (
+          <EmergencyAccessBanner emergency={sealed.emergency} />
+        ) : null}
+        {sealed.can_take_over ? <TakeOver caseId={sealed.id} /> : null}
+        <CaseFacts sealed={sealed} />
+        {emergencyOnly ? null : <EmergencyReviews caseId={sealed.id} />}
+        <div className="grid items-start gap-6 xl:grid-cols-3">
+          <div className="flex min-w-0 flex-col gap-6 xl:col-start-3 xl:row-start-1">
+            <CasePeople sealed={sealed} />
+            {sealed.standing === "lead" ? <CaseLog caseId={sealed.id} /> : null}
+          </div>
+          <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-start-1">
+            <CaseNotes
+              caseId={sealed.id}
+              entries={pages.flatMap((page) => page.entries)}
+              canWrite={!emergencyOnly && sealed.closed_at === null}
+              more={{
+                has: query.hasNextPage,
+                loading: query.isFetchingNextPage,
+                failed: query.isFetchNextPageError,
+                load: () => {
+                  query.fetchNextPage().catch(globalThis.reportError);
+                },
+              }}
+            />
+          </div>
         </div>
       </div>
     </PageShell>
