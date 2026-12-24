@@ -212,9 +212,9 @@ describe.skipIf(!ADMIN_URL)(
           [{ state: answer.state, error: "access_denied" }, "declined"],
           [answer, "replay"],
         ] as const) {
-          expect(
-            locationOf(await routes.CALLBACK(returning(query))),
-          ).toBe(`${page}${result}`);
+          expect(locationOf(await routes.CALLBACK(returning(query)))).toBe(
+            `${page}${result}`,
+          );
         }
 
         caller.select(callerOf(world.finance, "development"));

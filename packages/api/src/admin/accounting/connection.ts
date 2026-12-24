@@ -70,10 +70,7 @@ const readReturningAuth: typeof getAuthContext = async (request, options) => {
   });
 };
 
-function stepRefused(
-  operation: string,
-  result: ConnectionStepFailed,
-) {
+function stepRefused(operation: string, result: ConnectionStepFailed) {
   switch (result.outcome) {
     case "not_permitted_or_not_found": {
       return notFound();

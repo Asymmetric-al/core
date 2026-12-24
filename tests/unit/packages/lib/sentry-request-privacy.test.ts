@@ -232,7 +232,9 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     const query = `code=${code}&state=${state}&realmId=${company}`;
 
     Sentry.captureRequestError(
-      new Error(`local return fixture https://core.example.test${path}?${query}`),
+      new Error(
+        `local return fixture https://core.example.test${path}?${query}`,
+      ),
       { method: "GET", path: `/admin${path}?${query}`, headers: {} },
       { routerKind: "App Router", routePath: path, routeType: "route" },
     );

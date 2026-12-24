@@ -81,8 +81,6 @@ describe("whether this deployment can reach QuickBooks Online", () => {
   );
 
   it("can't from an address Intuit wouldn't return to", async () => {
-    await expect(
-      outsideBooks({}, "http://localhost:3999"),
-    ).resolves.toBeNull();
+    await expect(outsideBooks({}, "http://localhost:3999")).resolves.toBeNull();
   });
 });

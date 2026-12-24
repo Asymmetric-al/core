@@ -34,8 +34,7 @@ export function useConnectResult(): [ConnectResult | null, () => void] {
 export function useBeginConnection() {
   const begin = useMutation({
     mutationFn: beginConnection,
-    onSuccess: ({ authorizationUrl }) =>
-      loadDocument(authorizationUrl),
+    onSuccess: ({ authorizationUrl }) => loadDocument(authorizationUrl),
   });
 
   const { reset } = begin;

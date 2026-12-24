@@ -992,15 +992,18 @@ export function createAccountingOperationsService(
       const { provider } = outside;
       const state = randomBytes(32).toString("base64url");
 
-      const { data, error } = await database.rpc("begin_accounting_connection", {
-        p_tenant_id: context.tenantId,
-        p_legal_entity_id: scope.data.legalEntityId ?? null,
-        p_provider: provider.provider,
-        p_environment: provider.environment,
-        p_scopes: [...provider.scopes],
-        p_state_sha256: digestOf(state),
-        p_correlation_id: context.correlationId,
-      });
+      const { data, error } = await database.rpc(
+        "begin_accounting_connection",
+        {
+          p_tenant_id: context.tenantId,
+          p_legal_entity_id: scope.data.legalEntityId ?? null,
+          p_provider: provider.provider,
+          p_environment: provider.environment,
+          p_scopes: [...provider.scopes],
+          p_state_sha256: digestOf(state),
+          p_correlation_id: context.correlationId,
+        },
+      );
 
       if (error) {
         return failureOf(error);
@@ -1079,21 +1082,24 @@ export function createAccountingOperationsService(
         keys,
       );
 
-      const { data, error } = await database.rpc("stage_accounting_connection", {
-        p_tenant_id: context.tenantId,
-        p_attempt_id: attemptId,
-        p_external_id: company.id,
-        p_external_name: company.name,
-        p_external_country: company.country,
-        p_external_currency: company.currency,
-        p_sealed_credentials: sealed,
-        p_credential_key_id: keyId,
-        p_access_expires_at: credentials.accessExpiresAt.toISOString(),
-        p_refresh_expires_at: credentials.refreshExpiresAt.toISOString(),
-        p_refresh_hard_expires_at:
-          credentials.refreshHardExpiresAt?.toISOString() ?? null,
-        p_correlation_id: context.correlationId,
-      });
+      const { data, error } = await database.rpc(
+        "stage_accounting_connection",
+        {
+          p_tenant_id: context.tenantId,
+          p_attempt_id: attemptId,
+          p_external_id: company.id,
+          p_external_name: company.name,
+          p_external_country: company.country,
+          p_external_currency: company.currency,
+          p_sealed_credentials: sealed,
+          p_credential_key_id: keyId,
+          p_access_expires_at: credentials.accessExpiresAt.toISOString(),
+          p_refresh_expires_at: credentials.refreshExpiresAt.toISOString(),
+          p_refresh_hard_expires_at:
+            credentials.refreshHardExpiresAt?.toISOString() ?? null,
+          p_correlation_id: context.correlationId,
+        },
+      );
 
       if (error) {
         return failureOf(error);

@@ -91,7 +91,9 @@ export function createFakeIntuit(
     return resource === "preferences"
       ? Response.json({
           Preferences: {
-            CurrencyPrefs: { HomeCurrency: { value: company.currency ?? "USD" } },
+            CurrencyPrefs: {
+              HomeCurrency: { value: company.currency ?? "USD" },
+            },
           },
         })
       : Response.json({
