@@ -10226,13 +10226,16 @@ export type Database = {
         Row: {
           completed_at: string | null;
           created_at: string | null;
+          deleted_at: string | null;
           description: string | null;
           donor_id: string | null;
           due_date: string | null;
           id: string;
+          meaning_revision: number;
           ministry_assignment_id: string | null;
           missionary_id: string | null;
           priority: string | null;
+          row_version: number;
           sort_key: number | null;
           status: string | null;
           task_type: string | null;
@@ -10244,13 +10247,16 @@ export type Database = {
         Insert: {
           completed_at?: string | null;
           created_at?: string | null;
+          deleted_at?: string | null;
           description?: string | null;
           donor_id?: string | null;
           due_date?: string | null;
           id?: string;
+          meaning_revision?: number;
           ministry_assignment_id?: string | null;
           missionary_id?: string | null;
           priority?: string | null;
+          row_version?: number;
           sort_key?: number | null;
           status?: string | null;
           task_type?: string | null;
@@ -10261,13 +10267,16 @@ export type Database = {
         Update: {
           completed_at?: string | null;
           created_at?: string | null;
+          deleted_at?: string | null;
           description?: string | null;
           donor_id?: string | null;
           due_date?: string | null;
           id?: string;
+          meaning_revision?: number;
           ministry_assignment_id?: string | null;
           missionary_id?: string | null;
           priority?: string | null;
+          row_version?: number;
           sort_key?: number | null;
           status?: string | null;
           task_type?: string | null;
@@ -20617,13 +20626,16 @@ export type Database = {
         Returns: {
           completed_at: string | null;
           created_at: string | null;
+          deleted_at: string | null;
           description: string | null;
           donor_id: string | null;
           due_date: string | null;
           id: string;
+          meaning_revision: number;
           ministry_assignment_id: string | null;
           missionary_id: string | null;
           priority: string | null;
+          row_version: number;
           sort_key: number | null;
           status: string | null;
           task_type: string | null;
@@ -20704,6 +20716,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      missionary_task_command: {
+        Args: {
+          p_command_id: string | null;
+          p_expected_version?: number | null;
+          p_operation: string | null;
+          p_patch?: Json | null;
+          p_place?: Json | null;
+          p_request_id?: string | null;
+          p_task_id?: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       missionary_task_counts: {
         Args: {
           p_day_end: string | null;
@@ -20727,6 +20752,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      missionary_task_receipt: {
+        Args: { p_command_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
       missionary_task_sort_key: {
         Args: {
           p_after_id?: string | null;
@@ -20748,13 +20777,16 @@ export type Database = {
         Returns: {
           completed_at: string | null;
           created_at: string | null;
+          deleted_at: string | null;
           description: string | null;
           donor_id: string | null;
           due_date: string | null;
           id: string;
+          meaning_revision: number;
           ministry_assignment_id: string | null;
           missionary_id: string | null;
           priority: string | null;
+          row_version: number;
           sort_key: number | null;
           status: string | null;
           task_type: string | null;
@@ -20980,13 +21012,16 @@ export type Database = {
         Returns: {
           completed_at: string | null;
           created_at: string | null;
+          deleted_at: string | null;
           description: string | null;
           donor_id: string | null;
           due_date: string | null;
           id: string;
+          meaning_revision: number;
           ministry_assignment_id: string | null;
           missionary_id: string | null;
           priority: string | null;
+          row_version: number;
           sort_key: number | null;
           status: string | null;
           task_type: string | null;
@@ -21006,13 +21041,16 @@ export type Database = {
         Returns: {
           completed_at: string | null;
           created_at: string | null;
+          deleted_at: string | null;
           description: string | null;
           donor_id: string | null;
           due_date: string | null;
           id: string;
+          meaning_revision: number;
           ministry_assignment_id: string | null;
           missionary_id: string | null;
           priority: string | null;
+          row_version: number;
           sort_key: number | null;
           status: string | null;
           task_type: string | null;
@@ -24068,13 +24106,16 @@ export type Database = {
         Returns: {
           completed_at: string | null;
           created_at: string | null;
+          deleted_at: string | null;
           description: string | null;
           donor_id: string | null;
           due_date: string | null;
           id: string;
+          meaning_revision: number;
           ministry_assignment_id: string | null;
           missionary_id: string | null;
           priority: string | null;
+          row_version: number;
           sort_key: number | null;
           status: string | null;
           task_type: string | null;
