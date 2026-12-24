@@ -979,6 +979,24 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("keeps one new designation when the same command comes again with another reason", async () => {
+        await inTx(db, async () => {
+          const org = await bookkeeping(db);
+          const first = designating(org);
+          await expect(designate(db, org, first)).resolves.toMatchObject(
+            APPLIED,
+          );
+          await expect(
+            designate(db, org, { ...first, p_reason: "Minutes, page 2." }),
+          ).resolves.toEqual(CONFLICT);
+          const { designations } = await chartOf(db, org);
+          assert.ok(Array.isArray(designations));
+          expect(readRows(designations)).toMatchObject([
+            { designation_id: first.p_command_id, reason: first.p_reason },
+          ]);
+        });
+      });
+
       it("counts the id of a designation once, also after later decisions", async () => {
         await inTx(db, async () => {
           const org = await bookkeeping(db);

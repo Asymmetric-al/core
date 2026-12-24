@@ -51,6 +51,8 @@ const MIGRATIONS = path.resolve(
 
 const MIGRATION = "20270357296000_al2145_resource_library.sql";
 
+const NEWER_CAPABILITIES = "20270357348000_al3702_accounting_periods.sql";
+
 const insideOneTransaction = (file: string) =>
   readFileSync(path.join(MIGRATIONS, file), "utf-8")
     .replace(/^BEGIN;$/mu, "")
@@ -919,6 +921,7 @@ describe.skipIf(!ADMIN_URL)(
           return rows[0]?.left;
         };
 
+        await db.query(insideOneTransaction(`rollback_${NEWER_CAPABILITIES}`));
         const held = await rights();
         const before = await left();
         expect(held).toContain("workspace_resources.manage");
