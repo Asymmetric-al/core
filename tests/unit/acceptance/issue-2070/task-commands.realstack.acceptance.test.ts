@@ -8,6 +8,7 @@ import { z } from "zod";
 import {
   answerOf,
   command,
+  alsoServesIn,
   missionaryIn,
   NEW_TASK,
   newTask,
@@ -576,6 +577,60 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ).resolves.toEqual({ outcome: "not_found" });
         await expect(storedTasks(db, A.tenant)).resolves.toHaveLength(1);
+      }));
+
+    it("keeps one person's tasks apart in the two organizations they serve", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const inA = await missionaryIn(db, A);
+        const inB = await alsoServesIn(db, inA, B);
+        const key = randomUUID();
+
+        const made = await command(db, inA, {
+          key,
+          operation: "create",
+          patch: NEW_TASK,
+        });
+
+        const listed = async (who: Worker) =>
+          (
+            await asCaller(
+              db,
+              who,
+              "SELECT id FROM public.missionary_own_tasks()",
+            )
+          ).rows.map(({ id }) => id);
+
+        await expect(listed(inA)).resolves.toEqual([made.task_id]);
+        await expect(listed(inB)).resolves.toEqual([]);
+
+        for (const change of [
+          { operation: "update", patch: { title: "Elsewhere" } },
+          { operation: "delete" },
+        ] as const) {
+          await expect(
+            command(db, inB, { ...change, task: made.task_id, version: 1 }),
+          ).resolves.toEqual({ outcome: "not_found" });
+        }
+
+        await expect(receiptFor(inB, key)).resolves.toMatchObject({
+          ok: true,
+          rows: [{ receipt: null }],
+        });
+
+        const second = await command(db, inB, {
+          key,
+          operation: "create",
+          patch: NEW_TASK,
+        });
+
+        expect(second.task_id).not.toBe(made.task_id);
+        await expect(storedTasks(db, A.tenant)).resolves.toMatchObject([
+          { id: made.task_id, ministry_assignment_id: inA.worker },
+        ]);
+        await expect(storedTasks(db, B.tenant)).resolves.toMatchObject([
+          { id: second.task_id, ministry_assignment_id: inB.worker },
+        ]);
       }));
 
     it("tells a person whose membership ended nothing about the task", () =>

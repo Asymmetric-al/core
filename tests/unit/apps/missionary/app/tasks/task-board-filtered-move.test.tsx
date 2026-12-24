@@ -21,7 +21,7 @@ const server = {
 
 const sent: unknown[] = [];
 const moves: Promise<void>[] = [];
-const results: boolean[] = [];
+const results: (boolean | "changed")[] = [];
 
 function saveMove(init: RequestInit) {
   sent.push(jsonBody(init));

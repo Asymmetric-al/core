@@ -67,6 +67,43 @@ export async function missionaryIn(db: pg.Client, side: Side): Promise<Worker> {
   };
 }
 
+export async function alsoServesIn(
+  db: pg.Client,
+  { user }: Worker,
+  side: Side,
+): Promise<Worker> {
+  await role(db, null);
+
+  const id = async (sql: string, values: unknown[]) =>
+    readRowId((await db.query(sql, values)).rows[0]);
+
+  const party = await id(
+    "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Second home') RETURNING id",
+    [side.tenant],
+  );
+
+  await db.query(
+    `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+     VALUES ($1, $2, $3, 'account_claim')`,
+    [side.tenant, user, party],
+  );
+
+  return {
+    user,
+    tenant: side.tenant,
+    worker: await id(
+      `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id, profile_id)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [side.tenant, side.entity, party, user],
+    ),
+    assignment: await id(
+      `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+       VALUES ($1, $2, 'missionary', true) RETURNING id`,
+      [user, side.tenant],
+    ),
+  };
+}
+
 export async function partnerOf(db: pg.Client, owner: Worker, name: string) {
   await role(db, null);
 
