@@ -36,7 +36,7 @@ import { TickBox } from "./books-form";
 import { ChoiceField } from "./choice-field";
 import { Moment, useDayName } from "./moment";
 import { useBank, useBankChange } from "./use-bank";
-import { ReadingStatus } from "./use-entries";
+import { LoadingChoice, ReadingStatus } from "./use-entries";
 
 import type { BankChanged, BankFilters } from "./bank-api";
 
@@ -411,13 +411,15 @@ export function BankActivity({
               Rows
             </h3>
             <Filters evidence={first} filters={filters} onChange={setFilters} />
-            {observations.length === 0 ? (
+            {reading.changing ? <LoadingChoice title={TITLES.loading} /> : null}
+            {!reading.changing && observations.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {filtered
                   ? "No row matches these choices."
                   : "There are no rows yet."}
               </p>
-            ) : (
+            ) : null}
+            {observations.length > 0 ? (
               <ul
                 aria-labelledby={rowsId}
                 aria-busy={reading.changing}
@@ -454,14 +456,14 @@ export function BankActivity({
                   );
                 })}
               </ul>
-            )}
+            ) : null}
             {reading.olderFailed ? (
               <Alert variant="destructive">
                 <AlertCircle aria-hidden="true" />
                 <AlertTitle>Older rows didn’t load</AlertTitle>
               </Alert>
             ) : null}
-            {reading.more ? (
+            {reading.more && !reading.changing ? (
               <Button
                 variant="outline"
                 className="self-start"

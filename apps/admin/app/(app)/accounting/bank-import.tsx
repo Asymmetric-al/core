@@ -736,7 +736,7 @@ export function StatementImport({
           }
           renderButtons={(submitLabel) => (
             <StepButtons pending={busy} onCancel={onCancel}>
-              {change.refused || look.isPending || look.isError ? (
+              {change.lastTryRefused || look.isPending || look.isError ? (
                 <Button
                   type="button"
                   disabled={busy}

@@ -149,9 +149,11 @@ function ReleaseEntry({
 
 export function ReleaseEntries({
   legalEntityId,
+  sequence,
   gifts,
 }: {
   legalEntityId: string;
+  sequence: number;
   gifts: readonly PostedGift[];
 }) {
   return (
@@ -161,6 +163,7 @@ export function ReleaseEntries({
           ? "1 entry"
           : `${gifts.length.toLocaleString("en-US")} entries`}
         , one for each gift
+        <span className="sr-only">: in release {sequence}</span>
       </summary>
       <ul className="flex flex-col divide-y divide-border pl-4">
         {gifts.map((gift) => (

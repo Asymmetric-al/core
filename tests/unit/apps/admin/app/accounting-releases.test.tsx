@@ -89,6 +89,8 @@ const REVIEW: ReleaseReview = {
   legalEntityId: ENTITY,
   openingDate: "2026-01-01",
   limit: 100,
+  lineLimit: 200,
+  stoppedBy: null,
   mayRelease: true,
   months: [
     { periodStart: "2026-01-01", state: "open", posted: 3, released: 0 },
@@ -540,8 +542,13 @@ describe("AL-1062: the review of the gifts to release", () => {
   });
 
   it("walks through a month with more gifts than one release holds", async () => {
-    answers.review = reviewed({ nextAfter: "posted-3" });
+    answers.review = reviewed({ nextAfter: "posted-3", stoppedBy: "gifts" });
     const view = await show();
+    expect(
+      view.getByText(
+        "One release takes up to 100 gifts, so this part stops there.",
+      ),
+    ).toBeTruthy();
     answers.review = reviewed();
     click(view, "Next gifts of the month");
     await waitFor(() => {
@@ -550,6 +557,20 @@ describe("AL-1062: the review of the gifts to release", () => {
       );
     });
     await view.findByRole("button", { name: "First gifts of the month" });
+    expect(view.getByText("This is the last part of the month.")).toBeTruthy();
+  });
+
+  it("says when it stops because the next gift has too many lines", async () => {
+    answers.review = reviewed({ nextAfter: "posted-3", stoppedBy: "lines" });
+    const view = await show();
+    expect(
+      view.getByText(
+        "One release takes up to 200 lines. The next gift doesn’t fit anymore, so this part stops before it.",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.getByRole("button", { name: "Next gifts of the month" }),
+    ).toBeTruthy();
   });
 
   it("shows that it loads, that it failed, and that there is nothing yet", async () => {
@@ -662,7 +683,7 @@ describe("AL-1063: the release", () => {
   });
 
   it("keeps its place in a long month after a release", async () => {
-    answers.review = reviewed({ nextAfter: "posted-3" });
+    answers.review = reviewed({ nextAfter: "posted-3", stoppedBy: "gifts" });
     const view = await show();
     answers.review = reviewed({ gifts: [gift(4, 900)] });
     click(view, "Next gifts of the month");
@@ -692,13 +713,13 @@ describe("AL-1063: the release", () => {
     const view = await asking();
     refuse();
     click(view, "Release and post");
-    await view.findByText("Nothing was released or posted");
+    await view.findByText("Nothing was posted");
     click(view, "Cancel");
     await waitFor(() => {
-      expect(view.queryByText("Nothing was released or posted")).toBeNull();
+      expect(view.queryByText("Nothing was posted")).toBeNull();
     });
     click(view, "Release and post these gifts");
-    expect(view.queryByText("Nothing was released or posted")).toBeNull();
+    expect(view.queryByText("Nothing was posted")).toBeNull();
   });
 
   it("keeps a lost answer in sight, and its command, when the form opens again", async () => {
@@ -769,15 +790,15 @@ describe("AL-1063: the release", () => {
       reviewSha256: OTHER_SHA,
     });
     click(view, "Release and post");
-    await view.findByText("Nothing was released or posted");
+    await view.findByText("Nothing was posted");
     expect(view.getByText(RELEASE_CHANGED)).toBeTruthy();
     expect(view.getByText("Changed since you looked")).toBeTruthy();
     expect(view.queryByRole("form")).toBeNull();
     expect(document.activeElement?.textContent).toBe("Review again");
-    expect(alertsOf(view)).toEqual(["Nothing was released or posted"]);
+    expect(alertsOf(view)).toEqual(["Nothing was posted"]);
     click(view, "Review again");
     await view.findByRole("heading", { name: /^Step 1 of 2/u });
-    expect(view.queryByText("Nothing was released or posted")).toBeNull();
+    expect(view.queryByText("Nothing was posted")).toBeNull();
   });
 
   it("repeats a lost request exactly, and stops when the page shows it was stored", async () => {
@@ -834,7 +855,10 @@ describe("AL-1063: the release", () => {
     answers.review = reviewed(EVERYTHING_RELEASED);
     answers.list = listed([MADE]);
     await refresh();
-    await view.findByText("The gifts were released and posted");
+    await view.findByText("The gifts are posted");
+    expect(
+      view.getByText(/went through.*Its reason: “All checked\.”/u),
+    ).toBeTruthy();
     expect(view.queryByRole("form")).toBeNull();
     expect(view.queryByRole("alert")).toBeNull();
     expect(view.queryByText("Changed since you looked")).toBeNull();
@@ -858,7 +882,7 @@ describe("AL-1063: the release", () => {
     answers.review = lost;
     answers.list = lost;
     click(view, "Release and post");
-    await view.findByText("The gifts were released and posted");
+    await view.findByText("The gifts are posted");
     expect(view.getByText("This review may be old")).toBeTruthy();
     expect(view.getByText("These releases may be old")).toBeTruthy();
     expect(alertsOf(view)).toEqual(["This review may be old"]);
@@ -915,7 +939,7 @@ describe("AL-1063: the release", () => {
     answers.review = reviewed(EVERYTHING_RELEASED);
     answers.list = listed([MADE]);
     click(view, "Release and post");
-    await view.findByText("The gifts were released and posted");
+    await view.findByText("The gifts are posted");
     expect(sent.mock.calls[0]?.[0]).toMatchObject({ reason: "All checked." });
   });
 
@@ -942,6 +966,131 @@ describe("AL-1063: the release", () => {
       ).toBe(1);
     },
   );
+
+  const refusedAfterLost = async (status: number) => {
+    const view = await asking();
+    answers.write = lost;
+    click(view, "Release and post");
+    await view.findByText("The release isn’t confirmed");
+    answers.write = json({ code: "refused", error: "Not now." }, { status });
+    click(view, "Release and post");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledTimes(2);
+    });
+    await view.findByRole("button", { name: "Release and post" });
+
+    return view;
+  };
+
+  const releaseAgain = (view: View, reason: string) => {
+    click(view, "Release and post these gifts");
+    fireEvent.change(view.getByLabelText(REASON), {
+      target: { value: reason },
+    });
+    click(view, "Release and post");
+  };
+
+  it.each([401, 403, 429])(
+    "still says that a lost request isn’t confirmed when the next answer is %i, also after Cancel",
+    async (status) => {
+      const view = await refusedAfterLost(status);
+      expect(alertsOf(view)).toEqual(["The release isn’t confirmed"]);
+      expect(view.getByRole("alert").textContent).toContain(
+        "An earlier try may still have gone through.",
+      );
+      click(view, "Cancel");
+      expect(alertsOf(view)).toEqual(["The release isn’t confirmed"]);
+      releaseAgain(view, "All checked, again.");
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalledTimes(3);
+      });
+      expect(
+        new Set(sent.mock.calls.map(([body]) => body.commandId)).size,
+      ).toBe(1);
+    },
+  );
+
+  it("says that somebody else was first when a refusal follows a lost answer", async () => {
+    const view = await refusedAfterLost(429);
+    answers.review = reviewed(EVERYTHING_RELEASED);
+    answers.list = listed([{ ...MADE, reason: "Mine." }]);
+    await refresh();
+    await expect(
+      view.findByText(/Somebody else released these gifts first/u),
+    ).resolves.toBeTruthy();
+  });
+
+  const lostThenTyped = async (typed: string) => {
+    const view = await asking();
+    answers.write = lost;
+    click(view, "Release and post");
+    await view.findByText("The release isn’t confirmed");
+    fireEvent.change(view.getByLabelText(REASON), { target: { value: typed } });
+
+    return view;
+  };
+
+  const saysEarlierReason = async (view: View) => {
+    await view.findByText("The gifts are posted");
+    expect(
+      view.getByText(/went through.*Its reason: “All checked\.”/u),
+    ).toBeTruthy();
+    expect(says(view)).not.toMatch(/close this form|from the list/u);
+    expect(view.queryByRole("form")).toBeNull();
+    expect(view.queryByRole("alert")).toBeNull();
+  };
+
+  it("says with which reason the gifts were released when another one is typed now", async () => {
+    const view = await lostThenTyped("All checked, again.");
+    answers.review = reviewed({
+      gifts: [gift(3, 2000)],
+      reviewSha256: OTHER_SHA,
+    });
+    answers.list = listed([MADE]);
+    await refresh();
+    await saysEarlierReason(view);
+    expect(view.queryByText("Changed since you looked")).toBeNull();
+    click(view, "Next: how it will be recorded");
+    expect(view.queryByText("The gifts are posted")).toBeNull();
+  });
+
+  it.each([
+    ["lost", lost],
+    [
+      "refused",
+      json({ code: "stale", error: RELEASE_CHANGED }, { status: 409 }),
+    ],
+    [
+      "refused as used",
+      json(
+        { code: "semantic_conflict", error: "Used for something else." },
+        { status: 409 },
+      ),
+    ],
+  ] as const)(
+    "says it too when the other reason was sent and that answer was %s",
+    async (_name, answer) => {
+      const view = await lostThenTyped("All checked, again.");
+      answers.write = answer;
+      answers.review = reviewed(EVERYTHING_RELEASED);
+      answers.list = listed([MADE]);
+      click(view, "Release and post");
+      await saysEarlierReason(view);
+      expect(view.queryByText("The release isn’t confirmed")).toBeNull();
+    },
+  );
+
+  it("names the entries of each release for a screen reader", async () => {
+    answers.list = listed([MADE]);
+    const view = await show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Show release 1" }),
+    );
+    const summary = await view.findByText(/^2 entries/u);
+    expect(summary.textContent).toBe(
+      "2 entries, one for each gift: in release 1",
+    );
+  });
 
   it("names gifts with a condition and money held for others as owed, not as income", async () => {
     answers.review = reviewed({
