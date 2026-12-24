@@ -40,6 +40,7 @@ import { INVALID_INDEX_PROBE } from "../../../../scripts/lib/invalid-indexes.mjs
 import { runCatalogGates } from "../../../../scripts/release/catalog-gates.mjs";
 import {
   HOSTED_DEFAULT_PRIVILEGES,
+  clearDisposableObjectsBeforeReset,
   pinnedSupabaseCliVersion,
   gates,
   preflight,
@@ -56,7 +57,10 @@ import {
 } from "../../../../scripts/release/schema-fingerprint.mjs";
 import { readSeedExpectations } from "../../../../scripts/verify/seed-counts.mjs";
 import { Replay } from "../../acceptance/issue-2674/privileges-harness";
-import { queryJson } from "../../../../scripts/release/lib/postgres.mjs";
+import {
+  queryJson,
+  runPsql,
+} from "../../../../scripts/release/lib/postgres.mjs";
 import { listSourceMigrations } from "../../../../scripts/release/migration-heads.mjs";
 
 const created: string[] = [];
@@ -710,6 +714,11 @@ describe.skipIf(!adminDatabaseUrl)(
       });
       // ...then the reset, which keeps them...
       const restored = psql(rebuilt, PUBLIC_DEFAULTS_SQL);
+      clearDisposableObjectsBeforeReset({
+        settings: loopbackSettings(rebuilt),
+        run: runPsql,
+        log: () => {},
+      });
       psql(rebuilt, HOSTED_RESET_SQL);
       expect(psql(rebuilt, PUBLIC_DEFAULTS_SQL)).toBe(restored);
       // ...and applies the chain without the platform's defaults.
