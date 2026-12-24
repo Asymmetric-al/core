@@ -48,7 +48,7 @@ export const TENANT_ADMINISTRATION = words(`people.manage_members people.erase
   safety.restrict_publication imports.commit`);
 
 export const ACCOUNTING = words(
-  "accounting.view accounting.manage_setup accounting.confirm_policy accounting.adjust_closed_periods",
+  "accounting.view accounting.manage_setup accounting.confirm_policy accounting.release accounting.adjust_closed_periods",
 );
 
 export const OPEN_CLOSED_PERIODS = ["accounting.open_closed_periods"];

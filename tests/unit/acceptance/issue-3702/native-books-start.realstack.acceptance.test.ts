@@ -911,7 +911,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM pg_class c
             WHERE c.relkind IN ('r', 'p')
               AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)
-              AND c.relname ~ '(deposit|field_account|accounting_release)'
+              AND c.relname ~ '(deposit|field_account)'
             ORDER BY c.relname`,
         );
 
@@ -1697,17 +1697,22 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rows.map(({ name }) => name)).toEqual([
+          "private.accounting_books_position",
           "private.accounting_books_state",
           "private.accounting_earlier_activity",
+          "private.accounting_entry_complete",
+          "private.accounting_gift_admission",
           "private.accounting_mapping_books",
           "private.guard_accounting_period_change",
           "private.native_books_refusal",
           "private.native_books_waiting_for",
+          "private.native_entry_check",
           "private.native_period_admission",
           "private.native_periods",
           "private.native_policy_asked",
           "private.native_posting_admission",
           "private.outside_books_refusal",
+          "private.post_native_entry",
           "tenant_guard.abandon_native_books",
           "tenant_guard.activate_accounting_fund_mapping",
           "tenant_guard.approve_native_books",
@@ -1716,10 +1721,13 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.change_accounting_period",
           "tenant_guard.confirm_accounting_connection",
           "tenant_guard.consume_accounting_connection",
+          "tenant_guard.post_accounting_entry",
           "tenant_guard.prepare_native_books",
           "tenant_guard.read_accounting_books",
           "tenant_guard.read_accounting_chart",
+          "tenant_guard.read_accounting_entries",
           "tenant_guard.read_accounting_periods",
+          "tenant_guard.read_accounting_release_review",
           "tenant_guard.record_board_designation",
           "tenant_guard.stage_accounting_connection",
         ]);

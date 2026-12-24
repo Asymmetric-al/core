@@ -67,6 +67,9 @@ next-env.d.ts
 
 # agent use
 .reference/
+
+# Impeccable design-skill working files
+.impeccable/
 docs/ai/working-set.md
 docs/ai/working-set.local.md
 .nia-sync/
