@@ -37,8 +37,10 @@ import {
   toReview,
   turnOn,
 } from "../issue-2557/harness";
+import type { Stage } from "../issue-2557/harness";
 import {
   addMember,
+  assignmentOf,
   callAs,
   codeOf,
   committedRows,
@@ -46,7 +48,13 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld } from "../issue-2557/real-world";
-import { fileOf, KIND_NAMES, knownPeople } from "./people";
+import {
+  fileOf,
+  KIND_NAMES,
+  knownPeople,
+  personName,
+  recordIdOf,
+} from "./people";
 import type { KindName } from "./people";
 import { describeReview } from "./review-scenarios";
 
@@ -65,6 +73,11 @@ const WORKER_FUNCTIONS = [
   "record_import_plan_rows",
   "stage_import_plan_rows",
   "stop_import_plan",
+];
+
+const REVIEW_FUNCTIONS = [
+  "decide_import_review_rows",
+  "read_import_review_rows",
 ];
 
 const CHANGED = { data: { outcome: "changed_elsewhere" } };
@@ -161,7 +174,15 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       }),
     );
 
-    await startCheck(s, target(confirmed));
+    return await toSecondChunk(world, s, confirmed);
+  };
+
+  const toSecondChunk = async (
+    world: RealWorld,
+    s: Stage,
+    record: Awaited<ReturnType<typeof readImport>>,
+  ) => {
+    await startCheck(s, target(record));
     const event = s.planBox.events.shift();
 
     if (event === undefined) {
@@ -171,8 +192,8 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     await deliver(world.work, s.planJob, s.planBox, event);
 
     const { rows } = await db.query(
-      `select id from ${LEDGER} where subject_id = $1 and context ->> 'chunk' = '2'`,
-      [confirmed.id],
+      `select id from ${LEDGER} where subject_id = $1 and context ->> 'chunk' = '2' order by created_at desc limit 1`,
+      [record.id],
     );
 
     const request = z.object({ id: z.string() }).parse(rows[0]).id;
@@ -196,7 +217,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     return {
       world,
       s,
-      id: confirmed.id,
+      id: record.id,
       member: world.staffOf(world.A),
       held,
       request,
@@ -257,14 +278,50 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       p_plan_revision: 1,
     });
 
-  const decide = (member: Member, id: string, choice = "leave_out") =>
-    human(member, "decide_data_import_rows", {
+  const actingAs = (member: Member) => {
+    const { assignmentId, userId } = assignmentOf(member);
+
+    return { p_membership_id: assignmentId, p_actor_user_id: userId };
+  };
+
+  const decide = (
+    member: Member,
+    id: string,
+    changes: JsonObject = {},
+  ): Step => {
+    const args = {
+      ...actingAs(member),
+      p_operation_id: randomUUID(),
       p_import_id: id,
       p_plan_revision: 1,
-      p_choice: choice,
+      p_choice: "leave_out",
       p_reason_code: "shared_mailbox",
       p_rows: [2],
-    });
+      p_seen_decision: null,
+      p_skip_changed: false,
+      ...changes,
+    };
+
+    return async (client) =>
+      await asServiceWithin(client, "decide_import_review_rows", args);
+  };
+
+  const committed = async (step: Step) => {
+    await db.query("begin");
+    const answer = await step(db);
+    await db.query("commit");
+
+    return answer;
+  };
+
+  const lastDecision = async (id: string) => {
+    const { rows } = await db.query(
+      `select max(revision) as revision from ${DECISIONS} where import_id = $1 and plan_revision = 1 and row_number = 2`,
+      [id],
+    );
+
+    return z.object({ revision: z.number() }).parse(rows[0]).revision;
+  };
 
   const goneBy =
     ({ user, tenant }: Member): Step =>
@@ -286,6 +343,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     matched_by: null,
     match_planned: null,
     changes: null,
+    refused_choice: null,
     problems: null,
   };
 
@@ -344,6 +402,56 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         { data: { outcome: "needs_decision" } },
         RECORDED,
       ]);
+    });
+
+    it("two people and one row: the second one is refused, whoever is first", async () => {
+      const { world, s, id, member } = await reviewed(["Mailbox"]);
+      const colleague = await addMember(db, world.A, { admin: true });
+      const other = { p_choice: "add_as_new" };
+
+      await expect(
+        race(decide(member, id), decide(colleague, id, other)),
+      ).resolves.toMatchObject([RECORDED, CHANGED]);
+      await expect(readImport(s, id)).resolves.toMatchObject({
+        plan: { groups: { left_out: 1, new: 0 } },
+      });
+
+      const seen = { p_seen_decision: await lastDecision(id) };
+
+      await expect(
+        race(
+          decide(colleague, id, { ...seen, ...other }),
+          decide(member, id, seen),
+        ),
+      ).resolves.toMatchObject([RECORDED, CHANGED]);
+    });
+
+    it("two people and one reason: the second one takes only what is left", async () => {
+      const { world, s, id, member } = await reviewed(["Mailbox", "Mailbox"]);
+      const colleague = await addMember(db, world.A, { admin: true });
+
+      const all = {
+        p_choice: "add_as_new",
+        p_rows: [2, 3],
+        p_skip_changed: true,
+      };
+
+      await expect(
+        race(decide(member, id), decide(colleague, id, all)),
+      ).resolves.toMatchObject([
+        RECORDED,
+        { data: { outcome: "recorded", decided: 1 } },
+      ]);
+
+      const before = await world.recorded();
+
+      await expect(
+        committed(decide(member, id, { ...all, p_choice: "leave_out" })),
+      ).resolves.toMatchObject({ data: { outcome: "existing", decided: 0 } });
+      await expect(world.recorded()).resolves.toEqual(before);
+      await expect(readImport(s, id)).resolves.toMatchObject({
+        plan: { groups: { left_out: 1, new: 1 } },
+      });
     });
 
     it("a decision and a new check: a decision never lands on a dropped plan", async () => {
@@ -451,16 +559,17 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
 
     const colleague = await addMember(db, world.A, { admin: true });
 
-    for (const [presser, choice] of [
-      [member, "leave_out"],
-      [colleague, "add_as_new"],
-    ] as const) {
-      await db.query("begin");
-      await expect(decide(presser, id, choice)(db)).resolves.toMatchObject(
-        RECORDED,
-      );
-      await db.query("commit");
-    }
+    await expect(committed(decide(member, id))).resolves.toMatchObject(
+      RECORDED,
+    );
+    await expect(
+      committed(
+        decide(colleague, id, {
+          p_choice: "add_as_new",
+          p_seen_decision: await lastDecision(id),
+        }),
+      ),
+    ).resolves.toMatchObject(RECORDED);
 
     saved(
       await s.commands.decideRow(s.caller(), {
@@ -469,6 +578,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         planRevision: 1,
         row: 3,
         choice: "add_as_new",
+        seenDecision: null,
       }),
     );
     people.changeRecord("Taken3x");
@@ -575,21 +685,357 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     }
   });
 
+  it("gives a member of staff no match fact and no way to decide, whichever function they call", async () => {
+    const { world, id, member } = await reviewed();
+    const before = await world.recorded();
+
+    const { rows } = await db.query(
+      `select p.proname as name,
+              array(select a from unnest(p.proargnames[1:p.pronargs]) as a) as args
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname ~ 'import'
+          and (p.proname ~ 'data_import|import_plan|import_review' or exists (
+                select from pg_proc g join pg_namespace o on o.oid = g.pronamespace
+                 where o.nspname = 'tenant_guard' and g.proname = p.proname
+                   and g.prosrc ~ 'imports_migration_(imports|staged_rows|plan_)'))
+          and has_function_privilege('authenticated', p.oid, 'execute')
+        order by 1`,
+    );
+
+    const functions = z
+      .array(z.object({ name: z.string(), args: z.array(z.string()) }))
+      .parse(rows);
+
+    const { revision } = await readImport(stage(world), id);
+
+    const known = new Map<string, Arguments[string]>(
+      Object.entries({
+        p_tenant_id: member.tenant,
+        p_operation_id: randomUUID(),
+        p_import_id: id,
+        p_expected_revision: revision,
+        p_plan_revision: 1,
+        p_after_row: 0,
+        p_limit: 1000,
+        p_kind: "people_import",
+        p_header_row: 1,
+        p_separator: ",",
+        p_text_encoding: null,
+        p_columns: [],
+        p_confirmed: false,
+        p_file_id: randomUUID(),
+        p_file_name: "people.csv",
+        p_file_type: "csv",
+        p_file_bytes: 1,
+        p_content: '{"schemaVersion": 1, "rows": []}',
+        p_first_position: 1,
+        p_rows: [2],
+      }),
+    );
+
+    expect(functions.map(({ name }) => name)).toEqual([
+      "confirm_data_import",
+      "finish_data_import_plan",
+      "open_data_import_plan",
+      "read_data_import",
+      "read_data_import_outcomes",
+      "read_data_import_plan",
+      "read_data_import_problems",
+      "record_data_import_columns",
+      "record_data_import_file",
+      "request_data_import_plan",
+      "stage_data_import_rows",
+      "start_data_import",
+    ]);
+
+    for (const { name, args } of functions) {
+      for (const outcome of name === "read_data_import_outcomes"
+        ? ["added", "not_added"]
+        : [""]) {
+        await db.query("begin");
+
+        const answer = await callAs(
+          db,
+          member,
+          name,
+          Object.fromEntries(
+            args.map((arg) => {
+              const value = arg === "p_outcome" ? outcome : known.get(arg);
+
+              if (value === undefined) {
+                throw new Error(
+                  `${name} has an argument without a value: ${arg}`,
+                );
+              }
+
+              return [arg, value];
+            }),
+          ),
+        );
+
+        const { rows: changed } = await db.query(
+          `select row_number from ${ROWS} where import_id = $1 and plan_revision = 1 and decision is not null
+            union all select row_number from ${DECISIONS} where import_id = $1`,
+          [id],
+        );
+
+        await db.query("rollback");
+        expect(changed, name).toEqual([]);
+        expect(answer, name).toHaveProperty(["data", "outcome"]);
+
+        const said = JSON.stringify(answer);
+
+        for (const fact of [
+          ...[7, 8, 9, 10, 11].map((row) =>
+            recordIdOf(personName(KIND_NAMES[row - 2] ?? "Fresh", row)),
+          ),
+          "shared_mailbox",
+          "email_in_use",
+          "uncertain_match",
+          "owner_rule",
+          "record_id",
+          "matched_by",
+          "match_planned",
+          "reason_code",
+          "result@asym",
+        ]) {
+          expect(said, `${name}: ${fact}`).not.toContain(fact);
+        }
+      }
+    }
+
+    await expect(world.recorded()).resolves.toEqual(before);
+  });
+
+  it("reads and decides only for the live assignment of the person who asks", async () => {
+    const { world, id, member } = await reviewed(["Mailbox"]);
+    const { user, assignment = "" } = member;
+    const stranger = world.staffOf(world.B);
+    const left = await addMember(db, world.A, { admin: true, active: false });
+    const donor = await addMember(db, world.A, { kind: "donor" });
+
+    const read = (person: Member): Step => {
+      const args = {
+        ...actingAs(person),
+        p_import_id: id,
+        p_plan_revision: 1,
+        p_group: null,
+        p_reason_code: null,
+        p_problem_code: null,
+        p_search: null,
+        p_after_row: 0,
+        p_limit: 10,
+      };
+
+      return async (client) =>
+        await asServiceWithin(client, "read_import_review_rows", args);
+    };
+
+    await expect(committed(read(member))).resolves.toMatchObject({
+      data: { outcome: "found", tenant_id: world.A, rows: [{ row: 2 }] },
+    });
+
+    for (const person of [
+      left,
+      donor,
+      { ...member, user: stranger.user },
+      { ...stranger, user },
+      { ...member, assignment: randomUUID() },
+      { ...member, assignment, user: randomUUID() },
+    ]) {
+      await expect(committed(read(person))).resolves.toMatchObject({
+        code: "42501",
+      });
+      await expect(committed(decide(person, id))).resolves.toMatchObject({
+        code: "42501",
+      });
+    }
+
+    await expect(committed(read(stranger))).resolves.toEqual({
+      data: { outcome: "not_found" },
+    });
+    await expect(committed(decide(stranger, id))).resolves.toEqual({
+      data: { outcome: "not_found" },
+    });
+  });
+
+  const older = async (member: Member, id: string, revision: number) => {
+    const operation = { p_operation_id: randomUUID(), p_import_id: id };
+
+    const opened = human(member, "open_data_import_plan", {
+      ...operation,
+      p_expected_revision: revision,
+      p_content: JSON.stringify({
+        schemaVersion: 1,
+        target: { id: "staff-import", version: "1" },
+        rows: [],
+      }),
+    });
+
+    return { opened, operation };
+  };
+
+  it("answers the older one-request way as changed once a check runs or has made a plan", async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const s = stage(world);
+    knownPeople(s);
+    const member = world.staffOf(world.A);
+
+    const confirmed = saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(await toColumns(s, fileOf(["Fresh"]), 1)),
+        columns: MATCHES,
+      }),
+    );
+
+    const early = await older(member, confirmed.id, confirmed.revision);
+    await expect(committed(early.opened)).resolves.toMatchObject({
+      data: { outcome: "opened", plan_revision: 1 },
+    });
+
+    const finish = human(member, "finish_data_import_plan", {
+      ...early.operation,
+      p_plan_revision: 1,
+    });
+
+    const refusedNow = async () => {
+      const { revision } = await readImport(s, confirmed.id);
+      const { opened } = await older(member, confirmed.id, revision);
+      await expect(committed(opened)).resolves.toEqual(CHANGED);
+      await expect(committed(early.opened)).resolves.toEqual(CHANGED);
+      await expect(committed(finish)).resolves.toEqual(CHANGED);
+    };
+
+    await startCheck(s, target(confirmed));
+    await refusedNow();
+    await drain(world.work, s.planJob, s.planBox);
+    await refusedNow();
+    await expect(readImport(s, confirmed.id)).resolves.toMatchObject({
+      plan: { revision: 2, new: 1 },
+    });
+    saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(await readImport(s, confirmed.id)),
+        columns: MATCHES,
+      }),
+    );
+    await refusedNow();
+  });
+
+  it("answers the older way as changed after a check that opened its plan and stopped", async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const s = stage(world);
+    knownPeople(s);
+    const member = world.staffOf(world.A);
+
+    const confirmed = saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(await toColumns(s, fileOf(["Fresh"]), 1)),
+        columns: MATCHES,
+      }),
+    );
+
+    const early = await older(member, confirmed.id, confirmed.revision);
+    await expect(committed(early.opened)).resolves.toMatchObject({
+      data: { outcome: "opened" },
+    });
+
+    const { request: part } = await toSecondChunk(world, s, confirmed);
+
+    await expect(
+      asService(db, "stop_import_plan", {
+        p_dispatch_request_id: part,
+        p_code: "not_switched_on",
+      }),
+    ).resolves.toMatchObject({ data: { outcome: "stopped" } });
+
+    const { revision } = await readImport(s, confirmed.id);
+    const again = await older(member, confirmed.id, revision);
+    await expect(committed(again.opened)).resolves.toEqual(CHANGED);
+    await expect(
+      committed(
+        human(member, "finish_data_import_plan", {
+          ...early.operation,
+          p_plan_revision: 1,
+        }),
+      ),
+    ).resolves.toEqual(CHANGED);
+  });
+
+  it("reads a content once for a part, however often the file holds it", async () => {
+    const { world, s, id, member } = await reviewed(["Mailbox"]);
+    await committed(decide(member, id));
+
+    const { held } = await toSecondChunk(world, s, await readImport(s, id));
+
+    await db.query("begin");
+
+    try {
+      await db.query(
+        `insert into ${ROWS}
+         select (jsonb_populate_record(s, jsonb_build_object(
+                  'row_number', 1 + n, 'position', n,
+                  'content', s.content || jsonb_build_object('ordinal', 1 + n)))).*
+           from ${ROWS} s, generate_series(2, 20000) n where s.import_id = $1`,
+        [id],
+      );
+      await db.query(`analyze ${ROWS}`);
+      await db.query(
+        `insert into ${DECISIONS}
+         select (jsonb_populate_record(d, jsonb_build_object('row_number', 1 + n))).*
+           from ${DECISIONS} d, generate_series(2, 20000) n where d.import_id = $1`,
+        [id],
+      );
+
+      const rowsRead = async () => {
+        const { rows } = await db.query(
+          `select (seq_tup_read + idx_tup_fetch)::int as n
+             from pg_stat_xact_user_tables where relid = $1::regclass`,
+          [ROWS],
+        );
+
+        return z.object({ n: z.number() }).parse(rows[0]).n;
+      };
+
+      const before = await rowsRead();
+
+      const answer = await asServiceWithin(db, "record_import_plan_rows", {
+        ...held,
+        p_rows: Array.from({ length: 100 }, (_, index) => ({
+          ...asNew,
+          row_number: index + 2,
+          planned: "needs_decision",
+          reason_code: "shared_mailbox",
+          record_id: recordIdOf("Mailbox2x"),
+          record_revision: "r1",
+          match_planned: "fill_in",
+          changes: [],
+        })),
+      });
+
+      expect(answer).toMatchObject(RECORDED);
+      expect((await rowsRead()) - before).toBeLessThan(200_000);
+
+      const { rows } = await db.query(
+        `select count(*)::int as carried from ${ROWS} where import_id = $1 and plan_revision = 2 and decision = 'leave_out'`,
+        [id],
+      );
+
+      expect(rows).toEqual([{ carried: 100 }]);
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
   it("takes a decision only for rows of the reason it names", async () => {
     const { s, id, member } = await reviewed(["Mailbox", "Taken"]);
 
     for (const rows of [[3], [2, 3]]) {
-      await db.query("begin");
       await expect(
-        human(member, "decide_data_import_rows", {
-          p_import_id: id,
-          p_plan_revision: 1,
-          p_choice: "leave_out",
-          p_reason_code: "shared_mailbox",
-          p_rows: rows,
-        })(db),
+        committed(decide(member, id, { p_rows: rows })),
       ).resolves.toMatchObject(CHANGED);
-      await db.query("commit");
     }
 
     await expect(readImport(s, id)).resolves.toMatchObject({
@@ -597,26 +1043,50 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     });
   });
 
+  it("takes no choice the owner refused, whoever asks the database", async () => {
+    const { s, id, member } = await reviewed(["Unfit", "Stuck", "Loose"]);
+
+    for (const [row, choice, reason] of [
+      [2, "add_as_new", "shared_mailbox"],
+      [3, "use_match", "shared_mailbox"],
+      [4, "use_match", "uncertain_match"],
+    ] as const) {
+      await expect(
+        committed(
+          decide(member, id, {
+            p_rows: [row],
+            p_choice: choice,
+            p_reason_code: reason,
+          }),
+        ),
+      ).resolves.toEqual(CHANGED);
+    }
+
+    await expect(readImport(s, id)).resolves.toMatchObject({
+      plan: { groups: { needs_decision: 3 } },
+    });
+  });
+
   it("changes no row of the plan after Confirm", async () => {
     const { id, member } = await reviewed(["Mailbox", "Fresh"]);
     const rewrite = `update ${ROWS} set planned = 'new', decision = 'add_as_new' where import_id = $1 and row_number = 2`;
 
-    await db.query("begin");
-    await expect(decide(member, id)(db)).resolves.toMatchObject(RECORDED);
-    await db.query("commit");
+    await expect(committed(decide(member, id))).resolves.toMatchObject(
+      RECORDED,
+    );
     await expect(attempt(rewrite, [id])).resolves.toBe("");
 
-    await db.query("begin");
-    await expect(confirm(member, id)(db)).resolves.toMatchObject(RECORDED);
-    await db.query("commit");
+    await expect(committed(confirm(member, id))).resolves.toMatchObject(
+      RECORDED,
+    );
     await expect(attempt(rewrite, [id])).resolves.toBe("23514");
   });
 
   it("changes no decision that was stored", async () => {
     const { id, member } = await reviewed(["Mailbox"]);
-    await db.query("begin");
-    await expect(decide(member, id)(db)).resolves.toMatchObject(RECORDED);
-    await db.query("commit");
+    await expect(committed(decide(member, id))).resolves.toMatchObject(
+      RECORDED,
+    );
 
     await expect(
       attempt(
@@ -644,7 +1114,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     ).resolves.toMatchObject({ code: "22023" });
   });
 
-  it("lets only the service role run a check, and answers an unknown request as unknown", async () => {
+  it("lets only the service role run a check or read and decide its rows, and answers an unknown request as unknown", async () => {
     const { rows } = await db.query(
       `select n.nspname || '.' || p.proname as name,
               has_function_privilege('anon', p.oid, 'execute')
@@ -652,12 +1122,12 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
               has_function_privilege('service_role', p.oid, 'execute') as service
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where p.proname = any ($1) order by 1`,
-      [WORKER_FUNCTIONS],
+      [[...WORKER_FUNCTIONS, ...REVIEW_FUNCTIONS]],
     );
 
     expect(rows).toEqual(
       ["public", "tenant_guard"].flatMap((schema) =>
-        WORKER_FUNCTIONS.map((name) => ({
+        [...WORKER_FUNCTIONS, ...REVIEW_FUNCTIONS].toSorted().map((name) => ({
           name: `${schema}.${name}`,
           people: false,
           service: true,

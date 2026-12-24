@@ -74,7 +74,7 @@ describe("#2561 migration and CI", () => {
 
     expect(tables).toEqual(["public.imports_migration_plan_decisions"]);
     expect(columns.length).toBeGreaterThan(0);
-    expect(functions).toHaveLength(20);
+    expect(functions).toHaveLength(21);
     expect(
       [...tables, ...functions].filter(
         (name) =>

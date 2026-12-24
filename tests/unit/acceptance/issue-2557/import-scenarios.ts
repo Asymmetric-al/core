@@ -60,6 +60,7 @@ const requestOf = (
       planRevision: 1,
       row: 3,
       choice: "leave_out",
+      seenDecision: null,
     },
     decideReason: {
       operationId,
@@ -67,6 +68,7 @@ const requestOf = (
       planRevision: 1,
       reason: "shared_mailbox",
       choice: "leave_out",
+      seenRevision: 1,
     },
     confirm: { operationId, importId, planRevision: 1 },
   };

@@ -20,8 +20,8 @@ END;
 $unused$;
 
 DROP FUNCTION public.request_data_import_plan(uuid, uuid, uuid, integer);
-DROP FUNCTION public.decide_data_import_rows(uuid, uuid, uuid, integer, text, text, jsonb);
-DROP FUNCTION public.read_data_import_rows(uuid, uuid, integer, text, text, text, text, integer, integer);
+DROP FUNCTION public.decide_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean);
+DROP FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, integer, integer);
 DROP FUNCTION public.read_import_plan_job(uuid);
 DROP FUNCTION public.read_import_plan_chunk(uuid, bigint);
 DROP FUNCTION public.open_import_plan(uuid, bigint, text);
@@ -34,8 +34,8 @@ GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
 DROP FUNCTION tenant_guard.request_data_import_plan(uuid, uuid, uuid, integer);
-DROP FUNCTION tenant_guard.decide_data_import_rows(uuid, uuid, uuid, integer, text, text, jsonb);
-DROP FUNCTION tenant_guard.read_data_import_rows(uuid, uuid, integer, text, text, text, text, integer, integer);
+DROP FUNCTION tenant_guard.decide_import_review_rows(uuid, uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean);
+DROP FUNCTION tenant_guard.read_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, text, text, integer, integer);
 DROP FUNCTION tenant_guard.read_import_plan_job(uuid, uuid);
 DROP FUNCTION tenant_guard.read_import_plan_chunk(uuid, uuid, bigint);
 DROP FUNCTION tenant_guard.open_import_plan(uuid, uuid, bigint, text);
@@ -250,6 +250,109 @@ BEGIN
   ON CONFLICT (tenant_id, environment, import_id, plan_revision, row_number) DO NOTHING;
 
   RETURN pg_catalog.jsonb_build_object('outcome', 'staged');
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.finish_data_import_plan(
+  p_tenant_id uuid,
+  p_operation_id uuid,
+  p_import_id uuid,
+  p_plan_revision integer
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_environment text;
+  v_on boolean;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_step public.imports_migration_import_steps%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
+  v_environment := private.imports_environment();
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = v_environment
+     AND i.id = p_import_id
+     FOR UPDATE OF i;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  SELECT s.is_on
+    INTO v_on
+    FROM public.imports_migration_switch_changes AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.environment = v_environment
+     AND s.target = v_import.kind
+   ORDER BY s.revision DESC
+   LIMIT 1;
+
+  IF v_on IS NOT TRUE THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_switched_on');
+  END IF;
+
+  SELECT s.*
+    INTO v_step
+    FROM public.imports_migration_import_steps AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.environment = v_environment
+     AND s.operation_id = p_operation_id;
+
+  IF FOUND THEN
+    IF v_step.import_id <> v_import.id OR v_step.step <> 'plan_built' THEN
+      RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import));
+  END IF;
+
+  IF v_import.confirmed_at IS NOT NULL
+     OR coalesce(p_plan_revision <= v_import.plan_revision, false)
+     OR NOT EXISTS (
+       SELECT FROM public.imports_migration_plan_revisions AS p
+        WHERE p.tenant_id = v_import.tenant_id
+          AND p.environment = v_import.environment
+          AND p.import_id = v_import.id
+          AND p.revision = p_plan_revision
+          AND p.operation_id = p_operation_id
+          AND p.mapping_version = v_import.mapping_version) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  UPDATE public.imports_migration_imports AS i
+     SET status = 'ready_to_review',
+         plan_revision = p_plan_revision,
+         revision = i.revision + 1,
+         updated_at = pg_catalog.clock_timestamp()
+   WHERE i.tenant_id = v_import.tenant_id
+     AND i.environment = v_import.environment
+     AND i.id = v_import.id
+  RETURNING i.* INTO v_import;
+
+  INSERT INTO public.imports_migration_import_steps (
+    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+  )
+  VALUES (
+    v_import.tenant_id, v_import.environment, v_import.id, v_import.revision, p_operation_id,
+    'plan_built', v_ctx.actor_id, 'run_evidence'
+  );
+
+  RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import));
 END;
 $$;
 
@@ -696,8 +799,9 @@ DELETE FROM public.field_policies
               'checking_started_at', 'checking_stopped'))
         OR (record_type = 'imports_migration_staged_rows'
             AND field_key IN ('reason_code', 'record_id', 'record_revision', 'matched_by', 'match_planned',
-              'decision', 'file_source_id', 'content_key', 'changes')));
+              'refused_choice', 'decision', 'file_source_id', 'content_key', 'changes')));
 
+DROP FUNCTION tenant_guard.hold_import_plan(uuid, uuid, bigint, boolean);
 DROP TABLE public.imports_migration_plan_decisions;
 
 DROP TRIGGER imports_migration_staged_rows_no_mutate ON public.imports_migration_staged_rows;
@@ -711,7 +815,7 @@ REVOKE UPDATE ON TABLE public.imports_migration_staged_rows FROM tenant_guard;
 COMMENT ON TABLE public.imports_migration_staged_rows IS
   'The planned rows of a plan (AL-2557). tenant_guard grants: SELECT, INSERT on public.imports_migration_staged_rows';
 
-DROP INDEX public.imports_migration_staged_rows_decided_idx;
+DROP INDEX public.imports_migration_staged_rows_content_idx;
 DROP INDEX public.imports_migration_staged_rows_group_idx;
 ALTER TABLE public.imports_migration_staged_rows
   DROP CONSTRAINT imports_migration_staged_rows_group_check,
@@ -724,6 +828,7 @@ ALTER TABLE public.imports_migration_staged_rows
             AND content ->> 'disposition'
                 = CASE planned WHEN 'new' THEN 'proposed' ELSE 'needs_correction' END) IS TRUE),
   DROP COLUMN decision,
+  DROP COLUMN refused_choice,
   DROP COLUMN changes,
   DROP COLUMN match_planned,
   DROP COLUMN matched_by,

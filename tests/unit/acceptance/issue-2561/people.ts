@@ -30,6 +30,11 @@ export const KINDS = {
   Taken: { group: "needs_decision", match: "uncertain" },
   Loose: { group: "needs_decision", match: "uncertain" },
   Held: { group: "held", match: "held" },
+  Unfit: { group: "needs_decision", match: "uncertain" },
+  Stuck: { group: "needs_decision", match: "uncertain" },
+  Neither: { group: "needs_fixing", match: "uncertain" },
+  Alone: { group: "needs_fixing", match: "uncertain" },
+  Gone: { group: "left_out", match: "left_out" },
 } as const satisfies Readonly<Record<string, Kind>>;
 
 export type KindName = keyof typeof KINDS;
@@ -47,6 +52,11 @@ export const KIND_NAMES = [
   "Taken",
   "Loose",
   "Held",
+  "Unfit",
+  "Stuck",
+  "Neither",
+  "Alone",
+  "Gone",
 ] as const satisfies readonly KindName[];
 
 export const personName = (kind: KindName, index: number) => `${kind}${index}x`;
@@ -99,7 +109,11 @@ export function knownPeople(s: Stage) {
       return { match: "held" };
     }
 
-    if (isKind(values, "Mailbox")) {
+    if (isKind(values, "Gone")) {
+      return { match: "left_out" };
+    }
+
+    if (isKind(values, "Mailbox", "Unfit", "Stuck", "Neither")) {
       return {
         match: "uncertain",
         reason: "shared_mailbox",
@@ -115,7 +129,7 @@ export function knownPeople(s: Stage) {
       };
     }
 
-    if (isKind(values, "Loose")) {
+    if (isKind(values, "Loose", "Alone")) {
       return { match: "uncertain", reason: "uncertain_match" };
     }
 
@@ -129,7 +143,10 @@ export function knownPeople(s: Stage) {
   };
 
   s.answers.validate = ({ values, record }): ValidationAnswer => {
-    if (isKind(values, "Refused", "Wrong")) {
+    if (
+      isKind(values, "Refused", "Wrong", "Neither", "Alone") ||
+      isKind(values, record === undefined ? "Unfit" : "Stuck")
+    ) {
       return { outcome: "refused", fields: ["email"] };
     }
 

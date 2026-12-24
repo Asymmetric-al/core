@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-migration/import-plan-job";
 import type { RowsView } from "../../../../packages/api/src/admin/imports-migration/import-queries";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
@@ -45,6 +46,13 @@ import {
   personName,
 } from "./people";
 import type { KindName } from "./people";
+
+const NO_ROWS = {
+  outcome: "found",
+  rows: [],
+  nextAfterRow: undefined,
+  notOpen: undefined,
+};
 
 const refused = (code: OutcomeCode) => ({ outcome: "refused", code });
 
@@ -175,6 +183,46 @@ export function describeReview(
       planRevision,
     });
 
+    const oneRow = (
+      importId: string,
+      row: number,
+      choice: string,
+      seenDecision: number | null = null,
+    ) => ({ ...decision(importId), row, choice, seenDecision });
+
+    const ofReason = async (
+      s: Stage,
+      importId: string,
+      reason: string,
+      choice: string,
+    ) => {
+      const { revision: seenRevision } = await readImport(s, importId);
+
+      return { ...decision(importId), reason, choice, seenRevision };
+    };
+
+    const checkFile = async (s: Stage, importId: string, content: string) => {
+      const uploaded = saved(
+        await upload(s, await readImport(s, importId), content),
+      );
+
+      const columns = saved(await confirmHeader(s, uploaded, 1));
+
+      const again = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(columns),
+          columns: MATCHES,
+        }),
+      );
+
+      return await checkRows(s, target(again));
+    };
+
+    const colleagueOf = async (s: Stage) => ({
+      ...s.caller(),
+      assignment: await world.addColleague(world.A),
+    });
+
     const confirm = async (s: Stage, importId: string, planRevision = 1) =>
       await s.commands.confirm(s.caller(), decision(importId, planRevision));
 
@@ -213,7 +261,12 @@ export function describeReview(
 
               for (const { group, rows } of groups) {
                 const numbers = await numbersIn(s, id, group);
-                expect(numbers).toHaveLength(rows);
+
+                const unlisted = kinds.filter(
+                  (kind) => kind === "Gone" && KINDS[kind].group === group,
+                ).length;
+
+                expect(numbers).toHaveLength(rows - unlisted);
                 seen.push(
                   ...numbers.map((row): [number, ReviewGroup] => [row, group]),
                 );
@@ -222,7 +275,9 @@ export function describeReview(
               expect(groups.map(({ group }) => group)).toEqual(REVIEW_GROUPS);
               expect(plan?.rows).toBe(kinds.length);
               expect(seen.toSorted(([one], [other]) => one - other)).toEqual(
-                kinds.map((kind, index) => [index + 2, KINDS[kind].group]),
+                kinds.flatMap((kind, index) =>
+                  kind === "Gone" ? [] : [[index + 2, KINDS[kind].group]],
+                ),
               );
             },
           ),
@@ -235,13 +290,13 @@ export function describeReview(
         const before = await view(s, id);
 
         expect(before.groups.map(({ label, rows }) => [label, rows])).toEqual([
-          ["Needs fixing", 4],
-          ["Needs your decision", 3],
+          ["Needs fixing", 6],
+          ["Needs your decision", 5],
           ["New", 1],
           ["Will be filled in", 1],
           ["No change", 1],
           ["Changed in Asym since: kept", 1],
-          ["Left out", 0],
+          ["Left out", 1],
           ["Held for review", 1],
         ]);
 
@@ -649,11 +704,7 @@ export function describeReview(
           [4, "leave_out", "left_out"],
         ] as const) {
           await expect(
-            s.commands.decideRow(s.caller(), {
-              ...decision(id),
-              row,
-              choice,
-            }),
+            s.commands.decideRow(s.caller(), oneRow(id, row, choice)),
           ).resolves.toMatchObject({ outcome: "recorded", decided: 1 });
           await expect(numbersIn(s, id, group)).resolves.toContain(row);
           await expect(confirm(s, id)).resolves.toEqual(
@@ -662,26 +713,14 @@ export function describeReview(
         }
 
         await expect(
-          s.commands.decideRow(s.caller(), {
-            ...decision(id),
-            row: 5,
-            choice: "use_match",
-          }),
+          s.commands.decideRow(s.caller(), oneRow(id, 5, "use_match")),
         ).resolves.toEqual(refused("changed_elsewhere"));
         await expect(
-          s.commands.decideRow(s.caller(), {
-            ...decision(id),
-            row: 6,
-            choice: "leave_out",
-          }),
+          s.commands.decideRow(s.caller(), oneRow(id, 6, "leave_out")),
         ).resolves.toEqual(refused("changed_elsewhere"));
 
         saved(
-          await s.commands.decideRow(s.caller(), {
-            ...decision(id),
-            row: 5,
-            choice: "leave_out",
-          }),
+          await s.commands.decideRow(s.caller(), oneRow(id, 5, "leave_out")),
         );
 
         await expect(view(s, id)).resolves.toMatchObject({
@@ -705,25 +744,23 @@ export function describeReview(
       it("lets a decision be changed until Confirm", async () => {
         const { s, id } = await reviewed(["Mailbox", "Fresh"]);
 
-        for (const choice of ["leave_out", "add_as_new"]) {
-          saved(
-            await s.commands.decideRow(s.caller(), {
-              ...decision(id),
-              row: 2,
-              choice,
-            }),
-          );
-        }
+        saved(
+          await s.commands.decideRow(s.caller(), oneRow(id, 2, "leave_out")),
+        );
+        const [left] = await allRows(s, id, { group: "left_out" });
+
+        saved(
+          await s.commands.decideRow(
+            s.caller(),
+            oneRow(id, 2, "add_as_new", left?.decision?.id),
+          ),
+        );
 
         await expect(numbersIn(s, id, "new")).resolves.toEqual([2, 3]);
         saved(await confirm(s, id));
         await expect(
-          s.commands.decideRow(s.caller(), {
-            ...decision(id),
-            row: 2,
-            choice: "leave_out",
-          }),
-        ).resolves.toEqual(refused("changed_elsewhere"));
+          s.commands.decideRow(s.caller(), oneRow(id, 2, "leave_out")),
+        ).resolves.toMatchObject(refused("changed_elsewhere"));
       });
 
       it("decides every row of one reason, and no row of another", async () => {
@@ -734,12 +771,15 @@ export function describeReview(
         ]);
 
         await expect(
-          s.commands.decideReason(s.caller(), {
-            ...decision(id),
-            reason: "shared_mailbox",
-            choice: "use_match",
-          }),
-        ).resolves.toMatchObject({ outcome: "recorded", decided: 1003 });
+          s.commands.decideReason(
+            s.caller(),
+            await ofReason(s, id, "shared_mailbox", "use_match"),
+          ),
+        ).resolves.toMatchObject({
+          outcome: "recorded",
+          decided: 1003,
+          others: 0,
+        });
         await expect(numbersIn(s, id, "needs_decision")).resolves.toEqual([
           1005, 1006,
         ]);
@@ -753,7 +793,7 @@ export function describeReview(
 
       it("counts a repeated decision once", async () => {
         const { s, id } = await reviewed(["Mailbox", "Fresh"]);
-        const press = { ...decision(id), row: 2, choice: "add_as_new" };
+        const press = oneRow(id, 2, "add_as_new");
 
         const first = saved(await s.commands.decideRow(s.caller(), press));
         const before = await world.recorded();
@@ -773,35 +813,21 @@ export function describeReview(
           "uncertain_match",
         ]) {
           saved(
-            await s.commands.decideReason(s.caller(), {
-              ...decision(id),
-              reason,
-              choice: "add_as_new",
-            }),
+            await s.commands.decideReason(
+              s.caller(),
+              await ofReason(s, id, reason, "add_as_new"),
+            ),
           );
         }
 
         await expect(numbersIn(s, id, "needs_decision")).resolves.toEqual([]);
 
-        const uploaded = saved(
-          await upload(
-            s,
-            await readImport(s, id),
-            fileOf(QUESTIONS).replace("mailbox3x@", "other@"),
-          ),
-        );
-
-        const columns = saved(await confirmHeader(s, uploaded, 1));
-
-        const again = saved(
-          await s.commands.confirmColumns(s.caller(), {
-            ...target(columns),
-            columns: MATCHES,
-          }),
-        );
-
         people.changeRecord(nameAt(QUESTIONS, 4));
-        await checkRows(s, target(again));
+        await checkFile(
+          s,
+          id,
+          fileOf(QUESTIONS).replace("mailbox3x@", "other@"),
+        );
 
         await expect(numbersIn(s, id, "needs_decision", 2)).resolves.toEqual([
           3, 4,
@@ -809,11 +835,228 @@ export function describeReview(
         await expect(numbersIn(s, id, "new", 2)).resolves.toEqual([2, 5, 6]);
         await expect(
           s.commands.decideRow(s.caller(), {
-            ...decision(id, 1),
-            row: 3,
-            choice: "add_as_new",
+            ...oneRow(id, 3, "add_as_new"),
+            planRevision: 1,
           }),
         ).resolves.toEqual(refused("changed_elsewhere"));
+      });
+
+      it("brings a decision back only when the file has no more rows of that content than before", async () => {
+        for (const [before, after] of [
+          [1, 2],
+          [2, 3],
+          [2, 2],
+          [3, 1],
+        ] as const) {
+          const s = stage(world);
+          knownPeople(s);
+          const [header = "", line = ""] = fileOf(["Mailbox"]).split("\n");
+
+          const file = (rows: number) =>
+            [header, ...Array.from({ length: rows }, () => line)].join("\n");
+
+          const { id } = await toReview(s, file(before), 1);
+
+          saved(
+            await s.commands.decideReason(
+              s.caller(),
+              await ofReason(s, id, "shared_mailbox", "add_as_new"),
+            ),
+          );
+
+          await expect(
+            checkFile(s, id, file(after)),
+            `${before} rows, then ${after}`,
+          ).resolves.toMatchObject({
+            plan: {
+              groups:
+                after > before
+                  ? { needs_decision: after, new: 0 }
+                  : { needs_decision: 0, new: after },
+            },
+          });
+        }
+      });
+
+      it("asks again about rows of one content when only some of them were decided", async () => {
+        const s = stage(world);
+        knownPeople(s);
+        const [header = "", line = ""] = fileOf(["Mailbox"]).split("\n");
+        const file = [header, line, line].join("\n");
+        const { id } = await toReview(s, file, 1);
+
+        saved(
+          await s.commands.decideRow(s.caller(), oneRow(id, 2, "add_as_new")),
+        );
+        await expect(checkFile(s, id, file)).resolves.toMatchObject({
+          plan: { groups: { needs_decision: 2, new: 0 } },
+        });
+      });
+
+      it("asks again when the owner no longer accepts the choice that was made", async () => {
+        const { s, id } = await reviewed(["Mailbox"]);
+
+        saved(
+          await s.commands.decideRow(s.caller(), oneRow(id, 2, "add_as_new")),
+        );
+
+        const { validate } = s.answers;
+
+        s.answers.validate = (request) =>
+          request.record === undefined
+            ? { outcome: "refused", fields: ["email"] }
+            : validate(request);
+
+        await checkRows(s, target(await readImport(s, id)));
+
+        const rows = await allRows(s, id, {
+          group: "needs_decision",
+          planRevision: 2,
+        });
+
+        expect(
+          rows.map(({ choices }) => choices?.map(({ choice }) => choice)),
+        ).toEqual([["use_match", "leave_out"]]);
+      });
+
+      it("does not call a decision the person had already seen a decision of somebody else meanwhile", async () => {
+        const { s, id } = await reviewed(many("Mailbox", 2));
+        const colleague = await colleagueOf(s);
+
+        saved(
+          await s.commands.decideRow(colleague, oneRow(id, 2, "leave_out")),
+        );
+        await expect(
+          s.commands.decideReason(
+            s.caller(),
+            await ofReason(s, id, "shared_mailbox", "add_as_new"),
+          ),
+        ).resolves.toMatchObject({ decided: 1, others: 0 });
+      });
+
+      it("takes of one reason only what nobody else decided, and says how many others did", async () => {
+        const { s, people, id } = await reviewed([
+          ...many("Mailbox", 5),
+          "Taken",
+        ]);
+
+        const colleague = await colleagueOf(s);
+        people.hide("Mailbox6x");
+
+        const press = await ofReason(s, id, "shared_mailbox", "leave_out");
+        const waiting = [3, 4];
+
+        saved(
+          await s.commands.decideRow(colleague, oneRow(id, 2, "add_as_new")),
+        );
+
+        const slow = createImportCommands({
+          ...s.ports,
+          owners: {
+            ...s.owners,
+            sightOf: async (viewer, records) => {
+              for (const row of waiting.splice(0)) {
+                saved(
+                  await s.commands.decideRow(
+                    colleague,
+                    oneRow(id, row, "add_as_new"),
+                  ),
+                );
+              }
+
+              return await s.owners.sightOf(viewer, records);
+            },
+          },
+        });
+
+        await expect(
+          slow.decideReason(s.caller(), press),
+        ).resolves.toMatchObject({ decided: 1, others: 3 });
+        await expect(numbersIn(s, id, "new")).resolves.toEqual([2, 3, 4]);
+        await expect(numbersIn(s, id, "left_out")).resolves.toEqual([5]);
+        await expect(
+          s.commands.decideReason(s.caller(), press),
+        ).resolves.toMatchObject({ decided: 1, others: 3 });
+        await expect(view(s, id)).resolves.toMatchObject({
+          plan: { groups: { needs_decision: 2 } },
+        });
+      });
+
+      it("refuses a decision about a row that somebody else decided since, and shows that decision", async () => {
+        const { s, people, id } = await reviewed(["Mailbox", "Fresh"]);
+        const colleague = await colleagueOf(s);
+
+        saved(
+          await s.commands.decideRow(colleague, oneRow(id, 2, "leave_out")),
+        );
+
+        const [left] = await allRows(s, id, { group: "left_out" });
+
+        for (const seen of [null, 1]) {
+          await expect(
+            s.commands.decideRow(s.caller(), oneRow(id, 2, "add_as_new", seen)),
+          ).resolves.toEqual({
+            ...refused("changed_elsewhere"),
+            present: {
+              id: left?.decision?.id,
+              choice: "leave_out",
+              label: "Leave out",
+            },
+          });
+        }
+
+        await expect(numbersIn(s, id, "left_out")).resolves.toEqual([2]);
+        people.hide("Mailbox2x");
+        await expect(
+          s.commands.decideRow(s.caller(), oneRow(id, 2, "add_as_new")),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+      });
+
+      it("offers only the choices the owner accepts, and takes no other", async () => {
+        const { s, id } = await reviewed([
+          "Unfit",
+          "Stuck",
+          "Mailbox",
+          "Loose",
+          "Neither",
+          "Alone",
+        ]);
+
+        const rows = await allRows(s, id, { group: "needs_decision" });
+
+        expect(
+          rows.map(({ row, choices }) => [
+            row,
+            choices?.map(({ choice }) => choice),
+          ]),
+        ).toEqual([
+          [2, ["use_match", "leave_out"]],
+          [3, ["add_as_new", "leave_out"]],
+          [4, ["add_as_new", "use_match", "leave_out"]],
+          [5, ["add_as_new", "leave_out"]],
+        ]);
+        await expect(numbersIn(s, id, "needs_fixing")).resolves.toEqual([6, 7]);
+
+        for (const [row, choice] of [
+          [2, "add_as_new"],
+          [3, "use_match"],
+        ] as const) {
+          await expect(
+            s.commands.decideRow(s.caller(), oneRow(id, row, choice)),
+          ).resolves.toEqual(refused("changed_elsewhere"));
+        }
+
+        await expect(
+          s.commands.decideReason(
+            s.caller(),
+            await ofReason(s, id, "shared_mailbox", "use_match"),
+          ),
+        ).resolves.toMatchObject({ decided: 2 });
+        await expect(numbersIn(s, id, "needs_decision")).resolves.toEqual([
+          3, 5,
+        ]);
+        await checkRows(s, target(await readImport(s, id)));
+        await expect(numbersIn(s, id, "fill_in", 2)).resolves.toEqual([2, 4]);
       });
 
       it("adds nobody when every row is matched, and does not call that an import", async () => {
@@ -873,6 +1116,7 @@ export function describeReview(
               },
             ],
             decision: undefined,
+            choices: undefined,
           },
         ]);
         await expect(allRows(s, id, { group: "kept" })).resolves.toMatchObject([
@@ -891,78 +1135,182 @@ export function describeReview(
         ]);
       });
 
-      it("shows a row of a person the viewer may not see without anything Asym knows", async () => {
-        const { s, people, id } = await reviewed([...MATCHED, "Mailbox"]);
+      it("lists no row about a person the viewer may not see, and says at the end how many there are", async () => {
+        const kinds: readonly KindName[] = [
+          ...MATCHED,
+          ...MATCHED,
+          "Same",
+          "Mailbox",
+          "Mailbox",
+          "Fresh",
+          "Gone",
+        ];
 
-        for (const [index, kind] of MATCHED.entries()) {
-          people.hide(personName(kind, index + 2), {
-            sight: "alias",
-            alias: "Protected person 7",
-          });
+        const { s, people, id } = await reviewed(kinds);
+
+        for (const [row, choice] of [
+          [10, "leave_out"],
+          [4, "add_as_new"],
+        ] as const) {
+          saved(
+            await s.commands.decideRow(s.caller(), oneRow(id, row, choice)),
+          );
         }
 
-        for (const [group, row] of [
-          ["fill_in", 2],
-          ["kept", 3],
-          ["needs_decision", 4],
-        ] as const) {
-          const [shown] = await allRows(s, id, { group });
+        const before = await view(s, id);
 
-          expect(shown).toMatchObject({
-            row,
+        for (const row of [2, 3, 4, 8, 9, 10]) {
+          people.hide(
+            nameAt(kinds, row),
+            row === 3 ? { sight: "alias", alias: "Protected 7" } : undefined,
+          );
+        }
+
+        const cannotOpen = (rows: number, words: string) => ({
+          rows,
+          label: `${rows} more ${words}`,
+        });
+
+        const one = "row is about a person you can't open.";
+
+        for (const [group, listed, notOpen] of [
+          ["fill_in", [5], cannotOpen(1, one)],
+          ["kept", [6], cannotOpen(1, one)],
+          ["no_change", [], cannotOpen(1, one)],
+          [
+            "left_out",
+            [],
+            cannotOpen(2, "rows are about people you can't open."),
+          ],
+          [
+            "needs_decision",
+            [7],
+            cannotOpen(1, "row needs somebody who can open this person."),
+          ],
+          ["new", [4, 11], undefined],
+        ] as const) {
+          const page = found(await readPage(s, id, { group }));
+
+          expect(
+            page.rows.map(({ row }) => row),
+            group,
+          ).toEqual(listed);
+          expect(page.notOpen, group).toEqual(notOpen);
+          expect(JSON.stringify(page)).not.toContain("Protected");
+          await expect(
+            readPage(s, id, { group, search: "x" }),
+          ).resolves.toMatchObject({ notOpen: undefined });
+        }
+
+        await expect(allRows(s, id, { group: "new" })).resolves.toMatchObject([
+          {
+            row: 4,
             reason: undefined,
             match: undefined,
             changes: undefined,
             decision: undefined,
-          });
-          expect(JSON.stringify(shown)).not.toMatch(
-            /asym\.example|Protected|mailbox\b/,
-          );
+            choices: undefined,
+          },
+          { row: 11 },
+        ]);
+
+        const after = await view(s, id);
+        expect(after.groups).toEqual(before.groups);
+      });
+
+      it("says the same of a row left out for a person nobody may name, to everybody", async () => {
+        const { s, id } = await reviewed(["Gone", "Gone", "Fresh"]);
+
+        await expect(readPage(s, id, { group: "left_out" })).resolves.toEqual({
+          ...NO_ROWS,
+          notOpen: {
+            rows: 2,
+            label: "2 more rows are about people you can't open.",
+          },
+        });
+
+        for (const asked of [{ search: "gone" }, { reason: "email_in_use" }]) {
+          await expect(
+            readPage(s, id, { group: "left_out", ...asked }),
+          ).resolves.toEqual(NO_ROWS);
         }
 
         await expect(
-          allRows(s, id, { group: "needs_decision", reason: "shared_mailbox" }),
-        ).resolves.toMatchObject([{ row: 5 }]);
+          s.commands.decideRow(s.caller(), oneRow(id, 2, "add_as_new")),
+        ).resolves.toEqual(refused("changed_elsewhere"));
       });
 
-      it("never tells by a filter that a hidden row was skipped", async () => {
+      it("fills each page past the hidden rows, tells nothing of them by a filter, and lets nobody decide them blind", async () => {
         const kinds = many("Mailbox", 250);
         const { s, people, id } = await reviewed(kinds);
 
-        for (let row = 2; row <= 240; row += 1) {
+        for (let row = 2; row <= 140; row += 1) {
           people.hide(nameAt(kinds, row));
         }
 
+        const first = found(await readPage(s, id, { group: "needs_decision" }));
+        expect(first).toMatchObject({
+          rows: { length: 100, 0: { row: 141 } },
+          nextAfterRow: 240,
+          notOpen: undefined,
+        });
+        await expect(
+          readPage(s, id, { group: "needs_decision", afterRow: 240 }),
+        ).resolves.toMatchObject({
+          rows: { length: 11 },
+          nextAfterRow: undefined,
+          notOpen: {
+            rows: 139,
+            label: "139 more rows need somebody who can open these people.",
+          },
+        });
         await expect(
           readPage(s, id, {
             group: "needs_decision",
             reason: "shared_mailbox",
+            afterRow: 240,
           }),
         ).resolves.toMatchObject({
-          rows: { length: 11, 0: { row: 241 } },
-          nextAfterRow: undefined,
+          rows: { length: 11 },
+          notOpen: undefined,
         });
         await expect(
-          s.commands.decideReason(s.caller(), {
-            ...decision(id),
-            reason: "shared_mailbox",
-            choice: "leave_out",
-          }),
-        ).resolves.toMatchObject({ decided: 11 });
-        await expect(
-          s.commands.decideRow(s.caller(), {
-            ...decision(id),
-            row: 2,
-            choice: "use_match",
-          }),
-        ).resolves.toEqual(refused("record_not_visible"));
-        await expect(
-          s.commands.decideRow(s.caller(), {
-            ...decision(id),
-            row: 2,
-            choice: "leave_out",
-          }),
-        ).resolves.toMatchObject({ decided: 1 });
+          s.commands.decideReason(
+            s.caller(),
+            await ofReason(s, id, "shared_mailbox", "leave_out"),
+          ),
+        ).resolves.toMatchObject({ decided: 111, others: 0 });
+
+        for (const choice of ["use_match", "add_as_new", "leave_out"]) {
+          await expect(
+            s.commands.decideRow(s.caller(), oneRow(id, 2, choice)),
+          ).resolves.toEqual(refused("changed_elsewhere"));
+        }
+      });
+
+      it("tells by no filter that a new row was once held against a person the viewer may not see", async () => {
+        const { s, people, id } = await reviewed(["Mailbox", "Loose"]);
+
+        for (const row of [2, 3]) {
+          saved(
+            await s.commands.decideRow(
+              s.caller(),
+              oneRow(id, row, "add_as_new"),
+            ),
+          );
+        }
+
+        people.hide("Mailbox2x");
+        await expect(numbersIn(s, id, "new")).resolves.toEqual([2, 3]);
+
+        for (const [reason, listed] of [
+          ["shared_mailbox", []],
+          ["uncertain_match", [3]],
+        ] as const) {
+          const rows = await allRows(s, id, { group: "new", reason });
+
+          expect(rows.map(({ row }) => row)).toEqual(listed);
+        }
       });
 
       it("searches the whole group in the file's own words, and never in what Asym knows", async () => {
@@ -975,17 +1323,16 @@ export function describeReview(
         ).resolves.toMatchObject({ rows: [{ row: 125 }] });
         await expect(
           readPage(s, id, { group: "fill_in", search: "filled132x" }),
-        ).resolves.toMatchObject({ rows: [{ row: 132, changes: undefined }] });
+        ).resolves.toEqual(NO_ROWS);
+        await expect(
+          readPage(s, id, { group: "fill_in", search: "filled133x" }),
+        ).resolves.toMatchObject({ rows: [{ row: 133 }] });
 
         for (const search of [NOW_VALUE, "result@asym", "Person", "%", "_"]) {
           await expect(
             readPage(s, id, { group: "fill_in", search }),
             search,
-          ).resolves.toEqual({
-            outcome: "found",
-            rows: [],
-            nextAfterRow: undefined,
-          });
+          ).resolves.toEqual(NO_ROWS);
         }
       });
 
@@ -1017,7 +1364,7 @@ export function describeReview(
           expect(text).not.toContain(value);
         }
 
-        expect(text).toContain("Protected person 7");
+        expect(text).not.toContain("Protected person 7");
 
         for (const asked of [{ search: "Reyes" }, { problem: "totals_row" }]) {
           await expect(
@@ -1039,11 +1386,7 @@ export function describeReview(
           readPage(other, id, { group: "needs_decision" }),
         ).resolves.toEqual(refused("import_not_found"));
         await expect(
-          other.commands.decideRow(other.caller(), {
-            ...decision(id),
-            row: 2,
-            choice: "leave_out",
-          }),
+          other.commands.decideRow(other.caller(), oneRow(id, 2, "leave_out")),
         ).resolves.toEqual(refused("import_not_found"));
       });
 

@@ -61,7 +61,12 @@ export const groupSchema = z.enum([
   "held",
 ]);
 
-const choiceSchema = z.enum(["add_as_new", "use_match", "leave_out"]);
+const offeredSchema = z.object({
+  choice: z.enum(["add_as_new", "use_match", "leave_out"]),
+  label: z.string(),
+});
+
+const decisionSchema = offeredSchema.extend({ id: row });
 
 const adviceSchema = z.object({ happened: z.string(), nextStep: z.string() });
 
@@ -157,17 +162,20 @@ export const rowsAnswer = z.object({
           }),
         )
         .nullable(),
-      decision: z
-        .object({ choice: choiceSchema, label: z.string() })
-        .nullable(),
+      decision: decisionSchema.nullable(),
+      choices: z.array(offeredSchema).nullable(),
     }),
   ),
   nextAfterRow: row.nullable(),
+  notOpen: z.object({ rows: count, label: z.string() }).nullable(),
 });
 
 export type RowsAnswer = z.output<typeof rowsAnswer>;
 
-export const decidedAnswer = savedAnswer.extend({ decided: count });
+export const decidedAnswer = savedAnswer.extend({
+  decided: count,
+  others: count,
+});
 
 export type DecidedAnswer = z.output<typeof decidedAnswer>;
 
@@ -188,6 +196,7 @@ export const refusalAnswer = z.object({
   error: z.string(),
   code: z.string(),
   nextStep: z.string(),
+  present: decisionSchema.optional(),
 });
 
 export type RefusalAnswer = z.output<typeof refusalAnswer>;

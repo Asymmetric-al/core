@@ -94,7 +94,8 @@ export type MatchAnswer =
       readonly reason: MatchReason;
       readonly record?: RecordVersion | undefined;
     }
-  | { readonly match: "held" };
+  | { readonly match: "held" }
+  | { readonly match: "left_out" };
 
 export interface PersonToValidate {
   readonly row: number;

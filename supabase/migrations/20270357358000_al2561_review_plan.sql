@@ -14,14 +14,21 @@
 -- 3. public.imports_migration_plan_decisions: each decision about a row, append-only,
 --    with the plan and the person. A decision that comes back after a new check names
 --    the plan it was made for.
--- 4. The human lane (imports.commit): request_data_import_plan, decide_data_import_rows
---    and read_data_import_rows.
--- 5. The worker lane (service_role, through a public wrapper that takes the dispatch
+-- 4. The human lane (imports.commit): request_data_import_plan.
+-- 5. The review lane (service_role only, through a public wrapper anchored on the
+--    assignment of the person who asks): read_import_review_rows and
+--    decide_import_review_rows. Both check that the assignment is that person's, live
+--    and holds imports.commit. They hold match facts: which record a row matches, why,
+--    and what would change. The server gives those to a person only after the owner of
+--    the record said that this person may see it, so no client role may call them.
+-- 6. The worker lane (service_role, through a public wrapper that takes the dispatch
 --    request and no organization): read_import_plan_job, read_import_plan_chunk,
 --    open_import_plan, stage_import_plan_rows, record_import_plan_rows,
---    finish_import_plan and stop_import_plan.
--- 6. Replaced with the same signature: open_data_import_plan takes its revision from
---    the same number as the job, stage_data_import_rows leaves the plan of a job alone,
+--    finish_import_plan and stop_import_plan. tenant_guard.hold_import_plan checks the request,
+--    the lease and the import for all seven.
+-- 7. Replaced with the same signature: open_data_import_plan takes its revision from
+--    the same number as the job, and it and finish_data_import_plan refuse while a check
+--    runs or once the job made a plan, stage_data_import_rows leaves the plan of a job alone,
 --    confirm_data_import refuses while a row needs a decision, read_import_chunk gives
 --    the commit job New rows only, and record_import_outcomes ends an import with its
 --    last New row.
@@ -35,8 +42,11 @@
 -- value Asym has now. That value is read from its owner for each viewer.
 --
 -- A decision comes back after a new check when the content of the row, the reason, the
--- matched record and the revision of that record are the same, and when all rows with
--- that content were decided the same way. Otherwise the row needs a decision again.
+-- matched record and the revision of that record are the same, when all rows with that
+-- content were decided the same way, and when the new plan has no more of them.
+-- Otherwise all of them need a decision again.
+--
+-- A decision names the decision it replaces, so two people never overwrite each other.
 --
 -- Cells, source IDs and values are personal data. No client role can read a table
 -- here, and no function writes one of them to a log or to an error.
@@ -128,6 +138,7 @@ ALTER TABLE public.imports_migration_staged_rows
   ADD COLUMN matched_by text CHECK (matched_by IN ('source_id', 'owner_rule')),
   ADD COLUMN match_planned text CHECK (match_planned IN ('fill_in', 'no_change', 'kept')),
   ADD COLUMN changes jsonb CHECK (pg_catalog.jsonb_typeof(changes) = 'array'),
+  ADD COLUMN refused_choice text CHECK (refused_choice IN ('add_as_new', 'use_match')),
   ADD COLUMN decision text CHECK (decision IN ('add_as_new', 'use_match', 'leave_out')),
   DROP CONSTRAINT imports_migration_staged_rows_planned_check,
   ADD CONSTRAINT imports_migration_staged_rows_planned_check
@@ -138,8 +149,11 @@ ALTER TABLE public.imports_migration_staged_rows
             AND content ->> 'disposition'
                 = CASE planned WHEN 'needs_fixing' THEN 'needs_correction' ELSE 'proposed' END) IS TRUE),
   ADD CONSTRAINT imports_migration_staged_rows_match_check
-    CHECK (pg_catalog.num_nonnulls(record_id, record_revision, match_planned, changes)
-           = CASE WHEN record_id IS NULL THEN 0 ELSE 4 END
+    CHECK (pg_catalog.num_nonnulls(record_id, record_revision) <> 1
+           AND pg_catalog.num_nonnulls(match_planned, changes)
+               = CASE WHEN record_id IS NULL OR refused_choice IS NOT DISTINCT FROM 'use_match' THEN 0 ELSE 2 END
+           AND (refused_choice IS NULL OR (reason_code IS NOT NULL AND record_id IS NOT NULL
+                                           AND decision IS DISTINCT FROM refused_choice))
            AND (matched_by IS NULL OR (record_id IS NOT NULL AND reason_code IS NULL))),
   ADD CONSTRAINT imports_migration_staged_rows_group_check
     CHECK (CASE
@@ -153,14 +167,13 @@ ALTER TABLE public.imports_migration_staged_rows
              WHEN decision IS NOT NULL THEN false
              WHEN planned IN ('fill_in', 'no_change', 'kept') THEN
                matched_by IS NOT NULL AND planned IS NOT DISTINCT FROM match_planned
-             ELSE planned IN ('checking', 'needs_fixing', 'new', 'held') AND record_id IS NULL
+             ELSE planned IN ('checking', 'needs_fixing', 'new', 'left_out', 'held') AND record_id IS NULL
            END);
 
 CREATE INDEX imports_migration_staged_rows_group_idx
   ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, planned, row_number);
-CREATE INDEX imports_migration_staged_rows_decided_idx
-  ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, content_key)
-  WHERE reason_code IS NOT NULL;
+CREATE INDEX imports_migration_staged_rows_content_idx
+  ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, content_key);
 
 CREATE TABLE public.imports_migration_plan_decisions (
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -378,10 +391,10 @@ BEGIN
 
   IF OLD.reason_code IS NULL OR NEW.decision IS NULL
      OR (NEW.content, NEW.reason_code, NEW.record_id, NEW.record_revision, NEW.matched_by,
-         NEW.match_planned, NEW.changes)
+         NEW.match_planned, NEW.changes, NEW.refused_choice)
         IS DISTINCT FROM
         (OLD.content, OLD.reason_code, OLD.record_id, OLD.record_revision, OLD.matched_by,
-         OLD.match_planned, OLD.changes)
+         OLD.match_planned, OLD.changes, OLD.refused_choice)
      OR NOT EXISTS (
        SELECT FROM public.imports_migration_imports AS i
         WHERE i.tenant_id = NEW.tenant_id
@@ -416,7 +429,7 @@ SELECT field.record_type, key.field_key, surfaces.surface, false, false, false,
        field.category::public.field_sensitivity_category
   FROM (VALUES
     ('imports_migration_imports', 'internal', ARRAY['last_plan_revision', 'reviewed_plan_revision', 'needs_decision_count', 'fill_in_count', 'no_change_count', 'kept_count', 'left_out_count', 'held_count', 'checking_revision', 'checking_operation_id', 'checking_profile_id', 'checking_actor_id', 'checking_started_at', 'checking_stopped']),
-    ('imports_migration_staged_rows', 'internal', ARRAY['reason_code', 'record_id', 'record_revision', 'matched_by', 'match_planned', 'decision']),
+    ('imports_migration_staged_rows', 'internal', ARRAY['reason_code', 'record_id', 'record_revision', 'matched_by', 'match_planned', 'refused_choice', 'decision']),
     ('imports_migration_staged_rows', 'contact', ARRAY['file_source_id', 'content_key']),
     ('imports_migration_staged_rows', 'care', ARRAY['changes']),
     ('imports_migration_plan_decisions', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'plan_revision', 'row_number', 'revision', 'choice', 'reason_code', 'actor_id', 'operation_id', 'carried_from', 'recorded_at', 'retention_class'])
@@ -424,6 +437,96 @@ SELECT field.record_type, key.field_key, surfaces.surface, false, false, false,
  CROSS JOIN LATERAL pg_catalog.unnest(field.field_keys) AS key (field_key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
+
+CREATE FUNCTION tenant_guard.hold_import_plan(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint,
+  p_needs_lease boolean,
+  OUT outcome text,
+  OUT import public.imports_migration_imports,
+  OUT lease public.workflow_chunk_leases
+)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_request public.workflow_dispatch_requests%ROWTYPE;
+BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
+  SELECT r.*
+    INTO v_request
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id
+     AND r.tenant_id = p_tenant_id
+     FOR NO KEY UPDATE OF r;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF (v_request.workflow_name = 'workflows/chunk.requested'
+      AND v_request.subject_type = 'import_plan'
+      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
+    outcome := 'not_found';
+    RETURN;
+  END IF;
+
+  IF p_needs_lease IS NOT FALSE THEN
+    SELECT l.*
+      INTO lease
+      FROM public.workflow_chunk_leases AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.subject_type = v_request.subject_type
+       AND l.subject_id = v_request.subject_id
+       AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
+       AND l.chunk_key = (v_request.context ->> 'chunk')::integer
+       FOR UPDATE OF l;
+
+    IF (lease.dispatch_request_id = p_dispatch_request_id
+        AND lease.fencing_token = p_fencing_token
+        AND lease.status = 'leased'
+        AND lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
+      RAISE EXCEPTION 'workflow_chunk_lease_lost' USING ERRCODE = '55000';
+    END IF;
+
+    IF lease.chunk_size IS NULL THEN
+      RAISE EXCEPTION 'imports: the chunk has no size' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+
+  SELECT i.*
+    INTO import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = v_request.subject_id::uuid
+     FOR UPDATE OF i;
+
+  IF NOT FOUND THEN
+    outcome := 'not_found';
+    RETURN;
+  END IF;
+
+  outcome := CASE
+    WHEN (import.checking_revision = (v_request.context ->> 'planRevision')::integer
+          AND import.checking_profile_id::text = v_request.context ->> 'actorId'
+          AND import.checking_stopped IS NULL) IS TRUE THEN 'held'
+    ELSE 'replaced'
+  END;
+END;
+$$;
+
+ALTER FUNCTION tenant_guard.hold_import_plan(uuid, uuid, bigint, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.hold_import_plan(uuid, uuid, bigint, boolean)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.hold_import_plan(uuid, uuid, bigint, boolean) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -502,6 +605,13 @@ BEGIN
 
   IF v_import.revision IS DISTINCT FROM p_expected_revision
      OR v_import.confirmed_at IS NOT NULL
+     OR (v_import.checking_revision IS NOT NULL AND v_import.checking_stopped IS NULL)
+     OR EXISTS (
+       SELECT FROM public.imports_migration_plan_revisions AS p
+        WHERE p.tenant_id = v_import.tenant_id
+          AND p.environment = v_import.environment
+          AND p.import_id = v_import.id
+          AND p.schema_version = 3)
      OR NOT EXISTS (
        SELECT FROM public.imports_migration_mapping_versions AS m
         WHERE m.tenant_id = v_import.tenant_id
@@ -641,6 +751,116 @@ BEGIN
   ON CONFLICT (tenant_id, environment, import_id, plan_revision, row_number) DO NOTHING;
 
   RETURN pg_catalog.jsonb_build_object('outcome', 'staged');
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.finish_data_import_plan(
+  p_tenant_id uuid,
+  p_operation_id uuid,
+  p_import_id uuid,
+  p_plan_revision integer
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_environment text;
+  v_on boolean;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_step public.imports_migration_import_steps%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
+  v_environment := private.imports_environment();
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = v_environment
+     AND i.id = p_import_id
+     FOR UPDATE OF i;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  SELECT s.is_on
+    INTO v_on
+    FROM public.imports_migration_switch_changes AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.environment = v_environment
+     AND s.target = v_import.kind
+   ORDER BY s.revision DESC
+   LIMIT 1;
+
+  IF v_on IS NOT TRUE THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_switched_on');
+  END IF;
+
+  SELECT s.*
+    INTO v_step
+    FROM public.imports_migration_import_steps AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.environment = v_environment
+     AND s.operation_id = p_operation_id;
+
+  IF FOUND THEN
+    IF v_step.import_id <> v_import.id OR v_step.step <> 'plan_built' THEN
+      RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import));
+  END IF;
+
+  IF v_import.confirmed_at IS NOT NULL
+     OR (v_import.checking_revision IS NOT NULL AND v_import.checking_stopped IS NULL)
+     OR EXISTS (
+       SELECT FROM public.imports_migration_plan_revisions AS p
+        WHERE p.tenant_id = v_import.tenant_id
+          AND p.environment = v_import.environment
+          AND p.import_id = v_import.id
+          AND p.schema_version = 3)
+     OR coalesce(p_plan_revision <= v_import.plan_revision, false)
+     OR NOT EXISTS (
+       SELECT FROM public.imports_migration_plan_revisions AS p
+        WHERE p.tenant_id = v_import.tenant_id
+          AND p.environment = v_import.environment
+          AND p.import_id = v_import.id
+          AND p.revision = p_plan_revision
+          AND p.operation_id = p_operation_id
+          AND p.mapping_version = v_import.mapping_version) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  UPDATE public.imports_migration_imports AS i
+     SET status = 'ready_to_review',
+         plan_revision = p_plan_revision,
+         revision = i.revision + 1,
+         updated_at = pg_catalog.clock_timestamp()
+   WHERE i.tenant_id = v_import.tenant_id
+     AND i.environment = v_import.environment
+     AND i.id = v_import.id
+  RETURNING i.* INTO v_import;
+
+  INSERT INTO public.imports_migration_import_steps (
+    tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
+  )
+  VALUES (
+    v_import.tenant_id, v_import.environment, v_import.id, v_import.revision, p_operation_id,
+    'plan_built', v_ctx.actor_id, 'run_evidence'
+  );
+
+  RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import));
 END;
 $$;
 
@@ -1233,14 +1453,18 @@ REVOKE ALL ON FUNCTION tenant_guard.request_data_import_plan(uuid, uuid, uuid, i
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.request_data_import_plan(uuid, uuid, uuid, integer) TO authenticated;
 
-CREATE FUNCTION tenant_guard.decide_data_import_rows(
+CREATE FUNCTION tenant_guard.decide_import_review_rows(
   p_tenant_id uuid,
+  p_membership_id uuid,
+  p_actor_user_id uuid,
   p_operation_id uuid,
   p_import_id uuid,
   p_plan_revision integer,
   p_choice text,
   p_reason_code text,
-  p_rows jsonb
+  p_rows jsonb,
+  p_seen_decision integer,
+  p_skip_changed boolean
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1255,9 +1479,12 @@ DECLARE
   v_import public.imports_migration_imports%ROWTYPE;
   v_step public.imports_migration_import_steps%ROWTYPE;
   v_rows integer[];
-  v_found integer;
+  v_fit integer[];
 BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+  PERFORM tenant_guard.enter(p_tenant_id);
+  v_ctx.actor_id := p_actor_user_id;
+  v_ctx.tenant_id := p_tenant_id;
+  v_ctx.assignment_id := p_membership_id;
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
 
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
@@ -1303,7 +1530,15 @@ BEGIN
       RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
     END IF;
 
-    RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import));
+    RETURN pg_catalog.jsonb_build_object('outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import),
+      'tenant_id', v_import.tenant_id,
+      'decided', (
+        SELECT pg_catalog.count(*)
+          FROM public.imports_migration_plan_decisions AS d
+         WHERE d.tenant_id = v_import.tenant_id
+           AND d.environment = v_import.environment
+           AND d.import_id = v_import.id
+           AND d.operation_id = p_operation_id));
   END IF;
 
   IF v_import.plan_revision IS NULL
@@ -1322,8 +1557,8 @@ BEGIN
     INTO v_rows
     FROM pg_catalog.jsonb_array_elements_text(p_rows) AS g (item);
 
-  SELECT pg_catalog.count(*)
-    INTO v_found
+  SELECT coalesce(pg_catalog.array_agg(s.row_number), '{}')
+    INTO v_fit
     FROM public.imports_migration_staged_rows AS s
    WHERE s.tenant_id = v_import.tenant_id
      AND s.environment = v_import.environment
@@ -1331,11 +1566,27 @@ BEGIN
      AND s.plan_revision = v_import.plan_revision
      AND s.row_number = ANY (v_rows)
      AND s.reason_code = p_reason_code
+     AND (p_choice <> 'use_match' OR s.record_id IS NOT NULL)
+     AND s.refused_choice IS DISTINCT FROM p_choice
      AND (s.planned = 'needs_decision' OR s.decision IS NOT NULL)
-     AND (p_choice <> 'use_match' OR s.record_id IS NOT NULL);
+     AND (
+       SELECT pg_catalog.max(d.revision)
+         FROM public.imports_migration_plan_decisions AS d
+        WHERE d.tenant_id = s.tenant_id
+          AND d.environment = s.environment
+          AND d.import_id = s.import_id
+          AND d.plan_revision = s.plan_revision
+          AND d.row_number = s.row_number) IS NOT DISTINCT FROM p_seen_decision;
 
-  IF v_found <> pg_catalog.cardinality(v_rows) THEN
+  IF p_skip_changed IS NOT TRUE
+     AND pg_catalog.cardinality(v_fit) <> pg_catalog.cardinality(v_rows) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  IF pg_catalog.cardinality(v_fit) = 0 THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import),
+      'tenant_id', v_import.tenant_id, 'decided', 0);
   END IF;
 
   UPDATE public.imports_migration_staged_rows AS s
@@ -1347,7 +1598,7 @@ BEGIN
      AND s.environment = v_import.environment
      AND s.import_id = v_import.id
      AND s.plan_revision = v_import.plan_revision
-     AND s.row_number = ANY (v_rows);
+     AND s.row_number = ANY (v_fit);
 
   UPDATE public.imports_migration_imports AS i
      SET revision = i.revision + 1,
@@ -1363,7 +1614,7 @@ BEGIN
   )
   SELECT v_import.tenant_id, v_import.environment, v_import.id, v_import.plan_revision, d.row_number,
          v_import.revision, p_choice, p_reason_code, v_ctx.actor_id, p_operation_id, 'run_staging'
-    FROM pg_catalog.unnest(v_rows) AS d (row_number);
+    FROM pg_catalog.unnest(v_fit) AS d (row_number);
 
   INSERT INTO public.imports_migration_import_steps (
     tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class
@@ -1373,16 +1624,20 @@ BEGIN
     'rows_decided', v_ctx.actor_id, 'run_evidence'
   );
 
-  RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import));
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import),
+    'tenant_id', v_import.tenant_id, 'decided', pg_catalog.cardinality(v_fit));
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.decide_data_import_rows(uuid, uuid, uuid, integer, text, text, jsonb)
+REVOKE ALL ON FUNCTION tenant_guard.decide_import_review_rows(uuid, uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.decide_data_import_rows(uuid, uuid, uuid, integer, text, text, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.decide_import_review_rows(uuid, uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean) TO service_role;
 
-CREATE FUNCTION tenant_guard.read_data_import_rows(
+CREATE FUNCTION tenant_guard.read_import_review_rows(
   p_tenant_id uuid,
+  p_membership_id uuid,
+  p_actor_user_id uuid,
   p_import_id uuid,
   p_plan_revision integer,
   p_group text,
@@ -1402,7 +1657,11 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_import public.imports_migration_imports%ROWTYPE;
 BEGIN
-  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+  PERFORM tenant_guard.enter(p_tenant_id);
+  v_ctx.actor_id := p_actor_user_id;
+  v_ctx.tenant_id := p_tenant_id;
+  v_ctx.assignment_id := p_membership_id;
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
 
   SELECT i.*
     INTO v_import
@@ -1421,6 +1680,7 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
@@ -1435,7 +1695,10 @@ BEGIN
                  'matched_by', page.matched_by,
                  'match_planned', page.match_planned,
                  'changes', page.changes,
-                 'decision', page.decision)
+                 'refused_choice', page.refused_choice,
+                 'decision', page.decision,
+                 'decision_id', last.revision,
+                 'decided_by_viewer', last.actor_id = v_ctx.actor_id)
                ORDER BY page.row_number), '[]'::jsonb)
         FROM (
           SELECT s.*
@@ -1458,13 +1721,24 @@ BEGIN
                         pg_catalog.lower(c.cell ->> 'value'), pg_catalog.lower(p_search)) > 0))
            ORDER BY s.row_number
            LIMIT least(greatest(p_limit, 1), 1000)
-        ) AS page));
+        ) AS page
+        LEFT JOIN LATERAL (
+          SELECT d.revision, d.actor_id
+            FROM public.imports_migration_plan_decisions AS d
+           WHERE d.tenant_id = page.tenant_id
+             AND d.environment = page.environment
+             AND d.import_id = page.import_id
+             AND d.plan_revision = page.plan_revision
+             AND d.row_number = page.row_number
+           ORDER BY d.revision DESC
+           LIMIT 1
+        ) AS last ON true));
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.read_data_import_rows(uuid, uuid, integer, text, text, text, text, integer, integer)
+REVOKE ALL ON FUNCTION tenant_guard.read_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, text, text, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.read_data_import_rows(uuid, uuid, integer, text, text, text, text, integer, integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.read_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, text, text, integer, integer) TO service_role;
 
 CREATE FUNCTION tenant_guard.read_import_plan_job(
   p_tenant_id uuid,
@@ -1477,45 +1751,18 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_held record;
   v_import public.imports_migration_imports%ROWTYPE;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT r.*
-    INTO v_request
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     FOR NO KEY UPDATE OF r;
+  v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, NULL, false);
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
-      USING ERRCODE = '42501';
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  IF (v_request.workflow_name = 'workflows/chunk.requested'
-      AND v_request.subject_type = 'import_plan'
-      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = p_tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.id = v_request.subject_id::uuid;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF (v_import.checking_revision = (v_request.context ->> 'planRevision')::integer
-      AND v_import.checking_profile_id::text = v_request.context ->> 'actorId'
-      AND v_import.checking_stopped IS NULL) IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'replaced');
-  END IF;
+  v_import := v_held.import;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
@@ -1540,73 +1787,21 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_held record;
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
   v_from bigint;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT r.*
-    INTO v_request
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     FOR NO KEY UPDATE OF r;
+  v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
-      USING ERRCODE = '42501';
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  IF (v_request.workflow_name = 'workflows/chunk.requested'
-      AND v_request.subject_type = 'import_plan'
-      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
-  END IF;
-
-  SELECT l.*
-    INTO v_lease
-    FROM public.workflow_chunk_leases AS l
-   WHERE l.tenant_id = p_tenant_id
-     AND l.subject_type = v_request.subject_type
-     AND l.subject_id = v_request.subject_id
-     AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
-     AND l.chunk_key = (v_request.context ->> 'chunk')::integer
-     FOR UPDATE OF l;
-
-  IF (v_lease.dispatch_request_id = p_dispatch_request_id
-      AND v_lease.fencing_token = p_fencing_token
-      AND v_lease.status = 'leased'
-      AND v_lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
-    RAISE EXCEPTION 'workflow_chunk_lease_lost' USING ERRCODE = '55000';
-  END IF;
-
-  IF v_lease.chunk_size IS NULL THEN
-    RAISE EXCEPTION 'imports: the chunk has no size' USING ERRCODE = '22023';
-  END IF;
-
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = p_tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.id = v_request.subject_id::uuid
-     FOR UPDATE OF i;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF (v_import.checking_revision = (v_request.context ->> 'planRevision')::integer
-      AND v_import.checking_profile_id::text = v_request.context ->> 'actorId'
-      AND v_import.checking_stopped IS NULL) IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'replaced');
-  END IF;
+  v_import := v_held.import;
+  v_lease := v_held.lease;
 
   IF v_lease.chunk_key = 1 THEN
     RETURN pg_catalog.jsonb_build_object(
@@ -1671,7 +1866,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_held record;
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
   v_plan public.imports_migration_plan_revisions%ROWTYPE;
@@ -1679,66 +1874,14 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT r.*
-    INTO v_request
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     FOR NO KEY UPDATE OF r;
+  v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
-      USING ERRCODE = '42501';
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  IF (v_request.workflow_name = 'workflows/chunk.requested'
-      AND v_request.subject_type = 'import_plan'
-      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
-  END IF;
-
-  SELECT l.*
-    INTO v_lease
-    FROM public.workflow_chunk_leases AS l
-   WHERE l.tenant_id = p_tenant_id
-     AND l.subject_type = v_request.subject_type
-     AND l.subject_id = v_request.subject_id
-     AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
-     AND l.chunk_key = (v_request.context ->> 'chunk')::integer
-     FOR UPDATE OF l;
-
-  IF (v_lease.dispatch_request_id = p_dispatch_request_id
-      AND v_lease.fencing_token = p_fencing_token
-      AND v_lease.status = 'leased'
-      AND v_lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
-    RAISE EXCEPTION 'workflow_chunk_lease_lost' USING ERRCODE = '55000';
-  END IF;
-
-  IF v_lease.chunk_size IS NULL THEN
-    RAISE EXCEPTION 'imports: the chunk has no size' USING ERRCODE = '22023';
-  END IF;
-
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = p_tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.id = v_request.subject_id::uuid
-     FOR UPDATE OF i;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF (v_import.checking_revision = (v_request.context ->> 'planRevision')::integer
-      AND v_import.checking_profile_id::text = v_request.context ->> 'actorId'
-      AND v_import.checking_stopped IS NULL) IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'replaced');
-  END IF;
+  v_import := v_held.import;
+  v_lease := v_held.lease;
 
   v_content := p_content::json;
 
@@ -1800,72 +1943,20 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_held record;
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT r.*
-    INTO v_request
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     FOR NO KEY UPDATE OF r;
+  v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
-      USING ERRCODE = '42501';
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  IF (v_request.workflow_name = 'workflows/chunk.requested'
-      AND v_request.subject_type = 'import_plan'
-      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
-  END IF;
-
-  SELECT l.*
-    INTO v_lease
-    FROM public.workflow_chunk_leases AS l
-   WHERE l.tenant_id = p_tenant_id
-     AND l.subject_type = v_request.subject_type
-     AND l.subject_id = v_request.subject_id
-     AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
-     AND l.chunk_key = (v_request.context ->> 'chunk')::integer
-     FOR UPDATE OF l;
-
-  IF (v_lease.dispatch_request_id = p_dispatch_request_id
-      AND v_lease.fencing_token = p_fencing_token
-      AND v_lease.status = 'leased'
-      AND v_lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
-    RAISE EXCEPTION 'workflow_chunk_lease_lost' USING ERRCODE = '55000';
-  END IF;
-
-  IF v_lease.chunk_size IS NULL THEN
-    RAISE EXCEPTION 'imports: the chunk has no size' USING ERRCODE = '22023';
-  END IF;
-
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = p_tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.id = v_request.subject_id::uuid
-     FOR UPDATE OF i;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF (v_import.checking_revision = (v_request.context ->> 'planRevision')::integer
-      AND v_import.checking_profile_id::text = v_request.context ->> 'actorId'
-      AND v_import.checking_stopped IS NULL) IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'replaced');
-  END IF;
+  v_import := v_held.import;
+  v_lease := v_held.lease;
 
   IF v_lease.chunk_key <> 1 THEN
     RAISE EXCEPTION 'imports: only the first chunk stores the rows of a plan' USING ERRCODE = '22023';
@@ -1903,7 +1994,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_held record;
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
   v_from bigint;
@@ -1911,66 +2002,14 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT r.*
-    INTO v_request
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     FOR NO KEY UPDATE OF r;
+  v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
-      USING ERRCODE = '42501';
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  IF (v_request.workflow_name = 'workflows/chunk.requested'
-      AND v_request.subject_type = 'import_plan'
-      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
-  END IF;
-
-  SELECT l.*
-    INTO v_lease
-    FROM public.workflow_chunk_leases AS l
-   WHERE l.tenant_id = p_tenant_id
-     AND l.subject_type = v_request.subject_type
-     AND l.subject_id = v_request.subject_id
-     AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
-     AND l.chunk_key = (v_request.context ->> 'chunk')::integer
-     FOR UPDATE OF l;
-
-  IF (v_lease.dispatch_request_id = p_dispatch_request_id
-      AND v_lease.fencing_token = p_fencing_token
-      AND v_lease.status = 'leased'
-      AND v_lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
-    RAISE EXCEPTION 'workflow_chunk_lease_lost' USING ERRCODE = '55000';
-  END IF;
-
-  IF v_lease.chunk_size IS NULL THEN
-    RAISE EXCEPTION 'imports: the chunk has no size' USING ERRCODE = '22023';
-  END IF;
-
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = p_tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.id = v_request.subject_id::uuid
-     FOR UPDATE OF i;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF (v_import.checking_revision = (v_request.context ->> 'planRevision')::integer
-      AND v_import.checking_profile_id::text = v_request.context ->> 'actorId'
-      AND v_import.checking_stopped IS NULL) IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'replaced');
-  END IF;
+  v_import := v_held.import;
+  v_lease := v_held.lease;
 
   IF pg_catalog.jsonb_typeof(p_rows) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'imports: the rows are not a list' USING ERRCODE = '22023';
@@ -1982,10 +2021,9 @@ BEGIN
     SELECT g.*
       FROM pg_catalog.jsonb_to_recordset(p_rows) AS g (
              row_number integer, planned text, reason_code text, record_id uuid, record_revision text,
-             matched_by text, match_planned text, changes jsonb, problems jsonb)
-  ), carried AS (
-    SELECT g.row_number, pg_catalog.min(b.decision) AS choice,
-           (pg_catalog.array_agg(b.actor_id ORDER BY b.row_number))[1] AS actor_id
+             matched_by text, match_planned text, changes jsonb, refused_choice text, problems jsonb)
+  ), asked AS (
+    SELECT g.row_number, s.content_key, g.reason_code, g.record_id, g.record_revision, g.refused_choice
       FROM given AS g
       JOIN public.imports_migration_staged_rows AS s
         ON s.tenant_id = v_import.tenant_id
@@ -1993,31 +2031,53 @@ BEGIN
      AND s.import_id = v_import.id
        AND s.plan_revision = v_import.checking_revision
        AND s.row_number = g.row_number
+     WHERE g.planned = 'needs_decision'
+  ), reviewed AS MATERIALIZED (
+    SELECT q.*, b.choice, (
+             SELECT d.actor_id
+               FROM public.imports_migration_plan_decisions AS d
+              WHERE d.tenant_id = v_import.tenant_id
+                AND d.environment = v_import.environment
+                AND d.import_id = v_import.id
+                AND d.plan_revision = v_import.reviewed_plan_revision
+                AND d.row_number = b.first_row
+              ORDER BY d.revision DESC
+              LIMIT 1) AS actor_id
+      FROM (SELECT DISTINCT a.content_key, a.reason_code, a.record_id, a.record_revision, a.refused_choice
+              FROM asked AS a) AS q
      CROSS JOIN LATERAL (
-       SELECT e.row_number, e.decision, (
-                SELECT d.actor_id
-                  FROM public.imports_migration_plan_decisions AS d
-                 WHERE d.tenant_id = e.tenant_id
-                   AND d.environment = e.environment
-                   AND d.import_id = e.import_id
-                   AND d.plan_revision = e.plan_revision
-                   AND d.row_number = e.row_number
-                 ORDER BY d.revision DESC
-                 LIMIT 1) AS actor_id
+       SELECT pg_catalog.min(e.decision) AS choice, pg_catalog.min(e.row_number) AS first_row,
+              pg_catalog.count(*) AS found
          FROM public.imports_migration_staged_rows AS e
         WHERE e.tenant_id = v_import.tenant_id
           AND e.environment = v_import.environment
           AND e.import_id = v_import.id
           AND e.plan_revision = v_import.reviewed_plan_revision
-          AND e.content_key = s.content_key
-          AND e.reason_code = g.reason_code
-          AND e.record_id IS NOT DISTINCT FROM g.record_id
-          AND e.record_revision IS NOT DISTINCT FROM g.record_revision
+          AND e.content_key = q.content_key
+          AND e.reason_code = q.reason_code
+          AND e.record_id IS NOT DISTINCT FROM q.record_id
+          AND e.record_revision IS NOT DISTINCT FROM q.record_revision
+       HAVING pg_catalog.count(e.decision) = pg_catalog.count(*)
+          AND pg_catalog.min(e.decision) = pg_catalog.max(e.decision)
      ) AS b
-     WHERE g.planned = 'needs_decision'
-     GROUP BY g.row_number
-    HAVING pg_catalog.count(b.decision) = pg_catalog.count(*)
-       AND pg_catalog.count(DISTINCT b.decision) = 1
+     WHERE b.choice IS DISTINCT FROM q.refused_choice
+       AND b.found >= (
+         SELECT pg_catalog.count(*)
+           FROM public.imports_migration_staged_rows AS n
+          WHERE n.tenant_id = v_import.tenant_id
+            AND n.environment = v_import.environment
+            AND n.import_id = v_import.id
+            AND n.plan_revision = v_import.checking_revision
+            AND n.content_key = q.content_key)
+  ), carried AS (
+    SELECT a.row_number, r.choice, r.actor_id
+      FROM asked AS a
+      JOIN reviewed AS r
+        ON r.content_key = a.content_key
+       AND r.reason_code = a.reason_code
+       AND r.record_id IS NOT DISTINCT FROM a.record_id
+       AND r.record_revision IS NOT DISTINCT FROM a.record_revision
+       AND r.refused_choice IS NOT DISTINCT FROM a.refused_choice
   ), changed AS (
     UPDATE public.imports_migration_staged_rows AS s
        SET planned = CASE c.choice WHEN 'add_as_new' THEN 'new'
@@ -2031,6 +2091,7 @@ BEGIN
            matched_by = g.matched_by,
            match_planned = g.match_planned,
            changes = g.changes,
+           refused_choice = g.refused_choice,
            content = CASE WHEN g.planned = 'needs_fixing'
                           THEN s.content || pg_catalog.jsonb_build_object(
                                  'disposition', 'needs_correction', 'effects', '[]'::jsonb,
@@ -2085,7 +2146,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_held record;
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
   v_operation_id uuid;
@@ -2093,66 +2154,14 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT r.*
-    INTO v_request
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     FOR NO KEY UPDATE OF r;
+  v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
-      USING ERRCODE = '42501';
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  IF (v_request.workflow_name = 'workflows/chunk.requested'
-      AND v_request.subject_type = 'import_plan'
-      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
-  END IF;
-
-  SELECT l.*
-    INTO v_lease
-    FROM public.workflow_chunk_leases AS l
-   WHERE l.tenant_id = p_tenant_id
-     AND l.subject_type = v_request.subject_type
-     AND l.subject_id = v_request.subject_id
-     AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
-     AND l.chunk_key = (v_request.context ->> 'chunk')::integer
-     FOR UPDATE OF l;
-
-  IF (v_lease.dispatch_request_id = p_dispatch_request_id
-      AND v_lease.fencing_token = p_fencing_token
-      AND v_lease.status = 'leased'
-      AND v_lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
-    RAISE EXCEPTION 'workflow_chunk_lease_lost' USING ERRCODE = '55000';
-  END IF;
-
-  IF v_lease.chunk_size IS NULL THEN
-    RAISE EXCEPTION 'imports: the chunk has no size' USING ERRCODE = '22023';
-  END IF;
-
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = p_tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.id = v_request.subject_id::uuid
-     FOR UPDATE OF i;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF (v_import.checking_revision = (v_request.context ->> 'planRevision')::integer
-      AND v_import.checking_profile_id::text = v_request.context ->> 'actorId'
-      AND v_import.checking_stopped IS NULL) IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'replaced');
-  END IF;
+  v_import := v_held.import;
+  v_lease := v_held.lease;
 
   v_operation_id := v_import.checking_operation_id;
   v_actor_id := v_import.checking_actor_id;
@@ -2196,50 +2205,18 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_held record;
   v_import public.imports_migration_imports%ROWTYPE;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT r.*
-    INTO v_request
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     FOR NO KEY UPDATE OF r;
+  v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, NULL, false);
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
-      USING ERRCODE = '42501';
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  IF (v_request.workflow_name = 'workflows/chunk.requested'
-      AND v_request.subject_type = 'import_plan'
-      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
-  END IF;
-
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = p_tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.id = v_request.subject_id::uuid
-     FOR UPDATE OF i;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF (v_import.checking_revision = (v_request.context ->> 'planRevision')::integer
-      AND v_import.checking_profile_id::text = v_request.context ->> 'actorId'
-      AND v_import.checking_stopped IS NULL) IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'replaced');
-  END IF;
+  v_import := v_held.import;
 
   UPDATE public.imports_migration_imports AS i
      SET checking_stopped = p_code,
@@ -2279,31 +2256,47 @@ REVOKE ALL ON FUNCTION public.request_data_import_plan(uuid, uuid, uuid, integer
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.request_data_import_plan(uuid, uuid, uuid, integer) TO authenticated;
 
-CREATE FUNCTION public.decide_data_import_rows(
-  p_tenant_id uuid,
+CREATE FUNCTION public.decide_import_review_rows(
+  p_membership_id uuid,
+  p_actor_user_id uuid,
   p_operation_id uuid,
   p_import_id uuid,
   p_plan_revision integer,
   p_choice text,
   p_reason_code text,
-  p_rows jsonb
+  p_rows jsonb,
+  p_seen_decision integer,
+  p_skip_changed boolean
 )
 RETURNS jsonb
-LANGUAGE sql
+LANGUAGE plpgsql
 VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.decide_data_import_rows(p_tenant_id, p_operation_id, p_import_id, p_plan_revision, p_choice, p_reason_code, p_rows);
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT m.tenant_id INTO v_tenant
+    FROM authz.memberships AS m
+   WHERE m.id = p_membership_id;
+
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION 'imports: the assignment is not known' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN tenant_guard.decide_import_review_rows(v_tenant, p_membership_id, p_actor_user_id, p_operation_id, p_import_id, p_plan_revision, p_choice, p_reason_code, p_rows, p_seen_decision, p_skip_changed);
+END;
 $$;
 
-ALTER FUNCTION public.decide_data_import_rows(uuid, uuid, uuid, integer, text, text, jsonb) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.decide_data_import_rows(uuid, uuid, uuid, integer, text, text, jsonb)
+ALTER FUNCTION public.decide_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.decide_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.decide_data_import_rows(uuid, uuid, uuid, integer, text, text, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.decide_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, jsonb, integer, boolean) TO service_role;
 
-CREATE FUNCTION public.read_data_import_rows(
-  p_tenant_id uuid,
+CREATE FUNCTION public.read_import_review_rows(
+  p_membership_id uuid,
+  p_actor_user_id uuid,
   p_import_id uuid,
   p_plan_revision integer,
   p_group text,
@@ -2314,18 +2307,30 @@ CREATE FUNCTION public.read_data_import_rows(
   p_limit integer
 )
 RETURNS jsonb
-LANGUAGE sql
+LANGUAGE plpgsql
 VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.read_data_import_rows(p_tenant_id, p_import_id, p_plan_revision, p_group, p_reason_code, p_problem_code, p_search, p_after_row, p_limit);
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT m.tenant_id INTO v_tenant
+    FROM authz.memberships AS m
+   WHERE m.id = p_membership_id;
+
+  IF v_tenant IS NULL THEN
+    RAISE EXCEPTION 'imports: the assignment is not known' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN tenant_guard.read_import_review_rows(v_tenant, p_membership_id, p_actor_user_id, p_import_id, p_plan_revision, p_group, p_reason_code, p_problem_code, p_search, p_after_row, p_limit);
+END;
 $$;
 
-ALTER FUNCTION public.read_data_import_rows(uuid, uuid, integer, text, text, text, text, integer, integer) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.read_data_import_rows(uuid, uuid, integer, text, text, text, text, integer, integer)
+ALTER FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, integer, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_data_import_rows(uuid, uuid, integer, text, text, text, text, integer, integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.read_import_review_rows(uuid, uuid, uuid, integer, text, text, text, text, integer, integer) TO service_role;
 
 CREATE FUNCTION public.read_import_plan_job(
   p_dispatch_request_id uuid

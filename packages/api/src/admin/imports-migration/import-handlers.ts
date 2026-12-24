@@ -27,6 +27,7 @@ import type {
   ImportCaller,
   ImportCommandPorts,
   JobResult,
+  ReviewCaller,
 } from "./import-commands";
 import { createImportQueries } from "./import-queries";
 import type {
@@ -50,6 +51,10 @@ export interface ImportHandlerPorts extends ImportCommandPorts {
 }
 
 export interface ImportRequest extends ImportCaller {
+  readonly request: NextRequest;
+}
+
+export interface ReviewRequest extends ReviewCaller {
   readonly request: NextRequest;
 }
 
@@ -85,14 +90,16 @@ type Refusable =
   | RowsView
   | OutcomeView;
 
-const isRefused = (answer: Refusable): answer is Refused =>
+const isRefused = (answer: Refusable): answer is Extract<Refusable, Refused> =>
   "outcome" in answer && answer.outcome === "refused";
 
 function requireAccepted<Answer extends Refusable>(
   answer: Answer,
 ): asserts answer is Exclude<Answer, Refused> {
   if (isRefused(answer)) {
-    throw refusal(answer.code);
+    const present = "present" in answer ? answer.present : undefined;
+
+    throw refusal(answer.code, present && { ...present });
   }
 }
 
@@ -196,6 +203,7 @@ const shownRow =
     changes,
     reason,
     decision,
+    choices,
     problems,
     ...row
   }: RowsView["rows"][number]): RowsAnswer["rows"][number] => ({
@@ -217,6 +225,7 @@ const shownRow =
             result: result ?? null,
           })),
     decision: decision ?? null,
+    choices: choices === undefined ? null : [...choices],
   });
 
 export function createImportHandlers({
@@ -376,7 +385,7 @@ export function createImportHandlers({
       } satisfies ProblemsAnswer);
     },
 
-    async rows(asked: ImportRequest): Promise<NextResponse> {
+    async rows(asked: ReviewRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
       const { searchParams } = asked.request.nextUrl;
       const hidden = await hidesValues(asked.request, asked.subject);
@@ -398,10 +407,11 @@ export function createImportHandlers({
         hidden,
         rows: page.rows.map(shownRow(hidden)),
         nextAfterRow: page.nextAfterRow ?? null,
+        notOpen: page.notOpen ?? null,
       } satisfies RowsAnswer);
     },
 
-    async decide(asked: ImportRequest): Promise<NextResponse> {
+    async decide(asked: ReviewRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
 
@@ -418,6 +428,7 @@ export function createImportHandlers({
         importId: result.import.id,
         revision: result.import.revision,
         decided: result.decided,
+        others: result.others,
       } satisfies DecidedAnswer);
     },
 

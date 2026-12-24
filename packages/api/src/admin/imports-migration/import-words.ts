@@ -262,5 +262,17 @@ export const sizeLimit = (bytes: number): string =>
 export const rowsFinished = (done: number, rows: number): string =>
   `${whole(done)} of ${whole(rows)} ${rows === 1 ? "row" : "rows"} finished`;
 
+export const notOpenRows = (group: ReviewGroup, count: number): string => {
+  if (group === "needs_decision") {
+    return count === 1
+      ? "1 more row needs somebody who can open this person."
+      : `${whole(count)} more rows need somebody who can open these people.`;
+  }
+
+  return count === 1
+    ? "1 more row is about a person you can't open."
+    : `${whole(count)} more rows are about people you can't open.`;
+};
+
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;

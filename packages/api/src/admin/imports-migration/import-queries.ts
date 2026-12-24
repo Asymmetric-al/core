@@ -1,27 +1,27 @@
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
+import { openImportReview } from "../../identity/tenant-guard";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
-import type { ImportCaller, ImportCommandPorts } from "./import-commands";
+import type {
+  ImportCaller,
+  ImportCommandPorts,
+  MadeDecision,
+  ReviewCaller,
+} from "./import-commands";
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
-import type { PeopleField, RecordSight } from "./import-owners";
+import type { PeopleField } from "./import-owners";
 import {
   createImportRecords,
   PROBLEM_CODES,
   ROW_OUTCOMES,
   SEPARATORS,
 } from "./import-records";
-import type {
-  ImportKind,
-  ImportMapping,
-  ImportRecord,
-  ReviewRow,
-  RowsWanted,
-} from "./import-records";
+import type { ImportKind, ImportMapping, ImportRecord } from "./import-records";
 import {
   addPeople,
   CHECK_STOPPED_WORDS,
@@ -31,6 +31,7 @@ import {
   IMPORT_WORDS,
   KIND_WORDS,
   MATCHED_BY_WORDS,
+  notOpenRows,
   PROBLEM_WORDS,
   REASON_WORDS,
   REFUSAL_WORDS,
@@ -39,14 +40,16 @@ import {
 import { OUTCOMES } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import { REVIEW_GROUPS } from "./plan-groups";
-import type { ReviewGroup, RowChoice } from "./plan-groups";
-import { readSights } from "./record-sight";
+import type { ReviewGroup } from "./plan-groups";
+import { isListed, reviewPages, seesMatch } from "./record-sight";
+import type { Sights } from "./record-sight";
+import { choicesOf, createReviewRecords } from "./review-records";
+import type { ReviewRow, RowsWanted } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { checkTarget, staffSwitchReader } from "./switch-state";
 
 const PAGE_ROWS = 100;
-const ROWS_AT_ONCE = 1000;
 
 const problemsSchema = z.strictObject({
   importId: z.guid(),
@@ -166,15 +169,17 @@ export interface RowView {
         readonly result: string | undefined;
       }[]
     | undefined;
-  readonly decision:
-    | { readonly choice: RowChoice; readonly label: string }
-    | undefined;
+  readonly decision: MadeDecision | undefined;
+  readonly choices: readonly Omit<MadeDecision, "id">[] | undefined;
 }
 
 export interface RowsView {
   readonly outcome: "found";
   readonly rows: readonly RowView[];
   readonly nextAfterRow: number | undefined;
+  readonly notOpen:
+    | { readonly rows: number; readonly label: string }
+    | undefined;
 }
 
 export interface OutcomeView {
@@ -219,25 +224,17 @@ function checkOf({ check }: ImportRecord): CheckView | undefined {
 const shownStatus = ({ status, plan }: ImportRecord): ImportRecord["status"] =>
   status === "ready_to_review" && plan === undefined ? "checking_file" : status;
 
-const isVisible = (
-  { record_id: id }: ReviewRow,
-  sights: ReadonlyMap<string, RecordSight>,
-) => id === null || sights.get(id)?.sight === "seen";
-
 function matchOf(
   { record_id: id, matched_by: by }: ReviewRow,
-  sights: ReadonlyMap<string, RecordSight>,
-  seesCells: boolean,
+  sights: Sights,
 ): RowView["match"] {
   const sight = id === null ? undefined : sights.get(id);
-  const how = by === null ? undefined : MATCHED_BY_WORDS[by];
 
-  if (sight?.sight === "seen") {
-    return { record: sight.label, how };
-  }
-
-  return sight?.sight === "alias" && !seesCells
-    ? { record: sight.alias, how: undefined }
+  return sight?.sight === "seen"
+    ? {
+        record: sight.label,
+        how: by === null ? undefined : MATCHED_BY_WORDS[by],
+      }
     : undefined;
 }
 
@@ -254,7 +251,7 @@ const joined = (
 
 function changesOf(
   { record_id: id, changes, cells }: ReviewRow,
-  sights: ReadonlyMap<string, RecordSight>,
+  sights: Sights,
   labelOf: (field: string) => string,
 ): RowView["changes"] {
   const sight = id === null ? undefined : sights.get(id);
@@ -277,12 +274,12 @@ function changesOf(
 
 function rowView(
   row: ReviewRow,
-  sights: ReadonlyMap<string, RecordSight>,
+  sights: Sights,
   seesCells: boolean,
   labels: ReadonlyMap<string, string>,
 ): RowView {
-  const visible = isVisible(row, sights);
-  const { reason_code: reason, decision } = row;
+  const { decision, decision_id: decisionId } = row;
+  const reason = seesMatch(row, sights) ? row.reason_code : null;
 
   const labelOf = (field: string | null, column: number) =>
     (field === null ? undefined : labels.get(field)) ?? columnName(column);
@@ -304,17 +301,22 @@ function rowView(
         }))
       : [],
     reason:
-      visible && reason !== null
-        ? { code: reason, ...REASON_WORDS[reason] }
-        : undefined,
-    match: matchOf(row, sights, seesCells),
+      reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
+    match: matchOf(row, sights),
     changes: seesCells
       ? changesOf(row, sights, (field) => labels.get(field) ?? field)
       : undefined,
     decision:
-      visible && decision !== null
-        ? { choice: decision, label: CHOICE_WORDS[decision] }
+      reason !== null && decision !== null && decisionId !== null
+        ? { id: decisionId, choice: decision, label: CHOICE_WORDS[decision] }
         : undefined,
+    choices:
+      reason === null
+        ? undefined
+        : choicesOf(row).map((choice) => ({
+            choice,
+            label: CHOICE_WORDS[choice],
+          })),
   };
 }
 
@@ -322,6 +324,7 @@ export function createImportQueries({
   owners = LIVE_IMPORT_OWNERS,
   access,
   registry,
+  openReview = openImportReview,
 }: ImportCommandPorts = {}) {
   const { decide } = createDataToolsAccess(access);
 
@@ -358,54 +361,81 @@ export function createImportQueries({
     }));
   };
 
-  const readVisible = async (
-    { subject, client }: ImportCaller,
-    wanted: Omit<RowsWanted, "limit">,
+  const readListed = async (
+    { subject, assignment }: ReviewCaller,
+    wanted: Omit<RowsWanted, "limit"> & { readonly group: ReviewGroup },
   ) => {
-    const records = createImportRecords(client, subject.tenantId);
-    const rows: ReviewRow[] = [];
-    const sights = new Map<string, RecordSight>();
-    const limit = wanted.reason === undefined ? PAGE_ROWS : ROWS_AT_ONCE;
-    let { afterRow } = wanted;
+    const review = createReviewRecords(
+      openReview(assignment),
+      subject.tenantId,
+    );
 
-    for (;;) {
-      const read = await records.readRows({ ...wanted, afterRow, limit });
+    const { group, afterRow, reason, problem, search } = wanted;
+    const listed: { readonly row: ReviewRow; readonly sights: Sights }[] = [];
+    let notListed = 0;
 
-      if (read.outcome === "refused") {
-        return read;
+    for await (const page of reviewPages(review, owners, subject, {
+      ...wanted,
+      limit: PAGE_ROWS,
+    })) {
+      if (page.outcome === "refused") {
+        return page;
       }
 
-      const found =
-        owners === undefined
-          ? new Map<string, RecordSight>()
-          : await readSights(owners, subject, read.rows);
+      const { rows, sights, isLast } = page;
 
-      for (const [id, sight] of found) {
-        sights.set(id, sight);
+      for (const row of rows) {
+        if (!isListed(row, sights)) {
+          notListed += 1;
+        } else if (reason === undefined || seesMatch(row, sights)) {
+          listed.push({ row, sights });
+        }
       }
-
-      rows.push(
-        ...(wanted.reason === undefined
-          ? read.rows
-          : read.rows.filter((row) => isVisible(row, sights))),
-      );
-
-      const last = read.rows.at(-1)?.row;
 
       if (
-        last === undefined ||
-        read.rows.length < limit ||
-        rows.length >= PAGE_ROWS
+        listed.length > PAGE_ROWS ||
+        (listed.length === PAGE_ROWS && !isLast)
       ) {
+        const shown = listed.slice(0, PAGE_ROWS);
+
         return {
           outcome: "found",
-          rows: rows.slice(0, PAGE_ROWS),
-          sights,
+          listed: shown,
+          nextAfterRow: shown.at(-1)?.row.row,
+          notOpen: undefined,
         } as const;
       }
-
-      afterRow = last;
     }
+
+    if ([reason, problem, search].every((filter) => filter === undefined)) {
+      for await (const page of afterRow === 0
+        ? []
+        : reviewPages(review, owners, subject, { ...wanted, afterRow: 0 })) {
+        if (page.outcome === "refused") {
+          return page;
+        }
+
+        const before = page.rows.filter(({ row }) => row <= afterRow);
+
+        notListed += before.filter((row) => !isListed(row, page.sights)).length;
+
+        if (before.length < page.rows.length) {
+          break;
+        }
+      }
+    } else {
+      notListed = 0;
+    }
+
+    return {
+      outcome: "found",
+      listed,
+      nextAfterRow: undefined,
+      notOpen:
+        notListed === 0
+          ? undefined
+          : { rows: notListed, label: notOpenRows(group, notListed) },
+    } as const;
   };
 
   return {
@@ -574,7 +604,7 @@ export function createImportQueries({
     },
 
     async readRows(
-      caller: ImportCaller,
+      caller: ReviewCaller,
       given: Json,
     ): Promise<RowsView | Refused> {
       const { subject } = caller;
@@ -597,7 +627,7 @@ export function createImportQueries({
         return refuse("access_refused");
       }
 
-      const found = await readVisible(caller, request.data);
+      const found = await readListed(caller, request.data);
 
       if (found.outcome === "refused") {
         return found;
@@ -608,11 +638,11 @@ export function createImportQueries({
 
       return {
         outcome: "found",
-        rows: found.rows.map((row) =>
-          rowView(row, found.sights, seesCells, labels),
+        rows: found.listed.map(({ row, sights }) =>
+          rowView(row, sights, seesCells, labels),
         ),
-        nextAfterRow:
-          found.rows.length === PAGE_ROWS ? found.rows.at(-1)?.row : undefined,
+        nextAfterRow: found.nextAfterRow,
+        notOpen: found.notOpen,
       };
     },
 

@@ -31,13 +31,17 @@ interface MatchedRecord {
   readonly changes: readonly FieldChange[];
 }
 
+type WriteChoice = Exclude<RowChoice, "leave_out">;
+
 export type GroupedRow =
   | { readonly planned: "needs_fixing"; readonly fields: readonly string[] }
-  | { readonly planned: "held" | "new" }
+  | { readonly planned: "held" | "left_out" | "new" }
   | {
       readonly planned: "needs_decision";
       readonly reason: MatchReason;
+      readonly record: RecordVersion | undefined;
       readonly matched: MatchedRecord | undefined;
+      readonly refusedChoice: WriteChoice | undefined;
     }
   | {
       readonly planned: MatchGroup;
@@ -59,6 +63,17 @@ export const recordOf = (match: MatchAnswer): RecordVersion | undefined =>
 export const isWrittenAsNew = ({ match }: MatchAnswer): boolean =>
   match === "none" || match === "uncertain";
 
+const refusedChoiceOf = (
+  asNew: ValidationAnswer | undefined,
+  asMatch: ValidationAnswer | undefined,
+): WriteChoice | undefined => {
+  if (asNew?.outcome === "refused") {
+    return "add_as_new";
+  }
+
+  return asMatch?.outcome === "refused" ? "use_match" : undefined;
+};
+
 export function groupRow(
   match: MatchAnswer,
   {
@@ -69,15 +84,20 @@ export function groupRow(
     readonly asMatch: ValidationAnswer | undefined;
   },
 ): GroupedRow {
-  if (match.match === "held") {
-    return { planned: "held" };
+  if (match.match === "held" || match.match === "left_out") {
+    return { planned: match.match };
   }
 
   const refused = [asNew, asMatch].flatMap((answer) =>
     answer?.outcome === "refused" ? [answer.fields] : [],
   );
 
-  if (refused.length > 0) {
+  const record = recordOf(match);
+
+  const possible =
+    (isWrittenAsNew(match) ? 1 : 0) + (record === undefined ? 0 : 1);
+
+  if (refused.length === possible) {
     return { planned: "needs_fixing", fields: [...new Set(refused.flat())] };
   }
 
@@ -85,25 +105,28 @@ export function groupRow(
     return { planned: "new" };
   }
 
-  const record = recordOf(match);
-  const changes = asMatch?.outcome === "accepted" ? asMatch.changes : [];
-
   const matched =
-    record === undefined
+    record === undefined || asMatch?.outcome !== "accepted"
       ? undefined
-      : { record, changes, matchPlanned: matchedGroup(changes) };
+      : {
+          record,
+          changes: asMatch.changes,
+          matchPlanned: matchedGroup(asMatch.changes),
+        };
 
   if (match.match === "uncertain") {
-    return { planned: "needs_decision", reason: match.reason, matched };
+    return {
+      planned: "needs_decision",
+      reason: match.reason,
+      record,
+      matched,
+      refusedChoice: refusedChoiceOf(asNew, asMatch),
+    };
   }
 
-  return {
-    planned: matchedGroup(changes),
-    by: match.by,
-    matched: {
-      record: match.record,
-      changes,
-      matchPlanned: matchedGroup(changes),
-    },
-  };
+  if (matched === undefined) {
+    throw new Error("unexpected_failure");
+  }
+
+  return { planned: matched.matchPlanned, by: match.by, matched };
 }

@@ -40,6 +40,7 @@ const recordedSchema = z.array(
     matched_by: text.nullable(),
     match_planned: text.nullable(),
     changes: z.array(z.json()).nullable(),
+    refused_choice: text.nullable(),
     problems: contentSchema.shape.problems.nullable(),
   }),
 );
@@ -67,8 +68,10 @@ export interface Plan {
 export interface Decision {
   readonly plan_revision: number;
   readonly row_number: number;
+  readonly revision: number;
   readonly choice: string;
   readonly actor_id: string;
+  readonly operation_id: string;
   readonly carried_from: number | null;
 }
 
@@ -126,6 +129,7 @@ const NO_MATCH: Match = {
   matched_by: null,
   match_planned: null,
   changes: null,
+  refused_choice: null,
 };
 
 export function countsOf({ rows }: Plan) {
@@ -153,11 +157,21 @@ const decidedAs = (choice: string, { match_planned: matched }: Match) => {
   return choice === "leave_out" ? "left_out" : (matched ?? "");
 };
 
+const lastDecision = (
+  { decisions }: Reviewed,
+  revision: number,
+  number: number,
+) =>
+  decisions.findLast(
+    (made) => made.plan_revision === revision && made.row_number === number,
+  );
+
 export function decide(
-  { row, plans, decisions }: Reviewed,
+  reviewed: Reviewed,
   args: Arguments,
   actorId: string,
-): boolean {
+): number | undefined {
+  const { row, plans, decisions } = reviewed;
   const revision = row.plan_revision ?? 0;
   const plan = plans.get(revision);
   const numbers = z.array(whole).parse(args.p_rows);
@@ -168,7 +182,10 @@ export function decide(
 
     return staged !== undefined &&
       staged.reason_code === args.p_reason_code &&
-      (choice !== "use_match" || staged.record_id !== null)
+      staged.refused_choice !== choice &&
+      (choice !== "use_match" || staged.record_id !== null) &&
+      (lastDecision(reviewed, revision, number)?.revision ?? null) ===
+        args.p_seen_decision
       ? [{ number, staged }]
       : [];
   });
@@ -176,9 +193,10 @@ export function decide(
   if (
     revision !== args.p_plan_revision ||
     row.confirmed_at !== null ||
-    new Set(found.map(({ number }) => number)).size !== numbers.length
+    (args.p_skip_changed !== true &&
+      new Set(found.map(({ number }) => number)).size !== numbers.length)
   ) {
-    return false;
+    return undefined;
   }
 
   for (const { number, staged } of found) {
@@ -187,19 +205,28 @@ export function decide(
     decisions.push({
       plan_revision: revision,
       row_number: number,
+      revision: row.revision + 1,
       choice,
       actor_id: actorId,
+      operation_id: text.parse(args.p_operation_id),
       carried_from: null,
     });
   }
 
-  return true;
+  return found.length;
 }
 
 const cellsOf = ({ planned, content }: StagedRow) =>
   planned === "needs_fixing" ? content.cells : content.effects;
 
-export function rowsOf({ row, plans }: Reviewed, args: Arguments): Json {
+export function rowsOf(
+  reviewed: Reviewed,
+  args: Arguments,
+  viewer: string,
+): Json {
+  const { row, plans } = reviewed;
+  const revision = row.plan_revision;
+
   if (
     row.plan_revision === null ||
     row.plan_revision !== args.p_plan_revision
@@ -231,18 +258,30 @@ export function rowsOf({ row, plans }: Reviewed, args: Arguments): Json {
 
   return z.json().parse({
     outcome: "found",
-    rows: wanted.map((staged) => ({
-      row: staged.content.ordinal,
-      group: staged.planned,
-      cells: cellsOf(staged),
-      problems: staged.content.problems,
-      reason_code: staged.reason_code,
-      record_id: staged.record_id,
-      matched_by: staged.matched_by,
-      match_planned: staged.match_planned,
-      changes: staged.changes,
-      decision: staged.decision,
-    })),
+    tenant_id: row.tenant_id,
+    rows: wanted.map((staged) => {
+      const last = lastDecision(
+        reviewed,
+        revision ?? 0,
+        staged.content.ordinal,
+      );
+
+      return {
+        row: staged.content.ordinal,
+        group: staged.planned,
+        cells: cellsOf(staged),
+        problems: staged.content.problems,
+        reason_code: staged.reason_code,
+        record_id: staged.record_id,
+        matched_by: staged.matched_by,
+        match_planned: staged.match_planned,
+        changes: staged.changes,
+        refused_choice: staged.refused_choice,
+        decision: staged.decision,
+        decision_id: last?.revision ?? null,
+        decided_by_viewer: last === undefined ? null : last.actor_id === viewer,
+      };
+    }),
   });
 }
 
@@ -263,6 +302,7 @@ function carriedChoice(
   { row, plans, decisions }: Reviewed,
   staged: StagedRow,
   given: Recorded,
+  plan: Plan,
 ): Carried | null {
   const from = row.reviewed_plan_revision;
 
@@ -284,7 +324,12 @@ function carriedChoice(
   if (
     choice === undefined ||
     choice === null ||
-    before.some(({ decision }) => decision !== choice)
+    choice === given.refused_choice ||
+    before.some(({ decision }) => decision !== choice) ||
+    before.length <
+      [...plan.rows.values()].filter(
+        ({ content_key: key }) => key === staged.content_key,
+      ).length
   ) {
     return null;
   }
@@ -317,7 +362,7 @@ function recordRows(
 
   for (const { wanted, staged } of found) {
     const { row_number: number, planned, problems, ...match } = wanted;
-    const carried = carriedChoice(reviewed, staged, wanted);
+    const carried = carriedChoice(reviewed, staged, wanted, plan);
     Object.assign(staged, match);
     staged.decision = carried?.choice ?? null;
     staged.planned =
@@ -337,8 +382,10 @@ function recordRows(
       reviewed.decisions.push({
         plan_revision: reviewed.row.checking_revision ?? 0,
         row_number: number,
+        revision: reviewed.row.revision,
         choice: carried.choice,
         actor_id: carried.actorId,
+        operation_id: reviewed.row.checking_operation_id ?? "",
         carried_from: carried.from,
       });
     }

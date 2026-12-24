@@ -7,13 +7,16 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   decidedAnswer,
   importAnswer,
+  refusalAnswer,
   rowsAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
 import {
+  assignmentId,
   callerHeaders,
   offlineCaller,
   tenantId,
+  userId,
 } from "../../../../packages/api/tests/unit/offline-supabase";
 import { POST as decide } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/decisions/route";
 import { GET as readImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/route";
@@ -34,7 +37,7 @@ describe("#2561 the routes of the review", () => {
   let hidden: boolean;
 
   beforeEach(async () => {
-    s = stage(memoryWorld(tenantId, PROFILE));
+    s = stage(memoryWorld(tenantId, PROFILE, { assignmentId, userId }));
     hidden = false;
     await turnOn(s.world);
     knownPeople(s);
@@ -101,7 +104,7 @@ describe("#2561 the routes of the review", () => {
     expect(shown.groups).toContainEqual({
       group: "needs_decision",
       label: "Needs your decision",
-      rows: 3,
+      rows: 5,
     });
     expect(shown.check).toBeNull();
 
@@ -118,28 +121,46 @@ describe("#2561 the routes of the review", () => {
         },
       ],
       nextAfterRow: null,
+      notOpen: null,
     });
   });
 
   it("decides one row, or every row of one reason, and nothing wider", async () => {
     expect(
       decidedAnswer.parse(
-        await (await sendDecision({ row: 10, choice: "leave_out" })).json(),
+        await (
+          await sendDecision({
+            row: 10,
+            choice: "leave_out",
+            seenDecision: null,
+          })
+        ).json(),
       ).decided,
     ).toBe(1);
     expect(
       decidedAnswer.parse(
         await (
-          await sendDecision({ reason: "email_in_use", choice: "use_match" })
+          await sendDecision({
+            reason: "email_in_use",
+            choice: "use_match",
+            seenRevision: 1,
+          })
         ).json(),
-      ).decided,
-    ).toBe(1);
+      ),
+    ).toMatchObject({ decided: 1, others: 0 });
 
     for (const body of [
       { choice: "leave_out" },
       { choice: "leave_out", group: "needs_decision" },
-      { choice: "leave_out", row: 12, reason: "uncertain_match" },
-      { choice: "accept_all", row: 12 },
+      {
+        choice: "leave_out",
+        row: 12,
+        seenDecision: null,
+        reason: "uncertain_match",
+      },
+      { choice: "leave_out", row: 12 },
+      { choice: "leave_out", reason: "uncertain_match" },
+      { choice: "accept_all", row: 12, seenDecision: null },
     ]) {
       await expect(codeIn(await sendDecision(body))).resolves.toEqual([
         400,
@@ -149,9 +170,30 @@ describe("#2561 the routes of the review", () => {
 
     await expect(
       codeIn(
-        await sendDecision({ row: 12, choice: "leave_out", planRevision: 7 }),
+        await sendDecision({
+          row: 12,
+          choice: "leave_out",
+          seenDecision: null,
+          planRevision: 7,
+        }),
       ),
     ).resolves.toEqual([409, "changed_elsewhere"]);
+  });
+
+  it("refuses a decision over a newer one, with that decision", async () => {
+    const press = { row: 10, choice: "leave_out", seenDecision: null };
+    await sendDecision(press);
+    const response = await sendDecision({ ...press, choice: "add_as_new" });
+
+    expect(response.status).toBe(409);
+    expect(refusalAnswer.parse(await response.json())).toMatchObject({
+      code: "changed_elsewhere",
+      present: {
+        id: expect.any(Number) as unknown,
+        choice: "leave_out",
+        label: "Leave out",
+      },
+    });
   });
 
   it("gives no value while values are hidden, and takes no search then", async () => {
@@ -182,7 +224,12 @@ describe("#2561 the routes of the review", () => {
       codeIn(await rows("planRevision=1&group=new", randomUUID())),
     ).resolves.toEqual([404, "import_not_found"]);
     await expect(
-      codeIn(await sendDecision({ row: 2, choice: "leave_out" }, "nothing")),
+      codeIn(
+        await sendDecision(
+          { row: 2, choice: "leave_out", seenDecision: null },
+          "nothing",
+        ),
+      ),
     ).resolves.toEqual([404, "import_not_found"]);
 
     for (const query of [

@@ -270,17 +270,6 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       ],
       ["request_data_import_plan", edit],
       [
-        "decide_data_import_rows",
-        {
-          p_operation_id: randomUUID(),
-          p_import_id: id,
-          p_plan_revision: 1,
-          p_choice: "leave_out",
-          p_reason_code: "shared_mailbox",
-          p_rows: [3],
-        },
-      ],
-      [
         "confirm_data_import",
         {
           p_operation_id: randomUUID(),
@@ -297,19 +286,6 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     [
       "read_data_import_problems",
       { p_import_id: id, p_after_row: 0, p_limit: 10 },
-    ],
-    [
-      "read_data_import_rows",
-      {
-        p_import_id: id,
-        p_plan_revision: 1,
-        p_group: null,
-        p_reason_code: null,
-        p_problem_code: null,
-        p_search: null,
-        p_after_row: 0,
-        p_limit: 10,
-      },
     ],
     [
       "read_data_import_outcomes",
@@ -481,9 +457,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     );
 
     expect(rows).toEqual([
-      { holder: "anon", any: false, every: false, functions: 28 },
-      { holder: "authenticated", any: true, every: true, functions: 28 },
-      { holder: "service_role", any: false, every: false, functions: 28 },
+      { holder: "anon", any: false, every: false, functions: 24 },
+      { holder: "authenticated", any: true, every: true, functions: 24 },
+      { holder: "service_role", any: false, every: false, functions: 24 },
     ]);
   });
 

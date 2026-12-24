@@ -71,6 +71,7 @@ const matchAnswers = z.array(
       record: recordSchema.optional(),
     }),
     z.object({ match: z.literal("held") }),
+    z.object({ match: z.literal("left_out") }),
   ]),
 );
 

@@ -2,11 +2,10 @@ import type { RpcClient } from "@asym/database/types";
 import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
-import { MATCH_REASONS, PERSON_REFUSALS } from "./import-owners";
+import { PERSON_REFUSALS } from "./import-owners";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
-import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
-import type { ReviewGroup, RowChoice } from "./plan-groups";
+import type { ReviewGroup } from "./plan-groups";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { failureCode } from "./source-namespaces";
@@ -157,7 +156,7 @@ export const PROBLEM_CODES = [
 
 export type ProblemCode = (typeof PROBLEM_CODES)[number];
 
-const problemSchema = z.object({
+export const problemSchema = z.object({
   code: z.enum(PROBLEM_CODES),
   column: z.int().positive(),
   field: z.string().nullable(),
@@ -194,7 +193,7 @@ const refusedSchema = z.object({
   ]),
 });
 
-const savedSchema = z.object({
+export const savedSchema = z.object({
   outcome: z.enum(["recorded", "existing"]),
   import: importSchema,
 });
@@ -219,54 +218,6 @@ const problemsSchema = z.object({
   rows: problemRowsSchema,
 });
 
-const reviewRowsSchema = z.object({
-  outcome: z.literal("found"),
-  rows: z.array(
-    z.object({
-      row: z.int().positive(),
-      group: z.enum(REVIEW_GROUPS),
-      cells: z.array(
-        z.object({
-          field: z.string().nullable(),
-          column: z.int().positive(),
-          value: z.string(),
-        }),
-      ),
-      problems: z.array(problemSchema),
-      reason_code: z.enum(MATCH_REASONS).catch("uncertain_match").nullable(),
-      record_id: z.guid().nullable(),
-      matched_by: z.enum(["source_id", "owner_rule"]).nullable(),
-      match_planned: z.enum(["fill_in", "no_change", "kept"]).nullable(),
-      changes: z
-        .array(
-          z.discriminatedUnion("kept", [
-            z.object({ field: z.string(), kept: z.literal(true) }),
-            z.object({
-              field: z.string(),
-              kept: z.literal(false),
-              result: z.string(),
-            }),
-          ]),
-        )
-        .nullable(),
-      decision: z.enum(ROW_CHOICES).nullable(),
-    }),
-  ),
-});
-
-export type ReviewRow = z.output<typeof reviewRowsSchema>["rows"][number];
-
-export interface RowsWanted {
-  readonly importId: string;
-  readonly planRevision: number;
-  readonly group?: ReviewGroup | undefined;
-  readonly reason?: string | undefined;
-  readonly problem?: ProblemCode | undefined;
-  readonly search?: string | undefined;
-  readonly afterRow: number;
-  readonly limit: number;
-}
-
 const outcomesSchema = z.object({
   outcome: z.literal("found"),
   rows: z.array(
@@ -279,7 +230,7 @@ const outcomesSchema = z.object({
 
 export const ROW_OUTCOMES = ["added", "not_added"] as const;
 
-function answered<Answer>(
+export function answered<Answer>(
   schema: z.ZodType<Answer>,
   { data, error }: Reply,
 ): Answer | Refused {
@@ -392,59 +343,6 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
             "request_data_import_plan",
             rpcArgs("request_data_import_plan", edit(target)),
           ),
-        ),
-      ),
-
-    decideRows: async (
-      operationId: string,
-      {
-        importId,
-        planRevision,
-        choice,
-        reason,
-        rows,
-      }: {
-        readonly importId: string;
-        readonly planRevision: number;
-        readonly choice: RowChoice;
-        readonly reason: string;
-        readonly rows: readonly number[];
-      },
-    ) =>
-      own(
-        answered<Saved>(
-          savedSchema,
-          await client.rpc(
-            "decide_data_import_rows",
-            rpcArgs("decide_data_import_rows", {
-              p_tenant_id: tenantId,
-              p_operation_id: operationId,
-              p_import_id: importId,
-              p_plan_revision: planRevision,
-              p_choice: choice,
-              p_reason_code: reason,
-              p_rows: [...rows],
-            }),
-          ),
-        ),
-      ),
-
-    readRows: async (wanted: RowsWanted) =>
-      answered(
-        reviewRowsSchema,
-        await client.rpc(
-          "read_data_import_rows",
-          rpcArgs("read_data_import_rows", {
-            p_tenant_id: tenantId,
-            p_import_id: wanted.importId,
-            p_plan_revision: wanted.planRevision,
-            p_group: wanted.group ?? null,
-            p_reason_code: wanted.reason ?? null,
-            p_problem_code: wanted.problem ?? null,
-            p_search: wanted.search ?? null,
-            p_after_row: wanted.afterRow,
-            p_limit: wanted.limit,
-          }),
         ),
       ),
 

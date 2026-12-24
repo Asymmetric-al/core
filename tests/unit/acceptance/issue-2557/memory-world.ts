@@ -55,6 +55,11 @@ const PLAN_COMMANDS = new Set([
   "stop_import_plan",
 ]);
 
+const REVIEW_COMMANDS = new Set([
+  "read_import_review_rows",
+  "decide_import_review_rows",
+]);
+
 const CLAIMS = new Set([
   "acquire_workflow_work_claim",
   "release_workflow_work_claim",
@@ -96,7 +101,16 @@ interface Stored extends Reviewed {
   readonly outcomes: Map<number, RowOutcome>;
 }
 
-export function memoryWorld(A?: string, person = randomUUID()): World {
+const newMember = () => ({
+  assignmentId: randomUUID(),
+  userId: randomUUID(),
+});
+
+export function memoryWorld(
+  A?: string,
+  person = randomUUID(),
+  member = newMember(),
+): World {
   const switches = switchWorld(A);
   const workflows = workflowWorld(switches.A, switches.B);
   const imports = new Map<string, Stored>();
@@ -107,6 +121,21 @@ export function memoryWorld(A?: string, person = randomUUID()): World {
     [switches.A, person],
     [switches.B, randomUUID()],
   ]);
+
+  const staff = new Map([
+    [switches.A, member],
+    [switches.B, newMember()],
+  ]);
+
+  const members = new Map<
+    string,
+    { readonly tenant: string; readonly userId: string }
+  >(
+    [...staff].map(([tenant, { assignmentId, userId }]) => [
+      assignmentId,
+      { tenant, userId },
+    ]),
+  );
 
   const answer = (outcome: string, { row }: Stored): Json => ({
     outcome,
@@ -202,17 +231,61 @@ export function memoryWorld(A?: string, person = randomUUID()): World {
     };
   };
 
-  const decideRows = (
-    tenant: string,
-    args: Arguments,
-    stored: Stored,
-    operation: string,
-  ): Json => {
-    const plan = stored.plans.get(stored.row.plan_revision ?? 0);
+  const review = async (name: string, args: Arguments): Promise<Answer> => {
+    const found = members.get(text.parse(args.p_membership_id));
 
-    return plan !== undefined && decide(stored, args, tenant)
-      ? change(stored, operation, countsOf(plan))
-      : { outcome: "changed_elsewhere" };
+    if (found === undefined || found.userId !== args.p_actor_user_id) {
+      return { code: "42501", message: "refused" };
+    }
+
+    const { tenant, userId: user } = found;
+    const stored = imports.get(`${tenant}/${text.parse(args.p_import_id)}`);
+
+    if (stored === undefined) {
+      return { data: { outcome: "not_found" } };
+    }
+
+    if (name === "read_import_review_rows") {
+      return { data: rowsOf(stored, args, user) };
+    }
+
+    if (!(await isOn(tenant, stored.row.kind))) {
+      return { data: { outcome: "not_switched_on" } };
+    }
+
+    const operation = text.parse(args.p_operation_id);
+
+    const saved = (outcome: string, decided: number): Answer => ({
+      data: {
+        outcome,
+        tenant_id: tenant,
+        import: { ...stored.row },
+        decided,
+      },
+    });
+
+    if (steps.has(operation)) {
+      return saved(
+        "existing",
+        stored.decisions.filter(({ operation_id: made }) => made === operation)
+          .length,
+      );
+    }
+
+    const plan = stored.plans.get(stored.row.plan_revision ?? 0);
+    const decided = decide(stored, args, user);
+
+    if (plan === undefined || decided === undefined) {
+      return { data: { outcome: "changed_elsewhere" } };
+    }
+
+    if (decided === 0) {
+      return saved("existing", 0);
+    }
+
+    change(stored, operation, countsOf(plan));
+
+    return saved("recorded", decided);
   };
 
   const confirm = async (
@@ -374,6 +447,10 @@ export function memoryWorld(A?: string, person = randomUUID()): World {
     name: string,
     args: Arguments,
   ): Promise<Answer | undefined> => {
+    if (REVIEW_COMMANDS.has(name)) {
+      return await review(name, args);
+    }
+
     if (
       name !== "read_job_imports_switches" &&
       !JOB_COMMANDS.has(name) &&
@@ -573,10 +650,6 @@ export function memoryWorld(A?: string, person = randomUUID()): World {
         : { outcome: "found", content: plan.content };
     }
 
-    if (name === "read_data_import_rows") {
-      return rowsOf(stored, args);
-    }
-
     if (name === "read_data_import_outcomes") {
       return {
         outcome: "found",
@@ -699,10 +772,6 @@ export function memoryWorld(A?: string, person = randomUUID()): World {
         return await request(tenant, args, stored, operation);
       }
 
-      case "decide_data_import_rows": {
-        return decideRows(tenant, args, stored, operation);
-      }
-
       default: {
         return edit(name, args, stored, operation);
       }
@@ -727,6 +796,16 @@ export function memoryWorld(A?: string, person = randomUUID()): World {
           .toSorted((first, second) => first.row_number - second.row_number),
       ),
     personOf: (tenant) => people.get(tenant) ?? randomUUID(),
+    assignmentOf: (tenant) => staff.get(tenant) ?? newMember(),
+    addColleague: async (tenant) => {
+      const colleague = newMember();
+      members.set(colleague.assignmentId, {
+        tenant,
+        userId: colleague.userId,
+      });
+
+      return await Promise.resolve(colleague);
+    },
     recorded: async () =>
       await Promise.resolve(
         z

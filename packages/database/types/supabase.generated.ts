@@ -8739,6 +8739,7 @@ export type Database = {
           reason_code: string | null;
           record_id: string | null;
           record_revision: string | null;
+          refused_choice: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number: number;
           tenant_id: string;
@@ -8760,6 +8761,7 @@ export type Database = {
           reason_code?: string | null;
           record_id?: string | null;
           record_revision?: string | null;
+          refused_choice?: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number: number;
           tenant_id: string;
@@ -8780,6 +8782,7 @@ export type Database = {
           reason_code?: string | null;
           record_id?: string | null;
           record_revision?: string | null;
+          refused_choice?: string | null;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number?: number;
           tenant_id?: string;
@@ -20016,18 +20019,6 @@ export type Database = {
         };
         Returns: Json;
       };
-      decide_data_import_rows: {
-        Args: {
-          p_choice: string | null;
-          p_import_id: string | null;
-          p_operation_id: string | null;
-          p_plan_revision: number | null;
-          p_reason_code: string | null;
-          p_rows: Json | null;
-          p_tenant_id: string;
-        };
-        Returns: Json;
-      };
       decide_eve_policy_approval: {
         Args: {
           p_actor_id: string | null;
@@ -20074,6 +20065,21 @@ export type Database = {
           status: string;
           updated_at: string;
         }[];
+      };
+      decide_import_review_rows: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_choice: string | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_operation_id: string | null;
+          p_plan_revision: number | null;
+          p_reason_code: string | null;
+          p_rows: Json | null;
+          p_seen_decision: number | null;
+          p_skip_changed: boolean | null;
+        };
+        Returns: Json;
       };
       declare_media_finalize: {
         Args: {
@@ -22635,20 +22641,6 @@ export type Database = {
         };
         Returns: Json;
       };
-      read_data_import_rows: {
-        Args: {
-          p_after_row: number | null;
-          p_group: string | null;
-          p_import_id: string | null;
-          p_limit: number | null;
-          p_plan_revision: number | null;
-          p_problem_code: string | null;
-          p_reason_code: string | null;
-          p_search: string | null;
-          p_tenant_id: string;
-        };
-        Returns: Json;
-      };
       read_eve_approval_policy_catalog_for_session: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -22713,6 +22705,21 @@ export type Database = {
       };
       read_import_plan_job: {
         Args: { p_dispatch_request_id: string | null };
+        Returns: Json;
+      };
+      read_import_review_rows: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_after_row: number | null;
+          p_group: string | null;
+          p_import_id: string | null;
+          p_limit: number | null;
+          p_membership_id: string | null;
+          p_plan_revision: number | null;
+          p_problem_code: string | null;
+          p_reason_code: string | null;
+          p_search: string | null;
+        };
         Returns: Json;
       };
       read_imports_source_namespace: {

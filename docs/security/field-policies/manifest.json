@@ -13660,6 +13660,16 @@
         "public": "---",
         "export": "---"
       },
+      "refused_choice": {
+        "type": "text",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "decision": {
         "type": "text",
         "nullable": true,

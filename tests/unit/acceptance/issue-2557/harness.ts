@@ -4,8 +4,8 @@ import type { Json } from "@asym/database/types";
 
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import type {
-  ImportCaller,
   ImportCommandPorts,
+  ReviewCaller,
 } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import type {
   CustodyVerdict,
@@ -30,7 +30,12 @@ import {
   identifier,
   sendJob,
 } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { drain, outbox } from "../issue-2547/harness";
+import { openImportReview } from "../../../../packages/api/src/identity/tenant-guard";
+import {
+  clientOf as serviceClient,
+  drain,
+  outbox,
+} from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
 import { clientOf, REGISTRY, switchOn } from "../issue-2552/harness";
@@ -82,6 +87,10 @@ export interface World extends SwitchWorld {
   readonly work: WorkflowWorld;
   readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
   readonly personOf: (tenantId: string) => string;
+  readonly assignmentOf: (tenantId: string) => ReviewCaller["assignment"];
+  readonly addColleague: (
+    tenantId: string,
+  ) => Promise<ReviewCaller["assignment"]>;
   readonly recorded: () => Promise<Json>;
   readonly startFirstImporter: (tenantId: string) => Promise<void>;
 }
@@ -243,10 +252,12 @@ export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
     owners: doubles.owners,
     access: module12.ports,
     registry: REGISTRY,
+    openReview: (person) => openImportReview(person, serviceClient(world.work)),
   };
 
-  const caller = (tenantId = A): ImportCaller => ({
+  const caller = (tenantId = A): ReviewCaller => ({
     subject: subjectOf(tenantId),
+    assignment: world.assignmentOf(tenantId),
     client: clientOf(world.backend, { staffOf: tenantId }),
   });
 

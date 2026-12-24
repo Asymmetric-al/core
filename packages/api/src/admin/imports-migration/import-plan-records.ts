@@ -102,16 +102,19 @@ function problemsOf(
 
 function storedRow({ staged, group }: RecordedRow): Json {
   const matched = "matched" in group ? group.matched : undefined;
+  const record = "record" in group ? group.record : matched?.record;
 
   return {
     row_number: staged.row,
     planned: group.planned,
     reason_code: group.planned === "needs_decision" ? group.reason : null,
-    record_id: matched?.record.id ?? null,
-    record_revision: matched?.record.revision ?? null,
+    record_id: record?.id ?? null,
+    record_revision: record?.revision ?? null,
     matched_by: "by" in group ? group.by : null,
     match_planned: matched?.matchPlanned ?? null,
     changes: matched?.changes.map((change) => ({ ...change })) ?? null,
+    refused_choice:
+      group.planned === "needs_decision" ? (group.refusedChoice ?? null) : null,
     problems:
       group.planned === "needs_fixing"
         ? [...problemsOf(staged, group.fields)]
