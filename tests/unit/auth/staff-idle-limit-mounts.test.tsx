@@ -132,6 +132,9 @@ vi.mock(
 const { StaffIdleLimit } =
   await import("../../../packages/ui/components/staff-idle-limit");
 
+const { FragmentHistory } =
+  await import("../../../packages/ui/components/fragment-history");
+
 const { AssignmentWatch } =
   await import("../../../packages/database/assignment-watch");
 
@@ -481,6 +484,21 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
       studio: findElement(studio, AssignmentWatch) !== null,
       administrator: (tenant ?? studio)?.props.scope.isTenantAdmin === true,
     }).toEqual(watching.get(surface));
+  });
+
+  it("hands links to a place on the page to the router: a staff or missionary page in its signed-in layout, a donor's in the root layout (FR-175)", async () => {
+    const { default: DonorRootLayout } =
+      await import("../../../apps/donor/app/layout");
+
+    const signedIn = findElement(await inRequest(render), FragmentHistory);
+
+    const donorRoot = findElement(
+      DonorRootLayout({ children: page }),
+      FragmentHistory,
+    );
+
+    expect(signedIn !== null).toBe(surface !== "the donor portal");
+    expect(donorRoot).not.toBeNull();
   });
 
   it("renders no reporter for a session with no limit", async () => {

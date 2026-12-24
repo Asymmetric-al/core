@@ -2,7 +2,11 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { FragmentHistory } from "../../../../apps/donor/app/(public)/fragment-history";
+import { FragmentHistory } from "../../../packages/ui/components/fragment-history";
+import { shieldPageWhile } from "../../../packages/ui/lib/page-shield";
+import { hearTraversalsFirst } from "../../../packages/ui/lib/traversals";
+
+hearTraversalsFirst();
 
 const PLACE = "/#support-our-ministry";
 
@@ -76,7 +80,7 @@ describe("AL-2671 R38d: a link to a place on the same page makes a history entry
     expect(pressAgain(navigation, "push", null)).toEqual([]);
   });
 
-  it("stops hearing a second press once the public pages are left", () => {
+  it("stops hearing a second press once its pages are left", () => {
     const navigation = new EventTarget();
     vi.stubGlobal("navigation", navigation);
     render(<FragmentHistory />).unmount();
@@ -84,9 +88,29 @@ describe("AL-2671 R38d: a link to a place on the same page makes a history entry
     expect(pressAgain(navigation, "replace", null)).toEqual([]);
   });
 
-  it("stops once the public pages are left", () => {
+  it("stops once its pages are left", () => {
     render(<FragmentHistory />).unmount();
 
     expect(arrive(PLACE, null)).toEqual([]);
+  });
+
+  it("leaves history to the idle cover while it stands, and hears the page again after it", () => {
+    const { container } = render(
+      <>
+        <FragmentHistory />
+        <span data-concealed="" />
+      </>,
+    );
+
+    const dropCover = shieldPageWhile(
+      container.querySelector("[data-concealed]"),
+      "data-concealed",
+    );
+
+    expect(arrive(PLACE, null)).toEqual([]);
+
+    dropCover();
+    vi.restoreAllMocks();
+    expect(arrive(PLACE, null)).toHaveLength(1);
   });
 });
