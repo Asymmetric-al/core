@@ -1080,7 +1080,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
 
     const entity = await demoEntity();
     let connection = connectionStandIn(entity);
-    let confirm: "refused" | "lost" | "overtaken" = "refused";
+    let confirm: "refused" | "lost" | "overtaken" | "unseen" = "refused";
     let readable = true;
     await page.route("**/api/admin/accounting/connection", (route) =>
       readable
@@ -1096,6 +1096,18 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
           status: 409,
           headers: { "x-asym-route-refusal": "1" },
           json: { code: "destination_conflict", error: "Choose another." },
+        });
+      }
+
+      if (confirm === "unseen") {
+        readable = false;
+
+        return route.fulfill({
+          json: {
+            outcome: "applied",
+            legalEntityId: entity.id,
+            connectionId: randomUUID(),
+          },
         });
       }
 
@@ -1129,6 +1141,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       ["refused", "The company wasn’t connected"],
       ["lost", "Connection not confirmed"],
       ["overtaken", "Another company is connected"],
+      ["unseen", "The company was connected"],
     ] as const) {
       confirm = how;
       connection = connectionStandIn(entity);
@@ -1141,7 +1154,6 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expectAccessible(page);
     await expectNoSidewaysScroll(page);
 
-    readable = false;
     await open();
     await expectWholeTitle(page, "This section couldn’t load");
 
@@ -1151,9 +1163,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await open("review");
     await expectWholeTitle(page, "The company isn’t shown yet");
     await expect(
-      page
-        .getByRole("alert")
-        .filter({ hasText: "The company isn’t shown yet" }),
+      page.getByRole("group", { name: "The company isn’t shown yet" }),
     ).toBeFocused();
     await expectAccessible(page);
     await expectNoSidewaysScroll(page);
