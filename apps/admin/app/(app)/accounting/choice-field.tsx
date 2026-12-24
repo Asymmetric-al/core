@@ -38,9 +38,10 @@ export function ChoiceField({
   autoFocus?: boolean;
 }) {
   return (
-    <Field data-invalid={problem !== undefined}>
+    <Field data-invalid={problem !== undefined} className="min-w-0">
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Select
+        wrapLabels
         value={value || null}
         items={choices}
         onValueChange={(next) => onChange(next ?? "")}
@@ -62,7 +63,11 @@ export function ChoiceField({
           ))}
         </SelectContent>
       </Select>
-      {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
+      {problem ? (
+        <FieldError id={`${id}-problem`} role={undefined}>
+          {problem}
+        </FieldError>
+      ) : null}
     </Field>
   );
 }

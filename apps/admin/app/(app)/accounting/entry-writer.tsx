@@ -26,7 +26,9 @@ import { EntryLines } from "./entry-lines";
 import { Day } from "./moment";
 import { usePosting } from "./use-entries";
 
+import type { EntryToPost } from "./accounting-api";
 import type { Writing } from "./entry-form";
+import type { Attempts } from "./use-change";
 import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
 
 interface Checked {
@@ -104,6 +106,7 @@ export function EntryWriter({
   chart,
   entries,
   heading,
+  unanswered,
   onPosted,
   onCancel,
 }: {
@@ -111,12 +114,13 @@ export function EntryWriter({
   chart: AccountingChart;
   entries: AccountingEntries;
   heading: RefObject<HTMLHeadingElement | null>;
+  unanswered: Attempts<EntryToPost>;
   onPosted: (posted: EntryPosted) => void;
   onCancel: () => void;
 }) {
   const id = useId();
   const [checked, setChecked] = useState<Checked | null>(null);
-  const posting = usePosting(heading, onPosted);
+  const posting = usePosting(heading, onPosted, unanswered);
 
   const check = useMutation({
     mutationFn: (entry: AskedEntry) =>
@@ -180,6 +184,7 @@ export function EntryWriter({
                 type="button"
                 disabled={busy}
                 focusableWhenDisabled
+                autoFocus
                 onClick={() => check.mutate(checked.entry)}
               >
                 {check.isPending ? "Checking…" : "Check again"}

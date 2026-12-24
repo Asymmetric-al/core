@@ -167,7 +167,11 @@ export type ChangeResult<Changed, Refusal extends string> =
   | Changed
   | { readonly outcome: "stale" }
   | SemanticConflict
-  | { readonly outcome: "invalid"; readonly reason?: Refusal }
+  | {
+      readonly outcome: "invalid";
+      readonly reason?: Refusal;
+      readonly line?: number;
+    }
   | PolicyBlocked
   | NotFound
   | Unavailable
@@ -486,7 +490,7 @@ function confirmationOf(data: Json): ConfirmPolicyResult {
 
 function changeOf<Changed, Refusal extends string>(
   data: Json,
-  refusedRow: z.ZodType<{ reason: Refusal }>,
+  refusedRow: z.ZodType<{ reason: Refusal; line?: number | undefined }>,
   changedRow: z.ZodType<Changed>,
 ): ChangeResult<Changed, Refusal> {
   const refusal = refusalOf(data);
@@ -510,7 +514,9 @@ function changeOf<Changed, Refusal extends string>(
   const refused = refusedRow.safeParse(data);
 
   if (refused.success) {
-    return { outcome: "invalid", reason: refused.data.reason };
+    const { reason, line } = refused.data;
+
+    return { outcome: "invalid", reason, ...(line && { line }) };
   }
 
   const changed = changedRow.safeParse(data);

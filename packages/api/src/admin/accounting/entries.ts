@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
-import { BLOCKED } from "./answer";
-import { ENTRY_CHANGED, ENTRY_REFUSED } from "./entries-answer";
+import { ENTRY_BLOCKED, ENTRY_CHANGED, ENTRY_REFUSED } from "./entries-answer";
 import {
   NO_STORE,
   answerChange,
@@ -24,10 +23,7 @@ import type {
 const WORDS = {
   refused: ENTRY_REFUSED,
   stale: ENTRY_CHANGED,
-  blocked: {
-    ...BLOCKED,
-    setup_not_started: "Start accounting setup before you post any entries.",
-  },
+  blocked: ENTRY_BLOCKED,
 };
 
 const VIEW = {

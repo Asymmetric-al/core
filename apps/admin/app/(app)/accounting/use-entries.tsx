@@ -26,13 +26,14 @@ import { useChange } from "./use-change";
 
 import { ENTRY_CHANGED } from "@asym/api/admin/accounting/entries-answer";
 import type { EntryPosted } from "@asym/api/admin/accounting/entries-answer";
-import type { EntryFilters, EntryToPost } from "./accounting-api";
-import type { ChangeRules } from "./use-change";
+import type { EntriesScope, EntryFilters, EntryToPost } from "./accounting-api";
+import type { Attempts, ChangeRules } from "./use-change";
 
-export function useEntries(filters: EntryFilters) {
+export function useEntries(scope: EntriesScope, filters: EntryFilters) {
   const query = useInfiniteQuery({
-    queryKey: [...ENTRIES_QUERY_KEY, "list", filters],
-    queryFn: ({ pageParam, signal }) => loadEntries(filters, pageParam, signal),
+    queryKey: [...ENTRIES_QUERY_KEY, "list", scope, filters],
+    queryFn: ({ pageParam, signal }) =>
+      loadEntries(scope, filters, pageParam, signal),
     initialPageParam: null as string | null,
     getNextPageParam: ({ more, entries }) =>
       more ? entries.at(-1)?.entryId : undefined,
@@ -43,7 +44,8 @@ export function useEntries(filters: EntryFilters) {
   return {
     first: query.data?.pages[0] ?? null,
     entries: query.data?.pages.flatMap((page) => page.entries) ?? [],
-    failed: query.isError,
+    failed: query.isError && !query.isFetchNextPageError,
+    olderFailed: query.isFetchNextPageError,
     changing: query.isPlaceholderData,
     more: query.hasNextPage,
     loadingMore: query.isFetchingNextPage,
@@ -52,10 +54,10 @@ export function useEntries(filters: EntryFilters) {
   };
 }
 
-export function useEntry(entryId: string) {
+export function useEntry(scope: EntriesScope, entryId: string) {
   const { data, isError, refetch } = useQuery({
-    queryKey: [...ENTRIES_QUERY_KEY, "entry", entryId],
-    queryFn: ({ signal }) => loadEntry(entryId, signal),
+    queryKey: [...ENTRIES_QUERY_KEY, "entry", scope, entryId],
+    queryFn: ({ signal }) => loadEntry(scope, entryId, signal),
     retry: false,
   });
 
@@ -98,8 +100,27 @@ export function ReadingStatus({
   );
 }
 
-const RULES: ChangeRules<EntryToPost, null, EntryPosted> = {
-  send: postEntry,
+const keyOf = ({ legalEntityId, entry }: EntryToPost) =>
+  JSON.stringify([legalEntityId, entry]);
+
+export function unansweredPostings(): Attempts<EntryToPost> {
+  const ids = new Map<string, string>();
+
+  return {
+    idOf: (change) => {
+      const key = keyOf(change);
+      const id = ids.get(key) ?? crypto.randomUUID();
+      ids.set(key, id);
+
+      return id;
+    },
+    forget: (change) => {
+      ids.delete(keyOf(change));
+    },
+  };
+}
+
+const RULES = {
   latest: () => null,
   fateOf: () => "unknown",
   titlesOf: () => ({
@@ -108,14 +129,29 @@ const RULES: ChangeRules<EntryToPost, null, EntryPosted> = {
     saved: "The entry was posted",
   }),
   overtaken: ENTRY_CHANGED,
-};
+} satisfies Omit<ChangeRules<EntryToPost, null, EntryPosted>, "send">;
 
 export const usePosting = (
   heading: RefObject<HTMLHeadingElement | null>,
   onPosted: (posted: EntryPosted) => void,
+  unanswered: Attempts<EntryToPost>,
 ) =>
-  useChange(RULES, null, heading, (posted) => {
-    if (posted) {
-      onPosted(posted);
-    }
-  });
+  useChange<EntryToPost, null, EntryPosted>(
+    {
+      ...RULES,
+      send: async (change, commandId) => {
+        const posted = await postEntry(change, commandId);
+        unanswered.forget(change);
+
+        return posted;
+      },
+    },
+    null,
+    heading,
+    (posted) => {
+      if (posted) {
+        onPosted(posted);
+      }
+    },
+    unanswered,
+  );

@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-import { BOOKS_REASON_LIMIT, BOOKS_STATES, policyBlockSchema } from "./answer";
+import {
+  BLOCKED,
+  BOOKS_REASON_LIMIT,
+  BOOKS_STATES,
+  policyBlockSchema,
+} from "./answer";
+import type { PolicyBlock } from "./answer";
 import { ACCOUNT_ROLES } from "./native-choices";
 
 export const ENTRY_KINDS = ["ordinary", "adjusting", "reconciling"] as const;
@@ -229,7 +235,8 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
   fund_unbalanced: "Debits and credits must be equal within this fund.",
   account_unknown: "Choose an account from the chart of these books.",
   account_needed: "Your books have no account for this yet. Add one first.",
-  account_retired: "This account is retired and takes nothing new.",
+  account_retired:
+    "This account is retired. It only takes what brings its balance in this fund to zero.",
   control_account:
     "This account only takes bills and card charges from their own records. Choose another one.",
   net_assets_account:
@@ -256,6 +263,11 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
     "This entry comes from a record elsewhere in Asym. Correct that record, such as the gift in Contributions, and these books follow.",
   reversal_before_original:
     "A reversal can’t have an earlier date than the entry it reverses.",
+};
+
+export const ENTRY_BLOCKED: Record<PolicyBlock, string> = {
+  ...BLOCKED,
+  setup_not_started: "Start accounting setup before you post any entries.",
 };
 
 export const ENTRY_CHANGED =

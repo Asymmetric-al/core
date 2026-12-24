@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Entries } from "../../../../../apps/admin/app/(app)/accounting/entries";
+import { EntryForm } from "../../../../../apps/admin/app/(app)/accounting/entry-form";
 import { amountsOf } from "../../../../../apps/admin/app/(app)/accounting/entries-words";
 import {
   QueryClient,
@@ -21,24 +22,31 @@ import type {
   AccountingChart,
 } from "../../../../../packages/api/src/admin/accounting/chart-answer";
 import {
+  ENTRY_BLOCKED,
   ENTRY_CHANGED,
   ENTRY_REFUSED,
 } from "../../../../../packages/api/src/admin/accounting/entries-answer";
 import type {
   AccountingEntries,
+  AskedEntry,
   EntryDetail,
   EntryPreview,
   ListedEntry,
 } from "../../../../../packages/api/src/admin/accounting/entries-answer";
+import { NOT_ALLOWED } from "../../../../../apps/admin/app/(app)/accounting/books-words";
 import { ACCOUNTS, ENTITY, NO_BOOKS } from "./accounting-chart-fixture";
 
 const ROUTE = "/api/admin/accounting/entries";
+
+const LIST = `${ROUTE}?legalEntityId=${ENTITY}`;
 
 const REASON = "Why are you making this entry?";
 
 const TODAY = "2026-04-10";
 
 const SHA = "a".repeat(64);
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
 const FUND = "eeeeeeee-0000-4000-8000-000000000000";
 
@@ -49,6 +57,8 @@ const SECOND = "ffffffff-0000-4000-8000-000000000002";
 const BANK = "bbbbbbbb-0000-4000-8000-000000000000";
 
 const EXPENSE = "bbbbbbbb-0000-4000-8000-000000000003";
+
+const OLD_BANK = "cccccccc-0000-4000-8000-000000000001";
 
 const INTEREST: Account = {
   accountId: "cccccccc-0000-4000-8000-000000000000",
@@ -69,7 +79,7 @@ const chart: AccountingChart = {
     INTEREST,
     {
       ...INTEREST,
-      accountId: "cccccccc-0000-4000-8000-000000000001",
+      accountId: OLD_BANK,
       accountRole: "bank",
       number: "1099",
       name: "Old bank",
@@ -322,10 +332,7 @@ const focused = (name: string) =>
     expect(document.activeElement?.textContent).toBe(name);
   });
 
-const writing = async () => {
-  const view = mount();
-  await view.findByText("Rent for the office.");
-  click(view, "New entry");
+const fillLines = async (view: View) => {
   await choose(view, "Account", "5000 Expenses", 0);
   await choose(view, "Fund", "Clean water", 0);
   await choose(view, "Account", "1000 Bank account", 1);
@@ -333,6 +340,17 @@ const writing = async () => {
   type(view, "Debit", "125", 0);
   type(view, "Credit", "$125.00", 1);
   type(view, REASON, "Rent for\nthe office.");
+};
+
+const filling = async (view: View) => {
+  await view.findByText("Rent for the office.");
+  click(view, "New entry");
+  await fillLines(view);
+};
+
+const writing = async () => {
+  const view = mount();
+  await filling(view);
 
   return view;
 };
@@ -378,7 +396,7 @@ describe("AL-3702: the entries of books kept in Asym", () => {
       .map(({ textContent }) => textContent);
 
     expect(rows).toEqual([
-      expect.stringMatching(/Corrected\$125\.00.*Rent.*INV-204/u),
+      expect.stringMatching(/^March 5, 2026Corrected\$125\.00.*Rent.*INV-204/u),
       expect.stringMatching(/AdjustingReversal\$125\.00/u),
     ]);
     expect(view.container.textContent).not.toMatch(/by_hand|entry_|_/u);
@@ -394,7 +412,7 @@ describe("AL-3702: the entries of books kept in Asym", () => {
     await choose(view, "Account", "1000 Bank account");
     await waitFor(() => {
       expect(read).toHaveBeenLastCalledWith(
-        `${ROUTE}?periodStart=2026-03-01&fundId=${FUND}&accountId=${BANK}`,
+        `${LIST}&periodStart=2026-03-01&fundId=${FUND}&accountId=${BANK}`,
       );
     });
     answers.list = found();
@@ -402,7 +420,7 @@ describe("AL-3702: the entries of books kept in Asym", () => {
     await choose(view, "Fund", "All funds");
     await choose(view, "Account", "All accounts");
     await view.findByText("Rent for the office.");
-    expect(read).toHaveBeenCalledWith(ROUTE);
+    expect(read).toHaveBeenLastCalledWith(LIST);
   });
 
   it("offers no month that hasn't come", async () => {
@@ -430,9 +448,27 @@ describe("AL-3702: the entries of books kept in Asym", () => {
     });
     click(view, "Show older entries");
     await view.findByText("An older one.");
-    expect(read).toHaveBeenLastCalledWith(`${ROUTE}?afterEntryId=${FIRST}`);
+    expect(read).toHaveBeenLastCalledWith(`${LIST}&afterEntryId=${FIRST}`);
     expect(view.getByText("Rent for the office.")).toBeTruthy();
     expect(view.queryByText("Show older entries")).toBeNull();
+  });
+
+  it("says next to the list that older entries could not load, and tries those again", async () => {
+    answers.list = found({ more: true });
+    const view = mount();
+    await view.findByText("Rent for the office.");
+    answers.list = failed;
+    click(view, "Show older entries");
+    await view.findByText("Older entries couldn’t load");
+    expect(view.getAllByRole("alert")).toHaveLength(1);
+    expect(view.queryByText("These entries may be old")).toBeNull();
+    answers.list = found({
+      entries: [{ ...listed, entryId: SECOND, reason: "An older one." }],
+    });
+    click(view, "Try again");
+    await view.findByText("An older one.");
+    expect(read).toHaveBeenLastCalledWith(`${LIST}&afterEntryId=${FIRST}`);
+    expect(view.queryByRole("alert")).toBeNull();
   });
 
   it("says when there are none, and when they could not load", async () => {
@@ -466,7 +502,7 @@ describe("AL-3702: the entries of books kept in Asym", () => {
 });
 
 describe("AL-3702: an entry by hand", () => {
-  it("says where gifts come from and what not to write, and offers open accounts an entry can use", async () => {
+  it("says where gifts come from and what not to write, and offers the accounts an entry can use", async () => {
     const view = mount();
     await view.findByText("Rent for the office.");
     click(view, "New entry");
@@ -484,6 +520,7 @@ describe("AL-3702: an entry by hand", () => {
       "1000 Bank account",
       "5000 Expenses",
       "4200 Interest",
+      "1099 Old bank (retired)",
     ]);
   });
 
@@ -512,20 +549,51 @@ describe("AL-3702: an entry by hand", () => {
     await waitFor(() => {
       expect(document.activeElement?.getAttribute("role")).toBe("alert");
     });
+    expect(view.getAllByRole("alert")).toHaveLength(1);
     expect(sent).not.toHaveBeenCalled();
   });
 
-  it("adds a line in the same Fund, and removes one", async () => {
+  it("points at the credit when only the credit is wrong", async () => {
     const view = await writing();
+    type(view, "Credit", "ten", 1);
+    click(view, "Check entry");
+    const message = "Line 2: Enter one amount, as a debit or as a credit.";
+    expect(problems(view)).toEqual([message]);
+    const credit = view.getAllByLabelText("Credit")[1];
+    click(view, "Check entry");
+    fireEvent.click(view.getByRole("link", { name: message }));
+    expect(document.activeElement).toBe(credit);
+    expect(credit?.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      view.getAllByLabelText("Debit")[1]?.getAttribute("aria-invalid"),
+    ).toBe("false");
+  });
+
+  it("adds a line in the same Fund up to the limit, and removes one", async () => {
+    const view = render(
+      <EntryForm
+        id="entry"
+        writing={{ correction: null, original: null }}
+        chart={chart}
+        entries={shown}
+        pending={false}
+        lineLimit={3}
+        onCheck={vi.fn<(asked: AskedEntry) => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+    );
+
+    await choose(view, "Fund", "Clean water", 1);
     expect(view.queryByRole("button", { name: /^Remove line/u })).toBeNull();
     click(view, "Add line");
     expect(document.activeElement).toBe(view.getAllByLabelText("Account")[2]);
     expect(view.getAllByLabelText("Fund")[2]?.textContent).toContain(
       "Clean water",
     );
+    expect(view.queryByRole("button", { name: "Add line" })).toBeNull();
     click(view, "Remove line 1");
     expect(view.getAllByLabelText("Debit")).toHaveLength(2);
-    expect(document.activeElement?.textContent).toBe("Add line");
+    await focused("Add line");
   });
 
   it("checks first, then posts exactly what was checked, and opens the entry", async () => {
@@ -561,6 +629,7 @@ describe("AL-3702: an entry by hand", () => {
     ]);
     const table = within(view.getByRole("table"));
     expect(table.getByText("Total, Clean water")).toBeTruthy();
+    expect(table.getByText(/^Line 2 · Clean water/u)).toBeTruthy();
     expect(view.getByText(/Nothing is posted yet/u)).toBeTruthy();
     answers.entry = entry({ entryId: SECOND });
     click(view, "Post entry");
@@ -570,10 +639,12 @@ describe("AL-3702: an entry by hand", () => {
         legalEntityId: ENTITY,
         entry: asked,
         previewSha256: SHA,
-        commandId: posts()[0]?.commandId,
+        commandId: expect.stringMatching(UUID),
       },
     ]);
-    expect(read).toHaveBeenCalledWith(`${ROUTE}/${SECOND}`);
+    expect(read).toHaveBeenCalledWith(
+      `${ROUTE}/${SECOND}?legalEntityId=${ENTITY}`,
+    );
     await focused("Entries");
     expect(view.getByText(/by Ada Finance/u)).toBeTruthy();
   });
@@ -616,13 +687,35 @@ describe("AL-3702: an entry by hand", () => {
   it("says that the check failed, and keeps the form", async () => {
     const view = await writing();
     answers.check = failed;
-    click(view, "Check entry");
+    const button = view.getByRole("button", { name: "Check entry" });
+    button.focus();
+    fireEvent.click(button);
     await view.findByText("The entry wasn’t checked");
+    expect(document.activeElement).toBe(button);
     answers.check = checked();
     click(view, "Check entry");
     await expect(
       view.findByRole("heading", { name: "Check this entry" }),
     ).resolves.toBeTruthy();
+  });
+
+  it.each([
+    [
+      "a person without the right",
+      json({ error: "Forbidden" }, { status: 403 }),
+      NOT_ALLOWED,
+    ],
+    [
+      "books whose setup has not started",
+      json({ state: "blocked", reason: "setup_not_started" }),
+      ENTRY_BLOCKED.setup_not_started,
+    ],
+  ])("says why it can't check an entry for %s", async (_who, answer, said) => {
+    const view = await writing();
+    answers.check = answer;
+    click(view, "Check entry");
+    await view.findByText("The entry wasn’t checked");
+    expect(view.getByRole("alert").textContent).toContain(said);
   });
 
   it("repeats a lost posting exactly", async () => {
@@ -635,7 +728,101 @@ describe("AL-3702: an entry by hand", () => {
     click(view, "Post entry");
     await view.findByText("The entry was posted");
     const [first, second] = posts();
+    expect(first?.commandId).toMatch(UUID);
     expect(second).toEqual(first);
+  });
+
+  const NEWER = "b".repeat(64);
+
+  const lose = async (view: View) => {
+    answers.post = lost;
+    click(view, "Post entry");
+    await view.findByText("The entry isn’t confirmed");
+    answers.post = applied;
+    answers.check = checked({ previewSha256: NEWER });
+  };
+
+  const checkAgain = async (view: View) => {
+    click(view, "Check entry");
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry was posted");
+  };
+
+  it("sends a lost entry under its first command after a newer check", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Change it");
+    await checkAgain(view);
+    const [first, second] = posts();
+    expect(second).toEqual({ ...first, previewSha256: NEWER });
+  });
+
+  it("sends it under its first command after another entry was tried and refused", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Change it");
+    type(view, REASON, "Another.");
+    answers.post = json(
+      { code: "stale", error: ENTRY_CHANGED },
+      { status: 409 },
+    );
+    click(view, "Check entry");
+    fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+    await view.findByText("The entry wasn’t posted");
+    answers.post = applied;
+    click(view, "Change it");
+    type(view, REASON, "Rent for the office.");
+    await checkAgain(view);
+    const [first, other, last] = posts();
+    expect(other?.commandId).not.toBe(first?.commandId);
+    expect(last?.commandId).toBe(first?.commandId);
+  });
+
+  it("sends it under its first command when the form was closed and filled in again", async () => {
+    const view = await checking();
+    await lose(view);
+    click(view, "Cancel");
+    await filling(view);
+    await checkAgain(view);
+    const [first, second] = posts();
+    expect(second).toEqual({ ...first, previewSha256: NEWER });
+  });
+
+  it.each([
+    ["at once", (_view: View) => Promise.resolve()],
+    [
+      "after a lost answer",
+      async (view: View) => {
+        await lose(view);
+      },
+    ],
+  ])(
+    "posts an equal entry on purpose once the first was answered %s",
+    async (_when, before) => {
+      const view = await checking();
+      await before(view);
+      click(view, "Post entry");
+      await view.findByText("The entry was posted");
+      const first = posts().at(-1);
+      click(view, "Back to all entries");
+      await filling(view);
+      await checkAgain(view);
+      const second = posts().at(-1);
+      expect(second).toMatchObject({ entry: first?.entry });
+      expect(second?.commandId).not.toBe(first?.commandId);
+    },
+  );
+
+  it("offers a retired account by name, to settle what is left on it", async () => {
+    const view = await writing();
+    await choose(view, "Account", "1099 Old bank (retired)", 1);
+    click(view, "Check entry");
+    await view.findByRole("heading", { name: "Check this entry" });
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      entry: {
+        lines: [{ accountId: EXPENSE }, { accountId: OLD_BANK }],
+      },
+    });
   });
 
   it("asks to check again once something changed, and posts what it then shows", async () => {
@@ -647,6 +834,7 @@ describe("AL-3702: an entry by hand", () => {
     click(view, "Post entry");
     await view.findByText("The entry wasn’t posted");
     expect(view.getByText(ENTRY_CHANGED)).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("Check again");
     expect(view.queryByRole("button", { name: "Post entry" })).toBeNull();
     answers.check = checked({ previewSha256: "b".repeat(64) });
     answers.post = applied;
@@ -665,10 +853,21 @@ describe("AL-3702: one entry and its correction", () => {
     const view = await opening();
     const table = await view.findByRole("table");
     expect(table.textContent).toMatch(
-      /5000 ExpensesClean water · Without donor restrictions\$125\.00/u,
+      /5000 ExpensesLine 1 · Clean water · Without donor restrictions\$125\.00/u,
     );
-    expect(table.textContent).toContain("1000 Bank accountClean water$125.00");
-    expect(view.getByText(/by Ada Finance/u)).toBeTruthy();
+    expect(table.textContent).toContain(
+      "1000 Bank accountLine 2 · Clean water$125.00",
+    );
+    expect(
+      view.getByRole("heading", { name: "Entry of March 5, 2026" }),
+    ).toBeTruthy();
+    expect(view.getByText("Rent for the office.")).toBeTruthy();
+    expect(
+      view
+        .getByText(/by Ada Finance/u)
+        .querySelector("time")
+        ?.getAttribute("datetime"),
+    ).toBe("2026-03-06T10:00:00Z");
     expect(view.getByText("INV-204")).toBeTruthy();
     click(view, "Back to all entries");
     await focused("Entries");
@@ -709,7 +908,16 @@ describe("AL-3702: one entry and its correction", () => {
       await view.findByRole("button", { name: "Post a correction" }),
     );
     expect(view.getByRole("form", { name: "Post a correction" })).toBeTruthy();
-    expect(view.getByRole("button", { name: "Add line" })).toBeTruthy();
+    await fillLines(view);
+    click(view, "Check entry");
+    await view.findByRole("heading", { name: "Check this entry" });
+    expect(sent.mock.calls[0]?.[1]).toMatchObject({
+      entry: {
+        correction: "adjustment",
+        correctsEntryId: FIRST,
+        lines: [{ accountId: EXPENSE }, { accountId: BANK }],
+      },
+    });
   });
 
   it("offers no second correction, and leads to the one there is", async () => {
@@ -718,7 +926,11 @@ describe("AL-3702: one entry and its correction", () => {
     });
     const view = await opening();
     await view.findByText("This entry was reversed.");
-    expect(view.queryByRole("button", { name: "Reverse entry" })).toBeNull();
+    expect(
+      view.queryByRole("button", {
+        name: /^(Reverse entry|Post a correction)$/u,
+      }),
+    ).toBeNull();
     answers.entry = entry({
       entryId: SECOND,
       correction: "reversal",
@@ -726,7 +938,9 @@ describe("AL-3702: one entry and its correction", () => {
     });
     click(view, "Open the reversal");
     await view.findByRole("button", { name: "Open the entry it corrects" });
-    expect(read).toHaveBeenLastCalledWith(`${ROUTE}/${SECOND}`);
+    expect(read).toHaveBeenLastCalledWith(
+      `${ROUTE}/${SECOND}?legalEntityId=${ENTITY}`,
+    );
   });
 
   it("sends the correction of a source's entry to its source", async () => {

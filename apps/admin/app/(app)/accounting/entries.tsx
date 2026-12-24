@@ -2,8 +2,10 @@
 
 import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
 import type { ListedEntry } from "@asym/api/admin/accounting/entries-answer";
+import { Alert, AlertTitle } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { AlertCircle } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { inDollars } from "./amounts";
@@ -12,7 +14,7 @@ import { CORRECTION_WORDS, KIND_WORDS } from "./entries-words";
 import { EntryPage } from "./entry-page";
 import { EntryWriter } from "./entry-writer";
 import { Day, useDayName, useMonthName } from "./moment";
-import { ReadingStatus, useEntries } from "./use-entries";
+import { ReadingStatus, unansweredPostings, useEntries } from "./use-entries";
 import { usePeriods } from "./use-periods";
 
 import type { EntryFilters } from "./accounting-api";
@@ -170,7 +172,9 @@ export function Entries({
   const heading = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState<View>(LIST);
   const [filters, setFilters] = useState<EntryFilters>({});
-  const reading = useEntries(filters);
+  const [unanswered] = useState(unansweredPostings);
+  const { legalEntityId } = chart;
+  const reading = useEntries({ legalEntityId }, filters);
   const { first, entries } = reading;
 
   const show = (next: View) => {
@@ -180,6 +184,8 @@ export function Entries({
 
   const write = (writing: Writing) => setView({ at: "form", writing });
   const filtered = Object.keys(filters).length > 0;
+  const askOlder = reading.olderFailed ? "Try again" : "Show older entries";
+  const olderLabel = reading.loadingMore ? "Loading…" : askOlder;
 
   const list = (
     <>
@@ -233,6 +239,12 @@ export function Entries({
           ))}
         </ul>
       ) : null}
+      {reading.olderFailed ? (
+        <Alert variant="destructive">
+          <AlertCircle aria-hidden="true" />
+          <AlertTitle>Older entries couldn’t load</AlertTitle>
+        </Alert>
+      ) : null}
       {reading.more ? (
         <Button
           variant="outline"
@@ -241,7 +253,7 @@ export function Entries({
           focusableWhenDisabled
           onClick={reading.loadMore}
         >
-          {reading.loadingMore ? "Loading…" : "Show older entries"}
+          {olderLabel}
         </Button>
       ) : null}
     </>
@@ -269,6 +281,7 @@ export function Entries({
           chart={chart}
           entries={first}
           heading={heading}
+          unanswered={unanswered}
           onPosted={({ entryId }) =>
             setView({ at: "entry", entryId, justPosted: true })
           }
@@ -290,6 +303,7 @@ export function Entries({
       {view.at === "entry" ? (
         <EntryPage
           key={view.entryId}
+          legalEntityId={legalEntityId}
           entryId={view.entryId}
           justPosted={view.justPosted}
           canManage={canManage}

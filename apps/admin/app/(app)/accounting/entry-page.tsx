@@ -128,6 +128,7 @@ function Corrections({
 }
 
 export function EntryPage({
+  legalEntityId,
   entryId,
   justPosted,
   canManage,
@@ -135,6 +136,7 @@ export function EntryPage({
   onCorrect,
   onBack,
 }: {
+  legalEntityId: string;
   entryId: string;
   justPosted: boolean;
   canManage: boolean;
@@ -143,7 +145,7 @@ export function EntryPage({
   onBack: () => void;
 }) {
   const headingId = useId();
-  const { entry, failed, retry } = useEntry(entryId);
+  const { entry, failed, retry } = useEntry({ legalEntityId }, entryId);
 
   return (
     <div className="flex flex-col gap-4">

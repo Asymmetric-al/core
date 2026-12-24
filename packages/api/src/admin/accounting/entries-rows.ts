@@ -200,7 +200,10 @@ export const entryPostedRow = z
   }))
   .pipe(entryPostedSchema);
 
-export const entryRefusedRow = z.object({
-  outcome: z.literal("refused"),
-  reason: entryRefusalSchema,
-});
+export const entryRefusedRow = z
+  .object({
+    outcome: z.literal("refused"),
+    reason: entryRefusalSchema,
+    refusals: z.array(z.object({ line: z.number().optional() })).default([]),
+  })
+  .transform(({ reason, refusals }) => ({ reason, line: refusals[0]?.line }));

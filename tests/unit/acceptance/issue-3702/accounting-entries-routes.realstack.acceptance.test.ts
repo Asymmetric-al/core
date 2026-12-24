@@ -365,7 +365,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(response.status, code).toBe(422);
           await expect(response.json()).resolves.toMatchObject({
             code,
-            error: ENTRY_REFUSED[code],
+            error:
+              code === "gift_account"
+                ? `Line 2: ${ENTRY_REFUSED[code]}`
+                : ENTRY_REFUSED[code],
           });
         }
 

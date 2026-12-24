@@ -16,6 +16,7 @@ import {
   designationRecordedSchema,
 } from "@asym/api/admin/accounting/chart-answer";
 import {
+  ENTRY_BLOCKED,
   accountingEntriesAnswerSchema,
   entryDetailAnswerSchema,
   entryPostedSchema,
@@ -354,6 +355,10 @@ const ENTRIES_ROUTE = `${ROUTE}/entries`;
 
 export const ENTRIES_QUERY_KEY = [...ACCOUNTING_QUERY_KEY, "entries"] as const;
 
+export interface EntriesScope {
+  legalEntityId: string;
+}
+
 export interface EntryFilters {
   periodStart?: string;
   fundId?: string;
@@ -361,6 +366,7 @@ export interface EntryFilters {
 }
 
 export async function loadEntries(
+  scope: EntriesScope,
   filters: EntryFilters,
   afterEntryId: string | null,
   signal?: AbortSignal,
@@ -370,18 +376,14 @@ export async function loadEntries(
     unread: "Your entries couldn’t be read.",
   };
 
-  const query = new URLSearchParams({ ...filters });
+  const query = new URLSearchParams({ ...scope, ...filters });
 
   if (afterEntryId !== null) {
     query.set("afterEntryId", afterEntryId);
   }
 
   const answer = await readRoute(
-    () =>
-      ownApiFetch(
-        query.size > 0 ? `${ENTRIES_ROUTE}?${query}` : ENTRIES_ROUTE,
-        { signal },
-      ),
+    () => ownApiFetch(`${ENTRIES_ROUTE}?${query}`, { signal }),
     accountingEntriesAnswerSchema,
     words,
   );
@@ -393,9 +395,15 @@ export async function loadEntries(
   return answer.entries;
 }
 
-export async function loadEntry(entryId: string, signal?: AbortSignal) {
+export async function loadEntry(
+  scope: EntriesScope,
+  entryId: string,
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams({ ...scope });
+
   const { entry } = await readRoute(
-    () => ownApiFetch(`${ENTRIES_ROUTE}/${entryId}`, { signal }),
+    () => ownApiFetch(`${ENTRIES_ROUTE}/${entryId}?${query}`, { signal }),
     entryDetailAnswerSchema,
     {
       refused: "This entry couldn’t be read.",
@@ -406,8 +414,7 @@ export async function loadEntry(entryId: string, signal?: AbortSignal) {
   return entry;
 }
 
-export interface EntryToCheck {
-  legalEntityId: string;
+export interface EntryToCheck extends EntriesScope {
   entry: AskedEntry;
 }
 
@@ -416,12 +423,9 @@ export interface EntryToPost extends EntryToCheck {
 }
 
 export async function checkEntry(body: EntryToCheck) {
-  const words = {
-    refused: "This entry couldn’t be checked. Try again.",
-    unread: "This entry couldn’t be checked. Try again.",
-  };
+  const failed = "This entry couldn’t be checked. Try again.";
 
-  const answer = await readRoute(
+  const answer = await writeRoute(
     () =>
       ownApiFetch(`${ENTRIES_ROUTE}/preview`, {
         method: "POST",
@@ -429,11 +433,11 @@ export async function checkEntry(body: EntryToCheck) {
         body: JSON.stringify(body),
       }),
     entryPreviewAnswerSchema,
-    words,
+    { refused: failed, unknown: failed },
   );
 
   if (answer.state === "blocked") {
-    throw new Error(words.refused);
+    throw new Error(ENTRY_BLOCKED[answer.reason]);
   }
 
   return answer.preview;

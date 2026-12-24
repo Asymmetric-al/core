@@ -8,7 +8,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { AlertCircle, CircleCheck } from "lucide-react";
-import { useRef } from "react";
+import { useState } from "react";
 import type { RefObject } from "react";
 
 import { ACCOUNTING_QUERY_KEY, isNotAllowed } from "./accounting-api";
@@ -35,6 +35,30 @@ export interface ChangeRules<Change, Shown, Answer = void> {
   fateOf: (sent: Sent<Change>, shown: Shown) => Fate;
   titlesOf: (change: Change) => ChangeTitles;
   overtaken: string;
+}
+
+export interface Attempts<Change> {
+  idOf: (change: Change) => string;
+  forget: (change: Change) => void;
+}
+
+function lastAttempt<Change>(): Attempts<Change> {
+  let last = { id: "", content: "" };
+
+  return {
+    idOf: (change) => {
+      const content = JSON.stringify(change);
+
+      if (last.content !== content) {
+        last = { id: crypto.randomUUID(), content };
+      }
+
+      return last.id;
+    },
+    forget: () => {
+      last = { id: "", content: "" };
+    },
+  };
 }
 
 function ChangeProblem({
@@ -86,9 +110,11 @@ export function useChange<Change, Shown, Answer = void>(
   shown: Shown,
   heading: RefObject<HTMLHeadingElement | null>,
   close: (answer: Answer | null) => void,
+  kept?: Attempts<Change>,
 ) {
   const queryClient = useQueryClient();
-  const attempt = useRef({ id: "", content: "" });
+  const [own] = useState(lastAttempt<Change>);
+  const attempts = kept ?? own;
 
   const fateNow = async (sent: Sent<Change>) => {
     await queryClient.invalidateQueries({ queryKey: ACCOUNTING_QUERY_KEY });
@@ -102,41 +128,30 @@ export function useChange<Change, Shown, Answer = void>(
     heading.current?.focus();
   };
 
-  const forget = () => {
-    attempt.current = { id: "", content: "" };
-  };
-
   const mutation = useMutation({
     mutationFn: ({ change, commandId }: Sent<Change>) =>
       rules.send(change, commandId),
     onSuccess: async (answer, sent) => {
       if ((await fateNow(sent)) !== "unknown") {
-        forget();
+        attempts.forget(sent.change);
       }
 
       finish(answer);
     },
     onError: async (error, sent) => {
       if (!isUnknownOutcome(error)) {
-        forget();
+        attempts.forget(sent.change);
       }
 
       if ((await fateNow(sent)) !== "unknown") {
-        forget();
+        attempts.forget(sent.change);
         finish(null);
       }
     },
   });
 
-  const send = (change: Change) => {
-    const content = JSON.stringify(change);
-
-    if (attempt.current.content !== content) {
-      attempt.current = { id: crypto.randomUUID(), content };
-    }
-
-    mutation.mutate({ change, commandId: attempt.current.id });
-  };
+  const send = (change: Change) =>
+    mutation.mutate({ change, commandId: attempts.idOf(change) });
 
   const problem =
     mutation.status === "error" ? (

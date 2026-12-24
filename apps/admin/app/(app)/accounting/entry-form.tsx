@@ -12,7 +12,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { RadioQuestion } from "./books-form";
+import { RadioQuestion, focusSoon } from "./books-form";
 import { ChangeForm } from "./change-form";
 import { ChoiceField } from "./choice-field";
 import {
@@ -53,16 +53,9 @@ const DESCRIPTIONS = {
 function useLineChoices(
   chart: AccountingChart,
   { rolesByHand }: AccountingEntries,
-  original: EntryDetail | null,
 ) {
-  const usedBefore = new Set(
-    original?.lines.map(({ accountNumber }) => accountNumber),
-  );
-
-  const accounts = chart.accounts.filter(
-    ({ accountRole, number, retiredAt }) =>
-      rolesByHand.some((one) => one.accountRole === accountRole) &&
-      (retiredAt === null || usedBefore.has(number)),
+  const accounts = chart.accounts.filter(({ accountRole }) =>
+    rolesByHand.some((one) => one.accountRole === accountRole),
   );
 
   return {
@@ -145,7 +138,7 @@ function lineProblems(
     },
     { id: ids.fund, message: needs(!line.fundId, "Choose a fund.") },
     {
-      id: ids.debit,
+      id: !line.debit.trim() && line.credit.trim() ? ids.credit : ids.debit,
       message: needs(
         amountsOf(line) === null,
         "Enter one amount, as a debit or as a credit.",
@@ -251,7 +244,7 @@ function LineFields({
           label="Credit"
           value={line.credit}
           onChange={(credit) => onChange({ ...line, credit })}
-          problem={undefined}
+          problem={problemOf(ids.credit)}
           inputMode="decimal"
         />
       </div>
@@ -265,6 +258,7 @@ export function EntryForm({
   chart,
   entries,
   pending,
+  lineLimit = ENTRY_LINE_LIMIT,
   onCheck,
   onCancel,
   children,
@@ -274,6 +268,7 @@ export function EntryForm({
   chart: AccountingChart;
   entries: AccountingEntries;
   pending: boolean;
+  lineLimit?: number;
   onCheck: (entry: AskedEntry) => void;
   onCancel: () => void;
   children?: ReactNode;
@@ -285,7 +280,7 @@ export function EntryForm({
   const [reference, setReference] = useState("");
   const [lines, setLines] = useState(() => [emptyLine(), emptyLine()]);
   const [added, setAdded] = useState<string | null>(null);
-  const choices = useLineChoices(chart, entries, original);
+  const choices = useLineChoices(chart, entries);
   const form = correction ?? "entry";
   const reversing = correction === "reversal";
 
@@ -305,7 +300,7 @@ export function EntryForm({
 
   const remove = (key: string) => {
     setLines((now) => now.filter((line) => line.key !== key));
-    addButton.current?.focus();
+    focusSoon(addButton);
   };
 
   const check = (reason: string) => {
@@ -426,7 +421,7 @@ export function EntryForm({
                   />
                 ))}
               </ul>
-              {lines.length < ENTRY_LINE_LIMIT ? (
+              {lines.length < lineLimit ? (
                 <Button
                   ref={addButton}
                   type="button"

@@ -152,7 +152,7 @@ beforeEach(() => {
   }));
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     if (init?.method !== "POST") {
-      return (BESIDE.get(url) ?? answers.chart)();
+      return (BESIDE.get(url.split("?")[0] ?? url) ?? answers.chart)();
     }
 
     sent(url, sentSchema.parse(JSON.parse(z.string().parse(init.body))));

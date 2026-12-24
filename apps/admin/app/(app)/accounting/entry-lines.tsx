@@ -38,7 +38,7 @@ function LineRow({ line }: { line: ShownLine }) {
             : `${line.accountNumber} ${line.accountName}`}
         </div>
         <div className="whitespace-normal wrap-anywhere text-muted-foreground">
-          {[line.fundName ?? "No fund", restriction]
+          {[`Line ${line.ordinal}`, line.fundName ?? "No fund", restriction]
             .filter(Boolean)
             .join(" · ")}
         </div>

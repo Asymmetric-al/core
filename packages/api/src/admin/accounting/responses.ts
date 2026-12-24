@@ -64,9 +64,17 @@ export function answerChange<Refusal extends string>(
     }
 
     case "invalid": {
-      return result.reason
-        ? refuse(422, result.reason, words.refused[result.reason])
-        : refuse(400, "invalid", "Check the request and try again.");
+      if (!result.reason) {
+        return refuse(400, "invalid", "Check the request and try again.");
+      }
+
+      const said = words.refused[result.reason];
+
+      return refuse(
+        422,
+        result.reason,
+        result.line ? `Line ${result.line}: ${said}` : said,
+      );
     }
 
     case "stale": {
