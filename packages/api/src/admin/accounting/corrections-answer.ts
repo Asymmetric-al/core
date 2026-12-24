@@ -6,10 +6,12 @@ export const CORRECTIONS_SOURCE = "corrections";
 
 export const CORRECTIONS_CONTRACT_VERSION = 1;
 
+export const OWN_RULES_CAUSE = "accounting_policy_or_mapping_correction";
+
 export const CORRECTION_CAUSES = {
   subsequent_economic_event: "policy",
   source_fact_correction: "policy",
-  accounting_policy_or_mapping_correction: "policy",
+  [OWN_RULES_CAUSE]: "policy",
   delivery_duplicate_or_omission: "provider",
   provider_record_drift: "provider",
   potential_prior_period_error: "accountant",

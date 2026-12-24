@@ -9,6 +9,7 @@ import {
   CORRECTION_STATUSES,
   CORRECTION_TREATMENTS,
   HARD_CLOSED_ANSWERS,
+  OWN_RULES_CAUSE,
   correctionSetupSchema,
 } from "./corrections-answer";
 import type { CorrectionChoices } from "./corrections-answer";
@@ -50,9 +51,7 @@ const rulesRow = z
         soft_closed: z.strictObject({
           treatments: z.tuple([z.literal("own_date")]),
           waits_for: z.literal("accounting.adjust_closed_periods"),
-          needs_a_reason: z.tuple([
-            z.literal("accounting_policy_or_mapping_correction"),
-          ]),
+          needs_a_reason: z.tuple([z.literal(OWN_RULES_CAUSE)]),
         }),
         hard_closed: waysRow,
         before_opening: waysRow,
