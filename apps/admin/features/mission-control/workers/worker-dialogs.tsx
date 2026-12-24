@@ -44,6 +44,7 @@ import {
   WHOLE,
 } from "../use-reread-after-unknown";
 import type { AccountsFor, ReadSource } from "../use-reread-after-unknown";
+import { RestrictionPreview } from "./restriction-pages";
 import {
   PseudonymConfirmation,
   StoredAliasChoice,
@@ -910,6 +911,14 @@ export function RestrictDialog({
           </FieldContent>
         </Field>
       )}
+      <RestrictionPreview
+        assignmentId={worker.assignmentId}
+        change={{
+          level: body.level,
+          alias: body.alias,
+          doNotPublish: body.doNotPublish,
+        }}
+      />
       <RestrictionEffects />
       <ReasonField
         id={`${id}-reason`}
@@ -1059,6 +1068,10 @@ export function LiftDialog({
           </FieldContent>
         </Field>
       ) : null}
+      <p className="text-sm">
+        Pages this restriction took down stay down. Publish each one again in
+        Web Studio.
+      </p>
       <ReasonField
         id={`${id}-reason`}
         value={dialog.reason}

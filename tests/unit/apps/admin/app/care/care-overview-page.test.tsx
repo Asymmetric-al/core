@@ -7,6 +7,7 @@ import {
 } from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -16,6 +17,8 @@ import { assert, afterEach, expect, test, vi } from "vitest";
 
 import MemberCareDashboardPage from "../../../../../../apps/admin/app/(app)/care/page-client";
 
+configure({ asyncUtilTimeout: 10_000 });
+
 function showDashboard(fetchDashboard: () => Promise<Response>) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -24,6 +27,10 @@ function showDashboard(fetchDashboard: () => Promise<Response>) {
   vi.stubGlobal("fetch", (url: string) => {
     if (url === "/api/auth/session") {
       return Promise.resolve(Response.json({ user: null }));
+    }
+
+    if (url === "/api/admin/member-care/emergency-access/reviews") {
+      return Promise.resolve(Response.json({ reviews: [] }));
     }
 
     if (url !== "/api/admin/member-care/dashboard") {

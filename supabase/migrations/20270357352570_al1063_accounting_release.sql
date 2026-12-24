@@ -74,7 +74,7 @@
 -- stops at CREATE TABLE private.accounting_releases with SQLSTATE 42P07
 -- (duplicate_table) and changes nothing. Whether the file has committed:
 -- SELECT to_regclass('private.accounting_releases') IS NOT NULL;
--- Down: rollback_20270357351000_al1063_accounting_release.sql, which refuses while
+-- Down: rollback_20270357352570_al1063_accounting_release.sql, which refuses while
 -- any release exists.
 BEGIN;
 SET LOCAL lock_timeout = '5s';

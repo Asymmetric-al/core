@@ -542,6 +542,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "who approves refunds and corrections, and above which amount",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
+  site_pages_withdrawn_for_safety:
+    "the published pages a worker restriction took down, by document",
   staff_home_counts: "how many donors, workers and funds the caller may read",
   staff_post_authors: "public names of the authors of updates",
   web_studio_organization_giving_fund:

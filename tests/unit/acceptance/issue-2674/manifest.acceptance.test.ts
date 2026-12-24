@@ -285,6 +285,8 @@ function droppable(m: Manifest) {
 }
 
 const RULED_DEPARTURES = {
+  "donations.payment_method": { missionary: "---" },
+  "donor_pledges.payment_method": { missionary: "---" },
   "missionaries.id": { category: "public", public: "v--" },
   "missionaries.social_links": { category: "contact", missionary: "ve-" },
 } satisfies Record<string, Record<string, string>>;
@@ -327,7 +329,7 @@ describe("AL-2674 manifest: the committed file", () => {
     expect(m.surfaces).toEqual(gate.SURFACES);
   });
 
-  it("keeps every AL-491 census and supplement classification exactly (fidelity of the conversion) (D-18, AL-2678: profiles.user_id became NOT NULL under W5-R3, as missionaries.tenant_id did before; D-18, AL-2681: and donations.tenant_id under W8-R16, behind its migration's count gate; D-18, AL-2680: missionaries.id became public and visible on the public surface under the host-projection override the census holds (category public, floor internal), because a worker's Give link carries it to checkout, and its semantic class stays internal)", () => {
+  it("keeps every AL-491 census and supplement classification exactly (fidelity of the conversion) (D-18, AL-2678: profiles.user_id became NOT NULL under W5-R3, as missionaries.tenant_id did before; D-18, AL-2681: and donations.tenant_id under W8-R16, behind its migration's count gate; D-18, AL-2680: missionaries.id became public and visible on the public surface under the host-projection override the census holds (category public, floor internal), because a worker's Give link carries it to checkout, and its semantic class stays internal; D-18, AL-2671: donations.payment_method and donor_pledges.payment_method closed on the missionary surface, because a missionary sees no card or bank type)", () => {
     const census = readCensus();
 
     const supplements: unknown[] = [];
