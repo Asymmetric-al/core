@@ -2815,8 +2815,7 @@ BEGIN
        AND g.commitment_status IN ('active', 'past_due') THEN
       SELECT o.scheduled_date
         INTO v_missed
-        FROM public.recurring_occurrences AS o
-       CROSS JOIN LATERAL (
+        FROM public.recurring_occurrences AS o, LATERAL (
          SELECT x.request_kind, x.req_params
            FROM public.recurring_provider_ops AS x
           WHERE x.tenant_id = p_tenant_id AND x.cohort_id = c.id AND x.status = 'linked'
