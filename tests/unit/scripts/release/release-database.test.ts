@@ -1584,6 +1584,47 @@ describe("release database steps", () => {
     },
   );
 
+  it.each(["first", "disposable"] as const)(
+    "%s rebuild: a clearing step that stops part way runs no reset, replaces the seeded logins' password and names the recovery",
+    async (mode) => {
+      const fake = fakeDatabase({
+        environment: mode === "first" ? null : "disposable",
+        publishedLogins: 1,
+      });
+
+      const run = vi.fn((call: Parameters<typeof fake.run>[0]) => {
+        if (call.label === "clear disposable database objects before reset") {
+          throw new Error("psql exited 3. out of shared memory");
+        }
+
+        return fake.run(call);
+      });
+
+      const reset = vi.fn(() => ({ status: 0 }));
+
+      await expect(
+        rebuild({
+          ...timing,
+          settings: settings(mode === "first" ? "production" : "preview"),
+          mode,
+          signoff: "https://github.com/Asymmetric-al/core/issues/1",
+          confirmation: `rebuild ${ref}`,
+          env: passwords,
+          query: fake.query,
+          run,
+          runCommand: spawnFixture(withPinnedCli(reset)),
+          requireDisposable: disposable(),
+          log: silent,
+        }),
+      ).rejects.toThrow(
+        /The reset failed \(psql exited 3\. out of shared memory\).*are open to anon and authenticated.*preflight refuses migrate/s,
+      );
+      expect(reset).not.toHaveBeenCalled();
+      expect(fake.events).toEqual(["default privileges", "seeded logins"]);
+      expect(fake.db.publishedLogins).toBe(0);
+    },
+  );
+
   it.each([
     [
       "the replacement is refused",
