@@ -295,6 +295,10 @@ for (const width of [1280, 320]) {
   }) => {
     test.setTimeout(360_000);
     await page.setViewportSize({ width, height: 800 });
+    const addresses: string[] = [];
+    page.on("request", (request) => {
+      addresses.push(request.url());
+    });
     knownPeople(imports());
     imports().holdChecks();
     await startImport(page);
@@ -368,7 +372,8 @@ for (const width of [1280, 320]) {
     await tabTo(page, page.getByRole("textbox", { name: "Search these rows" }));
     await page.keyboard.type("Taken7");
     await expect(page.getByText("1 row shown.").first()).toBeVisible();
-    expect(page.url()).not.toContain("Taken7");
+    expect([page.url(), ...addresses].join("\n")).not.toMatch(/taken7/iu);
+    expect(addresses.some((address) => address.includes("/rows?"))).toBe(true);
     await expect(heading(page, "Row 7")).toBeVisible();
     await check(page);
     await tabTo(page, button(page, "Add 3 people"));
@@ -376,9 +381,89 @@ for (const width of [1280, 320]) {
     await expect(page.getByText("You can leave this page.")).toBeVisible();
     await imports().finish();
     await expect(counted(page, "Added")).toHaveText("3");
+    await expect(
+      page.getByText("3 of 3 rows finished", { exact: true }),
+    ).toBeVisible();
+    await expect(counted(page, "Still to do")).toHaveText("0");
+
+    const others = page.getByRole("region", {
+      name: "Rows this import didn't add",
+    });
+
+    await expect(others.getByRole("listitem")).toHaveText([
+      "Will be filled in2",
+      "No change1",
+      "Changed in Asym since: kept1",
+      "Left out2",
+      "Held for review1",
+    ]);
+    await others.scrollIntoViewIfNeeded();
+    await check(page);
     expect(imports().failures).toEqual([]);
   });
 }
+
+test("reviews with values hidden, beside a person nobody may open, and after a colleague's new check", async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  const people = knownPeople(imports());
+  people.hide("Taken8x");
+  await startImport(page);
+  await giveFile(page, "people.csv", fileOf(REVIEWED));
+  await confirmEach(page);
+  await page.getByRole("switch", { name: "Hide values" }).click();
+  await expect(heading(page, "Import name hidden")).toBeVisible();
+  await page.getByRole("link", { name: "4 rows need your decision" }).click();
+  await expect(heading(page, "Needs your decision")).toBeFocused();
+  await expect(heading(page, "Row 7")).toBeVisible();
+  await expect(heading(page, "Row 8")).toHaveCount(0);
+  await expect(
+    page.getByText("1 more row needs somebody who can open this person."),
+  ).toBeVisible();
+  await expect(page.getByText(/^You can't search while/)).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+
+  const shown = await page.content();
+
+  for (const value of [
+    "file.example.org",
+    "asym.example.org",
+    "Taken",
+    "Reyes",
+  ]) {
+    expect(shown).not.toContain(value);
+  }
+
+  await check(page);
+  await press(
+    page,
+    page
+      .getByRole("group", { name: "Your decision: Row 6" })
+      .getByRole("button", { name: "Leave out" }),
+  );
+  await expect(heading(page, "Row 7")).toBeFocused();
+  await expect(groupCount(page, "Left out")).toHaveText("Left out2");
+
+  const importId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+  await imports().checkAgain(importId);
+  await press(
+    page,
+    page
+      .getByRole("group", { name: "Your decision: Row 7" })
+      .getByRole("button", { name: "Leave out" }),
+  );
+  await expect(heading(page, "Review and import")).toBeFocused();
+  await expect(
+    page
+      .getByText("Your file was checked again. Look at the new numbers first.")
+      .first(),
+  ).toBeVisible();
+  await expect(heading(page, "Needs your decision")).toHaveCount(0);
+  expect(new URL(page.url()).search).toBe("");
+  await check(page);
+  expect(imports().failures).toEqual([]);
+});
 
 test("repeats a Confirm whose answer was lost, and shows each finished part", async ({
   page,
