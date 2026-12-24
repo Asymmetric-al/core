@@ -54,7 +54,8 @@ export interface ChangeRules<Change, Shown, Answer = void> {
 }
 
 export interface Attempts<Change> {
-  idOf: (change: Change) => string;
+  next: (change: Change) => { commandId: string; unsure: boolean };
+  lose: (change: Change) => void;
   forget: (change: Change) => void;
 }
 
@@ -202,6 +203,7 @@ export function useChange<Change, Shown, Answer = void>(
       const used = isUsedForSomethingElse(error);
 
       if (lost) {
+        attempts?.lose(sent.change);
         request.current.unsure = true;
       } else if (used || !sent.unsure) {
         forget(sent.change);
@@ -226,12 +228,7 @@ export function useChange<Change, Shown, Answer = void>(
 
   const nextAttempt = (change: Change): Attempt<Change> => {
     if (attempts) {
-      return {
-        change,
-        commandId: attempts.idOf(change),
-        earlier: [],
-        unsure: false,
-      };
+      return { change, ...attempts.next(change), earlier: [] };
     }
 
     const content = JSON.stringify(change);

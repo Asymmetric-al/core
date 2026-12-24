@@ -217,7 +217,11 @@ export function RadioQuestion({
           );
         })}
       </RadioGroup>
-      {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
+      {problem ? (
+        <FieldError id={`${id}-problem`} role={undefined}>
+          {problem}
+        </FieldError>
+      ) : null}
     </FieldSet>
   );
 }

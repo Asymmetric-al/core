@@ -72,7 +72,7 @@ const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
   },
   gift_with_undecided_terms: {
     title: "Donor terms not decided",
-    who: LATER,
+    who: "Your team settles this under “Donor terms” on this page.",
   },
   conditional_gift: { title: "Gifts with a condition", who: LATER },
   gift_held_as_agent: { title: "Gifts held for someone else", who: LATER },

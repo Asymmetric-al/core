@@ -793,6 +793,47 @@ describe("AL-3702: an entry by hand", () => {
     expect(second).toEqual({ ...first, previewSha256: NEWER });
   });
 
+  const turnAway = async (view: View, status: number) => {
+    answers.post = json({ error: "Not now." }, { status });
+    click(view, "Post entry");
+    await view.findByText("The entry wasn’t posted");
+    answers.post = applied;
+  };
+
+  it.each([401, 403, 429])(
+    "keeps the first command of a lost entry when the next try is turned away with %i",
+    async (status) => {
+      const view = await checking();
+      await lose(view);
+      await turnAway(view, status);
+      click(view, "Check again");
+      await focused("Check this entry");
+      fireEvent.click(await view.findByRole("button", { name: "Post entry" }));
+      await view.findByText("The entry was posted");
+      const [first, second, third] = posts();
+      expect(second).toEqual(first);
+      expect(third).toEqual({ ...first, previewSha256: NEWER });
+    },
+  );
+
+  it("keeps it through a closed form and another entry in between", async () => {
+    const view = await checking();
+    await lose(view);
+    await turnAway(view, 403);
+    click(view, "Cancel");
+    await filling(view);
+    type(view, REASON, "Another.");
+    click(view, "Check entry");
+    await view.findByRole("button", { name: "Post entry" });
+    await turnAway(view, 429);
+    click(view, "Change it");
+    type(view, REASON, "Rent for the office.");
+    await checkAgain(view);
+    const [first, , other, last] = posts();
+    expect(other?.commandId).not.toBe(first?.commandId);
+    expect(last).toEqual({ ...first, previewSha256: NEWER });
+  });
+
   it.each([
     ["at once", (_view: View) => Promise.resolve()],
     [

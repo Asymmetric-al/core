@@ -321,6 +321,7 @@ describe("AL-3702: the terms of the donors", () => {
     openFirst(view);
     save(view);
     await focused("Your decision isn’t saved yet");
+    expect(view.getAllByRole("alert")).toHaveLength(1);
     expect(
       view.getAllByText("Say whether the donor restricted this money."),
     ).toHaveLength(2);
@@ -385,6 +386,9 @@ describe("AL-3702: the terms of the donors", () => {
   it("says that a conditional gift and money held for others keep waiting", async () => {
     const view = await section();
     openFirst(view);
+    expect(
+      view.getByText(/Gifts you already released stay as they are/u),
+    ).toBeTruthy();
     expect(view.queryByText(/so these gifts keep waiting/u)).toBeNull();
     pick(view, "Yes, it’s conditional");
     expect(view.getByText(/so these gifts keep waiting/u)).toBeTruthy();

@@ -402,6 +402,26 @@ describe("AL-1062: the review of the gifts to release", () => {
     expect(says(view)).toContain("None of these gifts can be released now.");
   });
 
+  it("says that the team settles undecided donor terms on this page", async () => {
+    answers.review = reviewed({
+      gifts: [
+        gift(1, 100, { state: "waits", reason: "gift_with_undecided_terms" }),
+      ],
+      recorded: [],
+      reviewSha256: null,
+    });
+    const view = await show();
+
+    const row = within(
+      view.getByRole("list", { name: "Left out, and why" }),
+    ).getAllByRole("listitem")[0];
+
+    expect(row?.textContent).toContain(
+      "Your team settles this under “Donor terms” on this page.",
+    );
+    expect(row?.textContent).not.toContain("Nothing for your team to do");
+  });
+
   it("says what a refresh dropped and asks for a new review", async () => {
     const view = await asking();
     answers.review = reviewed({
