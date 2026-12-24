@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { staffGiverRows } from "../../../../../packages/api/tests/fixtures/staff-giver-readers";
 import {
   createFakeSupabaseClient,
   FAKE_SUPABASE_URL,
@@ -548,6 +549,12 @@ function createFakeClient(
       }
 
       const handler = rpcHandlers[fn];
+
+      const givers = handler ? undefined : staffGiverRows(fn, tables, args);
+
+      if (givers) {
+        return new FakeQuery(givers);
+      }
 
       if (!handler) {
         throw new Error(`Unregistered RPC ${fn}`);

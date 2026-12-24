@@ -20,6 +20,13 @@ export interface CorrectionApprovalPolicy {
   escalationHours: number | null;
 }
 
+export interface ContributionMoney {
+  giftCents: number;
+  refundedCents: number;
+  proposedCents: number | null;
+  currency: string;
+}
+
 export interface CorrectionApprovalPolicyRow {
   ownership_mode?: string | null;
   suppressed_gates?: string[] | null;
@@ -64,6 +71,53 @@ export function resolveCorrectionApprovalPolicy(
     reminderHours: row?.reminder_hours ?? 24,
     escalationHours: row?.escalation_hours ?? null,
   };
+}
+
+const SECOND_APPROVER_AMOUNT_CURRENCY = "usd";
+
+function moneyMoved(actionType: string, money: ContributionMoney): number {
+  const proposed = money.proposedCents ?? 0;
+
+  if (actionType === "refund") {
+    return money.refundedCents + proposed;
+  }
+
+  return actionType === "amount_correction"
+    ? Math.max(money.giftCents, proposed)
+    : money.giftCents;
+}
+
+export const AMOUNT_GOVERNED_ACTIONS: ReadonlySet<string> = new Set([
+  "refund",
+  "amount_correction",
+  "fund_correction",
+  "designation_correction",
+  "payment_state_correction",
+  "imported_void",
+]);
+
+export function isAboveSecondApproverAmount(input: {
+  actionType: string;
+  policy: {
+    secondApproverAmountCents: number | null;
+    suppressedGates: readonly string[];
+  };
+  money: ContributionMoney;
+}): boolean {
+  const { actionType, money, policy } = input;
+
+  if (
+    policy.secondApproverAmountCents === null ||
+    !AMOUNT_GOVERNED_ACTIONS.has(actionType) ||
+    policy.suppressedGates.includes(actionType)
+  ) {
+    return false;
+  }
+
+  return (
+    money.currency.toLowerCase() !== SECOND_APPROVER_AMOUNT_CURRENCY ||
+    moneyMoved(actionType, money) > policy.secondApproverAmountCents
+  );
 }
 
 /**
