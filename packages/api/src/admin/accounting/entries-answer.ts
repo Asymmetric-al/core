@@ -19,7 +19,7 @@ export const ENTRY_CENTS_LIMIT = 9_999_999_999_999;
 
 export const ENTRY_REFERENCE_LIMIT = 100;
 
-const donorRestrictionSchema = z.enum([
+export const donorRestrictionSchema = z.enum([
   "with_donor_restrictions",
   "without_donor_restrictions",
   "not_applicable",
@@ -36,7 +36,7 @@ export const EXPENSE_FUNCTIONS = [
 
 export type ExpenseFunction = (typeof EXPENSE_FUNCTIONS)[number];
 
-const expenseFunctionSchema = z.enum(EXPENSE_FUNCTIONS);
+export const expenseFunctionSchema = z.enum(EXPENSE_FUNCTIONS);
 
 export const ACTIVITY_REGIONS = [
   "united_states",
@@ -121,16 +121,27 @@ export type Correction = z.infer<typeof correctionSchema>;
 
 const cents = z.number().int().nonnegative();
 
+export const ENTRY_ORIGINS = ["by_hand", "opening", "source_fact"] as const;
+
+export type EntryOrigin = (typeof ENTRY_ORIGINS)[number];
+
 const entryWords = {
   entryId: z.string(),
   entryDate: z.iso.date(),
   entryKind: z.enum([...ENTRY_KINDS, "release"]),
-  origin: z.enum(["by_hand", "opening", "source_fact"]),
+  origin: z.enum(ENTRY_ORIGINS),
   amountCents: cents,
   reason: z.string().nullable(),
   reference: z.string().nullable(),
   correction: correctionSchema.nullable(),
   correctsEntryId: z.string().nullable(),
+  source: z
+    .object({
+      contributionId: z.string().nullable(),
+      releaseId: z.string(),
+      releaseSequence: z.number().int().positive(),
+    })
+    .nullable(),
   postedAt: z.string(),
   postedByName: z.string().nullable(),
 };
@@ -315,7 +326,7 @@ export const ENTRY_REFUSED: Record<EntryRefusal, string> = {
   entry_already_corrected:
     "This entry was already corrected. Correct the newest entry instead.",
   entry_from_source:
-    "This entry comes from a record elsewhere in Asym. Correct that record, such as the gift in Contributions, and these books follow.",
+    "This entry comes from a record elsewhere in Asym, such as a gift in Contributions, so you can’t correct it here. These books don’t record refunds or corrections of a gift yet.",
   reversal_before_original:
     "A reversal can’t have an earlier date than the entry it reverses.",
 };

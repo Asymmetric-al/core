@@ -1721,6 +1721,7 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.change_accounting_period",
           "tenant_guard.confirm_accounting_connection",
           "tenant_guard.consume_accounting_connection",
+          "tenant_guard.create_accounting_release",
           "tenant_guard.place_accounting_login",
           "tenant_guard.post_accounting_entry",
           "tenant_guard.prepare_native_books",
@@ -1729,6 +1730,9 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_guard.read_accounting_entries",
           "tenant_guard.read_accounting_periods",
           "tenant_guard.read_accounting_release_review",
+          "tenant_guard.read_accounting_report",
+          "tenant_guard.read_accounting_report_gaps",
+          "tenant_guard.read_accounting_report_lines",
           "tenant_guard.record_board_designation",
           "tenant_guard.stage_accounting_connection",
         ]);

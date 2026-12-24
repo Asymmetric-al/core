@@ -470,7 +470,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("answers 503 when Storage fails, keeps nothing and names nothing private", async () => {
+    it("says so when Storage fails, and that an import saved nothing, and names nothing private", async () => {
       await inBank(async (org, account) => {
         const fileId = await upload(org);
         const command = await commandFor(org, account, fileId);
@@ -497,8 +497,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(answers.map(({ status }) => status)).toEqual([
-          503, 503, 503, 503,
+          503, 503, 503, 409,
         ]);
+        expect(bodies[3]).toContain('"code":"not_saved"');
         expect(`${lines}${bodies.join("")}`).not.toMatch(PRIVATE);
         await expect(countsOf(db, org.tenant)).resolves.toEqual(before);
       });

@@ -40,6 +40,7 @@ const ARGUMENTS = {
     "p_fund_id",
     "p_chart_entry_id",
     "p_after_entry_id",
+    "p_origin",
   ],
   read_accounting_entry: ["p_tenant_id", "p_legal_entity_id", "p_entry_id"],
   preview_accounting_entry: ["p_tenant_id", "p_legal_entity_id", "p_entry"],
@@ -288,6 +289,7 @@ export const listEntries = async (
         p_fund_id: null,
         p_chart_entry_id: null,
         p_after_entry_id: null,
+        p_origin: null,
         ...extra,
       })
     ).data,
@@ -439,7 +441,7 @@ export async function plant(
               ROW($1::uuid, $2::uuid, $3::uuid, $4::bigint, $5::text, $6::text, $7::date,
                 'usd', $8::bigint, 'Planted.', NULL, $9::text, $10::uuid, 1::bigint, $11::text,
                 $11::text, NULL, NULL, $12::uuid, transaction_timestamp(), $13::uuid,
-                $14::uuid)::${ENTRIES}, $15::jsonb) AS content`,
+                $14::uuid, NULL)::${ENTRIES}, $15::jsonb) AS content`,
     [
       org.tenant,
       id,

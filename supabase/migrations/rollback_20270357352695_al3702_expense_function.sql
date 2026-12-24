@@ -2,7 +2,7 @@
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that asks the two questions is rolled back. It
 -- refuses while the books hold any line. It restores the bodies that 20270357348000
--- and 20270357350000 gave the functions this migration replaced.
+-- and 20270357352660 gave the functions this migration replaced.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

@@ -5947,7 +5947,7 @@
   {
     "file": "tests/unit/acceptance/issue-1041/accounting-policy-harness.ts",
     "scope": "test",
-    "line": 139,
+    "line": 140,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
@@ -11655,7 +11655,7 @@
   {
     "file": "tests/unit/acceptance/issue-3702/accounting-entries-harness.ts",
     "scope": "test",
-    "line": 113,
+    "line": 114,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
@@ -11666,6 +11666,16 @@
     "file": "tests/unit/acceptance/issue-3702/accounting-periods-harness.ts",
     "scope": "test",
     "line": 111,
+    "column": 5,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-3702/accounting-reports-harness.ts",
+    "scope": "test",
+    "line": 104,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
