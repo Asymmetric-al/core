@@ -60,7 +60,9 @@ import {
   callWithProof,
   confirmNativePolicy,
   insertOutsideBooks,
+  payOnline,
   postGift,
+  postOnline,
   preparation,
   prepare,
   preparedOrg,
@@ -69,6 +71,7 @@ import {
   sha256,
   start,
   startSetup,
+  setTaxTimeZone,
   startedSide,
   whileBooksCanStart,
   withGiftOnItsWay,
@@ -86,6 +89,7 @@ import {
   stagedForUnpaid,
   stagedThenFailed,
   stagedWithoutEntity,
+  processedWithoutGift,
   successHeldAsEvidence,
 } from "./held-payments-harness";
 
@@ -727,6 +731,161 @@ describe.skipIf(!ADMIN_URL)(
         });
       },
     );
+
+    const BEFORE = `${LAST_OPENING.slice(0, 4)}-12-31T23:00:00Z`;
+    const AFTER = `${OPENING}T09:00:00Z`;
+
+    const startedInUtc = async () => {
+      const { org, side } = await startedSide(db);
+      await setTaxTimeZone(db, org.entity, "UTC");
+      await prepare(db, org);
+      expect((await start(db, org)).data).toMatchObject({ outcome: "applied" });
+      await role(db, null);
+
+      return { org, side };
+    };
+
+    const heldAt =
+      (seed: (side: Side) => Promise<void>) =>
+      async (side: Side, at: string) => {
+        await seed(side);
+        await role(db, null);
+        await db.query(
+          "UPDATE public.stripe_connect_events SET event_created_at = $2 WHERE tenant_id = $1",
+          [side.tenant, at],
+        );
+      };
+
+    const datedMoney: [string, (side: Side, at: string) => Promise<void>][] = [
+      [
+        "an online gift waiting for review",
+        async (side, at) => {
+          await payOnline(db, side, at);
+        },
+      ],
+      [
+        "an online gift that was posted",
+        async (side, at) => await postOnline(db, side, at),
+      ],
+      [
+        "an online gift while the entity had no time zone",
+        async (side, at) => {
+          await role(db, null);
+          await db.query(
+            "UPDATE public.legal_entities SET tax_time_zone = NULL WHERE id = $1",
+            [side.entity],
+          );
+          await payOnline(db, side, at);
+        },
+      ],
+      [
+        "a payment that came after staff abandoned the gift",
+        heldAt(async (side) => await paidAfterAbandon(db, side)),
+      ],
+      [
+        "a payment held as a contradiction",
+        heldAt(
+          async (side) => await eventCase(db, side, "payment_contradiction"),
+        ),
+      ],
+      [
+        "a payment kept as evidence",
+        heldAt(async (side) => await successHeldAsEvidence(db, side)),
+      ],
+      [
+        "a processed payment whose gift isn't there",
+        heldAt(async (side) => await processedWithoutGift(db, side, null)),
+      ],
+      [
+        "a payment found by the comparison",
+        async (side, at) =>
+          await comparisonCase(db, side, "effect_missing_in_core", at),
+      ],
+      [
+        "a recurring invoice whose event came later",
+        async (side, at) =>
+          await recurringCase(db, side, 400, {
+            paidAt: at,
+            received: `${OPENING}T10:00:00Z`,
+          }),
+      ],
+    ];
+
+    it.each(datedMoney)(
+      "after the start, dates %s by its payment",
+      async (_what, seed) => {
+        await inTx(db, async () => {
+          const [early, late] = [await startedInUtc(), await startedInUtc()];
+          await seed(early.side, BEFORE);
+          await seed(late.side, AFTER);
+          await expect(booksOf(db, early.org)).resolves.toMatchObject({
+            earlier_activity: ["gifts", "books"],
+          });
+          await expect(booksOf(db, late.org)).resolves.toMatchObject({
+            earlier_activity: ["books"],
+          });
+        });
+      },
+    );
+
+    it("keeps the date a gift got at its payment when the time zone changes later", async () => {
+      await inTx(db, async () => {
+        const { org, side } = await startedInUtc();
+        await payOnline(db, side, `${OPENING}T02:00:00Z`);
+        await setTaxTimeZone(db, org.entity, "America/Chicago");
+        await expect(booksOf(db, org)).resolves.toMatchObject({
+          earlier_activity: ["books"],
+        });
+      });
+    });
+
+    it.each(["", "not-a-gift"])(
+      "still answers when a processed payment names its gift as “%s”",
+      async (donation) => {
+        await inTx(db, async () => {
+          const { org, side } = await startedSide(db);
+          await processedWithoutGift(db, side, donation);
+          await expect(booksOf(db, org)).resolves.toMatchObject({
+            earlier_activity: ["gifts"],
+            refusal: "earlier_activity",
+          });
+        });
+      },
+    );
+
+    it("finds a payment without a gift through its own index, not by reading every event", async () => {
+      await inTx(db, async () => {
+        const { org, side } = await startedSide(db);
+        await role(db, null);
+        await db.query(
+          `INSERT INTO public.stripe_connect_events
+             (tenant_id, stripe_event_id, event_type, livemode, provider_account_id, event_created_at,
+              payload_sha256, raw_payload, processing_status, processing_outcome)
+           SELECT $1::uuid, 'evt_' || md5($1::text || n), 'payment_intent.succeeded', false, $2, now(),
+                  repeat('a', 64), '{}', 'processed', '{"effect": "succeeded", "outcome": "applied"}'
+             FROM generate_series(1, 5000) AS n`,
+          [side.tenant, side.account],
+        );
+        await db.query("ANALYZE public.stripe_connect_events");
+        await db.query("DISCARD PLANS");
+        await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+          org.tenant,
+        ]);
+        await db.query(
+          "SELECT private.accounting_earlier_activity($1, $2, NULL)",
+          [org.tenant, org.entity],
+        );
+
+        const { rows } = await db.query(
+          `SELECT relname, pg_catalog.pg_stat_get_xact_numscans(indexrelid)::int AS scans
+             FROM pg_catalog.pg_stat_user_indexes
+             JOIN pg_catalog.pg_index USING (indexrelid)
+            WHERE indexrelname = 'stripe_connect_events_unapplied_payment_idx' AND indisvalid`,
+        );
+
+        expect(rows).toEqual([{ relname: "stripe_connect_events", scans: 1 }]);
+      });
+    });
 
     it("has no table yet for the activity it reports as none", async () => {
       await inTx(db, async () => {

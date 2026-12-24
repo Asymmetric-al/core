@@ -89,7 +89,7 @@ async function loadHistory(
     ],
   };
 
-  const read = vi.fn(strictReadFetch(tables));
+  const read = vi.fn(strictReadFetch(tables, undefined, undefined, TENANT));
   const rejected: unknown[] = [];
 
   const sessionClient = createFakeSupabaseClient(async (input, init) => {

@@ -4492,6 +4492,9 @@ describe.skipIf(!ADMIN_URL)(
     const WP5_EXPAND_FILE =
       "supabase/migrations/20270143010000_wp5_expand_repoint_legacy_columns.sql";
 
+    const STAFF_GIFT_READERS_FILE =
+      "supabase/migrations/20270325010000_al2671_r50a_staff_gift_readers.sql";
+
     const G1_FILE =
       "supabase/migrations/20270173010000_al2681_g1_fee_search.sql";
 
@@ -5033,10 +5036,11 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query(must(g1Down));
 
-        for (const qualifiedName of [
-          "public.crm_donors_list",
-          "public.search_crm_donors",
-        ]) {
+        for (const [qualifiedName, latestFile] of [
+          ["public.crm_donors_list", WP5_EXPAND_FILE],
+          ["public.search_crm_donors", WP5_EXPAND_FILE],
+          ["public.crm_donor_text_page", STAFF_GIFT_READERS_FILE],
+        ] as const) {
           const signature = signatures.find((sig) =>
             sig.startsWith(`${qualifiedName}(`),
           );
@@ -5049,7 +5053,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(catalog.rows[0]?.prosrc, qualifiedName).toBe(
-            laterBody(WP5_EXPAND_FILE, qualifiedName),
+            laterBody(latestFile, qualifiedName),
           );
           const lines = upBody().split("\n");
 

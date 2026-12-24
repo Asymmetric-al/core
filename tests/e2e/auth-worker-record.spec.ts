@@ -401,8 +401,26 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await expect(restrict.getByText("What it does not change.")).toBeVisible();
     await expectAccessibleDialog(page);
     await restrict.getByRole("radio", { name: "Restricted" }).check();
-    await restrict.getByLabel("Public alias").fill(alias);
+    await restrict.getByLabel("Public alias").fill(workerName);
     await restrict.getByLabel("Reason").fill("Field security");
+    expect((await submitDialog(page, "restrict", "Restrict")).status()).toBe(
+      400,
+    );
+    await expect(
+      restrict.getByText("Core already uses this name for the worker", {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(restrict.getByLabel("Public alias")).toBeFocused();
+
+    const pseudonym = restrict.getByRole("checkbox", {
+      name: "This name is already a pseudonym.",
+    });
+
+    await expect(pseudonym).not.toBeChecked();
+    await expectAccessibleDialog(page);
+    await restrict.getByLabel("Public alias").fill(alias);
+    await expect(pseudonym).toHaveCount(0);
     expect((await submitDialog(page, "restrict", "Restrict")).status()).toBe(
       200,
     );

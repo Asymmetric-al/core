@@ -2,7 +2,10 @@ import { serve } from "inngest/next";
 import type { RequestHandler } from "inngest/next";
 import { NextRequest } from "next/server";
 
-import { dispatchRecoveryScan } from "./functions/dispatch-recovery-scan";
+import {
+  chunkContinuation,
+  dispatchRecoveryScan,
+} from "./functions/dispatch-recovery-scan";
 import { importSchedule } from "./functions/import-schedule";
 import { inboundEmailProcessing } from "./functions/inbound-email-processing";
 import { mailSchedule, receiptResendDispatch } from "./functions/mail-schedule";
@@ -29,6 +32,7 @@ const functions = [
   workflowSmoke,
   websiteRecheck,
   dispatchRecoveryScan,
+  chunkContinuation,
   importSchedule,
   inboundEmailProcessing,
   moneySchedule,

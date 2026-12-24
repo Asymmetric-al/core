@@ -3,9 +3,7 @@
 import {
   act,
   cleanup,
-  renderHook,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -14,12 +12,15 @@ import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useTasks } from "@asym/lib/hooks";
+import { renderLoaded, renderWithQueries } from "../../task-server";
 import { serveTasks, taskList } from "./task-requests";
 import TasksPage, {
   TasksPageView,
+  useTasksPageView,
 } from "../../../../../../apps/missionary/app/tasks/page-client";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
+import type { TaskAnswer } from "./task-requests";
 
 function makeTask(overrides: Partial<Task>): Task {
   return {
@@ -49,9 +50,7 @@ async function showPage() {
       ? Response.json({ error: state.error }, { status: 500 })
       : taskList(state.tasks),
   );
-  await act(async () => {
-    render(<TasksPage />);
-  });
+  await renderLoaded(<TasksPage />);
 }
 
 /** Opens the list and picks one of its filter tabs. */
@@ -120,7 +119,6 @@ test.each(["List view", "Board view"])(
 
 test("keeps the board rendering when a task has a status it has no column for", async () => {
   serveTasks(() => taskList(state.tasks));
-  const { result } = await act(async () => renderHook(() => useTasks()));
 
   const legacy: Task = {
     ...makeTask({ id: "task-2", title: "Legacy" }),
@@ -128,13 +126,22 @@ test("keeps the board rendering when a task has a status it has no column for", 
     status: "pending",
   };
 
-  const rows = [...result.current.tasks, legacy];
-  render(
-    <TasksPageView
-      source={{ ...result.current, tasks: rows, filteredTasks: rows }}
-    />,
-  );
-  expect(screen.getByRole("heading", { name: "To do 1" })).toBeTruthy();
+  function PageWithLegacyRow() {
+    const page = useTasksPageView();
+    const source = useTasks({ query: page.query });
+
+    return (
+      <TasksPageView
+        source={{ ...source, tasks: [...source.tasks, legacy] }}
+        page={page}
+      />
+    );
+  }
+
+  renderWithQueries(<PageWithLegacyRow />);
+  await expect(
+    screen.findByRole("heading", { name: "To do 1" }),
+  ).resolves.toBeTruthy();
 });
 
 // The summary figures only report; the board keeps its columns and no
@@ -174,9 +181,9 @@ test("tells the user about deferred tasks the board does not show", async () => 
     }),
   ];
   await showPage();
-  expect(
-    screen.getByText("1 deferred task isn’t shown on the board."),
-  ).toBeTruthy();
+  await expect(
+    screen.findByText("1 deferred task isn’t shown on the board."),
+  ).resolves.toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Show in list" }));
 
@@ -206,13 +213,11 @@ test("tells the user about deferred tasks the board does not show", async () => 
 });
 
 test("does not show zero task counts while the first load is in progress", async () => {
-  const pending = Promise.withResolvers<Response>();
+  const pending = Promise.withResolvers<TaskAnswer>();
   const read = vi.fn(() => pending.promise);
   serveTasks(read);
-  await act(async () => {
-    render(<TasksPage />);
-  });
-  expect(read).toHaveBeenCalledOnce();
+  renderWithQueries(<TasksPage />);
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
 
   for (const label of ["Open", "Done", "Overdue", "Due today"]) {
     const term = screen.getByText(label, { selector: "dt" });
@@ -258,7 +263,10 @@ test("does not show zero task counts when tasks failed to load", async () => {
 
   for (const label of ["Open", "Done", "Overdue", "Due today"]) {
     const term = screen.getByText(label, { selector: "dt" });
-    expect(term.nextElementSibling?.textContent).toBe("—Not available");
+    await waitFor(
+      () => expect(term.nextElementSibling?.textContent).toBe("—Not available"),
+      { timeout: 4000 },
+    );
   }
 });
 

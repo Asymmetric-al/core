@@ -7,6 +7,7 @@ import {
   scrubClientSecrets,
   scrubInviteFragmentFromUrl,
 } from "@asym/lib/monitoring/sentry-policy";
+import { hearTraversalsFirst } from "@asym/ui/lib/traversals";
 import {
   browserSessionIntegration,
   captureRouterTransitionStart,
@@ -14,6 +15,8 @@ import {
 } from "@sentry/nextjs";
 
 captureAndStripInviteFragment();
+
+hearTraversalsFirst();
 
 if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
   init({

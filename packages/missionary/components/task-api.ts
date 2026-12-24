@@ -24,8 +24,8 @@ import type { Task, TaskPriority, TaskStatus, TaskType } from "../types";
 
 /** The task fields the task routes store. */
 export interface MissionaryTaskWrite {
-  title: string;
-  description: string | null;
+  title?: string;
+  description?: string | null;
   task_type: TaskType;
   status: TaskStatus;
   priority: TaskPriority;

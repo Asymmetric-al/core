@@ -353,11 +353,7 @@ function sendFor(surface: string) {
           return Response.json([{ party_id: PARTY }]);
         }
 
-        if (
-          donor &&
-          endpoint ===
-            `GET ${ROOT}/rest/v1/donors?select=id&tenant_id=eq.${TENANT}&party_id=eq.${PARTY}&limit=2`
-        ) {
+        if (donor && endpoint === `POST ${ROOT}/rest/v1/rpc/donor_own_record`) {
           return Response.json([{ id: PARTY }]);
         }
       }
@@ -442,7 +438,11 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
       StaffIdleLimitFromRequest,
     );
 
-    expect(mount?.props).toEqual({ appName });
+    const holdTypedWork = surface !== "Web Studio";
+
+    expect(mount?.props).toEqual(
+      holdTypedWork ? { appName, holdTypedWork } : { appName },
+    );
     headers.set("x-asym-staff-deadlines", JSON.stringify(DEADLINES));
     const reporter = await inRequest(() => resolveAsyncElement(mount));
 
@@ -451,7 +451,11 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
     }
 
     expect(reporter.type).toBe(StaffIdleLimit);
-    expect(reporter.props).toEqual({ deadlines: DEADLINES, appName });
+    expect(reporter.props).toEqual({
+      deadlines: DEADLINES,
+      appName,
+      holdTypedWork,
+    });
   });
 
   it("watches the assignment of a staff or missionary page, whose scope names a tenant administrator, and not of a donor's (AL-2671, FR-108)", async () => {

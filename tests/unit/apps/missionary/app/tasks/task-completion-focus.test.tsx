@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
 import { serveWorkspace } from "../../layout-shell";
+import { answerTaskRead, renderLoaded } from "../../task-server";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -63,7 +63,10 @@ function holdStatusChange(status: TaskStatus) {
     });
 }
 
-async function settle(view: ReturnType<typeof render>, saved = true) {
+async function settle(
+  view: Awaited<ReturnType<typeof renderLoaded>>,
+  saved = true,
+) {
   await act(async () => finishStatusChange(saved));
   view.rerender(<TasksPage />);
 }
@@ -99,8 +102,10 @@ beforeEach(() => {
   }));
   tasks.data = [anna, ben, cara];
   serveWorkspace("missionary-1", (path, init) => {
-    if (path === "/api/missionary/tasks?" && init.method === "GET") {
-      return Response.json({ tasks: tasks.data });
+    const read = answerTaskRead(path, init.method, tasks.data);
+
+    if (read) {
+      return read;
     }
 
     const found = tasks.data.find(
@@ -132,7 +137,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 test("moves focus to the next row's checkbox when a completed task leaves the list", async () => {
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   showList();
 
   const checkbox = await screen.findByRole("checkbox", {
@@ -156,7 +161,7 @@ test("moves focus to the next row's checkbox when a completed task leaves the li
 });
 
 test("moves focus to the previous row when the last row is completed", async () => {
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   showList();
 
   const checkbox = await screen.findByRole("checkbox", {
@@ -177,7 +182,7 @@ test("moves focus to the previous row when the last row is completed", async () 
 
 test("moves focus to Add task when the only row is completed", async () => {
   tasks.data = [anna];
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   showList();
 
   const checkbox = await screen.findByRole("checkbox", {
@@ -198,7 +203,7 @@ test("moves focus to Add task when the only row is completed", async () => {
 });
 
 test("moves focus to the next row's actions after Mark Complete in the row menu", async () => {
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   showList();
 
   const trigger = await screen.findByRole("button", {
@@ -259,7 +264,7 @@ test.each([
 ])(
   "moves focus to the next row's actions after Mark Complete in the row menu while focus is on %s",
   async (_where, focusTarget) => {
-    const view = await act(async () => render(<TasksPage />));
+    const view = await renderLoaded(<TasksPage />);
     showList();
     await markBenCompleteFromMenuWithFocusOn(focusTarget);
 
@@ -282,7 +287,7 @@ test("moves focus to the next done task when a task is reopened from Done", asyn
     { ...ben, status: "completed" },
     cara,
   ];
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   showList();
   fireEvent.click(
     within(screen.getByRole("tablist")).getByRole("tab", { name: "Done" }),
@@ -311,7 +316,7 @@ test("moves focus to the next done task when a task is reopened from Done", asyn
 });
 
 test("keeps focus on the completed task when it stays in the All list", async () => {
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   showList();
   fireEvent.click(
     within(screen.getByRole("tablist")).getByRole("tab", { name: "All" }),
@@ -340,7 +345,7 @@ test("keeps focus on the completed task when it stays in the All list", async ()
 
 test("leaves focus on another control in a row that stays in the All list", async () => {
   tasks.data = [{ ...anna, status: "completed" }, ben, cara];
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   showList();
   fireEvent.click(
     within(screen.getByRole("tablist")).getByRole("tab", { name: "All" }),
@@ -371,7 +376,7 @@ test("leaves focus on another control in a row that stays in the All list", asyn
 });
 
 test("leaves focus alone when the change fails and on later unrelated updates", async () => {
-  const view = await act(async () => render(<TasksPage />));
+  const view = await renderLoaded(<TasksPage />);
   showList();
 
   const checkbox = await screen.findByRole("checkbox", {

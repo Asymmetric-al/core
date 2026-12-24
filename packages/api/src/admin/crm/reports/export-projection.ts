@@ -25,6 +25,7 @@ const allowedMeasures = [
   "last_gift_at",
   "report_complete",
   "report_gift_limit",
+  "currency",
 ];
 
 type CsvCellValue = string | number | boolean | null;
@@ -84,12 +85,16 @@ export function serializeAdminCrmReportCsv(
     exportableFields: allowedMeasures,
   };
 
-  const keys = allowedMeasures.filter(
+  const admitted = allowedMeasures.filter(
     (key) =>
       policies.surface === surface &&
       policies.recordType === reportRecordType &&
       admits(policies, key, { binding: context, ceiling }),
   );
+
+  const keys = admitted.includes("currency")
+    ? admitted
+    : admitted.filter((key) => key !== "net_amount_cents");
 
   if (!keys.length) {
     throw new Error("Missing exportable report policy");
@@ -139,95 +144,105 @@ export function serializeAdminCrmReportCsv(
       operation,
     } as const;
 
-    const resolved = resolveProjection({
-      surface,
-      recordType: reportRecordType,
-      policies,
-      row: {
-        id: `${report.slice}:${row.id}`,
-        tenant_id,
-        label: row.label,
-        net_amount_cents: row.amountCents,
-        gift_count: row.giftCount,
-        donor_count: row.donorCount,
-        last_gift_at: row.lastGiftAt,
-        report_complete: completeness.complete,
-        report_gift_limit: completeness.donationLimit,
-      },
-      auth: {
-        kind: "human",
-        binding,
-        current,
-        assignment: {
-          id: assignment.assignmentId,
-          revision: assignment.revision,
-          currentRevision: assignment.revision,
-          principalId: assignment.userId,
-          tenantId: assignment.tenantId,
+    let written = false;
+
+    for (const part of row.amounts) {
+      const resolved = resolveProjection({
+        surface,
+        recordType: reportRecordType,
+        policies,
+        row: {
+          id: `${report.slice}:${row.id}`,
+          tenant_id,
+          label: row.label,
+          net_amount_cents: part.amountCents,
+          gift_count: part.giftCount,
+          donor_count: part.donorCount,
+          last_gift_at: part.lastGiftAt,
+          report_complete: completeness.complete,
+          report_gift_limit: completeness.donationLimit,
+          currency: part.currency,
         },
-        ceiling,
-        legalEntities: {
-          revision: assignment.revision,
-          currentRevision: assignment.revision,
-          ids: [],
+        auth: {
+          kind: "human",
+          binding,
+          current,
+          assignment: {
+            id: assignment.assignmentId,
+            revision: assignment.revision,
+            currentRevision: assignment.revision,
+            principalId: assignment.userId,
+            tenantId: assignment.tenantId,
+          },
+          ceiling,
+          legalEntities: {
+            revision: assignment.revision,
+            currentRevision: assignment.revision,
+            ids: [],
+          },
         },
-      },
-      scope: {
-        binding,
-        legalEntity: notApplicable,
-        ownership: notApplicable,
-        relationship: notApplicable,
-        anonymity:
-          report.slice === "donors"
-            ? {
-                kind: "applicable",
-                intent: anonymous ? "anonymous" : "named",
-                audience,
-                identityFields: ["id", "label"],
-                identityField: "id",
-                identityRequired: true,
-              }
-            : notApplicable,
-        flags: notApplicable,
-        state: notApplicable,
-        predicates: [],
-      },
-    });
+        scope: {
+          binding,
+          legalEntity: notApplicable,
+          ownership: notApplicable,
+          relationship: notApplicable,
+          anonymity:
+            report.slice === "donors"
+              ? {
+                  kind: "applicable",
+                  intent: anonymous ? "anonymous" : "named",
+                  audience,
+                  identityFields: ["id", "label"],
+                  identityField: "id",
+                  identityRequired: true,
+                }
+              : notApplicable,
+          flags: notApplicable,
+          state: notApplicable,
+          predicates: [],
+        },
+      });
 
-    // Policy subtracts fields inside an allowed projection. A refusal here
-    // is a group that fails its binding (its revision, tenant or group), so
-    // the export fails rather than answer with an incomplete file (fix
-    // check G3).
-    if (resolved.kind !== "allowed") {
-      throw new Error("A report group failed its binding");
-    }
-
-    if (
-      report.search &&
-      !resolved.projection.label
-        ?.toLowerCase()
-        .includes(report.search.toLowerCase())
-    ) {
-      continue;
-    }
-
-    const record: CsvRecord = {};
-    let cellCount = 0;
-
-    for (const [key, value] of Object.entries(resolved.projection)) {
-      const parsedCell = csvCellSchema.safeParse(value);
-
-      if (parsedCell.success) {
-        record[key] = parsedCell.data;
-        cellCount += 1;
+      // Policy subtracts fields inside an allowed projection. A refusal here
+      // is a group that fails its binding (its revision, tenant or group), so
+      // the export fails rather than answer with an incomplete file (fix
+      // check G3).
+      if (resolved.kind !== "allowed") {
+        throw new Error("A report group failed its binding");
       }
+
+      if (
+        report.search &&
+        !resolved.projection.label
+          ?.toLowerCase()
+          .includes(report.search.toLowerCase())
+      ) {
+        continue;
+      }
+
+      const record: CsvRecord = {};
+      let cellCount = 0;
+
+      for (const [key, value] of Object.entries(resolved.projection)) {
+        const parsedCell = csvCellSchema.safeParse(value);
+
+        if (parsedCell.success) {
+          record[key] = parsedCell.data;
+          cellCount += 1;
+        }
+      }
+
+      if (cellCount === 0) {
+        continue;
+      }
+
+      records.push(record);
+      written = true;
     }
 
-    if (cellCount === 0) {
+    if (!written) {
       continue;
     }
-
-    records.push(record);
 
     if (report.slice === "donors" && anonymous) {
       anonymousGroups += 1;

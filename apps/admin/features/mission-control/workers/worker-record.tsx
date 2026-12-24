@@ -8,6 +8,7 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { ChevronLeft } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 
+import { AliasCheckFailed, AliasWarningNotice } from "./worker-alias";
 import {
   ConfirmLevelDialog,
   InviteDialog,
@@ -16,6 +17,8 @@ import {
   RevealDialog,
 } from "./worker-dialogs";
 import { RestrictionEffects, WorkerBadges } from "./worker-display";
+import { workerViewOf, workersHref } from "./worker-view";
+import type { WorkerView } from "./worker-view";
 import {
   LEVEL_LABELS,
   MEMBERS_CAPABILITY,
@@ -24,6 +27,7 @@ import {
   SECURITY_CHANGE,
   WorkerRequestError,
   isUnreviewed,
+  useAliasWarnings,
   useWorker,
   workerQueryKey,
 } from "./workers-api";
@@ -32,16 +36,22 @@ import { NOT_CONFIRMED } from "../unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "../use-reread-after-unknown";
 import type { ReadSource } from "../use-reread-after-unknown";
 
+const BACK_LABELS: Record<WorkerView, string> = {
+  all: "Workers",
+  unreviewed: "Unreviewed workers",
+  alias: "Workers who need a different alias",
+};
+
 function BackToWorkers() {
-  const unreviewedOnly = useSearchParams().get("review") === "unreviewed";
+  const view = workerViewOf(useSearchParams().get("review"));
 
   return (
     <Link
-      href={unreviewedOnly ? "/workers?review=unreviewed" : "/workers"}
+      href={workersHref(view)}
       className="inline-flex min-h-8 items-center gap-1 rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
     >
       <ChevronLeft aria-hidden="true" className="size-4" />
-      {unreviewedOnly ? "Unreviewed workers" : "Workers"}
+      {BACK_LABELS[view]}
     </Link>
   );
 }
@@ -55,19 +65,42 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
+function AliasNotice({ assignmentId }: { assignmentId: string }) {
+  const warnings = useAliasWarnings(true);
+
+  if (warnings.isError) {
+    return (
+      <AliasCheckFailed
+        onRetry={() => {
+          warnings.refetch().catch(globalThis.reportError);
+        }}
+      />
+    );
+  }
+
+  const warning = warnings.data?.find(
+    (item) => item.assignmentId === assignmentId,
+  );
+
+  return warning ? <AliasWarningNotice warning={warning} /> : null;
+}
+
 function WorkerControls({
   worker,
   canInvite,
   read,
+  securityHeld,
 }: {
   worker: Worker;
   canInvite: boolean;
   read: ReadSource;
+  securityHeld: boolean;
 }) {
   const raised = worker.securityLevel !== "standard" || worker.doNotPublish;
 
   return (
     <section aria-label="Safety settings" className="flex flex-col gap-4">
+      {securityHeld ? null : <AliasNotice assignmentId={worker.assignmentId} />}
       <div className="flex flex-wrap gap-2">
         {isUnreviewed(worker) ? (
           <ConfirmLevelDialog worker={worker} read={read} />
@@ -133,6 +166,7 @@ function WorkerDetails({
           worker={worker}
           canInvite={canInvite}
           read={read}
+          securityHeld={securityHeld}
         />
       ) : (
         <p className="text-sm text-muted-foreground">{NOT_PERMITTED_TEXT}</p>

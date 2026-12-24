@@ -5,8 +5,17 @@ import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
 /** Plain words for a download that did not happen; never the route's text. */
-function downloadFailureDescription(status: number | null): string {
+function downloadFailureDescription(
+  status: number | null,
+  failures: Readonly<Record<number, string>>,
+): string {
   if (status !== null) {
+    const known = failures[status];
+
+    if (known) {
+      return known;
+    }
+
     if (status === 401) {
       return "Your session has ended. Sign in again, then try once more.";
     }
@@ -41,7 +50,16 @@ export function useOwnApiDownload() {
   const [pending, setPending] = useState(false);
 
   const download = useCallback(
-    async (path: string, options: { fileName?: string } = {}) => {
+    async (
+      path: string,
+      {
+        failures = {},
+        ...options
+      }: {
+        fileName?: string;
+        failures?: Readonly<Record<number, string>>;
+      } = {},
+    ) => {
       setPending(true);
 
       try {
@@ -50,6 +68,7 @@ export function useOwnApiDownload() {
         toast.error("The file didn't download.", {
           description: downloadFailureDescription(
             error instanceof OwnApiDownloadError ? error.status : null,
+            failures,
           ),
         });
       } finally {

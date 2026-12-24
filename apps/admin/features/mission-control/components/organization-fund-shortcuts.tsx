@@ -54,9 +54,13 @@ export const ALL_TIME_PERIOD: CrmReportPeriod = {
 };
 
 export function fundNetGivingText(fund: OrganizationFundSummary) {
-  return fund.netGivingCents === null
-    ? "more than one currency"
-    : money(fund.netGivingCents, fund.currencies);
+  if (fund.netGivingCents !== null) {
+    return money(fund.netGivingCents, fund.currencies);
+  }
+
+  return fund.currencies.includes("unknown")
+    ? "currency not recorded"
+    : "more than one currency";
 }
 
 function currencyNotice(currencies: readonly string[]) {
@@ -125,9 +129,11 @@ function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
 }
 
 export function OrganizationFundShortcutsView({
+  complete = true,
   funds,
   periodLabel,
 }: {
+  complete?: boolean;
   funds: readonly OrganizationFundSummary[];
   periodLabel: string;
 }) {
@@ -152,6 +158,9 @@ export function OrganizationFundShortcutsView({
           {pinned.some((fund) => fund.awaitingReview === null)
             ? "Gifts awaiting review are not counted, and their figures couldn’t be loaded."
             : "Gifts awaiting review are not counted yet."}
+          {complete
+            ? null
+            : " This period has more giving than these figures cover, so they are incomplete."}
         </p>
       </div>
       <MetricGrid
@@ -197,6 +206,7 @@ export function OrganizationFundShortcuts({
 
   return summary ? (
     <OrganizationFundShortcutsView
+      complete={summary.completeness.complete}
       funds={summary.funds}
       periodLabel={periodLabel}
     />

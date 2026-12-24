@@ -124,7 +124,7 @@ and `accounting.manage_setup` (start setup for one Legal Entity), with
 `20270268113000_al1041_accounting_doorway.sql`. Finance staff and tenant
 administrators hold both. Neither gives a right over a gift, a payout, a bank
 fact, a release or an external provider. Since AL-3702
-(`20270350100000_al3702_accounting_destinations.sql`)
+(`20270357110000_al3702_accounting_destinations.sql`)
 `accounting.manage_setup` also lets them prepare, abandon or approve the books
 of a Legal Entity in Asym, and since
 `20270350130000_al3702_chart_of_accounts.sql` change the accounts of those books

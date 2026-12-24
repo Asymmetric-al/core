@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { staffReportAnswer } from "./staff-report-document";
 import { staffRequests } from "./staff-requests";
 import {
   administrator,
   givingTables,
+  ownRows,
   QueryBuilder,
   TENANT,
 } from "./organization-funds-fixture";
@@ -83,8 +85,6 @@ export function fundRequests() {
         staffRole: role === "staff" ? "finance" : null,
       });
       read = async ({ pathname, searchParams }, request) => {
-        let table: string;
-
         if (
           pathname === "/rest/v1/rpc/organization_fund_fixed_codes" &&
           request.method === "POST"
@@ -95,33 +95,40 @@ export function fundRequests() {
         }
 
         if (
-          pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff" &&
+          pathname === "/rest/v1/rpc/staff_giving_report_snapshot" &&
           request.method === "POST"
         ) {
-          table = "posted_gift_effective_lines";
-          rpcCalls.push("posted_gift_effective_lines_for_staff");
-        } else if (
+          rpcCalls.push("staff_giving_report_snapshot");
+
+          return staffReportAnswer(
+            ownRows(tables, tenantId),
+            await request.json(),
+          );
+        }
+
+        const awaitsReview =
           pathname === `/rest/v1/rpc/${AWAITING_REVIEW}` &&
-          request.method === "POST"
-        ) {
+          request.method === "POST";
+
+        if (awaitsReview) {
           rpcCalls.push(AWAITING_REVIEW);
 
           if (awaitingReview) {
             return awaitingReview();
           }
-
-          table = AWAITING_REVIEW;
         } else if (
-          request.method === "GET" &&
-          pathname.startsWith("/rest/v1/") &&
-          searchParams.has("select")
+          request.method !== "GET" ||
+          !pathname.startsWith("/rest/v1/") ||
+          !searchParams.has("select")
         ) {
-          table = pathname.slice("/rest/v1/".length);
-          fromCalls.push(table);
-        } else {
           throw new Error(`Unexpected fund request ${pathname}`);
         }
 
+        const table = awaitsReview
+          ? AWAITING_REVIEW
+          : pathname.slice("/rest/v1/".length);
+
+        fromCalls.push(table);
         const rows = tables[table];
 
         if (!rows) {

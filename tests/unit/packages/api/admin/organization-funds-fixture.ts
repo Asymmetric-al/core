@@ -6,8 +6,14 @@ import type {
 } from "@asym/database/types";
 import {
   createFakeSupabaseClient,
+  parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { staffReportAnswer } from "./staff-report-document";
+import {
+  staffGiftReaderResponse,
+  staffGiftReaderRows,
+} from "../../../../../packages/api/tests/fixtures/staff-gift-readers";
 import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
@@ -381,6 +387,15 @@ function applyReadFilters(
   }
 }
 
+export function ownRows(tables: Record<string, Row[]>, tenant: string) {
+  return Object.fromEntries(
+    Object.entries(tables).map(([name, rows]) => [
+      name,
+      rows.filter((row) => (row.tenant_id ?? tenant) === tenant),
+    ]),
+  );
+}
+
 export function createCallerClient(
   tables: Record<string, Row[]>,
   callerTenant: string = TENANT,
@@ -391,24 +406,25 @@ export function createCallerClient(
   const ownTenant = (rows: Row[]) =>
     rows.filter((row) => row.tenant_id === callerTenant);
 
-  const client = createFakeSupabaseClient(async (input) => {
+  const client = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const name = z.string().parse(pathname.split("/").at(-1));
-    let table = name;
 
     if (pathname.includes("/rpc/")) {
       rpcCalls.push(name);
 
-      if (name !== "posted_gift_effective_lines_for_staff") {
+      if (name !== "staff_giving_report_snapshot") {
         throw new Error(`Unexpected rpc ${name}`);
       }
 
-      table = "posted_gift_effective_lines";
-    } else {
-      fromCalls.push(name);
+      return staffReportAnswer(
+        ownRows(tables, callerTenant),
+        await parsePostgrestJsonBody(init, z.json()),
+      );
     }
 
-    const query = new QueryBuilder(ownTenant(tables[table] ?? []));
+    fromCalls.push(name);
+    const query = new QueryBuilder(ownTenant(tables[name] ?? []));
     applyReadFilters(query, searchParams);
 
     return Response.json((await query).data);
@@ -666,6 +682,9 @@ export function contributionListRows(
     intake_first_name: row.intake_first_name ?? null,
     intake_last_name: row.intake_last_name ?? null,
     intake_email: row.intake_email ?? null,
+    has_provider_charge:
+      (row.stripe_charge_id ?? "") !== "" ||
+      (row.stripe_payment_intent_id ?? "") !== "",
   }));
 }
 
@@ -673,6 +692,7 @@ export function strictReadFetch(
   tables: Record<string, Row[]>,
   onSelect?: (name: string, columns: string) => void,
   rpc?: (name: string, params: Row) => Promise<Response>,
+  tenantId: string | null = null,
 ): typeof fetch {
   return async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
@@ -702,13 +722,25 @@ export function strictReadFetch(
       return Response.json(error ?? data, { status: error ? 400 : 200 });
     }
 
-    if (pathname.includes("/rpc/") && rpc) {
-      return await rpc(
+    if (pathname.includes("/rpc/")) {
+      const params = z
+        .record(z.string(), z.json())
+        .parse(await new Request(input, init).json());
+
+      const gifts = staffGiftReaderRows(
         table,
-        z
-          .record(z.string(), z.json())
-          .parse(await new Request(input, init).json()),
+        params,
+        tables,
+        new Headers(init?.headers).get("x-asym-tenant") ?? tenantId,
       );
+
+      if (gifts) {
+        return staffGiftReaderResponse(gifts, init?.headers);
+      }
+
+      if (rpc) {
+        return await rpc(table, params);
+      }
     }
 
     if (init?.method !== "GET" || !tables[table]) {
@@ -912,6 +944,7 @@ export const POSTED_LINES: Row[] = [
   line({
     posted_gift_id: POSTED_ZEROED,
     fund_id: ORG_BUILDING,
+    currency: "eur",
     effective_amount_cents: 0,
   }),
   line({

@@ -25,6 +25,12 @@ lives under `apps/donor/app/(dashboard)/donor-dashboard` and the public site
 under `apps/donor/app/(public)`. A donor of a suspended organization keeps one
 page, `/auth/monthly-gifts`: their live monthly gifts and the stop (plan 5.5).
 
+Data Tools' pages live under `apps/admin/app/(app)/granted/data-tools`. The
+proxy opens them at `/<tenant>/data-tools` only for a person the Data Tools
+decision admits, or to show the no-access page. For everyone else those
+addresses are ordinary unknown routes
+(`packages/auth/docs/adr/0023-an-app-may-choose-the-page-an-admitted-address-opens.md`).
+
 The [December 2 domain decision](../../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) assigns each verified organization domain its public website, including guest checkout when enabled. The public host identifies the Site and organization. Sign-in, callbacks, session cookies, the donor portal, signed-in or repeat checkout, Mission Control, the missionary workspace and Web Studio use Core-controlled origins. A public handoff can return a visitor only to a validated public page on an active website name of the same organization.
 
 Signed-in pages of Mission Control and the missionary workspace are served under the tenant in the page address, `/<tenant>[~<sub-role>]` (plan 5.2;
@@ -95,7 +101,7 @@ path-scoped cookie and checks writes against the document scope.
 
 An organization's name serves only its public website: sign-in, registration,
 recovery, invitations, mailed links, session paths, account APIs and dashboards
-are refused there (`404` `no-store`) before any name lookup, and Core's own
+are refused there (`404` `no-store`) with no session read, and Core's own
 names keep them. With `PUBLIC_RELEASES_ENABLED` set to exactly `true` (`false`
 or unset keeps the verified-name lookup, and any other value, an empty one
 included, fails the build),
@@ -120,6 +126,19 @@ routes (legal and help pages, checkout and its APIs, media, health) take the
 status read alone. Every refusal is the same `404` `no-store`, a failed read
 `503` `no-store`.
 
+An address no page may hold (`/workers`, `/help`, `/login`, `/admin`, a child of
+a code route that no route serves, `/checkout` while giving is closed, or any of
+these in another case) also takes the status read alone, for a `GET` or `HEAD`
+of the page itself. When the read admits the name, `reservedPathNotFound`
+rewrites the request to `/help/site-not-found`, so the visitor sees the Site's
+own not-found page with status `404`. The empty `404` stays for `/api`, `/auth`,
+`/_next`, the two internal not-found routes, the `.rsc` and `.segments` forms
+and every other method, with no read; and for a name the read refuses or a read
+that fails, because such an address is a `404` either way. `/missionaries`, like
+`/give`, is a page an organization may publish as one segment; anything deeper
+under either is reserved, and `/missionaries/<worker ID>` is still read as a link
+to that worker.
+
 The public catch-all `app/(public)/(solid)/[[...cmsSlug]]` serves `/` and every
 page path. With the switch on it reads the admitted release's body through
 `readPublicRelease` (`packages/api/src/cms/public/release.ts`, the anonymous
@@ -131,9 +150,8 @@ any read. The proxy tells a path only the catch-all would answer from one list
 of the donor app's code routes (`isCatchAllOnlyPath` in
 `apps/donor/lib/route-policy.ts`, tied to the route files by
 `tests/unit/front/donor-admission/code-routes.test.ts`). With the switch off,
-such a path on an organization's name is the empty `404` before any lookup; a
-child of a code route that no route serves is the empty `404` on an
-organization's name in both modes; and on Core's own names every such path but
+such a path on an organization's name, and an address no page may hold, is the
+empty `404` before any lookup; and on Core's own names every such path but
 `/`, and every reserved name no route serves (`isUnroutedReservedPath`), answers
 `404` with the application's not-found page, the page
 `app/global-not-found.tsx` renders (`components/application-not-found.tsx`).
@@ -184,6 +202,10 @@ withdrawal or an inactive Site shows on the next request. A frame carries no
 goal or amount, a worker's fund is named as checkout names the worker (the
 alias, else the approved profile's name, else "Project") and never by its
 staff-written name or note, and an update's text is drawn as plain paragraphs.
+Each update carries its organization's `tenants.default_timezone`, and the
+server draws the update's date in that zone, or in UTC when the zone is missing
+or unknown. The formatter is built for each update drawn, so one organization's
+zone never reaches another's page.
 Give links to `/checkout` by the worker's or fund's ID, and only where
 checkout's own read (`acceptedGivingTargets`,
 `packages/api/src/donate/guest/giving-accepted.ts`, the config route's rule)

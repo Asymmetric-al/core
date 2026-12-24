@@ -195,6 +195,6 @@ describe("AL-2671 N6 PR 1, invariant 3: the auth state follows the route and the
     });
 
     expect(result).toEqual({ ok: true, redirected: true });
-    expect(redirect).toHaveBeenCalledWith("/login");
+    expect(redirect).toHaveBeenCalledWith("/login?reason=signed_out");
   });
 });

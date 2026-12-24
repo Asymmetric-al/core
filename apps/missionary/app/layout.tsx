@@ -96,7 +96,7 @@ async function MissionaryWorkspace({
   // fixes (AL-2675; council round 1, A13).
   return (
     <TenantDocument scope={scope}>
-      <StaffIdleLimitFromRequest appName="Missionary Dashboard" />
+      <StaffIdleLimitFromRequest appName="Missionary Dashboard" holdTypedWork />
       <MissionaryWorkspaceChrome>{children}</MissionaryWorkspaceChrome>
     </TenantDocument>
   );

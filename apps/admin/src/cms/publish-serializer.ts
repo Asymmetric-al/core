@@ -42,7 +42,6 @@ const RESERVED_PUBLISH_SLUGS = new Set([
   "lang",
   "login",
   "maplibre",
-  "missionaries",
   "missionary",
   "no-access",
   "privacy",

@@ -156,7 +156,7 @@ export async function buildOrganizationFundsSummary(input: {
         giftCount: row?.giftCount ?? 0,
         id: fund.id,
         name: fund.name,
-        netGivingCents: currencies.length > 1 ? null : (row?.amountCents ?? 0),
+        netGivingCents: row ? row.amountCents : 0,
         publicVisibility: fund.public_visibility,
         restrictionClass: fund.restriction_class,
         shortcutRank: fund.shortcut_rank,
