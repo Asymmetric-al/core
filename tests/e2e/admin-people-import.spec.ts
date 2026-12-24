@@ -206,7 +206,9 @@ for (const width of [1280, 320]) {
     await press(page, button(page, "Add 3 people"));
 
     await expect(page.getByText("You can leave this page.")).toBeVisible();
-    await expect(page.getByText("0 of 3 rows finished")).toHaveCount(1);
+    await expect(
+      page.getByText("0 of 3 rows finished", { exact: true }),
+    ).toBeVisible();
     await expect(button(page, "Add 3 people")).toHaveCount(0);
     await expect(heading(page, "Review and import")).toBeFocused();
     expect(page.url()).toBe(address);
