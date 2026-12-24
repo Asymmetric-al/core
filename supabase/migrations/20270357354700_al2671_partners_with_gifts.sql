@@ -42,7 +42,7 @@
 -- was created: run this file again.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-partners-with-gifts.md.
--- Down: run rollback_20270357352800_al2671_partners_with_gifts.sql as the
+-- Down: run rollback_20270357354700_al2671_partners_with_gifts.sql as the
 -- migrating postgres role, after the release that calls the reader is no longer
 -- serving.
 

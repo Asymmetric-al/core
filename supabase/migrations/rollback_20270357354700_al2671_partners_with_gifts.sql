@@ -1,4 +1,4 @@
--- Down for 20270357352800_al2671_partners_with_gifts.sql.
+-- Down for 20270357354700_al2671_partners_with_gifts.sql.
 -- Run it after the application release that calls the reader is no longer
 -- serving. The release before it does not call the function.
 

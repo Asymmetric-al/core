@@ -35,7 +35,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-const FILE = "20270357352800_al2671_partners_with_gifts.sql";
+const FILE = "20270357354700_al2671_partners_with_gifts.sql";
 const READER = "public.missionary_partners_with_gifts(uuid[])";
 const ASK = "SELECT donor_id FROM public.missionary_partners_with_gifts($1)";
 const FIRST = 400;
