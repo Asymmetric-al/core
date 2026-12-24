@@ -16,18 +16,23 @@
 --    caller says late_first_booking and names no cause.
 -- 4. What an accepted text settles is a fixed part of the policy's text and no choice:
 --    - a month that is open takes the event on its own date;
---    - a soft-closed month waits for a person with accounting.adjust_closed_periods (Soft
---      And Hard Close Mean Different Things);
+--    - a soft-closed month waits for a person with accounting.adjust_closed_periods. That
+--      text takes "reconciling and adjusting entries, each with a reason" and "the releases
+--      of source facts dated in it". A correction of the organization's own rules or mapping
+--      is no source fact, so it is asked as adjusting and needs a reason. A corrected source
+--      fact is still a source fact, so it is asked as a release and needs none;
 --    - a potential prior-period error is always the accountant's (D11);
 --    - nothing goes into a later fiscal year than its own without a person who decides it
---      each time and says why (Late Facts Are Booked Openly);
+--      each time and says why (Late Facts Are Booked Openly). The way that the confirmed
+--      text recommends stays named;
 --    - Asym never judges whether an error is material.
 -- 5. Two choices are left, and neither has a starting answer, because no text recommends
 --    one: what happens when the event's own month is hard closed, and when it lies before
 --    the opening. The answers and the text that allows each:
 --    - first_open_month: "Immaterial Errors Are Booked In The Current Period" and "A Fact
---      From Before The Opening Never Posts Silently". The date is the first day of the
---      first open month from the event's own month on, and the true date stays.
+--      From Before The Opening Never Posts Silently". It is the first month after the last
+--      one that isn't open, so a month that somebody reopened before a closed one takes no
+--      event of another month. The date is its first day, and the true date stays.
 --    - reopen_own_month: "Reopening Is A Person's Decision". A month before the opening is
 --      no period of these books, so this answer isn't offered there.
 --    - either_first_open_month_suggested: D11, "authorized staff MUST choose only among
@@ -229,7 +234,9 @@ BEGIN
         ),
         'soft_closed', pg_catalog.jsonb_build_object(
           'treatments', pg_catalog.jsonb_build_array('own_date'),
-          'waits_for', 'accounting.adjust_closed_periods'
+          'waits_for', 'accounting.adjust_closed_periods',
+          'needs_a_reason', pg_catalog.jsonb_build_array(
+            'accounting_policy_or_mapping_correction')
         ),
         'hard_closed', CASE p_choices ->> 'hard_closed_month'
           WHEN 'first_open_month' THEN pg_catalog.jsonb_build_object(
@@ -251,6 +258,7 @@ BEGIN
         END
       ),
       'no_treatment', 'accountant_decides',
+      'first_open_month', 'first_after_the_last_closed_month',
       'date_in_first_open_month', 'first_day',
       'into_a_later_fiscal_year', 'person_decides_each_time_with_a_reason',
       'not_the_suggested_way', 'person_gives_a_reason',
@@ -434,6 +442,8 @@ SET search_path = ''
 AS $$
 DECLARE
   v_settled_by TEXT;
+  v_entry_kind TEXT := CASE p_cause
+    WHEN 'accounting_policy_or_mapping_correction' THEN 'adjusting' ELSE 'release' END;
   v_gate RECORD;
   v_month RECORD;
   v_book RECORD;
@@ -464,7 +474,7 @@ BEGIN
 
   SELECT * INTO v_gate
     FROM private.native_period_admission(
-      p_tenant_id, p_legal_entity_id, p_source_effective_date, 'release', p_person, p_reason);
+      p_tenant_id, p_legal_entity_id, p_source_effective_date, v_entry_kind, p_person, p_reason);
 
   SELECT (pg_catalog.clock_timestamp() AT TIME ZONE COALESCE(le.tax_time_zone, 'UTC'))::DATE
     INTO v_today
@@ -502,11 +512,25 @@ BEGIN
       v_status := 'refused';
       v_because := 'date_in_future';
       EXIT asked;
+    ELSIF p_discovered_on < p_source_effective_date THEN
+      v_status := 'refused';
+      v_because := 'discovered_before_it_happened';
+      EXIT asked;
+    ELSIF v_gate.status = 'reason_missing' THEN
+      v_status := 'refused';
+      v_because := 'reason_missing';
+      EXIT asked;
+    ELSIF v_entry_kind = 'adjusting' AND v_gate.period_state = 'soft_closed'
+          AND v_gate.status = 'admitted' AND pg_catalog.char_length(p_reason) > 500 THEN
+      v_status := 'refused';
+      v_because := 'reason_too_long';
+      EXIT asked;
     END IF;
 
     v_rule := p_content -> 'months' -> CASE v_gate.status
       WHEN 'admitted' THEN 'open'
       WHEN 'release_waits' THEN 'soft_closed'
+      WHEN 'permission_needed' THEN 'soft_closed'
       WHEN 'period_hard_closed' THEN 'hard_closed'
       WHEN 'before_opening' THEN 'before_opening'
     END;
@@ -536,15 +560,13 @@ BEGIN
         pg_catalog.date_trunc('month', p_source_effective_date::TIMESTAMP)::DATE,
         v_book.opening_date);
 
-      WHILE v_first_open IS NULL AND v_start <= v_today LOOP
+      WHILE v_start <= v_today LOOP
         SELECT * INTO v_month
           FROM private.native_period_admission(
             p_tenant_id, p_legal_entity_id, v_start, 'ordinary', NULL, NULL);
 
-        IF v_month.status = 'admitted' THEN
-          v_first_open := v_start;
-        END IF;
-
+        v_first_open := CASE WHEN v_month.status = 'admitted'
+          THEN COALESCE(v_first_open, v_start) END;
         v_start := (v_start + INTERVAL '1 month')::DATE;
       END LOOP;
 
@@ -565,7 +587,6 @@ BEGIN
                           - v_book.fiscal_year_first_month + 12) % 12) AS booked
               FROM (SELECT p_source_effective_date AS happened, v_first_open AS booked) AS d
           ) AS y;
-        v_recommended := CASE WHEN NOT v_later_year THEN v_recommended END;
       END IF;
     END IF;
 
@@ -585,7 +606,7 @@ BEGIN
         WHEN ('accounting.adjust_closed_periods'
                 = ANY (authz.assignment_capabilities((p_person).assignment_id))) IS NOT TRUE
           THEN 'permission_needed'
-        WHEN p_treatment IS DISTINCT FROM v_recommended
+        WHEN (v_later_year OR p_treatment IS DISTINCT FROM v_recommended)
              AND (p_reason ~ '[^[:space:]]') IS NOT TRUE THEN 'reason_missing'
         WHEN pg_catalog.char_length(p_reason) > 500 THEN 'reason_too_long'
       END;
@@ -602,7 +623,7 @@ BEGIN
 
     v_treatment := COALESCE(p_treatment, v_treatments[1]);
     v_because := CASE
-      WHEN v_gate.status = 'release_waits' THEN 'month_soft_closed'
+      WHEN v_gate.status IN ('release_waits', 'permission_needed') THEN 'month_soft_closed'
       WHEN v_treatment = 'reopen_own_month' THEN 'month_must_be_reopened'
       WHEN v_treatment = 'first_open_month' THEN 'own_month_takes_nothing'
       ELSE 'own_month_takes_it'
@@ -718,7 +739,7 @@ GRANT EXECUTE ON FUNCTION private.correction_policy_evaluation(
 COMMENT ON FUNCTION private.correction_policy_evaluation(
   UUID, UUID, TEXT, TEXT, DATE, DATE, DATE, BIGINT, TEXT, TEXT, tenant_guard.command_context
 ) IS
-  'The one question every late event and correction asks: on which date does it go into the books? p_booking is correction, with one of the six causes, or late_first_booking, with none. p_policy_version names a version that was pinned earlier, NULL the one in force. Only the status recommended or chosen carries an accounting date; every other status books nothing. A caller that admits work holds accounting_books:<tenant> and accounting_policy:<tenant> already, in that order; asked without them, this takes both shared until the transaction ends. It writes nothing (AL-1090).';
+  'The one question every late event and correction asks: on which date does it go into the books? p_booking is correction, with one of the six causes, or late_first_booking, with none. p_policy_version names a version that was pinned earlier, NULL the one in force. Only the status recommended or chosen carries an accounting date; every other status books nothing. A caller that admits work holds accounting_books:<tenant> and accounting_policy:<tenant> already, in that order; asked without them, this takes both shared until the transaction ends. For an event dated before the opening, the caller first leaves out what the opening already covers and what was recorded as history: neither ever posts again, and this function can''t know it. It writes nothing (AL-1090).';
 
 CREATE FUNCTION private.correction_preview(
   p_tenant_id UUID,

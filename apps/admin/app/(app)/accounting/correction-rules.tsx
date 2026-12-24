@@ -68,10 +68,12 @@ const CONFIRMING: ChangeRules<
   fateOf,
   titlesOf: () => ({
     refused: "The rules weren’t confirmed",
-    lost: "We don’t know if the rules were confirmed",
+    lost: "No answer came back",
     saved: "The rules are confirmed",
   }),
   overtaken: POLICY_CHANGED,
+  editable:
+    "Your first answers were confirmed. To confirm these instead, choose “Keep current rules” and then “Change rules”.",
 };
 
 function Sentences({
@@ -144,7 +146,7 @@ function Rules({
   canConfirm: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(setup.version === 0);
   const [confirmedVersion, setConfirmedVersion] = useState(0);
 
   const { sending, problem, saved, reset } = useChange(
@@ -161,7 +163,7 @@ function Rules({
   );
 
   const [inForce, ...earlier] = setup.versions;
-  const unseen = confirmedVersion > setup.version || sending.stored !== null;
+  const unseen = confirmedVersion > setup.version;
   const open = canConfirm && (editing || !inForce) && !unseen;
 
   return (
@@ -179,8 +181,7 @@ function Rules({
       {open ? (
         <CorrectionRulesForm
           setup={setup}
-          pending={sending.pending}
-          onConfirm={sending.send}
+          sending={sending}
           onCancel={
             inForce
               ? () => {
@@ -284,9 +285,7 @@ export function CorrectionRules({ canConfirm }: { canConfirm: boolean }) {
       </div>
       {answer.isError ? (
         <ReadingFailed
-          title={
-            data ? "These rules may be out of date" : "The rules couldn’t load"
-          }
+          title={data ? "This may be out of date" : "The rules couldn’t load"}
           old={data !== undefined}
           onRetry={() => runDetached(answer.refetch())}
         />

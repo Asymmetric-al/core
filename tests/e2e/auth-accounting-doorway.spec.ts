@@ -1174,7 +1174,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
 
     const unanswered = corrections
       .getByRole("alert")
-      .filter({ hasText: "The rules aren’t confirmed yet" });
+      .filter({ hasText: "Can’t be confirmed yet" });
 
     await expect(unanswered).toBeFocused();
     await expect(unanswered.getByRole("link")).toHaveCount(2);
@@ -1199,7 +1199,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
         status: "choose",
         because: "later_fiscal_year",
         treatments: ["first_open_month", "reopen_own_month"],
-        recommended: null,
+        recommended: "first_open_month",
         firstOpenMonth: "2026-11-01",
         accountingEffectiveDate: null,
       };
@@ -1236,8 +1236,14 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await page.setViewportSize({ width: 320, height: 800 });
     await expectNoSidewaysScroll(page);
     expect(await cutOff(corrections)).toBe(false);
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await expectWholeTitle(page, "Can’t be confirmed yet");
     await corrections.getByRole("checkbox").press("Space");
+    await page.route("**/policy/corrections", (route) => route.abort());
+    await confirmCorrections.press("Enter");
+    await expectWholeTitle(page, "No answer came back");
+    await expect(confirmCorrections).toBeFocused();
+    await page.unroute("**/policy/corrections");
+    await page.setViewportSize({ width: 1280, height: 900 });
     await confirmCorrections.press("Enter");
     await expect(corrections.getByText(/^Version 1, confirmed/)).toBeVisible();
     await expect(corrections.getByRole("heading", { level: 2 })).toBeFocused();

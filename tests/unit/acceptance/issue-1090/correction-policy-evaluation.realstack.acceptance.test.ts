@@ -15,6 +15,7 @@ import {
 } from "../issue-2681/wp8a-rest2a-harness";
 import {
   booksSince,
+  hardClose,
   insertChange,
   month,
   softClose,
@@ -113,7 +114,7 @@ const crossesAYear = (...treatments: string[]): Paper => ({
   because: "later_fiscal_year",
   date: null,
   treatments,
-  recommended: null,
+  recommended: FIRST,
 });
 
 const inFirstOpenMonth = (date: string): Paper => ({
@@ -276,6 +277,63 @@ describe.skipIf(!ADMIN_URL)("AL-1090: the correction policy evaluator", () => {
     });
   });
 
+  it("never uses a month that was reopened before a closed one for another month", async () => {
+    await inTx(db, async () => {
+      const lastYear = await lastYearsBooks(db);
+      await confirmCorrections(db, lastYear);
+      const reopened = month(-6);
+      await expect(
+        insertChange(db, lastYear, {
+          sequence: 25,
+          start: reopened,
+          from: "hard_closed",
+          to: "open",
+        }),
+      ).resolves.toMatchObject({ ok: true });
+      await expect(
+        ask(db, lastYear, { happened: month(-10) }),
+      ).resolves.toMatchObject({
+        status: "choose",
+        because: "later_fiscal_year",
+        later_fiscal_year: true,
+        first_open_month: month(-2),
+        accounting_effective_date: null,
+      });
+      expect(seen(await ask(db, lastYear, { happened: reopened }))).toEqual(
+        ownDate(reopened),
+      );
+    });
+  });
+
+  it.each([
+    ["hard closed", [-5, -4, -3, -2], 9, "hard_closed"],
+    ["soft closed", [-5], 6, "soft_closed"],
+  ] as const)(
+    "looks past a reopened month when the months after it are %s",
+    async (_closed, hard, sequence, from) => {
+      await inTx(db, async () => {
+        const org = await booksSince(db, 5);
+        await softClose(db, org, month(-5), month(-4), month(-3), month(-2));
+        await hardClose(db, org, ...hard.map((at) => month(at)));
+        await confirmCorrections(db, org);
+        await expect(
+          insertChange(db, org, {
+            sequence,
+            start: month(-4),
+            from,
+            to: "open",
+          }),
+        ).resolves.toMatchObject({ ok: true });
+        expect(seen(await ask(db, org, { happened: month(-5) }))).toEqual(
+          inFirstOpenMonth(month(-1)),
+        );
+        expect(seen(await ask(db, org, { happened: month(-4) }))).toEqual(
+          ownDate(month(-4)),
+        );
+      });
+    },
+  );
+
   it("counts fiscal years from the first month of the books, not from January", async () => {
     await inTx(db, async () => {
       const org = await lastYearsBooks(db);
@@ -331,6 +389,16 @@ describe.skipIf(!ADMIN_URL)("AL-1090: the correction policy evaluator", () => {
         status: "refused",
         because: "date_in_future",
       });
+      await expect(
+        ask(db, org, { happened, discovered: dayAfter(happened, -1) }),
+      ).resolves.toMatchObject({
+        status: "refused",
+        because: "discovered_before_it_happened",
+        accounting_effective_date: null,
+      });
+      await expect(
+        ask(db, org, { happened, discovered: happened }),
+      ).resolves.toMatchObject({ status: "recommended" });
     });
   });
 
@@ -474,6 +542,53 @@ describe.skipIf(!ADMIN_URL)("AL-1090: the correction policy evaluator", () => {
     });
   });
 
+  it("asks a reason for a correction of our own rules or mapping in a soft-closed month, and none for a corrected fact", async () => {
+    await inTx(db, async () => {
+      const org = await closedBooks(db);
+      const admin = await tenantAdmin(db, org);
+      await confirmCorrections(db, org);
+
+      const own = {
+        cause: "accounting_policy_or_mapping_correction",
+        happened: month(-3),
+      };
+
+      await expect(ask(db, org, own)).resolves.toMatchObject({
+        status: "waits_for_person",
+        because: "month_soft_closed",
+      });
+
+      for (const [reason, because] of [
+        [null, "reason_missing"],
+        [" \n", "reason_missing"],
+        ["a".repeat(501), "reason_too_long"],
+      ]) {
+        await expect(
+          ask(db, org, { ...own, person: admin, reason }),
+        ).resolves.toMatchObject({
+          status: "refused",
+          because,
+          accounting_effective_date: null,
+        });
+      }
+
+      await expect(
+        ask(db, org, { ...own, person: admin, reason: "Wrong account." }),
+      ).resolves.toMatchObject({
+        status: "recommended",
+        accounting_effective_date: month(-3),
+        period_state: "soft_closed",
+      });
+      await expect(
+        ask(db, org, {
+          cause: "source_fact_correction",
+          happened: month(-3),
+          person: admin,
+        }),
+      ).resolves.toMatchObject({ status: "recommended" });
+    });
+  });
+
   it("hands an event to the accountant when no month is open", async () => {
     await inTx(db, async () => {
       const org = await closedBooks(db);
@@ -494,6 +609,21 @@ describe.skipIf(!ADMIN_URL)("AL-1090: the correction policy evaluator", () => {
         because: "no_open_month",
         treatments: [],
         accounting_effective_date: null,
+      });
+      await expect(
+        insertChange(db, org, {
+          sequence: 9,
+          start: month(-4),
+          from: "hard_closed",
+          to: "open",
+        }),
+      ).resolves.toMatchObject({ ok: true });
+      await expect(
+        ask(db, org, { happened: month(-5) }),
+      ).resolves.toMatchObject({
+        status: "accountant",
+        because: "no_open_month",
+        first_open_month: null,
       });
     });
   });

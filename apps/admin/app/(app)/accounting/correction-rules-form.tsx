@@ -8,7 +8,7 @@ import type {
 } from "@asym/api/admin/accounting/corrections-answer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
 import { runDetached } from "../_lib/route-guards";
@@ -28,6 +28,8 @@ import { CorrectionPreview } from "./correction-rules-preview";
 import { QUESTIONS, changesInWords } from "./correction-rules-words";
 import { RulesNotShown, reasonFor } from "./gift-rules-form";
 import { TextField } from "./text-field";
+import type { Sending } from "./use-change";
+import { useFocusBack } from "./use-focus-back";
 
 const {
   hardClosedMonth: hardClosedAnswer,
@@ -69,19 +71,18 @@ function Changes({
 
 export function CorrectionRulesForm({
   setup,
-  pending,
-  onConfirm,
+  sending: { pending, send, stored, onStored },
   onCancel,
   children,
 }: {
   setup: CorrectionSetup;
-  pending: boolean;
-  onConfirm: (asked: CorrectionRulesAsked) => void;
+  sending: Sending<CorrectionRulesAsked>;
   onCancel: (() => void) | null;
   children?: ReactNode;
 }) {
   const id = useId();
   const summary = useRef<HTMLDivElement>(null);
+  const submitButton = useFocusBack(pending);
   const queryClient = useQueryClient();
 
   const [given, setGiven] = useState<Partial<CorrectionChoices>>(
@@ -154,6 +155,28 @@ export function CorrectionRulesForm({
     setTicked("");
   };
 
+  const written: CorrectionRulesAsked | null =
+    shown && rules
+      ? {
+          legalEntityId: shown.legalEntityId,
+          choices: rules.choices,
+          expectedVersion,
+          contentSha256: ticked,
+          accepted: true,
+          reason: inForce ? reason.trim() : null,
+        }
+      : null;
+
+  const compare = useEffectEvent((content: string) =>
+    onStored(JSON.stringify(written) === content),
+  );
+
+  useEffect(() => {
+    if (stored !== null) {
+      compare(stored);
+    }
+  }, [stored]);
+
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -161,21 +184,14 @@ export function CorrectionRulesForm({
       return;
     }
 
-    if (now.some(({ message }) => message !== undefined) || !shown || !rules) {
+    if (now.some(({ message }) => message !== undefined) || !written) {
       setChecked(true);
       focusSoon(summary);
 
       return;
     }
 
-    onConfirm({
-      legalEntityId: shown.legalEntityId,
-      choices: rules.choices,
-      expectedVersion,
-      contentSha256: ticked,
-      accepted: true,
-      reason: inForce ? reason.trim() : null,
-    });
+    send(written);
   };
 
   return (
@@ -183,7 +199,7 @@ export function CorrectionRulesForm({
       {problems.length > 0 ? (
         <ProblemSummary
           ref={summary}
-          title="The rules aren’t confirmed yet"
+          title="Can’t be confirmed yet"
           problems={problems}
         />
       ) : null}
@@ -252,6 +268,7 @@ export function CorrectionRulesForm({
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
+          ref={submitButton}
           type="submit"
           disabled={pending || waitsForRules}
           focusableWhenDisabled

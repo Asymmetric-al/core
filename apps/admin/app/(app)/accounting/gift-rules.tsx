@@ -326,7 +326,7 @@ function Rules({
             rules={inForce ?? setup.proposed}
             title={inForce ? "Your rules" : "Suggested rules"}
           />
-          <NotCovered rules={inForce ?? setup.proposed} />
+          <NotCovered rules={inForce ?? setup.proposed} inAsym={asksNative} />
           {canConfirm ? (
             <Button
               variant="outline"

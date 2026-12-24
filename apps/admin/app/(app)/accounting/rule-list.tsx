@@ -69,8 +69,10 @@ export function RuleList({
 
 export function NotCovered({
   rules,
+  inAsym,
 }: {
-  rules: Pick<PolicyRules, "notCovered" | "choices">;
+  rules: Pick<PolicyRules, "notCovered">;
+  inAsym: boolean;
 }) {
   const headingId = useId();
 
@@ -82,8 +84,8 @@ export function NotCovered({
       <p className="text-sm text-muted-foreground">
         Asym has no rule for these yet, so keep recording them the way you do
         today.{" "}
-        {rules.choices.nativeBooks
-          ? "You decide the date for refunds and lost disputes under “When something changes later”. Asym doesn’t record either one in your books yet, and"
+        {inAsym
+          ? "The date for refunds and lost disputes follows the rules you confirm under “When something changes later”. Asym doesn’t record either one in your books yet, and"
           : "The date for refunds and disputes isn’t decided yet, and Asym"}{" "}
         won’t record a lost dispute until it also has a rule for open ones.
       </p>

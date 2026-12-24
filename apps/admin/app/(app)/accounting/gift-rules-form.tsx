@@ -396,7 +396,10 @@ export function GiftRulesForm({
             rules={shown.proposed}
             title="The rules you’re confirming"
           />
-          <NotCovered rules={shown.proposed} />
+          <NotCovered
+            rules={shown.proposed}
+            inAsym={setup.proposed.choices.nativeBooks !== undefined}
+          />
         </>
       ) : null}
       {choices === null ? (

@@ -122,7 +122,15 @@ function answer(search: URLSearchParams) {
       legalEntityId: ENTITY,
       version: server.versions.length,
       proposed: rules(
-        asked.success ? asked.data : { ...server.start, ...current?.choices },
+        asked.success
+          ? asked.data
+          : {
+              ...server.start,
+              ...current?.choices,
+              nativeBooks:
+                server.start.nativeBooks &&
+                (current?.choices.nativeBooks ?? server.start.nativeBooks),
+            },
       ),
       versions: server.versions
         .map(({ choices, reason, rulesVersion }, index) => ({
@@ -556,6 +564,10 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
 
   const withNative = { ...START, nativeBooks: NATIVE };
 
+  const DATES_IN_ASYM = /under “When something changes later”/u;
+
+  const DATES_UNDECIDED = /date for refunds and disputes isn’t decided/u;
+
   const accept = async (view: View) =>
     fireEvent.click(await view.findByRole("checkbox", { name: ACCEPTANCE }));
 
@@ -571,15 +583,38 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     server.start = { ...START, nativeBooks: NATIVE };
     const native = show();
     await confirmButton(native);
-    expect(
-      native.getByText(/under “When something changes later”/u).textContent,
-    ).toContain(
-      "Asym doesn’t record either one in your books yet, and won’t record a lost dispute until it also has a rule for open ones.",
+    expect(native.getByText(DATES_IN_ASYM).textContent).toContain(
+      "The date for refunds and lost disputes follows the rules you confirm under “When something changes later”. Asym doesn’t record either one in your books yet, and won’t record a lost dispute until it also has a rule for open ones.",
     );
     expect(
       native.queryByText(/date for refunds and disputes isn’t decided/u),
     ).toBeNull();
   });
+
+  it.each([
+    ["were given up after these rules", withNative, START, false],
+    ["were prepared after these rules", START, withNative, true],
+  ])(
+    "says where the date is decided when books in Asym %s",
+    async (_when, choices, start, inAsym) => {
+      server.versions = [{ choices, reason: null }];
+      server.start = start;
+      const view = show();
+      await view.findByRole("button", { name: "Change rules" });
+
+      const expectDates = () => {
+        expect(view.queryAllByText(DATES_IN_ASYM)).toHaveLength(inAsym ? 1 : 0);
+        expect(view.queryAllByText(DATES_UNDECIDED)).toHaveLength(
+          inAsym ? 0 : 1,
+        );
+      };
+
+      expectDates();
+      fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+      await view.findByRole("checkbox", { name: ACCEPTANCE });
+      expectDates();
+    },
+  );
 
   it("asks nothing about books kept in Asym when the entity has none", async () => {
     const view = show();

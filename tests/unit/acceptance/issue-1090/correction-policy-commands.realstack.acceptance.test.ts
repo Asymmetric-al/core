@@ -186,6 +186,7 @@ describe.skipIf(!ADMIN_URL)(
           books: "core_ledger",
           choices: FIRST_OPEN,
           also_for: ["late_first_booking"],
+          first_open_month: "first_after_the_last_closed_month",
           into_a_later_fiscal_year: "person_decides_each_time_with_a_reason",
           provider_posting_date: "none_these_books_have_no_provider",
         });

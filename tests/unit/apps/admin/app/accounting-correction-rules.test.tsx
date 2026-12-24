@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -149,6 +150,13 @@ function store(body: z.infer<typeof commandSchema>) {
   });
 }
 
+function dropFocusAsBrowsersDo() {
+  const other = document.createElement("input");
+  document.body.append(other);
+  other.focus();
+  other.remove();
+}
+
 let client: QueryClient;
 
 beforeEach(() => {
@@ -159,7 +167,7 @@ beforeEach(() => {
   server.write = () => null;
   sent.length = 0;
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const address = new URL(url, "https://admin.example.test");
 
     if (address.pathname !== "/api/admin/accounting/policy/corrections") {
@@ -170,18 +178,23 @@ beforeEach(() => {
       const body = commandSchema.parse(JSON.parse(z.string().parse(init.body)));
       sent.push(body);
 
-      return Promise.resolve(server.write() ?? store(body));
+      await vi.waitUntil(
+        () =>
+          document.querySelector("[type=submit]")?.textContent ===
+          "Confirming…",
+      );
+      dropFocusAsBrowsersDo();
+
+      return server.write() ?? store(body);
     }
 
     const readable =
       server.readable &&
       (server.askedReadable || address.searchParams.size === 0);
 
-    return Promise.resolve(
-      readable
-        ? answer(address.searchParams)
-        : Response.json({ error: "Not now." }, { status: 503 }),
-    );
+    return readable
+      ? answer(address.searchParams)
+      : Response.json({ error: "Not now." }, { status: 503 });
   });
 });
 
@@ -210,6 +223,23 @@ const choose = (view: View, group: RegExp, name: string) =>
     }),
   );
 
+async function press(view: View) {
+  const confirm = await confirmButton(view);
+  confirm.focus();
+  fireEvent.click(confirm);
+}
+
+const button = (view: View) =>
+  view.getByRole("button", { name: "Confirm rules" });
+
+const settled = (view: View) =>
+  waitFor(() => {
+    expect(document.activeElement?.textContent).toBe(
+      "When something changes later",
+    );
+    expect(view.getByText("The rules are confirmed")).toBeTruthy();
+  });
+
 async function answerBoth(view: View) {
   await confirmButton(view);
   choose(view, HARD_CLOSED, FIRST_OPEN_WORDS);
@@ -229,7 +259,7 @@ describe("AL-1090: the correction rules on the Accounting page", () => {
 
     for (const words of [
       "It goes into your books on its own date.",
-      "It waits until finance staff or an administrator lets it into the month.",
+      "It waits until finance staff or an administrator lets it into the month. A correction of your own rules or accounts needs a reason too.",
       "Nothing crosses into a later fiscal year by itself. A person decides each time and says why.",
       "Your accountant always decides. Asym never judges whether an error matters.",
     ]) {
@@ -250,7 +280,7 @@ describe("AL-1090: the correction rules on the Accounting page", () => {
   it("links each unanswered question from the summary, by keyboard, and sends nothing", async () => {
     const view = show();
     fireEvent.click(await confirmButton(view));
-    await view.findByText("The rules aren’t confirmed yet");
+    await view.findByText("Can’t be confirmed yet");
     await waitFor(() =>
       expect(document.activeElement).toBe(view.getByRole("alert")),
     );
@@ -396,8 +426,9 @@ describe("AL-1090: the correction rules on the Accounting page", () => {
     server.write = () => Response.json({ error: "Gone" }, { status: 503 });
     const view = show();
     fireEvent.click(await answerBoth(view));
-    fireEvent.click(await confirmButton(view));
-    await view.findByText("We don’t know if the rules were confirmed");
+    await press(view);
+    await view.findByText("No answer came back");
+    await waitFor(() => expect(document.activeElement).toBe(button(view)));
     server.write = () => null;
     fireEvent.click(await confirmButton(view));
     await view.findByText("Confirmed");
@@ -418,14 +449,70 @@ describe("AL-1090: the correction rules on the Accounting page", () => {
 
     const view = show();
     fireEvent.click(await answerBoth(view));
-    fireEvent.click(await confirmButton(view));
-    await view.findByText("Confirmed");
-    await waitFor(() =>
-      expect(view.queryByRole("button", { name: "Confirm rules" })).toBeNull(),
+    await press(view);
+    await view.findByRole("button", { name: "Change rules" });
+    await settled(view);
+    expect(view.queryByRole("button", { name: "Confirm rules" })).toBeNull();
+    expect(view.queryByText("No answer came back")).toBeNull();
+    server.write = () => {
+      const body = sent.at(-1);
+
+      if (body) {
+        store(body);
+      }
+
+      return Response.json({ error: "Gone" }, { status: 503 });
+    };
+
+    fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+    choose(view, HARD_CLOSED, ACCOUNTANT_WORDS);
+    fireEvent.change(view.getByLabelText("Why are the rules changing?"), {
+      target: { value: "New accountant" },
+    });
+    fireEvent.click(await view.findByRole("checkbox", { name: ACCEPTANCE }));
+    await press(view);
+    await view.findByRole("list", { name: "Earlier versions" });
+    await view.findByRole("button", { name: "Change rules" });
+    await settled(view);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("finds a lost confirmation when the page is read again, and keeps other answers apart from it", async () => {
+    server.write = () => {
+      const body = sent.at(-1);
+
+      if (body) {
+        store(body);
+        server.versions.pop();
+      }
+
+      return Response.json({ error: "Gone" }, { status: 503 });
+    };
+
+    const view = show();
+    fireEvent.click(await answerBoth(view));
+    await press(view);
+    await view.findByText("No answer came back");
+    choose(view, HARD_CLOSED, ACCOUNTANT_WORDS);
+    server.versions = [{ choices: FIRST_OPEN, reason: null }];
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "accounting"] }),
     );
-    expect(
-      view.queryByText("We don’t know if the rules were confirmed"),
-    ).toBeNull();
+    await view.findByText(/^Your first answers were confirmed\./u);
+    expect(view.queryByText("No answer came back")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Keep current rules" }));
+    expect(view.getByRole("button", { name: "Change rules" })).toBeTruthy();
+    expect(view.getByText(`${FIRST_OPEN_WORDS}.`)).toBeTruthy();
+  });
+
+  it("keeps the focus on the button after a refusal", async () => {
+    server.write = () =>
+      Response.json({ error: "Not possible now." }, { status: 422 });
+    const view = show();
+    fireEvent.click(await answerBoth(view));
+    await press(view);
+    await view.findByText("The rules weren’t confirmed");
+    await waitFor(() => expect(document.activeElement).toBe(button(view)));
   });
 
   it("offers to try again when the examples can't load, and confirms nothing meanwhile", async () => {
@@ -515,12 +602,16 @@ describe("AL-1090: the correction rules on the Accounting page", () => {
         outcome({
           because: "later_fiscal_year",
           treatments,
+          recommended: "first_open_month",
           firstOpenMonth: "2026-11-01",
         }),
         names,
       );
 
     expect(later(["first_open_month"])).not.toContain("Reopening");
+    expect(later(["first_open_month"])).toContain(
+      "Booking it there is suggested.",
+    );
     expect(later(["first_open_month", "reopen_own_month"])).toContain(
       "Reopening its own month is possible too.",
     );

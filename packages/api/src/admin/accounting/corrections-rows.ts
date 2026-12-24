@@ -50,11 +50,15 @@ const rulesRow = z
         soft_closed: z.strictObject({
           treatments: z.tuple([z.literal("own_date")]),
           waits_for: z.literal("accounting.adjust_closed_periods"),
+          needs_a_reason: z.tuple([
+            z.literal("accounting_policy_or_mapping_correction"),
+          ]),
         }),
         hard_closed: waysRow,
         before_opening: waysRow,
       }),
       no_treatment: z.literal("accountant_decides"),
+      first_open_month: z.literal("first_after_the_last_closed_month"),
       date_in_first_open_month: z.literal("first_day"),
       into_a_later_fiscal_year: z.literal(
         "person_decides_each_time_with_a_reason",

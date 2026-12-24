@@ -48,7 +48,7 @@ export const FIXED_RULES = [
   {
     title: "The month is soft closed",
     description:
-      "It waits until finance staff or an administrator lets it into the month.",
+      "It waits until finance staff or an administrator lets it into the month. A correction of your own rules or accounts needs a reason too.",
   },
   {
     title: "The first open month is in a later fiscal year",
@@ -63,7 +63,7 @@ export const FIXED_RULES = [
   {
     title: "Its dates",
     description:
-      "In the first open month it’s dated the first day of that month. Asym also keeps the day it happened and the day you found out. Books kept in Asym have no date from an outside accounting system.",
+      "The first open month is the first one after your last closed month, and what goes there is dated its first day. Asym also keeps the day it happened and the day you found out. Books kept in Asym have no date from an outside accounting system.",
   },
   {
     title: "What’s already released",
@@ -109,7 +109,8 @@ export const EXAMPLE_WORDS: Record<CorrectionExample["example"], string> = {
   refund_now: "A refund made today",
   refund_soft_closed: "A refund in a soft closed month",
   refund_hard_closed: "A refund in a hard closed month",
-  refund_before_opening: "A refund from before your books began",
+  refund_before_opening:
+    "A refund from before your books began that Asym learned of afterwards",
   late_gift: "A gift that reaches Asym late",
   possible_error_last_year: "A possible error from a year ago",
 };
@@ -118,6 +119,7 @@ export function outcomeInWords(
   {
     because,
     treatments,
+    recommended,
     firstOpenMonth,
     accountingEffectiveDate,
   }: CorrectionOutcome,
@@ -125,6 +127,9 @@ export function outcomeInWords(
 ) {
   const day = accountingEffectiveDate ? names.day(accountingEffectiveDate) : "";
   const month = firstOpenMonth ? names.month(firstOpenMonth) : "";
+
+  const suggested =
+    recommended === "first_open_month" ? " Booking it there is suggested." : "";
 
   const orReopen = treatments.includes("reopen_own_month")
     ? " Reopening its own month is possible too."
@@ -137,7 +142,7 @@ export function outcomeInWords(
       "Waits until finance staff or an administrator lets it into the month.",
     month_must_be_reopened: "Waits until a person reopens the month.",
     several_ways: `A person chooses: ${month}, which is suggested, or reopening its own month with a reason.`,
-    later_fiscal_year: `A person decides and says why, because ${month}, the first open month, is in a later fiscal year.${orReopen}`,
+    later_fiscal_year: `A person decides and says why, because ${month}, the first open month, is in a later fiscal year.${suggested}${orReopen}`,
     no_open_month: "Your accountant decides, because no month is open.",
     policy_names_no_treatment: "Your accountant decides.",
     potential_prior_period_error:
