@@ -130,7 +130,7 @@ fact, a release or an external provider. Since AL-3702
 (`20270357110000_al3702_accounting_destinations.sql`)
 `accounting.manage_setup` also lets them prepare, abandon or approve the books
 of a Legal Entity in Asym, and since
-`20270357294000_al3702_chart_of_accounts.sql` change the accounts of those books
+`20270357298000_al3702_chart_of_accounts.sql` change the accounts of those books
 and record what the board set aside. `accounting.view` reads both.
 Since AL-1055 (`20270357297000_al1055_designation_mapping.sql`) it also lets
 them choose which Fund those books use for each missionary.
