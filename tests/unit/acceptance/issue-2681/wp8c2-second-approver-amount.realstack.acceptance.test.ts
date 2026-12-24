@@ -65,6 +65,7 @@ const DECIDE =
   "SELECT public.decide_contribution_change_request($1,'approve','Checked the gift',true) AS answer";
 
 const MIGRATION = "20270356710000_al2896_second_approver_amount.sql";
+const CORRECTION = "20270357260000_al2896_waiting_refund_revision.sql";
 
 const FUNCTIONS = `SELECT p.oid::regprocedure::text AS routine,pg_catalog.pg_get_functiondef(p.oid) AS definition,
     p.proowner::regrole::text AS owner,
@@ -436,6 +437,48 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
       });
     }));
 
+  it("leaves out a waiting refund request that was made for an earlier revision of the gift", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await savePolicy(f.A.tenant, "one_approver", 50_000);
+
+      const earlier = answer(
+        await apply(f.approver, f.gift.id, "refund", 60_000),
+      );
+
+      expect(earlier.status).toBe("pending");
+      expect(answer(await refund(f.other, f.gift.id, 1000)).status).toBe(
+        "approval_required",
+      );
+
+      const renamed = await asCaller(db, f.approver, APPLY, [
+        f.gift.id,
+        randomUUID(),
+        "anonymity_correction",
+        { anonymous: true },
+        0,
+      ]);
+
+      expect(answer(renamed).status).toBe("applied");
+      expect((await asCaller(db, f.other, DECIDE, [earlier.id])).code).toBe(
+        "40001",
+      );
+      expect(answer(await refund(f.other, f.gift.id, 1000)).status).toBe(
+        "queued",
+      );
+      expect(
+        answer(await apply(f.approver, f.gift.id, "refund", 50_000, 1)).status,
+      ).toBe("pending");
+      expect(answer(await refund(f.other, f.gift.id, 1000)).status).toBe(
+        "approval_required",
+      );
+      await expect(writes(f)).resolves.toEqual({
+        applied: 1,
+        refunds: 1,
+        waiting: 2,
+      });
+    }));
+
   it("applies a correction at or below the amount and sends one above it to another person", () =>
     inTx(db, async () => {
       const f = await fixture(50_000);
@@ -742,6 +785,60 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
     }
   }
 
+  it("answers a refund command that waited for its own first run as that run did, whatever was asked meanwhile", async () => {
+    const f = await committedFixture();
+    const key = randomUUID();
+
+    const send = (session: Client) =>
+      asCaller(session, f.approver, REFUND, [f.gift.id, 30_000, key]);
+
+    const [again, colleague] = [
+      new Client({ connectionString: ADMIN_URL }),
+      new Client({ connectionString: ADMIN_URL }),
+    ];
+
+    await Promise.all([again.connect(), colleague.connect()]);
+
+    try {
+      await db.query("BEGIN");
+      const first = await send(db);
+      expect(answer(first).status).toBe("queued");
+
+      await again.query("BEGIN");
+      const againPid = await pidOf(again);
+      const repeated = send(again);
+      await expect(blockedBy(db, againPid)).resolves.toBe(true);
+
+      await colleague.query("BEGIN");
+      const colleaguePid = await pidOf(colleague);
+
+      const asking = asCaller(colleague, f.other, APPLY, [
+        f.gift.id,
+        randomUUID(),
+        "refund",
+        { amountCents: 60_000 },
+        0,
+      ]);
+
+      await expect(blockedBy(db, colleaguePid)).resolves.toBe(true);
+      await db.query("COMMIT");
+      const asked = await asking;
+      await colleague.query("COMMIT");
+      const second = await repeated;
+      await again.query("COMMIT");
+
+      expect(answer(asked).status).toBe("pending");
+      expect(answer(second)).toEqual(answer(first));
+      await expect(writes(f)).resolves.toMatchObject({
+        refunds: 1,
+        waiting: 1,
+      });
+    } finally {
+      await db.query("ROLLBACK");
+      await Promise.all([again.end(), colleague.end()]);
+    }
+  });
+
   it.each([
     {
       command: "request_gift_refund",
@@ -788,9 +885,11 @@ describe.skipIf(!ADMIN_URL)("an amount that needs a second approver", () => {
   it("goes down and up again to the same functions, owners and grants", () =>
     inTx(db, async () => {
       const installed = (await db.query(FUNCTIONS)).rows;
+      await db.query(insideTransaction(`rollback_${CORRECTION}`));
       await db.query(insideTransaction(`rollback_${MIGRATION}`));
       const before = (await db.query(FUNCTIONS)).rows;
       await db.query(insideTransaction(MIGRATION));
+      await db.query(insideTransaction(CORRECTION));
 
       expect(before.length).toBeLessThan(installed.length);
       expect((await db.query(FUNCTIONS)).rows).toEqual(installed);

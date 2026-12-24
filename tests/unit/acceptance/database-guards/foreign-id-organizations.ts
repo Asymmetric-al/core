@@ -271,6 +271,24 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
     }),
+    "private.accounting_coverage_units": () => ({
+      disposition: "included",
+      covered_by_ordinal: 1,
+    }),
+    "private.accounting_effect_lines": ({ cents }) => ({
+      account_role: "processor_clearing",
+      debit_amount: cents,
+    }),
+    "private.accounting_native_preparations": ({ marker, year }) => {
+      const content = JSON.stringify({ note: `${marker} opening` });
+
+      return {
+        fiscal_year_first_month: 1,
+        opening_date: `${year}-01-01`,
+        content,
+        content_sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    },
     "private.accounting_policy_versions": ({ marker }) => {
       const content = JSON.stringify({ choices: {}, note: `${marker} rules` });
 
@@ -279,6 +297,20 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         replaces_version: 0,
         content,
         content_sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    },
+    "private.accounting_posting_intents": ({ marker, cents }) => {
+      const content = JSON.stringify({ lines: [`${marker} effect line`] });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        amount: cents,
+        intent_content: content,
+        intent_sha256: digest,
+        effect_content: content,
+        effect_sha256: digest,
+        coverage_content: content,
+        coverage_sha256: digest,
       };
     },
     "private.accounting_source_readiness_changes": ({ marker }) => ({
@@ -665,6 +697,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       fulfilled_at: minutesFromNow(0),
       fulfil_digest: hexDigest(),
     }),
+    "public.recurring_pause_events": ({ rows }) => ({
+      group_id: rows.get("paused gift")?.id,
+      cohort_id: rows.get("paused gift card")?.id,
+      kind: "opened",
+      starts_on: minutesFromNow(0),
+      by_kind: "system",
+    }),
     "public.recurring_pm_setups": ({ side, donor }) => ({
       binding_id: side.binding,
       provider_account_id: side.account,
@@ -900,6 +939,35 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
       fund_code: `${marker.toLowerCase()}-closed`,
       public_visibility: "listed",
       is_active: false,
+    }),
+  ],
+  [
+    "paused gift",
+    "public.recurring_groups",
+    (organization) => ({
+      ...EXPLICIT.get("public.recurring_groups")?.(organization),
+      key_digest: hexDigest(),
+    }),
+  ],
+  [
+    "paused gift card",
+    "public.recurring_cohorts",
+    (organization) => ({
+      ...EXPLICIT.get("public.recurring_cohorts")?.(organization),
+      group_id: organization.rows.get("paused gift")?.id,
+    }),
+  ],
+  [
+    "paused gift dates",
+    "public.recurring_schedule_epochs",
+    ({ rows }) => ({ cohort_id: rows.get("paused gift card")?.id }),
+  ],
+  [
+    "paused gift subscription",
+    "public.recurring_execution_legs",
+    (organization) => ({
+      ...EXPLICIT.get("public.recurring_execution_legs")?.(organization),
+      cohort_id: organization.rows.get("paused gift card")?.id,
     }),
   ],
   [
@@ -1193,8 +1261,9 @@ async function seedOrganization(
     (
       await db.query(
         `INSERT INTO public.funds
-           (tenant_id, legal_entity_id, name, fund_kind, missionary_id, public_visibility)
-         VALUES ($1, $2, $3, 'missionary', $4, 'listed') RETURNING id`,
+           (tenant_id, legal_entity_id, name, fund_kind, missionary_id, public_visibility,
+            deductibility_policy)
+         VALUES ($1, $2, $3, 'missionary', $4, 'listed', 'fully_deductible') RETURNING id`,
         [side.tenant, side.entity, `${marker} worker fund`, field.worker],
       )
     ).rows[0],

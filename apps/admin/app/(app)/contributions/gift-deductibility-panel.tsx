@@ -15,7 +15,10 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
-import { ADMIN_GIFT_DEDUCTIBILITY_QUERY_KEY } from "./contribution-detail-query";
+import {
+  ADMIN_GIFT_DEDUCTIBILITY_QUERY_KEY,
+  invalidateContributionOperationQueries,
+} from "./contribution-detail-query";
 
 import {
   DeductibilityDialog,
@@ -110,12 +113,33 @@ function LineItem({
   );
 }
 
+type GiftReceipt = NonNullable<GiftDeductibilityView["receipt"]>;
+
+const STATEMENT_THRESHOLD_CENTS = 25_000;
+
+function waitingText(receipt: GiftReceipt, hasOpenLine: boolean): string {
+  if (hasOpenLine) {
+    const why =
+      receipt.total_amount >= STATEMENT_THRESHOLD_CENTS
+        ? " A gift of $250 or more needs a receipt that says what the donor received."
+        : "";
+
+    return `This receipt waits for your answer.${why} Answer each line marked “Not confirmed”, and the receipt is made by itself.`;
+  }
+
+  return receipt.leaves_out_an_answer
+    ? "The gift’s lines were changed before posting. Open each answer, check it and save it again. If the donor received one thing for the whole gift, put it on one line and answer the other lines “Nothing in return”. If a line is not deductible or is an item, do not change its answer to release the receipt: Core cannot work this receipt out yet, so it keeps waiting."
+    : "Every line has an answer, but this receipt has not taken it yet. A fund’s answer is taken within 30 minutes. If the receipt still waits after that, the gift was moved to another fund: choose Change and save the answer on the line.";
+}
+
 function StatedReceipt({
   receipt,
   currency,
+  hasOpenLine,
 }: {
-  receipt: NonNullable<GiftDeductibilityView["receipt"]>;
+  receipt: GiftReceipt;
   currency: string;
+  hasOpenLine: boolean;
 }) {
   const { formatDate } = useLocaleFormat();
   const money = (amount: number) => formatMoney(amount, currency, "en-US");
@@ -127,23 +151,35 @@ function StatedReceipt({
           Receipt {receipt.receipt_number}, version {receipt.version}
         </p>
         <p className="text-xs text-muted-foreground">
-          Issued{" "}
-          {formatDate(receipt.issued_at, {
-            year: "numeric",
-            month: "short",
-            day: "numeric",
-          })}
+          {receipt.is_waiting
+            ? "Not issued yet"
+            : `Issued ${formatDate(receipt.issued_at, {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+              })}`}
         </p>
       </div>
+      {receipt.is_waiting ? (
+        <Alert role="status">
+          <AlertDescription>
+            {waitingText(receipt, hasOpenLine)}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <p className="flex justify-between gap-3 text-foreground">
         <span>Receipt total</span>
         <span className="tabular-nums">{money(receipt.total_amount)}</span>
       </p>
-      <p className="flex justify-between gap-3 text-foreground">
-        <span>Tax-deductible on the receipt</span>
-        <span className="tabular-nums">{money(receipt.deductible_amount)}</span>
-      </p>
-      {receipt.is_before_current_answer ? (
+      {receipt.is_waiting ? null : (
+        <p className="flex justify-between gap-3 text-foreground">
+          <span>Tax-deductible on the receipt</span>
+          <span className="tabular-nums">
+            {money(receipt.deductible_amount)}
+          </span>
+        </p>
+      )}
+      {receipt.is_before_current_answer && !receipt.is_waiting ? (
         <p className="text-muted-foreground">
           This receipt uses an answer that differs from the current one. A new
           version after a refund keeps the answer it was issued with.
@@ -161,6 +197,15 @@ function StatedReceipt({
           either.
         </p>
       )}
+      {receipt.uses_answers &&
+      receipt.states_answers === false &&
+      !receipt.is_waiting &&
+      receipt.total_amount > 0 ? (
+        <p className="text-muted-foreground">
+          This receipt doesn’t say what the donor received. Its later versions
+          won’t either.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -264,7 +309,11 @@ export function GiftDeductibilityPanel({ donationId }: { donationId: string }) {
             </p>
           ) : null}
           {gift.receipt ? (
-            <StatedReceipt receipt={gift.receipt} currency={gift.currency} />
+            <StatedReceipt
+              receipt={gift.receipt}
+              currency={gift.currency}
+              hasOpenLine={gift.lines.some((line) => !line.facts.is_confirmed)}
+            />
           ) : null}
           {gift.receipt === null ? (
             <p className="text-sm text-muted-foreground">
@@ -296,7 +345,9 @@ export function GiftDeductibilityPanel({ donationId }: { donationId: string }) {
                   { refused: "The answer couldn’t be saved." },
                 );
               }}
-              onSettled={() => queryClient.invalidateQueries({ queryKey })}
+              onSettled={() =>
+                invalidateContributionOperationQueries(queryClient)
+              }
               onClose={() => setLineId(null)}
             />
           ) : null}

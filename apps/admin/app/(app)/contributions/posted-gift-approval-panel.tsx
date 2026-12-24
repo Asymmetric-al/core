@@ -549,6 +549,7 @@ function RequestForm({
   const [confirmation, setConfirmation] = useState<{
     checked: boolean;
     revision: number | undefined;
+    direct?: boolean;
   }>({ checked: false, revision: undefined });
 
   const [lineId, setLineId] = useState("");
@@ -616,7 +617,9 @@ function RequestForm({
     : null;
 
   const confirmed =
-    confirmation.checked && confirmation.revision === gift.revision;
+    confirmation.checked &&
+    confirmation.revision === gift.revision &&
+    confirmation.direct === direct;
 
   if (confirmation.checked && !confirmed) {
     setConfirmation({ checked: false, revision: undefined });
@@ -859,7 +862,7 @@ function RequestForm({
             if (!retryBody) {
               setConfirmation(
                 checked
-                  ? { checked: true, revision: gift.revision }
+                  ? { checked: true, revision: gift.revision, direct }
                   : { checked: false, revision: undefined },
               );
             }

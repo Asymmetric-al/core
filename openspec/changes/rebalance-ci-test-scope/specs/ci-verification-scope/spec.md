@@ -93,8 +93,8 @@ A pull request that defers the long tests and changes a database or Payload
 migration, the seed or a real-database suite SHALL build the database as the merge queue does and run
 the real-database suites it edits and the suites that read the whole schema.
 `ci-gate` SHALL fail unless they succeeded. A change that edits more suites
-than a short check takes SHALL leave those suites to the merge queue. The merge
-queue SHALL still run every suite.
+than a short check takes, or a suite too slow for one, SHALL leave those suites
+to the merge queue. The merge queue SHALL still run every suite.
 
 #### Scenario: A migration adds a function that a schema-wide suite does not list
 

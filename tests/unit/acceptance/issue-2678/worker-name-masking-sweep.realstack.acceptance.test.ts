@@ -812,6 +812,10 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.pin_organization_fund(uuid,uuid)": "fund ids",
   "tenant_guard.list_payment_legal_entities(uuid)": "legal entities' names",
   "tenant_guard.deductibility_defaults(uuid)": "legal entities' names",
+  "tenant_guard.read_accounting_books(uuid,uuid)":
+    "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
+    "ids and the answer just saved; it reads only the answers of funds",
   "tenant_guard.read_accounting_doorway(uuid,uuid)": "a legal entity's name",
   "tenant_guard.read_field_accounts_doorway(uuid,uuid)":
     "a legal entity's name",
