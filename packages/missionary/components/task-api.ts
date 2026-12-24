@@ -81,11 +81,6 @@ async function refused(response: Response, fallback: string) {
   return new TaskRouteRefusedError(error, response.status, code);
 }
 
-/**
- * Creates a task, or changes `shown`, and returns it as the route stored it:
- * null when a repeated create finds its task deleted since. `key` names the
- * action, so sending it again never saves twice.
- */
 export async function saveMissionaryTask(
   shown: Pick<Task, "id" | "row_version"> | null,
   task: MissionaryTaskWrite,
