@@ -16,7 +16,8 @@ large to hold in memory (#3649). One parser reads both.
 | `readText(source, options, profile)`        | The columns and nonblank data rows, with the profile they were read with |
 | `readTextInParts(source, options, profile)` | The same rows in small groups, then the columns and the row count        |
 | `buildPlan(text, review)`                   | A frozen plan, version 1                                                 |
-| `assertPlanCurrent(plan, currentInputs)`    | The plan, or `review_stale`                                              |
+| `planInParts(read, review)`                 | A frozen plan, version 2, and its rows in groups                         |
+| `assertPlanCurrent(plan, currentInputs)`    | The plan of either version, or `review_stale`                            |
 
 Each returns `{ ok: true, value }` or `{ ok: false, code }`, and
 `readTextInParts` yields them. Callers map a code to HTTP and to words.
@@ -56,8 +57,8 @@ A file with more than one fault can get a different code from each function.
 finds a fault. Within one block it gives `encoding_unknown` first, then a limit,
 then `columns_unresolved`. `readText` uses the same order for the whole file.
 
-`buildPlan` still takes the whole text from `readText`. A plan for a file that is
-read in parts is not here yet.
+`buildPlan` takes the whole text from `readText`. `planInParts` makes the plan of
+a file that is read in parts: see "Plan, version 2".
 
 ## Limits
 
@@ -126,6 +127,27 @@ value shorter than the longest value in its column, excluded rows included).
 
 The reader gives a meaning to three field kinds: `email`, `phone` and
 `postal_code`. Any other kind is plain text.
+
+## Plan, version 2
+
+The staff People import uses version 2 (#2557). It has every field of version 1
+except `rows`, and adds `requiredFields` and `rowCount`. The caller stores the
+rows apart, because a large file has more rows than one plan can hold.
+`excludedRows` is always empty until rows can be left out (#2567).
+
+`planInParts` takes a function that starts a reading, and calls it twice: first
+to count the rows and to find the longest value of each column, then to plan the
+rows. The plan is known after the first reading. `rows()` makes the second one
+and gives groups of rows. When that reading ends with other columns or another
+row count than the first, the last group is `review_stale`, and the caller must
+not use the rows.
+
+A row is planned as in version 1, with one more problem:
+
+- `missing_value`: every column of a required field is blank. `column` is the
+  first of those columns.
+
+A required field that no column gives is `columns_unresolved`.
 
 ## Left to the caller
 
