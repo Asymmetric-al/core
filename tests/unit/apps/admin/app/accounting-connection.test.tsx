@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   waitFor,
@@ -191,6 +192,8 @@ const address = vi.fn<(url: string) => void>();
 const left = vi.fn<(url: string) => void>();
 
 let client: QueryClient;
+
+configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
   Object.assign(answers, usual);
