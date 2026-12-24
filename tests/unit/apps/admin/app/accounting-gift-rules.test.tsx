@@ -376,10 +376,38 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
       view.queryByText("Gifts toward a missionary", { selector: "dt" }),
     ).toBeNull();
     fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+    const changes = view.getByRole("region", { name: "What changes" });
+    expect(changes.textContent).toMatch(
+      /Gifts toward a missionary now go into your books/u,
+    );
+    expect(changes.textContent).not.toMatch(/money you owe|Nothing changes/u);
     expect(
       view.getByText("Gifts toward a missionary", { selector: "dt" })
         .nextElementSibling?.textContent,
     ).toMatch(/fund your team chose.*restricts nothing/su);
+  });
+
+  it("says all that changed since the first rules when two versions came after them", async () => {
+    server.versions = [{ choices: START, reason: null, rulesVersion: 1 }];
+    server.newest = 3;
+    const view = show();
+
+    const notice = (await view.findByText("There are newer rules")).closest(
+      '[role="note"]',
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+
+    for (const place of [
+      notice,
+      view.getByRole("region", { name: "What changes" }),
+    ]) {
+      expect(place?.textContent).toMatch(/now go into your books as money/u);
+      expect(place?.textContent).toMatch(
+        /Gifts toward a missionary now go into your books/u,
+      );
+      expect(place?.textContent).not.toContain("Nothing changes");
+    }
   });
 
   it("asks a person who can only look for no change to the older rules", async () => {

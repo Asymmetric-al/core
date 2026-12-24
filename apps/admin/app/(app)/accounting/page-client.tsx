@@ -530,7 +530,12 @@ function Doorway({
         </>
       ) : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
-      {started ? <DonorTermsSection canDecide={canConfirm} /> : null}
+      {started ? (
+        <DonorTermsSection
+          canDecide={canConfirm}
+          keptInAsym={inAsym === "books_exist"}
+        />
+      ) : null}
       {known && (!inAsym || connectResult || connecting) ? (
         <ConnectionSection
           canManage={canManage}

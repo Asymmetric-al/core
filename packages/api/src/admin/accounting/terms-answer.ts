@@ -39,7 +39,7 @@ export type TermsRefusal = z.infer<typeof termsRefusalSchema>;
 
 export const TERMS_REFUSED: Record<TermsRefusal, string> = {
   terms_not_found:
-    "No gift was given under these words. Check what the page shows now.",
+    "No gift waits under these terms for this fund any more. Check what the page shows now.",
   fund_is_a_missionarys:
     "This fund is a missionary’s now, so it can’t be decided here.",
   words_not_shown:

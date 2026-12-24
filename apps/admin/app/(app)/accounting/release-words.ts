@@ -75,7 +75,7 @@ const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
   },
   gift_with_undecided_terms: {
     title: "Donor terms not decided",
-    who: "Your team settles this under “Donor terms” on this page.",
+    who: "Your team settles this under “Donor terms” on this page. It also counts the gifts nobody can decide there yet.",
   },
   conditional_gift: { title: "Gifts with a condition", who: NEWER_RULES },
   gift_held_as_agent: {

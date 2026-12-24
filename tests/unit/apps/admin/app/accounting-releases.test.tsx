@@ -488,7 +488,7 @@ describe("AL-1062: the review of the gifts to release", () => {
     ).getAllByRole("listitem")[0];
 
     expect(row?.textContent).toContain(
-      "Your team settles this under “Donor terms” on this page.",
+      "Your team settles this under “Donor terms” on this page. It also counts the gifts nobody can decide there yet.",
     );
     expect(row?.textContent).not.toContain("Nothing for your team to do");
   });
