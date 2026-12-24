@@ -121,6 +121,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_own_pledge_rows.after_id": "first pledge",
     "missionary_task_sort_key.after_id": "other task",
     "missionary_task_sort_key.before_id": "other task",
+    "read_field_support_assignments.before":
+      "private.field_support_assignments",
     "resume_recurring_gift.group": "paused gift",
     "set_assignment_legal_entity.membership_id": "colleague membership",
     "set_eve_notification_recipient.profile_id": "operator profile",
@@ -222,6 +224,8 @@ const NEW_ROW_ID = new Map(
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
+    "create_field_support_assignment.command_id":
+      "private.field_support_assignments:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
     "create_crm_note.request_id": "public.crm_command_logs:request_id",
     "disable_workspace_guide.command_id":
@@ -412,6 +416,8 @@ const VALUES = new Map<string, Json>(
       "authenticated_admin",
     "create_crm_note.linked_record_type": "donor_profile",
     "create_eve_admin_memory_entry.scope_type": "admin_private",
+    "create_field_support_assignment.currency": "usd",
+    "create_field_support_assignment.currency_version": 0,
     "create_giving_source_code.code": "sweep-code",
     "create_organization_fund.name": "Sweep fund",
     "create_organization_fund.public_visibility": "listed",
