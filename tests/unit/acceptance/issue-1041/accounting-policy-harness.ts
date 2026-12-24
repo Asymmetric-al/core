@@ -45,7 +45,11 @@ export const COMBINATIONS = [
   { refunds: SEPARATE, lost_disputes: SEPARATE },
 ] as const;
 
-export type Org = Awaited<ReturnType<typeof oneEntityTenant>>;
+export interface Org {
+  tenant: string;
+  entity: string;
+  finance: Staff;
+}
 
 const ARGUMENTS = {
   read_accounting_policy: [

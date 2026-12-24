@@ -43,6 +43,12 @@ const MIGRATION =
 const ROLLBACK =
   "supabase/migrations/rollback_20270329010000_al2671_r30c_gift_change_history.sql";
 
+const LATER_MIGRATION =
+  "supabase/migrations/20270356710000_al2896_second_approver_amount.sql";
+
+const LATER_ROLLBACK =
+  "supabase/migrations/rollback_20270356710000_al2896_second_approver_amount.sql";
+
 const READER =
   "tenant_guard.read_contribution_change_approvals(uuid,uuid,boolean)";
 
@@ -1110,6 +1116,8 @@ describe.skipIf(!ADMIN_URL)(
           { amountCents: 9437 },
           "Bank showed 94.37",
         );
+        const current = await catalogState();
+        await db.query(transactionBody(LATER_ROLLBACK));
         const applied = await catalogState();
         const answer = await changesFor(w.finance, w.gift.id);
 
@@ -1146,6 +1154,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(transactionBody(MIGRATION));
         await expect(catalogState()).resolves.toEqual(applied);
         await expect(changesFor(w.finance, w.gift.id)).resolves.toEqual(answer);
+        await db.query(transactionBody(LATER_MIGRATION));
+        await expect(catalogState()).resolves.toEqual(current);
       }));
   },
 );

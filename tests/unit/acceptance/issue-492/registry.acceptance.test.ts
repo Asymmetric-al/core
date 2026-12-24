@@ -185,11 +185,11 @@ describe("#492 criterion 3: ROLE_DEFAULT_BUNDLES", () => {
 });
 
 describe("#492 criterion 12: capabilityRegistryRows()", () => {
-  it("criterion 12: 41 capability rows mirror the registry, sorted by key (18 at #492; AL-2675 adds ten; D-18, AL-2678 WP5 rest adds the missionary's partners.add; AL-2681, the Eve human commands, adds eve.manage; AL-2681 retires contributions.retry_crm_post with Twenty CRM; AL-1041 adds two accounting capabilities; AL-1052 adds accounting.confirm_policy; AL-2147 adds workspace_guide.manage; AL-1134 adds field_accounts.view; AL-2548 adds the seven Data Tools keys)", async () => {
+  it("criterion 12: 43 capability rows mirror the registry, sorted by key (18 at #492; AL-2675 adds ten; D-18, AL-2678 WP5 rest adds the missionary's partners.add; AL-2681, the Eve human commands, adds eve.manage; AL-2681 retires contributions.retry_crm_post with Twenty CRM; AL-1041 adds two accounting capabilities; AL-1052 adds accounting.confirm_policy; AL-2147 adds workspace_guide.manage; AL-1134 adds field_accounts.view; AL-2548 adds the seven Data Tools keys; AL-1136 adds the two support assignment capabilities)", async () => {
     const { CAPABILITY_REGISTRY } = await H.loadRegistry();
     const { capabilityRegistryRows } = await H.loadRows();
     const { capabilities } = capabilityRegistryRows();
-    expect(capabilities).toHaveLength(41);
+    expect(capabilities).toHaveLength(43);
     expect(capabilities.map((r: { key: string }) => r.key)).not.toContain(
       "contributions.retry_crm_post",
     );

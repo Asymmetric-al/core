@@ -25,6 +25,7 @@ import {
   getWebStudioPreviewCollectionLabel,
   isWebStudioPreviewCollection,
 } from "@/src/cms/preview/authenticated-preview";
+import { hideClosedFundButtons } from "@/src/cms/preview/closed-fund-buttons";
 import { requireWebStudioAccess } from "@/src/cms/web-studio-access";
 import { WebStudioPageScope } from "@/src/cms-ui/web-studio/shell/web-studio-document";
 
@@ -207,8 +208,14 @@ export default async function WebStudioAuthenticatedPreviewPage({
     notFound();
   }
 
-  const preview = buildWebStudioPreviewModel({ collection, doc });
+  const page = buildWebStudioPreviewModel({ collection, doc });
 
+  const { layout, fundsChecked } = await hideClosedFundButtons(
+    page.layout,
+    authedReq,
+  );
+
+  const preview = { ...page, layout };
   const label = getWebStudioPreviewCollectionLabel(collection);
   const parsedStatus = previewDocStatusSchema.safeParse(doc);
 
@@ -247,7 +254,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
           </div>
         </header>
 
-        <div className="mx-auto max-w-5xl px-4 pt-6 sm:px-6">
+        <div className="mx-auto max-w-5xl space-y-4 px-4 pt-6 sm:px-6">
           <Alert role="note" variant="info">
             <AlertTitle>Private preview</AlertTitle>
             <AlertDescription>
@@ -257,6 +264,14 @@ export default async function WebStudioAuthenticatedPreviewPage({
               their destinations are shown below them.
             </AlertDescription>
           </Alert>
+          {fundsChecked ? null : (
+            <Alert variant="warning">
+              <AlertDescription>
+                We couldn’t check whether the funds on this page are open. A
+                button for a closed fund may show here but not on the live page.
+              </AlertDescription>
+            </Alert>
+          )}
         </div>
       </PreviewDocument>
     </WebStudioPageScope>

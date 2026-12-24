@@ -42,6 +42,7 @@ export interface DeductibilityLine {
   amount: number;
   is_fee_cover: boolean;
   override: DeductibilityAnswer | null;
+  is_shared?: boolean;
   designation: AnswerHolder | null;
   fund: AnswerHolder | null;
 }
@@ -93,7 +94,11 @@ interface Decision {
 
 function decide(line: DeductibilityLine, input: DeductibilityInput): Decision {
   if (line.override) {
-    return { source: "line", holder: line.line_id, answer: line.override };
+    return {
+      source: "line",
+      holder: line.is_shared ? "" : line.line_id,
+      answer: line.override,
+    };
   }
 
   if (line.designation?.answer) {

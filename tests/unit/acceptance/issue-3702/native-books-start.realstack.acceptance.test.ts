@@ -899,16 +899,46 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("has no table yet for the activity it reports as none", async () => {
+    it("has no table yet for the activity it reports as none: a field account is only a name and a currency", async () => {
       await inTx(db, async () => {
         const { rows } = await db.query(
-          `SELECT c.relname FROM pg_class c
+          `SELECT c.relname,
+                  (SELECT array_agg(a.attname::text ORDER BY a.attnum)
+                     FROM pg_attribute a
+                    WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS columns
+             FROM pg_class c
             WHERE c.relkind IN ('r', 'p')
               AND c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)
-              AND c.relname ~ '(deposit|field_account|accounting_release)'`,
+              AND c.relname ~ '(deposit|field_account|accounting_release)'
+            ORDER BY c.relname`,
         );
 
-        expect(rows).toEqual([]);
+        expect(rows).toEqual([
+          {
+            relname: "field_account_default_currencies",
+            columns: [
+              "tenant_id",
+              "legal_entity_id",
+              "version",
+              "currency",
+              "effective_from",
+              "confirmed_by",
+              "confirmed_by_assignment_id",
+              "command_id",
+            ],
+          },
+          {
+            relname: "field_accounts",
+            columns: [
+              "id",
+              "tenant_id",
+              "legal_entity_id",
+              "support_assignment_id",
+              "currency",
+              "currency_version",
+            ],
+          },
+        ]);
       });
     });
 

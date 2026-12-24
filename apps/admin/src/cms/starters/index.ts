@@ -94,7 +94,7 @@ export const PAGE_STARTERS: readonly PageStarter[] = Object.freeze([
       starterLayout({
         headline: "Page headline",
         overview: "Tell visitors what this page is about.",
-        ctaHref: "/give",
+        ctaHref: "/#support-our-ministry",
         ctaLabel: "Give",
       }),
   },

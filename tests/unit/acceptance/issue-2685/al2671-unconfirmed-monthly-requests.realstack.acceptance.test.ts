@@ -105,10 +105,12 @@ describe.skipIf(!ADMIN_URL)(
           accessToken: async () => null,
           global: {
             fetch: async (url) => {
+              const asked = new URL(new Request(url).url);
+
               if (
-                !new Request(url).url.includes(
-                  "/mission_control_attention_items",
-                )
+                !asked.pathname.endsWith("/mission_control_attention_items") ||
+                asked.searchParams.get("issue_type") ===
+                  "eq.receipt_answer_missing"
               ) {
                 return Response.json([]);
               }
@@ -410,6 +412,96 @@ describe.skipIf(!ADMIN_URL)(
           read(await staff(db, gift.other, "finance")),
         ).resolves.toEqual([]);
       }));
+
+    it.each<
+      [
+        string,
+        (gift: Gift) => Promise<string>,
+        "unknown" | "not_performed",
+        string,
+        string,
+      ]
+    >([
+      [
+        "a stop",
+        (gift) => donorStops(gift),
+        "unknown",
+        "stripe_unconfirmed",
+        "parked",
+      ],
+      [
+        "a card change whose check was refused",
+        changeCard,
+        "not_performed",
+        "setup_unavailable",
+        "dead_letter",
+      ],
+      [
+        "a skip whose reading was refused",
+        (gift) => skipOp(db, gift),
+        "not_performed",
+        "subscription_unread",
+        "dead_letter",
+      ],
+    ])(
+      "ends %s for our key exactly as it did before the key was named, at its first and its last attempt; only the stored code differs (AL-2671 FR-149)",
+      (_name, ask, result, before, lastStatus) =>
+        inTx(db, async () => {
+          const stateOf = async (op: string) =>
+            readRow(
+              (
+                await rowsOf(
+                  db,
+                  `SELECT status, attempts, unknown_out, max_attempts,
+                          CASE WHEN status='retry_wait' THEN (next_at-updated_at)::text END AS wait,
+                          lease_at IS NULL AS free, park_reason, obj_id, last_error
+                     FROM public.recurring_provider_ops WHERE id=$1`,
+                  [op],
+                )
+              )[0],
+            );
+
+          const ending = async (errorCode: string) => {
+            const gift = await skippableGift(db);
+            const op = await ask(gift);
+            const claimed = await claim(db, op);
+            await report(db, op, readInteger(claimed.attempt), {
+              result,
+              errorCode,
+            });
+            const first = await stateOf(op);
+            await makeDue(db, op);
+            await endAttempts(op, { result, errorCode });
+            const last = await stateOf(op);
+
+            expect([first.last_error, last.last_error]).toEqual([
+              errorCode,
+              errorCode,
+            ]);
+
+            return {
+              first: { ...first, last_error: null },
+              last: { ...last, last_error: null },
+              told: (await tasks(gift)).map(({ status, urgency }) => ({
+                status,
+                urgency,
+              })),
+            };
+          };
+
+          const named401 = await ending("stripe_authentication");
+
+          expect(named401).toEqual(await ending(before));
+          expect(named401).toMatchObject({
+            first: { status: "retry_wait", attempts: 1, wait: "00:00:30" },
+            last: {
+              status: lastStatus,
+              unknown_out: result === "unknown",
+            },
+            told: [{ status: "open" }],
+          });
+        }),
+    );
 
     it("tells staff of a stop that Stripe refuses for the card", () =>
       inTx(db, async () => {

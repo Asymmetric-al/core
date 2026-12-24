@@ -191,7 +191,7 @@ describe("AL-575: what the donor received, on a gift", () => {
     await panel.findByText("Banquet");
     expect(
       panel.getByText(
-        "New receipts use these answers for the tax-deductible amount. They don’t say yet what the donor received. A receipt already issued doesn’t change.",
+        "New receipts use these answers for the tax-deductible amount and say what the donor received. A receipt already issued doesn’t change.",
       ),
     ).toBeTruthy();
     expect(
@@ -238,6 +238,105 @@ describe("AL-575: what the donor received, on a gift", () => {
     await expect(
       panel.findByText(
         "This receipt uses an answer that differs from the current one. A new version after a refund keeps the answer it was issued with.",
+      ),
+    ).resolves.toBeTruthy();
+  });
+
+  it("says that a waiting receipt is not issued yet and needs the answer, and shows it as issued after the answer", async () => {
+    let isWaiting = true;
+
+    const { writes } = stub({
+      read: () =>
+        Response.json({
+          ...view(isWaiting ? null : DINNER),
+          receipt: {
+            ...RECEIPT,
+            is_waiting: isWaiting,
+            states_answers: !isWaiting,
+            is_before_current_answer: isWaiting,
+          },
+        }),
+      write: () => {
+        isWaiting = false;
+
+        return Response.json({ answer: DINNER, requestId: "req" });
+      },
+    });
+
+    const panel = within(await region());
+    await panel.findByText(/This receipt waits for your answer/);
+    expect(panel.getByText("Not issued yet")).toBeTruthy();
+    expect(panel.queryByText("Tax-deductible on the receipt")).toBeNull();
+    expect(panel.queryByText(/differs from the current one/)).toBeNull();
+    fireEvent.click(panel.getByRole("button", { name: "Change: Banquet" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("radio", { name: "Nothing in return" }),
+    );
+    type(dialog, "Reason", "Checked with the donor");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save answer" }),
+    );
+    await panel.findByText("Issued Dec 20, 2026");
+    expect(writes).toHaveLength(1);
+    expect(panel.queryByText(/waits for your answer/)).toBeNull();
+    expect(panel.getByText("Tax-deductible on the receipt")).toBeTruthy();
+  });
+
+  it.each([
+    [
+      "a large gift with an open line",
+      { total_amount: 25_000 },
+      null,
+      "This receipt waits for your answer. A gift of $250 or more needs a receipt that says what the donor received. Answer each line marked “Not confirmed”, and the receipt is made by itself.",
+    ],
+    [
+      "a small gift with an open line",
+      { total_amount: 24_999, leaves_out_an_answer: true },
+      null,
+      "This receipt waits for your answer. Answer each line marked “Not confirmed”, and the receipt is made by itself.",
+    ],
+    [
+      "answered lines that were changed before posting",
+      { leaves_out_an_answer: true },
+      DINNER,
+      "The gift’s lines were changed before posting. Open each answer, check it and save it again. If the donor received one thing for the whole gift, put it on one line and answer the other lines “Nothing in return”. If a line is not deductible or is an item, do not change its answer to release the receipt: Core cannot work this receipt out yet, so it keeps waiting.",
+    ],
+    [
+      "an answer the receipt has not taken yet",
+      { leaves_out_an_answer: false },
+      DINNER,
+      "Every line has an answer, but this receipt has not taken it yet. A fund’s answer is taken within 30 minutes. If the receipt still waits after that, the gift was moved to another fund: choose Change and save the answer on the line.",
+    ],
+  ])("says what to do about %s", async (_name, receipt, answer, text) => {
+    stub({
+      read: () =>
+        Response.json({
+          ...view(answer),
+          receipt: {
+            ...RECEIPT,
+            is_waiting: true,
+            states_answers: false,
+            ...receipt,
+          },
+        }),
+    });
+    const panel = within(await region());
+    await expect(panel.findByText(text)).resolves.toBeTruthy();
+  });
+
+  it("says when the receipt is from before receipts said what the donor received", async () => {
+    stub({
+      read: () =>
+        Response.json({
+          ...view(DINNER),
+          receipt: { ...RECEIPT, is_waiting: false, states_answers: false },
+        }),
+    });
+    const panel = within(await region());
+    await expect(
+      panel.findByText(
+        "This receipt doesn’t say what the donor received. Its later versions won’t either.",
       ),
     ).resolves.toBeTruthy();
   });

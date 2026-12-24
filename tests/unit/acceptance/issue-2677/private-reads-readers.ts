@@ -88,49 +88,138 @@ const DESK = "how the support desk is set up, and its conversations";
 const LAYOUT = "how a staff member arranged a list";
 
 export const NOT_A_GIFT_OR_A_PRIVATE_IMAGE = {
-  crm_command_logs: "which CRM command ran, without what it carried",
-  crm_record_links: "which record of a retired CRM a record came from",
-  crm_table_named_views: LAYOUT,
-  crm_table_tenant_defaults: LAYOUT,
-  crm_table_user_preferences: LAYOUT,
-  donor_merge_candidates: "two donor records that may be one person",
-  email_inbound_messages: "how many files an incoming mail had, never a file",
-  email_template_versions: DESIGN,
-  email_templates: DESIGN,
-  eve_audit_events: ASSISTANT,
-  eve_engineering_findings: ASSISTANT,
-  eve_engineering_monitor_configs: ASSISTANT,
-  eve_launch_manifests: ASSISTANT,
-  eve_launch_records: ASSISTANT,
-  eve_model_policies: ASSISTANT,
-  eve_notification_records: ASSISTANT,
-  eve_retention_lifecycle_events: ASSISTANT,
-  eve_run_summaries: ASSISTANT,
-  eve_shared_context_claims: ASSISTANT,
-  eve_shared_context_resolutions: ASSISTANT,
-  locations: "the picture an organization shows for a place",
-  mission_control_attention_items: "which record a staff member should look at",
-  mission_control_automation_activity_logs: "what an automation rule did",
-  mission_control_automation_rules: "what an automation rule should do",
-  pdf_template_audit_events: DESIGN,
-  pdf_template_batch_jobs: DESIGN,
-  pdf_template_batches: DESIGN,
-  pdf_template_renders: DESIGN,
-  pdf_template_versions: DESIGN,
-  pdf_templates: DESIGN,
-  site_releases: "what an organization has published, without its content",
-  support_agents: "the photo a support colleague shows to people who write in",
-  support_audit_log: DESK,
-  support_automation_rules: DESK,
-  support_bulk_move_operations: DESK,
-  support_business_hours: DESK,
-  support_conversations: DESK,
-  support_macros: DESK,
-  support_messages: DESK,
-  support_saved_views: DESK,
-  tenant_email_settings: "where the mail provider reports to",
-  workflow_notification_policies: "who hears about a workflow",
-};
+  crm_command_logs: {
+    holds: "which CRM command ran, without what it carried",
+    columns: [],
+  },
+  crm_record_links: {
+    holds: "which record of a retired CRM a record came from",
+    columns: ["metadata"],
+  },
+  crm_table_named_views: { holds: LAYOUT, columns: ["settings"] },
+  crm_table_tenant_defaults: { holds: LAYOUT, columns: ["settings"] },
+  crm_table_user_preferences: { holds: LAYOUT, columns: ["settings"] },
+  donor_merge_candidates: {
+    holds: "two donor records that may be one person",
+    columns: [],
+  },
+  email_inbound_messages: {
+    holds: "how many files an incoming mail had, never a file",
+    columns: [
+      "attachment_count",
+      "attachment_retrieval_attempts",
+      "attachment_retrieval_status",
+      "attachments_retrieved_at",
+    ],
+  },
+  email_template_versions: {
+    holds: DESIGN,
+    columns: ["design_json", "editor_metadata"],
+  },
+  email_templates: {
+    holds: DESIGN,
+    columns: ["design_json", "editor_metadata"],
+  },
+  eve_audit_events: { holds: ASSISTANT, columns: ["debug_metadata"] },
+  eve_engineering_findings: {
+    holds: ASSISTANT,
+    columns: ["downstream_outcome", "safe_evidence"],
+  },
+  eve_engineering_monitor_configs: {
+    holds: ASSISTANT,
+    columns: ["destination_policy", "severity_rules", "threshold"],
+  },
+  eve_launch_manifests: {
+    holds: ASSISTANT,
+    columns: ["document", "evaluation"],
+  },
+  eve_launch_records: { holds: ASSISTANT, columns: ["canary_results"] },
+  eve_model_policies: { holds: ASSISTANT, columns: ["eval_summary", "policy"] },
+  eve_notification_records: { holds: ASSISTANT, columns: ["safe_envelope"] },
+  eve_retention_lifecycle_events: { holds: ASSISTANT, columns: ["detail"] },
+  eve_run_summaries: { holds: ASSISTANT, columns: ["summary"] },
+  eve_shared_context_claims: {
+    holds: ASSISTANT,
+    columns: ["evidence", "provenance", "value"],
+  },
+  eve_shared_context_resolutions: { holds: ASSISTANT, columns: ["evidence"] },
+  locations: {
+    holds: "the picture an organization shows for a place",
+    columns: ["image_public_id"],
+  },
+  mission_control_attention_items: {
+    holds: "which record a staff member should look at",
+    columns: ["details"],
+  },
+  mission_control_automation_activity_logs: {
+    holds: "what an automation rule did",
+    columns: [
+      "attempted_actions",
+      "completed_actions",
+      "failures",
+      "matched_records",
+      "notifications",
+      "skipped_actions",
+      "trigger",
+    ],
+  },
+  mission_control_automation_rules: {
+    holds: "what an automation rule should do",
+    columns: [
+      "actions",
+      "activity_log_policy",
+      "conditions",
+      "failure_policy",
+      "reviewer_policy",
+      "trigger",
+    ],
+  },
+  pdf_template_audit_events: { holds: DESIGN, columns: ["event"] },
+  pdf_template_batch_jobs: { holds: DESIGN, columns: ["error", "input_data"] },
+  pdf_template_batches: { holds: DESIGN, columns: ["request", "totals"] },
+  pdf_template_renders: {
+    holds: DESIGN,
+    columns: ["diagnostics", "metadata", "request"],
+  },
+  pdf_template_versions: {
+    holds: DESIGN,
+    columns: ["native_template", "preflight_summary", "sample_data"],
+  },
+  pdf_templates: {
+    holds: DESIGN,
+    columns: ["design", "margins", "migration_report"],
+  },
+  site_releases: {
+    holds: "what an organization has published, without its content",
+    columns: [],
+  },
+  support_agents: {
+    holds: "the photo a support colleague shows to people who write in",
+    columns: ["avatar_url"],
+  },
+  support_audit_log: { holds: DESK, columns: ["metadata"] },
+  support_automation_rules: { holds: DESK, columns: ["actions", "conditions"] },
+  support_bulk_move_operations: { holds: DESK, columns: ["items"] },
+  support_business_hours: {
+    holds: DESK,
+    columns: ["holidays", "weekly_schedule"],
+  },
+  support_conversations: { holds: DESK, columns: ["contact_ref"] },
+  support_macros: { holds: DESK, columns: ["actions"] },
+  support_messages: {
+    holds: DESK,
+    columns: ["author", "body", "email_headers"],
+  },
+  support_saved_views: { holds: DESK, columns: ["filter"] },
+  tenant_email_settings: {
+    holds: "where the mail provider reports to",
+    columns: ["validation_snapshot", "webhook_url"],
+  },
+  workflow_notification_policies: {
+    holds: "who hears about a workflow",
+    columns: ["overrides"],
+  },
+} satisfies Record<string, { holds: string; columns: string[] }>;
 
 export const CARE_IMAGE_ROWS = {
   media_assets: `id = ${id("careImage")}`,
@@ -337,6 +426,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("staff_donor_legacy_gifts", id("donorRecord"), STAFF),
   read("staff_donor_recipient_anonymity", list("donorRecord"), STAFF),
+  read("staff_donor_activities", id("donorRecord"), STAFF),
   read("staff_filtered_contributions", "", STAFF),
   read(
     "staff_gift_command_history",
@@ -358,6 +448,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     STAFF,
   ),
   read("staff_organization_funds_awaiting_review", "", STAFF),
+  read("staff_pledge_givers", "", STAFF),
   read(
     "staff_giving_report_snapshot",
     "'missionaries', current_date - 30, current_date + 1",
@@ -413,6 +504,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   platform_eve_retention_list_expired_artifacts: ASSISTANT,
   post_comment_authors: "names of people who comment on an update",
   post_comments_for_reader: "comments on an update the caller may read",
+  preview_recurring_pause:
+    "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
   read_accounting_books:
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
   read_accounting_chart:
@@ -421,6 +514,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "a legal entity's name and whether its accounting setup has begun",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
+  read_contribution_approval_policy:
+    "who approves refunds and corrections, and above which amount",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
   staff_home_counts: "how many donors, workers and funds the caller may read",
@@ -475,6 +570,8 @@ export const CHANGES_SOMETHING = {
     "confirms how a legal entity's gifts are recorded in its books",
   contain_media_asset: "blocks an image",
   correct_posted_gift: "corrects a gift",
+  create_field_support_assignment:
+    "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",
   create_organization_fund: FUND,
   create_worker: "adds a worker",
@@ -483,6 +580,7 @@ export const CHANGES_SOMETHING = {
   delete_media_asset: UPLOAD,
   invite_worker: "invites a worker",
   issue_import_upload: UPLOAD,
+  pause_recurring_gift: RECURRING,
   pin_organization_fund: FUND,
   platform_eve_retention_claim_artifact: REPLAY,
   platform_eve_retention_finalize_artifact: REPLAY,
@@ -502,6 +600,7 @@ export const CHANGES_SOMETHING = {
   request_receipt_resends: "asks for receipts to be sent again",
   request_site_publish: "publishes a site",
   resolve_gift_hold: "settles a hold on a gift",
+  resume_recurring_gift: RECURRING,
   review_staged_gift_allocations: "changes where a waiting gift goes",
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:

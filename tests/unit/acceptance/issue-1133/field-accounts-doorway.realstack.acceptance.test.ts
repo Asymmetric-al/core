@@ -52,6 +52,8 @@ const MIGRATIONS = path.resolve(
 
 const MIGRATION = "20270313036000_al1134_field_accounts_doorway.sql";
 
+const NEXT_MIGRATION = "20270357270000_al1136_support_assignments.sql";
+
 const insideOneTransaction = (file: string) =>
   readFileSync(path.join(MIGRATIONS, file), "utf-8")
     .replace(/^BEGIN;$/mu, "")
@@ -463,6 +465,7 @@ describe.skipIf(!ADMIN_URL)(
           return rows[0]?.rights ?? [];
         };
 
+        await db.query(insideOneTransaction(`rollback_${NEXT_MIGRATION}`));
         const financeRights = await rightsOf(org.finance);
         const administratorRights = await rightsOf(administrator);
 
@@ -491,6 +494,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           fieldAccountsFor(db, org.finance).service.getDoorway({}),
         ).resolves.toMatchObject({ outcome: "found" });
+        await db.query(insideOneTransaction(NEXT_MIGRATION));
       });
     });
   },

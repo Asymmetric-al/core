@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
-  buildGivingCheckoutHref,
+  resolvePublicCmsCtaHref,
   sanitizePublicCmsHref,
 } from "@asym/lib/cms/public-page";
 import {
@@ -280,7 +280,7 @@ function collectAddressRefs(
 }
 
 type SerializeContext = {
-  projectFundId: string | null;
+  subject: SitePageSubject & { pageType: string };
   mediaAltById: ReadonlyMap<string, string>;
   sitePagePaths: ReadonlyMap<string, string>;
   pageIdByPath: ReadonlyMap<string, string>;
@@ -498,20 +498,6 @@ function sanitizeRichText(
   return { root: cleanRoot };
 }
 
-function projectCtaHref(
-  ctx: SerializeContext,
-  label: string | null,
-  rawHref: JsonBodyValue,
-) {
-  const href = sanitizePublicCmsHref(rawHref);
-
-  if (ctx.projectFundId && href === "/give" && label === "Give") {
-    return buildGivingCheckoutHref({ fundId: ctx.projectFundId });
-  }
-
-  return href;
-}
-
 function serializeBlock(
   block: JsonBodyValue,
   ctx: SerializeContext,
@@ -538,11 +524,11 @@ function serializeBlock(
 
       const primaryCtaLabel = optionalText(block.primaryCtaLabel);
 
-      const ctaHref = projectCtaHref(
-        ctx,
-        primaryCtaLabel,
-        block.primaryCtaHref,
-      );
+      const ctaHref = resolvePublicCmsCtaHref({
+        ...ctx.subject,
+        label: primaryCtaLabel,
+        rawHref: block.primaryCtaHref,
+      });
 
       collectAddressRefs(
         ctaHref,
@@ -611,7 +597,12 @@ function serializeBlock(
     case "call-to-action": {
       const headline = optionalText(block.headline);
       const buttonLabel = optionalText(block.buttonLabel);
-      const buttonHref = projectCtaHref(ctx, buttonLabel, block.buttonHref);
+
+      const buttonHref = resolvePublicCmsCtaHref({
+        ...ctx.subject,
+        label: buttonLabel,
+        rawHref: block.buttonHref,
+      });
 
       if (!headline || !buttonLabel || !buttonHref) {
         return null;
@@ -777,7 +768,11 @@ export function serializePageForPublish(
   }
 
   const ctx: SerializeContext = {
-    projectFundId: fundId,
+    subject: {
+      pageType: family === "missionary" ? "missionary_giving" : family,
+      missionaryId: ministryAssignmentId,
+      fundId,
+    },
     mediaAltById: options.mediaAltById,
     sitePagePaths: options.sitePagePaths,
     pageIdByPath: invertPagePaths(options.sitePagePaths),
