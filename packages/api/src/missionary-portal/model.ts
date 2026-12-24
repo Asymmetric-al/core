@@ -167,7 +167,7 @@ export type MissionaryPortalSnapshot = {
     location: string | null;
     coverUrl: string | null;
     socialLinks: JsonObject;
-  };
+  } | null;
   support: {
     goalCents: number | null;
     goalCurrency: string | null;
@@ -175,19 +175,19 @@ export type MissionaryPortalSnapshot = {
     recurringMonthlyCents: number | null;
     recurringCurrency: string | null;
     /** Partners with an active recurring gift to this missionary. */
-    monthlyPartnerCount: number;
-    unnamedMonthlyPartnerCount: number;
-    pausedSupport: ReturnType<typeof supportBeside>;
-    uncollectedSupport: ReturnType<typeof supportBeside>;
+    monthlyPartnerCount: number | null;
+    unnamedMonthlyPartnerCount?: number;
+    pausedSupport?: ReturnType<typeof supportBeside>;
+    uncollectedSupport?: ReturnType<typeof supportBeside>;
     percentFunded: number | null;
-    activeDonorCount: number;
-    giftCount: number;
-    lastGiftAt: string | null;
+    activeDonorCount?: number;
+    giftCount?: number;
+    lastGiftAt?: string | null;
   };
-  donorRelationships: MissionaryPortalDonorRelationship[];
-  recentGifts: MissionaryPortalGift[];
-  tasks: MissionaryPortalTask<string | null>[];
-  ministryUpdates: MissionaryPortalUpdate[];
+  donorRelationships: MissionaryPortalDonorRelationship[] | null;
+  recentGifts: MissionaryPortalGift[] | null;
+  tasks: MissionaryPortalTask<string | null>[] | null;
+  ministryUpdates: MissionaryPortalUpdate[] | null;
   actions: {
     editProfileUrl: string;
     createUpdateUrl: string;
@@ -407,15 +407,15 @@ export function mapMissionaryTask<Timestamp extends string | null>(
 export function buildMissionaryPortalSnapshot(input: {
   profile: MissionaryPortalProfileRow;
   missionary: MissionaryPortalMissionaryRow;
-  donations: MissionaryPortalDonationRow[];
-  donors: MissionaryPortalDonorRow[];
-  monthlySupport: MonthlySupport;
+  donations: MissionaryPortalDonationRow[] | null;
+  donors: MissionaryPortalDonorRow[] | null;
+  monthlySupport: MonthlySupport | null;
   tasks: MissionaryPortalTaskRow[];
-  posts: MissionaryPortalPostRow[];
+  posts: MissionaryPortalPostRow[] | null;
 }): MissionaryPortalSnapshot {
   const namedDonorIds = new Set(
     input.donors
-      .filter(
+      ?.filter(
         (donor) =>
           !isAnonymousToRecipient({
             namedToWorker: donor.named_to_worker,
@@ -426,7 +426,7 @@ export function buildMissionaryPortalSnapshot(input: {
   );
 
   const gifts = input.donations
-    .filter((row) => isSettled(row.status))
+    ?.filter((row) => isSettled(row.status))
     .map((row) =>
       redactGiftForMissionary(
         {
@@ -441,9 +441,10 @@ export function buildMissionaryPortalSnapshot(input: {
       ),
     );
 
-  const monthlyDonorIds = new Set(input.monthlySupport.named_donor_ids);
+  const { monthlySupport } = input;
+  const monthlyDonorIds = new Set(monthlySupport?.named_donor_ids);
 
-  const donorRelationships = input.donors.map((donor) =>
+  const donorRelationships = input.donors?.map((donor) =>
     redactDonorRelationshipForMissionary(
       {
         id: donor.id,
@@ -463,9 +464,10 @@ export function buildMissionaryPortalSnapshot(input: {
         giftCount: donor.gift_count ?? 0,
         frequency: donor.frequency,
         tags: donor.tags ?? [],
-        hasActivePledge: namedDonorIds.has(donor.id)
-          ? monthlyDonorIds.has(donor.id)
-          : Boolean(donor.has_active_pledge),
+        hasActivePledge:
+          monthlySupport && namedDonorIds.has(donor.id)
+            ? monthlyDonorIds.has(donor.id)
+            : Boolean(donor.has_active_pledge),
       },
       !namedDonorIds.has(donor.id),
     ),
@@ -497,37 +499,46 @@ export function buildMissionaryPortalSnapshot(input: {
       goalCents: null,
       goalCurrency: null,
       raisedCents: null,
-      ...committedAmount(input.monthlySupport),
-      monthlyPartnerCount: input.monthlySupport.current.giver_count,
-      unnamedMonthlyPartnerCount:
-        input.monthlySupport.current.giver_count - monthlyDonorIds.size,
-      pausedSupport: supportBeside(input.monthlySupport.paused),
-      uncollectedSupport: supportBeside(input.monthlySupport.uncollected),
+      ...(monthlySupport
+        ? {
+            ...committedAmount(monthlySupport),
+            monthlyPartnerCount: monthlySupport.current.giver_count,
+            unnamedMonthlyPartnerCount:
+              monthlySupport.current.giver_count - monthlyDonorIds.size,
+            pausedSupport: supportBeside(monthlySupport.paused),
+            uncollectedSupport: supportBeside(monthlySupport.uncollected),
+          }
+        : {
+            recurringMonthlyCents: null,
+            recurringCurrency: null,
+            monthlyPartnerCount: null,
+          }),
       percentFunded: null,
       // Active partners only, as on the Partners page (not lapsed or at risk).
-      activeDonorCount: donorRelationships.filter(
+      activeDonorCount: donorRelationships?.filter(
         (donor) => donor.status.toLowerCase() === "active",
       ).length,
-      giftCount: gifts.length,
-      lastGiftAt: gifts[0]?.date ?? null,
+      giftCount: gifts?.length,
+      lastGiftAt: gifts && (gifts[0]?.date ?? null),
     },
-    donorRelationships,
-    recentGifts: gifts,
+    donorRelationships: donorRelationships ?? null,
+    recentGifts: gifts ?? null,
     tasks: input.tasks.map(mapMissionaryTask),
-    ministryUpdates: input.posts.map((post) => ({
-      id: post.id,
-      title: post.title || "Ministry update",
-      excerpt: excerpt(post.content),
-      postType: post.post_type || "Update",
-      imageUrl: postImageUrl(post),
-      visibility: post.visibility || "public",
-      status: post.status || "published",
-      createdAt: post.created_at,
-      engagementCount:
-        (post.like_count ?? 0) +
-        (post.prayer_count ?? 0) +
-        (post.comment_count ?? 0),
-    })),
+    ministryUpdates:
+      input.posts?.map((post) => ({
+        id: post.id,
+        title: post.title || "Ministry update",
+        excerpt: excerpt(post.content),
+        postType: post.post_type || "Update",
+        imageUrl: postImageUrl(post),
+        visibility: post.visibility || "public",
+        status: post.status || "published",
+        createdAt: post.created_at,
+        engagementCount:
+          (post.like_count ?? 0) +
+          (post.prayer_count ?? 0) +
+          (post.comment_count ?? 0),
+      })) ?? null,
     actions: {
       editProfileUrl: "/profile",
       createUpdateUrl: "/feed",

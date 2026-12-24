@@ -26,7 +26,7 @@ export const bankStatement: readonly ImportProfile[] = [
         "The starting limits for a bank statement that a person imports in Accounting (#1086). A statement is admitted whole or not at all, while the person waits.",
       evidence: [
         "https://github.com/Asymmetric-al/core/issues/1086",
-        "supabase/migrations/20270357357000_al1086_bank_evidence.sql",
+        "supabase/migrations/20270357357500_al1086_bank_evidence.sql",
       ],
       valueReasons: {
         txtFileBytes:

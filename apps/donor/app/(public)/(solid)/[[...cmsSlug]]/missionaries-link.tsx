@@ -22,31 +22,37 @@ export function MissionariesLink() {
   const [listed, setListed] = useState(false);
 
   useEffect(() => {
-    const visit = new AbortController();
+    let visit = new AbortController();
 
     const askWhenVisited = () => {
+      visit.abort();
+      visit = new AbortController();
+
       if (window.location.hash !== SUPPORT_FRAGMENT) {
         return;
       }
 
-      fetch(address, {
-        method: "HEAD",
-        cache: "no-store",
-        signal: visit.signal,
-      })
+      const { signal } = visit;
+
+      const show = (answer: boolean) => {
+        if (!signal.aborted) {
+          setListed(answer);
+        }
+      };
+
+      fetch(address, { method: "HEAD", cache: "no-store", signal })
         .then(isListedPage)
-        .then(setListed)
-        .catch(() => {
-          setListed(false);
-        });
+        .then(show)
+        .catch(() => show(false));
     };
 
     askWhenVisited();
-    window.addEventListener("hashchange", askWhenVisited, {
-      signal: visit.signal,
-    });
+    window.addEventListener("hashchange", askWhenVisited);
 
-    return () => visit.abort();
+    return () => {
+      window.removeEventListener("hashchange", askWhenVisited);
+      visit.abort();
+    };
   }, [address]);
 
   return listed ? (

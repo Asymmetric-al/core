@@ -1,4 +1,4 @@
--- Rollback of 20270357357000_al1086_bank_evidence.sql. Operator use only; the
+-- Rollback of 20270357357500_al1086_bank_evidence.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that calls these functions is rolled back. It
 -- refuses while any bank account or uploaded statement file exists, because every
@@ -53,9 +53,10 @@ DROP TABLE private.bank_statements;
 DROP TABLE private.tenant_bank_accounts;
 DROP FUNCTION private.bank_evidence_legal_entity(UUID, UUID);
 DROP FUNCTION private.check_bank_evidence();
-DROP FUNCTION private.compare_bank_rows(UUID, UUID, JSONB, INTEGER[]);
+DROP FUNCTION private.compare_bank_rows(UUID, UUID, UUID, JSONB, INTEGER[]);
 DROP FUNCTION private.bank_rows_let_go(UUID, UUID, UUID[]);
 DROP FUNCTION private.bank_let_go_list(UUID[], UUID[], UUID[], INTEGER[]);
+DROP FUNCTION private.bank_rows_held_again(UUID, UUID[], UUID[]);
 DROP FUNCTION private.bank_statement_overlaps(UUID, UUID, UUID, private.compared_bank_row[], DATE, DATE);
 DROP FUNCTION private.bank_row_here_twice(UUID, UUID, private.compared_bank_row[], UUID[]);
 DROP FUNCTION private.bank_evidence_page(UUID, UUID, UUID, UUID, BOOLEAN, DATE, UUID, INTEGER);

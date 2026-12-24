@@ -2,6 +2,10 @@ import * as designations from "@asym/lib/payments/checkout-designations";
 import { describe, expect, it } from "vitest";
 
 import { CORE_LINK_CASES } from "../acceptance/issue-2680/core-link-cases";
+import {
+  GIVING_LIST_LINK_CASES,
+  givingListHref,
+} from "../acceptance/issue-2680/giving-list-link-cases";
 
 const ownHosts = new Set(designations.CORE_SHARED_HOSTS);
 
@@ -45,6 +49,20 @@ describe("AL-2671: the page address a visitor opens with a link on this Site", (
     ["/", "/"],
     ["/home", "/"],
     ["/index", "/"],
+    ["/index/", "/"],
+    ["/home/", "/"],
+    ["/%68ome", "/"],
+    ["/te%61m", "/team"],
+    ["https://hope.example", "/"],
+    ["/%69ndex", "/%69ndex"],
+    ["/i%6Edex/", "/i%6Edex/"],
+    ["/team//staff", "/team/staff"],
+    ["/team//", "/team"],
+    ["/home//", "/"],
+    ["https://hope.example//team", "/team"],
+    ["https://hope.example//", "/"],
+    ["/a/..//team", "/team"],
+    ["/%20team", "/%20team"],
     ["/Team", "/Team"],
     ["/Home", "/Home"],
     ["/in-asia/JL", "/in-asia/JL"],
@@ -63,4 +81,18 @@ describe("AL-2671: the page address a visitor opens with a link on this Site", (
   ])("%j opens %j", (href, address) => {
     expect(designations.readLinkedPageAddress(href, siteHosts)).toBe(address);
   });
+});
+
+describe("AL-2671 FR-168: a link to “Support our ministry” is one, however its address is written", () => {
+  it.each(GIVING_LIST_LINK_CASES)(
+    "$href on $page: $opens",
+    ({ href, opens, page }) => {
+      expect(
+        designations.opensGivingList(givingListHref(href, "hope.example"), {
+          siteHosts: new Set(["hope.example"]),
+          pagePath: page,
+        }),
+      ).toBe(opens);
+    },
+  );
 });

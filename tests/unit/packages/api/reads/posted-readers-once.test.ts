@@ -52,6 +52,7 @@ const unexpected = vi.fn<typeof fetch>(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 
   for (const handler of handlers.splice(0)) {
@@ -467,10 +468,11 @@ function createFakeClient(
         return new FakeQuery(rows);
       }
 
-      if (
-        fn === "missionary_posted_effective_lines" ||
-        fn === "missionary_posted_gift_history"
-      ) {
+      if (fn === "missionary_partners_with_gifts") {
+        return new FakeQuery([]);
+      }
+
+      if (fn === "missionary_posted_gift_history") {
         const rows =
           rpcHandlers.posted_gift_effective_lines_for_tenant?.({
             ...args,
@@ -996,6 +998,9 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
   });
 
   it("donor portal snapshot counts posted gifts once at effective non-fee-cover cents, includes imported posted gifts, and excludes in-review line-based gifts from totals", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
+
     const { client } = createFakeClient(
       {
         profiles: [{ id: "prof-1", user_id: "user-1", display_name: "Ada" }],
@@ -1124,7 +1129,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
 
     expect(snapshot.support.giftCount).toBe(3);
     expect(
-      snapshot.recentGifts.map((gift) => ({
+      snapshot.recentGifts?.map((gift) => ({
         id: gift.id,
         amountCents: gift.amountCents,
         donorId: gift.donorId,
@@ -1753,7 +1758,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         email: "ada@example.test",
         status: "active",
         gift_count: 1,
-        last_gift_date: "2026-11-05",
+        last_gift_date: "2026-12-01T00:00:00+00:00",
         total_given: 2500,
         created_at: "2026-01-01T00:00:00.000Z",
         giving_preferences: { defaultAnonymousToRecipient: false },
@@ -1823,14 +1828,14 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     });
 
     expect(snapshot.support.giftCount).toBe(3);
-    const namedRel = snapshot.donorRelationships.find((d) => d.id === DONOR);
+    const namedRel = snapshot.donorRelationships?.find((d) => d.id === DONOR);
 
-    const anonRel = snapshot.donorRelationships.find(
+    const anonRel = snapshot.donorRelationships?.find(
       (d) => d.id === anonDonorId,
     );
 
     expect(namedRel?.giftCount).toBe(2);
-    expect(namedRel?.lastGiftAt).toBe("2026-12-01");
+    expect(namedRel?.lastGiftAt).toBe("2026-12-01T00:00:00+00:00");
     expect(anonRel?.giftCount).toBe(0);
     expect(anonRel?.lastGiftAt).toBeNull();
 
@@ -1843,11 +1848,14 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
 
     const namedPartner = partnerPage.donors.find((d) => d.id === DONOR);
     const anonPartner = partnerPage.donors.find((d) => d.id === anonDonorId);
-    expect(namedPartner?.last_gift_date).toBe("2026-12-01");
+    expect(namedPartner?.last_gift_date).toBe("2026-12-01T00:00:00+00:00");
     expect(anonPartner?.last_gift_date).toBeNull();
   });
 
   it("R7: a gift with a covered fee shows the donor's charged amount before and after posting across history, lifetime and YTD while the missionary's total counts designated lines only", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
+
     const giftId = "don-r7-fee";
     const postedGiftId = "pg-r7-fee";
     const profileId = "prof-r7";
@@ -2060,7 +2068,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     });
 
     expect(missionaryAfter.recentGifts).toHaveLength(1);
-    expect(missionaryAfter.recentGifts[0]?.amountCents).toBe(10_000);
+    expect(missionaryAfter.recentGifts?.[0]?.amountCents).toBe(10_000);
 
     const metricsAfter = await readMissionaryGiftHistory(
       afterClient,

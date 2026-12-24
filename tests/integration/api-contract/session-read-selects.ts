@@ -106,4 +106,12 @@ export const SESSION_READ_SELECTS: readonly SessionReadSelect[] = [
     reason:
       "The Web Studio dashboard reads live page release heads on the caller's session; service_role has no privilege on site_release_heads.",
   },
+  {
+    file: "packages/api/src/cms/publish/page-publication.ts",
+    table: "site_release_heads",
+    match: "doc_id",
+    whole: true,
+    reason:
+      "The Web Studio dashboard reads withdrawn page release heads on the caller's session; service_role has no privilege on site_release_heads.",
+  },
 ];

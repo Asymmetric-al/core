@@ -114,7 +114,7 @@ describe("shell editor navigation", () => {
     expect(push).toHaveBeenCalledWith("/reports");
   });
 
-  it("restores a blocked history traversal before asking to discard", () => {
+  it("restores a blocked history traversal before asking to discard", async () => {
     const go = vi.spyOn(history, "go").mockImplementation(() => {});
 
     const view = render(
@@ -128,19 +128,19 @@ describe("shell editor navigation", () => {
     fireEvent.popState(window, {
       state: { ...state, coreShellIndex: 0 },
     });
-    expect(go).toHaveBeenCalledWith(1);
+    await waitFor(() => expect(go).toHaveBeenCalledWith(1));
     fireEvent.popState(window, {
       state: {
         ...z.record(z.string(), z.unknown()).parse(history.state),
         coreShellIndex: 1,
       },
     });
-    expect(view.getByRole("alertdialog")).toBeTruthy();
+    await expect(view.findByRole("alertdialog")).resolves.toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Discard changes" }));
     expect(go).toHaveBeenLastCalledWith(-1);
   });
 
-  it("answers Back before a router that listened before the editor loaded", () => {
+  it("answers Back before a router that listened before the editor loaded", async () => {
     const go = vi.spyOn(history, "go").mockImplementation(() => {});
     const leave = vi.fn<(event: PopStateEvent) => void>();
     listenForBack();
@@ -160,11 +160,13 @@ describe("shell editor navigation", () => {
         state: { ...state, coreShellIndex: here - 1 },
       });
       expect(leave).not.toHaveBeenCalled();
-      expect(go).toHaveBeenCalledWith(1);
+      await waitFor(() => expect(go).toHaveBeenCalledWith(1));
 
       fireEvent.popState(window, { state });
       expect(leave).not.toHaveBeenCalled();
-      fireEvent.click(view.getByRole("button", { name: "Discard changes" }));
+      fireEvent.click(
+        await view.findByRole("button", { name: "Discard changes" }),
+      );
       expect(go).toHaveBeenLastCalledWith(-1);
 
       fireEvent.popState(window, {
@@ -176,7 +178,7 @@ describe("shell editor navigation", () => {
     }
   });
 
-  it("still asks before Back leaves, once a covered page has refused Back", () => {
+  it("still asks before Back leaves, once a covered page has refused Back", async () => {
     const go = vi.spyOn(history, "go").mockImplementation(() => {});
 
     const view = render(
@@ -204,7 +206,7 @@ describe("shell editor navigation", () => {
 
     dropShield();
     fireEvent.popState(window, back);
-    expect(go).toHaveBeenCalledExactlyOnceWith(1);
+    await waitFor(() => expect(go).toHaveBeenCalledExactlyOnceWith(1));
   });
 
   it("asks once when Back leaves for a page's own place, and not when it stays on the page (FR-175)", async () => {
@@ -234,6 +236,39 @@ describe("shell editor navigation", () => {
     expect(location.href).toMatch(/\/email$/);
     fireEvent.click(view.getByRole("button", { name: "Keep editing" }));
     expect(location.href).toMatch(/\/email$/);
+  });
+
+  it("still asks for an editor that stays open after an answer which a later page overtook (FR-179)", async () => {
+    const go = vi.spyOn(history, "go").mockImplementation(() => {});
+
+    const view = render(
+      <ShellNavigationProvider>
+        <Editor />
+      </ShellNavigationProvider>,
+    );
+
+    const shellIndex = () =>
+      z.object({ coreShellIndex: z.number() }).parse(history.state)
+        .coreShellIndex;
+
+    const pressBack = async () => {
+      const here = shellIndex();
+      go.mockClear();
+      fireEvent.popState(window, { state: { coreShellIndex: here - 1 } });
+      await waitFor(() => expect(go).toHaveBeenCalledExactlyOnceWith(1));
+      fireEvent.popState(window, { state: { coreShellIndex: here } });
+
+      return await view.findByRole("button", { name: "Discard changes" });
+    };
+
+    history.pushState({}, "", "/email");
+    const discard = await pressBack();
+    history.pushState({}, "", "/email?tab=design");
+    go.mockClear();
+    fireEvent.click(discard);
+    expect(go).not.toHaveBeenCalled();
+
+    await expect(pressBack()).resolves.toBeTruthy();
   });
 
   it("does not overwrite a later framework history wrapper during cleanup", () => {

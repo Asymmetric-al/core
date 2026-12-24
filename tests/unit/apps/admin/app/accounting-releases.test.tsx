@@ -827,6 +827,18 @@ describe("AL-1063: the release", () => {
     expect(view.queryByText("Nothing was posted")).toBeNull();
   });
 
+  it("speaks of no earlier request when a colleague released the gifts first with the same reason", async () => {
+    const view = await asking();
+    refuse();
+    answers.review = reviewed(EVERYTHING_RELEASED);
+    answers.list = listed([MADE]);
+    click(view, "Release and post");
+    await view.findByText("Nothing was posted");
+    expect(view.getByText(RELEASE_CHANGED)).toBeTruthy();
+    expect(says(view)).not.toMatch(/went through|The gifts are posted/u);
+    expect(view.queryByRole("form")).toBeNull();
+  });
+
   it("repeats a lost request exactly, and stops when the page shows it was stored", async () => {
     const view = await asking();
     answers.write = lost;

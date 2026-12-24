@@ -21610,6 +21610,12 @@ export type Database = {
           isSetofReturn: true;
         };
       };
+      missionary_partners_with_gifts: {
+        Args: { p_donor_ids: string[] | null };
+        Returns: {
+          donor_id: string;
+        }[];
+      };
       missionary_posted_effective_lines: {
         Args: { p_date_from?: string | null };
         Returns: {

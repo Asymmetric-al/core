@@ -251,7 +251,10 @@ export function useChange<Change, Shown, Answer = void>(
         return;
       }
 
-      if (rules.finalWords && (fate === "earlier" || fate === "stored")) {
+      const earlierWentThrough =
+        fate === "earlier" || (fate === "stored" && sent.unsure);
+
+      if (rules.finalWords && earlierWentThrough) {
         const latest = rules.latest(queryClient);
 
         const earlier = latest === null ? null : earlierIn(rules, sent, latest);

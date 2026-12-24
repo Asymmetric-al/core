@@ -24,7 +24,7 @@ function homeSnapshot(
 ) {
   return {
     ...snapshot,
-    publicPage: {
+    publicPage: snapshot.publicPage && {
       ...snapshot.publicPage,
       socialLinks: jsonObjectSchema.parse(snapshot.publicPage.socialLinks),
     },

@@ -22,6 +22,10 @@
 -- 4. private.bank_statement_repeats: the rows of a file that were here already.
 --    They add no observation, but the file vouches for the one that is there. So
 --    withdrawing a statement withdraws only what no other live statement holds.
+--    When an earlier row counts again, it comes back as a new observation of one
+--    live statement that held it, and the others that held it vouch for that one.
+--    So does a row that gets the bank's own reference from a later file: a
+--    successor with the same facts and that reference, held by the same statements.
 --
 -- When two rows are the same. Only within one bank account, and only:
 --   a. when both carry the bank's own reference, the column the person said is
@@ -88,7 +92,7 @@
 -- stops at its first statement, the row in private.file_kinds, with SQLSTATE 23505
 -- (unique_violation) and changes nothing. Whether the file has committed:
 -- SELECT to_regclass('private.bank_evidence_observations') IS NOT NULL;
--- Down: rollback_20270357357000_al1086_bank_evidence.sql, which refuses while any
+-- Down: rollback_20270357357500_al1086_bank_evidence.sql, which refuses while any
 -- bank account or uploaded statement file exists.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -380,7 +384,7 @@ CREATE TABLE private.bank_statement_repeats (
   row_number INTEGER NOT NULL
     CONSTRAINT bank_statement_repeats_row_check CHECK (row_number >= 1),
   observation_id UUID NOT NULL,
-  PRIMARY KEY (statement_id, row_number, tenant_id),
+  PRIMARY KEY (statement_id, row_number, observation_id, tenant_id),
   CONSTRAINT bank_statement_repeats_once_key
     UNIQUE (observation_id, statement_id, tenant_id),
   CONSTRAINT bank_statement_repeats_statement_fk
@@ -393,7 +397,7 @@ CREATE TABLE private.bank_statement_repeats (
 );
 
 COMMENT ON TABLE private.bank_statement_repeats IS
-  'The rows of a statement that were here already. They add no observation, but the statement vouches for the one that is there (AL-1086).';
+  'The rows of a statement that were here already, or that count again as an observation of another statement. They add no observation, but the statement vouches for the one that is there (AL-1086).';
 
 ALTER TABLE private.tenant_bank_accounts OWNER TO postgres;
 ALTER TABLE private.tenant_bank_accounts ENABLE ROW LEVEL SECURITY;
@@ -665,6 +669,7 @@ $$;
 CREATE FUNCTION private.compare_bank_rows(
   p_tenant_id UUID,
   p_bank_account_id UUID,
+  p_replaces_statement_id UUID,
   p_rows JSONB,
   p_left_out INTEGER[]
 )
@@ -743,10 +748,14 @@ BEGIN
              WHEN known.observation_id IS NULL THEN 'new'
              WHEN (known.bank_date, known.direction, known.amount_minor, known.booking_status,
                    known.description)
-                  IS NOT DISTINCT FROM
+                  IS DISTINCT FROM
                   (r.bank_date, r.direction, r.amount_minor, r.booking_status, r.description)
-               THEN 'already'
-             ELSE 'changed'
+               THEN 'changed'
+             WHEN (r.bank_reference IS NOT NULL AND known.bank_reference IS NULL)
+                  OR (r.bank_reference <> known.bank_reference
+                      AND known.statement_id = p_replaces_statement_id)
+               THEN 'referenced'
+             ELSE 'already'
            END,
            known.observation_id,
            CASE WHEN named.observation_id <> equal.observation_id THEN equal.observation_id END
@@ -875,6 +884,51 @@ AS $$
            pg_catalog.unnest(p_statement_ids), pg_catalog.unnest(p_row_numbers)
          ) AS g(observation_id, restored_from, statement_id, row_number);
 $$;
+
+CREATE FUNCTION private.bank_rows_held_again(
+  p_tenant_id UUID,
+  p_observation_ids UUID[],
+  p_restored_from UUID[]
+)
+RETURNS TABLE (statement_id UUID, row_number INTEGER, observation_id UUID)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+SET plan_cache_mode = 'force_custom_plan'
+SET enable_nestloop = off
+SET jit = off
+AS $$
+  WITH back AS MATERIALIZED (
+    SELECT o.observation_id, o.statement_id, g.restored_from
+      FROM ROWS FROM (
+             pg_catalog.unnest(p_observation_ids), pg_catalog.unnest(p_restored_from)
+           ) AS g(let_go, restored_from)
+      JOIN private.bank_evidence_observations AS o
+        ON o.supersedes_observation_id = g.let_go
+     WHERE o.tenant_id = p_tenant_id
+       AND g.restored_from IS NOT NULL
+  ), held AS MATERIALIZED (
+    SELECT o.observation_id, o.statement_id, o.row_number
+      FROM private.bank_evidence_observations AS o
+     WHERE o.tenant_id = p_tenant_id
+       AND o.statement_id IS NOT NULL
+    UNION ALL
+    SELECT r.observation_id, r.statement_id, r.row_number
+      FROM private.bank_statement_repeats AS r
+     WHERE r.tenant_id = p_tenant_id
+  )
+  SELECT h.statement_id, h.row_number, b.observation_id
+    FROM back AS b
+    JOIN held AS h ON h.observation_id = b.restored_from
+   WHERE h.statement_id <> b.statement_id
+     AND NOT EXISTS (
+       SELECT 1 FROM private.bank_statement_withdrawals AS w
+        WHERE w.tenant_id = p_tenant_id AND w.statement_id = h.statement_id);
+$$;
+
+COMMENT ON FUNCTION private.bank_rows_held_again(UUID, UUID[], UUID[]) IS
+  'The other live statements that held an earlier row which counts again, with the new observation they vouch for now (AL-1086).';
 
 CREATE FUNCTION private.bank_statements_beside(
   p_tenant_id UUID,
@@ -1299,10 +1353,10 @@ REVOKE ALL ON FUNCTION private.current_bank_rows(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.current_bank_rows(UUID, UUID) TO tenant_guard;
 
-ALTER FUNCTION private.compare_bank_rows(UUID, UUID, JSONB, INTEGER[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.compare_bank_rows(UUID, UUID, JSONB, INTEGER[])
+ALTER FUNCTION private.compare_bank_rows(UUID, UUID, UUID, JSONB, INTEGER[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.compare_bank_rows(UUID, UUID, UUID, JSONB, INTEGER[])
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.compare_bank_rows(UUID, UUID, JSONB, INTEGER[]) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.compare_bank_rows(UUID, UUID, UUID, JSONB, INTEGER[]) TO tenant_guard;
 
 ALTER FUNCTION private.bank_rows_let_go(UUID, UUID, UUID[]) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.bank_rows_let_go(UUID, UUID, UUID[])
@@ -1313,6 +1367,11 @@ ALTER FUNCTION private.bank_let_go_list(UUID[], UUID[], UUID[], INTEGER[]) OWNER
 REVOKE ALL ON FUNCTION private.bank_let_go_list(UUID[], UUID[], UUID[], INTEGER[])
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.bank_let_go_list(UUID[], UUID[], UUID[], INTEGER[]) TO tenant_guard;
+
+ALTER FUNCTION private.bank_rows_held_again(UUID, UUID[], UUID[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.bank_rows_held_again(UUID, UUID[], UUID[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.bank_rows_held_again(UUID, UUID[], UUID[]) TO tenant_guard;
 
 ALTER FUNCTION private.bank_statements_beside(UUID, UUID, UUID, DATE, DATE) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.bank_statements_beside(UUID, UUID, UUID, DATE, DATE)
@@ -1652,7 +1711,7 @@ BEGIN
   END IF;
 
   v_rows := private.compare_bank_rows(
-    v_ctx.tenant_id, p_bank_account_id, p_rows, p_left_out);
+    v_ctx.tenant_id, p_bank_account_id, p_replaces_statement_id, p_rows, p_left_out);
 
   IF (SELECT pg_catalog.count(DISTINCT r.observation_id) <> pg_catalog.count(r.observation_id)
         FROM pg_catalog.unnest(v_rows) AS r) THEN
@@ -1701,7 +1760,8 @@ BEGIN
     'new_count', (
       SELECT pg_catalog.count(*) FROM pg_catalog.unnest(v_rows) AS r WHERE r.finding = 'new'),
     'already_count', (
-      SELECT pg_catalog.count(*) FROM pg_catalog.unnest(v_rows) AS r WHERE r.finding = 'already'),
+      SELECT pg_catalog.count(*) FROM pg_catalog.unnest(v_rows) AS r
+       WHERE r.finding IN ('already', 'referenced')),
     'changed_count', (
       SELECT pg_catalog.count(*) FROM pg_catalog.unnest(v_rows) AS r WHERE r.finding = 'changed'),
     'changed_rows', (
@@ -1733,7 +1793,7 @@ BEGIN
               SELECT r.row_number,
                      r.row_number - pg_catalog.row_number() OVER (ORDER BY r.row_number) AS run
                 FROM pg_catalog.unnest(v_rows) AS r
-               WHERE r.finding = 'already'
+               WHERE r.finding IN ('already', 'referenced')
             ) AS k
            GROUP BY k.run
         ) AS together
@@ -1781,6 +1841,7 @@ DECLARE
   v_first DATE;
   v_last DATE;
   v_kept JSONB;
+  v_referenced UUID[];
   v_gone UUID[];
   v_from UUID[];
   v_from_statement UUID[];
@@ -1900,7 +1961,11 @@ BEGIN
     END IF;
 
     v_rows := private.compare_bank_rows(
-      v_ctx.tenant_id, p_bank_account_id, p_rows, p_left_out);
+      v_ctx.tenant_id, p_bank_account_id, p_replaces_statement_id, p_rows, p_left_out);
+
+    v_referenced := ARRAY(
+      SELECT r.observation_id FROM pg_catalog.unnest(v_rows) AS r
+       WHERE r.finding = 'referenced');
 
     IF (SELECT pg_catalog.count(DISTINCT r.observation_id) <> pg_catalog.count(r.observation_id)
           FROM pg_catalog.unnest(v_rows) AS r) THEN
@@ -1970,7 +2035,7 @@ BEGIN
            v_first, v_last, pg_catalog.count(*),
            pg_catalog.count(*) FILTER (WHERE r.finding = 'new'),
            pg_catalog.count(*) FILTER (WHERE r.finding = 'changed'),
-           pg_catalog.count(*) FILTER (WHERE r.finding = 'already'),
+           pg_catalog.count(*) FILTER (WHERE r.finding IN ('already', 'referenced')),
            p_left_out, p_replaces_statement_id, p_accepts_changes,
            v_now, v_ctx.actor_id, v_ctx.assignment_id
       FROM pg_catalog.unnest(v_rows) AS r
@@ -2002,7 +2067,7 @@ BEGIN
            pg_catalog.gen_random_uuid(), 'statement_import', 'observed', r.booking_status,
            r.bank_date, r.direction, r.amount_minor, r.description, r.bank_reference,
            p_command_id, r.row_number, r.row_sha256, r.row_place,
-           CASE WHEN r.finding = 'changed' THEN r.observation_id END,
+           r.observation_id,
            v_now, v_ctx.actor_id, v_ctx.assignment_id
       FROM pg_catalog.unnest(v_rows) AS r
      WHERE r.finding <> 'already'
@@ -2024,7 +2089,11 @@ BEGIN
     )
     SELECT v_ctx.tenant_id, p_command_id, r.row_number, r.observation_id
       FROM pg_catalog.unnest(v_rows) AS r
-     WHERE r.finding = 'already';
+     WHERE r.finding = 'already'
+    UNION ALL
+    SELECT v_ctx.tenant_id, h.statement_id, h.row_number, h.observation_id
+      FROM private.bank_rows_held_again(
+        v_ctx.tenant_id, v_gone || v_referenced, v_from || v_referenced) AS h;
 
     INSERT INTO public.audit_logs (
       tenant_id, user_id, action, resource_type, resource_id, details
@@ -2197,6 +2266,12 @@ BEGIN
       JOIN private.bank_evidence_observations AS o
         ON o.tenant_id = v_ctx.tenant_id
        AND o.observation_id = COALESCE(g.restored_from, g.observation_id);
+
+    INSERT INTO private.bank_statement_repeats (
+      tenant_id, statement_id, row_number, observation_id
+    )
+    SELECT v_ctx.tenant_id, h.statement_id, h.row_number, h.observation_id
+      FROM private.bank_rows_held_again(v_ctx.tenant_id, v_gone, v_from) AS h;
 
     INSERT INTO public.audit_logs (
       tenant_id, user_id, action, resource_type, resource_id, details

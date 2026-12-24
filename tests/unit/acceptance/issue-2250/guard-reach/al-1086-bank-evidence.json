@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-1086: the commands for bank statements and bank activity confirmed by hand read the legal entity, what is wrong with a bank account's label, the rows of a statement compared with what is here and with the other statements of those days, the rows a replaced statement lets go, whether one of them would come back beside the same row, which statement holds the second of two rows that one row of a file matches, the digest of the rows, where a file stands and one page of rows through postgres-owned private invokers. Each answers for the entered organization and writes nothing."
+    "AL-1086: the commands for bank statements and bank activity confirmed by hand read the legal entity, what is wrong with a bank account's label, the rows of a statement compared with what is here and with the other statements of those days, the rows a replaced statement lets go, whether one of them would come back beside the same row, which other statements hold a row that counts again, which statement holds the second of two rows that one row of a file matches, the digest of the rows, where a file stands and one page of rows through postgres-owned private invokers. Each answers for the entered organization and writes nothing."
   ],
   "entries": [
     "private.bank_account_text_problem(text,text,text) EXECUTE",
@@ -10,12 +10,13 @@
     "private.bank_let_go_list(uuid[],uuid[],uuid[],integer[]) EXECUTE",
     "private.bank_row_here_twice(uuid,uuid,private.compared_bank_row[],uuid[]) EXECUTE",
     "private.bank_rows_come_back(uuid,private.compared_bank_row[],uuid[]) EXECUTE",
+    "private.bank_rows_held_again(uuid,uuid[],uuid[]) EXECUTE",
     "private.bank_rows_let_go(uuid,uuid,uuid[]) EXECUTE",
     "private.bank_rows_sha256(jsonb,integer[]) EXECUTE",
     "private.bank_statement_overlaps(uuid,uuid,uuid,private.compared_bank_row[],date,date) EXECUTE",
     "private.bank_statement_standing(uuid,uuid,text,text,uuid,uuid[]) EXECUTE",
     "private.bank_statements_beside(uuid,uuid,uuid,date,date) EXECUTE",
-    "private.compare_bank_rows(uuid,uuid,jsonb,integer[]) EXECUTE",
+    "private.compare_bank_rows(uuid,uuid,uuid,jsonb,integer[]) EXECUTE",
     "private.current_bank_rows(uuid,uuid) EXECUTE"
   ]
 }

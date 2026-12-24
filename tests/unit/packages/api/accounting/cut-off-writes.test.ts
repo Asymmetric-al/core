@@ -88,14 +88,15 @@ describe("AL-3702: what a write that failed in the database says", () => {
   };
 
   it.each(WRITES)(
-    "says that nothing was saved when %s ran out of time and was rolled back",
+    "says that this try saved nothing when %s ran out of time and was rolled back",
     async (_name, post, body, command) => {
       code = "57014";
       await expect(answerOf(post, body)).resolves.toMatchObject({
         status: 409,
         body: {
           code: "not_saved",
-          error: "This couldn’t be finished, so nothing was saved. Try again.",
+          error:
+            "This try couldn’t be finished and saved nothing. Check the page, then try again.",
         },
       });
       expect(called).toStrictEqual([command]);
