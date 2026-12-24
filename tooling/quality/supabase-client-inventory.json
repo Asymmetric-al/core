@@ -129,7 +129,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 151,
+    "line": 154,
     "column": 1,
     "kind": "wrapper",
     "name": "openSession",
@@ -138,7 +138,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 152,
+    "line": 155,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -147,7 +147,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 361,
+    "line": 364,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -156,7 +156,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 621,
+    "line": 624,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -165,7 +165,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 720,
+    "line": 772,
     "column": 27,
     "kind": "call",
     "name": "openCoreSession",
@@ -174,7 +174,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 858,
+    "line": 910,
     "column": 27,
     "kind": "call",
     "name": "openCoreSession",
@@ -192,7 +192,7 @@
   {
     "file": "apps/admin/src/cms/tenancy/core-session.ts",
     "scope": "production",
-    "line": 35,
+    "line": 37,
     "column": 1,
     "kind": "wrapper",
     "name": "createDefaultCoreSessionClient",
@@ -201,7 +201,7 @@
   {
     "file": "apps/admin/src/cms/tenancy/core-session.ts",
     "scope": "production",
-    "line": 40,
+    "line": 42,
     "column": 10,
     "kind": "factory",
     "name": "createServerClient",
@@ -211,7 +211,7 @@
   {
     "file": "apps/admin/src/cms/tenancy/core-session.ts",
     "scope": "production",
-    "line": 72,
+    "line": 74,
     "column": 1,
     "kind": "wrapper",
     "name": "openCoreSession",
@@ -220,7 +220,7 @@
   {
     "file": "apps/admin/src/cms/tenancy/core-session.ts",
     "scope": "production",
-    "line": 103,
+    "line": 105,
     "column": 18,
     "kind": "call",
     "name": "createDefaultCoreSessionClient",
@@ -11023,7 +11023,7 @@
   {
     "file": "tests/unit/cms/publish-endpoints.test.ts",
     "scope": "test",
-    "line": 191,
+    "line": 226,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",

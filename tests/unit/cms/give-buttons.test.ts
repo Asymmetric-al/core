@@ -119,6 +119,8 @@ describe("FR-80: a page's Give buttons lead to a place that exists, the same in 
       for (const [label, href] of [
         ["Give", "/about"],
         ["Donate", "/give"],
+        ["give", "/give"],
+        ["GIVE", "/give"],
         ["Give monthly", "https://example.org/monthly"],
       ] as const) {
         const both = [href, href];
