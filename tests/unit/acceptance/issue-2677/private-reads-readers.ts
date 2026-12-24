@@ -316,6 +316,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     new RegExp(fixtureIds.entity),
   ),
   read("member_care_directory_rows", organization, ["care"], WORKER_PHOTO),
+  read("missionary_monthly_support", "", ["worker"], NOT_ZERO),
   read("missionary_own_donor_activities", list("donorRecord"), ["worker"]),
   read("missionary_own_follower_requests", "", ["worker"]),
   read("missionary_own_legacy_adjustments", list("legacyDonation"), ["worker"]),

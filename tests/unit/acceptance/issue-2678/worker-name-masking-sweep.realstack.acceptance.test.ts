@@ -790,6 +790,10 @@ const SERVES_NO_WORKER_NAME = {
     "a donor's name",
   "public.missionary_own_follower_requests()": "donors' names",
   "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
+  "public.missionary_monthly_support(uuid[])":
+    "counts, amounts and donor ids; no name of anyone",
+  "private.worker_monthly_lines(uuid,uuid)":
+    "donor and commitment ids, amounts, standings and currencies; only its owner runs it",
   "public.missionary_own_tasks()": "donors' names",
   "public.missionary_workspace_follower_request_write(uuid,uuid,text,uuid,text,text)":
     "a donor's name",
