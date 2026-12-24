@@ -876,6 +876,11 @@ const SERVES_NO_WORKER_NAME = {
     "releases with their totals, and the login name of the staff member who released each (AL-1063, to be decided with FR-124)",
   "tenant_guard.read_accounting_release(uuid,uuid,uuid)":
     "one release: gifts by date, amount and id, accounts, the names of funds that have no worker, and the login name of the staff member who released it (AL-1063, to be decided with FR-124)",
+  "tenant_guard.read_accounting_report(uuid,uuid,date,date)":
+    "figures, accounts, board designations and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
+  "tenant_guard.read_accounting_report_lines(uuid,uuid,date,uuid,bigint,date,date,text[],uuid,uuid,text,text,uuid,integer)":
+    "entry lines, accounts and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
+  "tenant_guard.read_accounting_report_gaps(uuid,uuid,date)": "counts",
   "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid)":
     "ids and a number",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":

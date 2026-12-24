@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-3702: the command for what the reports of Native books may be missing counts the gifts that are not released yet through one postgres-owned definer, because the guard does not read which donor or fund a gift names. It refuses another organization than the one entered, returns one number and writes nothing."
+  ],
+  "entries": [
+    "private.accounting_gifts_not_released(uuid,uuid,date,date) EXECUTE"
+  ]
+}

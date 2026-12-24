@@ -538,6 +538,12 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the gifts of one month that can go into a legal entity's books and why the others can't, by date, amount and contribution ID, never a donor's name",
   read_accounting_releases:
     "the releases to a legal entity's books, with totals, who released each and why, never a gift",
+  read_accounting_report:
+    "the balances and activity of a legal entity's books by account, fund and month range, and what its board set aside, never a donor, a worker or a gift",
+  read_accounting_report_gaps:
+    "counts of what a legal entity's books still wait for, never which gifts",
+  read_accounting_report_lines:
+    "the entry lines behind one figure of a legal entity's books, with dates, accounts, funds and amounts, never a reason, a donor or a gift",
   read_contribution_approval_policy:
     "who approves refunds and corrections, and above which amount",
   read_field_accounts_doorway:

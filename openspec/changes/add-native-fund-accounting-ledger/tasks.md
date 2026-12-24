@@ -195,7 +195,11 @@ Needs the bank statement import (#1086).
 ## 9. Reports and the auditor's export
 
 - [ ] 9.1 Produce the trial balance, Financial Position and Activities by Fund.
-- [ ] 9.2 Open any figure down to its sources.
+      All three are built and tested as working reports; without the hard close of
+      3.1 none of them can be more.
+- [ ] 9.2 Open any figure down to its sources. Every figure of these three opens
+      its lines, and a line opens its entry; the way from an entry to its gift
+      comes with the gifts of group 5.
 - [ ] 9.3 Export a closed year for the auditor, with the same result each time.
       Decide what it shows of a region beside a Fund of one worker.
 

@@ -579,6 +579,12 @@ const reportLinesScopeSchema = scopeSchema.extend({
   afterOrdinal: wholeNumber.optional(),
 });
 
+const isWholePlace = ({
+  afterEntryId,
+  afterOrdinal,
+}: z.infer<typeof reportLinesScopeSchema>) =>
+  (afterEntryId === undefined) === (afterOrdinal === undefined);
+
 const previewCommandSchema = z.object({ entry: askedEntrySchema });
 
 const postingCommandSchema = previewCommandSchema.extend({
@@ -1706,7 +1712,7 @@ export function createAccountingOperationsService(
     ): Promise<ReportPartResult<{ page: ReportLines }>> {
       const scope = reportLinesScopeSchema.safeParse(input);
 
-      if (!scope.success) {
+      if (!scope.success || !isWholePlace(scope.data)) {
         return NOT_FOUND;
       }
 

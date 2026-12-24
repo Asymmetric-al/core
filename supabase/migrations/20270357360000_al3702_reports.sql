@@ -1,4 +1,3 @@
--- EXPAND-EXCEPTION: The function REVOKEs clear default PUBLIC grants on new functions. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-3702
 -- AL-3702 (native fund accounting, tasks 9.1 and 9.2): the figures of the first
 -- three reports of the books kept in Asym (trial balance, financial position,
 -- activities by Fund), and the lines behind each figure.

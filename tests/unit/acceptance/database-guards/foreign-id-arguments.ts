@@ -218,6 +218,19 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_accounting_entries.period_start":
       "private.accounting_entries:entry_date",
     "read_accounting_entry.entry_id": "private.accounting_entries",
+    "read_accounting_report.first_month":
+      "private.accounting_entries:entry_date",
+    "read_accounting_report.last_month":
+      "private.accounting_entries:entry_date",
+    "read_accounting_report_gaps.last_month":
+      "private.accounting_entries:entry_date",
+    "read_accounting_report_lines.after_entry_id": "private.accounting_entries",
+    "read_accounting_report_lines.chart_entry_id":
+      "private.accounting_accounts:account_id",
+    "read_accounting_report_lines.fund_id": "public.funds",
+    "read_accounting_report_lines.last_month":
+      "private.accounting_entries:entry_date",
+    "read_accounting_report_lines.mark_entry_id": "private.accounting_entries",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
     "change_membership_role.membership_id": "staff membership",
     "confirm_worker_security_level.expected_level": "new worker:security_level",
@@ -484,6 +497,13 @@ const VALUES = new Map<string, Json>(
     "change_accounting_period.action": "reopen_to_open",
     "change_accounting_period.expected_revision": 1,
     "post_accounting_entry.preview_sha256": "a".repeat(64),
+    "read_accounting_report_lines.after_ordinal": 1,
+    "read_accounting_report_lines.chart_roles": null,
+    "read_accounting_report_lines.donor_restriction": null,
+    "read_accounting_report_lines.expense_function": null,
+    "read_accounting_report_lines.first_day": null,
+    "read_accounting_report_lines.last_day": null,
+    "read_accounting_report_lines.mark_entries": 1,
     "checkout_giving_config.surface": "website",
     "complete_eve_replay_artifact.content_type": "application/json",
     "complete_eve_replay_artifact.sha256": "a".repeat(64),

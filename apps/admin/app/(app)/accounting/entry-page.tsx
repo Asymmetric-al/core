@@ -58,7 +58,7 @@ function Corrections({
   entry: EntryDetail;
   canManage: boolean;
   onOpen: (entryId: string) => void;
-  onCorrect: (writing: Writing) => void;
+  onCorrect?: (writing: Writing) => void;
 }) {
   const { correctsEntryId, correctedBy } = entry;
 
@@ -100,7 +100,7 @@ function Corrections({
               : "Open the correction"}
           </Button>
         ) : null}
-        {canManage && !correctedBy ? (
+        {canManage && onCorrect && !correctedBy ? (
           <>
             <Button
               variant="outline"
@@ -135,14 +135,16 @@ export function EntryPage({
   onOpen,
   onCorrect,
   onBack,
+  backLabel = "Back to all entries",
 }: {
   legalEntityId: string;
   entryId: string;
   justPosted: boolean;
   canManage: boolean;
   onOpen: (entryId: string) => void;
-  onCorrect: (writing: Writing) => void;
+  onCorrect?: (writing: Writing) => void;
   onBack: () => void;
+  backLabel?: string;
 }) {
   const headingId = useId();
   const { entry, failed, retry } = useEntry({ legalEntityId }, entryId);
@@ -155,7 +157,7 @@ export function EntryPage({
         className="self-start"
         onClick={onBack}
       >
-        Back to all entries
+        {backLabel}
       </Button>
       {justPosted ? (
         <Alert role="status">
