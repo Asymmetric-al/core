@@ -56,7 +56,7 @@ import type { Org } from "./chart-of-accounts-harness";
 import { confirmNativePolicy, rowsOf } from "./native-books-harness";
 import { POSTING_MIGRATION, sqlOf } from "./posted-gifts-harness";
 
-const MIGRATION = "20270357352200_al3702_expense_function.sql";
+const MIGRATION = "20270357352695_al3702_expense_function.sql";
 
 const APPLIED = { outcome: "applied" };
 
@@ -428,12 +428,11 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
         assert.ok(Array.isArray(listed?.expenses));
         expect(
           readRows(listed.expenses)
-            .map(
-              (one) =>
-                `${readText(one.expense_function)} ${readText(one.activity_region)}`,
+            .map((one) =>
+              JSON.stringify([one.expense_function, one.activity_region]),
             )
             .toSorted(),
-        ).toEqual(pairs.map((pair) => pair.join(" ")).toSorted());
+        ).toEqual(pairs.map((pair) => JSON.stringify(pair)).toSorted());
       });
     });
 

@@ -767,6 +767,10 @@ const NOT_CALLED = {
     "reached only through checkout_giving_config and the two web_studio readers that return no name; names a worker only through private.worker_published_name, swept here",
   "private.giving_config_for(uuid,jsonb,uuid)":
     "reached only through checkout_giving_config",
+  "public.preview_worker_restriction(uuid,text,text,boolean)":
+    "needs a live page the restriction would take down; staff who may restrict publication only, with the legal name withheld; issue-2680/restriction-preview.realstack covers two workers and two organizations",
+  "public.worker_withdrawn_pages(uuid)":
+    "needs a page a restriction took down; staff who may restrict publication only, with the legal name withheld; issue-2680/restriction-preview.realstack covers two workers and two organizations",
   "public.read_public_worker_frame(text,text,uuid)":
     "needs a published Site release admitted for a host; issue-2680/public-frames.realstack covers restricted and high-risk workers",
   "public.read_public_project_frame(text,text,uuid)":
@@ -809,6 +813,8 @@ const SERVES_NO_WORKER_NAME = {
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
   "public.read_public_site(text)": "a Site's name",
+  "public.site_pages_withdrawn_for_safety()":
+    "document ids, a date and whether worker safety still holds the document back",
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",
@@ -825,6 +831,8 @@ const SERVES_NO_WORKER_NAME = {
   "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
   "public.missionary_monthly_support(uuid[])":
     "counts, amounts and donor ids; no name of anyone",
+  "private.worker_recurring_lines(uuid,uuid)":
+    "line and commitment ids; no name of anyone",
   "private.worker_monthly_lines(uuid,uuid)":
     "donor and commitment ids, amounts, standings and currencies; only its owner runs it",
   "public.missionary_own_tasks()": "donors' names",
@@ -866,6 +874,8 @@ const SERVES_NO_WORKER_NAME = {
     "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":
     "an entry that is stored nowhere, and the names of funds that have no worker (funds_missionary_kind_check)",
+  "private.native_shared_cost_left(uuid,uuid,bigint,date)":
+    "shared costs not yet divided, their accounts, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_periods(uuid,uuid)":
     "months, the login name of the staff member who closed or reopened each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_release_review(uuid,uuid,date,uuid)":
@@ -891,6 +901,16 @@ const SERVES_NO_WORKER_NAME = {
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
     "accounting policy versions and the login name of the staff member who confirmed each (develop, to be decided with FR-124)",
+  "tenant_guard.sealed_care_case(uuid,uuid,integer)":
+    "the worker's id, and the login names of the care staff on the case and of the authors of its notes, as every care note names its author",
+  "tenant_guard.sealed_care_case_log(uuid,uuid,timestamp with time zone,uuid)":
+    "the login names of the care staff who opened or changed the case",
+  "tenant_guard.sealed_care_people(uuid,uuid)":
+    "the login names of the care staff a lead can add to the case",
+  "tenant_guard.sealed_care_reviews(uuid)":
+    "the login name of the care staff member who used emergency access",
+  "tenant_guard.add_sealed_care_entry(uuid,uuid,uuid,text,integer)":
+    "an id and a number; it stores the login name of the note's author",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
   "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",
   "tenant_guard.tenant_site_settings_v2(uuid)": "the organization's brand name",

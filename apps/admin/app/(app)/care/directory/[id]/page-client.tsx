@@ -50,6 +50,7 @@ import {
   PersonnelProfile,
   PersonnelProfileActions,
 } from "@/features/mission-control/care/components/PersonnelProfile";
+import { WorkerEmergencyBanner } from "@/features/mission-control/care/components/sealed-care/emergency-access";
 import {
   useMemberCareDetailQuery,
   useMemberCareHistory,
@@ -312,32 +313,38 @@ function CareProfileContent({ id }: { id: string }) {
       density="compact"
       actions={<PersonnelProfileActions personnel={personnel} />}
     >
-      <div className="grid items-start gap-6 xl:grid-cols-3">
-        <div className="flex min-w-0 flex-col gap-6 xl:col-start-3 xl:row-start-1">
-          <CareDetailsCard
-            personnel={personnel}
-            activities={activities}
-            requirements={requirements}
-            moreSchedules={history.requirements.hasMore}
-            openGoalCount={data.openGoalCount}
-          />
-          <div className="hidden xl:block">
+      <div className="flex flex-col gap-6">
+        <WorkerEmergencyBanner personnelId={id} />
+        <div className="grid items-start gap-6 xl:grid-cols-3">
+          <div className="flex min-w-0 flex-col gap-6 xl:col-start-3 xl:row-start-1">
+            <CareDetailsCard
+              personnel={personnel}
+              activities={activities}
+              requirements={requirements}
+              moreSchedules={history.requirements.hasMore}
+              openGoalCount={data.openGoalCount}
+            />
+            <div className="hidden xl:block">
+              <CareAssignmentCard personnel={personnel} />
+            </div>
+          </div>
+          <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-start-1">
+            <PersonnelProfile
+              personnel={personnel}
+              activities={activities}
+              privateNotes={[
+                ...data.privateNotes,
+                ...history.privateNotes.items,
+              ]}
+              goals={[...data.goals, ...history.goals.items]}
+              requirements={requirements}
+              history={history}
+              partialNeeds={Boolean(data.next.goals ?? data.next.requirements)}
+            />
+          </div>
+          <div className="min-w-0 xl:hidden">
             <CareAssignmentCard personnel={personnel} />
           </div>
-        </div>
-        <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-start-1">
-          <PersonnelProfile
-            personnel={personnel}
-            activities={activities}
-            privateNotes={[...data.privateNotes, ...history.privateNotes.items]}
-            goals={[...data.goals, ...history.goals.items]}
-            requirements={requirements}
-            history={history}
-            partialNeeds={Boolean(data.next.goals ?? data.next.requirements)}
-          />
-        </div>
-        <div className="min-w-0 xl:hidden">
-          <CareAssignmentCard personnel={personnel} />
         </div>
       </div>
     </PageShell>
@@ -352,5 +359,5 @@ export default function CareProfilePage() {
     return <CareNoAccessState title="Care profile" />;
   }
 
-  return <CareProfileContent id={id} />;
+  return <CareProfileContent key={id} id={id} />;
 }

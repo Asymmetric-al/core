@@ -8,6 +8,7 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { ChevronLeft } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 
+import { WithdrawnPages } from "./restriction-pages";
 import { AliasCheckFailed, AliasWarningNotice } from "./worker-alias";
 import {
   ConfirmLevelDialog,
@@ -114,6 +115,7 @@ function WorkerControls({
           <InviteDialog worker={worker} />
         ) : null}
       </div>
+      <WithdrawnPages assignmentId={worker.assignmentId} />
       <RestrictionEffects />
     </section>
   );

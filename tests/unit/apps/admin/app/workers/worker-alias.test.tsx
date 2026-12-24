@@ -125,6 +125,10 @@ beforeEach(() => {
       return Response.json({ user: null });
     }
 
+    if (url.endsWith("/restrict/preview") || url.endsWith("/withdrawn-pages")) {
+      return Response.json({ count: 0, pages: [] });
+    }
+
     if (init?.method === "POST") {
       posts.push({
         path: url,

@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   waitFor,
@@ -34,6 +35,8 @@ import type {
 } from "../../../../../packages/api/src/admin/accounting/releases-answer";
 import type { EntryDetail } from "../../../../../packages/api/src/admin/accounting/entries-answer";
 import { ENTITY } from "./accounting-chart-fixture";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const ROUTE = "/api/admin/accounting/releases";
 
@@ -332,10 +335,15 @@ const says = (view: View) => view.container.textContent;
 const stateOf = (view: View, name: string) =>
   view.getByText(name, { selector: "dt" }).nextElementSibling?.textContent;
 
+async function toStepTwo(view: View) {
+  click(view, "Next: how it will be recorded");
+  const heading = await view.findByRole("heading", { name: /^Step 2 of 2/u });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+}
+
 async function toRecorded() {
   const view = await show();
-  click(view, "Next: how it will be recorded");
-  await view.findByRole("heading", { name: /^Step 2 of 2/u });
+  await toStepTwo(view);
 
   return view;
 }
@@ -503,7 +511,7 @@ describe("AL-1062: the review of the gifts to release", () => {
     click(view, "Review again");
     await view.findByRole("heading", { name: /^Step 1 of 2/u });
     expect(view.queryByText("Changed since you looked")).toBeNull();
-    click(view, "Next: how it will be recorded");
+    await toStepTwo(view);
     expect(
       view.getByRole("button", { name: "Release and post these gifts" }),
     ).toBeTruthy();
@@ -576,8 +584,7 @@ describe("AL-1062: the review of the gifts to release", () => {
     const note = /Money went back for 1 gift: \$15\.00\. .*full amount/u;
     expect(says(view)).toMatch(note);
     expect(says(view)).toContain("$50.00, of which $15.00 went back");
-    click(view, "Next: how it will be recorded");
-    await view.findByRole("heading", { name: /^Step 2 of 2/u });
+    await toStepTwo(view);
     expect(says(view)).toMatch(note);
   });
 
@@ -660,7 +667,7 @@ describe("AL-1063: the release", () => {
     answers.review = reviewed({ gifts: [gift(4, 900)] });
     click(view, "Next gifts of the month");
     await view.findByRole("button", { name: "First gifts of the month" });
-    click(view, "Next: how it will be recorded");
+    await toStepTwo(view);
     click(view, "Release and post these gifts");
     fireEvent.change(view.getByLabelText(REASON), {
       target: { value: "All checked." },

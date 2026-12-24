@@ -18,4 +18,4 @@ The migration replaces one standing function with the same owner, mode and grant
 
 No request role reads `private.accounting_period_changes`, the service role included. The trigger function is a definer and nobody may call it: it refuses, for every role that writes, a row that does not follow from the rows before it.
 
-`private.native_period_admission` is the one question a posting to Native books asks about its date. The entries of `20270357350000` call it.
+`private.native_period_admission` is the one question a posting to Native books asks about its date. The entries of `20270357352660` call it.

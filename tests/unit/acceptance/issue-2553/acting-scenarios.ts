@@ -1208,6 +1208,7 @@ export function describeAuthorityAnswers() {
         phase12.grant(personId, "imports.view", { tenantId, endsAt: NOW });
 
         const carrier = createActingPersonCarrier({
+          openRecords: () => undefined,
           access: phase12.ports,
           readAuthority: async () => await Promise.resolve(undefined),
         });

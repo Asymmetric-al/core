@@ -209,16 +209,17 @@ export const label = (count: number) => \`\${count} of twenty rows\`;`),
 });
 
 describe("#2545 wrapper shape", () => {
-  it("calls withOperation with an inline handler that takes four fields", () => {
+  it("calls withOperation with an inline handler that takes five fields", () => {
     expect(wrapperCallProblems(read(WRAPPER))).toEqual([]);
   });
 
   it.each([
     "withOperation(handler);",
     "withOperation(async (context) => handler(context));",
-    "withOperation(async ({ auth, request, requestId, audit, sessionClient }) => {});",
-    "withOperation(async ({ auth, request, requestId, audit }, routeContext) => {});",
-    "withPlatformOperation(async ({ auth, request, requestId, audit }) => {});",
+    "withOperation(async ({ auth, request, requestId, audit, sessionClient, isPlatformOperator }) => {});",
+    "withOperation(async ({ auth, request, requestId, audit }) => {});",
+    "withOperation(async ({ auth, request, requestId, audit, sessionClient }, routeContext) => {});",
+    "withPlatformOperation(async ({ auth, request, requestId, audit, sessionClient }) => {});",
   ])("refuses %s", (text) => {
     expect(wrapperCallProblems(text)).not.toEqual([]);
   });

@@ -223,38 +223,6 @@ export function getGiftTypeIcon(type: string | undefined) {
   }
 }
 
-export function getPaymentMethodIcon(method: string | undefined) {
-  if (!method) {
-    return null;
-  }
-
-  switch (method) {
-    case "card": {
-      return <CreditCard className="size-4 text-muted-foreground" />;
-    }
-
-    case "Online": {
-      return <CreditCard className="size-4 text-info" />;
-    }
-
-    case "Check": {
-      return <Mail className="size-4 text-muted-foreground" />;
-    }
-
-    case "Cash": {
-      return <DollarSign className="size-4 text-success" />;
-    }
-
-    case "Bank Transfer": {
-      return <Building2 className="size-4 text-primary" />;
-    }
-
-    default: {
-      return null;
-    }
-  }
-}
-
 export function getTagVariant(tagId: string): StatusBadgeVariant {
   return AVAILABLE_TAGS.find((tag) => tag.id === tagId)?.variant ?? "secondary";
 }
