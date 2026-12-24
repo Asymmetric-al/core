@@ -4,6 +4,7 @@ import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.share
 import {
   act,
   cleanup,
+  fireEvent,
   render as renderView,
   screen,
 } from "@testing-library/react";
@@ -455,6 +456,25 @@ describe("one way to build an address", () => {
     });
     expect(nav.prefetch).toHaveBeenCalledWith(`${prefix}/tasks`);
     expect(nav.back).toHaveBeenCalledWith();
+  });
+
+  it("AL-2671: prefixes a link to a place on a page too, and leaves its press to the browser", async () => {
+    const { TenantDocument, TenantFragmentLink } = await load();
+
+    render(
+      <TenantDocument scope={scopeA}>
+        <TenantFragmentLink href="/#support-our-ministry">
+          Give
+        </TenantFragmentLink>
+      </TenantDocument>,
+    );
+
+    const link = screen.getByText("Give");
+    expect(link.getAttribute("href")).toBe(
+      `${scopeA.addressPrefix}#support-our-ministry`,
+    );
+    expect(fireEvent.click(link)).toBe(true);
+    expect(nav.push).not.toHaveBeenCalled();
   });
 
   it("leaves addresses alone outside a tenant document", async () => {

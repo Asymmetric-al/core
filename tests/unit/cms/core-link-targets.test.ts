@@ -32,3 +32,35 @@ describe("AL-2680 WP7 3b items 12 and 17: one reading of a link on the organizat
     ).toBe("site.local");
   });
 });
+
+describe("AL-2671: the page address a visitor opens with a link on this Site", () => {
+  const siteHosts = new Set(["hope.example"]);
+
+  it.each([
+    ["/team", "/team"],
+    ["/team/?utm_source=web#staff", "/team"],
+    ["https://hope.example/team", "/team"],
+    ["https://HOPE.example:443/in-asia/jl", "/in-asia/jl"],
+    ["https:/team", "/team"],
+    ["/", "/"],
+    ["/home", "/"],
+    ["/index", "/"],
+    ["/Team", "/Team"],
+    ["/Home", "/Home"],
+    ["/in-asia/JL", "/in-asia/JL"],
+    ["https://hope.example/Team", "/Team"],
+    ["/en/team", "/en/team"],
+    ["https://second.example/team", null],
+    ["https://www.asymmetric.al/pricing", null],
+    ["#staff", null],
+    ["/checkout?fund_id=1", null],
+    ["/Checkout", null],
+    ["/funds/clean-water", null],
+    ["/not a page", null],
+    ["mailto:office@hope.example", null],
+    ["", null],
+    [null, null],
+  ])("%j opens %j", (href, address) => {
+    expect(designations.readLinkedPageAddress(href, siteHosts)).toBe(address);
+  });
+});

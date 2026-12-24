@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { toJsonObject } from "@asym/database/types";
+
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
@@ -66,6 +68,10 @@ const SAMPLE_STATUS: Status = {
   discard_at: null,
   discarded: false,
   purge_problem: null,
+  source: "legacy-1",
+  created_at: "2026-12-22T10:00:00Z",
+  legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
+  reversal: null,
 };
 
 const SAMPLE_UPLOAD: Upload = {
@@ -138,6 +144,14 @@ function fakeRpcClient(
   });
 
   return { rpc, client };
+}
+
+function createFakeStatusClient(answers: JsonObject[]) {
+  return {
+    client: createFakeSupabaseClient(async () =>
+      Response.json(answers.shift()),
+    ),
+  };
 }
 
 describe("WP13 lane 0 import RPC ports and argument builders", () => {
@@ -295,6 +309,62 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
     ).resolves.toEqual(SAMPLE_STATUS);
 
     expect(fake.rpc).toHaveBeenCalledTimes(7);
+  });
+
+  it("keeps a row's explanation and a reversal's counts, and reads an answer from before they existed", async () => {
+    const answers: JsonObject[] = [];
+    const { client } = createFakeStatusClient(answers);
+    const api = humanImports(client);
+
+    const read = () =>
+      api.read_import_batch({ p_batch_id: BATCH_ID, p_after: 0 });
+
+    const explained = {
+      ...SAMPLE_STATUS,
+      state: "reversed" as const,
+      errors: [
+        {
+          row_no: 5,
+          code: "allocation_sum",
+          detail: {
+            field: "amount",
+            reason: "lines_differ",
+            value: "1000",
+            total: "900",
+          },
+        },
+        { row_no: 6, code: "invalid_json", detail: null },
+      ],
+      reversal: {
+        people_archived: 2,
+        people_kept: 1,
+        gifts_stay: 1,
+        funds_stay: 0,
+      },
+    };
+
+    const {
+      source: _source,
+      created_at: _createdAt,
+      legal_entities: _legalEntities,
+      reversal: _reversal,
+      ...earlier
+    } = SAMPLE_STATUS;
+
+    answers.push(toJsonObject(explained), {
+      ...toJsonObject(earlier),
+      errors: [{ row_no: 5, code: "allocation_sum" }],
+    });
+
+    await expect(read()).resolves.toEqual(explained);
+    await expect(read()).resolves.toEqual({
+      ...earlier,
+      errors: [{ row_no: 5, code: "allocation_sum", detail: null }],
+      source: null,
+      created_at: null,
+      legal_entities: {},
+      reversal: null,
+    });
   });
 
   it("forwards all four WorkerImports methods, handles null claims, and wraps RPC errors", async () => {
