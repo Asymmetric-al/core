@@ -133,9 +133,10 @@ is emptied, so page code needs no check of its own
 ([ADR 0011](../../../packages/auth/docs/adr/0011-document-scope-guards.md),
 decision 9).
 
-When a session expires, is revoked or can no longer be renewed on a page that
-holds unsaved typing, the page is covered rather than wiped until the same person
-signs in again. Meanwhile an
+When a session expires on a page that holds unsaved typing, the page is covered
+rather than wiped until the same person signs in again. The same holds when the
+sign-in service ends the session of a login that never was staff. A revoked staff
+session wipes the page. While a page is covered, an
 `ownApiFetch` read waits and is sent after the return, and a write answers `401`
 without being sent, so page code must let the person save again and must never
 repeat a write by itself, neither with a timer nor from a queue (decision 10

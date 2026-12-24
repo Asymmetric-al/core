@@ -87,7 +87,7 @@ The server MUST decide whether an assignment is live. A failed read, an unreacha
 
 ### Requirement: Typed Work Survives An Expired Session For The Same Person Only
 
-When a session ends by its Core time limit, or because the sign-in service says it is gone or refuses to renew it, a page of Mission Control, Web Studio, the missionary workspace or the donor portal that holds unsaved typing MUST cover its content and keep the typing. It MUST show it again only after the server confirms that the person now signed in still holds the page's live assignment. A change that met the end, or still waited then, MUST NOT be sent by itself after the return.
+When a session ends by its Core time limit, or the sign-in service ends one whose login never was staff, a page of Mission Control, Web Studio, the missionary workspace or the donor portal that holds unsaved typing MUST cover its content and keep the typing. It MUST show it again only after the server confirms that the person now signed in still holds the page's live assignment. A change that met the end, or still waited then, MUST NOT be sent by itself after the return.
 
 #### Scenario: The same person signs in again
 
@@ -96,11 +96,11 @@ When a session ends by its Core time limit, or because the sign-in service says 
 - **THEN** the page shows the note as they left it, with the cursor where it was
 - **AND** saving it once records it once
 
-#### Scenario: A login without a time limit
+#### Scenario: A login that never was staff
 
-- **GIVEN** a donor or a missionary whose login has no staff membership, and so no Core time limit, has typed half a message
-- **WHEN** the sign-in service answers that their session was revoked, or refuses to renew it
-- **THEN** the page is covered and keeps the typing, as a staff page is
+- **GIVEN** a donor or a missionary whose login never had a staff membership, and so has no Core time limit, has typed half a message
+- **WHEN** the sign-in service answers that their session was revoked, while the session's token is still valid
+- **THEN** the page is covered and keeps the typing, as a staff page is when it expires
 - **AND** it shows the typing again after the same person signs in again
 
 #### Scenario: The sign-in service gives no answer
@@ -138,6 +138,35 @@ When a session ends by its Core time limit, or because the sign-in service says 
 - **WHEN** the session ends before that save is answered and the same person signs in again
 - **THEN** the post is not published
 - **AND** the page says that the last change may not have been saved
+
+### Requirement: A Revoked Staff Session Keeps Nothing On The Page
+
+When the sign-in service says that a session is gone, the typing MUST be kept only if the database confirms, for that session's own token while it is still valid, that the login never had a staff membership. In every other case the page MUST be removed with what was typed on it. The browser MUST NOT be able to change this answer.
+
+#### Scenario: A staff session is revoked
+
+- **GIVEN** a staff member has typed half a note
+- **WHEN** their session is revoked, or the sign-in service refuses to renew it
+- **THEN** the page is removed and the typing with it
+- **AND** the typing does not come back when the same person signs in again
+
+#### Scenario: A login that is staff and missionary
+
+- **GIVEN** a login that has a staff membership holds unsaved typing in the missionary workspace or the donor portal
+- **WHEN** its session is revoked
+- **THEN** the page is removed, as in Mission Control
+
+#### Scenario: Staff access was taken away together with the session
+
+- **GIVEN** a person's staff membership ends, or their organization is suspended
+- **WHEN** their session is revoked at the same time
+- **THEN** the page is removed
+
+#### Scenario: Nothing proves whose session it was
+
+- **GIVEN** a page holds unsaved typing and the sign-in service says that its session is gone
+- **WHEN** the session's token has run out, or the database gives no answer
+- **THEN** the page is removed, for a donor and a missionary as well
 
 ### Requirement: A Covered Page Takes No Input
 

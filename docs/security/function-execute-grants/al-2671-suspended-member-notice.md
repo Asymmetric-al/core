@@ -1,4 +1,4 @@
-## AL-2671 FR-130 and FR-155 two answers about the signed-in person
+## AL-2671 the suspended member notice (FR-130) and typed work after a revoked session (FR-155)
 
 | Function                                              | Security | EXECUTE grantees (exact)            |
 | ----------------------------------------------------- | -------- | ----------------------------------- |
