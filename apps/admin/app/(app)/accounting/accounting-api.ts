@@ -16,6 +16,11 @@ import {
   designationRecordedSchema,
 } from "@asym/api/admin/accounting/chart-answer";
 import type { ChartEntry } from "@asym/api/admin/accounting/native-choices";
+import {
+  accountingPeriodsAnswerSchema,
+  periodChangedSchema,
+} from "@asym/api/admin/accounting/periods-answer";
+import type { PeriodAction } from "@asym/api/admin/accounting/periods-answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
@@ -87,6 +92,13 @@ export function isNotAllowed(error: Error) {
     error instanceof RefusedWriteError &&
     error.status === 403 &&
     !codedSchema.safeParse(error.payload).success
+  );
+}
+
+export function isUsedForSomethingElse(error: Error) {
+  return (
+    error instanceof RefusedWriteError &&
+    codedSchema.safeParse(error.payload).data?.code === "semantic_conflict"
   );
 }
 
@@ -299,4 +311,41 @@ export async function changeChart(
         refused: "Your change to the account wasn’t saved.",
         unknown: `We couldn’t tell whether the account was saved. ${RETRY}`,
       }));
+}
+
+const PERIODS_ROUTE = `${ROUTE}/periods`;
+
+export const PERIODS_QUERY_KEY = [...ACCOUNTING_QUERY_KEY, "periods"] as const;
+
+export function loadPeriods(signal?: AbortSignal) {
+  return readRoute(
+    () => ownApiFetch(PERIODS_ROUTE, { signal }),
+    accountingPeriodsAnswerSchema,
+    {
+      refused: "Your months couldn’t be read.",
+      unread: "Your months couldn’t be read.",
+    },
+  );
+}
+
+export interface PeriodAsked extends Reasoned {
+  action: PeriodAction;
+  periodStart: string;
+  expectedRevision: number;
+}
+
+export async function changePeriod(body: PeriodAsked, commandId: string) {
+  await writeRoute(
+    () =>
+      ownApiFetch(PERIODS_ROUTE, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, commandId }),
+      }),
+    periodChangedSchema,
+    {
+      refused: "Your change to the month wasn’t saved.",
+      unknown: `We couldn’t tell whether the month was changed. ${RETRY}`,
+    },
+  );
 }

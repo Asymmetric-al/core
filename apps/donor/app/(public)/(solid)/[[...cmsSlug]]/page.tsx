@@ -5,7 +5,7 @@ import {
   RELEASE_ID_HEADER,
   SITE_ID_HEADER,
 } from "@asym/auth/request-headers";
-import { TenantLink } from "@asym/auth/tenant-navigation";
+import { TenantFragmentLink, TenantLink } from "@asym/auth/tenant-navigation";
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 import {
   isLexicalObject,
@@ -57,7 +57,11 @@ const releaseSurface: PublicBlockSurface = {
   renderMedia: ({ releaseImage, slot }) =>
     renderReleaseImage(releaseImage, slot),
   renderAction: ({ label, href, emphasis, openInNewTab }) => {
-    const ActionLink = href.startsWith("/") ? TenantLink : "a";
+    let ActionLink: typeof TenantLink | typeof TenantFragmentLink | "a" = "a";
+
+    if (href.startsWith("/")) {
+      ActionLink = href.includes("#") ? TenantFragmentLink : TenantLink;
+    }
 
     return (
       <ActionLink
@@ -290,7 +294,7 @@ export default async function PublicReleasePageView({ params }: PageProps) {
         ) : null}
       </article>
       {path === "/" ? (
-        <div id={SUPPORT_ANCHOR} className="scroll-mt-20">
+        <div id={SUPPORT_ANCHOR} className="group scroll-mt-20">
           <Suspense fallback={null}>
             <SupportOurMinistry host={host} />
           </Suspense>

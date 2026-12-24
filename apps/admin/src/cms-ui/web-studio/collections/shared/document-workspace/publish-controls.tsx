@@ -101,6 +101,9 @@ async function readErrorMessage(
   return fallback;
 }
 
+export const EMPTY_GIVING_LIST_MESSAGE =
+  "This page links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Open an organization fund, finish setting up giving, or change the link.";
+
 const LINKED_PAGES = new Intl.ListFormat("en", { type: "conjunction" });
 
 function MissingPagesNotice({ paths }: { paths: string[] | null }) {
@@ -123,10 +126,40 @@ function MissingPagesNotice({ paths }: { paths: string[] | null }) {
     paths.map((path) => (path === "/" ? "the home page" : path)),
   );
 
+  const [state, remedy] =
+    paths.length === 1
+      ? ["isn’t", "Publish that page or change the link."]
+      : ["aren’t", "Publish those pages or change the links."];
+
+  const corrected = paths
+    .filter((path) => path !== path.toLowerCase())
+    .map((path) => path.toLowerCase());
+
   return (
     <Alert variant="warning">
       <AlertDescription>
-        {`This page links to ${names}, which ${paths.length === 1 ? "isn’t" : "aren’t"} published. Visitors will see “Page not found” there.`}
+        <span className="wrap-anywhere">
+          {`This page links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}`}
+          {corrected.length > 0
+            ? ` Page addresses have no capital letters, so write ${LINKED_PAGES.format(corrected)}.`
+            : null}
+        </span>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function GivingListNotice({ empty }: { empty: boolean | null }) {
+  if (empty === false) {
+    return null;
+  }
+
+  return (
+    <Alert variant="warning">
+      <AlertDescription>
+        {empty === null
+          ? "This page links to “Support our ministry” on the home page. We couldn’t check whether people can give there right now."
+          : EMPTY_GIVING_LIST_MESSAGE}
       </AlertDescription>
     </Alert>
   );
@@ -549,6 +582,9 @@ export function DocumentPublishControls({
             ) : null}
             {headState.missingPagePaths === undefined ? null : (
               <MissingPagesNotice paths={headState.missingPagePaths} />
+            )}
+            {headState.linksToEmptyGivingList === undefined ? null : (
+              <GivingListNotice empty={headState.linksToEmptyGivingList} />
             )}
             <p id={nameCheckHelpId} className="text-xs text-muted-foreground">
               Name check: publishing is refused, naming the field to change,

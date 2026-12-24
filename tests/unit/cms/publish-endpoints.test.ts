@@ -27,6 +27,8 @@ const mocks = {
   from: vi.fn<(table: string, columns: string) => Promise<Reply>>(),
   livePages: vi.fn<() => { doc_id: string; path: string }[] | null>(),
   hosts: vi.fn<() => string[] | null>(),
+  siteOf: vi.fn<(host: string) => string | null>(),
+  givingFund: vi.fn<() => { fund_id: string | null }[] | null>(),
 };
 
 const DOWN = () =>
@@ -79,12 +81,46 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
       return livePages ? Response.json(livePages) : DOWN();
     }
 
+    if (command === "admit_public_request_v2") {
+      const { p_host: host } = z
+        .strictObject({ p_host: z.string(), p_path: z.null() })
+        .parse(args);
+
+      const siteId = mocks.siteOf(host);
+
+      if (siteId === "down") {
+        return DOWN();
+      }
+
+      return Response.json(
+        siteId === null
+          ? []
+          : [
+              {
+                tenant_id: TENANT,
+                release_id: null,
+                listed: null,
+                site_id: siteId,
+                generation: 1,
+              },
+            ],
+      );
+    }
+
+    if (command === "web_studio_organization_giving_fund") {
+      z.strictObject({ p_tenant_id: z.literal(TENANT) }).parse(args);
+      const rows = mocks.givingFund();
+
+      return rows ? Response.json(rows) : DOWN();
+    }
+
     if (
       [
         "request_site_publish",
         "withdraw_site_release",
         "web_studio_site_live_host",
         "web_studio_release_fund_unavailable",
+        "web_studio_release_standing",
       ].includes(command)
     ) {
       const { data, error } = await mocks.rpc(command, args);
@@ -191,6 +227,10 @@ beforeEach(() => {
   });
   mocks.actorFind.mockResolvedValue([]);
   mocks.livePages.mockReturnValue([]);
+  mocks.siteOf.mockImplementation((host) =>
+    host === "hope.example" || host === "www.hope.example" ? SITE : null,
+  );
+  mocks.givingFund.mockReturnValue([{ fund_id: randomUUID() }]);
   mocks.hosts.mockReturnValue([
     "org-a.example",
     "hope.example",
@@ -593,18 +633,83 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     expect(mocks.from).not.toHaveBeenCalled();
   });
 
-  it.each([true, null])("reports live fund state %s", async (unavailable) => {
-    const fundCheck =
-      unavailable === null
-        ? { data: null, error: { message: "down" } }
-        : { data: true, error: null };
+  it.each([
+    [
+      {
+        served: true,
+        fund_unavailable: true,
+        giving_list_empty: false,
+        subject_giving_off: false,
+      },
+      {
+        visibility: "giving_off",
+        hasUnavailableFund: true,
+        hasEmptyGivingList: false,
+        isSubjectGivingOff: false,
+      },
+    ],
+    [
+      {
+        served: true,
+        fund_unavailable: false,
+        giving_list_empty: true,
+        subject_giving_off: false,
+      },
+      {
+        visibility: "giving_off",
+        hasUnavailableFund: false,
+        hasEmptyGivingList: true,
+        isSubjectGivingOff: false,
+      },
+    ],
+    [
+      {
+        served: true,
+        fund_unavailable: false,
+        giving_list_empty: false,
+        subject_giving_off: true,
+      },
+      {
+        visibility: "giving_off",
+        hasUnavailableFund: false,
+        hasEmptyGivingList: false,
+        isSubjectGivingOff: true,
+      },
+    ],
+    [
+      {
+        served: false,
+        fund_unavailable: false,
+        giving_list_empty: false,
+        subject_giving_off: false,
+      },
+      {
+        visibility: "not_shown",
+        hasUnavailableFund: false,
+        hasEmptyGivingList: false,
+        isSubjectGivingOff: false,
+      },
+    ],
+    [
+      null,
+      {
+        visibility: "unchecked",
+        hasUnavailableFund: null,
+        hasEmptyGivingList: null,
+        isSubjectGivingOff: null,
+      },
+    ],
+  ])("reports what visitors get of a live page: %j", async (row, told) => {
+    const standing = row
+      ? { data: [{ release_id: PAGE_REL, ...row }], error: null }
+      : { data: null, error: { message: "down" } };
 
     const headId = randomUUID();
     const selects: Record<string, string> = {};
     mocks.rpc.mockImplementation(async (name: string) =>
       name === "web_studio_site_live_host"
         ? { data: [{ host: "site-a.example.org" }], error: null }
-        : fundCheck,
+        : standing,
     );
     mocks.from.mockImplementation(async (table, cols) => {
       selects[table] = cols.replaceAll(",", ", ");
@@ -696,12 +801,13 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       p_tenant_id: TENANT,
       p_site_id: SITE,
     });
-    expect(mocks.rpc).toHaveBeenCalledWith(
+    expect(mocks.rpc).toHaveBeenCalledWith("web_studio_release_standing", {
+      p_tenant_id: TENANT,
+      p_release_ids: [PAGE_REL],
+    });
+    expect(mocks.rpc).not.toHaveBeenCalledWith(
       "web_studio_release_fund_unavailable",
-      {
-        p_tenant_id: TENANT,
-        p_release_id: PAGE_REL,
-      },
+      expect.anything(),
     );
     await expect(res.json()).resolves.toEqual({
       canPublish: false,
@@ -715,7 +821,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         path: "/about",
         releaseId: PAGE_REL,
         headRevision: 3,
-        hasUnavailableFund: unavailable,
+        ...told,
         reach: "link_only",
         sourceVersionId: PAGE_VER,
         sourceUpdatedAt: null,
@@ -731,6 +837,44 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         },
       ],
     });
+  });
+
+  it("asks a menu's own question about its funds, and says nothing of who sees it", async () => {
+    mocks.rpc.mockResolvedValue({ data: true, error: null });
+    mocks.from.mockImplementation(async (table) => ({
+      data:
+        table === "site_release_heads"
+          ? {
+              id: randomUUID(),
+              status: "live",
+              path: null,
+              release_id: NAV_REL,
+              head_revision: 1,
+              updated_at: "2026-12-01T07:40:00.000Z",
+            }
+          : null,
+      error: null,
+    }));
+
+    const response = await webStudioHeadsEndpoint.handler(
+      await makeReq(
+        `https://admin.test/web-studio/api/web-studio/heads?docKind=navigation&docId=${NAV_DOC}&siteId=${SITE}`,
+        "GET",
+      ),
+    );
+
+    const { head } = z
+      .object({ head: z.looseObject({}) })
+      .parse(await response.json());
+
+    expect(head).toMatchObject({ hasUnavailableFund: true });
+    expect(head).not.toHaveProperty("visibility");
+    expect(mocks.rpc.mock.calls).toEqual([
+      [
+        "web_studio_release_fund_unavailable",
+        { p_tenant_id: TENANT, p_release_id: NAV_REL },
+      ],
+    ]);
   });
 
   it("heads endpoint answers no live name for a Site with none, and 503 when the name cannot be read", async () => {
@@ -1010,6 +1154,147 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     });
   });
 
+  it("AL-2671: follows a full link only to a name this Site answers at, never to Core's own site, the organization's other Site or a name that answers nobody", async () => {
+    mocks.hosts.mockReturnValue([
+      "hope.example",
+      "www.hope.example",
+      "second.example",
+      "waiting.example",
+      "www.asymmetric.al",
+    ]);
+    mocks.siteOf.mockImplementation((host) => {
+      if (host === "second.example") {
+        return randomUUID();
+      }
+
+      return host === "waiting.example" ? null : SITE;
+    });
+
+    await expect(
+      heads({
+        version: draft([
+          button("https://www.hope.example/team"),
+          button("https://second.example/second-only"),
+          button("https://waiting.example/waiting"),
+          button("https://www.asymmetric.al/pricing"),
+        ]),
+      }),
+    ).resolves.toMatchObject({ missingPagePaths: ["/team"] });
+    expect(mocks.siteOf.mock.calls.flat().sort()).toEqual([
+      "second.example",
+      "waiting.example",
+      "www.hope.example",
+    ]);
+  });
+
+  it("AL-2671: asks no Site question for a page without a full link to the organization's names", async () => {
+    await heads({
+      version: draft([button("/give"), button("https://partner.example/x")]),
+    });
+    expect(mocks.siteOf).not.toHaveBeenCalled();
+  });
+
+  it("AL-2671: lists a link as it is written, because an address with a capital letter or a language in front opens no page", async () => {
+    mocks.livePages.mockReturnValue([
+      { doc_id: OTHER_PAGE, path: "/team" },
+      { doc_id: randomUUID(), path: "/" },
+    ]);
+
+    await expect(
+      heads({
+        version: draft([
+          button("/Team"),
+          button("/team/"),
+          button("/en/team"),
+          button("/home"),
+          button("/About"),
+        ]),
+      }),
+    ).resolves.toMatchObject({
+      missingPagePaths: ["/About", "/Team", "/en/team"],
+    });
+  });
+
+  describe("AL-2671: before a publish, staff are told that “Support our ministry”, which this page links to, is empty", () => {
+    const GIVE = "/#support-our-ministry";
+
+    it.each([
+      ["the list is empty", [{ fund_id: null }], true],
+      ["a gift can be made there", [{ fund_id: OTHER_PAGE }], false],
+      ["nobody could check", null, null],
+      ["the caller is not told", [], null],
+    ])("%s", async (_name, answer, expected) => {
+      mocks.givingFund.mockReturnValue(answer);
+
+      for (const href of [GIVE, `https://hope.example${GIVE}`]) {
+        await expect(
+          heads({ version: draft([button(href)]) }),
+        ).resolves.toMatchObject({ linksToEmptyGivingList: expected });
+      }
+
+      expect(mocks.givingFund).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not ask when the page has no such link, or only one to another Site's list", async () => {
+      mocks.givingFund.mockReturnValue([{ fund_id: null }]);
+      mocks.siteOf.mockReturnValue(randomUUID());
+
+      await expect(
+        heads({
+          version: draft([
+            button("/"),
+            button(`https://hope.example${GIVE}`),
+            button(`https://partner.example${GIVE}`),
+          ]),
+        }),
+      ).resolves.toMatchObject({ linksToEmptyGivingList: false });
+      expect(mocks.givingFund).not.toHaveBeenCalled();
+    });
+
+    it("finds the link on the hero's own button", async () => {
+      mocks.givingFund.mockReturnValue([{ fund_id: null }]);
+
+      const version = draft([
+        {
+          blockType: "hero",
+          headline: "Hope for every village",
+          primaryCtaLabel: "Give",
+          primaryCtaHref: GIVE,
+        },
+      ]);
+
+      await expect(heads({ version })).resolves.toMatchObject({
+        linksToEmptyGivingList: true,
+      });
+    });
+
+    it("finds the link in the text of a page", async () => {
+      mocks.givingFund.mockReturnValue([{ fund_id: null }]);
+
+      const version = draft([
+        {
+          blockType: "rich-text",
+          body: {
+            root: {
+              type: "root",
+              children: [
+                {
+                  type: "link",
+                  fields: { linkType: "custom", url: GIVE },
+                  children: [{ type: "text", text: "Give" }],
+                },
+              ],
+            },
+          },
+        },
+      ]);
+
+      await expect(heads({ version })).resolves.toMatchObject({
+        linksToEmptyGivingList: true,
+      });
+    });
+  });
+
   it("does not list the page's own address, published yet or not, written out or picked", async () => {
     const version = draft([
       button("/about"),
@@ -1060,6 +1345,13 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
         mocks.hosts.mockReturnValue(null);
       },
       {},
+    ],
+    [
+      "nobody can say which Site a full link opens",
+      (): void => {
+        mocks.siteOf.mockReturnValue("down");
+      },
+      { version: draft([button("https://hope.example/give")]) },
     ],
     [
       "the saved page cannot be read",
@@ -1117,8 +1409,27 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
   const publishedAt = "2026-12-16T10:00:00.500+00:00";
   const savedAt = "2026-12-16T10:00:00.000Z";
 
-  function seedHeads() {
+  const stands = (
+    release: string,
+    row: Partial<
+      Record<"served" | "fund_unavailable" | "giving_list_empty", boolean>
+    > = {},
+  ) => ({
+    release_id: release,
+    served: true,
+    fund_unavailable: false,
+    giving_list_empty: false,
+    subject_giving_off: false,
+    ...row,
+  });
+
+  function seedHeads(docUpdatedAt: string | null = null) {
     const filters: Record<string, string> = {};
+
+    mocks.rpc.mockResolvedValue({
+      data: [stands(R_LIVE), stands(R_OLDER), stands(R_LINKED)],
+      error: null,
+    });
 
     mocks.from.mockImplementation(async (table, cols) => {
       filters[table] = cols;
@@ -1167,7 +1478,11 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
             { id: R_LIVE, reach: "listed", doc_version_id: V_LIVE },
             { id: R_OLDER, reach: "listed", doc_version_id: V_OLDER_SOURCE },
             { id: R_LINKED, reach: "link_only", doc_version_id: V_LINKED },
-          ].map((release) => ({ ...release, published_at: publishedAt })),
+          ].map((release) => ({
+            ...release,
+            doc_updated_at: docUpdatedAt,
+            published_at: publishedAt,
+          })),
           error: null,
         };
       }
@@ -1215,6 +1530,7 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
     const published = await webStudioPagePublicationEndpoint.handler(req);
     await expect(published.json()).resolves.toEqual({
       states: { [LIVE]: "public", [LINKED]: "shared_by_link" },
+      visibility: { [LIVE]: "shown", [LINKED]: "shown" },
     });
 
     const edited = await webStudioPagePublicationEndpoint.handler(req);
@@ -1223,12 +1539,37 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
         [LIVE]: "older_version_public",
         [LINKED]: "older_version_shared_by_link",
       },
+      visibility: { [LIVE]: "shown", [LINKED]: "shown" },
     });
     expect(findVersions).toHaveBeenCalledWith(
       expect.objectContaining({
-        select: { parent: true, updatedAt: true },
+        select: { parent: true, updatedAt: true, version: { updatedAt: true } },
       }),
     );
+  });
+
+  it("AL-2671: a page published from its first save is not an older version, though Payload stamps that version a moment after the page", async () => {
+    seedHeads(savedAt);
+    const req = await makeReq(url(LIVE), "GET");
+
+    const findVersions = vi.fn().mockResolvedValue({
+      docs: [
+        {
+          id: V_LIVE,
+          parent: LIVE,
+          updatedAt: "2026-12-16T10:00:00.139Z",
+          version: { updatedAt: savedAt },
+        },
+      ],
+    });
+
+    req.payload.findVersions = findVersions;
+
+    const response = await webStudioPagePublicationEndpoint.handler(req);
+    await expect(response.json()).resolves.toEqual({
+      states: { [LIVE]: "public" },
+      visibility: { [LIVE]: "shown" },
+    });
   });
 
   it("omits missing and malformed Payload versions instead of assuming a live page is current", async () => {
@@ -1241,7 +1582,10 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
       ],
     });
     const response = await webStudioPagePublicationEndpoint.handler(req);
-    await expect(response.json()).resolves.toEqual({ states: {} });
+    await expect(response.json()).resolves.toEqual({
+      states: {},
+      visibility: {},
+    });
   });
 
   it("answers the editor's state for every page the editor may read, and none for a page it may not", async () => {
@@ -1263,6 +1607,7 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
         [PULLED]: "withdrawn",
         [NEVER]: "editors_only",
       },
+      visibility: { [LIVE]: "shown", [OLDER]: "shown", [LINKED]: "shown" },
     });
     expect(filters.site_release_heads).toBe(
       "doc_id,status,release_id,withdrawal_cause",
@@ -1281,6 +1626,55 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
         },
       }),
     );
+  });
+
+  it("adds what visitors get of each live page, and says it is unchecked when that alone fails", async () => {
+    seedHeads();
+    mocks.rpc.mockResolvedValueOnce({
+      data: [
+        stands(R_LIVE, { served: false }),
+        stands(R_OLDER, { fund_unavailable: true }),
+      ],
+      error: null,
+    });
+
+    const ask = async () => {
+      const req = await makeReq(url([LIVE, OLDER, LINKED].join(",")), "GET");
+      req.payload.findVersions = latestVersions();
+      const response = await webStudioPagePublicationEndpoint.handler(req);
+      expect(response.status).toBe(200);
+
+      return z.looseObject({}).parse(await response.json());
+    };
+
+    const states = {
+      [LIVE]: "public",
+      [OLDER]: "older_version_public",
+      [LINKED]: "shared_by_link",
+    };
+
+    await expect(ask()).resolves.toMatchObject({
+      states,
+      visibility: {
+        [LIVE]: "not_shown",
+        [OLDER]: "giving_off",
+        [LINKED]: "unchecked",
+      },
+    });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
+      "web_studio_release_standing",
+      { p_tenant_id: TENANT, p_release_ids: [R_LIVE, R_OLDER, R_LINKED] },
+    );
+
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: "down" } });
+    await expect(ask()).resolves.toMatchObject({
+      states,
+      visibility: {
+        [LIVE]: "unchecked",
+        [OLDER]: "unchecked",
+        [LINKED]: "unchecked",
+      },
+    });
   });
 
   it("refuses a missing, malformed or oversized ID list before reading anything", async () => {

@@ -451,6 +451,66 @@ describe("Web Studio editor state adapter", () => {
     );
   });
 
+  describe("AL-2671: what visitors get from a live page", () => {
+    const describePage = (
+      visibility: "shown" | "giving_off" | "not_shown" | "unchecked",
+      currentVersionId = "v1",
+    ) => {
+      const input = {
+        ...baseInput,
+        coreHead: {
+          status: "live" as const,
+          reach: "listed" as const,
+          sourceVersionId: "v1",
+          visibility,
+        },
+        currentVersionId,
+        hasPublishedDoc: false,
+        previewSupported: true,
+        previewURL: "/web-studio/preview/pages/42",
+        unpublishedVersionCount: 0,
+      };
+
+      const publication = buildNativeDocumentStateItems(input).find(
+        (item) => item.id === "publication",
+      );
+
+      assert.isDefined(publication);
+
+      return {
+        primary: resolveNativeDocumentPrimaryState(input).label,
+        publication: publication.label,
+        tone: publication.tone,
+      };
+    };
+
+    it("says what visitors get in both places", () => {
+      expect(describePage("shown")).toEqual({
+        primary: "Published",
+        publication: "Public",
+        tone: "success",
+      });
+      expect(describePage("giving_off")).toEqual({
+        primary: "Public · Giving is off",
+        publication: "Public · Giving is off",
+        tone: "warning",
+      });
+      expect(describePage("giving_off", "v2").publication).toBe(
+        "Older version public · Giving is off",
+      );
+      expect(describePage("not_shown")).toEqual({
+        primary: "Not showing to visitors",
+        publication: "Not showing to visitors",
+        tone: "warning",
+      });
+      expect(describePage("unchecked")).toEqual({
+        primary: "Couldn’t check if visitors see it",
+        publication: "Couldn’t check if visitors see it",
+        tone: "warning",
+      });
+    });
+  });
+
   it("R5a: marks a live navigation as changed when updatedAt moves past the live release sourceUpdatedAt", () => {
     const editedNav = buildNativeDocumentStateItems({
       ...baseInput,

@@ -36,7 +36,7 @@ import {
 } from "../../../../packages/api/src/receipt-files/publication";
 import { storeReceiptFileIfAbsent } from "../../../../packages/api/src/storage/receipt-file-store";
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
-import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
+import { endClean, seeded } from "../issue-2681/wp8a-p2r1a-harness";
 import { receiptFiles } from "../issue-2681/wp8b-3-mail-file-fixture";
 
 const API = process.env.STORED_FILES_IT_URL ?? "";
@@ -514,15 +514,14 @@ describe.skipIf(!READY)(
       await storage().deleteBucket(SECOND_STORE);
       await db.query(
         "DELETE FROM public.media_purge_claims WHERE tenant_id = ANY($1::uuid[])",
-        [tenants],
+        [seeded.tenants],
       );
-      await removeTenantsAndLogins(db, { tenants, users: [] });
-      await db.end();
+      await endClean(db);
       vi.unstubAllEnvs();
     }, LONG);
 
-    it("writes nothing without --apply", async () => {
-      const { status, output } = await run(copyArguments());
+    it("writes nothing without --apply, and knows its own store by any spelling", async () => {
+      const { status, output } = await run(copyArguments(`${S3_URL}/`));
       expect(status, output).toBe(0);
       expect(output).toMatch(/Would copy: \d+/);
       await expect(names(SECOND_STORE)).resolves.toEqual([]);
@@ -607,30 +606,40 @@ describe.skipIf(!READY)(
       });
 
       const copy = start([...copyArguments(), "--apply"], await front.listen());
-      await Promise.race([reached.promise, copy.ended]);
-      await db.query(
-        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-         WHERE application_name = 'stored-file-copy'`,
-      );
-      await sleep(500);
-      release.resolve(true);
-      const { status, output } = await copy.ended;
-      front.close();
-      expect(status, output).toBe(1);
-      expect(output).toContain("connection");
+
+      try {
+        await Promise.race([reached.promise, copy.ended]);
+        await db.query(
+          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+           WHERE application_name = 'stored-file-copy'`,
+        );
+        await sleep(500);
+        release.resolve(true);
+        const { status, output } = await copy.ended;
+        expect(status, output).toBe(1);
+        expect(output).toContain("connection");
+      } finally {
+        release.resolve(true);
+        copy.child.kill("SIGKILL");
+        front.close();
+      }
+
       expect(writes).toBeLessThanOrEqual(4);
       expect(writes).toBeLessThan(total);
       await expect(latest()).resolves.toBeNull();
     });
 
     it("ends at once on a second signal while a query waits for a lock", async () => {
+      const started: ReturnType<typeof start>[] = [];
       await db.query("BEGIN");
 
       try {
         await db.query(
           "LOCK TABLE public.gift_receipt_files IN ACCESS EXCLUSIVE MODE",
         );
-        const { child, ended } = start(copyArguments());
+        const copy = start(copyArguments());
+        started.push(copy);
+        const { child, ended } = copy;
 
         await expect
           .poll(
@@ -653,6 +662,10 @@ describe.skipIf(!READY)(
         const outcome = await Promise.race([ended, sleep(5000, "waiting")]);
         expect(outcome).toMatchObject({ status: 143 });
       } finally {
+        for (const { child } of started) {
+          child.kill("SIGKILL");
+        }
+
         await db.query("ROLLBACK");
       }
     });
@@ -675,15 +688,21 @@ describe.skipIf(!READY)(
         await front.listen(),
       );
 
-      await Promise.race([reached.promise, first.ended]);
-      const second = await run([...copyArguments(), "--apply"]);
-      expect(second.status).toBe(1);
-      expect(second.output).toContain("Another copy");
-      first.child.kill("SIGTERM");
-      release.resolve(true);
-      const { status, output } = await first.ended;
-      front.close();
-      expect(status, output).toBe(143);
+      try {
+        await Promise.race([reached.promise, first.ended]);
+        const second = await run([...copyArguments(), "--apply"]);
+        expect(second.status).toBe(1);
+        expect(second.output).toContain("Another copy");
+        first.child.kill("SIGTERM");
+        release.resolve(true);
+        const { status, output } = await first.ended;
+        expect(status, output).toBe(143);
+      } finally {
+        release.resolve(true);
+        first.child.kill("SIGKILL");
+        front.close();
+      }
+
       await expect(latest()).resolves.toBeNull();
     });
 

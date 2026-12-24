@@ -89,6 +89,7 @@ const whatWasReviewed = ({ mapping, changes }: Reviewed) =>
     mapping.version,
     mapping.books,
     mapping.openingDate,
+    mapping.missionaries.map(({ id, needs }) => [id, needs]),
     changes,
   ]);
 

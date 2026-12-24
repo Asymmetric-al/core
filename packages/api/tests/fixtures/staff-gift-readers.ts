@@ -7,7 +7,6 @@ type Row = Record<string, Json | undefined>;
 type Tables = Record<string, readonly Row[] | undefined>;
 
 const readerArgs = z.object({
-  p_donor_id: z.string().nullish(),
   p_donation_ids: z.array(z.string()).nullish(),
   p_worker_id: z.string().nullish(),
   p_since: z.string().nullish(),
@@ -50,38 +49,14 @@ function pick(row: Row, columns: readonly string[]): Row {
   );
 }
 
-const INTAKE_COLUMNS = [
-  "id",
-  "donor_id",
-  "missionary_id",
-  "fund_id",
-  "amount",
-  "currency",
-  "status",
-  "intake_format",
-  "is_recurring",
-  "recurring_interval",
-  "pledge_id",
-  "donation_type",
-  "gift_date",
-  "refund_amount",
-  "refunded_at",
-  "created_at",
-  "updated_at",
-];
-
-const LEGACY_COLUMNS = [
-  "id",
-  "amount",
-  "currency",
-  "refund_amount",
-  "fund_id",
-  "missionary_id",
-  "status",
-];
-
 const WORKER_COLUMNS = [
-  ...LEGACY_COLUMNS,
+  "id",
+  "amount",
+  "currency",
+  "refund_amount",
+  "fund_id",
+  "missionary_id",
+  "status",
   "donation_type",
   "created_at",
   "gift_date",
@@ -110,25 +85,6 @@ const ATTEMPT_COLUMNS = [
 ];
 
 const isLegacy = (row: Row) => row.intake_format !== "line_based";
-
-function intakeGifts(args: ReaderArgs, donations: Row[], tables: Tables) {
-  const asked = args.p_donation_ids
-    ? donations.filter((row) => args.p_donation_ids?.includes(cell(row, "id")))
-    : donations.filter(
-        (row) =>
-          row.donor_id === args.p_donor_id &&
-          !tables.posted_gifts?.some((gift) => gift.donation_id === row.id),
-      );
-
-  return asked
-    .sort(byColumns(["gift_date", "created_at", "id"], -1))
-    .map((row) => ({
-      ...pick(row, INTAKE_COLUMNS),
-      has_provider_charge:
-        cell(row, "stripe_charge_id") !== "" ||
-        cell(row, "stripe_payment_intent_id") !== "",
-    }));
-}
 
 function workerGifts(args: ReaderArgs, donations: Row[], tables: Tables) {
   const after = { created_at: args.p_after_created_at, id: args.p_after_id };
@@ -228,23 +184,6 @@ export function staffGiftReaderRows(
   const limit = args.p_limit ?? Infinity;
 
   switch (name) {
-    case "staff_donor_intake_gifts": {
-      return intakeGifts(args, rowsOf("donations"), tables).slice(0, limit);
-    }
-
-    case "staff_donor_legacy_gifts": {
-      return rowsOf("donations")
-        .filter(
-          (row) =>
-            isLegacy(row) &&
-            row.donor_id === args.p_donor_id &&
-            cell(row, "id") > (args.p_after_id ?? ""),
-        )
-        .sort(byColumns(["id"], 1))
-        .map((row) => pick(row, LEGACY_COLUMNS))
-        .slice(0, limit);
-    }
-
     case "staff_worker_legacy_gifts": {
       return workerGifts(args, rowsOf("donations"), tables).slice(0, limit);
     }
