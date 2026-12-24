@@ -159,6 +159,7 @@ export default defineConfig({
     "**/auth-worker-record.spec.ts",
     "**/auth-accounting-doorway.spec.ts",
     "**/auth-approval-policy-settings.spec.ts",
+    "**/auth-bank-evidence.spec.ts",
     "**/auth-field-accounts-doorway.spec.ts",
     "**/auth-add-partner.spec.ts",
     "**/auth-worker-not-set-up.spec.ts",
