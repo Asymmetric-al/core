@@ -92,20 +92,22 @@ function PeriodForm({
         reason,
       })}
       onCancel={onCancel}
+      furtherQuestion={
+        hard && shown.mayOpenFully ? (
+          <RadioQuestion
+            id={`${id}-extent`}
+            question="How far do you want to open it?"
+            options={[
+              { value: "soft", title: "Back to soft closed" },
+              { value: "fully", title: "Fully, so that any entry can go in" },
+            ]}
+            value={fully ? "fully" : "soft"}
+            onChange={(value) => setFully(value === "fully")}
+            problem={undefined}
+          />
+        ) : null
+      }
     >
-      {hard && shown.mayOpenFully ? (
-        <RadioQuestion
-          id={`${id}-extent`}
-          question="How far do you want to open it?"
-          options={[
-            { value: "soft", title: "Back to soft closed" },
-            { value: "fully", title: "Fully, so that any entry can go in" },
-          ]}
-          value={fully ? "fully" : "soft"}
-          onChange={(value) => setFully(value === "fully")}
-          problem={undefined}
-        />
-      ) : null}
       {children}
     </ChangeForm>
   );

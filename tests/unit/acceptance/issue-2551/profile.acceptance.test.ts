@@ -73,9 +73,10 @@ describe("#2551 staff-import version 1", () => {
     });
   });
 
-  it("is the only registered profile, and holds no fields", () => {
+  it("is registered beside the bank statement's profile, and holds no fields", () => {
     expect(importProfiles.versions.map(({ id }) => id)).toEqual([
       "staff-import",
+      "bank-statement",
     ]);
     expect(staff).not.toHaveProperty("fields");
   });
@@ -89,6 +90,37 @@ describe("#2551 staff-import version 1", () => {
     expect(versions.map(({ secondHeavyJob }) => secondHeavyJob)).toEqual(
       versions.map(() => "waiting_to_start"),
     );
+  });
+});
+
+describe("#1086 bank-statement version 1", () => {
+  it("holds exactly the values it was registered with", () => {
+    const { change: _change, ...settings } = importProfiles.exact(
+      "bank-statement",
+      "1",
+    );
+
+    expect(settings).toEqual({
+      id: "bank-statement",
+      version: "1",
+      purpose: "bank-statement",
+      maxFileBytes: {
+        csv: 15_728_640,
+        tsv: 15_728_640,
+        txt: 15_728_640,
+        xlsx: 15_728_640,
+      },
+      bounds: {
+        maxRows: 50_000,
+        maxSlots: 2_000_000,
+        maxCellBytes: 8192,
+        maxColumns: 120,
+      },
+      chunkRows: 50_000,
+      leaseSeconds: 60,
+      secondHeavyJob: "waiting_to_start",
+      limitOperator: "phase_20_product_owner",
+    });
   });
 });
 
