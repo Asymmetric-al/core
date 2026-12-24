@@ -7968,7 +7968,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 101,
+    "line": 99,
     "column": 39,
     "kind": "call",
     "name": "caller",
@@ -7977,7 +7977,7 @@
   {
     "file": "tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 239,
+    "line": 237,
     "column": 45,
     "kind": "call",
     "name": "caller",
