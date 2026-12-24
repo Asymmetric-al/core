@@ -1,6 +1,6 @@
 import { useAuth, useDocumentInfo } from "@payloadcms/ui";
 import { extractID, formatAdminURL } from "payload/shared";
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 
@@ -50,6 +50,22 @@ function useTakenOverLock() {
   ]);
 }
 
+function useHolderUntilLeft(
+  documentId: string | null,
+  holder: string | number | null,
+) {
+  const [known, setKnown] = useState({ documentId, holder });
+
+  if (
+    known.documentId !== documentId ||
+    (holder !== null && holder !== known.holder)
+  ) {
+    setKnown({ documentId, holder });
+  }
+
+  return known.holder;
+}
+
 export function useDocumentLockRelease({
   apiRoute,
   collection,
@@ -62,9 +78,10 @@ export function useDocumentLockRelease({
   holder: string | number | null;
 }) {
   useTakenOverLock();
+  const releaseFor = useHolderUntilLeft(documentId, holder);
 
   useEffect(() => {
-    if (!documentId || holder === null) {
+    if (!documentId || releaseFor === null) {
       return () => undefined;
     }
 
@@ -72,7 +89,7 @@ export function useDocumentLockRelease({
       const ownLock = new URLSearchParams({
         "where[document.relationTo][equals]": collection,
         "where[document.value][equals]": documentId,
-        "where[user.value][equals]": String(holder),
+        "where[user.value][equals]": String(releaseFor),
       });
 
       const address = formatAdminURL({
@@ -110,5 +127,5 @@ export function useDocumentLockRelease({
         release();
       }
     };
-  }, [apiRoute, collection, documentId, holder]);
+  }, [apiRoute, collection, documentId, releaseFor]);
 }

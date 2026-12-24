@@ -392,13 +392,13 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
       expect(screen.queryAllByText("Locked")).toEqual([]);
     });
 
-    it("asks nothing once a save has given the lock back", () => {
+    it("releases it after a save too", () => {
       const view = takeOver();
       fixture.info.documentIsLocked = false;
       view.rerender(editorElement());
       leaveFor("/web-studio/collections/pages");
       view.unmount();
-      expect(released).toEqual([]);
+      expect(released).toHaveLength(1);
     });
   });
 
@@ -414,17 +414,36 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
     expect(released).toEqual([]);
   });
 
-  it("asks nothing once a save has given the lock back", () => {
+  const savedBeforeTheLastCheckWasAnswered = () => {
+    fixture.modified = true;
     const view = editor();
-    Object.assign(fixture.info, {
-      documentIsLocked: true,
-      currentEditor: { id: ME },
-    });
+    fixture.modified = false;
     view.rerender(editorElement());
-    fixture.info = documentInfo();
+
+    return view;
+  };
+
+  it("releases it after a save, because a check still on its way then writes the lock again unseen", () => {
+    savedBeforeTheLastCheckWasAnswered();
+    hidePage(false);
+    expect(
+      released.map(({ searchParams }) =>
+        searchParams.get("where[user.value][equals]"),
+      ),
+    ).toEqual([ME]);
+  });
+
+  it("asks nothing for the next document, which the person only reads", () => {
+    const view = savedBeforeTheLastCheckWasAnswered();
+    leaveFor("/web-studio/collections/pages/43");
+    const next = documentInfo();
+    fixture.info = { ...next, data: { ...next.data, id: 43 } };
     view.rerender(editorElement());
-    leaveFor("/web-studio/collections/pages");
-    view.unmount();
-    expect(released).toEqual([]);
+    hidePage(false);
+    expect(
+      released.map(({ searchParams }) =>
+        searchParams.get("where[document.value][equals]"),
+      ),
+    ).toEqual(["42"]);
   });
 });
