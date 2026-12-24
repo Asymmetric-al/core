@@ -101,6 +101,11 @@ export interface CrmDuplicateWarning {
 export interface CrmSupportSummary {
   lifetimeGivingCents: number;
   unlistedGivingCents?: number;
+  givingByCurrency?: {
+    currencyCode: string | null;
+    lifetimeCents: number;
+    unlistedCents: number;
+  }[];
   lastGiftAt: string | null;
   activeRecurringCommitments: number;
   lapsedCommitments: number;

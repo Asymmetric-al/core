@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { adminDatabase, describeLive, userClient } from "./live-stack";
 import { resolveSharedDesignationLabel } from "../../../packages/api/src/admin/contribution-shared";
@@ -27,35 +28,36 @@ const BALANCE =
 
 type ImportLine = { fund?: string; missionary?: string; amount: number };
 
-type TableRead = { url: string; asked: string; rows: number };
+const personRecordAnswer = z.object({
+  gifts: z.array(z.unknown()),
+  donations: z.array(z.unknown()),
+});
 
-async function withReadsOf<T>(
-  source: "rpc/staff_donor_intake_gifts" | "posted_gifts",
+async function withRecordAnswers<T>(
   run: () => Promise<T>,
-): Promise<{ result: T; reads: TableRead[] }> {
+): Promise<{ result: T; answers: { gifts: number; donations: number }[] }> {
   const original = globalThis.fetch;
-  const reads: TableRead[] = [];
+  const answers: { gifts: number; donations: number }[] = [];
 
   const spy = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (input, init) => {
       const response = await original(input, init);
-      const url = decodeURIComponent(new Request(input).url);
+      const { pathname } = new URL(new Request(input).url);
 
-      if (new URL(url).pathname.endsWith(`/${source}`)) {
-        const body: unknown = await response.clone().json();
-        reads.push({
-          url,
-          asked: await new Request(input, init).text(),
-          rows: Array.isArray(body) ? body.length : -1,
-        });
+      if (pathname.endsWith("/rpc/staff_crm_person_record")) {
+        const { gifts, donations } = personRecordAnswer.parse(
+          await response.clone().json(),
+        );
+
+        answers.push({ gifts: gifts.length, donations: donations.length });
       }
 
       return response;
     });
 
   try {
-    return { result: await run(), reads };
+    return { result: await run(), answers };
   } finally {
     spy.mockRestore();
   }
@@ -700,19 +702,11 @@ describeLive(
       expect(forDevelopment.support.lifetimeGivingCents).toBe(4200);
       expect(forDevelopment.support.unlistedGivingCents).toBe(0);
 
-      const { result: forFinance, reads } = await withReadsOf(
-        "rpc/staff_donor_intake_gifts",
+      const { result: forFinance, answers } = await withRecordAnswers(
         async () => await detail(finance, person.p6),
       );
 
-      const listedIntake = reads.filter((read) =>
-        read.asked.includes('"p_donation_ids":['),
-      );
-
-      expect(
-        reads.filter((read) => read.asked.includes('"p_limit":101')),
-      ).toEqual([expect.objectContaining({ rows: 1 })]);
-      expect(listedIntake).toEqual([expect.objectContaining({ rows: 100 })]);
+      expect(answers).toEqual([{ gifts: 100, donations: 100 }]);
       expect(forFinance.giftHistory).toHaveLength(100);
       expect(forFinance.giftHistoryTruncated).toBe(true);
       expect(forFinance.giftHistory.map((row) => row.id)).not.toContain(
@@ -722,10 +716,9 @@ describeLive(
       expect(forFinance.support.unlistedGivingCents).toBe(100 + 4200);
     });
 
-    test("the list follows gift dates, not entry order, and reads at most one bounded page of unposted gifts", async () => {
+    test("the list follows gift dates, not entry order, and the reader answers no more gifts than it holds", async () => {
       for (const who of [finance, development]) {
-        const { result: record, reads } = await withReadsOf(
-          "rpc/staff_donor_intake_gifts",
+        const { result: record, answers } = await withRecordAnswers(
           async () => await detail(who, person.p7),
         );
 
@@ -742,9 +735,7 @@ describeLive(
         expect(record.support.lifetimeGivingCents).toBe(101 * 100 + 5555);
         expect(record.support.unlistedGivingCents).toBe(2 * 100);
 
-        expect(reads).toHaveLength(1);
-        expect(reads[0]?.asked).toContain('"p_limit":101');
-        expect(reads[0]?.rows).toBe(101);
+        expect(answers).toEqual([{ gifts: 100, donations: 100 }]);
       }
     });
 
@@ -758,10 +749,9 @@ describeLive(
       expect(record.support.unlistedGivingCents).toBe(200);
     });
 
-    test("a person with more gifts than one header read holds has each one counted, and no read of posted_gifts names the giver", async () => {
+    test("a person with more imported gifts than the list holds has each one counted, from one answer that carries only the listed ones", async () => {
       for (const who of [finance, development]) {
-        const { result: record, reads } = await withReadsOf(
-          "posted_gifts",
+        const { result: record, answers } = await withRecordAnswers(
           async () => await detail(who, person.p10),
         );
 
@@ -773,10 +763,7 @@ describeLive(
         expect(record.support.unlistedGivingCents).toBe(
           lifetime - listedCurrentCents(record),
         );
-        expect(reads.map((read) => read.rows)).toEqual([150, 1]);
-        expect(reads.map((read) => read.url).join("\n")).not.toContain(
-          "donor_id",
-        );
+        expect(answers).toEqual([{ gifts: 100, donations: 0 }]);
       }
     });
 
