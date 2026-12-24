@@ -35,9 +35,7 @@ export function CheckedStatement({
         onCheckedChange={onChange}
         expandTouchTarget
       />
-      <FieldLabel htmlFor={id} className="leading-normal font-normal">
-        {children}
-      </FieldLabel>
+      <FieldLabel htmlFor={id}>{children}</FieldLabel>
     </Field>
   );
 }

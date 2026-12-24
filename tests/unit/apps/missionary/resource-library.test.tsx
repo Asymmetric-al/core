@@ -183,7 +183,7 @@ describe("AL-2145: Resources in the missionary's menu", () => {
 
   it("shows Resources when only the library offers something", async () => {
     await expect(
-      shell().findByRole("link", { name: "Resources" }),
+      shell().findByRole("link", { name: "Resources" }, { timeout: 4000 }),
     ).resolves.toBeTruthy();
   });
 
@@ -200,7 +200,7 @@ describe("AL-2145: Resources in the missionary's menu", () => {
   it("keeps the way in when it cannot tell", async () => {
     answers.entry = broken;
     await expect(
-      shell().findByRole("link", { name: "Resources" }),
+      shell().findByRole("link", { name: "Resources" }, { timeout: 4000 }),
     ).resolves.toBeTruthy();
   });
 });

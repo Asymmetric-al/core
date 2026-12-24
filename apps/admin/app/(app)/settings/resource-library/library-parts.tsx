@@ -38,19 +38,21 @@ export function StandingBadges({ standing }: { standing: ResourceStanding }) {
 export function NoAccess() {
   return (
     <PageShell title="Resource library" density="compact">
-      <Alert role="note" className="max-w-3xl">
-        <AlertTitle>No access to the resource library</AlertTitle>
-        <AlertDescription>
-          <p>
-            Ask an administrator of this organization to change the library.
-          </p>
-          <div className="pt-2">
-            <ButtonLink variant="outline" render={<Link href="/settings" />}>
-              Go to Administration
-            </ButtonLink>
-          </div>
-        </AlertDescription>
-      </Alert>
+      <div className="max-w-3xl">
+        <Alert role="note">
+          <AlertTitle>No access to the resource library</AlertTitle>
+          <AlertDescription>
+            <p>
+              Ask an administrator of this organization to change the library.
+            </p>
+            <div className="pt-2">
+              <ButtonLink variant="outline" render={<Link href="/settings" />}>
+                Go to Administration
+              </ButtonLink>
+            </div>
+          </AlertDescription>
+        </Alert>
+      </div>
     </PageShell>
   );
 }
