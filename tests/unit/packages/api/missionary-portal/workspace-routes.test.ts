@@ -27,6 +27,7 @@ import {
   POST_ACTIVITY,
 } from "../../../../../packages/api/src/missionary-portal/donor";
 import * as donors from "../../../../../packages/api/src/missionary-portal/donors";
+import { taskCommandDone } from "../../../../../packages/api/tests/fixtures/missionary-task-command";
 import * as task from "../../../../../packages/api/src/missionary-portal/task";
 import * as taskCounts from "../../../../../packages/api/src/missionary-portal/task-counts";
 import * as tasks from "../../../../../packages/api/src/missionary-portal/tasks";
@@ -113,6 +114,7 @@ const RELEASED = [
   "missionary_workspace_follower_request_write",
   "missionary_workspace_donor_write",
   "missionary_workspace_post_delete",
+  "write_missionary_task",
 ];
 
 const COMMANDS = new Set([
@@ -130,11 +132,10 @@ const WORKER_RPCS = new Set([
   "missionary_own_tasks",
   "missionary_task_page",
   "missionary_task_counts",
-  "missionary_task_sort_key",
+  "missionary_task_command",
   "missionary_own_follower_requests",
   "update_missionary_partner",
   "record_missionary_partner_activity",
-  "write_missionary_task",
   "decide_follower_request",
   "delete_own_ministry_update",
   "update_own_profile",
@@ -448,7 +449,7 @@ beforeEach(() => {
       fake.changed &&
       (fn === "update_own_profile" ||
         fn === "update_missionary_partner" ||
-        fn === "write_missionary_task" ||
+        fn === "missionary_task_command" ||
         fn === "decide_follower_request")
     ) {
       return query(null, CHANGED_ERROR);
@@ -473,8 +474,8 @@ beforeEach(() => {
       return query(NO_TASKS_COUNTED, null, true);
     }
 
-    if (fn === "missionary_task_sort_key") {
-      return query(100, null, true);
+    if (fn === "missionary_task_command") {
+      return query(taskCommandDone(ID), null, true);
     }
 
     if (fn === "update_own_profile") {
@@ -495,7 +496,6 @@ beforeEach(() => {
     }
 
     if (
-      fn === "write_missionary_task" ||
       fn === "decide_follower_request" ||
       fn === "record_missionary_partner_activity"
     ) {
@@ -630,20 +630,28 @@ const ROUTES: [string, () => Promise<Response>][] = [
   ["task create", () => tasks.POST(request("POST", "/x", { title: "Call" }))],
   [
     "task edit",
-    () => task.PATCH(request("PATCH", "/x", { title: "Call" }), params),
+    () =>
+      task.PATCH(
+        request("PATCH", "/x", { title: "Call", expectedVersion: 1 }),
+        params,
+      ),
   ],
   [
     "task move",
     () =>
       task.PATCH(
         request("PATCH", "/x", {
+          expectedVersion: 1,
           status: "waiting",
           place: { before_id: ID, after_id: null },
         }),
         params,
       ),
   ],
-  ["task delete", () => task.DELETE(request("DELETE"), params)],
+  [
+    "task delete",
+    () => task.DELETE(request("DELETE", "/x", { expectedVersion: 1 }), params),
+  ],
   ["follower requests", () => followers.GET(request("GET"))],
   [
     "follower decision",

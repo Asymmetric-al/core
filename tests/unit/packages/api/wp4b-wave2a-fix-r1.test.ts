@@ -9,10 +9,8 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/service";
-import {
-  getMissionaryPortalSnapshot,
-  writeMissionaryTask,
-} from "../../../../packages/api/src/missionary-portal/service";
+import { getMissionaryPortalSnapshot } from "../../../../packages/api/src/missionary-portal/service";
+import { sendTaskCommand } from "../../../../packages/api/src/missionary-portal/task-commands";
 import { ApiHttpError } from "../../../../packages/api/src/shared/http-errors";
 import {
   loadPostedEffectiveLinesForMissionary,
@@ -22,6 +20,10 @@ import {
   expectedFieldPolicyRows,
   loadManifest,
 } from "../../../../scripts/verify/field-policy-census.mjs";
+import {
+  TASK_COMMAND_KEY,
+  taskCommandDone,
+} from "../../../../packages/api/tests/fixtures/missionary-task-command";
 import { administrator, callerFetch } from "./admin/organization-funds-fixture";
 
 import type { Database } from "@asym/database/types";
@@ -686,29 +688,18 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     expect(body.profile.avatar_url).toBe("https://cdn.example/legacy.png");
   });
 
-  it("B6: writeMissionaryTask returns the committed task with donor: null if post-write donor enrichment fails", async () => {
+  it("B6: a task command returns the committed task with donor: null if post-write donor enrichment fails", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     try {
       const client = {
         rpc(fn: string) {
-          if (fn === "write_missionary_task") {
+          if (fn === "missionary_task_command") {
             return {
-              data: {
-                id: "task-committed",
-                missionary_id: USER,
+              data: taskCommandDone("task-committed", {
                 donor_id: DONOR,
                 title: "Send thank-you card",
-                description: null,
-                task_type: "note",
-                status: "pending",
-                priority: "medium",
-                sort_key: 1,
-                due_date: null,
-                completed_at: null,
-                created_at: "2026-06-01T00:00:00.000Z",
-                updated_at: "2026-06-01T00:00:00.000Z",
-              },
+              }),
               error: null,
             };
           }
@@ -724,16 +715,17 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         },
       };
 
-      const task = await writeMissionaryTask(
+      const { task } = await sendTaskCommand(
         {
           sessionClient: createFakeSupabaseClient(portalFetch(client)),
           tenantId: TENANT,
-          profileId: USER,
-          assignmentId: ASSIGNMENT,
         },
-        "create",
-        null,
-        { title: "Send thank-you card", donor_id: DONOR },
+        {
+          key: TASK_COMMAND_KEY,
+          requestId: TASK_COMMAND_KEY,
+          operation: "create",
+          patch: { title: "Send thank-you card", donor_id: DONOR },
+        },
       );
 
       expect(task).toMatchObject({
@@ -750,28 +742,12 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     }
   });
 
-  it("B6: writeMissionaryTask reports a missing task timestamp as missing instead of dating it", async () => {
-    const writtenTask = {
-      id: "task-committed",
-      tenant_id: TENANT,
-      missionary_id: USER,
-      ministry_assignment_id: ASSIGNMENT,
-      donor_id: null,
-      title: "Send thank-you card",
-      description: null,
-      task_type: "note",
-      status: "pending",
-      priority: "medium",
-      sort_key: 1,
-      due_date: null,
-      completed_at: null,
-    };
-
+  it("B6: a task command reports a missing task timestamp as missing instead of dating it", async () => {
     const updateTask = async (timestamps: {
       created_at: string | null;
       updated_at: string | null;
-    }) =>
-      await writeMissionaryTask(
+    }) => {
+      const { task } = await sendTaskCommand(
         {
           sessionClient: createClient<Database>(
             "http://127.0.0.1:54321",
@@ -780,18 +756,24 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               auth: { autoRefreshToken: false, persistSession: false },
               global: {
                 fetch: async () =>
-                  Response.json({ ...writtenTask, ...timestamps }),
+                  Response.json(taskCommandDone("task-committed", timestamps)),
               },
             },
           ),
           tenantId: TENANT,
-          profileId: USER,
-          assignmentId: ASSIGNMENT,
         },
-        "update",
-        "task-committed",
-        { title: "Send thank-you card" },
+        {
+          key: TASK_COMMAND_KEY,
+          requestId: TASK_COMMAND_KEY,
+          operation: "update",
+          taskId: "task-committed",
+          expectedVersion: 1,
+          patch: { title: "Send thank-you card" },
+        },
       );
+
+      return task;
+    };
 
     await expect(
       updateTask({ created_at: null, updated_at: null }),

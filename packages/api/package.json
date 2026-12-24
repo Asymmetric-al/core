@@ -183,6 +183,7 @@
     "./missionary-portal/redaction": "./src/missionary-portal/redaction.ts",
     "./missionary-portal/starting-guide": "./src/missionary-portal/starting-guide.ts",
     "./missionary-portal/task-counts": "./src/missionary-portal/task-counts.ts",
+    "./missionary-portal/task-receipt": "./src/missionary-portal/task-receipt.ts",
     "./missionary-portal/tasks": "./src/missionary-portal/tasks.ts",
     "./missionary-portal/task": "./src/missionary-portal/task.ts",
     "./reads/dashboard-stats": "./src/reads/dashboard-stats.ts",

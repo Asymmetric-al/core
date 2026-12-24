@@ -25,7 +25,6 @@ import {
   readTaskBoard,
   readTaskCounts,
   readTaskPage,
-  readTaskSortKey,
 } from "../../../packages/api/src/missionary-portal/task-pages";
 
 import type { RequestSessionClient } from "../../../packages/api/src/shared/request-session-client";
@@ -183,15 +182,17 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
     const { by_status } = await readTaskCounts(clientB, day);
     expect(Object.values(by_status).reduce((sum, n) => sum + n, 0)).toBe(1);
 
-    const place = (before_id: string) =>
-      readTaskSortKey(clientB, "not_started", null, {
-        before_id,
-        after_id: null,
+    const place = async (p_before_id: string) =>
+      await clientB.rpc("missionary_task_sort_key", {
+        p_status: "not_started",
+        p_before_id,
       });
 
-    await expect(place(b.taskId)).resolves.toEqual(expect.any(Number));
-    await expect(place(aTaskIds[0] ?? "")).rejects.toMatchObject({
-      status: 409,
+    await expect(place(b.taskId)).resolves.toMatchObject({
+      data: expect.any(Number),
+    });
+    await expect(place(aTaskIds[0] ?? "")).resolves.toMatchObject({
+      error: { code: "P0002" },
     });
   });
 

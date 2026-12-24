@@ -3,6 +3,10 @@ import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import {
+  taskCommandDone,
+  TASK_COMMAND_KEY,
+} from "../fixtures/missionary-task-command";
 import { mapMissionaryTask } from "../../src/missionary-portal/model";
 import { PATCH } from "../../src/missionary-portal/task";
 import { GET as GET_COUNTS } from "../../src/missionary-portal/task-counts";
@@ -45,6 +49,7 @@ const CARD = {
   completed_at: null,
   created_at: "2026-12-01T10:00:00.123456+00:00",
   updated_at: null,
+  row_version: 3,
   donor_named: false,
   donor_name: null,
   donor_email: null,
@@ -80,6 +85,7 @@ function request(method: string, body: unknown) {
     headers: {
       ...callerHeaders("missionary"),
       "content-type": "application/json",
+      "idempotency-key": TASK_COMMAND_KEY,
     },
   });
 }
@@ -97,14 +103,7 @@ function answerTasks(answers: Record<string, () => Response> = {}) {
       const name = url.pathname.replace("/rest/v1/rpc/", "");
       calls.push({ name, body: await req.json() });
 
-      return (
-        answers[name]?.() ??
-        Response.json(
-          name === "missionary_task_sort_key"
-            ? 12.25
-            : { id: taskId, title: "task", sort_key: 12.25, donor: null },
-        )
-      );
+      return answers[name]?.() ?? Response.json(taskCommandDone(taskId));
     },
     { role: "missionary" },
   );
@@ -144,111 +143,59 @@ describe("missionary task routes (AL-2678)", () => {
   });
 
   it.each([
-    ["POST", () => POST(request("POST", { title: "task", sort_key: 15.5 }))],
+    ["POST", { title: "task", sort_key: 15.5 }, { sort_key: 15.5 }, undefined],
     [
       "PATCH",
-      () =>
-        PATCH(request("PATCH", { sort_key: 15.5 }), {
-          params: Promise.resolve({ taskId }),
-        }),
+      { sort_key: 15.5, expectedVersion: 1 },
+      { sort_key: 15.5 },
+      undefined,
     ],
-  ])(
-    "%s preserves the fractional midpoint and selects only task fields",
-    async (_, call) => {
-      const writes: { path: string; body: unknown; select: string[] }[] = [];
-      offlineCaller(
-        async (url, req) => {
-          writes.push({
-            path: url.pathname,
-            body: await req.json(),
-            select: url.searchParams.get("select")?.split(",") ?? [],
-          });
-
-          return Response.json({
-            id: taskId,
-            title: "task",
-            sort_key: 15.5,
-            donor: null,
-          });
-        },
-        { role: "missionary" },
-      );
-      const response = await call();
-      expect(response.status).toBeLessThan(300);
-      expect(writes).toHaveLength(1);
-      expect(writes[0]?.path).toBe("/rest/v1/rpc/write_missionary_task");
-      expect(writes[0]?.body).toMatchObject({ p_patch: { sort_key: 15.5 } });
-      expect(writes[0]?.select).toEqual([
-        "id",
-        "donor_id",
-        "title",
-        "description",
-        "task_type",
-        "status",
-        "priority",
-        "sort_key",
-        "due_date",
-        "completed_at",
-        "created_at",
-        "updated_at",
-      ]);
-    },
-  );
-
-  it.each([
     [
       "POST",
+      { title: "task", status: "waiting", place: PLACE },
       { title: "task", status: "waiting" },
-      null,
-      () =>
-        POST(
-          request("POST", { title: "task", status: "waiting", place: PLACE }),
-        ),
+      PLACE,
     ],
     [
       "PATCH",
+      { status: "waiting", place: PLACE, expectedVersion: 1 },
       { status: "waiting" },
-      taskId,
-      () =>
-        PATCH(request("PATCH", { status: "waiting", place: PLACE }), {
-          params: Promise.resolve({ taskId }),
-        }),
+      PLACE,
     ],
+    ["POST", { title: "task" }, { title: "task" }, undefined],
   ])(
-    "%s asks the database for the key of a place and never stores the place",
-    async (_, patch, movedId, call) => {
+    "%s sends %j in one command: the key or the place as given",
+    async (method, body, patch, place) => {
       const calls = answerTasks();
-      expect((await call()).status).toBeLessThan(300);
-      expect(calls.map(({ name }) => name)).toEqual([
-        "missionary_task_sort_key",
-        "write_missionary_task",
+
+      const response =
+        method === "POST"
+          ? await POST(request("POST", body))
+          : await PATCH(request("PATCH", body), {
+              params: Promise.resolve({ taskId }),
+            });
+
+      expect(response.status).toBeLessThan(300);
+      expect(calls).toMatchObject([
+        { name: "missionary_task_command", body: { p_patch: patch } },
       ]);
-      expect(calls[0]?.body).toEqual({
-        p_status: "waiting",
-        p_task_id: movedId,
-        p_before_id: PLACE.before_id,
-        p_after_id: null,
-      });
-      expect(calls[1]?.body).toMatchObject({
-        p_patch: { ...patch, sort_key: 12.25 },
-      });
-      expect(calls[1]?.body).not.toHaveProperty("p_patch.place");
+      expect(calls[0]?.body).toHaveProperty(
+        "p_operation",
+        method === "POST" ? "create" : "update",
+      );
+
+      const sent = z
+        .object({
+          p_place: z.unknown().optional(),
+          p_patch: z.looseObject({}),
+        })
+        .parse(calls[0]?.body);
+
+      expect(sent.p_place).toEqual(place);
+      expect("sort_key" in sent.p_patch).toBe("sort_key" in patch);
+      expect(sent.p_patch).not.toHaveProperty("place");
     },
   );
-
-  it("puts a new task with no place and no key at the end of the list", async () => {
-    const calls = answerTasks();
-    expect((await POST(request("POST", { title: "task" }))).status).toBe(201);
-    expect(calls[0]).toEqual({
-      name: "missionary_task_sort_key",
-      body: {
-        p_status: "not_started",
-        p_task_id: null,
-        p_before_id: null,
-        p_after_id: null,
-      },
-    });
-  });
 
   it.each([
     [
@@ -260,14 +207,19 @@ describe("missionary task routes (AL-2678)", () => {
       "a move with a place and a key",
       () =>
         PATCH(
-          request("PATCH", { status: "waiting", place: PLACE, sort_key: 1.5 }),
+          request("PATCH", {
+            expectedVersion: 1,
+            status: "waiting",
+            place: PLACE,
+            sort_key: 1.5,
+          }),
           { params: Promise.resolve({ taskId }) },
         ),
     ],
     [
       "a move with a place and no column",
       () =>
-        PATCH(request("PATCH", { place: PLACE }), {
+        PATCH(request("PATCH", { expectedVersion: 1, place: PLACE }), {
           params: Promise.resolve({ taskId }),
         }),
     ],
@@ -279,12 +231,12 @@ describe("missionary task routes (AL-2678)", () => {
 
   it("saves nothing when a neighbour of the place is gone", async () => {
     const calls = answerTasks({
-      missionary_task_sort_key: () =>
+      missionary_task_command: () =>
         Response.json({ code: "P0002", message: "gone" }, { status: 400 }),
     });
 
     const response = await PATCH(
-      request("PATCH", { status: "waiting", place: PLACE }),
+      request("PATCH", { status: "waiting", place: PLACE, expectedVersion: 1 }),
       { params: Promise.resolve({ taskId }) },
     );
 
@@ -292,7 +244,7 @@ describe("missionary task routes (AL-2678)", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: "Your task list has changed. Refresh it and try again.",
     });
-    expect(calls.map(({ name }) => name)).toEqual(["missionary_task_sort_key"]);
+    expect(calls.map(({ name }) => name)).toEqual(["missionary_task_command"]);
   });
 });
 

@@ -1,5 +1,4 @@
-import { rpcArgs, toJsonObject } from "@asym/database/types";
-import type { Json, JsonObject } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 
 import { buildMissionaryPortalSnapshot, mapMissionaryTask } from "./model";
 import type {
@@ -16,11 +15,7 @@ import { readTaskPage } from "./task-pages";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
 import type { PortalAssignment } from "../projection/portal";
 import { ownLegacyGiftNet } from "../shared/effective-legacy-gifts";
-import {
-  ApiHttpError,
-  logApiError,
-  toApiHttpError,
-} from "../shared/http-errors";
+import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import { isRecord, isText } from "../shared/json-coerce";
 import { loadMissionaryPostedGiftHistory } from "../shared/line-based-gifts";
 import { readAllAfterId } from "../shared/read-all-pages";
@@ -584,75 +579,4 @@ export async function listMissionaryTasks(
   const mapTask = input.mapTask ?? mapMissionaryTask;
 
   return rows.sort(byTaskListOrder).map((row) => mapTask(toTaskRow(row)));
-}
-
-export async function writeMissionaryTask(
-  input: ScopedClient,
-  operation: "create" | "update" | "delete",
-  id: string | null,
-  patch: JsonObject = {},
-): Promise<MissionaryPortalTask<string | null> | null> {
-  const args = rpcArgs("write_missionary_task", {
-    p_tenant_id: input.tenantId,
-    p_operation: operation,
-    p_task_id: id,
-    p_patch: toJsonObject(patch),
-  });
-
-  if (operation === "delete") {
-    assertResult(
-      await input.sessionClient
-        .rpc("write_missionary_task", args)
-        .select("id")
-        .single(),
-      "Missionary task or donor relationship not found",
-    );
-
-    return null;
-  }
-
-  const row = assertResult<
-    Omit<MissionaryPortalTaskRow<string | null>, "donor">
-  >(
-    await input.sessionClient
-      .rpc("write_missionary_task", args)
-      .select(
-        "id, donor_id, title, description, task_type, status, priority, sort_key, due_date, completed_at, created_at, updated_at",
-      )
-      .single(),
-    "Missionary task or donor relationship not found",
-  );
-
-  let donor: MissionaryPortalTaskRow["donor"] = null;
-
-  if (row.donor_id) {
-    try {
-      const partnerRes = await input.sessionClient
-        .rpc("missionary_own_partners", { p_donor_ids: [row.donor_id] })
-        .select("id, name, email, avatar_url, named_to_worker")
-        .maybeSingle();
-
-      if (partnerRes.error && partnerRes.error.code !== "PGRST116") {
-        logApiError(
-          "missionary_portal.task_donor_enrichment",
-          partnerRes.error,
-        );
-      } else {
-        donor = partnerRes.data
-          ? {
-              ...partnerRes.data,
-              named_to_worker: partnerRes.data.named_to_worker ?? null,
-            }
-          : null;
-      }
-    } catch (enrichError) {
-      logApiError("missionary_portal.task_donor_enrichment", enrichError);
-    }
-  }
-
-  return mapMissionaryTask({
-    ...row,
-    updated_at: row.updated_at ?? row.created_at,
-    donor,
-  });
 }
