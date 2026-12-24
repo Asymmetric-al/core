@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import type { JsonObject } from "@asym/database/types";
@@ -289,6 +290,45 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
       ).rejects.toThrow(/./);
       await db.query("rollback");
     }
+  });
+
+  const takeBack = async () => {
+    const rollback = readFileSync(
+      "supabase/migrations/rollback_20270357363180_al2570_held_rows.sql",
+      "utf-8",
+    );
+
+    await db.query("begin");
+
+    try {
+      await db.query(
+        rollback.slice(
+          rollback.indexOf("LOCK TABLE"),
+          rollback.indexOf("GRANT CREATE"),
+        ),
+      );
+
+      return "may be taken back";
+    } catch (error) {
+      return error instanceof Error ? error.message : "";
+    } finally {
+      await db.query("rollback");
+    }
+  };
+
+  it("is not taken back while rows are being checked", async () => {
+    const { s, confirmed: record } = await mapped(["Fresh"]);
+    await expect(takeBack()).resolves.toBe("may be taken back");
+
+    await startCheck(s, target(record));
+
+    await expect(takeBack()).resolves.toContain("being checked");
+  });
+
+  it("is not taken back over a held row", async () => {
+    await heldImport();
+
+    await expect(takeBack()).resolves.toContain("held for review");
   });
 
   it("shows another ministry's guard nothing", async () => {

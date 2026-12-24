@@ -1,16 +1,28 @@
 -- Rollback of 20270357363180_al2570_held_rows.sql.
 -- It refuses once a row is held: its record is the only place that says which record it
--- matches. Run it before the rollback of 20270357360500_al2561_review_plan.sql.
+-- matches. It refuses while rows are being checked, because the earlier functions would
+-- take a held row without its record. Roll the application back first, and run this before
+-- the rollback of 20270357360500_al2561_review_plan.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-LOCK TABLE public.imports_migration_held_rows IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.imports_migration_imports, public.imports_migration_held_rows
+  IN ACCESS EXCLUSIVE MODE;
 DO $unused$
 BEGIN
   IF EXISTS (SELECT FROM public.imports_migration_held_rows) THEN
     RAISE EXCEPTION 'A row is held for review. Keep its record and repair forward.';
+  END IF;
+
+  IF EXISTS (
+    SELECT
+      FROM public.imports_migration_imports
+     WHERE checking_revision IS NOT NULL
+       AND checking_stopped IS NULL
+  ) THEN
+    RAISE EXCEPTION 'The rows of an import are being checked. Let the check end first.';
   END IF;
 END;
 $unused$;
