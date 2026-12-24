@@ -93,8 +93,10 @@ import type {
 } from "./mapping-answer";
 import type {
   AccountingProvider,
+  OrganizationsProvider,
   ProviderCompany,
   ProviderCredentials,
+  ProviderLogin,
 } from "./provider";
 
 export interface AccountingContext {
@@ -697,11 +699,16 @@ export function createAccountingOperationsService(
       : step;
   };
 
-  const placeLogin = async (attemptId: string, loginSha256: string) => {
+  const placeLogin = async (
+    attemptId: string,
+    provider: OrganizationsProvider,
+    login: ProviderLogin,
+  ) => {
     const { data, error } = await database.rpc("place_accounting_login", {
       p_tenant_id: context.tenantId,
       p_attempt_id: attemptId,
-      p_login_sha256: loginSha256,
+      p_login_sha256: loginDigest(provider, login.id),
+      p_login_issued_at: login.issuedAt.toISOString(),
       p_correlation_id: context.correlationId,
     });
 
@@ -1380,7 +1387,8 @@ export function createAccountingOperationsService(
         if (provider.provider === "xero") {
           const placed = await placeLogin(
             attemptId,
-            loginDigest(provider, provider.readLogin(credentials).id),
+            provider,
+            provider.readLogin(credentials),
           );
 
           if (placed.outcome !== "read") {

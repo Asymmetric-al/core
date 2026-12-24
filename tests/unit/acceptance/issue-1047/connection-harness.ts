@@ -53,6 +53,7 @@ const ARGUMENTS = {
     "p_tenant_id",
     "p_attempt_id",
     "p_login_sha256",
+    "p_login_issued_at",
     "p_correlation_id",
   ],
   stage_accounting_connection: [

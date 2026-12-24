@@ -25,6 +25,8 @@ const SCOPES = ["offline_access", "accounting.settings.read"];
 
 const REFRESH_DAYS = 60;
 
+const CLOCK_DIFFERENCE_MS = 5 * 60_000;
+
 const xeroId = z.guid().toLowerCase();
 
 const tokenSchema = z.object({
@@ -52,7 +54,7 @@ const organisationSchema = z.object({
   ]),
 });
 
-const claimsSchema = (clientId: string) =>
+const claimsSchema = (clientId: string, now: () => number) =>
   z.object({
     iss: z.literal("https://identity.xero.com"),
     client_id: z
@@ -60,6 +62,11 @@ const claimsSchema = (clientId: string) =>
       .refine((id) => id.toLowerCase() === clientId.toLowerCase()),
     xero_userid: xeroId,
     authentication_event_id: xeroId,
+    nbf: z
+      .number()
+      .int()
+      .transform((seconds) => seconds * 1000)
+      .refine((at) => Math.abs(at - now()) <= CLOCK_DIFFERENCE_MS),
     scope: z
       .array(z.string())
       .refine((granted) => SCOPES.every((scope) => granted.includes(scope))),
@@ -93,7 +100,7 @@ export function createXeroProvider({
   now?: () => number;
 }): OrganizationsProvider {
   const send = providerRequest(request);
-  const claims = claimsSchema(clientId);
+  const claims = claimsSchema(clientId, now);
 
   const read = async <Schema extends z.ZodType>(
     { accessToken }: ProviderCredentials,
@@ -174,6 +181,7 @@ export function createXeroProvider({
       return {
         id: token.data.xero_userid,
         eventId: token.data.authentication_event_id,
+        issuedAt: new Date(token.data.nbf),
       };
     },
 

@@ -44,6 +44,7 @@ export function createFakeXero(
   const secrets = new Set<string>([CLIENT_SECRET]);
   const calls: string[] = [];
   let trouble: XeroTrouble | null = null;
+  let issuedSeconds = Math.floor(Date.now() / 1000) - 120;
 
   const secret = (kind: string) => {
     const value = `${kind}-${randomBytes(18).toString("hex")}`;
@@ -60,6 +61,7 @@ export function createFakeXero(
         client_id: XERO_CLIENT_ID,
         xero_userid: login,
         authentication_event_id: event,
+        nbf: issuedSeconds,
         scope: ["accounting.settings.read", "offline_access"],
       },
       secret("signature"),
@@ -102,6 +104,7 @@ export function createFakeXero(
       }
     }
 
+    issuedSeconds += 1;
     const token = tokenFor(allowed);
     tokens.set(token, allowed);
 

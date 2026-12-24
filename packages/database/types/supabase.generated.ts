@@ -22006,6 +22006,7 @@ export type Database = {
         Args: {
           p_attempt_id: string | null;
           p_correlation_id: string | null;
+          p_login_issued_at: string | null;
           p_login_sha256: string | null;
           p_tenant_id: string;
         };

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import type { Json } from "@asym/database/types";
 import { Client } from "pg";
@@ -28,6 +28,7 @@ import {
   launch,
   pidOf,
   role,
+  staff,
 } from "../issue-2681/wp8a-rest2a-harness";
 import {
   insertOutsideBooks,
@@ -147,6 +148,13 @@ const confirming = (choice: Choice, name?: string, extra = {}) => {
     ...extra,
   };
 };
+
+const DIGEST = "d".repeat(64);
+
+const ISSUED = Math.floor(Date.now() / 1000) * 1000;
+
+const digestOf = ({ xero }: XeroWorld, login: string) =>
+  loginDigest(xero.provider, login);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -833,6 +841,330 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    describe("credentials that Xero has replaced", () => {
+      const during = (world: XeroWorld, run: () => Promise<void>) => {
+        const { provider } = world.xero;
+
+        return connectionServiceFor(db, world.signedIn, {
+          provider: {
+            ...provider,
+            exchange: async (code) => {
+              const credentials = await provider.exchange(code);
+              await run();
+
+              return credentials;
+            },
+          },
+        });
+      };
+
+      const twoEntities = async (world: XeroWorld) => ({
+        second: await addBooklessEntity(world),
+        login: world.xero.addLogin(),
+        hope: world.xero.addOrganization({ name: "Hope" }),
+        peace: world.xero.addOrganization({ name: "Peace" }),
+      });
+
+      const returned = async (world: XeroWorld, legalEntityId: string) => {
+        const url = await begunAtXero(world.service, legalEntityId);
+        const state = new URL(url).searchParams.get("state") ?? "";
+
+        const { data } = await callConnection(
+          db,
+          world.signedIn,
+          "consume_accounting_connection",
+          {
+            p_tenant_id: world.tenant,
+            p_provider: "xero",
+            p_environment: "production",
+            p_state_sha256: createHash("sha256").update(state).digest("hex"),
+            p_correlation_id: randomUUID(),
+          },
+        );
+
+        return readText(readRow(data).attempt_id);
+      };
+
+      const place = async (
+        world: XeroWorld,
+        attemptId: string,
+        loginSha256: string,
+        secondsAgo: number,
+        who = world.signedIn,
+      ) => {
+        const { data, error } = await callConnection(
+          db,
+          who,
+          "place_accounting_login",
+          {
+            p_tenant_id: world.tenant,
+            p_attempt_id: attemptId,
+            p_login_sha256: loginSha256,
+            p_login_issued_at: new Date(
+              ISSUED - secondsAgo * 1000,
+            ).toISOString(),
+            p_correlation_id: randomUUID(),
+          },
+        );
+
+        return error ? error.code : readRow(data).outcome;
+      };
+
+      const statusOf = async (world: XeroWorld, attemptId: string) =>
+        readRow(
+          (await attemptsOf(world)).find(
+            (attempt) => readRow(attempt).id === attemptId,
+          ),
+        ).status;
+
+      it.each([
+        [
+          "somebody prepares books in Asym",
+          async (world: XeroWorld, entity: string) => {
+            await prepare(db, { ...world, entity });
+          },
+          "books_in_preparation",
+        ],
+        [
+          "it ran out of time",
+          async (world: XeroWorld, entity: string) => {
+            await change(
+              `UPDATE ${ATTEMPTS} SET expires_at = pg_catalog.clock_timestamp()
+                WHERE tenant_id = $1 AND legal_entity_id = $2`,
+              [world.tenant, entity],
+            );
+          },
+          "expired",
+        ],
+        [
+          "the accounting setup changed",
+          async (world: XeroWorld, entity: string) => {
+            await change(
+              `UPDATE ${ATTEMPTS} SET setup_revision = setup_revision + 1
+                WHERE tenant_id = $1 AND legal_entity_id = $2`,
+              [world.tenant, entity],
+            );
+          },
+          "wrong_scope",
+        ],
+        [
+          "a later start for the same legal entity ended it",
+          async (world: XeroWorld, entity: string) => {
+            await begunAtXero(world.service, entity);
+          },
+          "expired",
+        ],
+      ] as const)(
+        "ends the login's waiting sign-in when the new one is refused because %s",
+        async (_label, meanwhile, reason) => {
+          await inWorld(async (world) => {
+            const { second, login, hope, peace } = await twoEntities(world);
+            const { choice } = await chosen(world, login, [hope], world.entity);
+
+            const answer = world.xero.allow(
+              await begunAtXero(world.service, second),
+              login,
+              [peace],
+            );
+
+            await expect(
+              finish(
+                during(world, async () => await meanwhile(world, second)),
+                answer,
+              ),
+            ).resolves.toEqual(refused(reason));
+            await expect(
+              world.service.confirmConnection(
+                confirming(choice, "Hope", { legalEntityId: world.entity }),
+              ),
+            ).resolves.toEqual(refused("replaced"));
+            await expect(
+              connectionEffects(db, [world.tenant]),
+            ).resolves.toEqual(NOTHING);
+          });
+        },
+      );
+
+      it("lets the sign-in go on that Xero issued last, when two returns overtake each other", async () => {
+        await inWorld(async (world) => {
+          const { second, login, hope, peace } = await twoEntities(world);
+
+          const older = world.xero.allow(
+            await begunAtXero(world.service, world.entity),
+            login,
+            [hope],
+          );
+
+          const newer = world.xero.allow(
+            await begunAtXero(world.service, second),
+            login,
+            [peace],
+          );
+
+          await expect(
+            finish(
+              during(world, async () => {
+                await expect(finish(world.service, newer)).resolves.toEqual({
+                  outcome: "review",
+                });
+              }),
+              older,
+            ),
+          ).resolves.toEqual(refused("replaced"));
+
+          const choice = await choiceOf(world.service, second);
+          await expect(
+            world.service.confirmConnection(
+              confirming(choice, "Peace", { legalEntityId: second }),
+            ),
+          ).resolves.toMatchObject({ outcome: "applied" });
+        });
+      });
+
+      it.each([
+        [
+          "the older one arrives first",
+          20,
+          10,
+          "applied",
+          "superseded",
+          "consumed",
+        ],
+        [
+          "the newer one arrives first",
+          10,
+          20,
+          "replaced",
+          "consumed",
+          "superseded",
+        ],
+        [
+          "Xero issued both at once",
+          10,
+          10,
+          "expired",
+          "superseded",
+          "superseded",
+        ],
+      ] as const)(
+        "keeps the one Xero issued last when %s",
+        async (_label, firstAge, secondAge, answered, one, two) => {
+          await inWorld(async (world) => {
+            const { second } = await twoEntities(world);
+            const first = await returned(world, world.entity);
+            const next = await returned(world, second);
+            await expect(place(world, first, DIGEST, firstAge)).resolves.toBe(
+              "applied",
+            );
+            await expect(place(world, next, DIGEST, secondAge)).resolves.toBe(
+              answered,
+            );
+            await expect(statusOf(world, first)).resolves.toBe(one);
+            await expect(statusOf(world, next)).resolves.toBe(two);
+          });
+        },
+      );
+
+      it("asks for a new start, on both sides, when Xero issued both at once", async () => {
+        await inWorld(async (world) => {
+          const { second, login, hope } = await twoEntities(world);
+          const { choice } = await chosen(world, login, [hope], world.entity);
+          const next = await returned(world, second);
+          await change(
+            `UPDATE ${ATTEMPTS} SET login_issued_at = $2
+              WHERE tenant_id = $1 AND login_issued_at IS NOT NULL`,
+            [world.tenant, new Date(ISSUED - 10_000)],
+          );
+          await expect(
+            place(world, next, digestOf(world, login), 10),
+          ).resolves.toBe("expired");
+          await expect(
+            world.service.confirmConnection(
+              confirming(choice, "Hope", { legalEntityId: world.entity }),
+            ),
+          ).resolves.toEqual(refused("expired"));
+        });
+      });
+
+      it("refuses an older one that arrives after a newer one was confirmed", async () => {
+        await inWorld(async (world) => {
+          const { second, login, hope } = await twoEntities(world);
+          const older = await returned(world, second);
+          const { choice } = await chosen(world, login, [hope], world.entity);
+          await expect(
+            world.service.confirmConnection(
+              confirming(choice, "Hope", { legalEntityId: world.entity }),
+            ),
+          ).resolves.toMatchObject({ outcome: "applied" });
+
+          const [stored] = await rowsOf(db, CREDENTIALS, [world.tenant]);
+          expect(readText(readRow(stored).login_issued_at)).toMatch(/^\d{4}-/u);
+          await change(
+            `UPDATE ${ATTEMPTS} SET login_sha256 = NULL, login_issued_at = NULL
+              WHERE tenant_id = $1 AND status = 'connected'`,
+            [world.tenant],
+          );
+          await expect(
+            place(world, older, digestOf(world, login), 299),
+          ).resolves.toBe("replaced");
+        });
+      });
+
+      it("refuses an older one when the later one was refused itself", async () => {
+        await inWorld(async (world) => {
+          const { second } = await twoEntities(world);
+          const older = await returned(world, world.entity);
+          const later = await returned(world, second);
+          await prepare(db, { ...world, entity: second });
+          await expect(place(world, later, DIGEST, 10)).resolves.toBe(
+            "destination_conflict",
+          );
+          await expect(place(world, older, DIGEST, 20)).resolves.toBe(
+            "replaced",
+          );
+        });
+      });
+
+      it("changes nothing for somebody else's sign-in, whatever login is claimed", async () => {
+        await inWorld(async (world) => {
+          const { second, login, hope } = await twoEntities(world);
+          await chosen(world, login, [hope], world.entity);
+          const mine = await returned(world, second);
+          const forged = digestOf(world, login);
+          const colleague = await staff(db, world, "finance");
+          await grantAllEntities(db, colleague);
+          const before = await attemptsOf(world);
+          await expect(
+            place(world, mine, forged, 0, await signIn(db, colleague)),
+          ).resolves.toBe("wrong_session");
+          await expect(
+            place(world, mine, forged, 0, await signIn(db, world.finance)),
+          ).resolves.toBe("wrong_session");
+          await expect(attemptsOf(world)).resolves.toEqual(before);
+
+          await change(
+            `UPDATE ${ATTEMPTS} SET started_by_assignment_id = $3
+              WHERE tenant_id = $1 AND id = $2`,
+            [world.tenant, mine, randomUUID()],
+          );
+          const moved = await attemptsOf(world);
+          await expect(place(world, mine, forged, 0)).resolves.toBe(
+            "wrong_scope",
+          );
+          await expect(attemptsOf(world)).resolves.toEqual(moved);
+        });
+      });
+
+      it("takes no time of issue that lies ahead of the clock", async () => {
+        await inWorld(async (world) => {
+          const attemptId = await returned(world, world.entity);
+          await expect(place(world, attemptId, DIGEST, -600)).resolves.toBe(
+            "22023",
+          );
+        });
+      });
+    });
+
     it("refuses the same login in another organization of Core, and says no more than that", async () => {
       await inWorld(async (world) => {
         const login = world.xero.addLogin();
@@ -1019,6 +1351,7 @@ describe.skipIf(!ADMIN_URL)(
             p_tenant_id: world.tenant,
             p_attempt_id: choice.attemptId,
             p_login_sha256: "a".repeat(64),
+            p_login_issued_at: new Date().toISOString(),
             p_correlation_id: randomUUID(),
           }),
         ).resolves.toMatchObject({ data: { outcome: "wrong_session" } });

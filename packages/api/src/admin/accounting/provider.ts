@@ -22,6 +22,7 @@ export interface ProviderOrganization extends ProviderCompany {
 export interface ProviderLogin {
   id: string;
   eventId: string;
+  issuedAt: Date;
 }
 
 export interface ProviderOrganizations {

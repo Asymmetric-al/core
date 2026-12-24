@@ -27,14 +27,14 @@ $$;
 
 DROP FUNCTION public.confirm_accounting_connection(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID);
 DROP FUNCTION public.stage_accounting_connection(UUID, UUID, JSONB, TEXT[], TEXT, TEXT, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, UUID);
-DROP FUNCTION public.place_accounting_login(UUID, UUID, TEXT, UUID);
+DROP FUNCTION public.place_accounting_login(UUID, UUID, TEXT, TIMESTAMPTZ, UUID);
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
 DROP FUNCTION tenant_guard.confirm_accounting_connection(UUID, UUID, UUID, UUID, TEXT, TEXT, UUID, UUID);
 DROP FUNCTION tenant_guard.stage_accounting_connection(UUID, UUID, JSONB, TEXT[], TEXT, TEXT, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, UUID);
-DROP FUNCTION tenant_guard.place_accounting_login(UUID, UUID, TEXT, UUID);
+DROP FUNCTION tenant_guard.place_accounting_login(UUID, UUID, TEXT, TIMESTAMPTZ, UUID);
 
 CREATE OR REPLACE FUNCTION tenant_guard.read_accounting_connection(
   p_tenant_id UUID,
@@ -776,6 +776,7 @@ ALTER TABLE private.accounting_destination_connections
 ALTER TABLE private.accounting_connection_attempts
   DROP CONSTRAINT accounting_connection_attempts_company_check,
   DROP CONSTRAINT accounting_connection_attempts_credentials_check,
+  DROP COLUMN login_issued_at,
   DROP COLUMN login_sha256,
   DROP COLUMN family_grant_id,
   DROP COLUMN grant_generation,
@@ -791,6 +792,9 @@ ALTER TABLE private.accounting_connection_attempts
       ELSE sealed_credentials IS NULL
     END
   );
+
+ALTER TABLE private.accounting_grant_credentials
+  DROP COLUMN login_issued_at;
 
 DROP INDEX private.accounting_provider_grants_login_key;
 DROP INDEX private.accounting_provider_grants_tenant_login_key;

@@ -7,8 +7,13 @@
 -- 1. private.accounting_connection_candidates: the Xero organizations of one
 --    sign-in, read by the server, for the person to choose from. A QuickBooks
 --    sign-in names its one company and keeps it in the sign-in's own row. A
---    person chooses a row of this table, never an id of Xero's. The rows go when
---    the sign-in ends, because a bookkeeper's sign-in can name other clients.
+--    person chooses a row of this table, never an id of Xero's. A trigger deletes
+--    the rows when a command ends the sign-in, because a bookkeeper's sign-in can
+--    name other clients. A sign-in nobody finishes only runs out of time: no
+--    command ends it then, so its names stay until the next sign-in for that
+--    legal entity begins, somebody else connects it, or the same login signs in
+--    again. The scheduled clean-up of #1049 has to delete them too, as with the
+--    credentials of #1047.
 -- 2. login_sha256, on a sign-in and on a grant: which Xero login it was, as a
 --    salted digest that the server makes. The database never sees the login. One
 --    login has one grant in an organization of Core, and in production one in all
@@ -24,9 +29,14 @@
 -- 5. provider_connection_id and candidate_id, on a connection: the id that a
 --    disconnect of this one organization needs at Xero (#1050), and the choice
 --    that a repeated confirmation is compared with.
--- 6. place_accounting_login: ends every other waiting sign-in of the same login,
---    whose credentials Xero has just replaced, and answers which grant and
---    generation to seal the new ones for. stage_accounting_connection takes the
+-- 6. login_issued_at, on a sign-in and on each generation of a grant: when Xero
+--    issued the credentials. Two returns of one login can overtake each other on
+--    their way here, and only this time says whose credentials still work.
+-- 7. place_accounting_login: ends the waiting sign-ins of the same login that
+--    Xero issued earlier, also when the new sign-in is then refused, because Xero
+--    has replaced their credentials by then. It refuses a sign-in that is not
+--    itself the last one issued, and answers which grant and generation to seal
+--    the new credentials for. stage_accounting_connection takes the
 --    companies as a list, and confirm_accounting_connection the choice.
 --    read_, begin_ and reject_accounting_connection keep their arguments.
 --
@@ -84,11 +94,14 @@ CREATE POLICY tenant_guard_isolation ON private.accounting_connection_candidates
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
 
 COMMENT ON TABLE private.accounting_connection_candidates IS
-  'The organizations one sign-in at an accounting provider allowed, while a person chooses one of them. The rows go when the sign-in ends (AL-1048).';
+  'The organizations one sign-in at an accounting provider allowed, while a person chooses one of them. The rows are deleted when a command ends the sign-in; those of a sign-in that only ran out of time stay until the next one (AL-1048).';
 
 ALTER TABLE private.accounting_connection_attempts
   ADD COLUMN login_sha256 TEXT
     CONSTRAINT accounting_connection_attempts_login_check CHECK (login_sha256 ~ '^[0-9a-f]{64}$'),
+  ADD COLUMN login_issued_at TIMESTAMPTZ,
+  ADD CONSTRAINT accounting_connection_attempts_login_issued_check
+    CHECK ((login_sha256 IS NULL) = (login_issued_at IS NULL)),
   ADD COLUMN family_grant_id UUID,
   ADD COLUMN grant_generation BIGINT NOT NULL DEFAULT 1
     CONSTRAINT accounting_connection_attempts_generation_check CHECK (grant_generation >= 1),
@@ -125,6 +138,12 @@ ALTER TABLE private.accounting_provider_grants
       ELSE login_sha256 IS NULL
     END
   );
+
+ALTER TABLE private.accounting_grant_credentials
+  ADD COLUMN login_issued_at TIMESTAMPTZ;
+
+COMMENT ON COLUMN private.accounting_grant_credentials.login_issued_at IS
+  'When the provider issued these credentials, by its own clock; NULL for a provider that names no login (AL-1048).';
 
 CREATE UNIQUE INDEX accounting_provider_grants_login_key
   ON private.accounting_provider_grants (provider, environment, login_sha256)
@@ -166,7 +185,7 @@ REVOKE ALL ON FUNCTION private.drop_accounting_candidates()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 COMMENT ON FUNCTION private.drop_accounting_candidates() IS
-  'Trigger: removes the organizations a person could choose from when their sign-in ends, however it ends (AL-1048).';
+  'Trigger: removes the organizations a person could choose from when a command ends their sign-in. A sign-in that only runs out of time changes no status and keeps its rows (AL-1048).';
 
 CREATE TRIGGER drop_accounting_candidates
   AFTER UPDATE OF status ON private.accounting_connection_attempts
@@ -180,14 +199,16 @@ CREATE FUNCTION private.accounting_login_family(
   p_environment TEXT,
   p_login_sha256 TEXT,
   OUT grant_id UUID,
-  OUT generation BIGINT
+  OUT generation BIGINT,
+  OUT login_issued_at TIMESTAMPTZ
 )
 LANGUAGE sql
 VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT g.id, COALESCE(pg_catalog.max(c.generation), 0)
+  SELECT g.id, COALESCE(pg_catalog.max(c.generation), 0),
+         pg_catalog.max(c.login_issued_at)
     FROM (SELECT 1) AS one
     LEFT JOIN private.accounting_provider_grants AS g
       ON g.tenant_id = p_tenant_id
@@ -205,7 +226,7 @@ REVOKE ALL ON FUNCTION private.accounting_login_family(UUID, TEXT, TEXT, TEXT)
 GRANT EXECUTE ON FUNCTION private.accounting_login_family(UUID, TEXT, TEXT, TEXT) TO tenant_guard;
 
 COMMENT ON FUNCTION private.accounting_login_family(UUID, TEXT, TEXT, TEXT) IS
-  'The grant that one login at an accounting provider already has in an organization, and its newest generation, or NULL and 0. A command that relies on it holds the lock accounting_books:<tenant> (AL-1048).';
+  'The grant that one login at an accounting provider already has in an organization, its newest generation and when that was issued, or NULL, 0 and NULL. A command that relies on it holds the lock accounting_books:<tenant> (AL-1048).';
 
 DROP FUNCTION public.stage_accounting_connection(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, UUID);
 DROP FUNCTION public.confirm_accounting_connection(UUID, UUID, UUID, TEXT, TEXT, UUID, UUID);
@@ -556,6 +577,7 @@ CREATE FUNCTION tenant_guard.place_accounting_login(
   p_tenant_id UUID,
   p_attempt_id UUID,
   p_login_sha256 TEXT,
+  p_login_issued_at TIMESTAMPTZ,
   p_correlation_id UUID
 )
 RETURNS JSONB
@@ -572,6 +594,9 @@ DECLARE
   v_refusal TEXT;
   v_grant UUID;
   v_generation BIGINT;
+  v_latest TIMESTAMPTZ;
+  v_own BOOLEAN;
+  v_expected TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'accounting.manage_setup');
 
@@ -582,6 +607,8 @@ BEGIN
 
   IF p_attempt_id IS NULL
      OR p_login_sha256 IS NULL
+     OR p_login_issued_at IS NULL
+     OR p_login_issued_at > pg_catalog.clock_timestamp() + INTERVAL '5 minutes'
      OR p_correlation_id IS NULL THEN
     RAISE EXCEPTION 'accounting_connection_invalid'
       USING ERRCODE = '22023';
@@ -602,6 +629,55 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
   END IF;
 
+  v_expected := private.accounting_attempt_problem(
+    v_attempt, v_ctx.actor_id, v_ctx.assignment_id, 'consumed');
+  v_own := v_attempt.provider = 'xero'
+    AND v_attempt.consumed_at IS NOT NULL
+    AND (v_attempt.status = 'consumed'
+         OR (v_attempt.status = 'superseded' AND v_attempt.login_sha256 IS NULL))
+    AND (v_expected IS NULL
+         OR v_expected = 'expired'
+         OR (v_expected = 'wrong_scope'
+             AND v_attempt.started_by_assignment_id = v_ctx.assignment_id));
+
+  IF v_own THEN
+    SELECT f.grant_id, f.generation, f.login_issued_at
+      INTO v_grant, v_generation, v_latest
+      FROM private.accounting_login_family(
+             v_ctx.tenant_id, v_attempt.provider, v_attempt.environment, p_login_sha256) AS f;
+
+    SELECT GREATEST(v_latest, pg_catalog.max(t.login_issued_at))
+      INTO v_latest
+      FROM private.accounting_connection_attempts AS t
+     WHERE t.tenant_id = v_ctx.tenant_id
+       AND t.id <> v_attempt.id
+       AND t.provider = v_attempt.provider
+       AND t.environment = v_attempt.environment
+       AND t.login_sha256 = p_login_sha256;
+
+    UPDATE private.accounting_connection_attempts AS t
+       SET status = 'superseded',
+           sealed_credentials = NULL,
+           expires_at = CASE WHEN t.login_issued_at = p_login_issued_at
+             THEN LEAST(t.expires_at, pg_catalog.clock_timestamp()) ELSE t.expires_at END
+     WHERE t.tenant_id = v_ctx.tenant_id
+       AND t.id <> v_attempt.id
+       AND t.provider = v_attempt.provider
+       AND t.environment = v_attempt.environment
+       AND t.login_sha256 = p_login_sha256
+       AND t.login_issued_at <= p_login_issued_at
+       AND t.status IN ('consumed', 'review');
+
+    UPDATE private.accounting_connection_attempts AS t
+       SET login_sha256 = p_login_sha256,
+           login_issued_at = p_login_issued_at,
+           family_grant_id = v_grant,
+           grant_generation = v_generation + 1,
+           status = CASE WHEN v_latest >= p_login_issued_at
+             THEN 'superseded' ELSE t.status END
+     WHERE t.tenant_id = v_ctx.tenant_id AND t.id = v_attempt.id;
+  END IF;
+
   SELECT e.legal_entity_id, e.problem
     INTO v_entity, v_problem
     FROM private.accounting_legal_entity(v_ctx.tenant_id, v_attempt.legal_entity_id) AS e;
@@ -615,14 +691,15 @@ BEGIN
   END IF;
 
   v_refusal := private.outside_books_refusal(v_ctx.tenant_id, v_entity);
-  v_problem := private.accounting_attempt_problem(
-    v_attempt, v_ctx.actor_id, v_ctx.assignment_id, 'consumed');
 
-  IF v_problem = 'expired' AND v_refusal IS NOT NULL THEN
+  IF v_expected = 'expired' AND v_refusal IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'destination_conflict', 'reason', v_refusal);
-  ELSIF v_problem IS NOT NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
+  ELSIF v_expected IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_expected);
+  ELSIF v_own IS NOT TRUE THEN
+    RAISE EXCEPTION 'accounting_connection_invalid'
+      USING ERRCODE = '22023';
   END IF;
 
   IF v_refusal IS NOT NULL THEN
@@ -647,24 +724,11 @@ BEGIN
       'outcome', 'destination_conflict', 'reason', v_refusal);
   END IF;
 
-  UPDATE private.accounting_connection_attempts AS t
-     SET status = 'superseded', sealed_credentials = NULL
-   WHERE t.tenant_id = v_ctx.tenant_id
-     AND t.id <> v_attempt.id
-     AND t.provider = v_attempt.provider
-     AND t.environment = v_attempt.environment
-     AND t.login_sha256 = p_login_sha256
-     AND t.status IN ('consumed', 'review');
-
-  SELECT f.grant_id, f.generation INTO v_grant, v_generation
-    FROM private.accounting_login_family(
-           v_ctx.tenant_id, v_attempt.provider, v_attempt.environment, p_login_sha256) AS f;
-
-  UPDATE private.accounting_connection_attempts AS t
-     SET login_sha256 = p_login_sha256,
-         family_grant_id = v_grant,
-         grant_generation = v_generation + 1
-   WHERE t.tenant_id = v_ctx.tenant_id AND t.id = v_attempt.id;
+  IF v_latest = p_login_issued_at THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'expired');
+  ELSIF v_latest > p_login_issued_at THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'replaced');
+  END IF;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'applied',
@@ -675,9 +739,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.place_accounting_login(UUID, UUID, TEXT, UUID)
+REVOKE ALL ON FUNCTION tenant_guard.place_accounting_login(UUID, UUID, TEXT, TIMESTAMPTZ, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.place_accounting_login(UUID, UUID, TEXT, UUID)
+GRANT EXECUTE ON FUNCTION tenant_guard.place_accounting_login(UUID, UUID, TEXT, TIMESTAMPTZ, UUID)
   TO authenticated;
 
 CREATE FUNCTION tenant_guard.stage_accounting_connection(
@@ -1062,13 +1126,14 @@ BEGIN
 
       INSERT INTO private.accounting_grant_credentials (
         tenant_id, grant_id, generation, sealed_credentials, key_id,
-        access_expires_at, refresh_expires_at, refresh_hard_expires_at, received_at
+        access_expires_at, refresh_expires_at, refresh_hard_expires_at, received_at,
+        login_issued_at
       )
       VALUES (
         v_ctx.tenant_id, v_grant, v_attempt.grant_generation, v_attempt.sealed_credentials,
         v_attempt.credential_key_id, v_attempt.access_expires_at,
         v_attempt.refresh_expires_at, v_attempt.refresh_hard_expires_at,
-        v_attempt.consumed_at
+        v_attempt.consumed_at, v_attempt.login_issued_at
       );
 
       INSERT INTO private.accounting_destination_connections (
@@ -1177,6 +1242,7 @@ CREATE FUNCTION public.place_accounting_login(
   p_tenant_id UUID,
   p_attempt_id UUID,
   p_login_sha256 TEXT,
+  p_login_issued_at TIMESTAMPTZ,
   p_correlation_id UUID
 )
 RETURNS JSONB
@@ -1186,14 +1252,15 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT tenant_guard.place_accounting_login(
-    p_tenant_id, p_attempt_id, p_login_sha256, p_correlation_id
+    p_tenant_id, p_attempt_id, p_login_sha256, p_login_issued_at,
+    p_correlation_id
   );
 $$;
 
-ALTER FUNCTION public.place_accounting_login(UUID, UUID, TEXT, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.place_accounting_login(UUID, UUID, TEXT, UUID)
+ALTER FUNCTION public.place_accounting_login(UUID, UUID, TEXT, TIMESTAMPTZ, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.place_accounting_login(UUID, UUID, TEXT, TIMESTAMPTZ, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.place_accounting_login(UUID, UUID, TEXT, UUID)
+GRANT EXECUTE ON FUNCTION public.place_accounting_login(UUID, UUID, TEXT, TIMESTAMPTZ, UUID)
   TO authenticated;
 
 CREATE FUNCTION public.stage_accounting_connection(

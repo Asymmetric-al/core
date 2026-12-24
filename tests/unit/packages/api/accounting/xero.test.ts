@@ -16,10 +16,13 @@ const CLAIMS = {
   client_id: "CLIENT",
   xero_userid: LOGIN,
   authentication_event_id: EVENT,
+  nbf: NOW / 1000,
   scope: ["accounting.settings.read", "offline_access"],
 };
 
-const tokenOf = (claims: Record<string, string | string[] | undefined>) =>
+const tokenOf = (
+  claims: Record<string, number | string | string[] | undefined>,
+) =>
   `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`;
 
 const TOKENS = {
@@ -130,7 +133,7 @@ describe("Xero as an accounting provider", () => {
           tokenOf({ ...CLAIMS, xero_userid: LOGIN.toUpperCase() }),
         ),
       ),
-    ).toEqual({ id: LOGIN, eventId: EVENT });
+    ).toEqual({ id: LOGIN, eventId: EVENT, issuedAt: new Date(NOW) });
   });
 
   it.each([
@@ -142,6 +145,15 @@ describe("Xero as an accounting provider", () => {
     [
       "names no sign-in",
       tokenOf({ ...CLAIMS, authentication_event_id: undefined }),
+    ],
+    ["doesn't say when it was issued", tokenOf({ ...CLAIMS, nbf: undefined })],
+    [
+      "was issued more than five minutes ago",
+      tokenOf({ ...CLAIMS, nbf: NOW / 1000 - 301 }),
+    ],
+    [
+      "is issued more than five minutes ahead",
+      tokenOf({ ...CLAIMS, nbf: NOW / 1000 + 301 }),
     ],
     [
       "lacks the right to stay signed in",
@@ -181,6 +193,7 @@ describe("Xero as an accounting provider", () => {
       provider.readOrganizations(credentialsWith("access-secret"), {
         id: LOGIN,
         eventId: EVENT,
+        issuedAt: new Date(NOW),
       }),
     ).resolves.toEqual({
       organizations: [
@@ -230,7 +243,7 @@ describe("Xero as an accounting provider", () => {
 
       const read = await provider.readOrganizations(
         credentialsWith("access-secret"),
-        { id: LOGIN, eventId: EVENT },
+        { id: LOGIN, eventId: EVENT, issuedAt: new Date(NOW) },
       );
 
       expect(read === "too_many" ? read : read.organizations).toHaveLength(
@@ -252,6 +265,7 @@ describe("Xero as an accounting provider", () => {
       provider.readOrganizations(credentialsWith("access-secret"), {
         id: LOGIN,
         eventId: EVENT,
+        issuedAt: new Date(NOW),
       }),
     ).resolves.toMatchObject({
       organizations: [{ country: null, currency: null }],
@@ -279,6 +293,7 @@ describe("Xero as an accounting provider", () => {
           provider.readOrganizations(credentialsWith("access-secret"), {
             id: LOGIN,
             eventId: EVENT,
+            issuedAt: new Date(NOW),
           }),
         ].map(async (asked) => {
           try {
