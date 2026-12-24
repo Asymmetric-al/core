@@ -25,10 +25,14 @@ export class ChunkLeaseError extends Error {
 
 const unknownSchema = z.object({ outcome: z.literal("unknown_anchor") });
 
+const nextRequestSchema = workflowDispatchRequestRowSchema.extend({
+  lease_expires_at: z.string().nullable(),
+});
+
 const finishedFields = {
   tenant_id: z.string(),
   result: z.record(z.string(), z.json()),
-  next_request: workflowDispatchRequestRowSchema.nullable(),
+  next_request: nextRequestSchema.nullable(),
 };
 
 const claimSchema = z.discriminatedUnion("outcome", [
@@ -54,6 +58,11 @@ const stopSchema = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("stopped"), tenant_id: z.string() }),
 ]);
 
+const pauseSchema = z.discriminatedUnion("outcome", [
+  unknownSchema,
+  z.object({ outcome: z.literal("paused"), tenant_id: z.string() }),
+]);
+
 const renewSchema = z.discriminatedUnion("outcome", [
   unknownSchema,
   z.object({
@@ -73,9 +82,13 @@ export interface ChunkRequestRef {
   dispatchRequestId: string;
 }
 
+export interface NextChunkRequest extends WorkflowDispatchRequest {
+  leaseExpiresAt: string | null;
+}
+
 export interface FinishedChunk {
   result: JsonObject;
-  nextRequest: WorkflowDispatchRequest | null;
+  nextRequest: NextChunkRequest | null;
 }
 
 export type ChunkClaim =
@@ -132,12 +145,16 @@ function readAnswer<Known extends { outcome: string; tenant_id: string }>(
 
 function finished(answer: {
   result: JsonObject;
-  next_request: z.output<typeof workflowDispatchRequestRowSchema> | null;
+  next_request: z.output<typeof nextRequestSchema> | null;
 }): FinishedChunk {
+  const { result, next_request: next } = answer;
+
   return {
-    result: answer.result,
-    nextRequest:
-      answer.next_request && mapWorkflowDispatchRequestRow(answer.next_request),
+    result,
+    nextRequest: next && {
+      ...mapWorkflowDispatchRequestRow(next),
+      leaseExpiresAt: next.lease_expires_at,
+    },
   };
 }
 
@@ -219,6 +236,30 @@ export async function stopChunk(
   );
 }
 
+export async function pauseChunk(
+  client: ChunkLeaseClient,
+  ref: ChunkRequestRef,
+  pauseSeconds: number,
+  heldToken?: number,
+): Promise<void> {
+  const name = "pause_workflow_chunk";
+
+  readAnswer<{ outcome: "paused"; tenant_id: string }>(
+    name,
+    pauseSchema,
+    await client.rpc(
+      name,
+      rpcArgs(name, {
+        p_expected_tenant_id: ref.tenantId,
+        p_dispatch_request_id: ref.dispatchRequestId,
+        p_held_token: heldToken ?? null,
+        p_pause_seconds: pauseSeconds,
+      }),
+    ),
+    ref.tenantId,
+  );
+}
+
 export async function renewChunk(
   client: ChunkLeaseClient,
   ref: ChunkRequestRef,
@@ -268,3 +309,7 @@ export async function completeChunk(
 
   return { replayed: answer.outcome === "replayed", ...finished(answer) };
 }
+
+export const isWaiting = (request: NextChunkRequest): boolean =>
+  request.leaseExpiresAt !== null &&
+  (request.status === "pending" || request.status === "failed");
