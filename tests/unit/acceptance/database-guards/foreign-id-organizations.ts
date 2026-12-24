@@ -665,6 +665,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       fulfilled_at: minutesFromNow(0),
       fulfil_digest: hexDigest(),
     }),
+    "public.recurring_pause_events": ({ rows }) => ({
+      group_id: rows.get("paused gift")?.id,
+      cohort_id: rows.get("paused gift card")?.id,
+      kind: "opened",
+      starts_on: minutesFromNow(0),
+      by_kind: "system",
+    }),
     "public.recurring_pm_setups": ({ side, donor }) => ({
       binding_id: side.binding,
       provider_account_id: side.account,
@@ -900,6 +907,35 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
       fund_code: `${marker.toLowerCase()}-closed`,
       public_visibility: "listed",
       is_active: false,
+    }),
+  ],
+  [
+    "paused gift",
+    "public.recurring_groups",
+    (organization) => ({
+      ...EXPLICIT.get("public.recurring_groups")?.(organization),
+      key_digest: hexDigest(),
+    }),
+  ],
+  [
+    "paused gift card",
+    "public.recurring_cohorts",
+    (organization) => ({
+      ...EXPLICIT.get("public.recurring_cohorts")?.(organization),
+      group_id: organization.rows.get("paused gift")?.id,
+    }),
+  ],
+  [
+    "paused gift dates",
+    "public.recurring_schedule_epochs",
+    ({ rows }) => ({ cohort_id: rows.get("paused gift card")?.id }),
+  ],
+  [
+    "paused gift subscription",
+    "public.recurring_execution_legs",
+    (organization) => ({
+      ...EXPLICIT.get("public.recurring_execution_legs")?.(organization),
+      cohort_id: organization.rows.get("paused gift card")?.id,
     }),
   ],
   [
