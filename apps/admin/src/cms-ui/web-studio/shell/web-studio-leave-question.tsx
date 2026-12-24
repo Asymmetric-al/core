@@ -40,15 +40,24 @@ const LeaveQuestionContext = createContext<AskBeforeLeaving>((leave) =>
 
 export const useAskBeforeLeaving = () => useContext(LeaveQuestionContext);
 
+function PayloadQuestionCloser(): null {
+  const { closeModal, isModalOpen } = useModal();
+
+  const question = PAYLOAD_LEAVE_QUESTIONS.find((slug) => isModalOpen(slug));
+
+  useLayoutEffect(() => {
+    if (question) {
+      closeModal(question);
+    }
+  }, [closeModal, question]);
+
+  return null;
+}
+
 export function WebStudioLeaveQuestion({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const { closeModal, isModalOpen } = useModal();
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const isAsking = leave !== null;
-
-  const payloadQuestion = PAYLOAD_LEAVE_QUESTIONS.find((slug) =>
-    isModalOpen(slug),
-  );
 
   const ask = useCallback<AskBeforeLeaving>((onLeave) => {
     if (hasUnsavedForm()) {
@@ -60,15 +69,10 @@ export function WebStudioLeaveQuestion({ children }: { children: ReactNode }) {
 
   useBackGuard(hasUnsavedForm, ask, letRouterLoad);
 
-  useLayoutEffect(() => {
-    if (isAsking && payloadQuestion) {
-      closeModal(payloadQuestion);
-    }
-  }, [closeModal, isAsking, payloadQuestion]);
-
   return (
     <LeaveQuestionContext.Provider value={ask}>
       {children}
+      {isAsking ? <PayloadQuestionCloser /> : null}
       <AlertDialog
         open={isAsking}
         onOpenChange={(open) => {
