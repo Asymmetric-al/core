@@ -5,7 +5,8 @@ import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { logApiError } from "../../shared/http-errors";
 
 import type { PolicyBlock } from "./answer";
-import type { ChangeResult, StepFailed } from "./service";
+import type { StepFailed } from "./service";
+import type { ChangeResult } from "./service-answers";
 
 export const NO_STORE = { "Cache-Control": "private, no-store" };
 

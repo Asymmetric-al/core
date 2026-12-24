@@ -5,8 +5,9 @@ read, such as a bank statement. It has a database half, migration
 `supabase/migrations/20270357354000_al2437_private_file_store.sql`, and a server
 half, `packages/api/src/files/` and
 `packages/api/src/storage/private-file-store.ts` (AL-2437, reworked from
-AL-3564). It has no page and no kind of file of its own: AL-1086 brings the
-first kind. No browser role can reach the bucket `private-files`.
+AL-3564). It has no page of its own. Its first kind is `bank_statement`, the file
+a person imports into Accounting (`20270357357500_al1086_bank_evidence.sql`,
+AL-1086). No browser role can reach the bucket `private-files`.
 
 ## What happens to a file
 
@@ -32,6 +33,12 @@ gets them, and it refuses bytes whose digest is not the recorded one. It never
 reads a kept file: `pending` answers only the status of such a file, without its
 address, digest or generation. A kept file is read by opening it, which leaves a
 record.
+
+The name of a file is kept and comes back in the download. A kind whose names can
+hold something private takes a fixed one. `bank_statement` does: banks often put
+the account number in the name of an export, so the server names every such file
+`bank-statement.csv`, the database refuses any other name, and the page does not
+send the one the file has.
 
 ## Links
 

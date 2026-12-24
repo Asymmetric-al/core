@@ -51,6 +51,7 @@ export interface ChangeRules<Change, Shown, Answer = void> {
   fateOf: (sent: Sent<Change>, shown: Shown) => Fate;
   titlesOf: (change: Change) => ChangeTitles;
   overtaken: string;
+  repeatable?: boolean;
 }
 
 export interface Attempts<Change> {
@@ -155,6 +156,8 @@ export function useChange<Change, Shown, Answer = void>(
     lost: false,
   });
 
+  const unanswered = useRef(new Map<string, string>());
+
   const [announced, setAnnounced] = useState<string | null>(null);
   const [settled, setSettled] = useState<Fate | null>(null);
   const [kept, setKept] = useState(false);
@@ -183,8 +186,15 @@ export function useChange<Change, Shown, Answer = void>(
     }
   };
 
-  const forget = (change: Change) => {
+  const forget = ({ change, commandId }: Sent<Change>) => {
     attempts?.forget(change);
+
+    for (const [content, id] of unanswered.current) {
+      if (id === commandId) {
+        unanswered.current.delete(content);
+      }
+    }
+
     request.current = {
       id: "",
       versions: new Map(),
@@ -198,8 +208,10 @@ export function useChange<Change, Shown, Answer = void>(
       rules.send(change, commandId),
     onSuccess: async (answer, sent) => {
       if ((await fateNow(sent)) !== "unknown") {
-        forget(sent.change);
+        forget(sent);
         setAnnounced(rules.titlesOf(sent.change).saved);
+      } else if (rules.repeatable) {
+        forget(sent);
       }
 
       finish(answer);
@@ -210,10 +222,11 @@ export function useChange<Change, Shown, Answer = void>(
 
       if (lost) {
         attempts?.lose(sent.change);
+        unanswered.current.set(JSON.stringify(sent.change), sent.commandId);
         request.current.unsure = true;
         request.current.lost = true;
       } else if (used || !sent.unsure) {
-        forget(sent.change);
+        forget(sent);
       }
 
       const seen = await fateNow(sent);
@@ -228,7 +241,7 @@ export function useChange<Change, Shown, Answer = void>(
       }
 
       setSettled(fate);
-      forget(sent.change);
+      forget(sent);
       finish(null);
     },
   });
@@ -241,8 +254,9 @@ export function useChange<Change, Shown, Answer = void>(
     const content = JSON.stringify(change);
     const { id, versions, unsure } = request.current;
     const same = unsure || versions.has(content);
-    const lost = same && request.current.lost;
-    const commandId = same ? id : crypto.randomUUID();
+    const waiting = same ? undefined : unanswered.current.get(content);
+    const lost = same ? request.current.lost : waiting !== undefined;
+    const commandId = same ? id : (waiting ?? crypto.randomUUID());
     const earlier = new Map(same ? versions : []);
     earlier.delete(content);
 
@@ -274,7 +288,7 @@ export function useChange<Change, Shown, Answer = void>(
     settled === null &&
     (mutation.variables.unsure || isUnknownOutcome(mutation.error)) &&
     fate === "stored"
-      ? mutation.variables.change
+      ? mutation.variables
       : null;
 
   const onStored = (asWritten: boolean) => {
@@ -286,7 +300,7 @@ export function useChange<Change, Shown, Answer = void>(
 
     if (asWritten) {
       forget(stored);
-      setAnnounced(rules.titlesOf(stored).saved);
+      setAnnounced(rules.titlesOf(stored.change).saved);
       finish(null);
     } else {
       setKept(true);
@@ -304,7 +318,7 @@ export function useChange<Change, Shown, Answer = void>(
   const sending: Sending<Change> = {
     pending: mutation.isPending,
     send,
-    stored: stored === null ? null : JSON.stringify(stored),
+    stored: stored === null ? null : JSON.stringify(stored.change),
     onStored,
   };
 
