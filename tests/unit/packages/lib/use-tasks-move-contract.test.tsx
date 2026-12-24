@@ -9,7 +9,7 @@ import type { Task, TaskQuery, TaskStatus } from "@asym/lib/hooks/use-tasks";
 
 import { makeTask, serveTaskApi } from "./task-api-server";
 
-type MoveResult = Promise<boolean | "changed">;
+type MoveResult = ReturnType<ReturnType<typeof useTasks>["moveTask"]>;
 
 const BOARD: TaskQuery = { view: "board" };
 
@@ -144,7 +144,7 @@ test.each(["denied", "network"] as const)(
         server.heldWrites[0]?.fail(new Error("Network unavailable"));
       }
 
-      await expect(saved).resolves.toBe(false);
+      await expect(saved).resolves.toMatchObject({ reason: "failed" });
     });
     await waitFor(() => expect(result.current.tasks).toEqual(shown));
     expect(total("not_started")).toBe(2);

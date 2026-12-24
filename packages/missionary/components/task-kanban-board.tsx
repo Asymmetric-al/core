@@ -44,6 +44,7 @@ import { LoadMoreTasks } from "./load-more-tasks";
 
 import type { TaskPaging } from "./load-more-tasks";
 import type { Task, TaskStatus } from "../types";
+import type { TaskRefusal } from "@asym/lib/hooks/use-tasks";
 import type { Plugins } from "@dnd-kit/abstract";
 import type { SortableTransition } from "@dnd-kit/dom/sortable";
 import type {
@@ -621,7 +622,7 @@ interface TaskKanbanBoardProps {
     taskId: string,
     newStatus: TaskStatus,
     newIndex: number,
-  ) => Promise<boolean | "changed">;
+  ) => Promise<boolean | TaskRefusal>;
   onEditTask: (task: Task) => void;
   onCompleteTask: ((task: Task) => void) | ((task: Task) => Promise<boolean>);
   onDeleteTask: (task: Task) => void;
@@ -855,6 +856,16 @@ export function TaskKanbanBoard({
     });
   }
 
+  function reportMoveRefusal({ reason, message }: TaskRefusal) {
+    if (reason !== "not_set_up") {
+      reportMoveError(
+        reason === "changed"
+          ? "This task was changed in the meantime. It was not moved."
+          : message,
+      );
+    }
+  }
+
   async function handleDragEnd(event: DragEndEvent) {
     const { source, target } = event.operation;
 
@@ -895,12 +906,10 @@ export function TaskKanbanBoard({
     try {
       const moved = await onMoveTask(activeId, status, index);
 
-      if (moved === "changed") {
-        reportMoveError(
-          "This task was changed in the meantime. It was not moved.",
-        );
-      } else if (!moved) {
+      if (moved === false) {
         reportMoveError();
+      } else if (moved !== true) {
+        reportMoveRefusal(moved);
       } else if (
         keyboardSourceId.current === activeId &&
         drag.read().tasks.find((task) => task.id === activeId)?.status !==

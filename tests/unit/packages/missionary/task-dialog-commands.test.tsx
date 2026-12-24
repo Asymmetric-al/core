@@ -202,3 +202,83 @@ test("says so when the task it created has been deleted since", async () => {
   expect(onOutOfDate).toHaveBeenCalledOnce();
   expect(onSuccess).not.toHaveBeenCalled();
 });
+
+const refusedAs = (body: { code?: string; error: string; task?: Task }) =>
+  Response.json(body, { status: 409 });
+
+const showNewest = () =>
+  screen.queryByRole("button", { name: "Show the newest version" });
+
+test("after a save on the newest version, the same task opens again as it was saved", async () => {
+  const saved = { ...newest, title: "Call Ben", row_version: 8 };
+  const props = { onOpenChange: vi.fn<(open: boolean) => void>() };
+  const view = render(<TaskDialog open task={task} {...props} />);
+  answers = [
+    () => refusedAs({ code: "task_changed", error: CHANGED, task: newest }),
+    () => Response.json({ task: saved }),
+  ];
+  type("Call Ana on Friday");
+  await save("Update Task");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Show the newest version" }),
+  );
+  await waitFor(() => expect(title()).toHaveProperty("value", newest.title));
+  type("Call Ben");
+  await save("Update Task");
+  expect(props.onOpenChange).toHaveBeenLastCalledWith(false);
+
+  view.rerender(<TaskDialog open={false} task={null} {...props} />);
+  view.rerender(<TaskDialog open task={saved} {...props} />);
+  await waitFor(() => expect(title()).toHaveProperty("value", "Call Ben"));
+  type("Call Ben today");
+  await save("Update Task");
+  expect(sent[2]?.body).toMatchObject({
+    title: "Call Ben today",
+    expectedVersion: 8,
+  });
+});
+
+test("a dialog the page closes forgets that the task was changed", async () => {
+  const view = render(<TaskDialog open task={task} />);
+  answers = [
+    () => refusedAs({ code: "task_changed", error: CHANGED, task: newest }),
+  ];
+  type("Call Ana on Friday");
+  await save("Update Task");
+  await waitFor(() => expect(showNewest()).not.toBeNull());
+  view.rerender(<TaskDialog open={false} task={task} />);
+  view.rerender(<TaskDialog open task={task} />);
+  await screen.findByRole("button", { name: "Update Task" });
+  expect(showNewest()).toBeNull();
+});
+
+test("the notice about a changed task leaves when the next answer is another one", async () => {
+  await open(task);
+  answers = [
+    () => refusedAs({ code: "task_changed", error: CHANGED, task: newest }),
+    () =>
+      Response.json(
+        { code: "task_not_found", error: "Not found" },
+        { status: 404 },
+      ),
+  ];
+  type("Call Ana on Friday");
+  await save("Update Task");
+  await waitFor(() => expect(showNewest()).not.toBeNull());
+  await save("Update Task");
+  await waitFor(() => expect(showNewest()).toBeNull());
+  expect(toast.error).toHaveBeenLastCalledWith("Not found");
+});
+
+test.each(["expected_version_required", "idempotency_key_required"])(
+  "reads the list again when the page is out of date: %s",
+  async (code) => {
+    const { onOutOfDate } = await open(task);
+    const error = "This page is out of date. Refresh it and try again.";
+    answers = [() => Response.json({ code, error }, { status: 400 })];
+    type("Call Ana on Friday");
+    await save("Update Task");
+    expect(toast.error).toHaveBeenLastCalledWith(error);
+    expect(onOutOfDate).toHaveBeenCalledOnce();
+  },
+);

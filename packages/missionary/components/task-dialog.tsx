@@ -134,6 +134,11 @@ const TASK_PRIORITIES: {
   { value: "high", label: "High", color: "text-destructive" },
 ];
 
+const PAGE_OUT_OF_DATE: ReadonlySet<string> = new Set([
+  "idempotency_key_required",
+  "expected_version_required",
+]);
+
 export interface TaskDialogProps {
   task?: Task | null;
   defaultDonorId?: string | null;
@@ -154,7 +159,8 @@ function useMissionaryTaskForm(options: {
   onSuccess?: (task: Task) => void;
   onNotSetUp?: () => void;
   onOutOfDate?: () => void;
-  onChangedMeanwhile: (newest: Task) => void;
+  onChangedMeanwhile: (newest: Task | null) => void;
+  onSaved: () => void;
   commandKeyRef: React.RefObject<string | null>;
   profileId?: string;
   setOpen?: (open: boolean) => void;
@@ -168,6 +174,7 @@ function useMissionaryTaskForm(options: {
     onNotSetUp,
     onOutOfDate,
     onChangedMeanwhile,
+    onSaved,
     commandKeyRef,
     profileId,
     setOpen,
@@ -224,6 +231,7 @@ function useMissionaryTaskForm(options: {
                 initialStatus,
               }),
         );
+        onSaved();
         setOpen?.(false);
 
         if (result) {
@@ -235,6 +243,14 @@ function useMissionaryTaskForm(options: {
         onClose?.();
       } catch (error: unknown) {
         console.error("Error saving task:", error);
+
+        const newest =
+          error instanceof TaskRouteRefusedError &&
+          error.code === "task_changed"
+            ? error.newest
+            : null;
+
+        onChangedMeanwhile(newest);
 
         if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
           onNotSetUp();
@@ -253,13 +269,15 @@ function useMissionaryTaskForm(options: {
           commandKeyRef.current = null;
         }
 
-        if (error.code === "task_changed" && error.newest) {
-          onChangedMeanwhile(error.newest);
-        } else {
+        if (!newest) {
           toast.error(error.message);
         }
 
-        if (error.status === 404 || error.status >= 409) {
+        if (
+          error.status === 404 ||
+          error.status >= 409 ||
+          (error.code !== undefined && PAGE_OUT_OF_DATE.has(error.code))
+        ) {
           onOutOfDate?.();
         }
       }
@@ -658,10 +676,19 @@ export function TaskDialog({
     "pending" | "loaded" | "failed"
   >("pending");
 
+  const [shownNewest, setShownNewest] = React.useState<Task | null>(null);
+  const [changedTo, setChangedTo] = React.useState<Task | null>(null);
+
+  const forgetNewest = () => {
+    setShownNewest(null);
+    setChangedTo(null);
+  };
+
   const [readForOpen, setReadForOpen] = React.useState(open);
 
   if (readForOpen !== open) {
     setReadForOpen(open);
+    forgetNewest();
 
     if (open) {
       setPartnersRead("pending");
@@ -676,8 +703,6 @@ export function TaskDialog({
   }, [onNotSetUp]);
 
   const commandKeyRef = React.useRef<string | null>(null);
-  const [shownNewest, setShownNewest] = React.useState<Task | null>(null);
-  const [changedTo, setChangedTo] = React.useState<Task | null>(null);
 
   const task =
     shownNewest && shownNewest.id === openedTask?.id ? shownNewest : openedTask;
@@ -703,6 +728,7 @@ export function TaskDialog({
     onNotSetUp,
     onOutOfDate,
     onChangedMeanwhile: setChangedTo,
+    onSaved: forgetNewest,
     commandKeyRef,
     profileId: profile?.id,
     setOpen,
@@ -774,8 +800,6 @@ export function TaskDialog({
 
   const handleClose = React.useCallback(() => {
     commandKeyRef.current = null;
-    setShownNewest(null);
-    setChangedTo(null);
     form.reset(initialFormValues);
     setDonorSearchOpen(false);
     setOpen?.(false);

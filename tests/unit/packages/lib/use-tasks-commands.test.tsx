@@ -10,6 +10,8 @@ import type { Task, TaskQuery } from "@asym/lib/hooks/use-tasks";
 
 import { makeTask, serveTaskApi } from "./task-api-server";
 
+type MoveResult = ReturnType<ReturnType<typeof useTasks>["moveTask"]>;
+
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const CHANGED =
@@ -46,7 +48,8 @@ async function shown(rows: Task[], query = OPEN) {
   return { server, result };
 }
 
-const saved = (task: Task) => Response.json({ task });
+const saved = (task: Task, rowVersion = task.row_version) =>
+  Response.json({ task, rowVersion });
 
 const changed = (task: Task) =>
   Response.json(
@@ -138,8 +141,13 @@ test("says a task was changed in the meantime, shows the newest version, and act
   );
 
   await act(async () => {
-    await expect(result.current.deleteTask("stale")).resolves.toBe("changed");
+    await expect(result.current.deleteTask(newest)).resolves.toMatchObject({
+      reason: "changed",
+    });
   });
+  expect(toast.error).toHaveBeenLastCalledWith(
+    "This task was changed in the meantime. It was not deleted.",
+  );
   expect(server.writes.map(({ body }) => body)).toEqual([
     { status: "completed", expectedVersion: 1 },
     { expectedVersion: 5 },
@@ -151,7 +159,7 @@ test("a second move of a task waits for the first and builds on what it stored",
   const task = makeTask({ id: "moved" });
   const { server, result } = await shown([task], BOARD);
   server.holdWrites = true;
-  const moves: Promise<boolean | "changed">[] = [];
+  const moves: MoveResult[] = [];
   act(() => {
     moves.push(result.current.moveTask("moved", "waiting", 0));
   });
@@ -178,11 +186,11 @@ test("a second move of a task waits for the first and builds on what it stored",
   });
 });
 
-test("a move that was waiting behind a refused one does not take the version nobody has seen", async () => {
+test("a change that was waiting behind a refused one is not sent and says the same", async () => {
   const task = makeTask({ id: "unseen" });
   const { server, result } = await shown([task], BOARD);
   server.holdWrites = true;
-  const moves: Promise<boolean | "changed">[] = [];
+  const moves: MoveResult[] = [];
   act(() => {
     moves.push(result.current.moveTask("unseen", "waiting", 0));
   });
@@ -190,16 +198,219 @@ test("a move that was waiting behind a refused one does not take the version nob
   act(() => {
     moves.push(result.current.moveTask("unseen", "in_progress", 0));
   });
+  await waitFor(() =>
+    expect(result.current.tasks[0]?.status).toBe("in_progress"),
+  );
+  server.holdReads = true;
+  await act(async () => {
+    server.heldWrites[0]?.answer(changed({ ...task, row_version: 9 }));
+    await expect(Promise.all(moves)).resolves.toMatchObject([
+      { reason: "changed" },
+      { reason: "changed" },
+    ]);
+  });
+  expect(server.writes).toHaveLength(1);
+  await waitFor(() =>
+    expect(result.current.tasks[0]?.status).toBe("not_started"),
+  );
+});
 
-  for (const index of [0, 1]) {
-    await waitFor(() => expect(server.heldWrites).toHaveLength(index + 1));
-    await act(async () => {
-      server.heldWrites[index]?.answer(changed({ ...task, row_version: 9 }));
-      await expect(moves[index]).resolves.toBe("changed");
+test("a failed move leaves the card where its later move puts it, and touches no other card", async () => {
+  const card = makeTask({ id: "card" });
+  const other = makeTask({ id: "other" });
+  const { server, result } = await shown([card, other], BOARD);
+
+  const status = (id: string) =>
+    result.current.tasks.find((task) => task.id === id)?.status;
+
+  server.holdWrites = true;
+  server.holdReads = true;
+  const moves: MoveResult[] = [];
+  const completed: Promise<boolean>[] = [];
+  act(() => {
+    moves.push(result.current.moveTask("card", "waiting", 0));
+  });
+  await waitFor(() => expect(server.heldWrites).toHaveLength(1));
+  act(() => {
+    moves.push(result.current.moveTask("card", "in_progress", 0));
+    completed.push(result.current.completeTask("other"));
+  });
+  await waitFor(() => expect(server.heldWrites).toHaveLength(2));
+  await act(async () => {
+    server.heldWrites[1]?.answer(
+      saved({ ...other, status: "completed", row_version: 2 }),
+    );
+    await completed[0];
+    server.heldWrites[0]?.answer(
+      Response.json({ error: "Not now" }, { status: 503 }),
+    );
+    await moves[0];
+  });
+  expect(status("card")).toBe("in_progress");
+  expect(status("other")).toBe("completed");
+  await waitFor(() => expect(server.heldWrites).toHaveLength(3));
+  await act(async () => {
+    server.heldWrites[2]?.answer(
+      Response.json({ error: "Not now" }, { status: 503 }),
+    );
+    await moves[1];
+  });
+  await waitFor(() => expect(status("card")).toBe("not_started"));
+  expect(status("other")).toBe("completed");
+});
+
+test("acts on the version of the row that is shown, not of a view nobody has open", async () => {
+  const old = makeTask({ id: "seen" });
+  const server = serveTaskApi([old]);
+
+  const { result, rerender } = renderHook(
+    ({ query }: { query: TaskQuery }) => useTasks({ query }),
+    { wrapper: QueryProvider, initialProps: { query: BOARD } },
+  );
+
+  await waitFor(() => expect(result.current.tasks).toHaveLength(1));
+  const newer = { ...old, title: "Changed elsewhere", row_version: 2 };
+  server.tasks = [newer];
+  rerender({ query: OPEN });
+  await waitFor(() =>
+    expect(result.current.tasks[0]?.title).toBe("Changed elsewhere"),
+  );
+  server.write = () => {
+    server.tasks = [{ ...newer, status: "completed", row_version: 3 }];
+
+    return saved({ ...newer, status: "completed", row_version: 3 });
+  };
+
+  await act(async () => {
+    await expect(result.current.completeTask("seen")).resolves.toBe(true);
+  });
+  expect(server.writes[0]?.body).toMatchObject({ expectedVersion: 2 });
+
+  server.holdReads = true;
+  rerender({ query: BOARD });
+  expect(result.current.tasks).toEqual([]);
+});
+
+test("a repeated change does not give a card the version of a change it has not shown", async () => {
+  const task = makeTask({ id: "replayed", title: "As shown" });
+  const { server, result } = await shown([task], BOARD);
+  server.read = () => Response.json({ error: "Not now" }, { status: 503 });
+  server.write = () => {
+    throw new TypeError("Failed to fetch");
+  };
+
+  await act(async () => {
+    await expect(result.current.completeTask("replayed")).resolves.toBe(false);
+  });
+
+  server.write = () =>
+    saved(
+      {
+        ...task,
+        title: "Changed elsewhere",
+        status: "completed",
+        row_version: 3,
+      },
+      2,
+    );
+  await act(async () => {
+    await expect(result.current.completeTask("replayed")).resolves.toBe(true);
+  });
+  expect(result.current.tasks[0]).toMatchObject({
+    title: "As shown",
+    status: "completed",
+    row_version: 2,
+  });
+});
+
+test.each([
+  {
+    name: "a lost answer",
+    answer: (): Response => {
+      throw new TypeError("Failed to fetch");
+    },
+    refusal: { reason: "failed", message: UNKNOWN },
+  },
+  {
+    name: "a gateway that gave up",
+    answer: () => new Response("", { status: 504 }),
+    refusal: { reason: "failed", message: UNKNOWN },
+  },
+  {
+    name: "a refusal",
+    answer: () => Response.json({ error: "No task access" }, { status: 403 }),
+    refusal: { reason: "failed", message: "No task access" },
+  },
+])("a move answers why it failed: $name", async ({ answer, refusal }) => {
+  const { server, result } = await shown([makeTask({ id: "why" })], BOARD);
+  server.write = answer;
+  await act(async () => {
+    await expect(
+      result.current.moveTask("why", "waiting", 0),
+    ).resolves.toMatchObject(refusal);
+  });
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+test("deleting a task that is already gone is done, and says so", async () => {
+  const task = makeTask({ id: "gone" });
+  const { server, result } = await shown([task]);
+  server.write = () =>
+    Response.json(
+      { code: "task_not_found", error: "Not found" },
+      { status: 404 },
+    );
+  server.tasks = [];
+  await act(async () => {
+    await expect(result.current.deleteTask(task)).resolves.toBe(true);
+  });
+  expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+    "This task was already deleted.",
+  );
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+test("a delete whose answer was lost says so once, and is sent again as the same command with the version shown", async () => {
+  const task = makeTask({ id: "maybe", row_version: 4 });
+  const { server, result } = await shown([task]);
+  server.write = () => {
+    throw new TypeError("Failed to fetch");
+  };
+
+  server.tasks = [];
+  await act(async () => {
+    await expect(result.current.deleteTask(task)).resolves.toMatchObject({
+      reason: "failed",
+      message:
+        "We couldn’t tell whether this task was deleted. Try again: that is safe.",
     });
-  }
+  });
+  expect(toast.error).not.toHaveBeenCalled();
+  await waitFor(() => expect(result.current.tasks).toEqual([]));
 
-  expect(server.writes[1]?.body).toMatchObject({ expectedVersion: 1 });
+  server.write = () => Response.json({ success: true });
+  await act(async () => {
+    await expect(result.current.deleteTask(task)).resolves.toBe(true);
+  });
+  expect(server.writes.map(({ body }) => body)).toEqual([
+    { expectedVersion: 4 },
+    { expectedVersion: 4 },
+  ]);
+  expect(server.keys[1]).toBe(server.keys[0]);
+});
+
+test("a delete asked while the person's own change was being saved builds on that change", async () => {
+  const task = makeTask({ id: "own" });
+  const { server, result } = await shown([task], BOARD);
+  server.write = () => saved({ ...task, status: "completed", row_version: 2 });
+  await act(async () => {
+    await result.current.completeTask("own");
+  });
+  server.write = () => Response.json({ success: true });
+  await act(async () => {
+    await expect(result.current.deleteTask(task)).resolves.toBe(true);
+  });
+  expect(server.writes[1]?.body).toEqual({ expectedVersion: 2 });
 });
 
 test("several tasks at once are separate actions: one key each, and one refusal leaves the others saved", async () => {

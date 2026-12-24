@@ -1061,7 +1061,7 @@ function useTasksPageController(
       setDeleteError(null);
 
       try {
-        const deleted = await deleteTask(taskToDelete.id);
+        const deleted = await deleteTask(taskToDelete);
 
         if (deleted === true) {
           deletionSucceeded.current = true;
@@ -1069,6 +1069,11 @@ function useTasksPageController(
           setTaskToDelete(null);
         } else if (deleted === false) {
           setDeleteError("Could not delete this task. Please try again.");
+        } else if (
+          deleted.reason !== "changed" &&
+          deleted.reason !== "not_set_up"
+        ) {
+          setDeleteError(deleted.message);
         } else {
           setDeleteDialogOpen(false);
           setTaskToDelete(null);

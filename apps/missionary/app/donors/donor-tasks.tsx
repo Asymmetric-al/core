@@ -503,15 +503,20 @@ export function DonorTasksView({
     setDeletePending(true);
     setDeleteError(null);
 
-    const runDelete = async (taskId: string) => {
+    const runDelete = async (task: Task) => {
       try {
-        const deleted = await deleteTask(taskId);
+        const deleted = await deleteTask(task);
 
         if (deleted === true) {
           deleteReturnFocus.current = null;
           setTaskToDelete(null);
         } else if (deleted === false) {
           setDeleteError("Could not delete this task. Please try again.");
+        } else if (
+          deleted.reason !== "changed" &&
+          deleted.reason !== "not_set_up"
+        ) {
+          setDeleteError(deleted.message);
         } else {
           setTaskToDelete(null);
         }
@@ -523,7 +528,7 @@ export function DonorTasksView({
       }
     };
 
-    runDelete(taskToDelete.id).catch(() => undefined);
+    runDelete(taskToDelete).catch(() => undefined);
   };
 
   let tasksBody: React.ReactNode;

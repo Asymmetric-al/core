@@ -802,5 +802,43 @@ describe.skipIf(!ADMIN_URL)(
           { title: "First", row_version: 2 },
         ]);
       }));
+
+    it("two sessions, a move beside a delete: the task stays deleted and the move is told", () =>
+      twoSessions(db, ADMIN_URL, async (s1, s2, { A }) => {
+        await db.query("BEGIN");
+        const one = await missionaryIn(db, A);
+        const task = await newTask(db, one);
+        await role(db, null);
+        await db.query("COMMIT");
+
+        const pid = await pidOf(s2);
+        await s1.query("BEGIN");
+        await s2.query("BEGIN");
+
+        const deleted = await sendCommand(s1, one, {
+          operation: "delete",
+          task,
+          version: 1,
+        });
+
+        const racing = sendCommand(s2, one, {
+          operation: "update",
+          task,
+          version: 1,
+          patch: { status: "waiting" },
+          place: { before_id: null, after_id: null },
+        });
+
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+        await s1.query("COMMIT");
+        const moved = await racing;
+        await s2.query("COMMIT");
+
+        expect(answerOf(deleted).outcome).toBe("done");
+        expect(answerOf(moved)).toMatchObject({ outcome: "not_found" });
+        await expect(storedTasks(db, A.tenant)).resolves.toMatchObject([
+          { status: "not_started", row_version: 2 },
+        ]);
+      }));
   },
 );

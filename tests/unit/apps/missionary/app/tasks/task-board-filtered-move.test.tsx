@@ -21,7 +21,7 @@ const server = {
 
 const sent: unknown[] = [];
 const moves: Promise<void>[] = [];
-const results: (boolean | "changed")[] = [];
+const results: boolean[] = [];
 
 function saveMove(init: RequestInit) {
   sent.push(jsonBody(init));
@@ -46,7 +46,7 @@ function MoveBoard(props: React.ComponentProps<typeof TaskKanbanBoard>) {
   const { tasks, onMoveTask } = props;
 
   async function move() {
-    results.push(await onMoveTask("a", "not_started", 1));
+    results.push((await onMoveTask("a", "not_started", 1)) === true);
   }
 
   return (
