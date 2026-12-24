@@ -9,6 +9,8 @@ import type { Task, TaskQuery, TaskStatus } from "@asym/lib/hooks/use-tasks";
 
 import { makeTask, serveTaskApi } from "./task-api-server";
 
+type MoveResult = ReturnType<ReturnType<typeof useTasks>["moveTask"]>;
+
 const BOARD: TaskQuery = { view: "board" };
 
 const tasks: Task[] = [
@@ -87,7 +89,7 @@ test.each<{
   "a move to $name shows at once and sends the shown neighbours, with no client-made sort key",
   async ({ status, index, place, order }) => {
     const { server, result, column, total } = await board(tasks);
-    let saved = Promise.resolve(false);
+    let saved: MoveResult = Promise.resolve(false);
     act(() => {
       saved = result.current.moveTask("a", status, index);
     });
@@ -97,7 +99,7 @@ test.each<{
       {
         method: "PATCH",
         path: "/api/missionary/tasks/a",
-        body: { status, place },
+        body: { status, place, expectedVersion: 1 },
       },
     ]);
 
@@ -126,7 +128,7 @@ test.each(["denied", "network"] as const)(
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const { server, result, column, total } = await board(tasks);
     const shown = result.current.tasks;
-    let saved = Promise.resolve(true);
+    let saved: MoveResult = Promise.resolve(true);
     act(() => {
       saved = result.current.moveTask("a", "waiting", 1);
     });
@@ -142,7 +144,7 @@ test.each(["denied", "network"] as const)(
         server.heldWrites[0]?.fail(new Error("Network unavailable"));
       }
 
-      await expect(saved).resolves.toBe(false);
+      await expect(saved).resolves.toMatchObject({ reason: "failed" });
     });
     await waitFor(() => expect(result.current.tasks).toEqual(shown));
     expect(total("not_started")).toBe(2);
@@ -215,7 +217,7 @@ test.each<{ filter: string; query: TaskQuery }>([
   async ({ query }) => {
     const { server, result, column } = await board(neighbours, query);
     expect(column("waiting")).toEqual(["c", "d"]);
-    let saved = Promise.resolve(false);
+    let saved: MoveResult = Promise.resolve(false);
     act(() => {
       saved = result.current.moveTask("a", "waiting", 1);
     });
@@ -224,6 +226,7 @@ test.each<{ filter: string; query: TaskQuery }>([
     expect(server.writes[0]?.body).toEqual({
       status: "waiting",
       place: { before_id: "c", after_id: "d" },
+      expectedVersion: 1,
     });
     await act(async () => {
       server.heldWrites[0]?.answer();
@@ -248,7 +251,7 @@ test("a move to the end of a column that has more tasks than are loaded names no
 
   expect(column("waiting")).toHaveLength(25);
   expect(total("waiting")).toBe(30);
-  let saved = Promise.resolve(false);
+  let saved: MoveResult = Promise.resolve(false);
   act(() => {
     saved = result.current.moveTask("a", "waiting", 25);
   });
@@ -256,6 +259,7 @@ test("a move to the end of a column that has more tasks than are loaded names no
   expect(server.writes[0]?.body).toEqual({
     status: "waiting",
     place: { before_id: "w24", after_id: null },
+    expectedVersion: 1,
   });
   expect(total("waiting")).toBe(31);
   await act(async () => {
@@ -292,7 +296,7 @@ test("a move that can no longer be made writes nothing and still lets the runnin
 test("while several moves are being saved the board is read again once, after the last of them", async () => {
   const { server, result, column } = await board(tasks);
   const reads = server.reads.length;
-  const saves: Promise<boolean>[] = [];
+  const saves: MoveResult[] = [];
   act(() => {
     saves.push(result.current.moveTask("a", "in_progress", 0));
   });

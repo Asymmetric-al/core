@@ -1,3 +1,4 @@
+import { ANSWERS, NATIVE_POLICY } from "../issue-3702/native-books-answers";
 import { seededRow } from "./foreign-id-organizations";
 import type { Organization } from "./foreign-id-organizations";
 import type { Json } from "@asym/database/types";
@@ -56,10 +57,7 @@ const automationPart = (value: Json): JsonArgument => ({
 const accountingChoices: JsonArgument = {
   namesNoRow:
     "Answers to the accounting policy questions, and other keys are refused",
-  value: {
-    refunds: "within_contribution_income",
-    lost_disputes: "within_contribution_income",
-  },
+  value: NATIVE_POLICY,
 };
 
 const deductibilityAnswer: JsonArgument = {
@@ -174,6 +172,19 @@ const jsonArguments = {
     namesNoRow: "The function reads only its own arguments and opens no table",
     value: [],
   },
+  "missionary_task_command.patch": {
+    names: (organization) => ({
+      title: "Sweep task",
+      status: "not_started",
+      donor_id: idOf(organization, "public.donors"),
+    }),
+  },
+  "missionary_task_command.place": {
+    names: (organization) => ({
+      before_id: idOf(organization, "other task"),
+      after_id: null,
+    }),
+  },
   "missionary_task_page.after": {
     names: (organization) => ({
       done: false,
@@ -185,15 +196,7 @@ const jsonArguments = {
   "prepare_native_books.answers": {
     namesNoRow:
       "Answers from a closed list and an opening date, and other keys are refused",
-    value: {
-      outside_books: "none",
-      basis: "accrual",
-      currency: "usd",
-      foreign_items: "none",
-      field_offices: "none",
-      fiscal_year_first_month: 1,
-      opening_date: `${new Date().getUTCFullYear()}-01-01`,
-    },
+    value: ANSWERS,
   },
   "read_accounting_policy.choices": accountingChoices,
   "record_eve_governance_decision.record": {
@@ -253,6 +256,10 @@ const jsonArguments = {
       outcome: "resolved",
     }),
   },
+  "record_data_import_columns.columns": {
+    namesNoRow: "Column numbers, headings and field keys: nothing is looked up",
+    value: [],
+  },
   "resolve_parked_provider_work.lines": {
     names: (organization) => [
       { fund_id: idOf(organization, "public.funds"), amount_cents: 1 },
@@ -303,6 +310,10 @@ const jsonArguments = {
   "staff_giving_report_members.filters": reportFilters,
   "staff_giving_report_snapshot.filters": {
     names: (organization) => ({ fundId: idOf(organization, "worker fund") }),
+  },
+  "stage_data_import_rows.rows": {
+    namesNoRow: "Checked file rows: stored by their number, nothing looked up",
+    value: [],
   },
   "submit_ministry_update.media": { names: uploadedImage },
   "support_send_reply.attachments": {

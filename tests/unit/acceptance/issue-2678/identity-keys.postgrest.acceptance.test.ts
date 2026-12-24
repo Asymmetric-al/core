@@ -14,10 +14,8 @@ import {
   url,
 } from "./identity-keys.postgrest-fixture";
 import type { Person } from "./identity-keys.postgrest-fixture";
-import {
-  listMissionaryTasks,
-  writeMissionaryTask,
-} from "../../../../packages/api/src/missionary-portal/service";
+import { listMissionaryTasks } from "../../../../packages/api/src/missionary-portal/service";
+import { sendTaskCommand } from "../../../../packages/api/src/missionary-portal/task-commands";
 import { donorActivitySchema } from "../../../../packages/database/collections/schemas/giving";
 
 import { fixtureSetting, readResponseRows, readResponse } from "./harness";
@@ -51,15 +49,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         assignmentId: ids.mMissionary,
       };
 
-      await writeMissionaryTask(scope, "create", null, {
-        title: "Call the donor",
-        donor_id: ids.dDonor,
-        sort_key: 100,
-      });
-      await writeMissionaryTask(scope, "create", null, {
-        title: "Pray",
-        sort_key: 15.5,
-      });
+      for (const patch of [
+        { title: "Call the donor", donor_id: ids.dDonor, sort_key: 100 },
+        { title: "Pray", sort_key: 15.5 },
+      ]) {
+        await sendTaskCommand(scope, {
+          key: randomUUID(),
+          requestId: randomUUID(),
+          operation: "create",
+          patch,
+        });
+      }
+
       const listed = await listMissionaryTasks(scope);
       expect(listed.map((t) => [t.title, t.sort_key])).toEqual([
         ["Pray", 15.5],

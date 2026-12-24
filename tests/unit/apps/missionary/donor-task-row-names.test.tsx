@@ -18,6 +18,7 @@ const row: Task = {
   donor_id: "donor-anna",
   priority: "none",
   sort_key: 0,
+  row_version: 1,
   is_auto_generated: false,
   created_at: "2026-10-01T00:00:00.000Z",
   updated_at: "2026-10-01T00:00:00.000Z",
@@ -74,13 +75,19 @@ function offlineRequest(path: string, init?: RequestInit) {
     (task) => request === `PATCH /api/missionary/tasks/${task.id}`,
   );
 
-  if (target && init?.body === JSON.stringify({ status: "completed" })) {
+  if (
+    target &&
+    init?.body === JSON.stringify({ status: "completed", expectedVersion: 1 })
+  ) {
     tasks.completeTask(target.id);
 
     return Response.json({ ok: true });
   }
 
-  if (target && init?.body === JSON.stringify({ status: "not_started" })) {
+  if (
+    target &&
+    init?.body === JSON.stringify({ status: "not_started", expectedVersion: 1 })
+  ) {
     tasks.reopenTask(target.id);
 
     return Response.json({ ok: true });

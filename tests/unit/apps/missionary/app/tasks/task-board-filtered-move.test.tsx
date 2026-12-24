@@ -46,7 +46,7 @@ function MoveBoard(props: React.ComponentProps<typeof TaskKanbanBoard>) {
   const { tasks, onMoveTask } = props;
 
   async function move() {
-    results.push(await onMoveTask("a", "not_started", 1));
+    results.push((await onMoveTask("a", "not_started", 1)) === true);
   }
 
   return (

@@ -35,6 +35,7 @@ export function makeTask(fields: Partial<Task> & { id: string }): Task {
     status: "not_started",
     priority: "none",
     sort_key: 100,
+    row_version: 1,
     is_auto_generated: false,
     created_at: "2026-10-22T00:00:00.000Z",
     updated_at: "2026-10-22T00:00:00.000Z",
@@ -64,6 +65,7 @@ export function serveTaskApi(tasks: readonly Task[] = []) {
     reads: new Array<string>(),
     counts: new Array<string>(),
     writes: new Array<Write>(),
+    keys: new Array<string | null>(),
     heldReads: new Array<Held>(),
     heldWrites: new Array<Held>(),
     holdReads: false,
@@ -116,10 +118,11 @@ export function serveTaskApi(tasks: readonly Task[] = []) {
       const write = {
         method,
         path,
-        body: method === "DELETE" ? null : jsonBody(init),
+        body: jsonBody(init),
       };
 
       server.writes.push(write);
+      server.keys.push(new Headers(init.headers).get("idempotency-key"));
 
       return server.holdWrites
         ? await held(path, init, () => server.write(write), server.heldWrites)

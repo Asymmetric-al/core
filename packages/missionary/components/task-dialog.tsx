@@ -1,8 +1,13 @@
 "use client";
 
+import {
+  isFinalAnswer,
+  UNKNOWN_ANSWER_MESSAGE,
+} from "@asym/database/command-keys";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth } from "@asym/lib/hooks";
 import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Calendar } from "@asym/ui/components/shadcn/calendar";
 import {
@@ -42,6 +47,7 @@ import {
   Loader2,
   Mail,
   Phone,
+  TriangleAlert,
   UserPlus,
   Users,
   X,
@@ -49,7 +55,11 @@ import {
 import * as React from "react";
 import { toast } from "sonner";
 
-import { listMissionaryTaskPartners, saveMissionaryTask } from "./task-api";
+import {
+  listMissionaryTaskPartners,
+  saveMissionaryTask,
+  TaskRouteRefusedError,
+} from "./task-api";
 import {
   createInitialTaskFormValues,
   taskSchema,
@@ -124,6 +134,11 @@ const TASK_PRIORITIES: {
   { value: "high", label: "High", color: "text-destructive" },
 ];
 
+const PAGE_OUT_OF_DATE: ReadonlySet<string> = new Set([
+  "idempotency_key_required",
+  "expected_version_required",
+]);
+
 export interface TaskDialogProps {
   task?: Task | null;
   defaultDonorId?: string | null;
@@ -131,6 +146,7 @@ export interface TaskDialogProps {
   onSuccess?: (task: Task) => void;
   onClose?: () => void;
   onNotSetUp?: () => void;
+  onOutOfDate?: () => void;
   trigger?: React.ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -142,6 +158,10 @@ function useMissionaryTaskForm(options: {
   onClose?: () => void;
   onSuccess?: (task: Task) => void;
   onNotSetUp?: () => void;
+  onOutOfDate?: () => void;
+  onChangedMeanwhile: (newest: Task | null) => void;
+  onSaved: () => void;
+  commandKeyRef: React.RefObject<string | null>;
   profileId?: string;
   setOpen?: (open: boolean) => void;
   task?: Task | null;
@@ -152,6 +172,10 @@ function useMissionaryTaskForm(options: {
     onClose,
     onSuccess,
     onNotSetUp,
+    onOutOfDate,
+    onChangedMeanwhile,
+    onSaved,
+    commandKeyRef,
     profileId,
     setOpen,
     task,
@@ -173,6 +197,8 @@ function useMissionaryTaskForm(options: {
         return;
       }
 
+      commandKeyRef.current ??= crypto.randomUUID();
+
       try {
         const opened = task ? createInitialTaskFormValues({ task }) : null;
 
@@ -181,13 +207,20 @@ function useMissionaryTaskForm(options: {
         // AL-2675). They store these fields; `missionary_tasks` has no
         // notes, reminder or auto-generation column.
         const result = await saveMissionaryTask(
-          task?.id ?? null,
+          task ?? null,
           toMissionaryTaskPayload({ values: value, opened }),
+          commandKeyRef.current,
         );
 
-        toast.success(
-          task ? "Task updated successfully" : "Task created successfully",
-        );
+        commandKeyRef.current = null;
+
+        if (result) {
+          toast.success(
+            task ? "Task updated successfully" : "Task created successfully",
+          );
+        } else {
+          toast.error("This task was saved, and has been deleted since.");
+        }
 
         formApi.reset(
           task
@@ -198,11 +231,26 @@ function useMissionaryTaskForm(options: {
                 initialStatus,
               }),
         );
+        onSaved();
         setOpen?.(false);
-        onSuccess?.(result);
+
+        if (result) {
+          onSuccess?.(result);
+        } else {
+          onOutOfDate?.();
+        }
+
         onClose?.();
       } catch (error: unknown) {
         console.error("Error saving task:", error);
+
+        const newest =
+          error instanceof TaskRouteRefusedError &&
+          error.code === "task_changed"
+            ? error.newest
+            : null;
+
+        onChangedMeanwhile(newest);
 
         if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
           onNotSetUp();
@@ -210,10 +258,28 @@ function useMissionaryTaskForm(options: {
           return;
         }
 
-        const message =
-          error instanceof Error ? error.message : "Failed to save task";
+        if (!(error instanceof TaskRouteRefusedError)) {
+          toast.error(UNKNOWN_ANSWER_MESSAGE);
+          onOutOfDate?.();
 
-        toast.error(message);
+          return;
+        }
+
+        if (isFinalAnswer(error.status)) {
+          commandKeyRef.current = null;
+        }
+
+        if (!newest) {
+          toast.error(error.message);
+        }
+
+        if (
+          error.status === 404 ||
+          error.status >= 409 ||
+          (error.code !== undefined && PAGE_OUT_OF_DATE.has(error.code))
+        ) {
+          onOutOfDate?.();
+        }
       }
     },
   });
@@ -555,6 +621,28 @@ function TaskSaveButton({
   );
 }
 
+function ChangedMeanwhile({ onShowNewest }: { onShowNewest: () => void }) {
+  return (
+    <Alert variant="warning">
+      <TriangleAlert aria-hidden />
+      <AlertDescription>
+        <p>
+          This task was changed in the meantime. Nothing of yours was saved.
+          What you typed is still here; showing the newest version replaces it.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onShowNewest}
+        >
+          Show the newest version
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function logPartnersFetchError(cause: unknown) {
   console.error("Error fetching partners:", cause);
 }
@@ -564,12 +652,13 @@ function logTaskSubmitError(cause: unknown) {
 }
 
 export function TaskDialog({
-  task,
+  task: openedTask,
   defaultDonorId,
   initialStatus,
   onSuccess,
   onClose,
   onNotSetUp,
+  onOutOfDate,
   trigger,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
@@ -587,10 +676,19 @@ export function TaskDialog({
     "pending" | "loaded" | "failed"
   >("pending");
 
+  const [shownNewest, setShownNewest] = React.useState<Task | null>(null);
+  const [changedTo, setChangedTo] = React.useState<Task | null>(null);
+
+  const forgetNewest = () => {
+    setShownNewest(null);
+    setChangedTo(null);
+  };
+
   const [readForOpen, setReadForOpen] = React.useState(open);
 
   if (readForOpen !== open) {
     setReadForOpen(open);
+    forgetNewest();
 
     if (open) {
       setPartnersRead("pending");
@@ -603,6 +701,11 @@ export function TaskDialog({
   React.useEffect(() => {
     notSetUpRef.current = onNotSetUp;
   }, [onNotSetUp]);
+
+  const commandKeyRef = React.useRef<string | null>(null);
+
+  const task =
+    shownNewest && shownNewest.id === openedTask?.id ? shownNewest : openedTask;
 
   const isEditing = !!task;
 
@@ -623,6 +726,10 @@ export function TaskDialog({
     onClose,
     onSuccess,
     onNotSetUp,
+    onOutOfDate,
+    onChangedMeanwhile: setChangedTo,
+    onSaved: forgetNewest,
+    commandKeyRef,
     profileId: profile?.id,
     setOpen,
   });
@@ -674,10 +781,25 @@ export function TaskDialog({
     }
 
     shownIdentity.current = identity;
+    commandKeyRef.current = null;
     form.reset(initialFormValues);
   }, [form, identity, initialFormValues]);
 
+  const showNewest = () => {
+    if (!changedTo) {
+      return;
+    }
+
+    setShownNewest(changedTo);
+    setChangedTo(null);
+    form.reset(
+      createInitialTaskFormValues({ task: changedTo, defaultDonorId }),
+    );
+    formRef.current?.focus();
+  };
+
   const handleClose = React.useCallback(() => {
+    commandKeyRef.current = null;
     form.reset(initialFormValues);
     setDonorSearchOpen(false);
     setOpen?.(false);
@@ -762,6 +884,8 @@ export function TaskDialog({
               form={form}
               cut={task?.description_cut === true}
             />
+
+            {changedTo ? <ChangedMeanwhile onShowNewest={showNewest} /> : null}
 
             <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
               <Button onClick={handleClose} type="button" variant="outline">

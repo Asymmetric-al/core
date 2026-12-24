@@ -43,6 +43,7 @@ export function checkImportFile(
   return {
     ok: true,
     ...facts,
+    type,
     target: { id, version, purpose, fields, bounds },
   };
 }

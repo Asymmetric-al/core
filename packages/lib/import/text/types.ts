@@ -65,7 +65,7 @@ export type ImportTextResult<Value> =
 export interface ImportTextOptions {
   readonly separator: ImportTextSeparator;
   readonly headerRow: number;
-  readonly encoding?: "windows-1252";
+  readonly encoding?: "windows-1252" | undefined;
 }
 
 export interface ImportTextColumn {
@@ -135,7 +135,8 @@ export interface ImportPlanProblem {
     | "conflicting_value"
     | "extra_cell"
     | "malformed_quote"
-    | "merged_cell";
+    | "merged_cell"
+    | "missing_value";
   readonly column: number;
   readonly field: string | null;
   readonly value: string;
@@ -164,4 +165,27 @@ export interface ImportPlan extends ImportPlanInputs {
   readonly parserVersion: string;
   readonly sourceRef: string;
   readonly rows: readonly ImportPlanRow[];
+}
+
+export interface ImportStagedPlanReview extends Omit<
+  ImportPlanReview,
+  "excludedRows"
+> {
+  readonly requiredFields: readonly string[];
+}
+
+export interface ImportStagedPlan extends ImportPlanInputs {
+  readonly schemaVersion: 2;
+  readonly parserVersion: string;
+  readonly sourceRef: string;
+  readonly requiredFields: readonly string[];
+  readonly rowCount: number;
+}
+
+export interface ImportPlanInParts {
+  readonly plan: ImportStagedPlan;
+  readonly rows: () => AsyncGenerator<
+    ImportTextResult<readonly ImportPlanRow[]>,
+    void
+  >;
 }
