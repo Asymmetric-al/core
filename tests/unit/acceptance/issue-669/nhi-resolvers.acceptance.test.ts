@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
+import { z } from "zod";
 
 import {
   resolveServiceAccountCeiling,
@@ -72,6 +73,10 @@ type Answers = {
 
 type Port = "account" | "owner" | "grants" | "capabilities" | "clock";
 
+const unchecked = z.custom<never>();
+
+const storedRef = z.custom<ServiceAccountContextRef>();
+
 function world(given: Partial<Answers> = {}, broken?: Port) {
   const answers: Answers = {
     account,
@@ -89,7 +94,7 @@ function world(given: Partial<Answers> = {}, broken?: Port) {
       throw new Error(`${port} is down`);
     }
 
-    return value as never;
+    return unchecked.parse(value);
   };
 
   const deps: ServiceAccountDeps = {
@@ -167,7 +172,7 @@ describe("AL-2310: the context of a service account", () => {
   it("answers the same for a reference that went through JSON", async () => {
     const { deps } = world();
     const stored = JSON.stringify(ref);
-    const copy: ServiceAccountContextRef = JSON.parse(stored);
+    const copy = storedRef.parse(JSON.parse(stored));
 
     expect(held(await resolveServiceAccountCeiling(copy, deps))).toEqual(
       [B, C].sort(),

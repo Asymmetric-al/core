@@ -90,19 +90,21 @@ describe.skipIf(!ADMIN_URL)(
           constraint: "service_accounts_display_name_check",
         },
       },
-    ])("an account with $name", async ({ values, refusal }) =>
-      inTx(db, async () => {
-        const { owner } = await organization(db);
-        await expect(tryAccount(db, owner, values)).resolves.toMatchObject(
-          refusal,
-        );
-        await expect(
-          tryAccount(db, owner, {
-            display_name: "a".repeat(120),
-            sender_constraint: null,
-          }),
-        ).resolves.toMatchObject({ ok: true });
-      }),
+    ])(
+      "an account with $name",
+      async ({ values, refusal }) =>
+        await inTx(db, async () => {
+          const { owner } = await organization(db);
+          await expect(tryAccount(db, owner, values)).resolves.toMatchObject(
+            refusal,
+          );
+          await expect(
+            tryAccount(db, owner, {
+              display_name: "a".repeat(120),
+              sender_constraint: null,
+            }),
+          ).resolves.toMatchObject({ ok: true });
+        }),
     );
 
     it("an account with an owner of another organization, in either direction", () =>
@@ -128,7 +130,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(["donor", "missionary"] as const)(
       "nothing about an owner who is a %s: the tables do not limit the owner's class",
       async (memberRole) =>
-        inTx(db, async () => {
+        await inTx(db, async () => {
           const { tenant } = await organization(db);
           const member = await memberOf(db, tenant, memberRole);
           await expect(tryAccount(db, member)).resolves.toMatchObject({
@@ -162,17 +164,19 @@ describe.skipIf(!ADMIN_URL)(
           constraint: "sa_grants_capability_check",
         },
       })),
-    ])("a grant with $name", async ({ values, refusal }) =>
-      inTx(db, async () => {
-        const { owner, admin } = await organization(db);
-        const account = await accountOf(db, owner);
-        await expect(
-          tryGrant(db, admin, account, values),
-        ).resolves.toMatchObject(refusal);
-        await expect(
-          tryGrant(db, admin, account, { capability: "security.clearance" }),
-        ).resolves.toMatchObject({ ok: true });
-      }),
+    ])(
+      "a grant with $name",
+      async ({ values, refusal }) =>
+        await inTx(db, async () => {
+          const { owner, admin } = await organization(db);
+          const account = await accountOf(db, owner);
+          await expect(
+            tryGrant(db, admin, account, values),
+          ).resolves.toMatchObject(refusal);
+          await expect(
+            tryGrant(db, admin, account, { capability: "security.clearance" }),
+          ).resolves.toMatchObject({ ok: true });
+        }),
     );
 
     it("a grant given by, or made to, another organization", () =>

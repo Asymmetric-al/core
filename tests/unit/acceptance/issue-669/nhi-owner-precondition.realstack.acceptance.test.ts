@@ -136,7 +136,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(["acted_by_agent", "token_id", "human_owner_id"])(
       "stay while an audit record holds %s",
       async (column) =>
-        inTx(db, async () => {
+        await inTx(db, async () => {
           const { tenant } = await organization(db);
           await db.query(
             `INSERT INTO public.audit_logs (tenant_id, action, resource_type, ${column})
