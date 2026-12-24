@@ -146,7 +146,7 @@ AL-3702 added `accounting.adjust_closed_periods` (record reconciling and
 adjusting entries in a soft-closed month of a Legal Entity's books in Asym, and
 let a release in) and `accounting.open_closed_periods` (open a hard-closed month
 fully instead of back to soft closed), with
-`20270357510000_al3702_accounting_periods.sql`. Finance staff and tenant
+`20270357314000_al3702_accounting_periods.sql`. Finance staff and tenant
 administrators hold the first, tenant administrators alone the second. Soft
 closing and reopening a month need `accounting.manage_setup`, and reopening a
 hard-closed one also a fresh sign-in proof.
