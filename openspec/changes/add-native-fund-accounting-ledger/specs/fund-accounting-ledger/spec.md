@@ -1120,7 +1120,7 @@ Every finance action MUST take effect together with its audit record, or not at 
 
 ### Requirement: Private Matters Stay Out Of The Books
 
-A payment that member care funds MUST carry no care marker and no link back to care, and MUST be worded and handled like comparable confidential payments. Only the sealed care side MAY note which payment it was. The books MUST NOT show a tax identifier to an agent. No answer, audit record, log line or error of the books MAY tell which worker a gift was toward. That includes a digest: when every other value of the text it covers can be read, trying each worker would find the one that fits, so such a text MUST also hold a random value that nobody is given. Merging two CRM records MUST NOT touch a posted entry or wait for the ledger.
+A payment that member care funds MUST carry no care marker and no link back to care, and MUST be worded and handled like comparable confidential payments. Only the sealed care side MAY note which payment it was. The books MUST NOT show a tax identifier to an agent. Merging two CRM records MUST NOT touch a posted entry or wait for the ledger.
 
 #### Scenario: Finance opens a payment funded by care
 
@@ -1128,17 +1128,21 @@ A payment that member care funds MUST carry no care marker and no link back to c
 - **THEN** nothing on the screen, in an export or in a search says that care was
   involved
 
+#### Scenario: Two donor records are merged
+
+- **WHEN** staff merge two records of one person
+- **THEN** the merge completes and every posted entry is unchanged
+
+### Requirement: The Books Never Tell Which Worker A Gift Was Toward
+
+An answer, audit record, log line or error of the books MUST NOT tell which worker a gift was toward. This includes digests: if a person can read every other value of the text a digest covers, trying each worker finds the right one. Such a text MUST also hold a random value that nobody is given.
+
 #### Scenario: Somebody tries each worker against the digest of an entry
 
 - **WHEN** a person who may read the books builds the text of a posted entry once
   for each worker they can see, from everything they are shown
 - **THEN** none of the digests matches the digest of the entry, also not the one for
   the worker the gift was toward
-
-#### Scenario: Two donor records are merged
-
-- **WHEN** staff merge two records of one person
-- **THEN** the merge completes and every posted entry is unchanged
 
 ### Requirement: Restored Books Are Proved Whole Before They Post
 
