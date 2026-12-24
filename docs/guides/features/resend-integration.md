@@ -234,7 +234,6 @@ Use this map when extending behavior:
   - `apps/admin/app/api/email/webhooks/resend/route.ts`
   - `apps/admin/app/(app)/settings/integrations/resend/page.tsx`
 - Persistence/schema/types:
-  - `supabase/schema.sql`
   - `supabase/migrations/20260402090000_resend_email_foundation_backfill.sql`
   - `supabase/migrations/20260402100000_resend_validation_snapshot.sql`
   - `supabase/migrations/20260426100000_resend_email_rls_grants.sql`

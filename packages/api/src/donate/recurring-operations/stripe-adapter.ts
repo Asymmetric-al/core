@@ -6,12 +6,15 @@ import {
   change,
   creation,
   customerId,
+  failureCode,
   invalidRequest,
   invoiceId,
   itemId,
+  keyRefusal,
   paymentMethod,
   paymentMethodId,
   productId,
+  readRefusal,
   setupId,
   skip,
   subscriptionId,
@@ -75,6 +78,21 @@ const unverified = {
 
 const refused = (errorCode: string) =>
   ({ result: "refused", errorCode }) as const satisfies RecurringProviderAnswer;
+
+async function readablePage<Page>(
+  reading: Promise<Page>,
+  handedOn: z.ZodType = keyRefusal,
+) {
+  try {
+    return await reading;
+  } catch (error) {
+    if (handedOn.safeParse(error).success) {
+      throw error;
+    }
+
+    return null;
+  }
+}
 
 const skippable = z.enum(["active", "past_due"]);
 
@@ -266,11 +284,9 @@ export function createStripeRecurringAdapter({
         params.starting_after = cursor;
       }
 
-      const page = await sendRequest(
-        input,
-        (s, o) => s.subscriptionItems.list(params, o),
-        "",
-      ).catch(() => null);
+      const page = await readablePage(
+        sendRequest(input, (s, o) => s.subscriptionItems.list(params, o), ""),
+      );
 
       check(
         page !== null &&
@@ -313,7 +329,10 @@ export function createStripeRecurringAdapter({
           return { result: "refused", errorCode: "stripe_card_error" };
         }
 
-        return { result: "unknown", errorCode: "stripe_unconfirmed" };
+        return {
+          result: "unknown",
+          errorCode: failureCode("stripe_unconfirmed").parse(error),
+        };
       }
     };
   }
@@ -638,7 +657,10 @@ export function createStripeRecurringAdapter({
           return unverified;
         }
 
-        return { result: "not_performed", errorCode: "setup_unavailable" };
+        return {
+          result: "not_performed",
+          errorCode: failureCode("setup_unavailable").parse(error),
+        };
       }
 
       const method = setup.payment_method;
@@ -715,16 +737,23 @@ export function createStripeRecurringAdapter({
       const input = withDeadline(given);
       const req = skip.parse(input.params);
 
-      const before = await call(
-        input,
-        (s, o) =>
-          s.subscriptions.retrieve(
-            req.sub_id,
-            { expand: ["latest_invoice"] },
-            o,
-          ),
-        "",
-      ).catch(() => null);
+      let before: Stripe.Subscription | null = null;
+      let unread = "subscription_unread";
+
+      try {
+        before = await call(
+          input,
+          (s, o) =>
+            s.subscriptions.retrieve(
+              req.sub_id,
+              { expand: ["latest_invoice"] },
+              o,
+            ),
+          "",
+        );
+      } catch (error) {
+        unread = failureCode(unread).parse(error);
+      }
 
       const first = before?.items.data[0];
 
@@ -735,7 +764,7 @@ export function createStripeRecurringAdapter({
           (entry) => entry.current_period_end !== first.current_period_end,
         )
       ) {
-        return { result: "not_performed", errorCode: "subscription_unread" };
+        return { result: "not_performed", errorCode: unread };
       }
 
       if (!skippable.safeParse(before.status).success) {
@@ -849,11 +878,14 @@ export function createStripeRecurringAdapter({
       check(invoice.id === id);
 
       return await withAllInvoiceLines(invoice, async (params) => {
-        const page = await sendRequest(
-          timed,
-          (s, o) => s.invoices.listLineItems(id, params, o),
-          "",
-        ).catch(() => null);
+        const page = await readablePage(
+          sendRequest(
+            timed,
+            (s, o) => s.invoices.listLineItems(id, params, o),
+            "",
+          ),
+          readRefusal,
+        );
 
         check(page !== null);
 

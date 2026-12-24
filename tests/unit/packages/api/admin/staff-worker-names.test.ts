@@ -243,7 +243,6 @@ const NO_ROWS = new Set([
   "contribution_corrections",
   "contribution_operation_audit_events",
   "contribution_receipt_delivery_policies",
-  "donor_activities",
   "donor_merge_candidates",
   "donor_pledges",
   "email_send_logs",
@@ -256,6 +255,8 @@ const NO_ROWS = new Set([
 const NO_ANSWER = new Set([
   "crm_donor_posted_summaries",
   "posted_gift_effective_lines_for_staff",
+  "staff_donor_activities",
+  "staff_pledge_givers",
   "staff_receipt_delivery_states",
 ]);
 
