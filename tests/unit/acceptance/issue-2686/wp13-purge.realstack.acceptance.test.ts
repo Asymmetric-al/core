@@ -1015,6 +1015,24 @@ describe.skipIf(!ADMIN_URL)(
         stopped.objectKey,
       );
 
+      const read = async (t: ImportTenantFixture, id: string) =>
+        ok(
+          await readImportBatchRpc(db, t.secondAdmin, {
+            p_batch_id: id,
+            p_after: 0,
+          }),
+        );
+
+      const undone = (await read(w.A, reversed.batchId)).reversal;
+      expect(undone).toMatchObject({ gifts_stay: 1, funds_stay: 1 });
+      expect((await read(w.A, rejected.batchId)).errors).toEqual([
+        {
+          row_no: 5,
+          code: "invalid_row",
+          detail: { field: "external_id", reason: "format" },
+        },
+      ]);
+
       await tick(disk.store);
       expect(disk.files.size).toBe(3);
 
@@ -1035,6 +1053,11 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       await expect(survivors(reversed.batchId)).resolves.toEqual(before);
+      expect((await read(w.A, reversed.batchId)).reversal).toEqual(undone);
+      await expect(read(w.A, rejected.batchId)).resolves.toMatchObject({
+        rejected: 1,
+        errors: [],
+      });
       expect((await batchRow(db, rejected.batchId)).state).toBe("rejected");
       expect((await batchRow(db, stopped.batchId)).state).toBe("stopped");
     });
