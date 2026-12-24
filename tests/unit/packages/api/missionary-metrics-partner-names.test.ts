@@ -50,7 +50,7 @@ async function metrics(role: "missionary" | "staff", failure?: Response) {
     tenantId: TENANT,
     email: null,
     role,
-    staffRole: role === "staff" ? "development" : null,
+    staffRole: role === "staff" ? ("development" as const) : null,
     isTenantAdmin: false,
   };
 
