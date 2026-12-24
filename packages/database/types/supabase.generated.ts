@@ -829,6 +829,7 @@ export type Database = {
           large_gift_threshold_cents: number | null;
           ownership_mode: string;
           reminder_hours: number;
+          second_approver_amount_cents: number | null;
           stronger_approval_categories: string[];
           suppressed_gates: string[];
           tenant_id: string;
@@ -846,6 +847,7 @@ export type Database = {
           large_gift_threshold_cents?: number | null;
           ownership_mode?: string;
           reminder_hours?: number;
+          second_approver_amount_cents?: number | null;
           stronger_approval_categories?: string[];
           suppressed_gates?: string[];
           tenant_id: string;
@@ -862,6 +864,7 @@ export type Database = {
           large_gift_threshold_cents?: number | null;
           ownership_mode?: string;
           reminder_hours?: number;
+          second_approver_amount_cents?: number | null;
           stronger_approval_categories?: string[];
           suppressed_gates?: string[];
           tenant_id?: string;
@@ -21460,6 +21463,10 @@ export type Database = {
         Returns: Json;
       };
       read_active_import: { Args: Record<PropertyKey, never>; Returns: Json };
+      read_contribution_approval_policy: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       read_contribution_change_approvals: {
         Args: { p_by_donation: boolean | null; p_gift_id: string | null };
         Returns: Json;
@@ -22480,16 +22487,29 @@ export type Database = {
         };
         Returns: Json;
       };
-      set_contribution_approval_policy: {
-        Args: {
-          p_confirmed: boolean | null;
-          p_mode: string | null;
-          p_reason: string | null;
-          p_stronger: string[] | null;
-          p_suppressed: string[] | null;
-        };
-        Returns: Json;
-      };
+      set_contribution_approval_policy:
+        | {
+            Args: {
+              p_confirmed: boolean | null;
+              p_mode: string | null;
+              p_reason: string | null;
+              p_stronger: string[] | null;
+              p_suppressed: string[] | null;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_confirmed: boolean | null;
+              p_mode: string | null;
+              p_reason: string | null;
+              p_revision: string | null;
+              p_second_approver_amount_cents: number | null;
+              p_stronger: string[] | null;
+              p_suppressed: string[] | null;
+            };
+            Returns: Json;
+          };
       set_deductibility_default: {
         Args: {
           p_legal_entity_id: string | null;
