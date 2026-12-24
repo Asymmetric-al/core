@@ -6,14 +6,35 @@ import { answerBack, listenForBack } from "./back-listener";
 const TRAVERSAL_LIMIT_MS = 5000;
 const HISTORY_REST_MS = 50;
 
-function shellIndexOf(place: History | PopStateEvent): number | null {
-  const state: unknown = place.state;
+type ShellPlace = {
+  readonly index: number;
+  readonly entryKey: string | undefined;
+};
+
+const entryKeyNow = () =>
+  "navigation" in window ? window.navigation.currentEntry?.key : undefined;
+
+function shellPlaceOf(source: History | PopStateEvent): ShellPlace | null {
+  const state: unknown = source.state;
 
   return isPlainObject(state) &&
     "coreShellIndex" in state &&
     isNumber(state.coreShellIndex)
-    ? state.coreShellIndex
+    ? { index: state.coreShellIndex, entryKey: entryKeyNow() }
     : null;
+}
+
+function stepsBetween(from: ShellPlace, to: ShellPlace): number {
+  const keys =
+    "navigation" in window
+      ? window.navigation.entries().map(({ key }) => key)
+      : [];
+
+  const [start = -1, end = -1] = [from, to].map(({ entryKey }) =>
+    entryKey ? keys.indexOf(entryKey) : -1,
+  );
+
+  return start < 0 || end < 0 ? to.index - from.index : end - start;
 }
 
 export function useBackGuard(
@@ -25,17 +46,22 @@ export function useBackGuard(
     const originalPush = history.pushState.bind(history);
     const originalReplace = history.replaceState.bind(history);
     const initialHistoryState: unknown = history.state;
-    let currentIndex = shellIndexOf(history) ?? 0;
+
+    let ownPlace: ShellPlace = {
+      index: shellPlaceOf(history)?.index ?? 0,
+      entryKey: entryKeyNow(),
+    };
+
     let active = true;
-    let refusedDestination: number | null = null;
+    let refusedDestination: ShellPlace | null = null;
     let historyRests: ReturnType<typeof setTimeout> | undefined;
     let question: symbol | null = null;
-    let agreedDestination: number | null = null;
+    let agreedDestination: ShellPlace | null = null;
     let agreementEnds: ReturnType<typeof setTimeout> | undefined;
 
-    const isOnTheWay = (index: number, destination: number) =>
-      Math.min(currentIndex, destination) <= index &&
-      index <= Math.max(currentIndex, destination);
+    const isOnTheWay = (place: ShellPlace, destination: ShellPlace) =>
+      Math.min(ownPlace.index, destination.index) <= place.index &&
+      place.index <= Math.max(ownPlace.index, destination.index);
 
     const forgetAnswer = () => {
       question = null;
@@ -48,7 +74,7 @@ export function useBackGuard(
       clearTimeout(historyRests);
     };
 
-    const askToLeave = (destination: number) => {
+    const askToLeave = (destination: ShellPlace) => {
       const asked = Symbol("leave question");
       question = asked;
       ask(() => {
@@ -59,21 +85,23 @@ export function useBackGuard(
         forgetAnswer();
         agreedDestination = destination;
         agreementEnds = setTimeout(forgetAnswer, TRAVERSAL_LIMIT_MS);
-        history.go(destination - currentIndex);
+        history.go(stepsBetween(ownPlace, destination));
       });
     };
 
     const refuse = (
       event: PopStateEvent,
-      landed: number | null,
-      destination: number,
+      landed: ShellPlace | null,
+      destination: ShellPlace,
     ) => {
       event.stopImmediatePropagation();
       refusedDestination = destination;
       clearTimeout(historyRests);
       historyRests = setTimeout(() => {
-        if (landed !== null && landed !== currentIndex) {
-          history.go(currentIndex - landed);
+        const left = landed ? stepsBetween(landed, ownPlace) : 0;
+
+        if (left !== 0) {
+          history.go(left);
 
           return;
         }
@@ -85,8 +113,8 @@ export function useBackGuard(
 
     originalReplace(
       isPlainObject(initialHistoryState)
-        ? { ...initialHistoryState, coreShellIndex: currentIndex }
-        : { coreShellIndex: currentIndex },
+        ? { ...initialHistoryState, coreShellIndex: ownPlace.index }
+        : { coreShellIndex: ownPlace.index },
       "",
     );
 
@@ -98,17 +126,18 @@ export function useBackGuard(
       }
 
       const rawData: unknown = data;
-      currentIndex = (shellIndexOf(history) ?? currentIndex) + 1;
+      const index = (shellPlaceOf(history) ?? ownPlace).index + 1;
       stopReturning();
       forgetAnswer();
 
       originalPush(
         isPlainObject(rawData)
-          ? { ...rawData, coreShellIndex: currentIndex }
-          : { coreShellIndex: currentIndex },
+          ? { ...rawData, coreShellIndex: index }
+          : { coreShellIndex: index },
         unused,
         url,
       );
+      ownPlace = { index, entryKey: entryKeyNow() };
     };
 
     const replaceState: History["replaceState"] = (data, unused, url) => {
@@ -123,11 +152,15 @@ export function useBackGuard(
 
       originalReplace(
         isPlainObject(rawData)
-          ? { ...rawData, coreShellIndex: currentIndex }
-          : { coreShellIndex: currentIndex },
+          ? { ...rawData, coreShellIndex: ownPlace.index }
+          : { coreShellIndex: ownPlace.index },
         unused,
         url,
       );
+
+      if (!refusedDestination) {
+        ownPlace = { ...ownPlace, entryKey: entryKeyNow() };
+      }
 
       if (location.pathname !== pathname) {
         forgetAnswer();
@@ -138,42 +171,42 @@ export function useBackGuard(
     history.replaceState = replaceState;
 
     const onPopState = (event: PopStateEvent) => {
-      const landed = shellIndexOf(event);
+      const landed = shellPlaceOf(event);
 
-      if (refusedDestination !== null) {
-        const isFurther =
-          landed !== null && !isOnTheWay(landed, refusedDestination);
-
+      if (refusedDestination) {
+        const isFurther = landed && !isOnTheWay(landed, refusedDestination);
         refuse(event, landed, isFurther ? landed : refusedDestination);
 
         return;
       }
 
       if (
-        landed !== null &&
-        agreedDestination !== null &&
-        landed !== agreedDestination &&
+        landed &&
+        agreedDestination &&
+        landed.index !== agreedDestination.index &&
         isOnTheWay(landed, agreedDestination)
       ) {
         event.stopImmediatePropagation();
-        history.go(agreedDestination - landed);
+        history.go(stepsBetween(landed, agreedDestination));
 
         return;
       }
 
-      if (landed === currentIndex) {
+      if (landed?.index === ownPlace.index) {
+        ownPlace = landed;
+
         return;
       }
 
-      const isAgreed = landed !== null && landed === agreedDestination;
+      const isAgreed = landed?.index === agreedDestination?.index;
       forgetAnswer();
 
-      if (landed === null) {
+      if (!landed) {
         return;
       }
 
       if (isAgreed || !hasUnsavedChanges()) {
-        currentIndex = landed;
+        ownPlace = landed;
 
         if (isAgreed) {
           onAgreedArrival?.();

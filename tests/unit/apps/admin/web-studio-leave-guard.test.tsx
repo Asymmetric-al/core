@@ -24,7 +24,11 @@ import {
 } from "./web-studio-payload-editor";
 
 const { setImmediate } = globalThis;
-const navigation = new EventTarget();
+
+const navigation = Object.assign(new EventTarget(), {
+  currentEntry: null,
+  entries: () => [],
+});
 
 vi.stubGlobal("navigation", navigation);
 

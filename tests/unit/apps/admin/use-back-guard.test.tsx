@@ -66,10 +66,22 @@ beforeEach(() => {
   onAgreedArrival.mockClear();
 });
 
+function listEntries(addresses: string[]) {
+  const navigation = Object.assign(new EventTarget(), {
+    entries: () => addresses.map((key) => ({ key })),
+  });
+
+  Object.defineProperty(navigation, "currentEntry", {
+    get: () => ({ key: location.pathname + location.hash }),
+  });
+  vi.stubGlobal("navigation", navigation);
+}
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("FR-179: the question before Back and Forward", () => {
@@ -89,6 +101,24 @@ describe("FR-179: the question before Back and Forward", () => {
     await agree();
     expect(location.pathname + location.hash).toBe("/list");
     expect(questions).toHaveLength(1);
+  });
+
+  it("returns to the page's own place and leaves for the chosen one where the browser lists its entries", async () => {
+    listEntries(["/", "/list", "/list#content", "/form", "/form#content"]);
+    render(<Guard />);
+    visit("/list");
+    followSkipLink();
+    visit("/form");
+    followSkipLink();
+    page.unsaved = true;
+
+    await traverse(-3);
+    expect(questions).toHaveLength(1);
+    expect(location.pathname + location.hash).toBe("/form#content");
+
+    await agree();
+    expect(questions).toHaveLength(1);
+    expect(location.pathname + location.hash).toBe("/list");
   });
 
   it("keeps the address and asks once when Back is pressed again before the page is back", async () => {
