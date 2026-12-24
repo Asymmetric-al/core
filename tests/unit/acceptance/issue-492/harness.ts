@@ -54,6 +54,7 @@ export const ACCOUNTING = words(
 export const OPEN_CLOSED_PERIODS = ["accounting.open_closed_periods"];
 
 export const WORKSPACE_GUIDE = ["workspace_guide.manage"];
+export const WORKSPACE_RESOURCES = ["workspace_resources.manage"];
 
 export const FIELD_ACCOUNTS = [
   "field_accounts.view",
@@ -77,6 +78,7 @@ export const ALL = [
   ...ACCOUNTING,
   ...OPEN_CLOSED_PERIODS,
   ...WORKSPACE_GUIDE,
+  ...WORKSPACE_RESOURCES,
   ...FIELD_ACCOUNTS,
   ...MISSIONARY,
   ...HELD_BY_NO_BUNDLE,
@@ -119,6 +121,7 @@ export const BUNDLES = {
     ...ACCOUNTING,
     ...OPEN_CLOSED_PERIODS,
     ...WORKSPACE_GUIDE,
+    ...WORKSPACE_RESOURCES,
     ...FIELD_ACCOUNTS,
   ],
   permissions_viewer: [VIEW],

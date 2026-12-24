@@ -50,10 +50,11 @@ const LATER_FINANCE = new Set([
   "field_accounts.view_assignments",
 ]);
 
-const LATER_ADMINISTRATOR = [
+const LATER_ADMINISTRATION = new Set([
   "accounting.open_closed_periods",
   "workspace_guide.manage",
-];
+  "workspace_resources.manage",
+]);
 
 const KEPT_MARK = "PARALLEL SAFE";
 
@@ -981,18 +982,18 @@ describe.skipIf(!ADMIN_URL)(
               label,
             ).toEqual(isFinanceOrAdmin ? [...LATER_FINANCE] : []);
             expect(
-              now.filter((capability) =>
-                LATER_ADMINISTRATOR.includes(capability),
-              ),
+              now.filter((capability) => LATER_ADMINISTRATION.has(capability)),
               label,
             ).toEqual(
-              live && roleName === "staff" && flag ? LATER_ADMINISTRATOR : [],
+              live && roleName === "staff" && flag
+                ? [...LATER_ADMINISTRATION]
+                : [],
             );
             expect(
               now.filter(
                 (capability) =>
                   !LATER_FINANCE.has(capability) &&
-                  !LATER_ADMINISTRATOR.includes(capability),
+                  !LATER_ADMINISTRATION.has(capability),
               ),
               label,
             ).toEqual(

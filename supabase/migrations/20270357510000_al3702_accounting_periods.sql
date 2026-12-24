@@ -870,6 +870,7 @@ AS $function$
       ('tenant_administration', 'accounting.adjust_closed_periods'),
       ('tenant_administration', 'accounting.open_closed_periods'),
       ('tenant_administration', 'workspace_guide.manage'),
+      ('tenant_administration', 'workspace_resources.manage'),
       ('tenant_administration', 'field_accounts.view'),
       ('tenant_administration', 'field_accounts.view_assignments'),
       ('tenant_administration', 'field_accounts.manage_assignments'),
@@ -894,10 +895,12 @@ COMMENT ON FUNCTION authz.assignment_capabilities(uuid) IS
   'accounting.manage_setup to finance staff and tenant administrators, and '
   'AL-1052 adds accounting.confirm_policy to the same two; AL-2147 '
   'adds workspace_guide.manage to tenant administrators, AL-1134 adds '
-  'field_accounts.view to finance staff and tenant administrators, and AL-1136 '
-  'adds field_accounts.view_assignments and field_accounts.manage_assignments '
-  'to the same two; AL-3702 adds accounting.adjust_closed_periods to the same '
-  'two and accounting.open_closed_periods to tenant administrators).';
+  'field_accounts.view to finance staff and tenant administrators, AL-1136 adds '
+  'field_accounts.view_assignments and field_accounts.manage_assignments to the '
+  'same two, AL-2145 adds workspace_resources.manage to tenant administrators, '
+  'and AL-3702 adds accounting.adjust_closed_periods to finance staff and '
+  'tenant administrators and accounting.open_closed_periods to tenant '
+  'administrators).';
 
 ALTER FUNCTION authz.assignment_capabilities(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION authz.assignment_capabilities(uuid)

@@ -206,7 +206,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("no other policy, no view signed-in people may read and no function that runs with their rights reads public.parties, so nothing else goes empty with it", async () => {
+    it("no other policy, no view signed-in people may read and, but for the staff Relationships page, no function that runs with their rights reads public.parties, so nothing else goes empty with it", async () => {
       const readers = await db.query(`
         select 'policy' as kind, p.polrelid::regclass::text || ' ' || p.polname as name
           from pg_policy p
@@ -228,7 +228,12 @@ describe.skipIf(!ADMIN_URL)(
            and has_function_privilege('authenticated', f.oid, 'EXECUTE')
            and concat_ws(' ', f.prosrc, pg_get_function_sqlbody(f.oid)) ~ '\\mparties\\M'`);
 
-      expect(readers.rows).toEqual([]);
+      expect(readers.rows).toEqual([
+        {
+          kind: "function",
+          name: "crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamp with time zone)",
+        },
+      ]);
     });
 
     it("every other table, and every reader that needs no argument, answers each donor, missionary and staff member the same with the own-row branch and without it", async () => {

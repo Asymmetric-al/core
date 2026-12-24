@@ -222,6 +222,12 @@ describe.each([
     ["an unrelated authorization scheme", { authorization: "Basic sample" }],
     ["a bare scheme without a token", { authorization: "Bearer" }],
     ["only cookies that are not a session's", { cookie: "theme=dark" }],
+    [
+      "session cookies the proxy has emptied",
+      {
+        cookie: "__Host-asym-session=signal; __Host-sb-127-auth-token=",
+      },
+    ],
   ])(
     "answers a request with %s as signed out, without asking the provider",
     async (_label, headers) => {

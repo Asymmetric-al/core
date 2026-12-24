@@ -74,7 +74,7 @@ export const CAPABILITY_REGISTRY = deepFreeze({
   "accounting.manage_setup": {
     label: "Manage accounting setup",
     description:
-      "Start accounting setup for a legal entity, prepare, abandon or approve its books in Asym, change their accounts and board designations, and soft close or reopen their months.",
+      "Start accounting setup for a legal entity, prepare, abandon or approve its books in Asym, change their accounts and board designations, choose the funds for gifts toward its missionaries, and soft close or reopen its months.",
     domain: "accounting",
     source: "code",
   },
@@ -231,6 +231,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     description:
       "Write, preview, publish and disable the starting guide missionaries read.",
     domain: "workspace_guide",
+    source: "code",
+  },
+  "workspace_resources.manage": {
+    label: "Manage the resource library",
+    description:
+      "Prepare, publish, correct and withdraw the resources in the organization's library.",
+    domain: "workspace_resources",
     source: "code",
   },
   "imports.commit": {

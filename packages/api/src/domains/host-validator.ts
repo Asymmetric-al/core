@@ -12,11 +12,7 @@ export {
   type ExpectedProjectKey,
 } from "./expected-project-ids";
 
-export const RESERVED_DOMAIN_SUFFIXES: readonly string[] = Object.freeze([
-  "asymmetric.al",
-  "asymmetrical.org",
-  "vercel.app",
-  "supabase.co",
+export const NON_PUBLIC_DOMAIN_SUFFIXES: readonly string[] = Object.freeze([
   "localhost",
   "example",
   "invalid",
@@ -24,6 +20,14 @@ export const RESERVED_DOMAIN_SUFFIXES: readonly string[] = Object.freeze([
   "local",
   "internal",
   "arpa",
+]);
+
+export const RESERVED_DOMAIN_SUFFIXES: readonly string[] = Object.freeze([
+  "asymmetric.al",
+  "asymmetrical.org",
+  "vercel.app",
+  "supabase.co",
+  ...NON_PUBLIC_DOMAIN_SUFFIXES,
 ]);
 
 export const PUBLIC_SUFFIX_ONLY_HOSTS: readonly string[] = Object.freeze([
@@ -206,7 +210,7 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
   return { ok: true, host: normalized };
 }
 
-function matchesSuffix(host: string, suffix: string): boolean {
+export function matchesSuffix(host: string, suffix: string): boolean {
   return host === suffix || host.endsWith(`.${suffix}`);
 }
 

@@ -1,7 +1,7 @@
 import {
+  authRefusal,
   hasContextCapability,
   requestScopeOf,
-  scopeRefusedHeaders,
   isTenantAdministrator,
 } from "@asym/auth/context";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
@@ -17,6 +17,7 @@ import {
   ApiHttpError,
   ensureJsonBody,
   respondToSessionOutage,
+  toErrorResponse,
 } from "../../shared/http-errors";
 import {
   createRequestSessionClient,
@@ -76,14 +77,7 @@ export async function requireSupportHubAccess(
   }
 
   if (!auth.isAuthenticated || !auth.userId || !auth.tenantId) {
-    return {
-      ok: false,
-      // A refused tenant or assignment is marked for the browser (JB1).
-      response: Response.json(
-        { error: "Unauthorized" },
-        { status: 401, headers: scopeRefusedHeaders(auth) },
-      ),
-    };
+    return { ok: false, response: toErrorResponse(authRefusal(auth)) };
   }
 
   if (!hasContextCapability(auth, "admin.dashboard.access")) {
