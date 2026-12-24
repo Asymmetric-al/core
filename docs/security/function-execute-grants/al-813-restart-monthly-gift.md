@@ -1,4 +1,4 @@
-## AL-813 a donor starts a stopped monthly gift again
+## AL-813 restart: a donor starts a stopped monthly gift again
 
 | Function                                                                                                                  | Security | EXECUTE grantees (exact)                |
 | ------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
