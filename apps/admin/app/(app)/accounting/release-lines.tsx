@@ -23,6 +23,7 @@ export interface ListedGift {
   date: string | null;
   amount: number;
   currency: string;
+  returned: number;
 }
 
 export function GiftList({
@@ -44,6 +45,9 @@ export function GiftList({
             <>
               {gift.date ? <Day on={gift.date} /> : "No date"},{" "}
               {inMoney(gift.amount, gift.currency)}
+              {gift.returned > 0
+                ? `, of which ${inMoney(gift.returned, gift.currency)} went back`
+                : null}
             </>
           );
 

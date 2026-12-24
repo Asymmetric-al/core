@@ -93,8 +93,8 @@ const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
     who: NEVER,
   },
   gift_in_another_period: {
-    title: "Dated in another month",
-    who: "Choose that month to release them.",
+    title: "Recorded in another month than their gift date",
+    who: LATER,
   },
   fund_not_settled: {
     title: "Fund not settled",
@@ -140,6 +140,18 @@ export function sumsOf(gifts: readonly { amount: number; currency: string }[]) {
   return [...sums]
     .map(([currency, amount]) => inMoney(amount, currency))
     .join(" and ");
+}
+
+export function returnedInWords(gifts: readonly ReviewedGift[]) {
+  const back = gifts.filter(({ returned }) => returned > 0);
+
+  const sums = sumsOf(
+    back.map(({ returned: amount, currency }) => ({ amount, currency })),
+  );
+
+  return back.length === 0
+    ? null
+    : `Money went back for ${giftsInWords(back.length)}: ${sums}. This release still records the full amount of every gift, because these books don’t record refunds and disputes yet.`;
 }
 
 const ROLE_WORDS: Record<ReleaseRole, string> = {

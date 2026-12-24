@@ -157,6 +157,7 @@ export function useChange<Change, Shown>(
   return {
     send,
     pending: mutation.isPending,
+    refused: mutation.status === "error" && !isUnknownOutcome(mutation.error),
     reset: mutation.reset,
     problem,
     savedUnseen,

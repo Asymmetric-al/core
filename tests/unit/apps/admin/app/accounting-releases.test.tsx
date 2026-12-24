@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { inDollars } from "../../../../../apps/admin/app/(app)/accounting/amounts";
 import {
   inMoney,
   statesOf,
@@ -55,6 +56,7 @@ const gift = (
   date: `2026-01-0${place}`,
   amount,
   currency: "usd",
+  returned: 0,
   ...extra,
 });
 
@@ -148,12 +150,14 @@ const DETAIL: ReleaseDetail = {
       contributionId: "gift-1",
       date: "2026-01-01",
       amount: 5000,
+      returned: 1500,
     },
     {
       postedGiftId: "posted-2",
       contributionId: "gift-2",
       date: "2026-01-02",
       amount: 2500,
+      returned: 0,
     },
   ],
   recorded: REVIEW.recorded,
@@ -247,7 +251,7 @@ afterEach(() => {
 const mount = () =>
   render(
     <QueryClientProvider client={client}>
-      <Releases />
+      <Releases legalEntityId={ENTITY} />
     </QueryClientProvider>,
   );
 
@@ -283,6 +287,19 @@ async function asking(reason = "All checked.") {
 
   return view;
 }
+
+const alertsOf = (view: View) =>
+  view
+    .queryAllByRole("alert")
+    .map((alert) => alert.querySelector("[data-slot='alert-title']"))
+    .map((title) => title?.textContent);
+
+const refuse = () => {
+  answers.write = json(
+    { code: "stale", error: RELEASE_CHANGED },
+    { status: 409 },
+  );
+};
 
 const refresh = async () => await client.refetchQueries();
 
@@ -430,7 +447,7 @@ describe("AL-1062: the review of the gifts to release", () => {
     answers.review = reviewed({ reviewSha256: OTHER_SHA });
     await refresh();
     await expect(
-      view.findByText("How these gifts will be recorded changed."),
+      view.findByText("Something about these gifts changed."),
     ).resolves.toBeTruthy();
   });
 
@@ -441,7 +458,7 @@ describe("AL-1062: the review of the gifts to release", () => {
     click(view, "Next gifts of the month");
     await waitFor(() => {
       expect(read).toHaveBeenCalledWith(
-        `${ROUTE}/review?periodStart=2026-01-01&after=posted-3`,
+        `${ROUTE}/review?legalEntityId=${ENTITY}&periodStart=2026-01-01&after=posted-3`,
       );
     });
     await view.findByRole("button", { name: "First gifts of the month" });
@@ -469,6 +486,52 @@ describe("AL-1062: the review of the gifts to release", () => {
     await refresh();
     await view.findByText("This review may be old");
     expect(view.getByRole("heading", { name: /^Step 1/u })).toBeTruthy();
+  });
+
+  it("says that money of a gift went back and that these books don’t record it", async () => {
+    answers.review = reviewed({
+      gifts: [gift(1, 5000, { returned: 1500 }), gift(2, 2500)],
+    });
+    const view = await show();
+    const note = /Money went back for 1 gift: \$15\.00\. .*full amount/u;
+    expect(says(view)).toMatch(note);
+    expect(says(view)).toContain("$50.00, of which $15.00 went back");
+    click(view, "Next: how it will be recorded");
+    await view.findByRole("heading", { name: /^Step 2 of 2/u });
+    expect(says(view)).toMatch(note);
+  });
+
+  it("says that a month is closed where the person chooses it and before they release", async () => {
+    answers.review = reviewed({
+      months: [
+        {
+          periodStart: "2026-01-01",
+          state: "soft_closed",
+          posted: 3,
+          released: 0,
+        },
+      ],
+      periodState: "soft_closed",
+    });
+    const view = await asking();
+    expect(view.getByRole("combobox", { name: "Month" }).textContent).toContain(
+      "January 2026, soft closed: 0 of 3 released",
+    );
+    expect(view.getByRole("form").textContent).toContain(
+      "January 2026 is soft closed. You may still release gifts into it.",
+    );
+  });
+
+  it("says that a part of the month holds no more gifts", async () => {
+    answers.review = reviewed({ gifts: [], recorded: [], reviewSha256: null });
+    const view = await show();
+    expect(says(view)).toContain("No more gifts to release in this part.");
+  });
+
+  it("writes an amount below zero with the sign in front", () => {
+    expect(
+      [0, -5, -50, -125, -123_456].map((cents) => inDollars(cents)),
+    ).toEqual(["$0.00", "-$0.05", "-$0.50", "-$1.25", "-$1,234.56"]);
   });
 
   it("writes money of another currency in its own way", () => {
@@ -508,6 +571,90 @@ describe("AL-1063: the release", () => {
     expect(view.queryByRole("alert")).toBeNull();
   });
 
+  it("keeps its place in a long month after a release", async () => {
+    answers.review = reviewed({ nextAfter: "posted-3" });
+    const view = await show();
+    answers.review = reviewed({ gifts: [gift(4, 900)] });
+    click(view, "Next gifts of the month");
+    await view.findByRole("button", { name: "First gifts of the month" });
+    click(view, "Next: how it will be recorded");
+    click(view, "Release these gifts");
+    fireEvent.change(view.getByLabelText(REASON), {
+      target: { value: "All checked." },
+    });
+    answers.list = listed([MADE]);
+    read.mockReset();
+    click(view, "Release");
+    await waitFor(() => {
+      expect(document.activeElement?.textContent).toBe("Releases");
+    });
+    expect(
+      view.getByRole("button", { name: "First gifts of the month" }),
+    ).toBeTruthy();
+    expect(
+      read.mock.calls.flat().filter((address) => address.includes("/review")),
+    ).toEqual([
+      `${ROUTE}/review?legalEntityId=${ENTITY}&periodStart=2026-01-01&after=posted-3`,
+    ]);
+  });
+
+  it("clears a refusal when the person cancels or opens the form again", async () => {
+    const view = await asking();
+    refuse();
+    click(view, "Release");
+    await view.findByText("Nothing was released");
+    click(view, "Cancel");
+    await waitFor(() => {
+      expect(view.queryByText("Nothing was released")).toBeNull();
+    });
+    click(view, "Release these gifts");
+    expect(view.queryByText("Nothing was released")).toBeNull();
+  });
+
+  it("keeps a lost answer in sight, and its command, when the form opens again", async () => {
+    const view = await asking();
+    answers.write = lost;
+    click(view, "Release");
+    await view.findByText("The release isn’t confirmed");
+    click(view, "Cancel");
+    expect(view.getByText("The release isn’t confirmed")).toBeTruthy();
+    click(view, "Release these gifts");
+    fireEvent.change(view.getByLabelText(REASON), {
+      target: { value: "All checked." },
+    });
+    click(view, "Release");
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledTimes(2);
+    });
+    const [first, second] = sent.mock.calls.map(([body]) => body.commandId);
+    expect(second).toBe(first);
+  });
+
+  it("closes the form and says why when the right to release goes away", async () => {
+    const view = await asking();
+    answers.review = reviewed({ mayRelease: false });
+    await refresh();
+    await waitFor(() => {
+      expect(view.queryByRole("form")).toBeNull();
+    });
+    const heading = view.getByRole("heading", { name: /^Step 2 of 2/u });
+    expect(document.activeElement).toBe(heading);
+    expect(
+      view.container.querySelector(
+        `[id="${heading.getAttribute("aria-describedby")}"]`,
+      )?.textContent,
+    ).toBe(
+      "You can’t release gifts any more. Finance staff and administrators of this organization can.",
+    );
+  });
+
+  it("asks the person not to name a donor or a missionary in the reason", async () => {
+    const view = await asking();
+    expect(view.getByRole("form").textContent).toContain(
+      "Your team and your accountant will see this. Don’t name a donor or a missionary here.",
+    );
+  });
+
   it("sends nothing without a reason", async () => {
     const view = await asking(" ");
     click(view, "Release");
@@ -526,10 +673,7 @@ describe("AL-1063: the release", () => {
 
   it("says that nothing was released when something changed first", async () => {
     const view = await asking();
-    answers.write = json(
-      { code: "stale", error: RELEASE_CHANGED },
-      { status: 409 },
-    );
+    refuse();
     answers.review = reviewed({
       gifts: [gift(1, 5000)],
       reviewSha256: OTHER_SHA,
@@ -540,6 +684,10 @@ describe("AL-1063: the release", () => {
     expect(view.getByText("Changed since you looked")).toBeTruthy();
     expect(view.queryByRole("form")).toBeNull();
     expect(document.activeElement?.textContent).toBe("Review again");
+    expect(alertsOf(view)).toEqual(["Nothing was released"]);
+    click(view, "Review again");
+    await view.findByRole("heading", { name: /^Step 1 of 2/u });
+    expect(view.queryByText("Nothing was released")).toBeNull();
   });
 
   it("repeats a lost request exactly, and stops when the page shows it was stored", async () => {
@@ -585,10 +733,7 @@ describe("AL-1063: the release", () => {
 
   it("says that somebody else released the same gifts first", async () => {
     const view = await asking();
-    answers.write = json(
-      { code: "stale", error: RELEASE_CHANGED },
-      { status: 409 },
-    );
+    refuse();
     answers.review = reviewed(EVERYTHING_RELEASED);
     answers.list = listed([{ ...MADE, reason: "Mine." }]);
     click(view, "Release");
@@ -605,6 +750,7 @@ describe("AL-1063: the release", () => {
     await view.findByText("The gifts were released");
     expect(view.getByText("This review may be old")).toBeTruthy();
     expect(view.getByText("These releases may be old")).toBeTruthy();
+    expect(alertsOf(view)).toEqual(["This review may be old"]);
   });
 
   it("opens one release with its gifts, accounts and fingerprints", async () => {
@@ -619,6 +765,10 @@ describe("AL-1063: the release", () => {
     await view.findByRole("table", { name: `Fund: ${FUND}` });
     expect(says(view)).toContain(OTHER_SHA);
     expect(says(view)).toContain("by Ada Finance");
+    expect(says(view)).toContain("$50.00, of which $15.00 went back");
+    expect(read).toHaveBeenCalledWith(
+      `${ROUTE}/release?legalEntityId=${ENTITY}&releaseId=${MADE.id}`,
+    );
     click(view, "Hide release 1");
     expect(view.queryByRole("table")).toBeNull();
   });
@@ -631,7 +781,9 @@ describe("AL-1063: the release", () => {
       await view.findByRole("button", { name: "Older releases" }),
     );
     await view.findByText("Release 1", { selector: "p" });
-    expect(read).toHaveBeenCalledWith(`${ROUTE}?before=2`);
+    expect(read).toHaveBeenCalledWith(
+      `${ROUTE}?legalEntityId=${ENTITY}&before=2`,
+    );
     expect(view.queryByRole("button", { name: "Older releases" })).toBeNull();
   });
 });

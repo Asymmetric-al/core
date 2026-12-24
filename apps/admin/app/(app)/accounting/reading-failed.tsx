@@ -11,14 +11,19 @@ import { AlertCircle } from "lucide-react";
 export function ReadingFailed({
   title,
   old = false,
+  quiet = false,
   onRetry,
 }: {
   title: string;
   old?: boolean;
+  quiet?: boolean;
   onRetry: () => void;
 }) {
   return (
-    <Alert variant={old ? "warning" : "destructive"}>
+    <Alert
+      variant={old ? "warning" : "destructive"}
+      role={quiet ? "note" : "alert"}
+    >
       <AlertCircle aria-hidden="true" />
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>

@@ -48,7 +48,7 @@ export function StartedBooks({ canManage }: { canManage: boolean }) {
       {chart?.state === "native" ? (
         <>
           <StillToDecide policy={chart.policy} />
-          <Releases />
+          <Releases legalEntityId={chart.legalEntityId} />
           <Periods canManage={canManage} />
           <Accounts chart={chart} canManage={canManage} />
           <BooksFunds funds={chart.funds} />

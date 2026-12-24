@@ -55,10 +55,18 @@ function Contents({ release }: { release: ReleaseDetail }) {
   );
 }
 
-function OpenedRelease({ id, sequence }: { id: string; sequence: number }) {
+function OpenedRelease({
+  legalEntityId,
+  id,
+  sequence,
+}: {
+  legalEntityId: string;
+  id: string;
+  sequence: number;
+}) {
   const { data, isError, refetch } = useQuery({
-    queryKey: releaseQueryKey(id),
-    queryFn: ({ signal }) => loadRelease(id, signal),
+    queryKey: releaseQueryKey(legalEntityId, id),
+    queryFn: ({ signal }) => loadRelease(legalEntityId, id, signal),
     retry: false,
   });
 
@@ -78,7 +86,13 @@ function OpenedRelease({ id, sequence }: { id: string; sequence: number }) {
   );
 }
 
-function ReleaseItem({ release }: { release: ReleaseSummary }) {
+function ReleaseItem({
+  legalEntityId,
+  release,
+}: {
+  legalEntityId: string;
+  release: ReleaseSummary;
+}) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const month = useMonthName()(release.periodStart);
@@ -113,7 +127,11 @@ function ReleaseItem({ release }: { release: ReleaseSummary }) {
       </div>
       <div id={`${id}-contents`}>
         {open ? (
-          <OpenedRelease id={release.id} sequence={release.sequence} />
+          <OpenedRelease
+            legalEntityId={legalEntityId}
+            id={release.id}
+            sequence={release.sequence}
+          />
         ) : null}
       </div>
     </li>
@@ -121,8 +139,10 @@ function ReleaseItem({ release }: { release: ReleaseSummary }) {
 }
 
 export function ReleaseItems({
+  legalEntityId,
   releases,
 }: {
+  legalEntityId: string;
   releases: readonly ReleaseSummary[];
 }) {
   const headingId = useId();
@@ -140,7 +160,11 @@ export function ReleaseItems({
           className="flex flex-col divide-y divide-border"
         >
           {releases.map((release) => (
-            <ReleaseItem key={release.id} release={release} />
+            <ReleaseItem
+              key={release.id}
+              legalEntityId={legalEntityId}
+              release={release}
+            />
           ))}
         </ul>
       )}

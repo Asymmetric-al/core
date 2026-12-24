@@ -14,18 +14,24 @@ const ROUTE = "/api/admin/accounting/releases";
 
 const RELEASES_QUERY_KEY = [...ACCOUNTING_QUERY_KEY, "releases"] as const;
 
-export const RELEASE_LIST_QUERY_KEY = [...RELEASES_QUERY_KEY, "list"] as const;
+export const releaseListQueryKey = (legalEntityId: string) =>
+  [...RELEASES_QUERY_KEY, "list", legalEntityId] as const;
 
 export interface ReviewPlace {
+  legalEntityId: string;
   periodStart: string | null;
   after: string | null;
 }
 
-export const reviewQueryKey = ({ periodStart, after }: ReviewPlace) =>
-  [...RELEASES_QUERY_KEY, "review", periodStart, after] as const;
+export const reviewQueryKey = ({
+  legalEntityId,
+  periodStart,
+  after,
+}: ReviewPlace) =>
+  [...RELEASES_QUERY_KEY, "review", legalEntityId, periodStart, after] as const;
 
-export const releaseQueryKey = (releaseId: string) =>
-  [...RELEASES_QUERY_KEY, "one", releaseId] as const;
+export const releaseQueryKey = (legalEntityId: string, releaseId: string) =>
+  [...RELEASES_QUERY_KEY, "one", legalEntityId, releaseId] as const;
 
 function addressOf(path: string, given: Record<string, string | null>) {
   const query = new URLSearchParams();
@@ -40,11 +46,14 @@ function addressOf(path: string, given: Record<string, string | null>) {
 }
 
 export function loadReleaseReview(
-  { periodStart, after }: ReviewPlace,
+  { legalEntityId, periodStart, after }: ReviewPlace,
   signal?: AbortSignal,
 ) {
   return readRoute(
-    () => ownApiFetch(addressOf("/review", { periodStart, after }), { signal }),
+    () =>
+      ownApiFetch(addressOf("/review", { legalEntityId, periodStart, after }), {
+        signal,
+      }),
     releaseReviewAnswerSchema,
     {
       refused: "The gifts to release couldn’t be read.",
@@ -53,11 +62,18 @@ export function loadReleaseReview(
   );
 }
 
-export function loadReleases(before: number | null, signal?: AbortSignal) {
+export function loadReleases(
+  legalEntityId: string,
+  before: number | null,
+  signal?: AbortSignal,
+) {
   return readRoute(
     () =>
       ownApiFetch(
-        addressOf("", { before: before === null ? null : String(before) }),
+        addressOf("", {
+          legalEntityId,
+          before: before === null ? null : String(before),
+        }),
         { signal },
       ),
     releaseListAnswerSchema,
@@ -68,9 +84,16 @@ export function loadReleases(before: number | null, signal?: AbortSignal) {
   );
 }
 
-export function loadRelease(releaseId: string, signal?: AbortSignal) {
+export function loadRelease(
+  legalEntityId: string,
+  releaseId: string,
+  signal?: AbortSignal,
+) {
   return readRoute(
-    () => ownApiFetch(addressOf("/release", { releaseId }), { signal }),
+    () =>
+      ownApiFetch(addressOf("/release", { legalEntityId, releaseId }), {
+        signal,
+      }),
     releaseDetailAnswerSchema,
     {
       refused: "This release couldn’t be read.",

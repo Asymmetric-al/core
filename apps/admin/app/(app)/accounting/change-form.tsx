@@ -20,6 +20,7 @@ export function ChangeForm({
   title,
   description,
   reasonLabel,
+  reasonDescription = "Your team and your accountant will see this.",
   submitLabel,
   destructive = false,
   pending,
@@ -33,6 +34,7 @@ export function ChangeForm({
   title: string;
   description?: string;
   reasonLabel: string;
+  reasonDescription?: string;
   submitLabel: string;
   destructive?: boolean;
   pending: boolean;
@@ -115,7 +117,7 @@ export function ChangeForm({
       <TextField
         id={reasonId}
         label={reasonLabel}
-        description="Your team and your accountant will see this."
+        description={reasonDescription}
         value={reason}
         onChange={setReason}
         problem={problemOf(reasonId)}

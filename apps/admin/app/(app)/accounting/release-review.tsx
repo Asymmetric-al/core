@@ -22,6 +22,7 @@ import {
   includedIn,
   inMoney,
   leftOutGroups,
+  returnedInWords,
   statesOf,
   sumsOf,
 } from "./release-words";
@@ -76,10 +77,12 @@ function Held({ blocks }: Pick<ReleaseReview, "blocks">) {
 function Changed({
   changed: { dropped, added },
   takesFocus,
+  quiet,
   onReviewAgain,
 }: {
   changed: Differences;
   takesFocus: boolean;
+  quiet: boolean;
   onReviewAgain: () => void;
 }) {
   const again = useRef<HTMLButtonElement>(null);
@@ -91,7 +94,7 @@ function Changed({
   }, [takesFocus]);
 
   return (
-    <Alert variant="warning">
+    <Alert variant="warning" role={quiet ? "note" : "alert"}>
       <AlertCircle aria-hidden="true" />
       <AlertTitle>Changed since you looked</AlertTitle>
       <AlertDescription>
@@ -114,7 +117,7 @@ function Changed({
           </div>
         ) : null}
         {dropped.length + added.length === 0 ? (
-          <p>How these gifts will be recorded changed.</p>
+          <p>Something about these gifts changed.</p>
         ) : null}
         <Button
           ref={again}
@@ -242,9 +245,19 @@ function Completeness({ review }: { review: ReleaseReview }) {
 function nothingInWords({ gifts, months, periodStart }: ReleaseReview) {
   const month = months.find((one) => one.periodStart === periodStart);
 
-  return gifts.length === 0 && month?.posted === month?.released
+  if (gifts.length > 0) {
+    return "None of these gifts can be released now.";
+  }
+
+  return month?.posted === month?.released
     ? "Every gift of this month is released."
-    : "None of these gifts can be released now.";
+    : "No more gifts to release in this part.";
+}
+
+function WentBack({ gifts }: Pick<ReleaseReview, "gifts">) {
+  const says = returnedInWords(gifts);
+
+  return says ? <p className="text-sm">{says}</p> : null;
 }
 
 function Happened({
@@ -264,6 +277,7 @@ function Happened({
       ) : (
         <p className="text-sm">{nothingInWords(review)}</p>
       )}
+      <WentBack gifts={included} />
       <LeftOut gifts={review.gifts} />
       <Completeness review={review} />
       {included.length > 0 ? (
@@ -286,6 +300,7 @@ function Recorded({ review }: { review: ReleaseReview }) {
       <p className="text-sm text-muted-foreground">
         Each gift is recorded on its own gift date in {month}.
       </p>
+      <WentBack gifts={included} />
       <RecordedLines
         lines={review.recorded}
         gifts={included}
@@ -310,11 +325,13 @@ export function ReleaseReviewSteps({
   review,
   pending,
   onSend,
+  onStartOver,
   children,
 }: {
   review: ReleaseReview;
   pending: boolean;
   onSend: (release: ReleaseAsked) => void;
+  onStartOver: () => void;
   children?: ReactNode;
 }) {
   const id = useId();
@@ -335,7 +352,17 @@ export function ReleaseReviewSteps({
     reviewSha256 !== null &&
     changed === null;
 
+  const mayNoLonger =
+    asking && atRecorded && !review.mayRelease && changed === null;
+
+  useEffect(() => {
+    if (mayNoLonger) {
+      heading.current?.focus();
+    }
+  }, [mayNoLonger]);
+
   const goTo = (next: 0 | 1) => {
+    onStartOver();
     setStep(next);
     setAsking(false);
     focusSoon(heading);
@@ -348,9 +375,10 @@ export function ReleaseReviewSteps({
 
     if (!review.mayRelease) {
       return (
-        <p className="text-sm text-muted-foreground">
-          Finance staff and administrators of this organization can release
-          gifts.
+        <p id={`${id}-who`} className="text-sm text-muted-foreground">
+          {asking
+            ? "You can’t release gifts any more. Finance staff and administrators of this organization can."
+            : "Finance staff and administrators of this organization can release gifts."}
         </p>
       );
     }
@@ -359,8 +387,13 @@ export function ReleaseReviewSteps({
       <ChangeForm
         id={`${id}-release`}
         title={`Release ${giftsInWords(included.length)} of ${month}, ${sumsOf(included)}?`}
-        description="You can’t undo a release. It fixes these gifts and accounts as you see them here. It doesn’t post them to your books or send anything."
+        description={`${
+          review.periodState === "soft_closed"
+            ? `${month} is soft closed. You may still release gifts into it. `
+            : ""
+        }You can’t undo a release. It fixes these gifts and accounts as you see them here. It doesn’t post them to your books or send anything.`}
         reasonLabel="What did you check?"
+        reasonDescription="Your team and your accountant will see this. Don’t name a donor or a missionary here."
         submitLabel="Release"
         pending={pending}
         problems={[]}
@@ -377,7 +410,14 @@ export function ReleaseReviewSteps({
         {children}
       </ChangeForm>
     ) : (
-      <Button onClick={() => setAsking(true)}>Release these gifts</Button>
+      <Button
+        onClick={() => {
+          onStartOver();
+          setAsking(true);
+        }}
+      >
+        Release these gifts
+      </Button>
     );
   };
 
@@ -389,6 +429,7 @@ export function ReleaseReviewSteps({
         <Changed
           changed={changed}
           takesFocus={asking}
+          quiet={Boolean(children)}
           onReviewAgain={() => {
             setSeen(review);
             goTo(0);
@@ -399,6 +440,7 @@ export function ReleaseReviewSteps({
       <h3
         ref={heading}
         tabIndex={-1}
+        aria-describedby={mayNoLonger ? `${id}-who` : undefined}
         className="text-base font-medium outline-none"
       >
         <span className="text-muted-foreground">

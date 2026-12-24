@@ -27,7 +27,11 @@ import { useRelease, useReleaseList, useReleaseReview } from "./use-releases";
 import type { ReviewMonth } from "@asym/api/admin/accounting/releases-answer";
 import type { ReviewPlace } from "./releases-api";
 
-const START: ReviewPlace = { periodStart: null, after: null };
+const CLOSED: Record<ReviewMonth["state"], string> = {
+  open: "",
+  soft_closed: ", soft closed",
+  hard_closed: ", hard closed",
+};
 
 function MonthChoice({
   months,
@@ -43,9 +47,9 @@ function MonthChoice({
   const id = useId();
   const nameOf = useMonthName();
 
-  const items = months.map(({ periodStart, posted, released }) => ({
+  const items = months.map(({ periodStart, state, posted, released }) => ({
     value: periodStart,
-    label: `${nameOf(periodStart)}: ${released} of ${posted} released`,
+    label: `${nameOf(periodStart)}${CLOSED[state]}: ${released} of ${posted} released`,
   }));
 
   return (
@@ -78,20 +82,35 @@ function MonthChoice({
   );
 }
 
-export function Releases() {
+export function Releases({ legalEntityId }: { legalEntityId: string }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [place, setPlace] = useState(START);
-  const [round, setRound] = useState(0);
-  const { answer, failed, retry } = useReleaseReview(place);
-  const list = useReleaseList();
 
-  const change = useRelease(list.releases ?? [], heading, () => {
-    setPlace(({ periodStart }) => ({ periodStart, after: null }));
-    setRound((made) => made + 1);
+  const [place, setPlace] = useState<Omit<ReviewPlace, "legalEntityId">>({
+    periodStart: null,
+    after: null,
   });
 
-  const goTo = (next: ReviewPlace) => {
+  const [round, setRound] = useState(0);
+
+  const { answer, failed, retry } = useReleaseReview({
+    legalEntityId,
+    ...place,
+  });
+
+  const list = useReleaseList(legalEntityId);
+
+  const change = useRelease(legalEntityId, list.releases ?? [], heading, () =>
+    setRound((made) => made + 1),
+  );
+
+  const startOver = () => {
+    if (change.refused) {
+      change.reset();
+    }
+  };
+
+  const goTo = (next: typeof place) => {
     change.reset();
     setPlace(next);
   };
@@ -136,6 +155,7 @@ export function Releases() {
             review={review}
             pending={change.pending}
             onSend={change.send}
+            onStartOver={startOver}
           >
             {change.problem}
           </ReleaseReviewSteps>
@@ -199,10 +219,13 @@ export function Releases() {
               : "Your releases couldn’t load"
           }
           old={list.releases !== null}
+          quiet={failed}
           onRetry={list.retry}
         />
       ) : null}
-      {list.releases ? <ReleaseItems releases={list.releases} /> : null}
+      {list.releases ? (
+        <ReleaseItems legalEntityId={legalEntityId} releases={list.releases} />
+      ) : null}
       {list.hasOlder ? (
         <Button
           variant="outline"

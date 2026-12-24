@@ -4,10 +4,10 @@ import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import {
-  RELEASE_LIST_QUERY_KEY,
   createRelease,
   loadReleaseReview,
   loadReleases,
+  releaseListQueryKey,
   reviewQueryKey,
 } from "./releases-api";
 import { useChange } from "./use-change";
@@ -38,10 +38,11 @@ const FIRST: number | null = null;
 const releasesIn = (pages: readonly ReleaseListAnswer[]) =>
   pages.flatMap((page) => (page.state === "found" ? page.list.releases : []));
 
-export function useReleaseList() {
+export function useReleaseList(legalEntityId: string) {
   const list = useInfiniteQuery({
-    queryKey: RELEASE_LIST_QUERY_KEY,
-    queryFn: ({ pageParam, signal }) => loadReleases(pageParam, signal),
+    queryKey: releaseListQueryKey(legalEntityId),
+    queryFn: ({ pageParam, signal }) =>
+      loadReleases(legalEntityId, pageParam, signal),
     initialPageParam: FIRST,
     getNextPageParam: (page) =>
       page.state === "found" ? page.list.nextBefore : null,
@@ -60,11 +61,13 @@ export function useReleaseList() {
   };
 }
 
-const RULES: ChangeRules<ReleaseAsked, readonly ReleaseSummary[]> = {
+const rulesFor = (
+  legalEntityId: string,
+): ChangeRules<ReleaseAsked, readonly ReleaseSummary[]> => ({
   send: createRelease,
   latest: (queryClient) => {
     const latest = queryClient.getQueryData<InfiniteData<ReleaseListAnswer>>(
-      RELEASE_LIST_QUERY_KEY,
+      releaseListQueryKey(legalEntityId),
     );
 
     return latest ? releasesIn(latest.pages) : null;
@@ -87,10 +90,11 @@ const RULES: ChangeRules<ReleaseAsked, readonly ReleaseSummary[]> = {
   }),
   overtaken:
     "Somebody else released these gifts first, so your request wasn’t used.",
-};
+});
 
 export const useRelease = (
+  legalEntityId: string,
   releases: readonly ReleaseSummary[],
   heading: RefObject<HTMLHeadingElement | null>,
   close: () => void,
-) => useChange(RULES, releases, heading, close);
+) => useChange(rulesFor(legalEntityId), releases, heading, close);
