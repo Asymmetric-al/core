@@ -147,13 +147,94 @@ Rules:
 - Keep proof output limited to container names, object and row counts, migration
   names, role names, the marker range, and whether production was touched.
 
+## The Second Copy Of Stored Files
+
+A database backup holds the rows about files and not the files.
+`scripts/ops/stored-file-copy.mts` copies the files to a second store, checks
+that copy, and puts it back. It runs outside the applications and speaks S3 to
+both stores.
+
+**It is not switched on.** Nothing schedules it, no second store exists, and it
+refuses every address that is not on this machine. A hosted copy needs a store
+with another provider or in another project, because a second bucket in the same
+project is lost with it. The tests use such a bucket only to prove the script.
+
+| Bucket                 | What happens | Why                                                                                                               |
+| ---------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `cms-media`            | Copied       | Images of pages, updates, profiles and care notes. Unfinished uploads under `tmp/` are left out                   |
+| `gift-files`           | Copied       | Issued receipts                                                                                                   |
+| `email-assets`         | Copied       | Images in templates and sent mail. No row holds their digest, so this kind rests on the bucket's listing          |
+| `core-imports`         | Left out     | People's data with a promised removal. A second copy would outlive that promise, and the file can be loaded again |
+| `eve-replay-artifacts` | Left out     | Operators' own files, kept for a limited time                                                                     |
+| `profiles`             | Left out     | Closed; its pictures moved to `cms-media`                                                                         |
+| `document-uploads`     | Left out     | Closed; its images moved to `cms-media`                                                                           |
+
+The list is `scripts/ops/stored-file-copy/kinds.mts`. A database with a bucket
+the list does not name stops `copy` and `check`, and fails a test, until
+somebody adds an entry with a reason.
+
+### Running it
+
+Every option that ends in `-env` names a variable that holds the value, so no
+key is on the command line. For the local stack, `bun run supabase -- status`
+shows the S3 address, region and keys.
+
+```bash
+bun run stored-files:copy copy --database-url-env DATABASE_URL \
+  --source-endpoint http://127.0.0.1:54321/storage/v1/s3 --source-region local \
+  --source-key-id-env SOURCE_KEY_ID --source-key-env SOURCE_KEY \
+  --copy-endpoint http://127.0.0.1:54321/storage/v1/s3 --copy-region local \
+  --copy-key-id-env COPY_KEY_ID --copy-key-env COPY_KEY \
+  --copy-bucket second-copy --apply
+```
+
+- **`copy`** brings over what the second store lacks and writes a manifest. A
+  file the last manifest proves, and that the second store still holds at that
+  size, is not read again. Only one copy from a database runs at a time. The lock
+  belongs to the database session, so use a direct connection, not a transaction
+  pooler.
+- **`check`** takes the same `--database-url-env` and `--copy-*` options and
+  changes nothing. It compares the manifest with the database and with what the
+  second store holds. `--bytes` also reads every file and compares its digest.
+- **`restore`** takes `--target-*` in place of `--source-*` and no database. It
+  puts back each file the Storage lacks and reads it again. A file whose bytes
+  differ is named, left alone, and fails the run. The buckets must exist first.
+
+Without `--apply`, `copy` and `restore` write nothing and say what they would
+do. Each command ends with a failure when something is wrong and names the
+organization ID, the bucket and the key, never what is in a file. `copy` also
+ends with a failure, although it wrote its manifest, when the primary has lost a
+file that the second store still holds: put it back with `restore`.
+
+`restore` does not carry a file's cache lifetime.
+
+### What the manifest means
+
+A manifest lists every copied file with its size, digest and content type, and
+the time it is **complete to**. That time is the database's own clock, taken
+before the first file is copied. Every file that a row committed by then needs is
+in the second store and was proved there. A run that fails or is stopped writes
+no manifest, and the previous one stays the newest. Each manifest is a new
+object under `manifests/`; `manifests/latest.json` names the newest one and its
+digest, and is replaced last. Old manifests are not removed.
+
+A deleted image stays in the copy until `public.media_storage_generations` says
+it is purged; the next copy then removes it. A file that is missing from a
+listing is never a reason to remove anything. A deleted image whose file is
+already gone from the primary is reported as a note.
+
+Choose a restore point **no later than the manifest's time**, and every file the
+restored rows need is in the copy. With a later restore point, the files of the
+rows after that time are missing: `check` against the restored database names
+each one.
+
 ## Restoring A Hosted Database
 
 This is the procedure for a real loss. **It has not been rehearsed on a hosted
 project.** The hosted rehearsal of
 [plan section 8.5](../audits/core-crm-cms-database-target-architecture.md#85-backup-and-restore)
-(WP10, #2683) needs point-in-time recovery and a disposable project, which cost
-money, and the second copy of stored files, which is not built. Decisions D-15
+(WP10, #2683) needs point-in-time recovery, a disposable project and a second
+store for files, which cost money. Decisions D-15
 (O-7), D-37 and D-44 in the
 [implementation record](../audits/core-crm-cms-database-implementation-record.md)
 hold it back until the owner approves the cost. The containers above prove none
@@ -246,8 +327,11 @@ source of another copy.
   settings, Edge Functions, and Storage buckets with their objects. Set Auth and
   the buckets again from source.
 - **Stored files.** A restore brings back the rows about files and not the
-  files. Until the second copy exists, copy them from the old project. If the
-  old project is lost, they are lost.
+  files. No hosted second copy runs yet, so copy them from the old project. If
+  the old project is lost, they are lost. Once one runs, load them from it with
+  `restore` after the buckets are set again
+  ([The second copy of stored files](#the-second-copy-of-stored-files)). The
+  script must first be allowed to reach a hosted address.
 - **Passwords.** Daily backups do not keep the passwords of custom roles. Point
   the release environment at the new project
   ([Secrets and variables](./release-job.md#secrets-and-variables)), then
@@ -294,7 +378,10 @@ until somebody responsible has decided.
   a public image among them, as
   [plan section 8.5](../audits/core-crm-cms-database-target-architecture.md#85-backup-and-restore)
   requires. The files were copied by hand, so a part can be missing. Do not open
-  while one is. Core has no tool for this check yet.
+  while one is. With a second copy, `check` shows that its manifest covers every
+  row, and `restore` without `--apply` then reads each of those files in the new
+  Storage and names one that is missing or differs. Without one, Core has no
+  tool for this check.
 - End every session, so a session that was revoked after the restore point does
   not come back.
 - Have a second person read the list from step 4 and confirm each line.
