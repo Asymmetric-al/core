@@ -24,7 +24,7 @@
 -- 5. private.import_person_touch on both tables that name a worker, as on every
 --    other table that does.
 --
--- Down: rollback_20270357170000_al2899_sealed_care_cases.sql, which refuses
+-- Down: rollback_20270357349000_al2899_sealed_care_cases.sql, which refuses
 -- while a case or a use of emergency access is on record.
 --
 -- Recovery. The file is one transaction and is not written to run twice: a run
@@ -36,7 +36,7 @@
 -- Check ends
 -- Then follow the steps of docs/ops/release-job.md, "If the migration
 -- committed but its ledger row is missing", with this check and this file's
--- version, 20270357170000, in place of the section's own.
+-- version, 20270357349000, in place of the section's own.
 --
 
 BEGIN;
