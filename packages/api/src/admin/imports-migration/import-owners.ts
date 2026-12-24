@@ -1,6 +1,7 @@
 import type { ImportTargetField } from "@asym/lib/import/text";
 
 import type { AccessSubject } from "./data-tools-access";
+import type { Identifier } from "./telemetry";
 
 export interface HeldFile {
   readonly tenantId: string;
@@ -94,7 +95,6 @@ export type MatchAnswer =
       readonly reason: MatchReason;
       readonly record?: RecordVersion | undefined;
     }
-  | { readonly match: "held" }
   | { readonly match: "left_out" };
 
 export interface PersonToValidate {
@@ -130,6 +130,20 @@ export interface PlanQuestion<Item> {
   readonly people: readonly Item[];
 }
 
+export interface RecordQuestion {
+  readonly tenantId: string;
+  readonly recordIds: readonly string[];
+}
+
+export interface RestrictedMatch {
+  readonly identity: string;
+  readonly tenantId: Identifier;
+  readonly actorId: Identifier;
+  readonly importId: Identifier;
+  readonly row: number;
+  readonly recordId: Identifier;
+}
+
 export interface ImportOwners {
   readonly custody: {
     readonly store: (upload: FileUpload) => Promise<{
@@ -152,6 +166,15 @@ export interface ImportOwners {
     viewer: AccessSubject,
     recordIds: readonly string[],
   ) => Promise<readonly RecordSight[]>;
+  readonly staffAmong: (
+    question: RecordQuestion,
+  ) => Promise<readonly boolean[]>;
+  readonly deceasedAmong: (
+    question: RecordQuestion,
+  ) => Promise<readonly boolean[]>;
+  readonly auditRestrictedMatches: (
+    matches: readonly RestrictedMatch[],
+  ) => Promise<readonly ("already_counted" | "counted")[]>;
   readonly addPerson: (person: ImportedPerson) => Promise<PersonAnswer>;
 }
 

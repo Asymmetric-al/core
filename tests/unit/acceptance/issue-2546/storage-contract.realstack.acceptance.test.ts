@@ -40,6 +40,7 @@ const NAMESPACES = "20270322510000_al2554_import_source_namespaces.sql";
 const IMPORTS = "20270357313500_al2557_import_records.sql";
 const IMPORT_JOB = "20270357352550_al2557_import_job.sql";
 const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
+const HELD_ROWS = "20270357373000_al2570_held_rows.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
@@ -1384,6 +1385,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${HELD_ROWS}`));
       await db.query(batch(`rollback_${REVIEW_PLAN}`));
       await db.query(batch(`rollback_${IMPORT_JOB}`));
       await db.query(batch(`rollback_${IMPORTS}`));
@@ -1419,6 +1421,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(IMPORTS));
       await db.query(batch(IMPORT_JOB));
       await db.query(batch(REVIEW_PLAN));
+      await db.query(batch(HELD_ROWS));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);

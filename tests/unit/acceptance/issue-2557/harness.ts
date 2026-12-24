@@ -18,6 +18,7 @@ import type {
   PersonToValidate,
   PeopleField,
   RecordSight,
+  RestrictedMatch,
   ValidationAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
@@ -83,6 +84,15 @@ export interface StoredOutcome {
   readonly added_record_id: string | null;
 }
 
+export interface StoredHold {
+  readonly plan_revision: number;
+  readonly row_number: number;
+  readonly record_id: string;
+  readonly record_revision: string;
+  readonly state: string;
+  readonly prepared_by: string;
+}
+
 export interface World extends SwitchWorld {
   readonly work: WorkflowWorld;
   readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
@@ -91,6 +101,8 @@ export interface World extends SwitchWorld {
   readonly addColleague: (
     tenantId: string,
   ) => Promise<ReviewCaller["assignment"]>;
+  readonly replaceStaff: (tenantId: string) => Promise<void>;
+  readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
   readonly recorded: () => Promise<Json>;
   readonly startFirstImporter: (tenantId: string) => Promise<void>;
 }
@@ -109,6 +121,9 @@ interface OwnerAnswers {
   match?: ((person: PersonToMatch) => MatchAnswer) | undefined;
   validate?: ((person: PersonToValidate) => ValidationAnswer) | undefined;
   sight?: ((recordId: string, viewer: string) => RecordSight) | undefined;
+  staff?: ((recordId: string) => boolean) | undefined;
+  deceased?: ((recordId: string) => boolean) | undefined;
+  audit?: ((matches: readonly RestrictedMatch[]) => void) | undefined;
 }
 
 export function ownerDoubles() {
@@ -121,6 +136,9 @@ export function ownerDoubles() {
   const asked: ImportedPerson[] = [];
   const people = new Map<string, string>();
   const matched: PersonToMatch[] = [];
+  const validated: PersonToValidate[] = [];
+  const reported: RestrictedMatch[] = [];
+  const counted = new Map<string, RestrictedMatch>();
 
   const answers: OwnerAnswers = {};
 
@@ -181,6 +199,7 @@ export function ownerDoubles() {
       );
     },
     validate: async ({ people: wanted }) => {
+      validated.push(...wanted);
       await Promise.resolve();
 
       return wanted.map(
@@ -194,6 +213,31 @@ export function ownerDoubles() {
       return recordIds.map(
         (id) => answers.sight?.(id, personId) ?? { sight: "hidden" },
       );
+    },
+    staffAmong: async ({ recordIds }) => {
+      await Promise.resolve();
+
+      return recordIds.map((id) => answers.staff?.(id) ?? false);
+    },
+    deceasedAmong: async ({ recordIds }) => {
+      await Promise.resolve();
+
+      return recordIds.map((id) => answers.deceased?.(id) ?? false);
+    },
+    auditRestrictedMatches: async (matches) => {
+      await Promise.resolve();
+      answers.audit?.(matches);
+      reported.push(...matches);
+
+      return matches.map((match) => {
+        const isKnown = counted.has(match.identity);
+
+        if (!isKnown) {
+          counted.set(match.identity, match);
+        }
+
+        return isKnown ? "already_counted" : "counted";
+      });
     },
     addPerson: async (person) => {
       asked.push(person);
@@ -218,6 +262,9 @@ export function ownerDoubles() {
     calls,
     asked,
     matched,
+    validated,
+    reported,
+    counted,
     people,
     answers,
     say(verdict: CustodyVerdict["state"]) {
@@ -261,12 +308,20 @@ export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
     client: clientOf(world.backend, { staffOf: tenantId }),
   });
 
-  const grants = [A, world.B].flatMap((tenantId) =>
-    held.map((key) => ({
-      key,
-      grant: module12.grant(world.personOf(tenantId), key, { tenantId }),
-    })),
-  );
+  const grantAll = () =>
+    [A, world.B].flatMap((tenantId) =>
+      held.map((key) => ({
+        key,
+        grant: module12.grant(world.personOf(tenantId), key, { tenantId }),
+      })),
+    );
+
+  const grants = grantAll();
+
+  const handToColleague = async () => {
+    await world.replaceStaff(A);
+    grants.push(...grantAll());
+  };
 
   const take = (taken: DataToolsKey) => {
     for (const { key, grant } of grants) {
@@ -295,6 +350,7 @@ export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
     queries: createImportQueries(ports),
     caller,
     take,
+    handToColleague,
   };
 }
 

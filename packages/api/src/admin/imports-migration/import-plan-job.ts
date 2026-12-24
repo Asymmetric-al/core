@@ -9,6 +9,8 @@ import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
+import { holdRows } from "./hold-rule";
+import type { HoldOwners } from "./hold-rule";
 import {
   openCleanFile,
   optionsOf,
@@ -41,7 +43,8 @@ import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
 export interface ImportPlanJobPorts {
   readonly owners?:
-    | Pick<ImportOwners, "custody" | "match" | "peopleFields" | "validate">
+    | (HoldOwners &
+        Pick<ImportOwners, "custody" | "match" | "peopleFields" | "validate">)
     | undefined;
   readonly access?: AccessPorts;
   readonly registry?: ActivationRegistry;
@@ -70,7 +73,6 @@ const matchAnswers = z.array(
       reason: z.enum(MATCH_REASONS),
       record: recordSchema.optional(),
     }),
-    z.object({ match: z.literal("held") }),
     z.object({ match: z.literal("left_out") }),
   ]),
 );
@@ -206,6 +208,20 @@ async function groupRows(
     return match === undefined ? [] : [{ staged, match }];
   });
 
+  const held = await holdRows(
+    owners,
+    question,
+    found.flatMap(({ staged: { row }, match }) => {
+      const record = recordOf(match);
+
+      return record === undefined ? [] : [{ row, record }];
+    }),
+  );
+
+  await keep();
+
+  const free = found.filter(({ staged }) => !held.has(staged.row));
+
   const validated = async (
     people: readonly PersonToValidate[],
   ): Promise<ReadonlyMap<number, ValidationAnswer>> =>
@@ -219,7 +235,7 @@ async function groupRows(
     );
 
   const asNew = await validated(
-    found.flatMap(({ staged, match }) =>
+    free.flatMap(({ staged, match }) =>
       isWrittenAsNew(match)
         ? [{ row: staged.row, values: valuesOf(staged) }]
         : [],
@@ -229,7 +245,7 @@ async function groupRows(
   await keep();
 
   const asMatch = await validated(
-    found.flatMap(({ staged, match }) => {
+    free.flatMap(({ staged, match }) => {
       const record = recordOf(match);
 
       return record === undefined
@@ -240,13 +256,20 @@ async function groupRows(
 
   await keep();
 
-  return found.map(({ staged, match }) => ({
-    staged,
-    group: groupRow(match, {
-      asNew: asNew.get(staged.row),
-      asMatch: asMatch.get(staged.row),
-    }),
-  }));
+  return found.map(({ staged, match }) => {
+    const heldFor = held.has(staged.row) ? recordOf(match) : undefined;
+
+    return {
+      staged,
+      group:
+        heldFor === undefined
+          ? groupRow(match, {
+              asNew: asNew.get(staged.row),
+              asMatch: asMatch.get(staged.row),
+            })
+          : { planned: "held", heldFor },
+    };
+  });
 }
 
 async function stageFile(

@@ -104,6 +104,7 @@ function storedRow({ staged, group }: RecordedRow): Json {
   const matched = "matched" in group ? group.matched : undefined;
   const record = "record" in group ? group.record : matched?.record;
   const refused = "refused" in group ? group.refused : undefined;
+  const heldFor = group.planned === "held" ? group.heldFor : undefined;
 
   return {
     row_number: staged.row,
@@ -120,6 +121,8 @@ function storedRow({ staged, group }: RecordedRow): Json {
       group.planned === "needs_fixing"
         ? [...problemsOf(staged, group.fields)]
         : null,
+    held_record_id: heldFor?.id ?? null,
+    held_record_revision: heldFor?.revision ?? null,
   };
 }
 
