@@ -195,9 +195,13 @@ funds (`support-our-ministry.tsx`), each in a `Suspense` boundary of its own
 with no placeholder and drawn last on its page, so what arrives late moves
 nothing a visitor is reading. The list's `#support-our-ministry` anchor stands
 outside its boundary, so a link to it lands before the list arrives. With no
-fund to give to, the section says so, and only to a visitor who followed a link
-to that anchor (CSS `:target`, so such links are native ones:
-`TenantFragmentLink`). They read
+fund to give to, the section says so, and only to a visitor whose address names
+that anchor. The browser's address decides (`no-gifts-here.tsx`): the browser
+marks the streamed copy of the anchor, and React may draw its own copy in its
+stead, so CSS `:target` alone shows the section only until the page's own code
+runs. A link to such a place is the browser's own (`TenantFragmentLink`): on
+the page that holds the place, the router changes the address and tells nobody.
+The frames and the list read
 on every request and are never cached: `read_public_worker_frame` and
 `read_public_project_frame` (`packages/api/src/cms/public/frames.ts`) run
 admission again and answer only for the admitted release, so a restriction, a

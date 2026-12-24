@@ -269,7 +269,19 @@ export async function seedFrameWorld(
       ...extra,
     });
 
-  await page("/", HOME_BODY);
+  await page("/", {
+    ...HOME_BODY,
+    blocks: [
+      ...HOME_BODY.blocks,
+      {
+        blockType: "call-to-action",
+        headline: "Stand with our workers",
+        copy: null,
+        buttonLabel: "Give",
+        buttonHref: "/#support-our-ministry",
+      },
+    ],
+  });
   await page(
     paths.worker,
     pageBody({
