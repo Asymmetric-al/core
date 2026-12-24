@@ -46,7 +46,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION (42723) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.workspace_resources') IS NOT NULL;
--- Down: rollback_20270357287000_al2145_resource_library.sql, which refuses
+-- Down: rollback_20270357292000_al2145_resource_library.sql, which refuses
 -- while any resource exists.
 
 BEGIN;
