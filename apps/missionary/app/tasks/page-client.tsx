@@ -1347,7 +1347,13 @@ function useTasksPageController(
 
   const resolveDeleteFinalFocus = () => {
     if (viewMode === "board") {
-      return firstActionsOf(deleteNeighbourIds.current) ?? addTaskRef.current;
+      const nearest = deletionSucceeded.current
+        ? deleteNeighbourIds.current.filter(
+            (id) => id !== deleteReturnTaskId.current,
+          )
+        : deleteNeighbourIds.current;
+
+      return firstActionsOf(nearest) ?? addTaskRef.current;
     }
 
     const taskIsVisible = displayedTasks.some(

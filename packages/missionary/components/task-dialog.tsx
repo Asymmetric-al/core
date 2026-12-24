@@ -1,11 +1,9 @@
 "use client";
 
-import { UNKNOWN_ANSWER_MESSAGE } from "@asym/database/command-keys";
 import type { CommandAttempt } from "@asym/database/command-keys";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth } from "@asym/lib/hooks";
 import { recoverTaskCommand } from "@asym/lib/hooks/use-task-recovery";
-import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Calendar } from "@asym/ui/components/shadcn/calendar";
@@ -52,23 +50,15 @@ import {
   X,
 } from "lucide-react";
 import * as React from "react";
-import { toast } from "sonner";
 
-import {
-  listMissionaryTaskPartners,
-  readSavedTask,
-  saveMissionaryTask,
-  TaskRouteRefusedError,
-} from "./task-api";
-import {
-  createInitialTaskFormValues,
-  taskSchema,
-  toMissionaryTaskPayload,
-} from "./task-form-model";
+import { listMissionaryTaskPartners } from "./task-api";
+import { createInitialTaskFormValues } from "./task-form-model";
 import { TaskPartnerSelect } from "./task-partner-select";
+import { useMissionaryTaskForm } from "../hooks/use-missionary-task-form";
 import { useParkedSubmit } from "../hooks/use-parked-submit";
 
 import type { TaskPartner } from "./task-partner-select";
+import type { MissionaryTaskFormApi } from "../hooks/use-missionary-task-form";
 import type { Task, TaskPriority, TaskStatus, TaskType } from "../types";
 
 const TASK_TYPES: {
@@ -134,20 +124,6 @@ const TASK_PRIORITIES: {
   { value: "high", label: "High", color: "text-destructive" },
 ];
 
-const EARLIER_SAVED_MESSAGE =
-  "Your first version of this task was saved. Save again to change it to what you typed.";
-
-const EARLIER_SAVED_UNREAD_MESSAGE =
-  "Your first version of this task was saved, but not what you changed after it. Open the task from the list to change it.";
-
-const DELETED_SINCE_MESSAGE =
-  "This task was saved, and has been deleted since.";
-
-const PAGE_OUT_OF_DATE: ReadonlySet<string> = new Set([
-  "idempotency_key_required",
-  "expected_version_required",
-]);
-
 export interface TaskDialogProps {
   task?: Task | null;
   defaultDonorId?: string | null;
@@ -161,218 +137,6 @@ export interface TaskDialogProps {
   onOpenChange?: (open: boolean) => void;
   finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"];
 }
-
-function useMissionaryTaskForm(options: {
-  defaultDonorId?: string | null;
-  initialStatus?: TaskStatus;
-  onClose?: () => void;
-  onSuccess?: (task: Task) => void;
-  onNotSetUp?: () => void;
-  onOutOfDate?: () => void;
-  onChangedMeanwhile: (newest: Task | null) => void;
-  onFoundSaved: (stored: Task) => void;
-  onSaved: () => void;
-  attemptRef: React.RefObject<CommandAttempt | null>;
-  profileId?: string;
-  setOpen?: (open: boolean) => void;
-  task?: Task | null;
-}) {
-  const {
-    defaultDonorId,
-    initialStatus,
-    onClose,
-    onSuccess,
-    onNotSetUp,
-    onOutOfDate,
-    onChangedMeanwhile,
-    onFoundSaved,
-    onSaved,
-    attemptRef,
-    profileId,
-    setOpen,
-    task,
-  } = options;
-
-  const close = () => {
-    onSaved();
-    setOpen?.(false);
-  };
-
-  const takeUpSaved = async (key: string, resetForm: () => void) => {
-    const saved = await readSavedTask(key);
-
-    if (attemptRef.current?.key !== key) {
-      toast.warning(EARLIER_SAVED_UNREAD_MESSAGE, { duration: 15_000 });
-      onOutOfDate?.();
-
-      return;
-    }
-
-    attemptRef.current = null;
-
-    if (saved?.task) {
-      onFoundSaved(saved.task);
-      toast.warning(EARLIER_SAVED_MESSAGE);
-      onOutOfDate?.();
-
-      return;
-    }
-
-    if (saved) {
-      toast.error(DELETED_SINCE_MESSAGE);
-    } else {
-      toast.warning(EARLIER_SAVED_UNREAD_MESSAGE, { duration: 15_000 });
-    }
-
-    resetForm();
-    close();
-    onOutOfDate?.();
-    onClose?.();
-  };
-
-  return useAsymForm({
-    defaultValues: createInitialTaskFormValues({
-      task,
-      defaultDonorId,
-      initialStatus,
-    }),
-    validators: {
-      onChange: taskSchema,
-    },
-    onSubmit: async ({ value, formApi }) => {
-      if (!profileId) {
-        toast.error("Not authenticated");
-
-        return;
-      }
-
-      const attempt = attemptRef.current ?? {
-        key: crypto.randomUUID(),
-        unsure: false,
-      };
-
-      attemptRef.current = attempt;
-      const isClosed = () => attemptRef.current?.key !== attempt.key;
-
-      try {
-        const opened = task ? createInitialTaskFormValues({ task }) : null;
-
-        // The task routes take the missionary and the tenant from the
-        // request's resolved assignment, never from the body (WP2b,
-        // AL-2675). They store these fields; `missionary_tasks` has no
-        // notes, reminder or auto-generation column.
-        const result = await saveMissionaryTask(
-          task ?? null,
-          toMissionaryTaskPayload({ values: value, opened }),
-          attempt,
-        );
-
-        if (result) {
-          toast.success(
-            task ? "Task updated successfully" : "Task created successfully",
-          );
-        } else {
-          toast.error(DELETED_SINCE_MESSAGE);
-        }
-
-        if (isClosed()) {
-          if (result) {
-            onSuccess?.(result);
-          } else {
-            onOutOfDate?.();
-          }
-
-          return;
-        }
-
-        attemptRef.current = null;
-        formApi.reset(
-          task
-            ? value
-            : createInitialTaskFormValues({
-                task,
-                defaultDonorId,
-                initialStatus,
-              }),
-        );
-        close();
-
-        if (result) {
-          onSuccess?.(result);
-        } else {
-          onOutOfDate?.();
-        }
-
-        onClose?.();
-      } catch (error: unknown) {
-        const isRefusal = error instanceof TaskRouteRefusedError;
-        console.error(
-          "Error saving task:",
-          isRefusal
-            ? { status: error.status, code: error.code }
-            : { name: error instanceof Error ? error.name : "unknown" },
-        );
-
-        const newest =
-          isRefusal && error.code === "task_changed" ? error.newest : null;
-
-        const isUnanswered = !isRefusal || !error.settled;
-        const closed = isClosed();
-
-        const meetsSaved =
-          !task && isRefusal && error.code === "idempotency_conflict";
-
-        if (!closed) {
-          attemptRef.current =
-            isUnanswered || meetsSaved
-              ? { key: attempt.key, unsure: true }
-              : null;
-          onChangedMeanwhile(newest);
-        }
-
-        if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
-          onNotSetUp();
-
-          return;
-        }
-
-        if (closed && isUnanswered) {
-          await recoverTaskCommand(attempt.key);
-          onOutOfDate?.();
-
-          return;
-        }
-
-        if (!closed && meetsSaved) {
-          await takeUpSaved(attempt.key, () => formApi.reset());
-
-          return;
-        }
-
-        if (!isRefusal) {
-          toast.error(UNKNOWN_ANSWER_MESSAGE);
-          onOutOfDate?.();
-
-          return;
-        }
-
-        if (closed || !newest) {
-          toast.error(error.message);
-        }
-
-        if (
-          error.status === 404 ||
-          error.status >= 409 ||
-          (error.code !== undefined && PAGE_OUT_OF_DATE.has(error.code))
-        ) {
-          onOutOfDate?.();
-        }
-      }
-    },
-  });
-}
-
-type MissionaryTaskFormApi = ReturnType<typeof useMissionaryTaskForm>;
 
 function TaskTitleField({ form }: { form: MissionaryTaskFormApi }) {
   return (
