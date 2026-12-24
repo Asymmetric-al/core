@@ -16,6 +16,8 @@ import { TaskKanbanBoard } from "@asym/missionary/components/task-kanban-board";
 import type { BoardPaging } from "@asym/missionary/components/task-kanban-board";
 import { TaskRow } from "@asym/missionary/components/task-row";
 import type { TaskCompletionControl } from "@asym/missionary/components/task-row";
+import { TaskBulkActionsBar } from "@asym/missionary/components/tasks/task-bulk-actions-bar";
+import { TaskBulkResult } from "@asym/missionary/components/tasks/task-bulk-result";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -69,6 +71,7 @@ import {
   Phone,
   Mail,
   CheckSquare,
+  ListChecks,
   UserPlus,
   Users,
   Flag,
@@ -84,6 +87,7 @@ import * as React from "react";
 import { MissionaryTasksListBoneyardFixture } from "./boneyard-fixture";
 import { TasksStatsGrid } from "./tasks-stats";
 import type { TasksSummary } from "./tasks-stats";
+import { useSeveralTasks } from "./use-several-tasks";
 
 import type {
   Task,
@@ -236,6 +240,7 @@ type TasksPageActionsProps = {
     value: React.SetStateAction<TaskStatus | undefined>,
   ) => void;
   onNotSetUp: () => void;
+  editFinalFocus: () => HTMLElement | true;
   paused: boolean;
 };
 
@@ -253,6 +258,7 @@ function TasksPageActions({
   setEditingTask,
   setInitialStatus,
   onNotSetUp,
+  editFinalFocus,
   paused,
 }: TasksPageActionsProps) {
   return (
@@ -311,6 +317,7 @@ function TasksPageActions({
           Promise.resolve(refresh()).catch(() => undefined);
         }}
         onNotSetUp={onNotSetUp}
+        finalFocus={editFinalFocus}
         onOutOfDate={() => {
           Promise.resolve(refresh()).catch(() => undefined);
         }}
@@ -469,6 +476,8 @@ type TasksContentProps = {
   handleDeleteClick: (task: Task) => void;
   rememberTaskAction: (event: React.SyntheticEvent<HTMLDivElement>) => void;
   listRef: React.RefObject<HTMLDivElement | null>;
+  boardRef: React.RefObject<HTMLDivElement | null>;
+  several: ReturnType<typeof useSeveralTasks>;
   handleCreateInStatus: (status: TaskStatus) => void;
   setTaskDialogOpen: (value: React.SetStateAction<boolean>) => void;
   showDeferredInList: () => void;
@@ -522,6 +531,8 @@ function TasksContent({
   handleDeleteClick,
   rememberTaskAction,
   listRef,
+  boardRef,
+  several,
   handleCreateInStatus,
   setTaskDialogOpen,
   showDeferredInList,
@@ -612,6 +623,7 @@ function TasksContent({
     body = (
       <motion.div
         key="board-view"
+        ref={boardRef}
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -10 }}
@@ -648,18 +660,55 @@ function TasksContent({
         aria-busy={changing}
         className="flex flex-col gap-3"
       >
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            ref={several.toggleRef}
+            variant="outline"
+            size="sm"
+            aria-pressed={several.selecting}
+            onClick={() => several.setSelecting(!several.selecting)}
+          >
+            <ListChecks aria-hidden data-icon="inline-start" />
+            Select tasks
+          </Button>
+          {several.selecting ? (
+            <Button variant="ghost" size="sm" onClick={several.selectAll}>
+              Select all shown
+            </Button>
+          ) : null}
+        </div>
+        <TaskBulkActionsBar
+          selectedCount={several.selectedCount}
+          running={several.running}
+          onClear={several.clear}
+          onUpdateStatus={(status) => {
+            several.change({ status }).catch(() => undefined);
+          }}
+          onDelete={several.askDelete}
+        />
         <div
           ref={listRef}
           onClickCapture={rememberTaskAction}
           onFocusCapture={rememberTaskAction}
           // One shrinkable column: long partner names truncate instead of
           // widening every card past a phone screen.
-          className="grid grid-cols-1 gap-3"
+          className={cn(
+            "grid grid-cols-1 gap-3",
+            several.selecting && "**:scroll-mt-48",
+          )}
         >
           {displayedTasks.map((task, index) => (
             <TaskRow
               key={task.id}
               task={task}
+              selection={
+                several.selecting
+                  ? {
+                      selected: several.isSelected(task),
+                      onToggle: () => several.toggle(task),
+                    }
+                  : undefined
+              }
               onComplete={(control) => {
                 handleComplete(task, control).catch(() => undefined);
               }}
@@ -706,12 +755,30 @@ function TasksContent({
     );
   }
 
-  return <AnimatePresence mode="wait">{body}</AnimatePresence>;
+  return (
+    <>
+      {several.result ? (
+        <TaskBulkResult
+          result={several.result}
+          running={several.running}
+          canRetry={several.canRetry}
+          retryRef={several.retryRef}
+          onRetry={() => {
+            several.retry().catch(() => undefined);
+          }}
+          onDismiss={several.dismiss}
+        />
+      ) : null}
+      <AnimatePresence mode="wait">{body}</AnimatePresence>
+    </>
+  );
 }
 
 type DeleteTaskDialogProps = {
   deleteDialogOpen: boolean;
-  taskToDelete: Task | null;
+  title: string;
+  question: string;
+  deletingText: string;
   deleteError: string | null;
   deletePending: boolean;
   cancelRef: React.RefObject<HTMLButtonElement | null>;
@@ -724,7 +791,9 @@ type DeleteTaskDialogProps = {
 
 function DeleteTaskDialog({
   deleteDialogOpen,
-  taskToDelete,
+  title,
+  question,
+  deletingText,
   deleteError,
   deletePending,
   cancelRef,
@@ -736,11 +805,8 @@ function DeleteTaskDialog({
     <AlertDialog open={deleteDialogOpen} onOpenChange={onOpenChange}>
       <AlertDialogContent initialFocus={cancelRef} finalFocus={finalFocus}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete task</AlertDialogTitle>
-          <AlertDialogDescription>
-            Are you sure you want to delete &quot;{taskToDelete?.title}
-            &quot;? This action cannot be undone.
-          </AlertDialogDescription>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{question}</AlertDialogDescription>
         </AlertDialogHeader>
         {deletePending ? (
           <p
@@ -748,7 +814,7 @@ function DeleteTaskDialog({
             aria-atomic="true"
             className="text-sm text-muted-foreground"
           >
-            Deleting {taskToDelete?.title}…
+            {deletingText}
           </p>
         ) : null}
         {deleteError ? (
@@ -770,7 +836,7 @@ function DeleteTaskDialog({
             }}
             variant="destructive"
           >
-            {deletePending ? "Deleting…" : "Delete task"}
+            {deletePending ? "Deleting…" : title}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -858,6 +924,18 @@ function hasNoTasks(counts: TaskCountsState): boolean {
   );
 }
 
+function nearestFirst(tasks: readonly Task[], task: Task): string[] {
+  const column = tasks.filter(({ status }) => status === task.status);
+  const index = column.findIndex(({ id }) => id === task.id);
+  const elsewhere = tasks.filter(({ status }) => status !== task.status);
+
+  return [
+    ...column.slice(index),
+    ...column.slice(0, Math.max(index, 0)).reverse(),
+    ...elsewhere,
+  ].map(({ id }) => id);
+}
+
 function useTasksPageController(
   source: ReturnType<typeof useTasks>,
   page: ReturnType<typeof useTasksPageView>,
@@ -874,12 +952,14 @@ function useTasksPageController(
     completeTask,
     reopenTask,
     deleteTask,
+    changeSeveral,
     moveTask,
     loadMore,
     refresh,
   } = source;
 
   const {
+    query,
     viewMode,
     setViewMode,
     viewFilter,
@@ -902,7 +982,17 @@ function useTasksPageController(
   const cancelDeleteRef = React.useRef<HTMLButtonElement | null>(null);
   const deleteReturnFocus = React.useRef<HTMLButtonElement | null>(null);
   const deleteReturnTaskId = React.useRef<string | null>(null);
+  const editedTaskId = React.useRef<string | null>(null);
+  const deleteNeighbourIds = React.useRef<string[]>([]);
   const listRef = React.useRef<HTMLDivElement | null>(null);
+  const boardRef = React.useRef<HTMLDivElement | null>(null);
+
+  const several = useSeveralTasks({
+    tasks: displayedTasks,
+    list: viewMode === "list" ? JSON.stringify(query) : null,
+    changeSeveral,
+    addTaskRef,
+  });
 
   const completionFocus = React.useRef<{
     taskId: string;
@@ -1019,11 +1109,13 @@ function useTasksPageController(
   }, [displayedTasks, viewMode]);
 
   const handleEdit = (task: Task) => {
+    editedTaskId.current = task.id;
     setEditingTask(task);
     setTaskDialogOpen(true);
   };
 
   const handleCreateInStatus = (status: TaskStatus) => {
+    editedTaskId.current = null;
     setInitialStatus(status);
     setEditingTask(null);
     setTaskDialogOpen(true);
@@ -1036,6 +1128,7 @@ function useTasksPageController(
 
     deletionSucceeded.current = false;
     deleteReturnTaskId.current = task.id;
+    deleteNeighbourIds.current = nearestFirst(displayedTasks, task);
     setDeleteError(null);
     setTaskToDelete(task);
     setDeleteDialogOpen(true);
@@ -1152,7 +1245,37 @@ function useTasksPageController(
     setPriorityFilter,
   ]);
 
+  const firstActionsOf = (ids: readonly string[]) => {
+    const lists = viewMode === "board" ? boardRef : listRef;
+
+    const menus = [
+      ...(lists.current?.querySelectorAll<HTMLElement>("[data-task-actions]") ??
+        []),
+    ];
+
+    for (const id of ids) {
+      const menu = menus.find((button) => button.dataset.taskActions === id);
+
+      if (menu && displayedTasks.some((task) => task.id === id)) {
+        return menu;
+      }
+    }
+
+    return null;
+  };
+
+  const editFinalFocus = () => {
+    const id = editedTaskId.current;
+    editedTaskId.current = null;
+
+    return (id !== null && firstActionsOf([id])) || true;
+  };
+
   const resolveDeleteFinalFocus = () => {
+    if (viewMode === "board") {
+      return firstActionsOf(deleteNeighbourIds.current) ?? addTaskRef.current;
+    }
+
     const taskIsVisible = displayedTasks.some(
       (task) => task.id === deleteReturnTaskId.current,
     );
@@ -1204,6 +1327,9 @@ function useTasksPageController(
     handleDeleteClick,
     rememberTaskAction,
     listRef,
+    boardRef,
+    several,
+    editFinalFocus,
     handleCreateInStatus,
     deleteDialogOpen,
     taskToDelete,
@@ -1228,6 +1354,7 @@ export function TasksPageView({
   board?: React.ComponentType<React.ComponentProps<typeof TaskKanbanBoard>>;
 }) {
   const searchRef = React.useRef<HTMLInputElement>(null);
+  const cancelSeveralRef = React.useRef<HTMLButtonElement>(null);
 
   const {
     notSetUp,
@@ -1269,6 +1396,9 @@ export function TasksPageView({
     handleDeleteClick,
     rememberTaskAction,
     listRef,
+    boardRef,
+    several,
+    editFinalFocus,
     handleCreateInStatus,
     deleteDialogOpen,
     taskToDelete,
@@ -1352,6 +1482,7 @@ export function TasksPageView({
                   setEditingTask={setEditingTask}
                   setInitialStatus={setInitialStatus}
                   onNotSetUp={markNotSetUp}
+                  editFinalFocus={editFinalFocus}
                   paused={hidesPage || source.sessionPending}
                 />
               </PageHeader>
@@ -1404,6 +1535,8 @@ export function TasksPageView({
                   handleDeleteClick={handleDeleteClick}
                   rememberTaskAction={rememberTaskAction}
                   listRef={listRef}
+                  boardRef={boardRef}
+                  several={several}
                   handleCreateInStatus={handleCreateInStatus}
                   setTaskDialogOpen={setTaskDialogOpen}
                   showDeferredInList={showDeferredInList}
@@ -1411,13 +1544,43 @@ export function TasksPageView({
 
                 <DeleteTaskDialog
                   deleteDialogOpen={deleteDialogOpen && !hidesPage}
-                  taskToDelete={taskToDelete}
+                  title="Delete task"
+                  question={`Are you sure you want to delete "${taskToDelete?.title}"? This action cannot be undone.`}
+                  deletingText={`Deleting ${taskToDelete?.title}…`}
                   deleteError={deleteError}
                   deletePending={deletePending}
                   cancelRef={cancelDeleteRef}
                   finalFocus={resolveDeleteFinalFocus}
                   onOpenChange={handleDeleteOpenChange}
                   handleDeleteConfirm={handleDeleteConfirm}
+                />
+                <DeleteTaskDialog
+                  deleteDialogOpen={several.asking && !hidesPage}
+                  title={
+                    several.asked === 1
+                      ? "Delete 1 task"
+                      : `Delete ${several.asked} tasks`
+                  }
+                  question="Are you sure you want to delete the selected tasks? This action cannot be undone."
+                  deletingText="Deleting the selected tasks…"
+                  deleteError={null}
+                  deletePending={several.running}
+                  cancelRef={cancelSeveralRef}
+                  finalFocus={() =>
+                    several.selectedCount > 0 ? true : several.landing()
+                  }
+                  onOpenChange={(open, details) => {
+                    if (open) {
+                      return;
+                    }
+
+                    if (several.running) {
+                      details.cancel();
+                    } else {
+                      several.cancelDelete();
+                    }
+                  }}
+                  handleDeleteConfirm={() => several.change("delete")}
                 />
               </div>
             </div>

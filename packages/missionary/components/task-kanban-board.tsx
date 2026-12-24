@@ -35,14 +35,16 @@ import {
   Clock,
   AlertCircle,
   PauseCircle,
-  MoreHorizontal,
 } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
 import { LoadMoreTasks } from "./load-more-tasks";
+import { MoveTaskDialog } from "./move-task-dialog";
+import { TaskActionsMenu } from "./task-actions-menu";
 
 import type { TaskPaging } from "./load-more-tasks";
+import type { MoveChoice, MoveOutcome } from "./move-task-dialog";
 import type { Task, TaskStatus } from "../types";
 import type { TaskRefusal } from "@asym/lib/hooks/use-tasks";
 import type { Plugins } from "@dnd-kit/abstract";
@@ -311,6 +313,8 @@ interface KanbanCardProps {
   isOverlay?: boolean;
   handleRef?: React.Ref<HTMLButtonElement>;
   completeRef?: React.Ref<HTMLButtonElement>;
+  menuRef?: React.Ref<HTMLButtonElement>;
+  onMove?: (task: Task) => void;
   onEdit?: (task: Task) => void;
   onComplete?: (task: Task) => void;
   onDelete?: (task: Task) => void;
@@ -338,8 +342,11 @@ function KanbanCard({
   isOverlay,
   handleRef,
   completeRef,
+  menuRef,
   onEdit,
+  onMove,
   onComplete,
+  onDelete,
 }: KanbanCardProps) {
   return (
     <div data-drag-overlay={isOverlay}>
@@ -367,16 +374,14 @@ function KanbanCard({
                 {task.title}
               </h4>
             </div>
-            <div className="transition-opacity">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Edit ${task.title}`}
-                onClick={() => onEdit?.(task)}
-              >
-                <MoreHorizontal className="size-4 text-muted-foreground" />
-              </Button>
-            </div>
+            <TaskActionsMenu
+              task={task}
+              triggerRef={menuRef}
+              onEdit={() => onEdit?.(task)}
+              onMove={() => onMove?.(task)}
+              onComplete={() => onComplete?.(task)}
+              onDelete={() => onDelete?.(task)}
+            />
           </div>
 
           {task.description && (
@@ -446,7 +451,9 @@ function SortableKanbanCard({
   transition,
   registerHandle,
   registerCompleteButton,
+  registerMenuButton,
   onEdit,
+  onMove,
   onComplete,
   onDelete,
 }: KanbanCardProps & {
@@ -455,6 +462,10 @@ function SortableKanbanCard({
   transition: SortableTransition | null;
   registerHandle: (taskId: string, element: HTMLButtonElement | null) => void;
   registerCompleteButton: (
+    taskId: string,
+    element: HTMLButtonElement | null,
+  ) => void;
+  registerMenuButton: (
     taskId: string,
     element: HTMLButtonElement | null,
   ) => void;
@@ -483,6 +494,11 @@ function SortableKanbanCard({
     [registerCompleteButton, task.id],
   );
 
+  const setMenuButton = React.useCallback(
+    (element: HTMLButtonElement | null) => registerMenuButton(task.id, element),
+    [registerMenuButton, task.id],
+  );
+
   return (
     <div
       ref={ref}
@@ -492,7 +508,9 @@ function SortableKanbanCard({
         task={task}
         handleRef={setHandle}
         completeRef={setCompleteButton}
+        menuRef={setMenuButton}
         onEdit={onEdit}
+        onMove={onMove}
         onComplete={onComplete}
         onDelete={onDelete}
       />
@@ -516,7 +534,12 @@ interface KanbanColumnProps {
     taskId: string,
     element: HTMLButtonElement | null,
   ) => void;
+  registerMenuButton: (
+    taskId: string,
+    element: HTMLButtonElement | null,
+  ) => void;
   onEditTask: (task: Task) => void;
+  onMoveTask: (task: Task) => void;
   onCompleteTask: (task: Task) => void;
   onDeleteTask: (task: Task) => void;
   onCreateTask?: (status: TaskStatus) => void;
@@ -535,7 +558,9 @@ function KanbanColumn({
   transition,
   registerHandle,
   registerCompleteButton,
+  registerMenuButton,
   onEditTask,
+  onMoveTask,
   onCompleteTask,
   onDeleteTask,
   onCreateTask,
@@ -591,7 +616,9 @@ function KanbanColumn({
             transition={transition}
             registerHandle={registerHandle}
             registerCompleteButton={registerCompleteButton}
+            registerMenuButton={registerMenuButton}
             onEdit={onEditTask}
+            onMove={onMoveTask}
             onComplete={onCompleteTask}
             onDelete={onDeleteTask}
           />
@@ -613,6 +640,11 @@ function KanbanColumn({
 }
 
 const NO_PAGING: BoardPaging = {};
+
+const MOVE_FAILED_MESSAGE = "Task move failed. Please try again.";
+
+const MOVE_CHANGED_MESSAGE =
+  "This task was changed in the meantime. It was not moved.";
 
 interface TaskKanbanBoardProps {
   tasks: Task[];
@@ -667,6 +699,11 @@ export function TaskKanbanBoard({
 
   const completeButtons = React.useRef(new Map<string, HTMLButtonElement>());
 
+  const menuButtons = React.useRef(new Map<string, HTMLButtonElement>());
+  const [moveOpen, setMoveOpen] = React.useState(false);
+  const [moveTaskId, setMoveTaskId] = React.useState<string | null>(null);
+  const moveSpot = React.useRef<MoveChoice | null>(null);
+
   const completionFocus = React.useRef<{
     taskId: string;
     status: TaskStatus;
@@ -689,6 +726,17 @@ export function TaskKanbanBoard({
         completeButtons.current.set(taskId, element);
       } else {
         completeButtons.current.delete(taskId);
+      }
+    },
+    [],
+  );
+
+  const registerMenuButton = React.useCallback(
+    (taskId: string, element: HTMLButtonElement | null) => {
+      if (element) {
+        menuButtons.current.set(taskId, element);
+      } else {
+        menuButtons.current.delete(taskId);
       }
     },
     [],
@@ -805,6 +853,12 @@ export function TaskKanbanBoard({
     }
   }
 
+  const taskToMove = tasks.find(({ id }) => id === moveTaskId) ?? null;
+
+  if (moveOpen && !taskToMove) {
+    setMoveOpen(false);
+  }
+
   const getTasksForStatus = React.useCallback(
     (status: TaskStatus) => (draftTasks ?? tasksByStatus)[status] ?? [],
     [draftTasks, tasksByStatus],
@@ -850,7 +904,7 @@ export function TaskKanbanBoard({
     showDraft(moveOnce(draft, event));
   }
 
-  function reportMoveError(message = "Task move failed. Please try again.") {
+  function reportMoveError(message = MOVE_FAILED_MESSAGE) {
     moveErrorToastId.current = toast.error(message, {
       id: moveErrorToastId.current,
     });
@@ -858,11 +912,7 @@ export function TaskKanbanBoard({
 
   function reportMoveRefusal({ reason, message }: TaskRefusal) {
     if (reason !== "not_set_up") {
-      reportMoveError(
-        reason === "changed"
-          ? "This task was changed in the meantime. It was not moved."
-          : message,
-      );
+      reportMoveError(reason === "changed" ? MOVE_CHANGED_MESSAGE : message);
     }
   }
 
@@ -925,6 +975,79 @@ export function TaskKanbanBoard({
     }
   }
 
+  function openMove(task: Task) {
+    moveSpot.current = {
+      status: task.status,
+      index: tasksByStatus[task.status].findIndex(({ id }) => id === task.id),
+    };
+    setMoveTaskId(task.id);
+    setMoveOpen(true);
+  }
+
+  async function moveFromMenu(
+    task: Task,
+    { status, index }: MoveChoice,
+  ): Promise<MoveOutcome> {
+    let moved: Awaited<ReturnType<typeof onMoveTask>>;
+
+    try {
+      moved = await onMoveTask(task.id, status, index);
+    } catch (error) {
+      logTaskMoveError(error);
+      moved = false;
+    }
+
+    if (moved === false) {
+      return { kind: "not_moved", message: MOVE_FAILED_MESSAGE };
+    }
+
+    if (moved === true) {
+      const { committed, paging: pages } = drag.read();
+      const others = committed[status].filter(({ id }) => id !== task.id);
+      const counted = pages[status]?.total ?? committed[status].length;
+      const total = Math.max(counted, others.length + 1);
+      const label = COLUMNS.find(({ id }) => id === status)?.label;
+
+      moveSpot.current = { status, index };
+      setMoveOpen(false);
+
+      return {
+        kind: "moved",
+        message: `Moved ${task.title} to ${label}, position ${index + 1} of ${total}.`,
+      };
+    }
+
+    if (moved.reason === "failed") {
+      return { kind: "not_moved", message: moved.message };
+    }
+
+    if (moved.reason === "changed") {
+      return {
+        kind: "not_moved",
+        message: `${MOVE_CHANGED_MESSAGE} You can move it again from where it is now.`,
+      };
+    }
+
+    setMoveOpen(false);
+    reportMoveRefusal(moved);
+
+    return { kind: "closed" };
+  }
+
+  function moveFinalFocus(): HTMLElement | null {
+    const spot = moveSpot.current;
+    const own = moveTaskId ? menuButtons.current.get(moveTaskId) : undefined;
+
+    if (own || !spot) {
+      return own ?? null;
+    }
+
+    const column = drag.read().committed[spot.status];
+    const nearest = column[Math.min(spot.index, column.length - 1)];
+
+    return (nearest && menuButtons.current.get(nearest.id)) ?? null;
+  }
+
   function onBoardDragEnd(event: DragEndEvent) {
     handleDragEnd(event).catch(logTaskMoveError);
   }
@@ -978,7 +1101,9 @@ export function TaskKanbanBoard({
             transition={transition}
             registerHandle={registerHandle}
             registerCompleteButton={registerCompleteButton}
+            registerMenuButton={registerMenuButton}
             onEditTask={onEditTask}
+            onMoveTask={openMove}
             onCompleteTask={handleCompleteTask}
             onDeleteTask={onDeleteTask}
             onCreateTask={onCreateTask}
@@ -1001,6 +1126,20 @@ export function TaskKanbanBoard({
           ) : null;
         }}
       </DragOverlay>
+
+      <MoveTaskDialog
+        open={moveOpen}
+        onOpenChange={setMoveOpen}
+        task={taskToMove}
+        columns={COLUMNS.map(({ id, label }) => ({
+          id,
+          label,
+          tasks: tasksByStatus[id],
+          hasMore: Boolean(paging[id]?.next),
+        }))}
+        onMove={moveFromMenu}
+        finalFocus={moveFinalFocus}
+      />
     </DragDropProvider>
   );
 }

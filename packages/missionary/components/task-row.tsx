@@ -10,36 +10,24 @@ import {
   AvatarImage,
 } from "@asym/ui/components/shadcn/avatar";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
-import {
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@asym/ui/components/shadcn/dropdown-menu";
 import { cn } from "@asym/ui/lib/utils";
 import { format, isPast, isToday, isTomorrow, isThisWeek } from "date-fns";
 import {
   Clock,
-  CheckCircle2,
-  MoreHorizontal,
   Heart,
   Sparkles,
-  Trash2,
   Phone,
   Mail,
   CheckSquare,
   UserPlus,
   Users,
   Bell,
-  Pencil,
-  User,
   UserRound,
 } from "lucide-react";
 import * as React from "react";
 
-import { PausableDropdownMenu } from "./paused-overlays";
+import { TaskActionsMenu } from "./task-actions-menu";
 
 import type { Task, TaskType, TaskStatus, TaskPriority } from "../types";
 
@@ -319,66 +307,23 @@ function TaskRowMeta({
   );
 }
 
-function TaskRowMenu({
-  task,
-  isCompleted,
-  onEdit,
-  onComplete,
-  onDelete,
-}: {
-  task: Task;
-  isCompleted: boolean;
-  onEdit: () => void;
-  onComplete: () => void;
-  onDelete: () => void;
-}) {
-  return (
-    <PausableDropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={`Actions for ${task.title}`}
-        render={
-          <Button variant="ghost" size="icon-sm">
-            <MoreHorizontal className="size-4" />
-          </Button>
-        }
-      />
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={onEdit}>
-          <Pencil className="mr-2 size-3.5 text-muted-foreground" />
-          Edit task
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={onComplete}>
-          <CheckCircle2 className="mr-2 size-3.5 text-muted-foreground" />
-          {isCompleted ? "Reopen Task" : "Mark Complete"}
-        </DropdownMenuItem>
-        {task.donor && (
-          <DropdownMenuItem
-            render={<Link href={`/donors?selected=${task.donor.id}`} />}
-          >
-            <User className="mr-2 size-3.5 text-muted-foreground" />
-            View partner
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onDelete} variant="destructive">
-          <Trash2 className="mr-2 size-3.5" />
-          Delete task
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </PausableDropdownMenu>
-  );
-}
-
 export type TaskCompletionControl = "checkbox" | "menu";
+
+export type TaskRowSelection = {
+  selected: boolean;
+  onToggle: () => void;
+};
 
 export function TaskRow({
   task,
+  selection,
   onComplete,
   onEdit,
   onDelete,
   index,
 }: {
   task: Task;
+  selection?: TaskRowSelection;
   onComplete: (control: TaskCompletionControl) => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -429,10 +374,14 @@ export function TaskRow({
         {/* One name in both states: the checked state says it is done, so
             unchecking is what reopens the task. */}
         <Checkbox
-          aria-label={`Mark ${task.title} complete`}
+          aria-label={
+            selection ? `Select ${task.title}` : `Mark ${task.title} complete`
+          }
           expandTouchTarget
-          checked={isCompleted}
-          onCheckedChange={() => onComplete("checkbox")}
+          checked={selection ? selection.selected : isCompleted}
+          onCheckedChange={() =>
+            selection ? selection.onToggle() : onComplete("checkbox")
+          }
         />
       </div>
 
@@ -457,9 +406,8 @@ export function TaskRow({
         />
       </div>
 
-      <TaskRowMenu
+      <TaskActionsMenu
         task={task}
-        isCompleted={isCompleted}
         onEdit={onEdit}
         onComplete={() => onComplete("menu")}
         onDelete={onDelete}

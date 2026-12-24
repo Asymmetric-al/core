@@ -151,6 +151,7 @@ export interface TaskDialogProps {
   trigger?: React.ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"];
 }
 
 function useMissionaryTaskForm(options: {
@@ -663,6 +664,7 @@ export function TaskDialog({
   trigger,
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
+  finalFocus,
 }: TaskDialogProps) {
   const { profile } = useAuth();
 
@@ -829,7 +831,11 @@ export function TaskDialog({
       open={open}
     >
       {trigger ? <DialogTrigger render={trigger} /> : null}
-      <DialogContent className="sm:max-w-150" scrollable>
+      <DialogContent
+        className="sm:max-w-150"
+        scrollable
+        finalFocus={finalFocus}
+      >
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit Task" : "Create Task"}</DialogTitle>
           <DialogDescription>

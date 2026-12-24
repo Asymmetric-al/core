@@ -1,20 +1,28 @@
 "use client";
 
-import { AnimatePresence, motion } from "@asym/lib/motion";
+import { DataGridSelectionBar } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
-  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
-import { CheckCircle2, Trash2, X, ChevronDown } from "lucide-react";
-import * as React from "react";
+import { CheckCircle2, ChevronDown, Trash2 } from "lucide-react";
+
+import { PausableDropdownMenu } from "../paused-overlays";
 
 import type { TaskStatus } from "../../types";
 
+const OPEN_STATUSES: { id: TaskStatus; label: string }[] = [
+  { id: "not_started", label: "Not started" },
+  { id: "in_progress", label: "In progress" },
+  { id: "waiting", label: "Waiting" },
+  { id: "deferred", label: "Deferred" },
+];
+
 interface TaskBulkActionsBarProps {
   selectedCount: number;
+  running: boolean;
   onClear: () => void;
   onUpdateStatus: (status: TaskStatus) => void;
   onDelete: () => void;
@@ -22,89 +30,50 @@ interface TaskBulkActionsBarProps {
 
 export function TaskBulkActionsBar({
   selectedCount,
+  running,
   onClear,
   onUpdateStatus,
   onDelete,
 }: TaskBulkActionsBarProps) {
-  if (selectedCount === 0) {
-    return null;
-  }
-
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ y: 100, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 100, opacity: 0 }}
-        className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50"
+    <DataGridSelectionBar count={selectedCount} noun="task" onClear={onClear}>
+      <PausableDropdownMenu>
+        <DropdownMenuTrigger
+          disabled={running}
+          render={
+            <Button variant="outline" size="sm" focusableWhenDisabled>
+              Change status
+              <ChevronDown aria-hidden data-icon="inline-end" />
+            </Button>
+          }
+        />
+        <DropdownMenuContent align="end">
+          {OPEN_STATUSES.map(({ id, label }) => (
+            <DropdownMenuItem key={id} onClick={() => onUpdateStatus(id)}>
+              {label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </PausableDropdownMenu>
+      <Button
+        size="sm"
+        disabled={running}
+        focusableWhenDisabled
+        onClick={() => onUpdateStatus("completed")}
       >
-        <div className="bg-primary text-primary-foreground rounded-xl px-4 py-3 shadow-lg flex items-center gap-3">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={onClear}
-            className="text-primary-foreground/60 hover:text-primary-foreground hover:bg-primary-foreground/10"
-          >
-            <X className="size-4" />
-            <span className="sr-only">Clear selection</span>
-          </Button>
-
-          <span className="text-sm font-medium">{selectedCount} selected</span>
-
-          <div className="h-4 w-px bg-primary-foreground/20" />
-
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onUpdateStatus("completed")}
-            className="text-primary-foreground hover:text-primary-foreground hover:bg-primary-foreground/10"
-          >
-            <CheckCircle2 className="size-4 mr-2" />
-            Complete
-          </Button>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-primary-foreground hover:text-primary-foreground hover:bg-primary-foreground/10"
-                >
-                  Status
-                  <ChevronDown className="size-4 ml-1" />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="center">
-              <DropdownMenuItem onClick={() => onUpdateStatus("not_started")}>
-                Not Started
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onUpdateStatus("in_progress")}>
-                In Progress
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onUpdateStatus("waiting")}>
-                Waiting
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onUpdateStatus("deferred")}>
-                Deferred
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <div className="h-4 w-px bg-primary-foreground/20" />
-
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onDelete}
-            className="text-destructive-foreground hover:text-destructive-foreground hover:bg-destructive/80"
-          >
-            <Trash2 className="size-4 mr-2" />
-            Delete
-          </Button>
-        </div>
-      </motion.div>
-    </AnimatePresence>
+        <CheckCircle2 aria-hidden data-icon="inline-start" />
+        {running ? "Changing…" : "Mark done"}
+      </Button>
+      <Button
+        variant="destructive"
+        size="sm"
+        disabled={running}
+        focusableWhenDisabled
+        onClick={onDelete}
+      >
+        <Trash2 aria-hidden data-icon="inline-start" />
+        Delete
+      </Button>
+    </DataGridSelectionBar>
   );
 }
