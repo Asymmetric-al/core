@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { toJsonObject } from "@asym/database/types";
 import { Client } from "pg";
@@ -198,7 +198,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("still writes an effect without a destination byte for byte as before", async () => {
+    it("still writes an effect without a destination in the shape it had before", async () => {
       const lines = [
         {
           posted_gift_line_id: "00000000-0000-4000-8000-000000000011",
@@ -209,17 +209,20 @@ describe.skipIf(!ADMIN_URL)(
           donor_restriction: "without_donor_restrictions",
           deductibility_policy: "fully_deductible",
           deductibility_source: "fund",
+          terms_key: "no_words_saved",
+          terms_version: 1,
         },
       ];
 
-      const { effect, coverage } = await contentOf(
+      const { intent, effect, coverage } = await contentOf(
         db,
         contentFacts(5000),
         lines,
       );
 
+      expect(readRow(JSON.parse(intent)).intent_version).toBe(2);
       expect(effect).toBe(
-        '{"lines": [{"side": "debit", "amount": 5000, "fund_id": null, "ordinal": 1, "purpose": null, "activity": null, "line_key": "debit:00000000-0000-4000-8000-000000000003", "account_role": "processor_clearing", "donor_restriction": null, "support_condition": null}, {"side": "credit", "amount": 5000, "fund_id": "00000000-0000-4000-8000-000000000021", "ordinal": 2, "purpose": "gift", "activity": "contribution", "line_key": "credit:00000000-0000-4000-8000-000000000011", "account_role": "contribution_income", "donor_restriction": "without_donor_restrictions", "support_condition": "unconditional"}], "currency": "usd", "amount_scale": 2, "intent_sha256": "5c1ad68d9b324c155868a08da6cfcf7f30b81ec4950a6eea54a12f38e5fa6e6b", "builder_version": 1}',
+        `{"lines": [{"side": "debit", "amount": 5000, "fund_id": null, "ordinal": 1, "purpose": null, "activity": null, "line_key": "debit:00000000-0000-4000-8000-000000000003", "account_role": "processor_clearing", "donor_restriction": null, "support_condition": null}, {"side": "credit", "amount": 5000, "fund_id": "00000000-0000-4000-8000-000000000021", "ordinal": 2, "purpose": "gift", "activity": "contribution", "line_key": "credit:00000000-0000-4000-8000-000000000011", "account_role": "contribution_income", "donor_restriction": "without_donor_restrictions", "support_condition": "unconditional"}], "currency": "usd", "amount_scale": 2, "intent_sha256": "${createHash("sha256").update(intent, "utf-8").digest("hex")}", "builder_version": 1}`,
       );
       expect(readRow(JSON.parse(coverage)).builder_version).toBe(1);
       await expect(

@@ -3,7 +3,8 @@
 -- that validates its check) is the newest applied, and after the application that
 -- calls these functions is rolled back. It refuses while any release or admitted gift
 -- exists. It restores the bodies that 20270356910000, 20270357110000 and
--- 20270357348000 gave the functions it replaced.
+-- 20270357348000 gave the functions it replaced, and the return type of
+-- private.accounting_gift_line_terms.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -353,6 +354,38 @@ DROP FUNCTION private.accounting_release_evidence(UUID, UUID);
 DROP FUNCTION private.accounting_release_candidate(UUID, UUID, tenant_guard.command_context, DATE, UUID[]);
 DROP FUNCTION private.accounting_release_limit();
 DROP FUNCTION private.accounting_gift_admission(UUID, UUID, UUID);
+
+DROP FUNCTION private.accounting_gift_line_terms(UUID, UUID);
+CREATE FUNCTION private.accounting_gift_line_terms(
+  p_tenant_id UUID,
+  p_posted_gift_id UUID
+)
+RETURNS TABLE (
+  posted_gift_line_id UUID,
+  donor_restriction TEXT,
+  support_condition TEXT,
+  held_as TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT l.id,
+         CASE WHEN l.is_fee_cover
+                   AND l.purpose_snapshot #>> '{donor_terms,state}' = 'not_applicable'
+              THEN 'not_applicable' END,
+         NULL::TEXT,
+         NULL::TEXT
+    FROM public.posted_gift_lines AS l
+   WHERE l.tenant_id = p_tenant_id
+     AND l.posted_gift_id = p_posted_gift_id;
+$$;
+
+ALTER FUNCTION private.accounting_gift_line_terms(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_gift_line_terms(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.accounting_gift_line_terms(UUID, UUID) TO postgres;
 
 CREATE OR REPLACE FUNCTION private.accounting_gift_kind(
   p_tenant_id UUID,

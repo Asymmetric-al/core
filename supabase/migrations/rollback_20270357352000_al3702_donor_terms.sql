@@ -34,7 +34,9 @@ RETURNS TABLE (
   posted_gift_line_id UUID,
   donor_restriction TEXT,
   support_condition TEXT,
-  held_as TEXT
+  held_as TEXT,
+  terms_key TEXT,
+  terms_version BIGINT
 )
 LANGUAGE sql
 STABLE
@@ -46,7 +48,9 @@ AS $$
                    AND l.purpose_snapshot #>> '{donor_terms,state}' = 'not_applicable'
               THEN 'not_applicable' END,
          NULL::TEXT,
-         NULL::TEXT
+         NULL::TEXT,
+         NULL::TEXT,
+         NULL::BIGINT
     FROM public.posted_gift_lines AS l
    WHERE l.tenant_id = p_tenant_id
      AND l.posted_gift_id = p_posted_gift_id;
