@@ -20,7 +20,7 @@ import { sealedCareFailure } from "./run-change";
 import { problemIn } from "./sealed-care-words";
 
 const NOT_SAVED =
-  "The note may not be saved. Your text is kept; check the notes before you try again.";
+  "The note may not be saved. Your text is kept; try again, and it is saved only once.";
 
 export function CaseNotes({
   caseId,
@@ -48,9 +48,8 @@ export function CaseNotes({
   );
 
   const save = async () => {
-    const found = problemIn(sealedCareEntrySchema, {
+    const found = problemIn(sealedCareEntrySchema.pick({ content: true }), {
       content,
-      correctsNo: corrects,
     });
 
     setProblem(found);

@@ -72,7 +72,7 @@ function CaseActions({ sealed }: { sealed: SealedCareCase }) {
   const close = useSetSealedCaseClosed(sealed.id);
   const closed = sealed.closed_at !== null;
 
-  return sealed.standing === "lead" ? (
+  return sealed.standing === "lead" && (closed || !sealed.awaits_review) ? (
     <Button
       variant="outline"
       size="sm"
@@ -98,8 +98,8 @@ function TakeOver({ caseId }: { caseId: string }) {
       <AlertDescription>
         <p>
           You can become its lead, so that care goes on. You then stay on the
-          case after your emergency access ends. The people who review your
-          access see that you did this.
+          case after your emergency access ends. Somebody else reviews your
+          access first, before you can change who is on the case or close it.
         </p>
         <Button
           variant="outline"

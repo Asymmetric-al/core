@@ -398,7 +398,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       const caseId = readRowId(
         await ok("lead", postCase, {
           method: "POST",
-          body: { purpose: PURPOSE },
+          body: { purpose: PURPOSE, requestId: randomUUID() },
         }),
       );
 
@@ -410,7 +410,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       await ok("counselor", postEntry, {
         id: caseId,
         method: "POST",
-        body: { content: NOTE },
+        body: { content: NOTE, requestId: randomUUID() },
       });
 
       const read = await ok("lead", getCase, { id: caseId });
@@ -454,7 +454,14 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         [getLog, {}, 404],
         [getPeople, {}, 404],
         [patchCase, { method: "PATCH", body: { closed: true } }, 404],
-        [postEntry, { method: "POST", body: { content: "Hello" } }, 404],
+        [
+          postEntry,
+          {
+            method: "POST",
+            body: { content: "Hello", requestId: randomUUID() },
+          },
+          404,
+        ],
         [
           putPerson,
           {
@@ -486,7 +493,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
     it("opens the case in an emergency only after a fresh sign-in, tells its people, and leaves the shared numbers and audit log alone", async () => {
       const outsider = actor("outsider");
-      const start = { method: "POST", body: { reason: REASON } };
+
+      const start = {
+        method: "POST",
+        body: { reason: REASON, requestId: randomUUID() },
+      };
+
       const dashboard = await ask("outsider", getDashboard);
       const shared = await sharedRows();
 
@@ -514,7 +526,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         ask("outsider", postEntry, {
           id: caseId,
           method: "POST",
-          body: { content: "Hello" },
+          body: { content: "Hello", requestId: randomUUID() },
         }),
       ).resolves.toMatchObject({
         status: 403,
@@ -565,7 +577,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         ask("lead", postEntry, {
           id: caseId,
           method: "POST",
-          body: { content: "Hello" },
+          body: { content: "Hello", requestId: randomUUID() },
         }),
       ).resolves.toMatchObject({
         status: 409,

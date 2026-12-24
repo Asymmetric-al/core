@@ -862,7 +862,7 @@ const SERVES_NO_WORKER_NAME = {
     "the login names of the care staff a lead can add to the case",
   "tenant_guard.sealed_care_reviews(uuid)":
     "the login name of the care staff member who used emergency access",
-  "tenant_guard.add_sealed_care_entry(uuid,uuid,text,integer)":
+  "tenant_guard.add_sealed_care_entry(uuid,uuid,uuid,text,integer)":
     "an id and a number; it stores the login name of the note's author",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
   "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",

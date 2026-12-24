@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 import {
@@ -25,7 +25,7 @@ import { parseJsonResponse } from "../http/parse-json-response";
 import { getAdminSurfaceQueryKey } from "../query-keys";
 
 import type { SealedCareRole } from "@asym/database/sealed-care";
-import type { ZodType } from "zod";
+import type { z, ZodType } from "zod";
 
 const CARE_API = "/api/admin/member-care";
 
@@ -162,26 +162,45 @@ function useSealedCareWrite<Input, Answer>(
   });
 }
 
+function useSealedCareRequest<
+  Input extends Readonly<Record<string, string | number | null>>,
+  Answer,
+>(address: string, schema: ZodType<Answer>) {
+  const unanswered = useRef<{ words: string; requestId: string } | null>(null);
+
+  return useSealedCareWrite(async (input: Input) => {
+    const words = JSON.stringify(input);
+
+    const { requestId } =
+      unanswered.current?.words === words
+        ? unanswered.current
+        : { requestId: crypto.randomUUID() };
+
+    unanswered.current = { words, requestId };
+
+    const answer = await write("POST", address, schema, {
+      ...input,
+      requestId,
+    });
+
+    unanswered.current = null;
+
+    return answer;
+  });
+}
+
 export function useStartSealedCase(personnelId: string) {
-  return useSealedCareWrite((purpose: string) =>
-    write(
-      "POST",
-      `directory/${personnelId}/sealed-cases`,
-      startedSealedCaseSchema,
-      { purpose },
-    ),
-  );
+  return useSealedCareRequest<
+    { purpose: string },
+    z.infer<typeof startedSealedCaseSchema>
+  >(`directory/${personnelId}/sealed-cases`, startedSealedCaseSchema);
 }
 
 export function useStartEmergencyAccess(personnelId: string) {
-  return useSealedCareWrite((reason: string) =>
-    write(
-      "POST",
-      `directory/${personnelId}/emergency-access`,
-      startedEmergencySchema,
-      { reason },
-    ),
-  );
+  return useSealedCareRequest<
+    { reason: string },
+    z.infer<typeof startedEmergencySchema>
+  >(`directory/${personnelId}/emergency-access`, startedEmergencySchema);
 }
 
 export function useEndEmergencyAccess() {
@@ -202,15 +221,10 @@ export function useReviewEmergencyAccess(reviewId: string) {
 }
 
 export function useAddSealedCareEntry(caseId: string) {
-  return useSealedCareWrite(
-    (input: { content: string; correctsNo: number | null }) =>
-      write(
-        "POST",
-        `sealed-cases/${caseId}/entries`,
-        sealedCareEntryReceiptSchema,
-        input,
-      ),
-  );
+  return useSealedCareRequest<
+    { content: string; correctsNo: number | null },
+    z.infer<typeof sealedCareEntryReceiptSchema>
+  >(`sealed-cases/${caseId}/entries`, sealedCareEntryReceiptSchema);
 }
 
 export function useSetSealedCarePerson(caseId: string) {

@@ -60,6 +60,12 @@ const FUNCTIONS = [
   "take_over_sealed_care_case",
 ];
 
+const REQUESTED = new Set([
+  "add_sealed_care_entry",
+  "start_sealed_care_case",
+  "start_sealed_care_emergency",
+]);
+
 const REASON = "She called in tears and nobody on the team can be reached.";
 const NOTE = "Lantern-word: first conversation.";
 
@@ -82,6 +88,7 @@ type Call = {
   proof?: boolean;
   tenant?: "TA" | "TB";
   assignment?: string;
+  request?: string | null;
 };
 
 type Answer = {
@@ -196,9 +203,15 @@ async function run(
   id: FixtureIds,
   who: Person,
   fn: string,
-  args: readonly unknown[],
+  given: readonly unknown[],
   opts: Call = {},
 ): Promise<Answer> {
+  const { request = randomUUID() } = opts;
+
+  const args = REQUESTED.has(fn)
+    ? [given[0], request, ...given.slice(1)]
+    : given;
+
   await db.query("savepoint call");
 
   try {
@@ -540,7 +553,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const sql of [
           `select public.sealed_care_case('${caseId}', null)`,
-          `select public.start_sealed_care_emergency('${id.WORKER}', '${REASON}')`,
+          `select public.start_sealed_care_emergency('${id.WORKER}', '${randomUUID()}', '${REASON}')`,
           "select * from private.sealed_care_entries",
         ]) {
           await db.query("savepoint service");
@@ -792,6 +805,89 @@ describe.skipIf(!ADMIN_URL)(
         await ok("LEAD", "add_sealed_care_entry", [caseId, "Again", null]);
       }));
 
+    it("stores a note once when it is sent again, and refuses its request id for anything else", () =>
+      tx(async () => {
+        const caseId = await startCaseWithCounselor();
+        const same = { request: randomUUID() };
+
+        const send = (who: Person, text: string, corrects: number | null) =>
+          call(who, "add_sealed_care_entry", [caseId, text, corrects], same);
+
+        const saved = { code: null, r: { entry_no: 2 } };
+        await expect(send("COUN", "Once", 1)).resolves.toMatchObject(saved);
+        await expect(send("COUN", " Once\n", 1)).resolves.toMatchObject(saved);
+
+        for (const [who, text, corrects] of [
+          ["COUN", "Twice", 1],
+          ["COUN", "Once", null],
+          ["LEAD", "Once", 1],
+        ] as const) {
+          await expect(send(who, text, corrects)).resolves.toMatchObject({
+            hint: "SEALED_CARE_REQUEST_REUSED",
+          });
+        }
+
+        await ok("LEAD", "set_sealed_care_case_closed", [caseId, true]);
+        await expect(send("COUN", "Once", 1)).resolves.toMatchObject(saved);
+        await expect(
+          ok("LEAD", "sealed_care_case", [caseId, null]),
+        ).resolves.toMatchObject({
+          entries: [{ entry_no: 2 }, { entry_no: 1 }],
+        });
+
+        const seen = await actions(caseId);
+        expect(
+          seen.filter((line) => line === "Cam Counselor: entry_added"),
+        ).toHaveLength(1);
+      }));
+
+    it.each([
+      {
+        fn: "start_sealed_care_case",
+        text: "Support after a loss",
+        table: "sealed_care_cases",
+      },
+      {
+        fn: "start_sealed_care_emergency",
+        text: REASON,
+        table: "sealed_care_emergencies",
+      },
+    ])(
+      "answers a repeated $fn with the first one",
+      async ({ fn, text, table }) =>
+        await tx(async () => {
+          await startCase();
+          const same = { request: randomUUID() };
+          const first = await ok("OUT", fn, [id.WORKER, text], same);
+          await expect(ok("OUT", fn, [id.WORKER, text], same)).resolves.toEqual(
+            first,
+          );
+
+          for (const args of [
+            [id.WORKER, `${text} And more.`],
+            [id.PLAIN, text],
+          ]) {
+            await expect(call("OUT", fn, args, same)).resolves.toMatchObject({
+              hint: "SEALED_CARE_REQUEST_REUSED",
+            });
+          }
+
+          await expect(
+            call("OUT", fn, [id.WORKER, text], { request: null }),
+          ).resolves.toMatchObject({ code: "22023" });
+
+          const other = await ok("SECOND", fn, [id.WORKER, text], same);
+          expect(other.id).not.toBe(first.id);
+
+          const { rows } = await db.query(
+            `select count(*)::int as n from private.${table} where request_id = $1`,
+            [same.request],
+          );
+
+          expect(rows).toEqual([{ n: 2 }]);
+        }),
+    );
+
     it("asks emergency access for a fresh sign-in and a reason in a full sentence", () =>
       tx(async () => {
         await startCase();
@@ -998,6 +1094,95 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(told[0]).toEqual(told[1]);
         await expect(reviews("SELF")).resolves.toHaveLength(1);
+      }));
+
+    it("gives a carer outside the cases one item for one use, however many cases it covers, and one review settles it", () =>
+      tx(async () => {
+        await startCase();
+        await ok("COUN", "start_sealed_care_case", [id.WORKER, "Another"]);
+        await endAccess("LEAD");
+        await endAccess("COUN");
+        const use = await emergency("OUT");
+        expect(use.opened).toBe(2);
+        await emergency("OUT", "PLAIN");
+        const items = await reviews("SECOND");
+
+        const told = items.map(
+          ({ id: _id, started_at: _start, ends_at: _end, ...rest }) => rest,
+        );
+
+        expect(told).toHaveLength(2);
+        expect(told[0]).toEqual(told[1]);
+        await expect(reviews("SELF")).resolves.toHaveLength(1);
+
+        for (const item of items) {
+          await expect(
+            ok("SECOND", "review_sealed_care_emergency", [item.id, "Asked"]),
+          ).resolves.toEqual({ changed: true });
+        }
+
+        await expect(reviews("SECOND")).resolves.toEqual([]);
+
+        const { rows } = await db.query(
+          `select count(*)::int as n, count(reviewed_by)::int as reviewed,
+                  (select count(*)::int from private.sealed_care_log l where l.emergency_id = $1 and l.action = 'emergency_reviewed') as logged
+             from private.sealed_care_emergency_reviews where emergency_id = $1`,
+          [use.id],
+        );
+
+        expect(rows).toEqual([{ n: 2, reviewed: 2, logged: 2 }]);
+      }));
+
+    it("shows a participant only the item of their own case when the use covers another case too", () =>
+      tx(async () => {
+        const mine = await startCase();
+        await ok("COUN", "start_sealed_care_case", [id.WORKER, "Another"]);
+        await endAccess("COUN");
+        await emergency("OUT");
+        const items = await reviews("LEAD");
+        expect(items).toMatchObject([{ case_id: mine }]);
+        await expect(reviews("SECOND")).resolves.toMatchObject([
+          { case_id: null },
+        ]);
+        await ok("LEAD", "review_sealed_care_emergency", [items[0]?.id, "Ok"]);
+        await expect(reviews("LEAD")).resolves.toEqual([]);
+        await expect(reviews("SECOND")).resolves.toEqual([]);
+      }));
+
+    it("lets a person who took a case over change its people or close it only after somebody reviewed their access", () =>
+      tx(async () => {
+        const caseId = await startCaseWithCounselor();
+        await endAccess("LEAD");
+        await emergency("OUT");
+        await ok("OUT", "take_over_sealed_care_case", [caseId]);
+        await expect(
+          ok("OUT", "sealed_care_case", [caseId, null]),
+        ).resolves.toMatchObject({ standing: "lead", awaits_review: true });
+
+        for (const [fn, args] of [
+          ["set_sealed_care_participant", [id.COUN, null]],
+          ["set_sealed_care_participant", [id.COUN, "carer"]],
+          ["set_sealed_care_participant", [id.SECOND, "carer"]],
+          ["set_sealed_care_case_closed", [true]],
+        ] as const) {
+          await expect(
+            call("OUT", fn, [caseId, ...args]),
+          ).resolves.toMatchObject({ hint: "SEALED_CARE_REVIEW_FIRST" });
+        }
+
+        await ok("OUT", "add_sealed_care_entry", [caseId, "I lead now", null]);
+        const [item] = await reviews("COUN");
+        expect(item).toMatchObject({ case_id: caseId, taken_over: true });
+        await ok("COUN", "review_sealed_care_emergency", [item?.id, "Right"]);
+        await expect(
+          ok("OUT", "sealed_care_case", [caseId, null]),
+        ).resolves.toMatchObject({ awaits_review: false });
+        await ok("OUT", "set_sealed_care_participant", [
+          caseId,
+          id.SECOND,
+          "carer",
+        ]);
+        await ok("OUT", "set_sealed_care_case_closed", [caseId, true]);
       }));
 
     it("lets the person with emergency access take over a case without a live lead, on record and for review", () =>
@@ -1369,6 +1554,202 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback");
         await other.query("rollback");
       }
+    });
+
+    async function done(
+      client: Client,
+      who: Person,
+      fn: string,
+      args: readonly unknown[],
+    ) {
+      const answer = await run(client, id, who, fn, args);
+      expect(answer.code, answer.message).toBeNull();
+
+      return readRow(answer.r);
+    }
+
+    async function caseInAnEmergency() {
+      await db.query("begin");
+
+      const { id: started } = await done(db, "LEAD", "start_sealed_care_case", [
+        id.PLAIN,
+        "Support after a loss",
+      ]);
+
+      await done(db, "LEAD", "set_sealed_care_participant", [
+        started,
+        id.COUN,
+        "counselor",
+      ]);
+
+      const use = await done(db, "SECOND", "start_sealed_care_emergency", [
+        id.PLAIN,
+        REASON,
+      ]);
+
+      await db.query("commit");
+
+      return { sealed: readText(started), use: readText(use.id) };
+    }
+
+    async function whileHeld(
+      hold: () => Promise<object>,
+      ask: () => Promise<Answer>,
+      meanwhile: () => Promise<object> = async () => ({}),
+    ) {
+      await db.query("begin");
+      await other.query("begin");
+      const pid = await waiting(other);
+
+      try {
+        await hold();
+        const asked = ask();
+        await untilBlocked(db, pid);
+        await meanwhile();
+        await db.query("commit");
+        const answer = await asked;
+        await other.query("commit");
+
+        return answer;
+      } finally {
+        await db.query("rollback");
+        await other.query("rollback");
+      }
+    }
+
+    async function openings(sealed: string, who: Person) {
+      const { rows } = await db.query(
+        `select action from private.sealed_care_log
+          where case_id = $1 and actor_user_id = $2 and action like 'case_opened%'
+          order by logged_at, id`,
+        [sealed, id[who]],
+      );
+
+      return readRows(rows).map((row) => row.action);
+    }
+
+    it("does not open a case to a person who was removed while it was opening", async () => {
+      const { sealed } = await caseInAnEmergency();
+
+      const answer = await whileHeld(
+        () =>
+          done(db, "LEAD", "set_sealed_care_participant", [
+            sealed,
+            id.COUN,
+            null,
+          ]),
+        () => run(other, id, "COUN", "sealed_care_case", [sealed, null]),
+      );
+
+      expect(answer).toMatchObject(NOT_FOUND);
+      await expect(openings(sealed, "COUN")).resolves.toEqual([]);
+    });
+
+    it("does not open a case when emergency access ended while it was opening", async () => {
+      const { sealed, use } = await caseInAnEmergency();
+
+      const answer = await whileHeld(
+        async () => {
+          await done(db, "LEAD", "add_sealed_care_entry", [sealed, NOTE, null]);
+          await db.query(
+            "update private.sealed_care_emergencies set ended_at = clock_timestamp() where user_id = $1 and id <> $2 and ended_at is null",
+            [id.SECOND, use],
+          );
+          await done(db, "SECOND", "end_sealed_care_emergency", [use]);
+        },
+        () => run(other, id, "SECOND", "sealed_care_case", [sealed, null]),
+      );
+
+      expect(answer).toMatchObject(NOT_FOUND);
+      await expect(openings(sealed, "SECOND")).resolves.toEqual([]);
+    });
+
+    it("opens a case as what the person is to it after the wait, and logs that", async () => {
+      const { sealed } = await caseInAnEmergency();
+
+      const answer = await whileHeld(
+        () =>
+          done(db, "LEAD", "set_sealed_care_participant", [
+            sealed,
+            id.SECOND,
+            "carer",
+          ]),
+        () => run(other, id, "SECOND", "sealed_care_case", [sealed, null]),
+      );
+
+      expect(answer).toMatchObject({ code: null, r: { standing: "carer" } });
+      await expect(openings(sealed, "SECOND")).resolves.toContain(
+        "case_opened",
+      );
+    });
+
+    it("lets one person review and the other take the case over at the same moment", async () => {
+      const { sealed } = await caseInAnEmergency();
+      await db.query("begin");
+      const { reviews } = await done(db, "COUN", "sealed_care_reviews", []);
+      await db.query("commit");
+
+      const item = readRows(Array.isArray(reviews) ? reviews : []).find(
+        (review) => review.case_id === sealed,
+      );
+
+      await db.query(
+        "update authz.memberships set is_active = false where id = $1",
+        [id.mLEAD],
+      );
+
+      try {
+        const answer = await whileHeld(
+          () =>
+            db.query(
+              "select 1 from private.sealed_care_cases where id = $1 for update",
+              [sealed],
+            ),
+          () =>
+            run(other, id, "COUN", "review_sealed_care_emergency", [
+              item?.id,
+              "Right",
+            ]),
+          () => done(db, "SECOND", "take_over_sealed_care_case", [sealed]),
+        );
+
+        expect(answer).toMatchObject({ code: null, r: { changed: true } });
+
+        const { rows } = await db.query(
+          "select taken_over_at is not null as taken_over, reviewed_by from private.sealed_care_emergency_reviews where id = $1",
+          [item?.id],
+        );
+
+        expect(rows).toEqual([{ taken_over: true, reviewed_by: id.COUN }]);
+      } finally {
+        await db.query(
+          "update authz.memberships set is_active = true where id = $1",
+          [id.mLEAD],
+        );
+      }
+    });
+
+    it("starts one case when the same request arrives twice at the same moment", async () => {
+      const same = { request: randomUUID() };
+      const args = [id.PLAIN, "Sent twice"];
+      let first: Answer | null = null;
+
+      const second = await whileHeld(
+        async () => {
+          first = await run(
+            db,
+            id,
+            "LEAD",
+            "start_sealed_care_case",
+            args,
+            same,
+          );
+        },
+        () => run(other, id, "LEAD", "start_sealed_care_case", args, same),
+      );
+
+      expect(second).toMatchObject({ code: null });
+      expect(second).toEqual(first);
     });
   },
 );

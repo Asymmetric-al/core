@@ -34,6 +34,7 @@ export const POST = withOperation<IdRoute>(
           "start-emergency-access",
           sessionClient.rpc("start_sealed_care_emergency", {
             p_personnel_id: personnelId,
+            p_request_id: input.body.requestId,
             p_reason: input.body.reason,
           }),
           startedEmergencySchema,

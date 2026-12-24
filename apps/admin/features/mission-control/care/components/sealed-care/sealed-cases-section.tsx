@@ -56,12 +56,14 @@ function StartCaseDialog({
       label="What is this case for?"
       hint="A few words, such as “Support after a loss”. Only people on the case see it."
       oneLine
-      problemWith={(purpose) => problemIn(startSealedCaseSchema, { purpose })}
-      failure="The case may not have started. Check the list before you try again."
+      problemWith={(purpose) =>
+        problemIn(startSealedCaseSchema.pick({ purpose: true }), { purpose })
+      }
+      failure="The case may not have started. Your text is kept; try again, and it starts only once."
       submit="Start case"
       submitting="Starting…"
       onSubmit={async (purpose) => {
-        const { id } = await start.mutateAsync(purpose);
+        const { id } = await start.mutateAsync({ purpose });
         router.push(sealedCaseHref(id));
       }}
       onClose={onClose}

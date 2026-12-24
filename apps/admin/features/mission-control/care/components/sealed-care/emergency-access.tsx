@@ -54,13 +54,15 @@ export function EmergencyAccessDialog({
       title="Emergency access"
       label="Why do you need this now?"
       hint={`Write a full sentence, up to ${EMERGENCY_REASON_LIMIT.toLocaleString("en-US")} characters. Leave out names and health details: people who review this may not know them.`}
-      problemWith={(reason) => problemIn(emergencyReasonSchema, { reason })}
+      problemWith={(reason) =>
+        problemIn(emergencyReasonSchema.pick({ reason: true }), { reason })
+      }
       failure="Emergency access may not have started. Your reason is kept; try again."
       submit="Start emergency access"
       submitting="Starting…"
       destructive
       onSubmit={async (reason) => {
-        const { opened } = await start.mutateAsync(reason);
+        const { opened } = await start.mutateAsync({ reason });
 
         if (opened === 0) {
           toast.info(
@@ -77,7 +79,7 @@ export function EmergencyAccessDialog({
       <div className="flex flex-col gap-2">
         <p>
           Use this only when this person needs help now and nobody who already
-          cares for them can be reached.
+          cares for them can be reached. Never use it for your own record.
         </p>
         <ul className="list-disc ps-5 text-start">
           <li>You can read this person’s sealed cases for 24 hours.</li>

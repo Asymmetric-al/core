@@ -1,5 +1,6 @@
 "use client";
 
+import { SEALED_CARE_REVIEW_FIRST } from "@asym/database/sealed-care";
 import type {
   SealedCareCase,
   SealedCareRole,
@@ -282,7 +283,8 @@ function EmergencyViewer({
 }
 
 export function CasePeople({ sealed }: { sealed: SealedCareCase }) {
-  const leads = sealed.standing === "lead";
+  const awaitsReview = sealed.standing === "lead" && sealed.awaits_review;
+  const leads = sealed.standing === "lead" && !awaitsReview;
 
   return (
     <CaseCard
@@ -321,6 +323,9 @@ export function CasePeople({ sealed }: { sealed: SealedCareCase }) {
             />
           ))}
         </ul>
+        {awaitsReview ? (
+          <p className="text-sm">{SEALED_CARE_REVIEW_FIRST}</p>
+        ) : null}
         {leads ? <AddPerson caseId={sealed.id} /> : null}
       </div>
     </CaseCard>

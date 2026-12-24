@@ -47,6 +47,7 @@ export const POST = withOperation<WorkerRoute>(
           "start-sealed-case",
           sessionClient.rpc("start_sealed_care_case", {
             p_personnel_id: personnelId,
+            p_request_id: input.body.requestId,
             p_purpose: input.body.purpose,
           }),
           startedSealedCaseSchema,

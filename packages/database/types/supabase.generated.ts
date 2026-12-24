@@ -18075,6 +18075,7 @@ export type Database = {
           p_case_id: string | null;
           p_content: string | null;
           p_corrects_no: number | null;
+          p_request_id: string | null;
         };
         Returns: Json;
       };
@@ -24462,11 +24463,19 @@ export type Database = {
         Returns: Json;
       };
       start_sealed_care_case: {
-        Args: { p_personnel_id: string | null; p_purpose: string | null };
+        Args: {
+          p_personnel_id: string | null;
+          p_purpose: string | null;
+          p_request_id: string | null;
+        };
         Returns: Json;
       };
       start_sealed_care_emergency: {
-        Args: { p_personnel_id: string | null; p_reason: string | null };
+        Args: {
+          p_personnel_id: string | null;
+          p_reason: string | null;
+          p_request_id: string | null;
+        };
         Returns: Json;
       };
       stash_protected_landing_session: {

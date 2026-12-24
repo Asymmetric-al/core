@@ -1,3 +1,4 @@
+import { SEALED_CARE_REVIEW_FIRST } from "@asym/database/sealed-care";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -62,6 +63,18 @@ const REFUSALS = new Map<string, Refusal>([
       status: 409,
       error:
         "This case has a lead with Member Care access. Ask them to add you.",
+    },
+  ],
+  [
+    "SEALED_CARE_REVIEW_FIRST",
+    { status: 409, error: SEALED_CARE_REVIEW_FIRST },
+  ],
+  [
+    "SEALED_CARE_REQUEST_REUSED",
+    {
+      status: 409,
+      error:
+        "This was already sent with other words. Reload the page and check what is saved before you try again.",
     },
   ],
 ]);

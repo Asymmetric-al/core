@@ -15,10 +15,10 @@
 -- 2. Every read and command is a tenant_guard function for a signed-in person
 --    whose selected assignment holds care.access, with a public wrapper.
 --    Being on a case counts only while the person holds live Member Care
---    access, and never when the case is about that person.
+--    access, and never when their login is linked to the worker's record.
 -- 3. Lock order, as in 20261124010100: the tenant, memberships, the worker, the
---    case, then the emergency rows. A command decides whether the caller may
---    know the case before it waits for a lock on it, and again after.
+--    case, then the emergency rows. A command and a read decide whether the
+--    caller may know the case before they wait for it, and again after.
 -- 4. Emergency access covers the worker's cases that exist when it starts, for
 --    24 hours (Phase 10 A7), and needs a fresh staff proof.
 -- 5. private.import_person_touch on both tables that name a worker, as on every
@@ -48,11 +48,13 @@ CREATE TABLE private.sealed_care_cases (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   missionary_id UUID NOT NULL,
+  request_id UUID NOT NULL,
   purpose TEXT NOT NULL,
   created_by UUID NOT NULL REFERENCES auth.users (id) ON DELETE RESTRICT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   closed_at TIMESTAMPTZ,
   CONSTRAINT sealed_care_cases_tenant_id_id_key UNIQUE (tenant_id, id),
+  CONSTRAINT sealed_care_cases_request_key UNIQUE (tenant_id, created_by, request_id),
   CONSTRAINT sealed_care_cases_worker_same_tenant_fk
     FOREIGN KEY (tenant_id, missionary_id)
     REFERENCES public.missionaries (tenant_id, id) ON DELETE RESTRICT,
@@ -100,6 +102,7 @@ CREATE TABLE private.sealed_care_entries (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   case_id UUID NOT NULL,
+  request_id UUID NOT NULL,
   entry_no INTEGER NOT NULL,
   corrects_no INTEGER,
   author_user_id UUID NOT NULL REFERENCES auth.users (id) ON DELETE RESTRICT,
@@ -107,6 +110,7 @@ CREATE TABLE private.sealed_care_entries (
   content TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   CONSTRAINT sealed_care_entries_case_no_key UNIQUE (tenant_id, case_id, entry_no),
+  CONSTRAINT sealed_care_entries_request_key UNIQUE (tenant_id, case_id, request_id),
   CONSTRAINT sealed_care_entries_case_same_tenant_fk
     FOREIGN KEY (tenant_id, case_id)
     REFERENCES private.sealed_care_cases (tenant_id, id) ON DELETE RESTRICT,
@@ -129,11 +133,13 @@ CREATE TABLE private.sealed_care_emergencies (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   missionary_id UUID NOT NULL,
   user_id UUID NOT NULL REFERENCES auth.users (id) ON DELETE RESTRICT,
+  request_id UUID NOT NULL,
   reason TEXT NOT NULL,
   started_at TIMESTAMPTZ NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL,
   ended_at TIMESTAMPTZ,
   CONSTRAINT sealed_care_emergencies_tenant_id_id_key UNIQUE (tenant_id, id),
+  CONSTRAINT sealed_care_emergencies_request_key UNIQUE (tenant_id, user_id, request_id),
   CONSTRAINT sealed_care_emergencies_worker_same_tenant_fk
     FOREIGN KEY (tenant_id, missionary_id)
     REFERENCES public.missionaries (tenant_id, id) ON DELETE RESTRICT,
@@ -310,7 +316,7 @@ CREATE TRIGGER import_person_touch_missionary_id
   EXECUTE FUNCTION private.import_person_touch('worker', 'missionary_id', 'refuse');
 
 -- 2. Whether a login is the worker. It runs as its owner, so that no row
--- policy can hide a link and let a person into a case about themselves.
+-- policy can hide a link between a login and the worker's record.
 
 CREATE FUNCTION private.care_worker_is_user(
   p_tenant_id UUID,
@@ -339,7 +345,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION private.care_worker_is_user(UUID, UUID, UUID) IS
-  'Whether a login belongs to this worker (AL-2899), so that nobody is on a sealed case about themselves. Answers true, which refuses, for a tenant other than the one the guard set. EXECUTE for tenant_guard only.';
+  'Whether a login is linked to this worker (AL-2899). A linked login is never on a sealed case about the worker. Answers true, which refuses, for a tenant other than the one the guard set. EXECUTE for tenant_guard only.';
 
 ALTER FUNCTION private.care_worker_is_user(UUID, UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.care_worker_is_user(UUID, UUID, UUID)
@@ -371,7 +377,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION tenant_guard.sealed_care_person_is_live(UUID, UUID, UUID) IS
-  'Whether this person may be on a sealed case about this worker now: live Member Care access, and not the worker (AL-2899).';
+  'Whether this person may be on a sealed case about this worker now: live Member Care access, and a login that is not linked to the worker (AL-2899).';
 ALTER FUNCTION tenant_guard.sealed_care_person_is_live(UUID, UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.sealed_care_person_is_live(UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -524,6 +530,37 @@ REVOKE ALL ON FUNCTION tenant_guard.sealed_care_review_audience(UUID, UUID, UUID
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_review_audience(UUID, UUID, UUID) TO tenant_guard;
 
+CREATE FUNCTION tenant_guard.sealed_care_awaits_review(
+  p_tenant_id UUID,
+  p_case_id UUID,
+  p_user_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM private.sealed_care_emergency_reviews AS r
+      JOIN private.sealed_care_emergencies AS e
+        ON e.tenant_id = r.tenant_id
+       AND e.id = r.emergency_id
+     WHERE r.tenant_id = p_tenant_id
+       AND r.case_id = p_case_id
+       AND r.reviewed_at IS NULL
+       AND e.user_id = p_user_id
+  );
+$$;
+
+COMMENT ON FUNCTION tenant_guard.sealed_care_awaits_review(UUID, UUID, UUID) IS
+  'Whether a use of emergency access by this person to this sealed case still waits for its review (AL-2899). Until then they change neither its people nor close it.';
+ALTER FUNCTION tenant_guard.sealed_care_awaits_review(UUID, UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.sealed_care_awaits_review(UUID, UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_awaits_review(UUID, UUID, UUID) TO tenant_guard;
+
 CREATE FUNCTION tenant_guard.lock_sealed_care_case(
   p_tenant_id UUID,
   p_case_id UUID,
@@ -663,30 +700,38 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_standing TEXT;
   v_emergency_id UUID;
+  v_opening TEXT;
+  v_logged TEXT;
   v_answer JSONB;
   v_entries JSONB;
   v_next INTEGER;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'care.access');
-  v_standing := tenant_guard.sealed_care_standing(v_ctx.tenant_id, p_case_id, v_ctx.actor_id);
-  IF v_standing IS NULL THEN
-    RAISE EXCEPTION 'Not found' USING ERRCODE = 'P0002';
-  END IF;
+  LOOP
+    v_standing := tenant_guard.sealed_care_standing(v_ctx.tenant_id, p_case_id, v_ctx.actor_id);
+    v_emergency_id := tenant_guard.sealed_care_open_emergency(v_ctx.tenant_id, p_case_id, v_ctx.actor_id);
+    IF v_standing IS NULL OR (v_standing = 'emergency' AND v_emergency_id IS NULL) THEN
+      RAISE EXCEPTION 'Not found' USING ERRCODE = 'P0002';
+    END IF;
 
-  v_emergency_id := tenant_guard.sealed_care_open_emergency(v_ctx.tenant_id, p_case_id, v_ctx.actor_id);
+    v_opening := CASE WHEN v_standing = 'emergency' THEN v_emergency_id::TEXT ELSE 'participant' END;
+    EXIT WHEN v_opening = v_logged;
 
-  IF v_standing = 'emergency' THEN
-    INSERT INTO private.sealed_care_log (tenant_id, case_id, emergency_id, actor_user_id, action)
-    VALUES (v_ctx.tenant_id, p_case_id, v_emergency_id, v_ctx.actor_id, 'case_opened_in_emergency');
-  ELSE
-    INSERT INTO private.sealed_care_log (tenant_id, case_id, actor_user_id, action, opened_on)
-    VALUES (
-      v_ctx.tenant_id, p_case_id, v_ctx.actor_id, 'case_opened',
-      (pg_catalog.clock_timestamp() AT TIME ZONE 'UTC')::DATE
-    )
-    ON CONFLICT (tenant_id, case_id, actor_user_id, opened_on) WHERE opened_on IS NOT NULL
-    DO NOTHING;
-  END IF;
+    IF v_standing = 'emergency' THEN
+      INSERT INTO private.sealed_care_log (tenant_id, case_id, emergency_id, actor_user_id, action)
+      VALUES (v_ctx.tenant_id, p_case_id, v_emergency_id, v_ctx.actor_id, 'case_opened_in_emergency');
+    ELSE
+      INSERT INTO private.sealed_care_log (tenant_id, case_id, actor_user_id, action, opened_on)
+      VALUES (
+        v_ctx.tenant_id, p_case_id, v_ctx.actor_id, 'case_opened',
+        (pg_catalog.clock_timestamp() AT TIME ZONE 'UTC')::DATE
+      )
+      ON CONFLICT (tenant_id, case_id, actor_user_id, opened_on) WHERE opened_on IS NOT NULL
+      DO NOTHING;
+    END IF;
+
+    v_logged := v_opening;
+  END LOOP;
 
   SELECT COALESCE(pg_catalog.jsonb_agg(
            pg_catalog.jsonb_build_object(
@@ -720,6 +765,7 @@ BEGIN
            'can_take_over', v_emergency_id IS NOT NULL
              AND v_standing = 'emergency'
              AND NOT tenant_guard.sealed_care_has_live_participant(c.tenant_id, c.id, NULL, 'lead'),
+           'awaits_review', tenant_guard.sealed_care_awaits_review(c.tenant_id, c.id, v_ctx.actor_id),
            'emergency', (
              SELECT pg_catalog.jsonb_build_object('id', e.id, 'expires_at', e.expires_at)
                FROM private.sealed_care_emergencies AS e
@@ -767,7 +813,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.sealed_care_case(UUID, UUID, INTEGER) IS
-  'One sealed case for somebody it exists for: who can see it and a page of its entries (AL-2899). Records the opening. Anybody else gets the answer of an unknown id.';
+  'One sealed case for somebody it exists for: who can see it and a page of its entries (AL-2899). Records the opening, and decides again after that write, which can wait. Anybody else gets the answer of an unknown id.';
 REVOKE ALL ON FUNCTION tenant_guard.sealed_care_case(UUID, UUID, INTEGER)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_case(UUID, UUID, INTEGER) TO authenticated;
@@ -881,7 +927,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.sealed_care_people(UUID, UUID) IS
-  'The people a lead can add to a sealed case: live Member Care access, not on it yet, and not the worker (AL-2899).';
+  'The people a lead can add to a sealed case: live Member Care access, not on it yet, and a login that is not linked to the worker (AL-2899).';
 REVOKE ALL ON FUNCTION tenant_guard.sealed_care_people(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_people(UUID, UUID) TO authenticated;
@@ -914,25 +960,47 @@ BEGIN
          ), '[]'::JSONB)
     INTO v_items
     FROM (
-      SELECT r.id, r.case_id, r.taken_over_at, c.purpose,
-             e.user_id, e.reason, e.started_at, e.expires_at, e.ended_at,
-             tenant_guard.sealed_care_review_audience(r.tenant_id, r.id, v_ctx.actor_id) AS audience
-        FROM private.sealed_care_emergency_reviews AS r
-        JOIN private.sealed_care_emergencies AS e
-          ON e.tenant_id = r.tenant_id AND e.id = r.emergency_id
-        LEFT JOIN private.sealed_care_cases AS c
-          ON c.tenant_id = r.tenant_id AND c.id = r.case_id
-       WHERE r.tenant_id = v_ctx.tenant_id
-         AND r.reviewed_at IS NULL
-    ) AS item
-   WHERE item.audience IS NOT NULL;
+      SELECT DISTINCT ON (told.emergency_id, told.own_case_id) told.*
+        FROM (
+          SELECT r.id, r.emergency_id, r.case_id, r.taken_over_at, c.purpose,
+                 e.user_id, e.reason, e.started_at, e.expires_at, e.ended_at,
+                 who.audience,
+                 CASE WHEN who.audience = 'participant' THEN r.case_id END AS own_case_id
+            FROM private.sealed_care_emergency_reviews AS r
+            JOIN private.sealed_care_emergencies AS e
+              ON e.tenant_id = r.tenant_id AND e.id = r.emergency_id
+            LEFT JOIN private.sealed_care_cases AS c
+              ON c.tenant_id = r.tenant_id AND c.id = r.case_id
+           CROSS JOIN LATERAL (
+             SELECT tenant_guard.sealed_care_review_audience(r.tenant_id, r.id, v_ctx.actor_id) AS audience
+           ) AS who
+           WHERE r.tenant_id = v_ctx.tenant_id
+             AND r.reviewed_at IS NULL
+        ) AS told
+       WHERE told.audience = 'participant'
+          OR (
+            told.audience = 'carer'
+            AND NOT EXISTS (
+              SELECT 1
+                FROM private.sealed_care_emergency_reviews AS covered
+                JOIN private.sealed_care_participants AS pt
+                  ON pt.tenant_id = covered.tenant_id
+                 AND pt.case_id = covered.case_id
+               WHERE covered.tenant_id = v_ctx.tenant_id
+                 AND covered.emergency_id = told.emergency_id
+                 AND pt.user_id = v_ctx.actor_id
+                 AND pt.left_at IS NULL
+            )
+          )
+       ORDER BY told.emergency_id, told.own_case_id, told.id
+    ) AS item;
 
   RETURN pg_catalog.jsonb_build_object('reviews', v_items);
 END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.sealed_care_reviews(UUID) IS
-  'The uses of emergency access the caller has to review (AL-2899). A carer who is not on the case sees who, when and why, and neither the worker nor whether there is a case.';
+  'The uses of emergency access the caller has to review (AL-2899). A carer who is on none of the cases sees one item for each use, with who, when and why, and neither the worker nor whether there is a case. A participant sees the items of their own cases only.';
 REVOKE ALL ON FUNCTION tenant_guard.sealed_care_reviews(UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_reviews(UUID) TO authenticated;
@@ -940,6 +1008,7 @@ GRANT EXECUTE ON FUNCTION tenant_guard.sealed_care_reviews(UUID) TO authenticate
 CREATE FUNCTION tenant_guard.start_sealed_care_case(
   p_tenant_id UUID,
   p_personnel_id UUID,
+  p_request_id UUID,
   p_purpose TEXT
 )
 RETURNS JSONB
@@ -955,6 +1024,10 @@ DECLARE
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'care.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'care.access');
+
+  IF p_request_id IS NULL THEN
+    RAISE EXCEPTION 'A request id is required' USING ERRCODE = '22023';
+  END IF;
 
   v_purpose := pg_catalog.btrim(pg_catalog.regexp_replace(COALESCE(p_purpose, ''), '[[:space:]]+', ' ', 'g'));
   IF pg_catalog.char_length(v_purpose) NOT BETWEEN 1 AND 200 THEN
@@ -974,9 +1047,26 @@ BEGIN
       USING ERRCODE = '55000', HINT = 'SEALED_CARE_OWN_RECORD';
   END IF;
 
-  INSERT INTO private.sealed_care_cases (tenant_id, missionary_id, purpose, created_by)
-  VALUES (v_ctx.tenant_id, p_personnel_id, v_purpose, v_ctx.actor_id)
+  INSERT INTO private.sealed_care_cases (tenant_id, missionary_id, request_id, purpose, created_by)
+  VALUES (v_ctx.tenant_id, p_personnel_id, p_request_id, v_purpose, v_ctx.actor_id)
+  ON CONFLICT (tenant_id, created_by, request_id) DO NOTHING
   RETURNING id INTO v_id;
+
+  IF v_id IS NULL THEN
+    SELECT c.id INTO v_id
+      FROM private.sealed_care_cases AS c
+     WHERE c.tenant_id = v_ctx.tenant_id
+       AND c.created_by = v_ctx.actor_id
+       AND c.request_id = p_request_id
+       AND c.missionary_id = p_personnel_id
+       AND c.purpose = v_purpose;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'This request id was used for something else'
+        USING ERRCODE = '55000', HINT = 'SEALED_CARE_REQUEST_REUSED';
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object('id', v_id);
+  END IF;
 
   INSERT INTO private.sealed_care_participants (tenant_id, case_id, user_id, care_role, added_by)
   VALUES (v_ctx.tenant_id, v_id, v_ctx.actor_id, 'lead', v_ctx.actor_id);
@@ -988,15 +1078,16 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION tenant_guard.start_sealed_care_case(UUID, UUID, TEXT) IS
-  'Human command (AL-2899): starts a sealed case about a worker with the caller as its first lead. Refuses the callers own record.';
-REVOKE ALL ON FUNCTION tenant_guard.start_sealed_care_case(UUID, UUID, TEXT)
+COMMENT ON FUNCTION tenant_guard.start_sealed_care_case(UUID, UUID, UUID, TEXT) IS
+  'Human command (AL-2899): starts a sealed case about a worker with the caller as its first lead. The same request again answers with that case. Refuses a login that is linked to the worker.';
+REVOKE ALL ON FUNCTION tenant_guard.start_sealed_care_case(UUID, UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.start_sealed_care_case(UUID, UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.start_sealed_care_case(UUID, UUID, UUID, TEXT) TO authenticated;
 
 CREATE FUNCTION tenant_guard.add_sealed_care_entry(
   p_tenant_id UUID,
   p_case_id UUID,
+  p_request_id UUID,
   p_content TEXT,
   p_corrects_no INTEGER
 )
@@ -1010,10 +1101,15 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_content TEXT;
   v_standing TEXT;
+  v_saved RECORD;
   v_no INTEGER;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'care.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'care.access');
+
+  IF p_request_id IS NULL THEN
+    RAISE EXCEPTION 'A request id is required' USING ERRCODE = '22023';
+  END IF;
 
   v_content := pg_catalog.regexp_replace(COALESCE(p_content, ''), '^[[:space:]]+|[[:space:]]+$', '', 'g');
   IF pg_catalog.char_length(v_content) NOT BETWEEN 1 AND 20000 THEN
@@ -1024,6 +1120,22 @@ BEGIN
   IF v_standing = 'emergency' THEN
     RAISE EXCEPTION 'Emergency access is read only'
       USING ERRCODE = '55000', HINT = 'SEALED_CARE_READ_ONLY';
+  END IF;
+
+  SELECT en.entry_no, en.corrects_no, en.author_user_id, en.content INTO v_saved
+    FROM private.sealed_care_entries AS en
+   WHERE en.tenant_id = v_ctx.tenant_id
+     AND en.case_id = p_case_id
+     AND en.request_id = p_request_id;
+  IF FOUND THEN
+    IF v_saved.author_user_id <> v_ctx.actor_id
+       OR v_saved.content <> v_content
+       OR v_saved.corrects_no IS DISTINCT FROM p_corrects_no THEN
+      RAISE EXCEPTION 'This request id was used for something else'
+        USING ERRCODE = '55000', HINT = 'SEALED_CARE_REQUEST_REUSED';
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object('entry_no', v_saved.entry_no);
   END IF;
 
   IF EXISTS (
@@ -1046,10 +1158,10 @@ BEGIN
    WHERE en.tenant_id = v_ctx.tenant_id AND en.case_id = p_case_id;
 
   INSERT INTO private.sealed_care_entries (
-    tenant_id, case_id, entry_no, corrects_no, author_user_id, author_name_snapshot, content
+    tenant_id, case_id, request_id, entry_no, corrects_no, author_user_id, author_name_snapshot, content
   )
   VALUES (
-    v_ctx.tenant_id, p_case_id, v_no, p_corrects_no, v_ctx.actor_id,
+    v_ctx.tenant_id, p_case_id, p_request_id, v_no, p_corrects_no, v_ctx.actor_id,
     private.profile_display_name(v_ctx.actor_id), v_content
   );
 
@@ -1060,11 +1172,11 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION tenant_guard.add_sealed_care_entry(UUID, UUID, TEXT, INTEGER) IS
-  'Human command (AL-2899): a participant adds a note to an open sealed case, or a note that corrects an earlier one. Nothing changes or deletes a note.';
-REVOKE ALL ON FUNCTION tenant_guard.add_sealed_care_entry(UUID, UUID, TEXT, INTEGER)
+COMMENT ON FUNCTION tenant_guard.add_sealed_care_entry(UUID, UUID, UUID, TEXT, INTEGER) IS
+  'Human command (AL-2899): a participant adds a note to an open sealed case, or a note that corrects an earlier one. The same request again answers with the saved note. Nothing changes or deletes a note.';
+REVOKE ALL ON FUNCTION tenant_guard.add_sealed_care_entry(UUID, UUID, UUID, TEXT, INTEGER)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.add_sealed_care_entry(UUID, UUID, TEXT, INTEGER) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.add_sealed_care_entry(UUID, UUID, UUID, TEXT, INTEGER) TO authenticated;
 
 CREATE FUNCTION tenant_guard.set_sealed_care_participant(
   p_tenant_id UUID,
@@ -1107,6 +1219,11 @@ BEGIN
   IF v_standing <> 'lead' THEN
     RAISE EXCEPTION 'Only a lead of this case can do this'
       USING ERRCODE = '55000', HINT = 'SEALED_CARE_LEAD_ONLY';
+  END IF;
+
+  IF tenant_guard.sealed_care_awaits_review(v_ctx.tenant_id, p_case_id, v_ctx.actor_id) THEN
+    RAISE EXCEPTION 'Your emergency access to this case waits for its review'
+      USING ERRCODE = '55000', HINT = 'SEALED_CARE_REVIEW_FIRST';
   END IF;
 
   SELECT pt.id, pt.care_role INTO v_current
@@ -1165,7 +1282,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.set_sealed_care_participant(UUID, UUID, UUID, TEXT) IS
-  'Human command (AL-2899): a lead adds a person to a sealed case, changes their care role, or removes them with a NULL role. One lead with live access always stays.';
+  'Human command (AL-2899): a lead adds a person to a sealed case, changes their care role, or removes them with a NULL role. One lead with live access always stays. A lead whose own emergency access to the case waits for its review can change nobody.';
 REVOKE ALL ON FUNCTION tenant_guard.set_sealed_care_participant(UUID, UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.set_sealed_care_participant(UUID, UUID, UUID, TEXT) TO authenticated;
@@ -1199,6 +1316,11 @@ BEGIN
       USING ERRCODE = '55000', HINT = 'SEALED_CARE_LEAD_ONLY';
   END IF;
 
+  IF p_closed AND tenant_guard.sealed_care_awaits_review(v_ctx.tenant_id, p_case_id, v_ctx.actor_id) THEN
+    RAISE EXCEPTION 'Your emergency access to this case waits for its review'
+      USING ERRCODE = '55000', HINT = 'SEALED_CARE_REVIEW_FIRST';
+  END IF;
+
   SELECT c.closed_at IS NOT NULL INTO v_closed
     FROM private.sealed_care_cases AS c
    WHERE c.tenant_id = v_ctx.tenant_id AND c.id = p_case_id;
@@ -1221,7 +1343,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.set_sealed_care_case_closed(UUID, UUID, BOOLEAN) IS
-  'Human command (AL-2899): a lead closes or reopens a sealed case. A closed case stays sealed and takes no new notes.';
+  'Human command (AL-2899): a lead closes or reopens a sealed case. A closed case stays sealed and takes no new notes. A lead whose own emergency access to the case waits for its review cannot close it.';
 REVOKE ALL ON FUNCTION tenant_guard.set_sealed_care_case_closed(UUID, UUID, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.set_sealed_care_case_closed(UUID, UUID, BOOLEAN) TO authenticated;
@@ -1229,6 +1351,7 @@ GRANT EXECUTE ON FUNCTION tenant_guard.set_sealed_care_case_closed(UUID, UUID, B
 CREATE FUNCTION tenant_guard.start_sealed_care_emergency(
   p_tenant_id UUID,
   p_personnel_id UUID,
+  p_request_id UUID,
   p_reason TEXT
 )
 RETURNS JSONB
@@ -1247,6 +1370,10 @@ BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'care.access');
   PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'care.access');
+
+  IF p_request_id IS NULL THEN
+    RAISE EXCEPTION 'A request id is required' USING ERRCODE = '22023';
+  END IF;
 
   v_reason := pg_catalog.btrim(pg_catalog.regexp_replace(COALESCE(pg_catalog.normalize(p_reason), ''), '[[:space:]]+', ' ', 'g'));
   IF pg_catalog.char_length(v_reason) > 1000
@@ -1270,12 +1397,39 @@ BEGIN
   v_now := pg_catalog.clock_timestamp();
 
   INSERT INTO private.sealed_care_emergencies (
-    tenant_id, missionary_id, user_id, reason, started_at, expires_at
+    tenant_id, missionary_id, user_id, request_id, reason, started_at, expires_at
   )
   VALUES (
-    v_ctx.tenant_id, p_personnel_id, v_ctx.actor_id, v_reason, v_now, v_now + INTERVAL '24 hours'
+    v_ctx.tenant_id, p_personnel_id, v_ctx.actor_id, p_request_id, v_reason, v_now, v_now + INTERVAL '24 hours'
   )
+  ON CONFLICT (tenant_id, user_id, request_id) DO NOTHING
   RETURNING id INTO v_id;
+
+  IF v_id IS NULL THEN
+    SELECT e.id, e.started_at,
+           (
+             SELECT pg_catalog.count(r.case_id)
+               FROM private.sealed_care_emergency_reviews AS r
+              WHERE r.tenant_id = e.tenant_id AND r.emergency_id = e.id
+           )
+      INTO v_id, v_now, v_opened
+      FROM private.sealed_care_emergencies AS e
+     WHERE e.tenant_id = v_ctx.tenant_id
+       AND e.user_id = v_ctx.actor_id
+       AND e.request_id = p_request_id
+       AND e.missionary_id = p_personnel_id
+       AND e.reason = v_reason;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'This request id was used for something else'
+        USING ERRCODE = '55000', HINT = 'SEALED_CARE_REQUEST_REUSED';
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object(
+      'id', v_id,
+      'expires_at', v_now + INTERVAL '24 hours',
+      'opened', v_opened
+    );
+  END IF;
 
   INSERT INTO private.sealed_care_emergency_reviews (tenant_id, emergency_id, case_id)
   SELECT c.tenant_id, v_id, c.id
@@ -1310,11 +1464,11 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION tenant_guard.start_sealed_care_emergency(UUID, UUID, TEXT) IS
-  'Human command (AL-2899): opens the sealed cases of one worker that the caller is not on, read only and for 24 hours. Needs a fresh staff proof and a reason in a full sentence. Records the use and leaves an open review in the same transaction, also when there is no case.';
-REVOKE ALL ON FUNCTION tenant_guard.start_sealed_care_emergency(UUID, UUID, TEXT)
+COMMENT ON FUNCTION tenant_guard.start_sealed_care_emergency(UUID, UUID, UUID, TEXT) IS
+  'Human command (AL-2899): opens the sealed cases of one worker that the caller is not on, read only and for 24 hours. Needs a fresh staff proof and a reason in a full sentence. Records the use and leaves an open review in the same transaction, also when there is no case. The same request again answers with that use.';
+REVOKE ALL ON FUNCTION tenant_guard.start_sealed_care_emergency(UUID, UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.start_sealed_care_emergency(UUID, UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.start_sealed_care_emergency(UUID, UUID, UUID, TEXT) TO authenticated;
 
 CREATE FUNCTION tenant_guard.end_sealed_care_emergency(
   p_tenant_id UUID,
@@ -1422,7 +1576,7 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_note TEXT;
-  v_review RECORD;
+  v_review_ids UUID[];
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'care.access');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'care.access');
@@ -1436,30 +1590,65 @@ BEGIN
     RAISE EXCEPTION 'Not found' USING ERRCODE = 'P0002';
   END IF;
 
-  SELECT r.case_id, r.emergency_id INTO v_review
-    FROM private.sealed_care_emergency_reviews AS r
-   WHERE r.tenant_id = v_ctx.tenant_id AND r.id = p_review_id
-     FOR UPDATE OF r;
+  v_review_ids := ARRAY(
+    SELECT r.id
+      FROM private.sealed_care_emergency_reviews AS r
+     WHERE r.tenant_id = v_ctx.tenant_id
+       AND r.emergency_id = (
+         SELECT asked.emergency_id
+           FROM private.sealed_care_emergency_reviews AS asked
+          WHERE asked.tenant_id = v_ctx.tenant_id AND asked.id = p_review_id
+       )
+       AND (
+         r.id = p_review_id
+         OR tenant_guard.sealed_care_review_audience(r.tenant_id, r.id, v_ctx.actor_id) = 'carer'
+       )
+  );
+
+  PERFORM 1
+     FROM private.sealed_care_cases AS c
+    WHERE c.tenant_id = v_ctx.tenant_id
+      AND c.id IN (
+        SELECT r.case_id
+          FROM private.sealed_care_emergency_reviews AS r
+         WHERE r.tenant_id = v_ctx.tenant_id AND r.id = ANY (v_review_ids)
+      )
+    ORDER BY c.id
+      FOR KEY SHARE OF c;
+
+  PERFORM 1
+     FROM private.sealed_care_emergency_reviews AS r
+    WHERE r.tenant_id = v_ctx.tenant_id AND r.id = ANY (v_review_ids)
+    ORDER BY r.id
+      FOR UPDATE;
 
   IF tenant_guard.sealed_care_review_audience(v_ctx.tenant_id, p_review_id, v_ctx.actor_id) IS NULL THEN
     RAISE EXCEPTION 'Not found' USING ERRCODE = 'P0002';
   END IF;
 
-  UPDATE private.sealed_care_emergency_reviews AS r
-     SET reviewed_at = pg_catalog.clock_timestamp(),
-         reviewed_by = v_ctx.actor_id,
-         review_note = v_note
-   WHERE r.tenant_id = v_ctx.tenant_id AND r.id = p_review_id;
-
+  WITH settled AS (
+    UPDATE private.sealed_care_emergency_reviews AS r
+       SET reviewed_at = pg_catalog.clock_timestamp(),
+           reviewed_by = v_ctx.actor_id,
+           review_note = v_note
+     WHERE r.tenant_id = v_ctx.tenant_id
+       AND r.id = ANY (v_review_ids)
+       AND (
+         r.id = p_review_id
+         OR tenant_guard.sealed_care_review_audience(r.tenant_id, r.id, v_ctx.actor_id) = 'carer'
+       )
+    RETURNING r.tenant_id, r.case_id, r.emergency_id
+  )
   INSERT INTO private.sealed_care_log (tenant_id, case_id, emergency_id, actor_user_id, action)
-  VALUES (v_ctx.tenant_id, v_review.case_id, v_review.emergency_id, v_ctx.actor_id, 'emergency_reviewed');
+  SELECT settled.tenant_id, settled.case_id, settled.emergency_id, v_ctx.actor_id, 'emergency_reviewed'
+    FROM settled;
 
   RETURN pg_catalog.jsonb_build_object('changed', true);
 END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.review_sealed_care_emergency(UUID, UUID, TEXT) IS
-  'Human command (AL-2899): a participant, or another carer when no other participant is left, marks a use of emergency access as reviewed with a note. Never the person who used it.';
+  'Human command (AL-2899): a participant, or another carer when no other participant is left, marks a use of emergency access as reviewed with a note. The review also settles the cases of that use which have no other participant left. Never the person who used it.';
 REVOKE ALL ON FUNCTION tenant_guard.review_sealed_care_emergency(UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.review_sealed_care_emergency(UUID, UUID, TEXT) TO authenticated;
@@ -1562,6 +1751,7 @@ GRANT EXECUTE ON FUNCTION public.sealed_care_reviews() TO authenticated;
 
 CREATE FUNCTION public.start_sealed_care_case(
   p_personnel_id UUID,
+  p_request_id UUID,
   p_purpose TEXT
 )
 RETURNS JSONB
@@ -1570,17 +1760,18 @@ VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.start_sealed_care_case(authz.current_tenant_id(), p_personnel_id, p_purpose);
+  SELECT tenant_guard.start_sealed_care_case(authz.current_tenant_id(), p_personnel_id, p_request_id, p_purpose);
 $$;
-COMMENT ON FUNCTION public.start_sealed_care_case(UUID, TEXT) IS
+COMMENT ON FUNCTION public.start_sealed_care_case(UUID, UUID, TEXT) IS
   'Wrapper of tenant_guard.start_sealed_care_case for the Data API (AL-2899). Runs as the caller; EXECUTE for authenticated only.';
-ALTER FUNCTION public.start_sealed_care_case(UUID, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.start_sealed_care_case(UUID, TEXT)
+ALTER FUNCTION public.start_sealed_care_case(UUID, UUID, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.start_sealed_care_case(UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.start_sealed_care_case(UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.start_sealed_care_case(UUID, UUID, TEXT) TO authenticated;
 
 CREATE FUNCTION public.add_sealed_care_entry(
   p_case_id UUID,
+  p_request_id UUID,
   p_content TEXT,
   p_corrects_no INTEGER
 )
@@ -1590,14 +1781,14 @@ VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.add_sealed_care_entry(authz.current_tenant_id(), p_case_id, p_content, p_corrects_no);
+  SELECT tenant_guard.add_sealed_care_entry(authz.current_tenant_id(), p_case_id, p_request_id, p_content, p_corrects_no);
 $$;
-COMMENT ON FUNCTION public.add_sealed_care_entry(UUID, TEXT, INTEGER) IS
+COMMENT ON FUNCTION public.add_sealed_care_entry(UUID, UUID, TEXT, INTEGER) IS
   'Wrapper of tenant_guard.add_sealed_care_entry for the Data API (AL-2899). Runs as the caller; EXECUTE for authenticated only.';
-ALTER FUNCTION public.add_sealed_care_entry(UUID, TEXT, INTEGER) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.add_sealed_care_entry(UUID, TEXT, INTEGER)
+ALTER FUNCTION public.add_sealed_care_entry(UUID, UUID, TEXT, INTEGER) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.add_sealed_care_entry(UUID, UUID, TEXT, INTEGER)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.add_sealed_care_entry(UUID, TEXT, INTEGER) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.add_sealed_care_entry(UUID, UUID, TEXT, INTEGER) TO authenticated;
 
 CREATE FUNCTION public.set_sealed_care_participant(
   p_case_id UUID,
@@ -1640,6 +1831,7 @@ GRANT EXECUTE ON FUNCTION public.set_sealed_care_case_closed(UUID, BOOLEAN) TO a
 
 CREATE FUNCTION public.start_sealed_care_emergency(
   p_personnel_id UUID,
+  p_request_id UUID,
   p_reason TEXT
 )
 RETURNS JSONB
@@ -1648,14 +1840,14 @@ VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.start_sealed_care_emergency(authz.current_tenant_id(), p_personnel_id, p_reason);
+  SELECT tenant_guard.start_sealed_care_emergency(authz.current_tenant_id(), p_personnel_id, p_request_id, p_reason);
 $$;
-COMMENT ON FUNCTION public.start_sealed_care_emergency(UUID, TEXT) IS
+COMMENT ON FUNCTION public.start_sealed_care_emergency(UUID, UUID, TEXT) IS
   'Wrapper of tenant_guard.start_sealed_care_emergency for the Data API (AL-2899). Runs as the caller; EXECUTE for authenticated only.';
-ALTER FUNCTION public.start_sealed_care_emergency(UUID, TEXT) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.start_sealed_care_emergency(UUID, TEXT)
+ALTER FUNCTION public.start_sealed_care_emergency(UUID, UUID, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.start_sealed_care_emergency(UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.start_sealed_care_emergency(UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.start_sealed_care_emergency(UUID, UUID, TEXT) TO authenticated;
 
 CREATE FUNCTION public.end_sealed_care_emergency(
   p_emergency_id UUID

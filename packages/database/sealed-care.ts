@@ -14,6 +14,7 @@ export const EMERGENCY_REVIEW_NOTE_LIMIT = 1000;
 
 const careRoleSchema = z.enum(SEALED_CARE_STANDINGS);
 const moment = z.iso.datetime({ offset: true });
+const requestId = z.guid("Send this again from the page.");
 
 function writtenText(limit: number, missing: string) {
   return z
@@ -29,11 +30,16 @@ export function emergencyReasonLetters(reason: string): number {
   return reason.normalize("NFC").match(/\p{L}/gu)?.length ?? 0;
 }
 
+export const SEALED_CARE_REVIEW_FIRST =
+  "You can change who is on this case, or close it, after somebody has reviewed your emergency access.";
+
 export const startSealedCaseSchema = z.object({
+  requestId,
   purpose: writtenText(SEALED_CARE_PURPOSE_LIMIT, "Say what this case is for."),
 });
 
 export const sealedCareEntrySchema = z.object({
+  requestId,
   content: writtenText(SEALED_CARE_ENTRY_LIMIT, "Write a note first."),
   correctsNo: z.int().positive().nullable().default(null),
 });
@@ -46,6 +52,7 @@ export const sealedCareParticipantSchema = z.object({
 export const sealedCareClosedSchema = z.object({ closed: z.boolean() });
 
 export const emergencyReasonSchema = z.object({
+  requestId,
   reason: writtenText(
     EMERGENCY_REASON_LIMIT,
     "Say why you need to open these records now.",
@@ -100,6 +107,7 @@ export const sealedCareCaseSchema = z.object({
   closed_at: moment.nullable(),
   standing: standingSchema,
   can_take_over: z.boolean(),
+  awaits_review: z.boolean(),
   emergency: emergencySchema.nullable(),
   people: z.array(
     z.object({

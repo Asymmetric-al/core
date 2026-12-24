@@ -75,6 +75,7 @@ const caseAnswer = {
   closed_at: null,
   standing: "lead",
   can_take_over: false,
+  awaits_review: false,
   emergency: null,
   people: [],
   emergency_people: [],
@@ -101,9 +102,9 @@ const CALLS = [
     startCase,
     "POST",
     "",
-    { purpose: "Loss" },
+    { purpose: "Loss", requestId: OTHER },
     "start_sealed_care_case",
-    { p_personnel_id: ID, p_purpose: "Loss" },
+    { p_personnel_id: ID, p_request_id: OTHER, p_purpose: "Loss" },
     { id: ID },
     201,
   ],
@@ -134,9 +135,14 @@ const CALLS = [
     addEntry,
     "POST",
     "",
-    { content: "Hello", correctsNo: 2 },
+    { content: "Hello", correctsNo: 2, requestId: OTHER },
     "add_sealed_care_entry",
-    { p_case_id: ID, p_content: "Hello", p_corrects_no: 2 },
+    {
+      p_case_id: ID,
+      p_request_id: OTHER,
+      p_content: "Hello",
+      p_corrects_no: 2,
+    },
     { entry_no: 3 },
     201,
   ],
@@ -189,9 +195,9 @@ const CALLS = [
     startEmergency,
     "POST",
     "",
-    { reason: REASON },
+    { reason: REASON, requestId: OTHER },
     "start_sealed_care_emergency",
-    { p_personnel_id: ID, p_reason: REASON },
+    { p_personnel_id: ID, p_request_id: OTHER, p_reason: REASON },
     started,
     201,
   ],
@@ -362,7 +368,12 @@ describe("sealed Member Care routes (AL-2899)", () => {
 
   it("asks for a fresh sign-in before emergency access, and for nothing else", async () => {
     session.fresh = false;
-    const refused = await ask(startEmergency, "POST", "", { reason: REASON });
+
+    const refused = await ask(startEmergency, "POST", "", {
+      reason: REASON,
+      requestId: OTHER,
+    });
+
     expect(refused.status).toBe(403);
     expect(answered.parse(await refused.json()).code).toBe(
       "FRESH_PROOF_REQUIRED",
@@ -384,6 +395,8 @@ describe("sealed Member Care routes (AL-2899)", () => {
     ["SEALED_CARE_PERSON", 409, "can’t be on the case"],
     ["SEALED_CARE_LAST_LEAD", 409, "needs a lead"],
     ["SEALED_CARE_HAS_LEAD", 409, "has a lead"],
+    ["SEALED_CARE_REVIEW_FIRST", 409, "after somebody has reviewed"],
+    ["SEALED_CARE_REQUEST_REUSED", 409, "already sent"],
   ])("says what to do about %s", async (hint, status, words) => {
     rpc.mockResolvedValue({
       data: null,
@@ -454,12 +467,18 @@ describe("sealed Member Care routes (AL-2899)", () => {
       data: null,
       error: { code: "55000", message: "x", hint: "SEALED_CARE_OWN_RECORD" },
     });
-    await ask(startEmergency, "POST", "", { reason: REASON });
+    await ask(startEmergency, "POST", "", {
+      reason: REASON,
+      requestId: OTHER,
+    });
     await Sentry.flush(1000);
     expect(envelopes).toEqual([]);
 
     rpc.mockResolvedValueOnce({ data: started, error: null });
-    await ask(startEmergency, "POST", "", { reason: REASON });
+    await ask(startEmergency, "POST", "", {
+      reason: REASON,
+      requestId: OTHER,
+    });
     await Sentry.flush(1000);
     await Sentry.close(1000);
     expect(envelopes).toHaveLength(1);

@@ -14,6 +14,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { SealedCareCase } from "@asym/database/sealed-care";
 
 import {
@@ -43,6 +44,7 @@ const sealed: SealedCareCase = {
   closed_at: null,
   standing: "lead",
   can_take_over: false,
+  awaits_review: false,
   emergency: null,
   people: [
     {
@@ -116,6 +118,11 @@ function show(ui: React.ReactNode) {
 function write(label: string | RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
+
+const requestIds = () =>
+  sent.mock.calls.map(
+    ([, body]) => z.object({ requestId: z.guid() }).parse(body).requestId,
+  );
 
 const press = (name: string | RegExp) =>
   fireEvent.click(screen.getByRole("button", { name }));
@@ -202,15 +209,71 @@ describe("a sealed case page (AL-2899)", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Your text is kept",
     );
+    press("Save note");
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+    expect(requestIds()).toEqual([requestIds()[0], requestIds()[0]]);
+    await screen.findByRole("alert");
+    write("Correction of note 1", "It was Monday!");
     answer(`POST ${API}/sealed-cases/${CASE}/entries`, { entry_no: 3 }, 201);
     press("Save note");
     const empty = await screen.findByLabelText<HTMLTextAreaElement>("New note");
     expect(empty.value).toBe("");
     expect(sent).toHaveBeenLastCalledWith(
       `POST ${API}/sealed-cases/${CASE}/entries`,
-      { content: "It was Monday.", correctsNo: 1 },
+      {
+        content: "It was Monday!",
+        correctsNo: 1,
+        requestId: requestIds().at(-1),
+      },
     );
+    expect(requestIds()[2]).not.toBe(requestIds()[0]);
   });
+
+  it("sends the same words as a new note after the first one is saved", async () => {
+    answer(`POST ${API}/sealed-cases/${CASE}/entries`, { entry_no: 3 }, 201);
+    show(<SealedCaseView caseId={CASE} />);
+    await screen.findByText(NOTE);
+
+    for (const times of [1, 2]) {
+      write("New note", "Called again.");
+      press("Save note");
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalledTimes(times);
+        expect(
+          screen.getByLabelText<HTMLTextAreaElement>("New note").value,
+        ).toBe("");
+      });
+    }
+
+    expect(new Set(requestIds()).size).toBe(2);
+  });
+
+  it.each([
+    { closed_at: null, offered: [] },
+    { closed_at: AT, offered: ["Reopen case"] },
+  ])(
+    "says that a review comes first instead of offering a change (closed: $closed_at)",
+    async ({ closed_at, offered }) => {
+      answer(`GET ${API}/sealed-cases/${CASE}`, {
+        ...sealed,
+        closed_at,
+        awaits_review: true,
+      });
+      show(<SealedCaseView caseId={CASE} />);
+      await screen.findByText(NOTE);
+      expect(
+        screen.getByText(
+          "You can change who is on this case, or close it, after somebody has reviewed your emergency access.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByLabelText("Add somebody")).toBeNull();
+      expect(
+        screen
+          .queryAllByRole("button", { name: /^(Remove|Close|Reopen)/ })
+          .map((button) => button.textContent),
+      ).toEqual(offered);
+    },
+  );
 
   it("asks before it removes a person", async () => {
     answer(`PUT ${API}/sealed-cases/${CASE}/people`, { changed: true });
@@ -320,6 +383,9 @@ describe("the worker's page (AL-2899)", () => {
       "Why do you need this now?",
     );
 
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "Never use it for your own record.",
+    );
     fireEvent.change(field, { target: { value: "urgent" } });
     press("Start emergency access");
     expect(screen.getByRole("alert").textContent).toContain(
@@ -342,7 +408,11 @@ describe("the worker's page (AL-2899)", () => {
     answer(start, { id: USE, expires_at: inAnHour(), opened: 0 }, 201);
     press("Start emergency access");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(sent).toHaveBeenLastCalledWith(start, { reason: REASON });
+    expect(sent).toHaveBeenLastCalledWith(start, {
+      reason: REASON,
+      requestId: requestIds().at(-1),
+    });
+    expect(new Set(requestIds()).size).toBe(1);
   });
 
   it("shows the time left on the worker's page and ends the access", async () => {

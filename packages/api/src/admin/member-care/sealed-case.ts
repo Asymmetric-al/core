@@ -101,6 +101,7 @@ export const POST_ENTRY = withOperation<CaseRoute>(
           "add-sealed-entry",
           sessionClient.rpc("add_sealed_care_entry", {
             p_case_id: id,
+            p_request_id: input.body.requestId,
             p_content: input.body.content,
             p_corrects_no: input.body.correctsNo,
           }),
