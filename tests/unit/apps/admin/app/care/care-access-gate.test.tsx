@@ -88,6 +88,16 @@ function renderWithBootstrap(
       ) {
         return careRead(url);
       }
+
+      if (url === "/api/admin/member-care/emergency-access/reviews") {
+        return Response.json({ reviews: [] });
+      }
+
+      if (
+        url === "/api/admin/member-care/directory/missionary-1/sealed-cases"
+      ) {
+        return Response.json({ cases: [], emergency: null });
+      }
     }
 
     unexpected = new Error(`Unexpected request ${url}`);

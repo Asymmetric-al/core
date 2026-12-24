@@ -2,17 +2,18 @@
 
 The Care Hub is the Mission Control module for member care: contact history,
 care goals and requirements, attention flags and private notes for
-missionaries and other personnel.
+missionaries and other personnel. A sealed case holds what only its named
+participants may read.
 
 ## Where it lives
 
-| Layer               | Path                                                                                                                    |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Routes              | `apps/admin/app/(app)/care` (`/care`, `/care/directory`, `/care/directory/[id]`, `/care/settings`)                      |
-| UI, hooks, types    | `apps/admin/features/mission-control/care/` (`components/`, `hooks/use-care.ts`, `member-care.*.ts`)                    |
-| API routes          | `apps/admin/app/api/admin/member-care/{activity,attention,dashboard,directory,goals,private-notes,requirements,thread}` |
-| Reads               | `packages/api/src/reads/member-care.ts` (cached; directory capped at `MEMBER_CARE_DIRECTORY_LIMIT`, 250)                |
-| Commands and access | `packages/api/src/admin/member-care/` (`mutations.ts`, `private-notes.ts`, `route-helpers.ts`)                          |
+| Layer               | Path                                                                                                                                                       |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Routes              | `apps/admin/app/(app)/care` (`/care`, `/care/directory`, `/care/directory/[id]`, `/care/cases/[id]`, `/care/settings`)                                     |
+| UI, hooks, types    | `apps/admin/features/mission-control/care/` (`components/`, `hooks/use-care.ts`, `member-care.*.ts`)                                                       |
+| API routes          | `apps/admin/app/api/admin/member-care/{activity,attention,dashboard,directory,goals,private-notes,requirements,thread,sealed-cases,emergency-access}`      |
+| Reads               | `packages/api/src/reads/member-care.ts` (cached; directory capped at `MEMBER_CARE_DIRECTORY_LIMIT`, 250)                                                   |
+| Commands and access | `packages/api/src/admin/member-care/` (`mutations.ts`, `private-notes.ts`, `route-helpers.ts`, `sealed-cases.ts`, `sealed-case.ts`, `emergency-access.ts`) |
 
 ## Rules that apply here
 
@@ -29,3 +30,30 @@ missionaries and other personnel.
 - Date helpers (`daysSince`, `formatDate`) live in
   `apps/admin/features/mission-control/care/utils.ts`; reuse them rather than
   adding per-component date math.
+
+## Sealed cases and emergency access
+
+A sealed case belongs to one worker. Its records live in `private` tables that
+no role can select. The screens reach them only through the guarded functions
+of `20270357170000_al2899_sealed_care_cases.sql`; `docs/security/tenant-guard.md`
+lists them. The request and answer schemas are in
+`packages/database/sealed-care.ts`.
+
+- **Who reads a case:** its live participants (`lead`, `counselor`, `carer`)
+  who hold Member Care access now. Both conditions are checked at every read.
+  Nobody opens, joins or starts a case about themselves.
+- **Everyone else** gets the answer they would get if there were no case. Keep
+  it so: no badge, count, "restricted" hint, different error or different
+  status code. Nothing from a sealed case feeds `/care` numbers, last contact,
+  status, attention, the CRM timeline, search or `audit_logs`.
+- **Emergency access** is offered on every worker's page in the same words. It
+  needs a reason and a fresh sign-in, and gives read access for 24 hours to the
+  sealed cases that worker has at that moment. It stays in the review list
+  until another person reviews it. When the case has no lead left, the person
+  with emergency access can take it over.
+- **Log:** a lead reads who opened and changed the case. The log holds no note
+  text and is not part of `audit_logs`.
+- **Telemetry:** addresses carry opaque ids only, and
+  `packages/lib/monitoring/sentry-policy.ts` keeps the care addresses out of
+  error reports. The one event for emergency access names the organization and
+  nothing else.

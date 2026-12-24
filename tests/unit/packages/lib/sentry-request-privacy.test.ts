@@ -226,6 +226,30 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "/care/cases/",
+    "/api/admin/member-care/sealed-cases/",
+    "/api/admin/member-care/directory/",
+    "/api/admin/member-care/emergency-access/",
+    "/api/admin/member-care/emergency-access/reviews/",
+  ])(
+    "takes the id out of a failed request to %s (AL-2899)",
+    async (address) => {
+      const record = randomUUID();
+      Sentry.captureRequestError(
+        new Error("local sealed care fixture"),
+        { method: "GET", path: `${address}${record}/log`, headers: {} },
+        { routerKind: "App Router", routePath: "/[id]", routeType: "route" },
+      );
+      await Sentry.flush(1000);
+
+      const delivered = JSON.stringify(envelopes);
+      expect(delivered).toContain(`${address}[Filtered]/log`);
+      expect(delivered).not.toContain(record);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it("filters x-asym-front-* headers so stamps never reach Sentry error events", async () => {
     const request = await captureRequest({
       "x-asym-front-stamp": stampSecret,

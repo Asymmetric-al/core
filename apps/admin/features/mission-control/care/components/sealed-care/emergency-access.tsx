@@ -198,7 +198,7 @@ function ReviewItem({ review }: { review: EmergencyReview }) {
       )}
       <div>
         <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-          Review<span className="sr-only"> access by {review.person_name}</span>
+          Review <span className="sr-only">access by {review.person_name}</span>
         </Button>
       </div>
       {open ? (

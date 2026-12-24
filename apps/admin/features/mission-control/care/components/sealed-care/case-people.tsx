@@ -128,7 +128,7 @@ function PersonControls({
         disabled={pending}
         onClick={() => setRemoving(true)}
       >
-        Remove<span className="sr-only"> {who}</span>
+        Remove <span className="sr-only">{who}</span>
       </Button>
       <AlertDialog open={removing} onOpenChange={setRemoving}>
         <AlertDialogContent>

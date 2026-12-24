@@ -90,6 +90,10 @@ function Rhythm(
   );
 }
 
+function SealedFixture() {
+  return <p>Sealed fixture</p>;
+}
+
 function PersonnelProfile(props: PersonnelProfileProps) {
   return (
     <CareTextDisplay value={editorSurface.show}>
@@ -100,6 +104,7 @@ function PersonnelProfile(props: PersonnelProfileProps) {
         createPrivateNote={{ mutateAsync: post, isPending: pending.value }}
         upsertCareGoal={{ mutateAsync: goal, isPending: goalPending.value }}
         Rhythm={Rhythm}
+        SealedCases={SealedFixture}
       />
     </CareTextDisplay>
   );

@@ -175,8 +175,8 @@ export function CaseNotes({
                           field.current?.focus();
                         }}
                       >
-                        Correct
-                        <span className="sr-only"> note {entry.entry_no}</span>
+                        Correct{" "}
+                        <span className="sr-only">note {entry.entry_no}</span>
                       </Button>
                     </div>
                   ) : null}
