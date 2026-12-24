@@ -635,6 +635,14 @@ async function revokeSessions(userId: string) {
   });
 }
 
+async function expectNoWordOfTheEnd(page: Page) {
+  const markers = (await page.context().cookies()).filter(({ name }) =>
+    name.endsWith("asym-session-end"),
+  );
+
+  expect(markers, "nothing asks the page to keep what was typed").toEqual([]);
+}
+
 async function expireStaffSessions(userId: string) {
   if (!env) {
     throw new Error("Needs a local Supabase stack.");
@@ -1141,6 +1149,33 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     expect(await savedNotes()).toEqual([]);
   });
 
+  test("a half-typed note is wiped, not covered, when the session is revoked, and is gone after the same person signs in again", async ({
+    page,
+  }) => {
+    const { author: person } = requirePeople();
+    await stopActivitySignals(page);
+    await halfTypeANote(page);
+    await stopAssignmentReads(page);
+    await revokeSessions(person.userId);
+    await page.unroute(ASSIGNMENT);
+
+    await expect(page).toHaveURL((url) => url.pathname === "/login");
+    await waitForHydratedForm(page);
+    await expect(heldNotice(page)).toHaveCount(0);
+    expect(await page.content()).not.toContain(title);
+    await expectNoWordOfTheEnd(page);
+
+    const seen = await reportWhereTheNoteIsSeen(page);
+    await signIn(page, person.email, person.password);
+    await expect(page).toHaveURL((url) => url.pathname !== "/login");
+    await page.goto(NOTES);
+    await waitForHydratedForm(page);
+    await expect(page.getByLabel("Body")).toHaveValue("");
+    await expect(page.getByLabel("Title")).toHaveValue("");
+    expect(seen).toEqual([]);
+    expect(await savedNotes()).toEqual([]);
+  });
+
   test("a sign-out in another tab wipes the half-typed note at once, and sign-in says why", async ({
     page,
   }) => {
@@ -1410,6 +1445,29 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
         await expect(field).toBeHidden();
         covered = true;
       },
+      expectWipedByTheEnd: async (prepare = async (_page: Page) => {}) => {
+        await surface.stopReads(page);
+        await revokeSessions(typist.userId);
+        await prepare(page);
+        await page.unroute(ASSIGNMENT);
+
+        if (!surface.asksByItself) {
+          await save();
+        }
+
+        await expect(page).toHaveURL((url) => url.pathname === "/login");
+        covered = true;
+        await waitForHydratedForm(page);
+        await expect(heldNotice(page)).toHaveCount(0);
+        expect(await page.content()).not.toContain(typed);
+        await expectNoWordOfTheEnd(page);
+
+        await signIn(page, typist.email, typist.password);
+        await expect(page).toHaveURL((url) => url.pathname !== "/login");
+        await page.goto(surface.path);
+        await expect(field).toHaveValue(before);
+        expect(seen).toEqual([]);
+      },
       expectNeverSeen: async () => {
         await page.bringToFront();
         await expect(heldNotice(page)).toBeHidden();
@@ -1437,7 +1495,17 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
 
     const aged = session
       .toString("utf-8")
-      .replace(/"expires_at":\d+/, `"expires_at":${past}`);
+      .replace(/"expires_at":\d+/, `"expires_at":${past}`)
+      .replace(
+        /("access_token":"[\w-]+\.)([\w-]+)/,
+        (_match, head: string, claims: string) =>
+          `${head}${Buffer.from(
+            Buffer.from(claims, "base64url")
+              .toString("utf-8")
+              .replace(/"exp":\d+/, `"exp":${past}`),
+            "utf-8",
+          ).toString("base64url")}`,
+      );
 
     expect(aged).toContain(`"expires_at":${past}`);
     let rest = `${prefix}${Buffer.from(aged, "utf-8").toString("base64url")}`;
@@ -1467,35 +1535,76 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
     expect(answer.status(), await answer.text()).toBe(200);
   };
 
-  for (const [ending, prepare] of [
-    ["was revoked", undefined],
-    ["can no longer be refreshed", letTheAccessTokenRunOut],
+  test("what was typed is covered once the server finds that the session was revoked, and comes back to the same person, who can save it", async ({
+    page,
+  }) => {
+    const typed = await halfTypeAField(page);
+    await typed.endTheSession();
+    await expect(typed.field).toHaveValue(typed.value);
+    const tab = await comeBackInANewTab(page, requireLogins().person);
+    await tab.close();
+    await expect(typed.field).toBeVisible();
+    await expect(typed.field).toHaveValue(typed.value);
+    await expect
+      .poll(() => typed.seen, "the watch for shown text sees it now")
+      .not.toEqual([]);
+
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() !== "GET" &&
+          SAVES.test(new URL(response.url()).pathname) &&
+          response.ok(),
+      ),
+      typed.save(),
+    ]);
+    await page.reload();
+    await expect(typed.field).toHaveValue(typed.value);
+  });
+
+  test("what was typed is wiped when the session can no longer be renewed and its token has run out", async ({
+    page,
+  }) => {
+    const typed = await halfTypeAField(page);
+    await typed.expectWipedByTheEnd(letTheAccessTokenRunOut);
+    await expect(typed.field).not.toHaveValue(typed.value);
+  });
+
+  async function joinTheStaff() {
+    const { stackEnv, person: login } = requireLogins();
+
+    await withOwner(stackEnv, (db) =>
+      db.query(
+        "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_active) values ($1, $2, 'staff', 'development', true)",
+        [login.userId, AUTH_MAIL_TENANT_ID],
+      ),
+    );
+  }
+
+  async function leaveTheStaff() {
+    const { stackEnv, person: login } = requireLogins();
+
+    await withOwner(stackEnv, async (db) => {
+      const ended = await db.query(
+        "update authz.memberships set is_active=false, revoked_at=now() where user_id=$1 and role='staff' and is_active",
+        [login.userId],
+      );
+
+      expect(ended.rowCount).toBe(1);
+    });
+  }
+
+  for (const [who, prepare] of [
+    ["is staff as well", undefined],
+    ["was let go as staff at the same moment", leaveTheStaff],
   ] as const) {
-    test(`what was typed is covered once the server finds that the session ${ending}, and comes back to the same person, who can save it`, async ({
+    test(`what was typed is wiped, not covered, when the session of a person who ${who} is revoked`, async ({
       page,
     }) => {
+      await joinTheStaff();
       const typed = await halfTypeAField(page);
-      await typed.endTheSession(prepare);
-      await expect(typed.field).toHaveValue(typed.value);
-      const tab = await comeBackInANewTab(page, requireLogins().person);
-      await tab.close();
-      await expect(typed.field).toBeVisible();
-      await expect(typed.field).toHaveValue(typed.value);
-      await expect
-        .poll(() => typed.seen, "the watch for shown text sees it now")
-        .not.toEqual([]);
-
-      await Promise.all([
-        page.waitForResponse(
-          (response) =>
-            response.request().method() !== "GET" &&
-            SAVES.test(new URL(response.url()).pathname) &&
-            response.ok(),
-        ),
-        typed.save(),
-      ]);
-      await page.reload();
-      await expect(typed.field).toHaveValue(typed.value);
+      await typed.expectWipedByTheEnd(prepare);
+      await expect(typed.field).not.toHaveValue(typed.value);
     });
   }
 

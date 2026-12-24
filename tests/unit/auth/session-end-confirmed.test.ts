@@ -8,6 +8,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
 import {
@@ -66,6 +67,39 @@ const provider = {
   },
 };
 
+const NEVER_STAFF = () => Response.json(true);
+
+const database = {
+  neverStaff: NEVER_STAFF as () => Response | Promise<Response>,
+  staffSession: "unrestricted",
+  asked: [] as (string | null)[],
+};
+
+const claimsSchema = z.object({ exp: z.number() });
+const sessionSchema = z.object({ access_token: z.string() });
+
+const textOf = (value: string | undefined) =>
+  Buffer.from(value ?? "", "base64url").toString("utf-8");
+
+const expiryOf = (bearer: string | null) =>
+  claimsSchema.parse(JSON.parse(textOf(bearer?.split(".")[1]))).exp * 1000;
+
+const tokenOf = (jar: Jar) =>
+  sessionSchema.parse(JSON.parse(textOf(jar[SESSION]?.slice("base64-".length))))
+    .access_token;
+
+async function answerNeverStaff(request: Request) {
+  const bearer = request.headers.get("authorization");
+  database.asked.push(bearer);
+
+  return expiryOf(bearer) < Date.now()
+    ? Response.json(
+        { code: "PGRST303", message: "JWT expired" },
+        { status: 401 },
+      )
+    : await database.neverStaff();
+}
+
 const policy = () => {
   const made = sessionCookiePolicy(
     { protocol: "http:", host: HOST },
@@ -87,11 +121,15 @@ const signalOf = async (sessionId: string) => {
   return signal;
 };
 
+const LIVES_ON = 3600;
+const DUE_FOR_RENEWAL = 45;
+const RUN_OUT = -60;
+
 const browserOf = async (
   sessionId: string,
-  { due = false } = {},
+  { lifetime = LIVES_ON } = {},
 ): Promise<Jar> => ({
-  [SESSION]: sessionCookie(sessionId, due ? -60 : 3600),
+  [SESSION]: sessionCookie(sessionId, lifetime),
   [SIGNAL]: await signalOf(sessionId),
 });
 
@@ -102,10 +140,15 @@ beforeEach(() => {
     throw new Error("Unexpected refresh");
   };
 
+  database.neverStaff = NEVER_STAFF;
+  database.staffSession = "unrestricted";
+  database.asked.length = 0;
+
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const { pathname } = new URL(new Request(input, init).url);
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
 
       if (pathname === "/auth/v1/user") {
         return provider.user();
@@ -116,7 +159,15 @@ beforeEach(() => {
       }
 
       if (pathname === "/rest/v1/rpc/check_staff_session") {
-        return Response.json({ state: "unrestricted" });
+        return Response.json({ state: database.staffSession });
+      }
+
+      if (pathname === "/rest/v1/rpc/current_user_never_staff") {
+        return await answerNeverStaff(request);
+      }
+
+      if (pathname === "/auth/v1/logout") {
+        return new Response(null, { status: 204 });
       }
 
       throw new Error(`Unexpected request: ${pathname}`);
@@ -164,15 +215,44 @@ const REFUSED_REFRESHES = [
 ] as const;
 
 const CONFIRMED_ENDS = [
-  ["the session was revoked", false, () => (provider.user = REVOKED)],
+  ["the session was revoked", LIVES_ON, () => (provider.user = REVOKED)],
   ...REFUSED_REFRESHES.map(
     (code) =>
       [
-        `the refresh was refused with ${code}`,
-        true,
-        () => (provider.refresh = () => providerError(400, code)),
+        `the session was revoked and its renewal refused with ${code}`,
+        DUE_FOR_RENEWAL,
+        () => {
+          provider.user = REVOKED;
+          provider.refresh = () => providerError(400, code);
+        },
       ] as const,
   ),
+] as const;
+
+const WITHOUT_PROOF = [
+  [
+    "of somebody who holds or once held a staff membership",
+    () => Response.json(false),
+  ],
+  ["the database says nothing about", () => Response.json(null)],
+  [
+    "of a database that does not have the question yet",
+    () =>
+      Response.json(
+        { code: "PGRST202", message: "Could not find the function" },
+        { status: 404 },
+      ),
+  ],
+  [
+    "of a database that fails",
+    () => Response.json({ code: "XX000", message: "failed" }, { status: 500 }),
+  ],
+  [
+    "of a database that cannot be reached",
+    () => {
+      throw new TypeError("fetch failed");
+    },
+  ],
 ] as const;
 
 const NO_ANSWERS = [
@@ -242,13 +322,13 @@ describe.each(SURFACES)(
         }),
       );
 
-    describe.each(CONFIRMED_ENDS)("once %s", (_label, due, end) => {
+    describe.each(CONFIRMED_ENDS)("once %s", (_label, lifetime, end) => {
       beforeEach(() => {
         end();
       });
 
       it("tells the page through an API answer that this session expired, before anything else, and leaves its cookies", async () => {
-        const jar = await browserOf("session-a", { due });
+        const jar = await browserOf("session-a", { lifetime });
         const answer = await open("/api/assignment", jar);
 
         expect(namesWritten(answer)).toEqual([EXPIRED]);
@@ -262,7 +342,7 @@ describe.each(SURFACES)(
       });
 
       it("still serves that API request as a request without a session", async () => {
-        const jar = await browserOf("session-a", { due });
+        const jar = await browserOf("session-a", { lifetime });
         const answer = await open("/api/assignment", jar);
         const forwarded = answer.headers.get("x-middleware-request-cookie");
 
@@ -273,7 +353,7 @@ describe.each(SURFACES)(
       it("cannot sign out the next sign-in with an answer that comes late", async () => {
         const late = await open(
           "/api/assignment",
-          await browserOf("session-a", { due }),
+          await browserOf("session-a", { lifetime }),
         );
 
         const next = await browserOf("session-b");
@@ -284,7 +364,11 @@ describe.each(SURFACES)(
       });
 
       it("sends a page request to sign-in with the reason and the way back, and clears the cookies after the marker", async () => {
-        const answer = await open(page, await browserOf("session-a", { due }));
+        const answer = await open(
+          page,
+          await browserOf("session-a", { lifetime }),
+        );
+
         const location = new URL(answer.headers.get("location") ?? "");
 
         expect(answer.status).toBe(307);
@@ -301,7 +385,7 @@ describe.each(SURFACES)(
       it("says the same on a public page, which stays open", async () => {
         const answer = await open(
           "/no-access",
-          await browserOf("session-a", { due }),
+          await browserOf("session-a", { lifetime }),
         );
 
         expect(answer.headers.get("location")).toBeNull();
@@ -310,7 +394,7 @@ describe.each(SURFACES)(
       });
 
       it("keeps a sign-out a sign-out, whichever is told last", async () => {
-        const jar = await browserOf("session-a", { due });
+        const jar = await browserOf("session-a", { lifetime });
 
         const signOut = await open("/api/auth/signout", jar, {
           method: "POST",
@@ -337,7 +421,7 @@ describe.each(SURFACES)(
       });
 
       it("writes no second marker, so that the time stays the time of the end", async () => {
-        const jar = await browserOf("session-a", { due });
+        const jar = await browserOf("session-a", { lifetime });
         const after = browserAfter(jar, await open("/api/assignment", jar));
         vi.setSystemTime(START + 60_000);
 
@@ -346,13 +430,107 @@ describe.each(SURFACES)(
 
       it("adds no expiry to a session that a sign-out already ended", async () => {
         const answer = await open("/api/assignment", {
-          ...(await browserOf("session-a", { due })),
+          ...(await browserOf("session-a", { lifetime })),
           [SIGNED_OUT]: `signed_out.${await signalOf("session-a")}.${START}`,
         });
 
         expect(answer.cookies.get(EXPIRED)).toBeUndefined();
         expect(answer.cookies.get(SESSION)?.maxAge).toBe(0);
       });
+    });
+
+    it("asks with the token of the session that ended, and only once it has ended", async () => {
+      const jar = await browserOf("session-a");
+      await open("/api/assignment", jar);
+      expect(database.asked).toEqual([]);
+
+      provider.user = REVOKED;
+      await open("/api/assignment", jar);
+
+      expect(database.asked).toEqual([`Bearer ${tokenOf(jar)}`]);
+    });
+
+    describe.each(WITHOUT_PROOF)("for a login %s", (_who, answer) => {
+      beforeEach(() => {
+        database.neverStaff = answer;
+      });
+
+      it.each(CONFIRMED_ENDS)(
+        "says nothing about the end once %s, and clears the cookies, so that the page is wiped",
+        async (_label, lifetime, end) => {
+          end();
+
+          const jar = await browserOf("session-a", { lifetime });
+          const api = await open("/api/assignment", jar);
+          const shown = await open(page, jar);
+          const location = new URL(shown.headers.get("location") ?? "");
+
+          for (const told of [api, shown]) {
+            expect(namesWritten(told)).not.toContain(EXPIRED);
+            expect(told.cookies.get(SESSION)?.maxAge).toBe(0);
+            expect(told.cookies.get(SIGNAL)?.maxAge).toBe(0);
+            expect(endToldBy(browserAfter(jar, told))).toBeNull();
+          }
+
+          expect(Object.fromEntries(location.searchParams)).toEqual({
+            next: page,
+          });
+        },
+      );
+    });
+
+    it.each(REFUSED_REFRESHES)(
+      "takes the wipe when the refresh was refused with %s and the token has run out, because nothing proves whose session it was",
+      async (code) => {
+        provider.refresh = () => providerError(400, code);
+
+        const jar = await browserOf("session-a", { lifetime: RUN_OUT });
+        const answer = await open("/api/assignment", jar);
+
+        expect(namesWritten(answer)).not.toContain(EXPIRED);
+        expect(answer.cookies.get(SESSION)?.maxAge).toBe(0);
+        expect(answer.cookies.get(SIGNAL)?.maxAge).toBe(0);
+      },
+    );
+
+    it.each(REFUSED_REFRESHES)(
+      "keeps a sign-out a sign-out when the refresh was refused with %s and the token has run out",
+      async (code) => {
+        provider.refresh = () => providerError(400, code);
+        database.neverStaff = () => Response.json(false);
+
+        const jar = await browserOf("session-a", { lifetime: RUN_OUT });
+
+        const signOut = await open("/api/auth/signout", jar, {
+          method: "POST",
+          headers: { origin: `http://${HOST}` },
+        });
+
+        const poll = await open("/api/assignment", jar);
+
+        for (const [first, second] of [
+          [signOut, poll],
+          [poll, signOut],
+        ] as const) {
+          expect(
+            endToldBy(browserAfter(browserAfter(jar, first), second)),
+          ).toMatchObject({ reason: "signed_out" });
+        }
+      },
+    );
+
+    it("still tells a staff page that Core's own time limit ended its session", async () => {
+      database.staffSession = "expired";
+      database.neverStaff = () => Response.json(false);
+
+      const answer = await open(
+        "/api/assignment",
+        await browserOf("session-a"),
+      );
+
+      expect(answer.status).toBe(401);
+      expect(namesWritten(answer)).toEqual([EXPIRED]);
+      expect(database.asked).toEqual([]);
     });
 
     it.each(NO_ANSWERS)(
@@ -376,7 +554,11 @@ describe.each(SURFACES)(
         provider.refresh = fail;
 
         for (const path of ["/api/assignment", page]) {
-          const asked = open(path, await browserOf("session-a", { due: true }));
+          const asked = open(
+            path,
+            await browserOf("session-a", { lifetime: RUN_OUT }),
+          );
+
           await vi.advanceTimersByTimeAsync(120_000);
           const answer = await asked;
 

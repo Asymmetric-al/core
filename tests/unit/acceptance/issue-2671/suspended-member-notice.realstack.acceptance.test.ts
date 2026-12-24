@@ -16,12 +16,16 @@ import {
 import { readColumn } from "../../../fixtures/pg-results";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
-const SIGNATURE = "public.current_user_in_suspended_organization(text)";
+const IN_SUSPENDED = "public.current_user_in_suspended_organization(text)";
+const NEVER_STAFF = "public.current_user_never_staff()";
+const SIGNATURES = [IN_SUSPENDED, NEVER_STAFF];
 
 const ROLLBACK =
   "supabase/migrations/rollback_20270357361500_al2671_suspended_member_notice.sql";
 
 type Role = "staff" | "missionary" | "donor";
+
+type Caller = { user: string; session: string };
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job database",
@@ -29,7 +33,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "whether the signed-in person works for a suspended organization (AL-2671, FR-130)",
+  "what the signed-in person is told about themselves (AL-2671, FR-130 and FR-155)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
@@ -77,9 +81,10 @@ describe.skipIf(!ADMIN_URL)(
       return id;
     }
 
-    async function ask(
-      caller: { user: string; session: string } | null,
-      role: string | null,
+    async function tell(
+      caller: Caller | null,
+      question: string,
+      values: unknown[] = [],
       headers: Record<string, string> = {},
     ) {
       await db.query(
@@ -97,15 +102,37 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query("SET LOCAL ROLE authenticated");
 
-      const { rows } = await db.query(
-        "SELECT public.current_user_in_suspended_organization($1) AS answer",
-        [role],
-      );
-
+      const { rows } = await db.query(question, values);
       await db.query("RESET ROLE");
 
       return readColumn(rows[0], "answer");
     }
+
+    const ask = (
+      caller: Caller | null,
+      role: string | null,
+      headers?: Record<string, string>,
+    ) =>
+      tell(
+        caller,
+        "SELECT public.current_user_in_suspended_organization($1) AS answer",
+        [role],
+        headers,
+      );
+
+    const neverStaff = (
+      caller: Caller | null,
+      headers?: Record<string, string>,
+    ) =>
+      tell(
+        caller,
+        "SELECT public.current_user_never_staff() AS answer",
+        [],
+        headers,
+      );
+
+    const endSessions = ({ user }: Caller) =>
+      db.query("DELETE FROM auth.sessions WHERE user_id = $1", [user]);
 
     async function worker(role: Role, tenant: string) {
       const user = await login();
@@ -212,9 +239,88 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it("can be run by signed-in people only, with a fixed search path and no write", async () => {
-      const { rows } = await db.query(
-        `SELECT p.prosecdef AS definer, p.provolatile AS volatility, p.proconfig AS config,
+    it.each(["donor", "missionary"] as const)(
+      "says of a login that only ever was a %s that it never was staff, also after its session was revoked",
+      async (role) => {
+        const caller = await worker(role, await organization("active"));
+        await expect(neverStaff(caller)).resolves.toBe(true);
+
+        await endSessions(caller);
+        await expect(neverStaff(caller)).resolves.toBe(true);
+      },
+    );
+
+    it.each(["staff alone", "missionary", "donor"] as const)(
+      "never says it of a staff login (also: %s), before or after its session was revoked",
+      async (also) => {
+        const tenant = await organization("active");
+        const caller = await worker("staff", tenant);
+
+        if (also !== "staff alone") {
+          await join(caller.user, tenant, also);
+        }
+
+        await expect(neverStaff(caller)).resolves.toBe(false);
+
+        await endSessions(caller);
+        await expect(neverStaff(caller)).resolves.toBe(false);
+      },
+    );
+
+    it("never says it of somebody whose staff membership was ended together with their session", async () => {
+      const tenant = await organization("active");
+      const caller = await worker("staff", tenant);
+      await join(caller.user, tenant, "missionary");
+      await tell(
+        caller,
+        "SELECT public.check_staff_session(NULL, false) AS answer",
+      );
+
+      await db.query(
+        "UPDATE authz.memberships SET is_active = false, revoked_at = now() WHERE user_id = $1 AND role = 'staff'",
+        [caller.user],
+      );
+      await endSessions(caller);
+
+      await expect(
+        tell(
+          caller,
+          "SELECT public.check_staff_session(NULL, false) AS answer",
+        ),
+        "the staff check has forgotten them",
+      ).resolves.toEqual({ state: "unrestricted" });
+      await expect(neverStaff(caller)).resolves.toBe(false);
+    });
+
+    it.each(["suspended", "closed"])(
+      "never says it of staff of a %s organization",
+      async (status) => {
+        const caller = await worker("staff", await organization(status));
+
+        await expect(neverStaff(caller)).resolves.toBe(false);
+      },
+    );
+
+    it("speaks about the signed-in person alone, whatever the request names, and not at all without one", async () => {
+      const tenant = await organization("active");
+      const colleague = await worker("staff", tenant);
+      const assignment = await join(colleague.user, tenant, "missionary");
+      const donor = await worker("donor", tenant);
+
+      await expect(
+        neverStaff(donor, {
+          "x-asym-tenant": tenant,
+          "x-asym-assignment": assignment,
+        }),
+      ).resolves.toBe(true);
+      await expect(neverStaff(null)).resolves.toBe(false);
+    });
+
+    it.each(SIGNATURES)(
+      "lets only signed-in people run %s, with a fixed search path and no write",
+      async (signature) => {
+        const { rows } = await db.query(
+          `SELECT p.prosecdef AS definer, p.provolatile AS volatility, p.proconfig AS config,
                 pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                 pg_catalog.pg_get_function_result(p.oid) AS answer,
                 ARRAY(SELECT DISTINCT coalesce(r.rolname::text, 'PUBLIC') AS grantee
@@ -223,22 +329,23 @@ describe.skipIf(!ADMIN_URL)(
                        ORDER BY grantee) AS grantees
            FROM pg_catalog.pg_proc AS p
           WHERE p.oid = $1::regprocedure`,
-        [SIGNATURE],
-      );
+          [signature],
+        );
 
-      expect(rows).toEqual([
-        {
-          definer: true,
-          volatility: "s",
-          config: ['search_path=""'],
-          owner: "postgres",
-          answer: "boolean",
-          grantees: ["authenticated", "postgres"],
-        },
-      ]);
-    });
+        expect(rows).toEqual([
+          {
+            definer: true,
+            volatility: "s",
+            config: ['search_path=""'],
+            owner: "postgres",
+            answer: "boolean",
+            grantees: ["authenticated", "postgres"],
+          },
+        ]);
+      },
+    );
 
-    it("is gone after the rollback file", async () => {
+    it("leaves neither question after the rollback file", async () => {
       const body = readFileSync(ROLLBACK, "utf-8").replaceAll(
         /^(BEGIN|COMMIT);$/gmu,
         "",
@@ -247,11 +354,11 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(body);
 
       const { rows } = await db.query(
-        "SELECT pg_catalog.to_regprocedure($1) IS NULL AS gone",
-        [SIGNATURE],
+        "SELECT signature FROM unnest($1::text[]) AS signature WHERE pg_catalog.to_regprocedure(signature) IS NOT NULL",
+        [SIGNATURES],
       );
 
-      expect(rows).toEqual([{ gone: true }]);
+      expect(rows).toEqual([]);
     });
   },
 );

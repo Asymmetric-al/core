@@ -19868,6 +19868,7 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      current_user_never_staff: { Args: never; Returns: boolean };
       current_user_organizations: {
         Args: Record<PropertyKey, never>;
         Returns: {

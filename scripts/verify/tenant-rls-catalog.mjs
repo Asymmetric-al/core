@@ -189,6 +189,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.current_tenant_shell()",
   "public.current_user_in_suspended_organization(p_role text)",
   "public.current_user_memberships(target_tenant uuid)",
+  "public.current_user_never_staff()",
   "public.current_user_organizations()",
   "public.current_user_suspended_donor_assignments()",
   "public.delete_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_next_default_view_id text)",
