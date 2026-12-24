@@ -140,8 +140,10 @@ Since AL-1055 (`20270357311000_al1055_designation_mapping.sql`) it also lets
 them choose which Fund those books use for each missionary. Since AL-1047
 (`20270357347000_al1047_quickbooks_connection.sql`) it also covers connecting the
 one QuickBooks Online company that keeps the books of a Legal Entity, which also
-needs a fresh sign-in proof and is switched off. It gives no right to send
-anything to that company. Since AL-1086 (`20270357355000_al1086_bank_evidence.sql`) it also lets them add a
+needs a fresh sign-in proof and is switched off. Since AL-1048
+(`20270357356000_al1048_xero_connection.sql`) that company can be one Xero
+organization instead. It gives no right to send anything to either.
+Since AL-1086 (`20270357355000_al1086_bank_evidence.sql`) it also lets them add a
 bank account, import or withdraw a bank statement and confirm bank activity by
 hand, for any Legal Entity they may act in. That records what a statement or a
 person says and never proves it, matches it or posts it. The same people may open

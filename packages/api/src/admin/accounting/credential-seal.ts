@@ -8,10 +8,11 @@ import {
 
 import { z } from "zod";
 
-import type { ProviderCredentials } from "./provider";
+import type { AccountingProvider, ProviderCredentials } from "./provider";
 
 const CONTEXT = "asym-accounting-credentials:v1";
 const KEY_ID_LABEL = "asym:accounting-credential-key-id:v1:";
+const LOGIN_LABEL = "asym:accounting-provider-login:v1";
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
@@ -22,7 +23,7 @@ export interface CredentialContext {
   tenantId: string;
   grantId: string;
   generation: number;
-  companyId: string;
+  companyId: string | null;
 }
 
 export interface CredentialKeys {
@@ -34,6 +35,14 @@ const tokensSchema = z.object({
   accessToken: z.string(),
   refreshToken: z.string(),
 });
+
+export const loginDigest = (
+  { provider, clientId }: Pick<AccountingProvider, "provider" | "clientId">,
+  loginId: string,
+) =>
+  createHash("sha256")
+    .update(JSON.stringify([LOGIN_LABEL, provider, clientId, loginId]))
+    .digest("hex");
 
 const keyIdOf = (secret: string) =>
   createHash("sha256")

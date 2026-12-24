@@ -5940,7 +5940,7 @@
   {
     "file": "tests/unit/acceptance/issue-1047/connection-harness.ts",
     "scope": "test",
-    "line": 172,
+    "line": 185,
     "column": 5,
     "kind": "factory",
     "name": "createClient",
