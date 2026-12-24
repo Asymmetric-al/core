@@ -21486,7 +21486,7 @@ export type Database = {
         Returns: Json;
       };
       missionary_giving_summary: {
-        Args: { p_month: string; p_since: string };
+        Args: { p_month: string | null; p_since: string | null };
         Returns: Json;
       };
       missionary_named_partners: {
