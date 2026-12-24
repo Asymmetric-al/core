@@ -171,11 +171,9 @@ describe.skipIf(!ADMIN_URL)(
           await inTx(db, async () => {
             await inTx(other, async () => {
               await other.query(`LOCK TABLE ${table} IN ACCESS SHARE MODE`);
-              await expect(attempt(db, backward())).resolves.toMatchObject({
-                ok: false,
-                code: "55P03",
-                message: expect.stringContaining("could not obtain lock"),
-              });
+              const { code, message } = await attempt(db, backward());
+              expect(code).toBe("55P03");
+              expect(message).toContain("could not obtain lock");
               await expect(present()).resolves.toMatchObject({
                 tables: 2,
                 columns: 3,

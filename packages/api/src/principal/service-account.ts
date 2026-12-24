@@ -30,7 +30,7 @@ const ownerAssignmentRow = z.object({
 const ownGrantRow = z.object({
   service_account_id: canonicalUuid,
   tenant_id: canonicalUuid,
-  capability: z.string().refine(isCapability),
+  capability: z.string().refine((name): boolean => isCapability(name)),
   expires_at: instant.nullable(),
 });
 
