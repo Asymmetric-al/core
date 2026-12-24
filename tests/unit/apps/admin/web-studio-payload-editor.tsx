@@ -6,7 +6,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { useEffect } from "react";
+import { Activity, useEffect, useMemo } from "react";
 import { vi } from "vitest";
 import { z } from "zod";
 
@@ -34,6 +34,7 @@ import {
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
+import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 import { NavigationNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView";
 import { PagesNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditView";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
@@ -65,9 +66,10 @@ function studioUser(): StudioUser {
   return { id: PERSON, collection: "users", email: "editor@example.org" };
 }
 
-type StudioCollection = "navigation" | "pages";
+type StudioCollection = "media" | "navigation" | "pages";
 
 const FIELDS = {
+  media: ["alt", "credit"],
   navigation: ["label"],
   pages: ["title", "summary"],
 } as const;
@@ -106,6 +108,13 @@ payload.config = await buildConfig({
       lockDocuments: false,
       versions: false,
     },
+    {
+      slug: "media",
+      admin: { useAsTitle: "alt" },
+      fields: [textField("alt", true), textField("credit")],
+      lockDocuments: false,
+      versions: false,
+    },
   ],
 });
 
@@ -122,6 +131,7 @@ const clientConfig = createClientConfig({
 
 const bodySchema = z
   .looseObject({
+    alt: z.string().optional(),
     label: z.string().optional(),
     summary: z.string().optional(),
     title: z.string().optional(),
@@ -491,14 +501,23 @@ export function refuseField(path: string, passesCondition: boolean) {
 
 export const LEAVE_LINK = "/web-studio/collections/media";
 
+type PageData = {
+  updatedAt?: string;
+  values?: { alt?: string; label?: string; summary?: string; title?: string };
+};
+
 type EditorOptions = {
   autosaved?: boolean;
   collection?: StudioCollection;
   fields?: FormState;
+  isLeft?: boolean;
   isNew?: boolean;
+  pageData?: PageData;
   payloadOnly?: boolean;
   sessionSignal?: string;
 };
+
+const FIRST_PAGE_DATA: PageData = {};
 
 export function sessionDeadlines() {
   const now = Date.now();
@@ -513,33 +532,65 @@ export function sessionDeadlines() {
   };
 }
 
+function MediaEditView(props: ComponentProps<typeof PagesNativeEditView>) {
+  return <NativeCollectionEditView {...props} studioCollection="media" />;
+}
+
+const EDIT_VIEWS = {
+  media: MediaEditView,
+  navigation: NavigationNativeEditView,
+  pages: PagesNativeEditView,
+} as const;
+
 function Editor({
   autosaved = false,
   collection = "pages",
   fields,
   isNew = false,
+  pageData = FIRST_PAGE_DATA,
   payloadOnly = false,
 }: EditorOptions) {
-  const values = Object.fromEntries(
-    FIELDS[collection].map((name) => [name, isNew ? "" : `The ${name}`]),
-  );
+  const StudioEditView = EDIT_VIEWS[collection];
 
-  const StudioEditView =
-    collection === "pages" ? PagesNativeEditView : NavigationNativeEditView;
+  const { document, initialState } = useMemo(() => {
+    const values = Object.fromEntries(
+      FIELDS[collection].map((name) => [name, isNew ? "" : `The ${name}`]),
+    );
 
-  const document = {
-    ...values,
-    id: DOC,
-    _status: "draft",
-    site: SITE,
-    slug: "about",
-    tenant: TENANT,
-    updatedAt: OPENED,
-  };
+    const loaded = { ...values, ...pageData.values };
+
+    return {
+      document: {
+        ...loaded,
+        id: DOC,
+        _status: "draft",
+        site: SITE,
+        slug: "about",
+        tenant: TENANT,
+        updatedAt: pageData.updatedAt ?? OPENED,
+      },
+      initialState:
+        fields ??
+        Object.fromEntries(
+          Object.entries(loaded).map(([name, value]) => [
+            name,
+            {
+              initialValue: value,
+              passesCondition: true,
+              valid: true,
+              value,
+            },
+          ]),
+        ),
+    };
+  }, [collection, fields, isNew, pageData]);
 
   return (
     <EntityVisibilityProvider
-      visibleEntities={{ collections: ["pages", "navigation"], globals: [] }}
+      visibleEntities={{
+        collections: ["media", "pages", "navigation"],
+        globals: [],
+      }}
     >
       <EditDepthProvider>
         <DocumentInfoProvider
@@ -551,20 +602,7 @@ function Editor({
           hasPublishPermission
           hasSavePermission
           initialData={isNew ? {} : document}
-          initialState={
-            fields ??
-            Object.fromEntries(
-              Object.entries(values).map(([name, value]) => [
-                name,
-                {
-                  initialValue: value,
-                  passesCondition: true,
-                  valid: true,
-                  value,
-                },
-              ]),
-            )
-          }
+          initialState={initialState}
           isEditing={!isNew}
           isLocked={false}
           lastUpdateTime={0}
@@ -656,68 +694,88 @@ export async function openStudioEditor(options: EditorOptions = {}) {
     defaultOptions: { queries: { retry: false } },
   });
 
-  const editor = <Editor {...options} />;
+  const studio = ({ isLeft = false, ...shown }: EditorOptions) => {
+    const editor = (
+      <Activity mode={isLeft ? "hidden" : "visible"}>
+        <Editor {...shown} />
+      </Activity>
+    );
 
-  const view = render(
-    <QueryClientProvider client={queryClient}>
-      <RootProviders
-        data={{
-          clientConfig,
-          dateFNSKey: "en-US",
-          dir: "ltr",
-          fallbackLang: "en",
-          highContrastMode: false,
-          isEmbedded: false,
-          isNavOpen: true,
-          languageCode: "en",
-          languageOptions: [],
-          permissions: null,
-          suppressHydrationWarning: false,
-          theme: "light",
-          themeSource: "default",
-          translations: i18n.translations,
-          user: studioUser(),
-        }}
-        RouterAdapter={Adapter}
-        serverFunction={serverFunction}
-      >
-        {options.payloadOnly ? (
-          editor
-        ) : (
-          <WebStudioDocument
-            scope={{
-              userId: PERSON,
-              tenantId: TENANT,
-              assignmentId: "00000000-0000-4000-8000-0000000000a1",
-              addressPrefix: "",
-              sessionSignal: options.sessionSignal,
-            }}
-            organization={{
-              name: "Alpha Mission",
-              canSwitch: false,
-              missionControlHref: "/",
-            }}
-          >
-            {options.sessionSignal ? (
-              <>
-                <AssignmentWatch />
-                <StaffIdleLimit
-                  appName="Mission Control"
-                  deadlines={sessionDeadlines()}
-                  holdTypedWork
-                />
-              </>
-            ) : null}
-            {editor}
-          </WebStudioDocument>
-        )}
-      </RootProviders>
-    </QueryClientProvider>,
-  );
+    return (
+      <QueryClientProvider client={queryClient}>
+        <RootProviders
+          data={{
+            clientConfig,
+            dateFNSKey: "en-US",
+            dir: "ltr",
+            fallbackLang: "en",
+            highContrastMode: false,
+            isEmbedded: false,
+            isNavOpen: true,
+            languageCode: "en",
+            languageOptions: [],
+            permissions: null,
+            suppressHydrationWarning: false,
+            theme: "light",
+            themeSource: "default",
+            translations: i18n.translations,
+            user: studioUser(),
+          }}
+          RouterAdapter={Adapter}
+          serverFunction={serverFunction}
+        >
+          {shown.payloadOnly ? (
+            editor
+          ) : (
+            <WebStudioDocument
+              scope={{
+                userId: PERSON,
+                tenantId: TENANT,
+                assignmentId: "00000000-0000-4000-8000-0000000000a1",
+                addressPrefix: "",
+                sessionSignal: shown.sessionSignal,
+              }}
+              organization={{
+                name: "Alpha Mission",
+                canSwitch: false,
+                missionControlHref: "/",
+              }}
+            >
+              {shown.sessionSignal ? (
+                <>
+                  <AssignmentWatch />
+                  <StaffIdleLimit
+                    appName="Mission Control"
+                    deadlines={sessionDeadlines()}
+                    holdTypedWork
+                  />
+                </>
+              ) : null}
+              {editor}
+            </WebStudioDocument>
+          )}
+        </RootProviders>
+      </QueryClientProvider>
+    );
+  };
+
+  const view = render(studio(options));
+  let shown = options;
+
+  const show = async (next: EditorOptions) => {
+    shown = { ...shown, ...next };
+    view.rerender(studio(shown));
+    await pass(50);
+  };
 
   await pass(500);
 
-  return view;
+  return {
+    ...view,
+    leave: () => show({ isLeft: true }),
+    pageDataArrives: (pageData: PageData) => show({ pageData }),
+    returnTo: (pageData = shown.pageData) => show({ isLeft: false, pageData }),
+  };
 }
 
 export function field(name: string): HTMLInputElement {

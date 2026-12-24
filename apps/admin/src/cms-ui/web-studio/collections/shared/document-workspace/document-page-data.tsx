@@ -1,0 +1,209 @@
+import {
+  useAllFormFields,
+  useDocumentInfo,
+  useForm,
+  useFormModified,
+} from "@payloadcms/ui";
+import { useEffect, useEffectEvent, useLayoutEffect, useReducer } from "react";
+import { z } from "zod";
+
+import { readInstant } from "../../../../../cms/stale-document";
+import {
+  passOverPageData,
+  takePageData,
+} from "../../../shell/web-studio-loaded-save";
+
+import type { FormState } from "payload";
+import type { RefObject } from "react";
+
+type RecordedText = {
+  readonly fields: FormState;
+  readonly isSending: boolean;
+  readonly savedAt: string | null;
+};
+
+export type DocumentText = {
+  readonly documentId: number | string | undefined;
+  readonly form: Pick<
+    ReturnType<typeof useForm>,
+    "dispatchFields" | "setModified"
+  > | null;
+  readonly hasAgreedToReload: boolean;
+  readonly hasLeft: boolean;
+  readonly isModified: boolean;
+  readonly saveKey: string | null;
+  readonly stored: RecordedText | null;
+  readonly typed: RecordedText | null;
+};
+
+export const NO_DOCUMENT_TEXT: DocumentText = {
+  documentId: undefined,
+  form: null,
+  hasAgreedToReload: false,
+  hasLeft: false,
+  isModified: false,
+  saveKey: null,
+  stored: null,
+  typed: null,
+};
+
+const pageSavedAtSchema = z
+  .looseObject({ updatedAt: z.string() })
+  .transform(({ updatedAt }) => updatedAt)
+  .nullable()
+  .catch(null);
+
+function isSavedLater(first: string | null, second: string | null): boolean {
+  const [firstAt, secondAt] = [readInstant(first), readInstant(second)];
+
+  return firstAt !== null && secondAt !== null && firstAt > secondAt;
+}
+
+export function DocumentTextRecord({
+  isSending,
+  savedAt,
+  saveKey,
+  textRef,
+}: {
+  isSending: boolean;
+  savedAt: string | null;
+  saveKey: string | null;
+  textRef: RefObject<DocumentText>;
+}): null {
+  const { initialState } = useDocumentInfo();
+  const { dispatchFields, setModified } = useForm();
+  const [fields] = useAllFormFields();
+  const modified = useFormModified();
+
+  useEffect(() => {
+    const { hasLeft, stored, typed } = textRef.current;
+    const isPageData = fields === initialState;
+
+    const now = {
+      fields,
+      isSending,
+      savedAt: hasLeft && modified && typed ? typed.savedAt : savedAt,
+    };
+
+    const shown = modified
+      ? { stored, typed: now }
+      : { stored: now, typed: null };
+
+    textRef.current = {
+      ...textRef.current,
+      ...(isPageData ? { stored, typed } : shown),
+      form: { dispatchFields, setModified },
+      isModified: modified,
+      saveKey,
+    };
+  }, [
+    dispatchFields,
+    fields,
+    initialState,
+    isSending,
+    modified,
+    savedAt,
+    saveKey,
+    setModified,
+    textRef,
+  ]);
+
+  return null;
+}
+
+export function DocumentPageData({
+  textRef,
+}: {
+  textRef: RefObject<DocumentText>;
+}): null {
+  const { id, initialData, initialState, isInitializing, isStale, setIsStale } =
+    useDocumentInfo();
+
+  const [, runEffectsNow] = useReducer((runs: number) => runs + 1, 0);
+  const pageData = isInitializing ? undefined : initialState;
+
+  const settle = useEffectEvent(() => {
+    const { form, hasAgreedToReload, hasLeft, saveKey, ...last } =
+      textRef.current;
+
+    const pageSavedAt = pageSavedAtSchema.parse(initialData);
+    const isSameDocument = last.documentId === id;
+
+    const typed =
+      isSameDocument &&
+      !hasAgreedToReload &&
+      (!hasLeft || last.typed?.isSending)
+        ? last.typed
+        : null;
+
+    const stored = isSameDocument ? last.stored : null;
+
+    const kept =
+      typed ??
+      (stored && isSavedLater(stored.savedAt, pageSavedAt) ? stored : null);
+
+    textRef.current = {
+      ...textRef.current,
+      documentId: id,
+      hasAgreedToReload: false,
+      hasLeft: false,
+      stored,
+      typed,
+    };
+
+    if (last.isModified !== (typed !== null)) {
+      form?.setModified(typed !== null);
+    }
+
+    if (!kept) {
+      if (saveKey && pageSavedAt) {
+        takePageData(saveKey, pageSavedAt);
+      }
+
+      return;
+    }
+
+    form?.dispatchFields({
+      type: "REPLACE_STATE",
+      optimize: false,
+      state: kept.fields,
+    });
+
+    if (saveKey && pageSavedAt) {
+      passOverPageData(saveKey, kept.savedAt, pageSavedAt);
+    } else if (!kept.isSending && isSavedLater(pageSavedAt, kept.savedAt)) {
+      setIsStale(true);
+    }
+  });
+
+  useLayoutEffect(() => {
+    if (pageData) {
+      runEffectsNow();
+    }
+  }, [pageData]);
+
+  useLayoutEffect(
+    () => () => {
+      textRef.current = { ...textRef.current, hasLeft: true };
+    },
+    [textRef],
+  );
+
+  useEffect(() => {
+    if (pageData) {
+      settle();
+    }
+  }, [pageData]);
+
+  useEffect(() => {
+    if (!isStale) {
+      return () => undefined;
+    }
+
+    return () => {
+      textRef.current = { ...textRef.current, hasAgreedToReload: true };
+    };
+  }, [isStale, textRef]);
+
+  return null;
+}
