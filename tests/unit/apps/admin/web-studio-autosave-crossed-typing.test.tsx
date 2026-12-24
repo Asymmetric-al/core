@@ -33,11 +33,17 @@ const refusedTitle = failed(400, {
   ],
 });
 
-const pressTryNow = () =>
-  fireEvent.click(screen.getAllByRole("button", { name: "Try now" })[0]);
+function pressTryNow() {
+  const [button] = screen.getAllByRole("button", { name: "Try now" });
 
-const pressSaveDraft = () =>
+  if (button) {
+    fireEvent.click(button);
+  }
+}
+
+function pressSaveDraft() {
   fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
+}
 
 beforeEach(() => {
   network = connectStudio();
@@ -118,8 +124,8 @@ describe("FR-154: one wait after a refusal applies to every automatic save", () 
   });
 
   it.each([
-    ["the person presses Try now", () => pressTryNow()],
-    ["the person saves a draft", () => pressSaveDraft()],
+    ["the person presses Try now", pressTryNow],
+    ["the person saves a draft", pressSaveDraft],
   ])("does not wait when %s", async (_name, ask) => {
     await openStudioEditor();
     network.answers.push(failed(429, undefined, { "retry-after": "30" }));

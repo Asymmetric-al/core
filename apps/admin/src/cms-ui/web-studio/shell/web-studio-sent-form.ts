@@ -39,13 +39,6 @@ export function readSavedForm(key: string, { updatedAt }: Data): FormState {
   return saved && saved.savedAt === updatedAt ? saved.fields : {};
 }
 
-const holdsSameValue = (
-  before: FieldState | undefined,
-  after: FieldState | undefined,
-): boolean =>
-  before?.value === after?.value ||
-  JSON.stringify(before?.value) === JSON.stringify(after?.value);
-
 const rowIds = (field: FieldState | undefined): string =>
   JSON.stringify(field?.rows?.map(({ id }) => id) ?? []);
 
@@ -65,7 +58,7 @@ export function withoutOlderText(
     Object.entries(answer)
       .filter(([path]) => !isInChangedList(path))
       .map(([path, field]) => {
-        if (holdsSameValue(sent[path], current[path])) {
+        if (sent[path]?.value === current[path]?.value) {
           return [path, field];
         }
 

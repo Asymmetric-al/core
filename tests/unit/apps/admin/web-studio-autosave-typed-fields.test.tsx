@@ -15,6 +15,12 @@ import {
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
 import { Pages } from "../../../../apps/admin/src/cms/collections/pages";
 import {
+  keepSavedForm,
+  openForm,
+  readSavedForm,
+  withoutOlderText,
+} from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-sent-form";
+import {
   asksBeforeUnload,
   closeStudio,
   connectStudio,
@@ -153,11 +159,10 @@ const page = {
   updatedAt: OPENED,
 };
 
-type StoredPage = Partial<
-  Omit<typeof page, "layout"> & {
-    layout: Record<string, FieldState["value"]>[];
-  }
->;
+type StoredPage = Partial<Omit<typeof page, "layout">> & {
+  layout?: Record<string, FieldState["value"]>[];
+  seoDescription?: string;
+};
 
 let network: ReturnType<typeof connectStudio>;
 
@@ -489,6 +494,33 @@ describe("FR-143: text that reaches the form while a Save Draft is on its way", 
     await pass(10_000);
     expect(lastSave()).toMatchObject({ content: richText("Older and newer") });
     expect(asksBeforeUnload()).toBe(false);
+  });
+});
+
+describe("FR-143: an answer that belongs to another save", () => {
+  it("is compared with nothing, so no typed value counts as unchanged", () => {
+    const typedFields = { title: { value: "Typed" } };
+    const close = openForm("pages/1", () => typedFields);
+    keepSavedForm("pages/1", "2026-12-01T09:00:00.000Z", typedFields);
+
+    const kept = (updatedAt: string) =>
+      withoutOlderText(
+        { title: { valid: true, value: "Older" } },
+        readSavedForm("pages/1", { updatedAt }),
+        typedFields,
+      );
+
+    expect(kept("2026-12-01T08:00:00.000Z")).toEqual({
+      title: { valid: true },
+    });
+    expect(kept("2026-12-01T09:00:00.000Z")).toEqual({
+      title: { valid: true, value: "Older" },
+    });
+
+    close();
+    expect(
+      readSavedForm("pages/1", { updatedAt: "2026-12-01T09:00:00.000Z" }),
+    ).toEqual({});
   });
 });
 

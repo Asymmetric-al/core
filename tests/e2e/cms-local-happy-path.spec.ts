@@ -529,6 +529,75 @@ test.describe("@cms-local strict local CMS happy path", () => {
     ).toBe(200);
   });
 
+  test("FR-143: what a person types in the title and the body while a page is being saved stays, and is saved next", async ({
+    page,
+  }) => {
+    await signInToStudio(page);
+    const id = await createDraftPage(page, adminBaseURL, `Slow ${Date.now()}`);
+    const older = `Older title ${Date.now()}`;
+    const newer = `Newer title ${Date.now()}`;
+    const written = `Written during the save ${Date.now()}`;
+    const reached = Promise.withResolvers<number>();
+    const released = Promise.withResolvers<boolean>();
+    const questions: string[] = [];
+    let saves = 0;
+
+    page.on("dialog", async (dialog) => {
+      questions.push(dialogType(dialog));
+      await dialog.accept();
+    });
+    await page.route(
+      (url) => url.pathname === `/web-studio/api/pages/${id}`,
+      async (route) => {
+        if (!isSaveOf(route.request(), id)) {
+          await route.continue();
+
+          return;
+        }
+
+        saves += 1;
+
+        if (saves > 1) {
+          await route.continue();
+
+          return;
+        }
+
+        const response = await route.fetch();
+        reached.resolve(response.status());
+        await released.promise;
+        await route.fulfill({ response });
+      },
+    );
+    await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+    const title = page.getByRole("textbox", { name: /^Title/ });
+    const body = page.locator('[data-lexical-editor="true"]').last();
+    await expect(body).toBeVisible();
+    await title.fill(older);
+    expect(await reached.promise).toBe(200);
+
+    await body.click();
+    await page.keyboard.type(written);
+    await title.fill(newer);
+    released.resolve(true);
+
+    await expect.poll(() => saves).toBeGreaterThan(1);
+    await expect(editorBadge(page)).toHaveText("Autosaved draft");
+    await expect(title).toHaveValue(newer);
+    await expect(body).toContainText(written);
+    expect(await restTitles(page, adminBaseURL, "pages", newer)).toEqual([
+      newer,
+    ]);
+
+    await page.reload();
+    await expect(title).toHaveValue(newer);
+    await expect(body).toContainText(written);
+    expect(questions).toEqual([]);
+    expect(
+      (await deleteDocument(page, adminBaseURL, "pages", id)).status(),
+    ).toBe(200);
+  });
+
   test("FR-88: the browser asks nothing when the person reloads a page saved somewhere else, or when their session ends", async ({
     page,
   }) => {
