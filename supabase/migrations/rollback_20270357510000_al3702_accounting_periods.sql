@@ -18,8 +18,10 @@ $$;
 
 DROP FUNCTION public.change_accounting_period(UUID, UUID, TEXT, DATE, BIGINT, TEXT, UUID, UUID);
 DROP FUNCTION public.read_accounting_periods(UUID, UUID);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.change_accounting_period(UUID, UUID, TEXT, DATE, BIGINT, TEXT, UUID, UUID);
 DROP FUNCTION tenant_guard.read_accounting_periods(UUID, UUID);
+RESET ROLE;
 DROP FUNCTION private.native_period_admission(UUID, UUID, DATE, TEXT, tenant_guard.command_context, TEXT);
 DROP FUNCTION private.native_periods(UUID, UUID, BIGINT, DATE);
 DROP TABLE private.accounting_period_changes;
