@@ -3,7 +3,7 @@
 -- that validates its check) is the newest applied, and after the application that
 -- calls these functions is rolled back. It refuses while any release or admitted gift
 -- exists. It restores the bodies that 20270356910000, 20270357110000 and
--- 20270357314000 gave the functions it replaced.
+-- 20270357339600 gave the functions it replaced.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

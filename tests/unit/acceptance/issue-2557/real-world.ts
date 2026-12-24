@@ -1,0 +1,376 @@
+import { randomUUID } from "node:crypto";
+
+import type { Client } from "pg";
+import { z } from "zod";
+
+import { staffTenant } from "../issue-2552/harness";
+import type { Arguments, Caller } from "../issue-2552/harness";
+import {
+  createProviderSession,
+  fixtureSessionId,
+} from "../shared/provider-session";
+import type { World } from "./harness";
+
+export const RECORDS = [
+  "imports",
+  "import_steps",
+  "mapping_versions",
+  "plan_revisions",
+  "staged_rows",
+  "row_outcomes",
+].map((name) => `public.imports_migration_${name}`);
+
+const refusalOf = (error: unknown) =>
+  z.object({ code: z.string(), message: z.string() }).parse(error);
+
+export const codeOf = (error: unknown) => refusalOf(error).code;
+
+export interface Member {
+  readonly user: string;
+  readonly tenant: string;
+  readonly assignment?: string;
+}
+
+const idSchema = z.object({ id: z.string() });
+
+export async function addMember(
+  db: Client,
+  tenant: string,
+  {
+    kind = "staff",
+    admin = false,
+    active = true,
+  }: { kind?: string; admin?: boolean; active?: boolean } = {},
+): Promise<Member> {
+  const user = randomUUID();
+  await db.query("insert into auth.users (id) values ($1)", [user]);
+  await db.query("delete from authz.memberships where user_id = $1", [user]);
+
+  const { rows } = await db.query(
+    "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, $3, $4, $5, $6) returning id",
+    [
+      user,
+      tenant,
+      kind,
+      kind === "staff" ? "development" : null,
+      admin,
+      active,
+    ],
+  );
+
+  return { user, tenant, assignment: idSchema.parse(rows[0]).id };
+}
+
+export async function callAs(
+  db: Client,
+  member: Member | string,
+  name: string,
+  args: Arguments,
+) {
+  const { user, tenant, assignment }: Member =
+    member instanceof Object ? member : { user: member, tenant: "" };
+
+  const session =
+    tenant === ""
+      ? await createProviderSession(db, user)
+      : await fixtureSessionId(db, "authenticated", user, tenant);
+
+  await db.query("savepoint rpc");
+
+  try {
+    await db.query(
+      "select set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true), set_config('app.current_tenant_id', '', true)",
+      [
+        JSON.stringify({
+          sub: user,
+          role: "authenticated",
+          aal: "aal2",
+          session_id: session ?? "",
+        }),
+        tenant === ""
+          ? ""
+          : JSON.stringify({
+              "x-asym-tenant": tenant,
+              "x-asym-assignment": assignment,
+            }),
+      ],
+    );
+    await db.query("set local role authenticated");
+
+    const names = Object.keys(args)
+      .map((key, index) => `${key} => $${index + 1}`)
+      .join(", ");
+
+    const { rows } = await db.query(
+      `select public.${name}(${names}) as data`,
+      Object.values(args).map((value) =>
+        Array.isArray(value) ? JSON.stringify(value) : value,
+      ),
+    );
+
+    await db.query("reset role");
+    await db.query("release savepoint rpc");
+
+    return z.object({ data: z.json() }).parse(rows[0]);
+  } catch (error) {
+    await db.query("rollback to savepoint rpc");
+
+    return refusalOf(error);
+  }
+}
+
+const trailSchema = z.array(
+  z.object({
+    tenant_id: z.string(),
+    target: z.string(),
+    revision: z.number(),
+    was_on: z.boolean(),
+    is_on: z.boolean(),
+    operator_id: z.string().nullable(),
+    monitor_id: z.string().nullable(),
+    checked_gates: z.array(z.string()),
+  }),
+);
+
+export interface RealWorld extends World {
+  readonly staffOf: (tenant: string) => Member;
+}
+
+interface BatchState {
+  readonly state: string;
+  readonly phase: string | null;
+}
+
+const ACTIVE_BATCH: BatchState = { state: "committing", phase: "apply" };
+
+export const SEALED = { p_digest: "a".repeat(64), p_expected: {} };
+
+export async function addBatch(
+  db: Client,
+  { tenant, user, assignment }: Member,
+  { state, phase }: BatchState = ACTIVE_BATCH,
+) {
+  const id = randomUUID();
+
+  await db.query(
+    `insert into private.import_batches
+       (id, tenant_id, source, request_id, object_key, created_by, actor_id, assignment_id, state, phase, digest, expected,
+        committed_at, reverse_until)
+     values ($1::uuid, $2::uuid, 'sitestacker', $1::uuid,
+             $2::uuid::text || '/' || $1::uuid::text || '/input.ndjson', $3, $3, $4, $5, $6, $7, $8,
+             case when $5 = 'committed' then now() end, case when $5 = 'committed' then now() + interval '30 days' end)`,
+    [
+      id,
+      tenant,
+      user,
+      assignment,
+      state,
+      phase,
+      SEALED.p_digest,
+      SEALED.p_expected,
+    ],
+  );
+
+  return id;
+}
+
+export async function realWorld(db: Client): Promise<RealWorld> {
+  const A = randomUUID();
+  const B = randomUUID();
+  const operatorId = randomUUID();
+
+  for (const tenant of [A, B]) {
+    await db.query(
+      "insert into public.tenants (id, name, slug, default_timezone) values ($1, 'acc2557', $2, 'Asia/Bangkok')",
+      [tenant, `acc2557-${tenant}`],
+    );
+  }
+
+  const staff = new Map<string, Member>([
+    [A, await addMember(db, A, { admin: true })],
+    [B, await addMember(db, B, { admin: true })],
+  ]);
+
+  await db.query("insert into auth.users (id) values ($1)", [operatorId]);
+  await db.query(
+    "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'acc2557', 'AL-2557 import records')",
+    [operatorId],
+  );
+
+  const staffOf = (tenant: string) => {
+    const member = staff.get(tenant);
+
+    if (member === undefined) {
+      throw new TypeError("This organization has no staff member");
+    }
+
+    return member;
+  };
+
+  const { rows: profiles } = await db.query(
+    "select user_id, id from public.profiles where user_id = any ($1::uuid[])",
+    [[...staff.values()].map(({ user }) => user)],
+  );
+
+  const people = new Map(
+    z
+      .array(z.object({ user_id: z.string(), id: z.string() }))
+      .parse(profiles)
+      .map(({ user_id: user, id }) => [user, id]),
+  );
+
+  const rpc = async (caller: Caller, name: string, args: Arguments) => {
+    const tenant = staffTenant(caller);
+
+    return await callAs(
+      db,
+      tenant === undefined ? operatorId : staffOf(tenant),
+      name,
+      args,
+    );
+  };
+
+  let last: Promise<unknown> = Promise.resolve();
+
+  return {
+    A,
+    B,
+    operatorId,
+    requests: new Map(),
+    staffOf,
+    personOf: (tenant) => people.get(staffOf(tenant).user) ?? "",
+    trail: async () => {
+      const { rows } = await db.query(
+        `select tenant_id, target, revision, was_on, is_on, operator_id, monitor_id, checked_gates
+           from public.imports_migration_switch_changes
+          where tenant_id in ($1, $2) order by changed_at`,
+        [A, B],
+      );
+
+      return trailSchema.parse(rows);
+    },
+    evidence: async () => await Promise.resolve([]),
+    recorded: async () => {
+      const tables = [];
+
+      for (const table of RECORDS) {
+        const { rows } = await db.query(
+          `select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text), '[]') as rows from ${table} t where t.tenant_id in ($1, $2)`,
+          [A, B],
+        );
+
+        tables.push(z.object({ rows: z.json() }).parse(rows[0]).rows);
+      }
+
+      return tables;
+    },
+    startFirstImporter: async (tenant) => {
+      await addBatch(db, staffOf(tenant));
+    },
+    backend: async (caller, name, args) => {
+      const turn = last.then(async () => await rpc(caller, name, args));
+      last = turn;
+
+      return await turn;
+    },
+  };
+}
+
+const FIRST_IMPORTER = ["private.import_batches", "public.audit_logs"];
+
+const GLOBAL_EVIDENCE = "public.imports_migration_global_gate_evidence";
+
+export async function committedRows(db: Client) {
+  const found: Record<string, number> = {};
+
+  for (const table of [
+    ...RECORDS,
+    ...FIRST_IMPORTER,
+    "public.imports_migration_switch_changes",
+    "public.imports_migration_gate_evidence",
+    GLOBAL_EVIDENCE,
+    "public.tenants",
+    "authz.memberships",
+    "authz.platform_operators",
+    "auth.users",
+  ]) {
+    const { rows } = await db.query(
+      `select count(*)::int as count from ${table}`,
+    );
+
+    found[table] = z.object({ count: z.number() }).parse(rows[0]).count;
+  }
+
+  return found;
+}
+
+export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
+  const tables = [
+    ...RECORDS.toReversed(),
+    ...FIRST_IMPORTER,
+    "public.imports_migration_switch_changes",
+    "public.imports_migration_gate_evidence",
+  ];
+
+  const tenants = [A, B];
+
+  const { rows } = await db.query(
+    `select tgrelid::regclass::text as table, quote_ident(tgname) as name, tgenabled = 'A' as always
+       from pg_trigger where not tgisinternal and tgrelid = any ($1::regclass[])`,
+    [[...tables, GLOBAL_EVIDENCE]],
+  );
+
+  const triggers = z
+    .array(
+      z.object({ table: z.string(), name: z.string(), always: z.boolean() }),
+    )
+    .parse(rows);
+
+  const { rows: members } = await db.query(
+    "select user_id from authz.memberships where tenant_id = any ($1::uuid[])",
+    [tenants],
+  );
+
+  const users = [
+    operatorId,
+    ...z
+      .array(z.object({ user_id: z.string() }))
+      .parse(members)
+      .map((member) => member.user_id),
+  ];
+
+  await db.query("begin");
+
+  for (const { table, name } of triggers) {
+    await db.query(`alter table ${table} disable trigger ${name}`);
+  }
+
+  for (const table of tables) {
+    await db.query(`delete from ${table} where tenant_id = any ($1::uuid[])`, [
+      tenants,
+    ]);
+  }
+
+  await db.query(`delete from ${GLOBAL_EVIDENCE} where operator_id = $1`, [
+    operatorId,
+  ]);
+
+  for (const { table, name, always } of triggers) {
+    await db.query(
+      `alter table ${table} enable ${always ? "always " : ""}trigger ${name}`,
+    );
+  }
+
+  await db.query("delete from authz.platform_operators where user_id = $1", [
+    operatorId,
+  ]);
+  await db.query(
+    "delete from authz.memberships where user_id = any ($1::uuid[])",
+    [users],
+  );
+  await db.query("delete from auth.users where id = any ($1::uuid[])", [users]);
+  await db.query("delete from public.tenants where id = any ($1::uuid[])", [
+    tenants,
+  ]);
+  await db.query("commit");
+}

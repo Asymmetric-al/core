@@ -57,6 +57,7 @@ const NAMED_ROW = new Map<string, string | null>(
     host: "public.site_domains:host",
     id: "public.payment_event_cases",
     identifier: "public.missionaries",
+    import_id: "public.imports_migration_imports",
     inbound_email_id: "public.email_inbound_messages",
     inbox_id: "public.support_inboxes",
     invitation_id: "public.membership_invitations",
@@ -116,16 +117,30 @@ const NAMED_ROW = new Map<string, string | null>(
     view_id: "public.crm_table_named_views",
     worker_id: "public.missionaries",
     "admin_comment_authors.user_ids": "public.profiles",
+    "confirm_accounting_connection.attempt_id":
+      "private.accounting_connection_attempts",
+    "consume_accounting_connection.state_sha256":
+      "private.accounting_connection_attempts:state_sha256",
+    "reject_accounting_connection.attempt_id":
+      "private.accounting_connection_attempts",
+    "stage_accounting_connection.attempt_id":
+      "private.accounting_connection_attempts",
+    "stage_accounting_connection.credential_key_id": null,
+    "stage_accounting_connection.external_id": null,
     "assignment_legal_entities.assignment_id": "caller membership",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
     "missionary_own_pledge_rows.after_id": "first pledge",
+    "missionary_task_command.expected_version":
+      "public.missionary_tasks:row_version",
+    "missionary_task_receipt.command_id": "task receipt:idempotency_key",
     "missionary_task_sort_key.after_id": "other task",
     "missionary_task_sort_key.before_id": "other task",
     "read_field_support_assignments.before":
       "private.field_support_assignments",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
+    "record_data_import_file.file_id": null,
     "resume_recurring_gift.group": "paused gift",
     "set_assignment_legal_entity.membership_id": "colleague membership",
     "set_eve_notification_recipient.profile_id": "operator profile",
@@ -196,6 +211,13 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_accounting_release.release_id": "private.accounting_releases",
     "read_accounting_release_review.after_posted_gift_id":
       "public.posted_gifts",
+    "read_accounting_entries.after_entry_id": "private.accounting_entries",
+    "read_accounting_entries.chart_entry_id":
+      "private.accounting_accounts:account_id",
+    "read_accounting_entries.fund_id": "public.funds",
+    "read_accounting_entries.period_start":
+      "private.accounting_entries:entry_date",
+    "read_accounting_entry.entry_id": "private.accounting_entries",
     "change_membership_role.expected_updated_at": "staff membership:updated_at",
     "change_membership_role.membership_id": "staff membership",
     "confirm_worker_security_level.expected_level": "new worker:security_level",
@@ -241,6 +263,9 @@ const NEW_ROW_ID = new Map(
       "private.accounting_account_commands:command_id",
     "change_accounting_period.command_id":
       "private.accounting_period_changes:command_id",
+    "confirm_accounting_connection.command_id":
+      "private.accounting_destination_connections:command_id",
+    "post_accounting_entry.command_id": "private.accounting_entries:command_id",
     "confirm_accounting_policy.command_id":
       "private.accounting_policy_versions:command_id",
     "correct_posted_gift.command": "public.posted_gift_successors:command_id",
@@ -253,6 +278,9 @@ const NEW_ROW_ID = new Map(
     "disable_workspace_guide.command_id":
       "public.workspace_guide_disables:command_id",
     "issue_import_upload.request_id": "private.import_batches:request_id",
+    "missionary_task_command.command_id":
+      "public.crm_command_logs:idempotency_key",
+    "missionary_task_command.request_id": "public.crm_command_logs:request_id",
     "prepare_native_books.command_id":
       "private.accounting_native_preparations:command_id",
     "publish_workspace_guide.command_id":
@@ -273,6 +301,17 @@ const NEW_ROW_ID = new Map(
       "public.accounting_roots:start_command_id",
     "withdraw_workspace_resource.command_id":
       "public.workspace_resource_withdrawals:command_id",
+    "start_data_import.operation_id": "public.imports_migration_imports:id",
+    "open_data_import_plan.operation_id":
+      "public.imports_migration_plan_revisions:operation_id",
+    "record_data_import_file.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "record_data_import_columns.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "finish_data_import_plan.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "confirm_data_import.operation_id":
+      "public.imports_migration_import_steps:operation_id",
   }),
 );
 
@@ -442,9 +481,15 @@ const VALUES = new Map<string, Json>(
     "change_accounting_account.number": "1000",
     "change_accounting_period.action": "reopen_to_open",
     "change_accounting_period.expected_revision": 1,
+    "post_accounting_entry.preview_sha256": "a".repeat(64),
     "checkout_giving_config.surface": "website",
     "complete_eve_replay_artifact.content_type": "application/json",
     "complete_eve_replay_artifact.sha256": "a".repeat(64),
+    "begin_accounting_connection.provider": "quickbooks_online",
+    "consume_accounting_connection.provider": "quickbooks_online",
+    "begin_accounting_connection.scopes": ["com.intuit.quickbooks.accounting"],
+    "begin_accounting_connection.state_sha256": "a".repeat(64),
+    "reject_accounting_connection.reason": "declined",
     "cancel_recurring_staff.key": "sweep-cancel-key-0001",
     "correct_posted_gift.action": "fund_correction",
     "correct_posted_gift.revision": 0,
@@ -479,7 +524,13 @@ const VALUES = new Map<string, Json>(
     "missionary_posted_lines_page.after_line": 1,
     "missionary_task_counts.day_end": "2100-01-01",
     "missionary_task_counts.day_start": "2000-01-01",
+    "missionary_task_command.operation": "update",
     "missionary_task_sort_key.status": "not_started",
+    "open_data_import_plan.content": JSON.stringify({
+      schemaVersion: 2,
+      target: { id: "staff-import", version: "1" },
+      rowCount: 1,
+    }),
     "parked_allocation_destinations.kind": "event_case",
     "parked_provider_work.before": "2100-01-01",
     "pause_recurring_gift.resumes_on": null,
@@ -500,6 +551,9 @@ const VALUES = new Map<string, Json>(
     "record_board_designation.decided_by": "The board",
     "record_board_designation.decided_on": "2026-02-15",
     "record_board_designation.name": "Building reserve",
+    "record_data_import_columns.separator": ",",
+    "record_data_import_columns.text_encoding": "windows-1252",
+    "record_data_import_file.file_type": "csv",
     "register_imports_source_namespace.installation": "sweep",
     "register_imports_source_namespace.mode": "live",
     "register_imports_source_namespace.source_system": "sweep_system",
@@ -542,6 +596,7 @@ const VALUES = new Map<string, Json>(
     "staff_posted_lines_page.after_line": 1,
     "staff_worker_legacy_gifts.after_created_at": "2000-01-01",
     "staff_worker_legacy_gifts.since": "2000-01-01",
+    "start_data_import.kind": "people_import",
     "submit_ministry_update.visibility": "public",
     "support_create_ticket.public_id": "SWEEP-1",
     "support_create_ticket.queue_id": "donor_care",

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import {
@@ -49,6 +49,8 @@ export type Organization = {
   rows: Map<string, Row>;
   unfilled: string[];
 };
+
+const importPlan = JSON.stringify({ schemaVersion: 2, rowCount: 1 });
 
 const WITH_THE_ACTIVE_LAUNCH = "Zephyrine";
 
@@ -276,6 +278,12 @@ const image = ({ marker }: Organization): Row => ({
   height: 10,
 });
 
+const importStaging = (rows: Organization["rows"]) => ({
+  environment: "preview",
+  import_id: rows.get("public.imports_migration_imports")?.id,
+  retention_class: "run_staging",
+});
+
 const EXPLICIT = new Map<string, (organization: Organization) => Row>(
   Object.entries({
     "authz.assignment_legal_entity_grants": ({ staff: holder }) => ({
@@ -307,12 +315,62 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       decided_on: "2026-01-15",
       reason: `${marker} set this aside`,
     }),
+    "private.accounting_entries": ({ marker, cents, year, staff: actor }) => {
+      const content = JSON.stringify({ lines: [`${marker} entry line`] });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        origin: "by_hand",
+        entry_kind: "ordinary",
+        entry_date: `${year}-02-01`,
+        amount: cents,
+        reason: `${marker} paid the rent`,
+        policy_sha256: digest,
+        request_sha256: digest,
+        content,
+        content_sha256: digest,
+        posted_at: "now",
+        posted_by: actor.user,
+        posted_by_assignment_id: actor.assignment,
+      };
+    },
+    "private.accounting_entry_lines": ({ cents }) => ({
+      ordinal: 1,
+      account_role: "bank",
+      debit_amount: cents,
+      donor_restriction: "not_applicable",
+    }),
     "private.accounting_period_changes": ({ marker, year }) => ({
       sequence: 1,
       period_start: `${year}-01-01`,
       from_state: "open",
       to_state: "soft_closed",
       reason: `${marker} checked the month`,
+    }),
+    "private.accounting_connection_attempts": () => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      scopes: ["com.intuit.quickbooks.accounting"],
+      setup_revision: 1,
+      state_sha256: hexDigest(),
+      status: "started",
+      expires_at: minutesFromNow(10),
+    }),
+    "private.accounting_destination_connections": ({ marker }) => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      external_id: String(randomInt(1, 10 ** 14)),
+      external_name: `${marker} company`,
+    }),
+    "private.accounting_grant_credentials": ({ marker }) => ({
+      generation: 1,
+      sealed_credentials: `${marker} sealed`,
+      key_id: "sweep",
+    }),
+    "private.accounting_provider_grants": () => ({
+      provider: "quickbooks_online",
+      environment: "production",
+      scopes: ["com.intuit.quickbooks.accounting"],
     }),
     "private.accounting_coverage_units": () => ({
       disposition: "included",
@@ -506,11 +564,44 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       gate_id: "sweep_gate",
       evidence_reference: `${marker}/evidence`,
     }),
+    "public.imports_migration_import_steps": () => ({
+      ...runEvidence,
+      step: "draft_started",
+    }),
+    "public.imports_migration_imports": () => ({
+      ...runEvidence,
+      kind: "people_import",
+      retention_class: "import_draft",
+    }),
+    "public.imports_migration_mapping_versions": ({ rows }) => ({
+      ...importStaging(rows),
+      separator: ",",
+      columns: "[]",
+    }),
+    "public.imports_migration_plan_revisions": ({ rows }) => ({
+      ...importStaging(rows),
+      mapping_version: 1,
+      schema_version: 2,
+      content: importPlan,
+      content_sha256: createHash("sha256").update(importPlan).digest("hex"),
+    }),
+    "public.imports_migration_row_outcomes": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      outcome: "not_added",
+      reason_code: "sweep_reason",
+    }),
     "public.imports_migration_source_namespaces": ({ marker }) => ({
       ...runEvidence,
       source_system: "sweep_source",
       installation: marker,
       mode: "live",
+    }),
+    "public.imports_migration_staged_rows": ({ rows }) => ({
+      ...importStaging(rows),
+      plan_revision: 1,
+      planned: "new",
+      content: JSON.stringify({ ordinal: 1, disposition: "proposed" }),
     }),
     "public.imports_migration_switch_changes": ({ marker, operator }) => ({
       ...runEvidence,
@@ -933,6 +1024,17 @@ const releaseHead = ({ rows }: Organization, name: string): Row => {
 };
 
 const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
+  [
+    "people import switch",
+    "public.imports_migration_switch_changes",
+    ({ operator }) => ({
+      ...runEvidence,
+      target: "people_import",
+      was_on: false,
+      is_on: true,
+      operator_id: operator.user,
+    }),
+  ],
   ["missionary photo", "public.media_assets", image],
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],
@@ -1022,6 +1124,19 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     (organization) => ({
       ...EXPLICIT.get("public.missionary_tasks")?.(organization),
       title: `${organization.marker} other task`,
+    }),
+  ],
+  [
+    "task receipt",
+    "public.crm_command_logs",
+    ({ rows, missionary }) => ({
+      actor_user_id: missionary.user,
+      idempotency_key: randomUUID(),
+      request_id: randomUUID(),
+      action: "missionary.task.edit",
+      resource_type: "missionary_task",
+      resource_id: rows.get("other task")?.id,
+      status: "succeeded",
     }),
   ],
   [

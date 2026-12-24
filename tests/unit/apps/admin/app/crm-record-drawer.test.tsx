@@ -713,6 +713,97 @@ describe("CRM record drawer", () => {
     expect(row.textContent).toContain("Recorded outside Asym");
   });
 
+  describe("giving in more than one currency", () => {
+    type Giving = NonNullable<
+      CrmDonorDetailResponse["support"]["givingByCurrency"]
+    >;
+
+    function lifetimeStat(givingByCurrency: Giving) {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            support: {
+              ...detailWith().support,
+              lifetimeGivingCents: givingByCurrency.reduce(
+                (total, row) => total + row.lifetimeCents,
+                0,
+              ),
+              unlistedGivingCents: 0,
+              givingByCurrency,
+            },
+          }),
+        ),
+      );
+      const label = within(renderDrawer()).getByText("Lifetime giving");
+      const [value, note] = label.parentElement?.querySelectorAll("dd") ?? [];
+      assert.isDefined(value);
+
+      return {
+        lines: [...value.children].map((line) => line.textContent),
+        value: value.textContent,
+        note: note?.textContent ?? null,
+      };
+    }
+
+    const cad = {
+      currencyCode: "CAD",
+      lifetimeCents: 539_000,
+      unlistedCents: 530_000,
+    };
+
+    const usd = {
+      currencyCode: "USD",
+      lifetimeCents: 250_000,
+      unlistedCents: 125_000,
+    };
+
+    it("shows one figure for each currency and names what the gift list leaves out in each", () => {
+      expect(lifetimeStat([cad, usd])).toEqual({
+        lines: ["CA$5,390.00", "$2,500.00"],
+        value: "CA$5,390.00$2,500.00",
+        note: "Includes CA$5,300.00 and $1,250.00 not in the gift list",
+      });
+    });
+
+    it("shows a single currency under its own sign", () => {
+      expect(lifetimeStat([{ ...cad, unlistedCents: 0 }])).toMatchObject({
+        value: "CA$5,390.00",
+        note: null,
+      });
+    });
+
+    it("does not call money of an unknown currency dollars", () => {
+      expect(
+        lifetimeStat([
+          { ...usd, unlistedCents: 0 },
+          { currencyCode: null, lifetimeCents: 500, unlistedCents: 500 },
+        ]),
+      ).toEqual({
+        lines: ["$2,500.00", "¤5.00"],
+        value: "$2,500.00¤5.00",
+        note: "Includes ¤5.00 not in the gift list",
+      });
+    });
+
+    it("shows $0.00 when no gift counts", () => {
+      expect(lifetimeStat([])).toMatchObject({ value: "$0.00", note: null });
+    });
+  });
+
+  it("shows no last gift when the record has none, whatever date the list row carries", () => {
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({ support: { ...detailWith().support, lastGiftAt: null } }),
+      ),
+    );
+    const label = within(renderDrawer()).getByText("Last gift");
+
+    expect(contact.lastGiftAt).toBeTruthy();
+    expect(label.parentElement?.querySelector("dd")?.textContent).toBe(
+      "—Not set",
+    );
+  });
+
   it("adds no lifetime note when the gift list accounts for it all", () => {
     hooks.detail.mockReturnValue(
       query(
@@ -2085,24 +2176,17 @@ describe("CRM gift history rows", () => {
     return buildCrmPostedGiftHistoryRow({
       gift: {
         id,
-        donationId: null,
-        giftDate: "2024-08-01",
+        donation_id: null,
+        gift_date: "2024-08-01",
+        posted_at: "2026-12-01T10:00:00.000Z",
         currency: "usd",
-        currentCents: total,
-        postedCents: total,
-        postedAt: "2026-12-01T10:00:00.000Z",
-        recordedOutsideAsym: true,
+        posted_cents: total,
+        current_cents: total,
+        recorded_outside_asym: true,
         lines: targets.map((target) => ({
-          tenant_id: "tenant-a",
-          posted_gift_id: id,
           fund_id: target.fund ?? null,
           missionary_id: target.missionary ?? null,
-          legal_entity_id: "entity-a",
-          donor_id: contact.id,
-          gift_date: "2024-08-01",
-          currency: "usd",
-          effective_amount_cents: target.amount,
-          recorded_outside_asym: true,
+          cents: target.amount,
         })),
       },
       donor: { id: contact.id, name: "Theodore Lindqvist", email: null },

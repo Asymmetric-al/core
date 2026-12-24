@@ -39,21 +39,35 @@ export const STEP_WORDS: Record<Step, string> = {
   reopen: "Reopen",
 };
 
-export function nextStep({ state, softCloseRefusal }: Period): Step | null {
+const cameFromHardClose = ({ state, changes }: Period) =>
+  state === "soft_closed" && changes[0]?.fromState === "hard_closed";
+
+export function nextSteps(period: Period, mayOpenFully: boolean): Step[] {
+  const { state, softCloseRefusal } = period;
+  const steps: Step[] = [];
+
   if (softCloseRefusal === null) {
-    return state === "open" ? "close" : "close_again";
+    steps.push(state === "open" ? "close" : "close_again");
   }
 
-  return state === "open" ? null : "reopen";
+  if (state !== "open" && (mayOpenFully || !cameFromHardClose(period))) {
+    steps.push("reopen");
+  }
+
+  return steps;
 }
 
-export function waitWords({ state, softCloseRefusal, outOfDate }: Period) {
+export function waitWords(period: Period, mayOpenFully: boolean) {
+  const { state, softCloseRefusal, outOfDate } = period;
+
   if (softCloseRefusal === "period_not_over") {
     return "This month isn’t over yet.";
   }
 
-  if (outOfDate && softCloseRefusal === "period_is_soft_closed") {
-    return "It was hard closed before, so it needs a new hard close. That isn’t available yet.";
+  if (cameFromHardClose(period)) {
+    return mayOpenFully
+      ? "It was hard closed before, so it needs a new hard close. That isn’t available yet."
+      : "It was hard closed before, so only an administrator of this organization can open it fully.";
   }
 
   const waits =

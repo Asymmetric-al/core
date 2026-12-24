@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { NOT_ALLOWED } from "../../../../../apps/admin/app/(app)/accounting/books-words";
 import { Periods } from "../../../../../apps/admin/app/(app)/accounting/periods";
 import {
   QueryClient,
@@ -36,6 +37,7 @@ const closed: PeriodChange = {
   reason: "The bank agrees.",
   changedAt: "2026-02-03T10:00:00Z",
   changedByName: "Ada Finance",
+  commandId: "aaaaaaaa-0000-4000-8000-000000000000",
 };
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -98,23 +100,29 @@ const applied: Answer = json({
   revision: 2,
 });
 
-const FEBRUARY_CLOSED = found({
-  revision: 2,
-  periods: PERIODS.map((period) =>
-    period.numberInYear === 2
-      ? month(2026, 2, {
-          ...softClosed,
-          changes: [{ ...closed, sequence: 2, reason: "All checked." }],
-        })
-      : period,
-  ),
-});
-
 const answers = { read: found(), write: applied };
 
 const sentSchema = z.looseObject({ commandId: z.uuid() });
 
 const sent = vi.fn<(route: string, body: z.infer<typeof sentSchema>) => void>();
+
+const februaryClosed = (change: Partial<PeriodChange>) =>
+  found({
+    revision: 2,
+    periods: PERIODS.map((period) =>
+      period.numberInYear === 2
+        ? month(2026, 2, {
+            ...softClosed,
+            changes: [
+              { ...closed, sequence: 2, reason: "All checked.", ...change },
+            ],
+          })
+        : period,
+    ),
+  });
+
+const FEBRUARY_CLOSED: Answer = () =>
+  februaryClosed({ commandId: sent.mock.calls[0]?.[1].commandId ?? "" })();
 
 let client: QueryClient;
 
@@ -179,6 +187,9 @@ const steps = (view: View) =>
     .queryAllByRole("button")
     .map((button) => button.getAttribute("aria-label"));
 
+const said = (view: View) =>
+  view.queryAllByRole("status").map(({ textContent }) => textContent);
+
 const closing = async () => {
   const view = await show();
   click(view, "Soft close February 2026");
@@ -236,6 +247,11 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     await waitFor(() => {
       expect(document.activeElement?.textContent).toBe("Periods");
     });
+    expect(said(view)).toEqual(["The month was soft closed"]);
+    click(view, "Reopen February 2026");
+    expect(said(view)).toEqual([""]);
+    click(view, "Cancel");
+    expect(said(view)).toEqual([""]);
   });
 
   it("sends nothing without a reason", async () => {
@@ -298,6 +314,7 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     expect(view.getAllByText("Close again")).toHaveLength(2);
     expect(steps(view)).toEqual([
       "Soft close again January 2026",
+      "Reopen January 2026",
       "Reopen February 2026",
     ]);
     expect(rowOf(view, "February 2026").textContent).toContain(
@@ -309,11 +326,11 @@ describe("AL-3702: the periods of books kept in Asym", () => {
   });
 
   it.each([
-    [false, "reopen_to_soft_closed"],
-    [true, "reopen_to_open"],
+    [false, "reopen_to_soft_closed", "It goes back to soft closed."],
+    [true, "reopen_to_open", "Any entry can go into it again."],
   ])(
     "reopens a hard-closed month to soft closed, or fully for a person who may (%s)",
-    async (mayOpenFully, action) => {
+    async (mayOpenFully, action, words) => {
       answers.read = found({
         mayOpenFully,
         periods: [
@@ -334,6 +351,7 @@ describe("AL-3702: the periods of books kept in Asym", () => {
         fireEvent.click(view.getByRole("radio", { name: /^Fully/u }));
       }
 
+      expect(view.getByRole("form").textContent).toContain(words);
       type(view, "Why are you reopening it?", "A bill came late.");
       click(view, "Reopen month");
       await waitFor(() => {
@@ -342,27 +360,39 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     },
   );
 
-  it("says why a month that was hard closed can't be made up to date yet", async () => {
-    answers.read = found({
-      periods: [
-        month(2026, 1, {
-          state: "soft_closed",
-          outOfDate: true,
-          softCloseRefusal: "period_is_soft_closed",
-          changes: [
-            { ...closed, fromState: "hard_closed", toState: "soft_closed" },
-          ],
-        }),
-      ],
-    });
-    const view = await show();
-    expect(
-      view.getByText(
-        "It was hard closed before, so it needs a new hard close. That isn’t available yet.",
-      ),
-    ).toBeTruthy();
-    expect(view.queryByText("This month is already soft closed.")).toBeNull();
-  });
+  it.each([
+    [
+      true,
+      ["Reopen January 2026"],
+      "It was hard closed before, so it needs a new hard close. That isn’t available yet.",
+    ],
+    [
+      false,
+      [],
+      "It was hard closed before, so only an administrator of this organization can open it fully.",
+    ],
+  ])(
+    "offers to open what was hard closed only to a person who may, and says what it waits for (%s)",
+    async (mayOpenFully, offered, words) => {
+      answers.read = found({
+        mayOpenFully,
+        periods: [
+          month(2026, 1, {
+            state: "soft_closed",
+            outOfDate: true,
+            softCloseRefusal: "period_is_soft_closed",
+            changes: [
+              { ...closed, fromState: "hard_closed", toState: "soft_closed" },
+            ],
+          }),
+        ],
+      });
+      const view = await show();
+      expect(steps(view)).toEqual(offered);
+      expect(view.getByText(words)).toBeTruthy();
+      expect(view.queryByText("This month is already soft closed.")).toBeNull();
+    },
+  );
 
   it("says that somebody else was first", async () => {
     const view = await closing();
@@ -406,6 +436,120 @@ describe("AL-3702: the periods of books kept in Asym", () => {
     const [first, second] = sent.mock.calls.map(([, body]) => body.commandId);
     expect(second).toBe(first);
     expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("closes the form and says so when a later read shows that a lost request was stored", async () => {
+    const view = await closing();
+    answers.write = lost;
+    answers.read = lost;
+    click(view, "Soft close");
+    await view.findByText("The close isn’t confirmed");
+    answers.read = FEBRUARY_CLOSED;
+    click(view, "Try again");
+    await view.findByRole("button", { name: "Reopen February 2026" });
+    expect(view.queryByRole("form")).toBeNull();
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(said(view)).toEqual(["The month was soft closed"]);
+    expect(document.activeElement?.textContent).toBe("Periods");
+  });
+
+  it("keeps a form in which something else was written since", async () => {
+    const view = await closing();
+    answers.write = lost;
+    answers.read = lost;
+    click(view, "Soft close");
+    await view.findByText("The close isn’t confirmed");
+    type(view, REASON, "Checked once more.");
+    answers.read = FEBRUARY_CLOSED;
+    click(view, "Try again");
+    await view.findByText("The month was soft closed");
+    expect(said(view).join(" ")).toContain("close this form");
+    expect(view.getByLabelText(REASON)).toHaveProperty(
+      "value",
+      "Checked once more.",
+    );
+    answers.write = json(
+      { code: "semantic_conflict", error: "Already used." },
+      { status: 409 },
+    );
+    click(view, "Soft close");
+    await view.findByText(
+      "Your earlier version was saved. Check what it says now.",
+    );
+    expect(view.queryByRole("form")).toBeNull();
+    const [first, second] = sent.mock.calls.map(([, body]) => body.commandId);
+    expect(second).toBe(first);
+  });
+
+  it("does not take somebody else’s same close for its own", async () => {
+    const view = await closing();
+    answers.write = lost;
+    answers.read = februaryClosed({});
+    click(view, "Soft close");
+    await view.findByText("The month wasn’t closed");
+    expect(view.getByText(PERIODS_CHANGED)).toBeTruthy();
+    expect(view.queryByText("The month was soft closed")).toBeNull();
+    expect(view.queryByRole("form")).toBeNull();
+  });
+
+  it.each([
+    [403, { error: "No." }, NOT_ALLOWED],
+    [
+      409,
+      { code: "semantic_conflict", error: "Already used." },
+      "Already used.",
+    ],
+  ])(
+    "keeps what a refusal said also when somebody else was first (%i)",
+    async (status, body, words) => {
+      const view = await closing();
+      answers.write = json(body, { status });
+      answers.read = found({
+        revision: 2,
+        periods: PERIODS.map((period) =>
+          period.numberInYear === 2
+            ? month(2026, 2, {
+                ...softClosed,
+                changes: [{ ...closed, sequence: 2, reason: "Theirs." }],
+              })
+            : period,
+        ),
+      });
+      click(view, "Soft close");
+      await view.findByText("The month wasn’t closed");
+      expect(view.getByText(words)).toBeTruthy();
+      expect(view.queryByText(PERIODS_CHANGED)).toBeNull();
+    },
+  );
+
+  it("keeps the form and the reason when the person must confirm who they are", async () => {
+    answers.read = found({
+      periods: [
+        month(2026, 1, {
+          state: "hard_closed",
+          softCloseRefusal: "period_is_hard_closed",
+          changes: [
+            { ...closed, fromState: "soft_closed", toState: "hard_closed" },
+          ],
+        }),
+      ],
+    });
+    const view = await show();
+    click(view, "Reopen January 2026");
+    type(view, "Why are you reopening it?", "A bill came late.");
+    answers.write = json(
+      {
+        code: "FRESH_PROOF_REQUIRED",
+        error: "Confirm your identity to continue.",
+      },
+      { status: 403, headers: { "x-asym-fresh-proof": "required" } },
+    );
+    click(view, "Reopen month");
+    await view.findByText("Confirm your identity to continue.");
+    expect(view.getByLabelText("Why are you reopening it?")).toHaveProperty(
+      "value",
+      "A bill came late.",
+    );
   });
 
   it("says that a close was saved when the page can’t load it", async () => {

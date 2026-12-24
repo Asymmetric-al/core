@@ -33,6 +33,7 @@ import type {
 } from "@asym/api/admin/accounting/releases-answer";
 import type { ReleaseAsked } from "./releases-api";
 import type { Differences } from "./release-words";
+import type { Sending } from "./use-change";
 
 function States({ review }: { review: ReleaseReview }) {
   return (
@@ -323,14 +324,12 @@ const STEPS = ["What happened", "How it will be recorded"] as const;
 
 export function ReleaseReviewSteps({
   review,
-  pending,
-  onSend,
+  sending,
   onStartOver,
   children,
 }: {
   review: ReleaseReview;
-  pending: boolean;
-  onSend: (release: ReleaseAsked) => void;
+  sending: Sending<ReleaseAsked>;
   onStartOver: () => void;
   children?: ReactNode;
 }) {
@@ -340,7 +339,7 @@ export function ReleaseReviewSteps({
   const [seen, setSeen] = useState(review);
   const [step, setStep] = useState<0 | 1>(0);
   const [asking, setAsking] = useState(false);
-  const changed = pending ? null : differences(seen, review);
+  const changed = sending.pending ? null : differences(seen, review);
   const included = includedIn(review);
   const { reviewSha256 } = review;
   const atRecorded = step === 1 && included.length > 0;
@@ -395,16 +394,14 @@ export function ReleaseReviewSteps({
         reasonLabel="What did you check?"
         reasonDescription="Your team and your accountant will see this. Don’t name a donor or a missionary here."
         submitLabel="Release"
-        pending={pending}
+        sending={sending}
         problems={[]}
-        onSubmit={(reason) =>
-          onSend({
-            legalEntityId: review.legalEntityId,
-            postedGiftIds: included.map(({ postedGiftId }) => postedGiftId),
-            reviewSha256,
-            reason,
-          })
-        }
+        changeOf={(reason) => ({
+          legalEntityId: review.legalEntityId,
+          postedGiftIds: included.map(({ postedGiftId }) => postedGiftId),
+          reviewSha256,
+          reason,
+        })}
         onCancel={() => goTo(1)}
       >
         {children}

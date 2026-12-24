@@ -229,6 +229,7 @@ describe("buildMissionaryDonorRows", () => {
   it("keeps absent activity and pledge dates distinct from the donor's join date", () => {
     const result = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
+      monthlyDonorIds: [],
       donors: [namedDonor],
       activities: [
         {
@@ -263,6 +264,7 @@ describe("buildMissionaryDonorRows", () => {
 
   const rows = buildMissionaryDonorRows({
     workerId: missionaryProfileId,
+    monthlyDonorIds: ["donor-B"],
     donors: [
       anonDonor,
       namedDonor,
@@ -275,7 +277,7 @@ describe("buildMissionaryDonorRows", () => {
     pledges,
   });
 
-  it("marks a named partner as giving monthly only from this missionary's active pledges", () => {
+  it("marks a named partner as giving monthly only from this missionary's monthly support", () => {
     const monthly = (id: string) =>
       rows.find((row) => row.id === id)?.has_active_pledge;
 
@@ -283,6 +285,7 @@ describe("buildMissionaryDonorRows", () => {
 
     const [unbacked] = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
+      monthlyDonorIds: [],
       donors: [{ ...namedDonor, has_active_pledge: true }],
       activities: [],
       pledges: [],
@@ -296,6 +299,7 @@ describe("buildMissionaryDonorRows", () => {
     (has_active_pledge) => {
       const [row] = buildMissionaryDonorRows({
         workerId: missionaryProfileId,
+        monthlyDonorIds: [],
         donors: [{ ...anonDonor, has_active_pledge }],
         activities: [],
         pledges: [],
@@ -310,6 +314,7 @@ describe("buildMissionaryDonorRows", () => {
   it("counts a partner from their first gift or pledge when that came before the record", () => {
     const [row] = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
+      monthlyDonorIds: [],
       donors: [
         {
           ...namedDonor,
@@ -346,6 +351,7 @@ describe("buildMissionaryDonorRows", () => {
   it("keeps the record date when nothing came before it", () => {
     const [row] = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
+      monthlyDonorIds: [],
       donors: [{ ...namedDonor, id: "donor-new", joined_date: "2026-01-02" }],
       activities: [],
       pledges: [],
@@ -496,6 +502,7 @@ describe("buildMissionaryDonorRows", () => {
   it("normalizes persisted donor type and status values for presentation", () => {
     const normalizationRows = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
+      monthlyDonorIds: [],
       donors: [
         {
           ...namedDonor,
@@ -575,6 +582,7 @@ describe("buildMissionaryDonorRows", () => {
   it("normalizes persisted frequency, gift type, and activity status values for presentation", () => {
     const normalizedRows = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
+      monthlyDonorIds: [],
       donors: [
         {
           ...namedDonor,
@@ -652,65 +660,72 @@ function expectNoOperation(
   );
 }
 
-function createFakeSupabaseAdmin(results: Record<string, FakeQueryResult>) {
+function createFakeSupabaseAdmin(
+  results: Record<string, FakeQueryResult>,
+  monthlyDonorIds: readonly string[] = [],
+) {
   return createDonorListClient(
     results,
     missionaryProfileId,
     MANIFEST_MISSIONARY_DONOR_POLICIES,
+    monthlyDonorIds,
   );
 }
 
 describe("getMissionaryDonorRows", () => {
   it("returns a redacted donor page and scopes related rows to page donor ids", async () => {
-    const fake = createFakeSupabaseAdmin({
-      donors: {
-        data: [
-          namedDonor,
-          { ...namedDonor, id: "donor-C", name: "Charles Babbage" },
-          { ...namedDonor, id: "donor-D", name: "Dorothy Vaughan" },
-        ],
-        error: null,
+    const fake = createFakeSupabaseAdmin(
+      {
+        donors: {
+          data: [
+            namedDonor,
+            { ...namedDonor, id: "donor-C", name: "Charles Babbage" },
+            { ...namedDonor, id: "donor-D", name: "Dorothy Vaughan" },
+          ],
+          error: null,
+        },
+        donor_activities: {
+          data: [
+            {
+              id: "act-B",
+              donor_id: "donor-B",
+              type: "note",
+              date: "2026-07-01",
+              created_at: "2026-07-01",
+              title: "Blaise note",
+            },
+            {
+              id: "act-C",
+              donor_id: "donor-C",
+              type: "note",
+              date: "2026-07-02",
+              created_at: "2026-07-02",
+              title: "Charles note",
+            },
+          ],
+          error: null,
+        },
+        donor_pledges: {
+          data: [
+            {
+              id: "pledge-B",
+              donor_id: "donor-B",
+              missionary_id: "missionary-row-id-1",
+              amount: 50,
+              frequency: "Monthly",
+              status: "active",
+              start_date: "2026-07-01",
+              created_at: "2026-07-01",
+              total_paid: 50,
+              total_expected: 100,
+              payment_method: "Card ending in 1234",
+            },
+          ],
+          error: null,
+        },
       },
-      donor_activities: {
-        data: [
-          {
-            id: "act-B",
-            donor_id: "donor-B",
-            type: "note",
-            date: "2026-07-01",
-            created_at: "2026-07-01",
-            title: "Blaise note",
-          },
-          {
-            id: "act-C",
-            donor_id: "donor-C",
-            type: "note",
-            date: "2026-07-02",
-            created_at: "2026-07-02",
-            title: "Charles note",
-          },
-        ],
-        error: null,
-      },
-      donor_pledges: {
-        data: [
-          {
-            id: "pledge-B",
-            donor_id: "donor-B",
-            missionary_id: "missionary-row-id-1",
-            amount: 50,
-            frequency: "Monthly",
-            status: "active",
-            start_date: "2026-07-01",
-            created_at: "2026-07-01",
-            total_paid: 50,
-            total_expected: 100,
-            payment_method: "Card ending in 1234",
-          },
-        ],
-        error: null,
-      },
-    });
+      ["donor-C"],
+    );
 
     const page = await getMissionaryDonorRows({
       sessionClient: fake.client,
@@ -770,6 +785,13 @@ describe("getMissionaryDonorRows", () => {
       },
     ]);
     expect(fake.queries.donor_pledges).toBeUndefined();
+    expect(page.donors.map((donor) => donor.has_active_pledge)).toEqual([
+      false,
+      true,
+    ]);
+    expect(fake.monthlySupportRpcArgs).toEqual([
+      { p_donor_ids: ["donor-B", "donor-C"] },
+    ]);
   });
 
   it("lists a partner's pledges newest first, then by id, whatever order the reader pages them in", async () => {

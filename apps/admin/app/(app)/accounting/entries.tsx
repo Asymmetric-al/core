@@ -1,0 +1,320 @@
+"use client";
+
+import type { AccountingChart } from "@asym/api/admin/accounting/chart-answer";
+import type { ListedEntry } from "@asym/api/admin/accounting/entries-answer";
+import { Alert, AlertTitle } from "@asym/ui/components/shadcn/alert";
+import { Badge } from "@asym/ui/components/shadcn/badge";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { AlertCircle } from "lucide-react";
+import { useId, useRef, useState } from "react";
+
+import { inDollars } from "./amounts";
+import { ChoiceField } from "./choice-field";
+import { CORRECTION_WORDS, KIND_WORDS } from "./entries-words";
+import { EntryPage } from "./entry-page";
+import { EntryWriter } from "./entry-writer";
+import { Day, useDayName, useMonthName } from "./moment";
+import { ReadingStatus, unansweredPostings, useEntries } from "./use-entries";
+import { usePeriods } from "./use-periods";
+
+import type { EntryFilters } from "./accounting-api";
+import type { Choice } from "./choice-field";
+import type { Writing } from "./entry-form";
+
+type View =
+  | { at: "list" }
+  | { at: "entry"; entryId: string; justPosted: boolean }
+  | { at: "form"; writing: Writing };
+
+const LIST: View = { at: "list" };
+
+const TITLES = {
+  loading: "Loading your entries",
+  failed: "Your entries couldn’t load",
+  old: "These entries may be old",
+};
+
+const ALL = "all";
+
+const withAll = (label: string, choices: readonly Choice[]): Choice[] => [
+  { value: ALL, label },
+  ...choices,
+];
+
+function Filters({
+  chart,
+  filters,
+  onChange,
+}: {
+  chart: AccountingChart;
+  filters: EntryFilters;
+  onChange: (filters: EntryFilters) => void;
+}) {
+  const id = useId();
+  const monthName = useMonthName();
+  const { shown } = usePeriods();
+
+  const months = (shown?.periods ?? [])
+    .filter(({ periodStart }) => periodStart <= chart.today)
+    .map(({ periodStart }) => periodStart)
+    .sort((a, b) => b.localeCompare(a));
+
+  const choose = (name: keyof EntryFilters) => (value: string) => {
+    const { [name]: _, ...others } = filters;
+    onChange(value === ALL ? others : { ...others, [name]: value });
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label="Which entries to show"
+      className="grid gap-3 sm:grid-cols-3"
+    >
+      <ChoiceField
+        id={`${id}-month`}
+        label="Month"
+        choices={withAll(
+          "All months",
+          months.map((start) => ({ value: start, label: monthName(start) })),
+        )}
+        value={filters.periodStart ?? ALL}
+        onChange={choose("periodStart")}
+      />
+      <ChoiceField
+        id={`${id}-fund`}
+        label="Fund"
+        choices={withAll(
+          "All funds",
+          chart.funds.map(({ fundId, name }) => ({
+            value: fundId,
+            label: name,
+          })),
+        )}
+        value={filters.fundId ?? ALL}
+        onChange={choose("fundId")}
+      />
+      <ChoiceField
+        id={`${id}-account`}
+        label="Account"
+        choices={withAll(
+          "All accounts",
+          chart.accounts.map(({ accountId, number, name }) => ({
+            value: accountId,
+            label: `${number} ${name}`,
+          })),
+        )}
+        value={filters.accountId ?? ALL}
+        onChange={choose("accountId")}
+      />
+    </div>
+  );
+}
+
+function EntryRow({
+  entry,
+  onOpen,
+}: {
+  entry: ListedEntry;
+  onOpen: () => void;
+}) {
+  const dayName = useDayName();
+  const amount = inDollars(entry.amountCents);
+
+  return (
+    <li className="flex flex-col gap-1 py-3 text-sm">
+      <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2">
+          <span className="font-medium">
+            <Day on={entry.entryDate} />
+          </span>
+          {entry.entryKind === "ordinary" ? null : (
+            <Badge variant="outline">{KIND_WORDS[entry.entryKind]}</Badge>
+          )}
+          {entry.correction ? (
+            <Badge variant="outline">
+              {CORRECTION_WORDS[entry.correction]}
+            </Badge>
+          ) : null}
+          {entry.correctedByEntryId ? (
+            <Badge variant="secondary">Corrected</Badge>
+          ) : null}
+        </div>
+        <span className="font-medium tabular-nums">{amount}</span>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Open the entry of ${dayName(entry.entryDate)}, ${amount}`}
+          onClick={onOpen}
+        >
+          Open
+        </Button>
+      </div>
+      {entry.reason ? (
+        <p className="wrap-anywhere text-muted-foreground">{entry.reason}</p>
+      ) : null}
+      {entry.reference ? (
+        <p className="wrap-anywhere text-muted-foreground">
+          Reference: {entry.reference}
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+export function Entries({
+  chart,
+  canManage,
+}: {
+  chart: AccountingChart;
+  canManage: boolean;
+}) {
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [view, setView] = useState<View>(LIST);
+  const [filters, setFilters] = useState<EntryFilters>({});
+  const [unanswered] = useState(unansweredPostings);
+  const { legalEntityId } = chart;
+  const reading = useEntries({ legalEntityId }, filters);
+  const { first, entries } = reading;
+
+  const show = (next: View) => {
+    setView(next);
+    heading.current?.focus();
+  };
+
+  const write = (writing: Writing) => setView({ at: "form", writing });
+  const filtered = Object.keys(filters).length > 0;
+  const askOlder = reading.olderFailed ? "Try again" : "Show older entries";
+  const olderLabel = reading.loadingMore ? "Loading…" : askOlder;
+
+  const list = (
+    <>
+      {canManage ? (
+        <Button
+          variant="outline"
+          className="self-start"
+          disabled={first === null}
+          onClick={() => write({ correction: null, original: null })}
+        >
+          New entry
+        </Button>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Finance staff and administrators of this organization can post
+          entries.
+        </p>
+      )}
+      <Filters chart={chart} filters={filters} onChange={setFilters} />
+      <ReadingStatus
+        titles={TITLES}
+        shown={first !== null}
+        failed={reading.failed}
+        retry={reading.retry}
+      />
+      {first && entries.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {filtered
+            ? "No entry matches these choices."
+            : "These books have no entries yet."}
+        </p>
+      ) : null}
+      {entries.length > 0 ? (
+        <ul
+          aria-labelledby={headingId}
+          aria-busy={reading.changing}
+          className="flex flex-col divide-y divide-border"
+        >
+          {entries.map((entry) => (
+            <EntryRow
+              key={entry.entryId}
+              entry={entry}
+              onOpen={() =>
+                show({
+                  at: "entry",
+                  entryId: entry.entryId,
+                  justPosted: false,
+                })
+              }
+            />
+          ))}
+        </ul>
+      ) : null}
+      {reading.olderFailed ? (
+        <Alert variant="destructive">
+          <AlertCircle aria-hidden="true" />
+          <AlertTitle>Older entries couldn’t load</AlertTitle>
+        </Alert>
+      ) : null}
+      {reading.more ? (
+        <Button
+          variant="outline"
+          className="self-start"
+          disabled={reading.loadingMore}
+          focusableWhenDisabled
+          onClick={reading.loadMore}
+        >
+          {olderLabel}
+        </Button>
+      ) : null}
+    </>
+  );
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2
+          id={headingId}
+          ref={heading}
+          tabIndex={-1}
+          className="text-lg font-semibold tracking-tight outline-none"
+        >
+          Entries
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          What your books record, newest first. A posted entry never changes:
+          you correct it with another one.
+        </p>
+      </div>
+      {view.at === "form" && canManage && first ? (
+        <EntryWriter
+          writing={view.writing}
+          chart={chart}
+          entries={first}
+          heading={heading}
+          unanswered={unanswered}
+          onPosted={({ entryId }) =>
+            setView({ at: "entry", entryId, justPosted: true })
+          }
+          onCancel={() => {
+            const { original } = view.writing;
+
+            show(
+              original
+                ? {
+                    at: "entry",
+                    entryId: original.entryId,
+                    justPosted: false,
+                  }
+                : LIST,
+            );
+          }}
+        />
+      ) : null}
+      {view.at === "entry" ? (
+        <EntryPage
+          key={view.entryId}
+          legalEntityId={legalEntityId}
+          entryId={view.entryId}
+          justPosted={view.justPosted}
+          canManage={canManage}
+          onOpen={(entryId) =>
+            show({ at: "entry", entryId, justPosted: false })
+          }
+          onCorrect={write}
+          onBack={() => show(LIST)}
+        />
+      ) : null}
+      {view.at === "list" ? list : null}
+    </section>
+  );
+}

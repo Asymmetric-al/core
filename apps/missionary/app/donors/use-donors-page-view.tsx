@@ -15,12 +15,10 @@ import { filterAndSortDonors } from "./donors-list-model";
 import type { SortOption } from "./donors-list-model";
 import {
   createDefaultDonorsFilters,
-  createDonorsPageSummary,
   formatDonorAddress,
   hasDonorsActiveFilters,
   toPartnerSafeDonor,
 } from "./donors-page-model";
-import type { DonorsPageSummary } from "./donors-page-model";
 
 import type { Address, Donor } from "./donor-types";
 import type { SessionProfile } from "@asym/auth/session-profile";
@@ -43,7 +41,6 @@ type DonorsPageViewModel = {
     sessionReadFailed: boolean;
     refusedNotSetUp: () => void;
   };
-  summary: DonorsPageSummary;
   tabs: {
     activeTab: string;
     setActiveTab: (value: string) => void;
@@ -356,11 +353,6 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const isLoading = authLoading || donorsQuery.isLoading;
 
-  const summary = React.useMemo(
-    () => createDonorsPageSummary(donors),
-    [donors],
-  );
-
   const hasActiveFilters = hasDonorsActiveFilters({
     searchTerm,
     pledgeFilter,
@@ -376,7 +368,6 @@ function useDonorsPageView(): DonorsPageViewModel {
       sessionReadFailed: readFailed,
       refusedNotSetUp,
     },
-    summary,
     tabs: {
       activeTab,
       setActiveTab,

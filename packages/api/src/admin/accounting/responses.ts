@@ -5,7 +5,7 @@ import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { logApiError } from "../../shared/http-errors";
 
 import type { PolicyBlock } from "./answer";
-import type { ChangeResult } from "./service";
+import type { ChangeResult, StepFailed } from "./service";
 
 export const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -46,6 +46,47 @@ export function scopeOf(search: URLSearchParams) {
     : null;
 }
 
+export function answerFailure<Block extends string = PolicyBlock>(
+  operation: string,
+  result: StepFailed<Block>,
+  blocked: Record<Block, string>,
+) {
+  switch (result.outcome) {
+    case "not_permitted_or_not_found": {
+      return notFound();
+    }
+
+    case "invalid": {
+      return refuse(400, "invalid", "Check the request and try again.");
+    }
+
+    case "semantic_conflict": {
+      return refuse(
+        409,
+        "semantic_conflict",
+        "This request was already used for something else. Reload the page and try again.",
+      );
+    }
+
+    case "blocked": {
+      return refuse(409, result.reason, blocked[result.reason]);
+    }
+
+    case "unavailable":
+    case "unconfirmed": {
+      return failed(
+        operation,
+        result.cause,
+        "We couldn’t tell whether this was saved. Check the page before you try again.",
+      );
+    }
+
+    default: {
+      return result satisfies never;
+    }
+  }
+}
+
 export function answerChange<
   Refusal extends string,
   Block extends string = PolicyBlock,
@@ -63,44 +104,35 @@ export function answerChange<
   },
 ) {
   switch (result.outcome) {
-    case "not_permitted_or_not_found": {
-      return notFound();
-    }
-
     case "invalid": {
-      return result.reason
-        ? refuse(422, result.reason, words.refused[result.reason])
-        : refuse(400, "invalid", "Check the request and try again.");
+      if (!result.reason) {
+        return answerFailure(operation, { outcome: "invalid" }, words.blocked);
+      }
+
+      const said = words.refused[result.reason];
+
+      return refuse(
+        422,
+        result.reason,
+        result.line === undefined ? said : `Line ${result.line}: ${said}`,
+      );
     }
 
     case "stale": {
       return refuse(409, "stale", words.stale);
     }
 
-    case "semantic_conflict": {
-      return refuse(
-        409,
-        "semantic_conflict",
-        "This request was already used for something else. Reload the page and try again.",
-      );
-    }
-
-    case "blocked": {
-      return refuse(409, result.reason, words.blocked[result.reason]);
-    }
-
-    case "unavailable":
-    case "unconfirmed": {
-      return failed(
-        operation,
-        result.cause,
-        "We couldn’t tell whether this was saved. Check the page before you try again.",
-      );
-    }
-
     case "applied":
     case "exact_replay": {
       return NextResponse.json(result, { headers: NO_STORE });
+    }
+
+    case "semantic_conflict":
+    case "blocked":
+    case "not_permitted_or_not_found":
+    case "unavailable":
+    case "unconfirmed": {
+      return answerFailure(operation, result, words.blocked);
     }
 
     default: {

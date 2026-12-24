@@ -60,6 +60,29 @@ const accountingChoices: JsonArgument = {
   value: NATIVE_POLICY,
 };
 
+const entryByHand: JsonArgument = {
+  names: (organization) => {
+    const line = {
+      account_id: String(
+        seededRow(organization, "private.accounting_accounts").account_id,
+      ),
+      fund_id: idOf(organization, "public.funds"),
+    };
+
+    return {
+      entry_date: `${organization.year}-02-01`,
+      entry_kind: "ordinary",
+      reason: "The foreign ID sweep corrects this entry",
+      correction: "adjustment",
+      corrects_entry_id: idOf(organization, "private.accounting_entries"),
+      lines: [
+        { ...line, debit_amount: 1 },
+        { ...line, credit_amount: 1 },
+      ],
+    };
+  },
+};
+
 const deductibilityAnswer: JsonArgument = {
   namesNoRow: "A tax deductibility answer, checked by its shape",
   value: { deductibility_policy: "fully_deductible" },
@@ -172,6 +195,19 @@ const jsonArguments = {
     namesNoRow: "The function reads only its own arguments and opens no table",
     value: [],
   },
+  "missionary_task_command.patch": {
+    names: (organization) => ({
+      title: "Sweep task",
+      status: "not_started",
+      donor_id: idOf(organization, "public.donors"),
+    }),
+  },
+  "missionary_task_command.place": {
+    names: (organization) => ({
+      before_id: idOf(organization, "other task"),
+      after_id: null,
+    }),
+  },
   "missionary_task_page.after": {
     names: (organization) => ({
       done: false,
@@ -180,11 +216,13 @@ const jsonArguments = {
       id: idOf(organization, "other task"),
     }),
   },
+  "post_accounting_entry.entry": entryByHand,
   "prepare_native_books.answers": {
     namesNoRow:
       "Answers from a closed list and an opening date, and other keys are refused",
     value: ANSWERS,
   },
+  "preview_accounting_entry.entry": entryByHand,
   "read_accounting_policy.choices": accountingChoices,
   "record_eve_governance_decision.record": {
     names: (organization) => ({
@@ -243,6 +281,10 @@ const jsonArguments = {
       outcome: "resolved",
     }),
   },
+  "record_data_import_columns.columns": {
+    namesNoRow: "Column numbers, headings and field keys: nothing is looked up",
+    value: [],
+  },
   "resolve_parked_provider_work.lines": {
     names: (organization) => [
       { fund_id: idOf(organization, "public.funds"), amount_cents: 1 },
@@ -293,6 +335,10 @@ const jsonArguments = {
   "staff_giving_report_members.filters": reportFilters,
   "staff_giving_report_snapshot.filters": {
     names: (organization) => ({ fundId: idOf(organization, "worker fund") }),
+  },
+  "stage_data_import_rows.rows": {
+    namesNoRow: "Checked file rows: stored by their number, nothing looked up",
+    value: [],
   },
   "submit_ministry_update.media": { names: uploadedImage },
   "support_send_reply.attachments": {

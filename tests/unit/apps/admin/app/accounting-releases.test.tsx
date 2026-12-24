@@ -731,9 +731,24 @@ describe("AL-1063: the release", () => {
     });
   });
 
-  it("says that somebody else released the same gifts first", async () => {
+  it("says once that the gifts were released when the page shows it after a lost answer", async () => {
     const view = await asking();
-    refuse();
+    answers.write = lost;
+    click(view, "Release");
+    await view.findByText("The release isn’t confirmed");
+    answers.review = reviewed(EVERYTHING_RELEASED);
+    answers.list = listed([MADE]);
+    await refresh();
+    await view.findByText("The gifts were released");
+    expect(view.queryByRole("form")).toBeNull();
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(view.queryByText("Changed since you looked")).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Releases");
+  });
+
+  it("says that somebody else released the same gifts first when the answer was lost", async () => {
+    const view = await asking();
+    answers.write = lost;
     answers.review = reviewed(EVERYTHING_RELEASED);
     answers.list = listed([{ ...MADE, reason: "Mine." }]);
     click(view, "Release");

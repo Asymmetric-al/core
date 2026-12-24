@@ -1109,6 +1109,7 @@ const expectedNames = [
   "single-agent-loop",
   "session-report",
   "ultracite",
+  "chart-integrity",
 ].sort();
 
 describe("reviewed installed skill inventory", () => {

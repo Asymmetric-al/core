@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
+import { useEffect, useEffectEvent } from "react";
 import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
@@ -92,9 +93,21 @@ const rulesFor = (
     "Somebody else released these gifts first, so your request wasn’t used.",
 });
 
-export const useRelease = (
+export function useRelease(
   legalEntityId: string,
   releases: readonly ReleaseSummary[],
   heading: RefObject<HTMLHeadingElement | null>,
   close: () => void,
-) => useChange(rulesFor(legalEntityId), releases, heading, close);
+) {
+  const change = useChange(rulesFor(legalEntityId), releases, heading, close);
+  const { stored } = change.sending;
+  const settle = useEffectEvent(() => change.sending.onStored(true));
+
+  useEffect(() => {
+    if (stored !== null) {
+      settle();
+    }
+  }, [stored]);
+
+  return change;
+}

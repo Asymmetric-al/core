@@ -71,7 +71,10 @@ import {
 import { NativeRevertToPublished } from "./native-revert-status";
 import { NativeDocumentWorkspaceSettingsDialog } from "./NativeDocumentWorkspaceSettingsDialog";
 import { usePopupTriggerRoles } from "./popup-trigger-roles";
-import { DocumentPublishControls } from "./publish-controls";
+import {
+  DocumentPublishControls,
+  EMPTY_GIVING_LIST_MESSAGE,
+} from "./publish-controls";
 import { AutosaveRetry, hasInvalidField } from "./use-autosave-retry";
 import {
   useDocumentReleaseHead,
@@ -1306,6 +1309,23 @@ export function NativeCollectionEditView({
                   ? "A fund in the published version is closed or hidden. Visitors can’t give to it. Check the fund or update the link before publishing again."
                   : "We couldn’t check whether funds in the published version are available. Reload to try again."}
               </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {fundUnavailable === false &&
+          releaseHead.confirmedHead?.isSubjectGivingOff ? (
+            <Alert variant="warning">
+              <AlertDescription>
+                Visitors can’t give to the person or fund this page is about
+                right now. Finish setting up giving.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {releaseHead.confirmedHead?.status === "live" &&
+          releaseHead.confirmedHead.hasEmptyGivingList ? (
+            <Alert variant="warning">
+              <AlertDescription>{EMPTY_GIVING_LIST_MESSAGE}</AlertDescription>
             </Alert>
           ) : null}
 

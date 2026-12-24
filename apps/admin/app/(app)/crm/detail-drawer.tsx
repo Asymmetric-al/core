@@ -175,14 +175,62 @@ function DetailDrawerStat({
   );
 }
 
-function lifetimeGivingNote(
-  detail: CrmDonorDetailResponse | undefined,
-): string | null {
-  const unlistedCents = detail?.support.unlistedGivingCents ?? 0;
+const UNKNOWN_CURRENCY_CODE = "XXX";
 
-  return unlistedCents > 0
-    ? `Includes ${formatCrmMoneyCents(unlistedCents)} not in the gift list`
-    : null;
+type GivingByCurrency = NonNullable<
+  CrmDonorDetailResponse["support"]["givingByCurrency"]
+>;
+
+function givingFigures(
+  giving: GivingByCurrency,
+  field: "lifetimeCents" | "unlistedCents",
+): string[] {
+  return giving
+    .filter((row) => row[field] > 0)
+    .map((row) =>
+      formatCrmMoneyCents(
+        row[field],
+        row.currencyCode ?? UNKNOWN_CURRENCY_CODE,
+      ),
+    );
+}
+
+function DetailDrawerLifetimeGiving({
+  contact,
+  support,
+}: {
+  contact: CrmRecord;
+  support: CrmDonorDetailResponse["support"] | undefined;
+}) {
+  const giving = support?.givingByCurrency ?? [
+    {
+      currencyCode: "USD",
+      lifetimeCents: support?.lifetimeGivingCents ?? contact.lifetimeGiving,
+      unlistedCents: support?.unlistedGivingCents ?? 0,
+    },
+  ];
+
+  const lifetime = givingFigures(giving, "lifetimeCents");
+  const unlisted = givingFigures(giving, "unlistedCents");
+
+  return (
+    <DetailDrawerStat
+      label="Lifetime giving"
+      note={
+        unlisted.length > 0
+          ? `Includes ${unlisted.join(" and ")} not in the gift list`
+          : null
+      }
+    >
+      {lifetime.length > 0
+        ? lifetime.map((figure) => (
+            <span key={figure} className="block truncate">
+              {figure}
+            </span>
+          ))
+        : formatCrmMoneyCents(0)}
+    </DetailDrawerStat>
+  );
 }
 
 function DetailDrawerOwner({ owner }: { owner: CrmRecordOwner }) {
@@ -225,11 +273,8 @@ function DetailDrawerIdentity({
   detail: CrmDonorDetailResponse | undefined;
   display: string;
 }) {
-  const lifetimeGivingCents =
-    detail?.support.lifetimeGivingCents ?? contact.lifetimeGiving;
-
   const lastGift = formatCrmDate(
-    detail?.support.lastGiftAt ?? contact.lastGiftAt,
+    detail ? detail.support.lastGiftAt : contact.lastGiftAt,
   );
 
   return (
@@ -279,12 +324,10 @@ function DetailDrawerIdentity({
       </div>
       {/* Two columns on phones, so the owner gets its own full-width line. */}
       <dl className="grid grid-cols-2 gap-4 rounded-lg border px-4 py-3 sm:grid-cols-3">
-        <DetailDrawerStat
-          label="Lifetime giving"
-          note={lifetimeGivingNote(detail)}
-        >
-          {formatCrmMoneyCents(lifetimeGivingCents)}
-        </DetailDrawerStat>
+        <DetailDrawerLifetimeGiving
+          contact={contact}
+          support={detail?.support}
+        />
         <DetailDrawerStat label="Last gift">
           {lastGift ?? <CrmEmptyValue />}
         </DetailDrawerStat>

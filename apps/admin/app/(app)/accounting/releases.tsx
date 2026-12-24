@@ -141,20 +141,19 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
           onRetry={retry}
         />
       ) : null}
-      {change.savedUnseen}
+      {change.saved}
       {review ? (
         <>
           <MonthChoice
             months={review.months}
             chosen={review.periodStart}
-            disabled={change.pending}
+            disabled={change.sending.pending}
             onChoose={(periodStart) => goTo({ periodStart, after: null })}
           />
           <ReleaseReviewSteps
             key={`${place.periodStart}-${place.after}-${round}`}
             review={review}
-            pending={change.pending}
-            onSend={change.send}
+            sending={change.sending}
             onStartOver={startOver}
           >
             {change.problem}
@@ -169,7 +168,7 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={change.pending}
+                    disabled={change.sending.pending}
                     onClick={() => goTo({ ...place, after: null })}
                   >
                     First gifts of the month
@@ -179,7 +178,7 @@ export function Releases({ legalEntityId }: { legalEntityId: string }) {
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={change.pending}
+                    disabled={change.sending.pending}
                     onClick={() =>
                       goTo({
                         periodStart: review.periodStart,
