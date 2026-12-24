@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { readAllPages } from "../../shared/read-all-pages";
+
 import type { PublishReadClient, WithdrawalCause } from "./reads";
 
 export type PagePublicationState =
@@ -161,6 +163,55 @@ export async function readLivePageVisibility(
         .visibility,
     ]),
   );
+}
+
+const safetyWithdrawalsAnswer = z.object({
+  data: z.array(
+    z.object({
+      doc_kind: z.enum(["page", "navigation"]),
+      doc_id: z.string(),
+      withdrawn_at: z.string(),
+      safety_hold_lifted: z.boolean(),
+    }),
+  ),
+  error: z.null(),
+  count: z.number(),
+});
+
+export async function readSafetyWithdrawals(
+  client: PublishReadClient,
+  input: { locale: string },
+) {
+  const answer = safetyWithdrawalsAnswer.safeParse(
+    await client
+      .rpc("site_pages_withdrawn_for_safety", {}, { count: "exact" })
+      .eq("locale", input.locale)
+      .order("withdrawn_at", { ascending: false })
+      .order("doc_id"),
+  );
+
+  return answer.success
+    ? { count: answer.data.count, documents: answer.data.data }
+    : null;
+}
+
+export async function readWithdrawnPageIds(
+  client: PublishReadClient,
+  input: { tenantId: string; locale: string },
+): Promise<string[] | null> {
+  const heads = await readAllPages((from, to) =>
+    client
+      .from("site_release_heads")
+      .select("doc_id")
+      .eq("tenant_id", input.tenantId)
+      .eq("doc_kind", "page")
+      .eq("locale", input.locale)
+      .eq("status", "withdrawn")
+      .order("id")
+      .range(from, to),
+  ).catch(() => null);
+
+  return heads?.map((head) => head.doc_id.toLowerCase()) ?? null;
 }
 
 export async function readPagePublicationHeads(

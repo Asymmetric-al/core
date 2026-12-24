@@ -63,6 +63,7 @@ import {
   crmRecordOwner,
   crmRefreshNotice,
   formatCrmDate,
+  formatCrmGiftDay,
   formatCrmMoneyCents,
   crmRecordTypeLabel,
 } from "./crm-display";
@@ -416,7 +417,7 @@ export function crmRecordCardDate(
   sortId: string | undefined,
 ): string | null {
   if (sortId === "lastGiftAt") {
-    const lastGift = formatCrmDate(record.lastGiftAt);
+    const lastGift = formatCrmGiftDay(record.lastGiftAt);
 
     return lastGift ? `Last gift ${lastGift}` : "No gift yet";
   }

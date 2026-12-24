@@ -33,6 +33,7 @@ export interface SubscribeToClientAuthStateOptions {
   includeProfile?: boolean;
   logger?: Pick<Console, "warn">;
   onReadFailed?: (failed: boolean) => void;
+  keepStateWhenUnread?: boolean;
 }
 
 export interface SignOutClientSessionOptions {
@@ -119,7 +120,7 @@ type SessionReadOutcome =
   | { kind: "authenticated"; state: ClientAuthState }
   | { kind: "signed_out"; state: ClientAuthState }
   | { kind: "unavailable"; state: ClientAuthState }
-  | { kind: "failed"; state: ClientAuthState };
+  | { kind: "failed"; refused: boolean; state: ClientAuthState };
 
 function isolateQueryCacheForOutcome(
   outcome: SessionReadOutcome,
@@ -228,7 +229,11 @@ async function fetchClientAuthOutcome(
     }
 
     if (!response.ok) {
-      return { kind: "failed", state: createSignedOutState() };
+      return {
+        kind: "failed",
+        refused: response.status === 403,
+        state: createSignedOutState(),
+      };
     }
 
     const body: unknown = await response.json();
@@ -251,7 +256,7 @@ async function fetchClientAuthOutcome(
       state: { user: body.user, profile, loading: false },
     };
   } catch {
-    return { kind: "failed", state: createSignedOutState() };
+    return { kind: "failed", refused: false, state: createSignedOutState() };
   }
 }
 
@@ -470,6 +475,15 @@ export function subscribeToClientAuthState(
     }
 
     options.onReadFailed?.(failed);
+
+    if (
+      outcome.kind === "failed" &&
+      !outcome.refused &&
+      options.keepStateWhenUnread
+    ) {
+      return;
+    }
+
     onState(
       includeProfile ? outcome.state : { ...outcome.state, profile: null },
     );

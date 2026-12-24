@@ -66,6 +66,7 @@ import {
   crmLoadErrorMessage,
   crmRecordOwner,
   formatCrmDate,
+  formatCrmGiftDay,
   formatCrmMoneyCents,
   crmRecordTypeLabel,
 } from "./crm-display";
@@ -273,7 +274,7 @@ function DetailDrawerIdentity({
   detail: CrmDonorDetailResponse | undefined;
   display: string;
 }) {
-  const lastGift = formatCrmDate(
+  const lastGift = formatCrmGiftDay(
     detail ? detail.support.lastGiftAt : contact.lastGiftAt,
   );
 

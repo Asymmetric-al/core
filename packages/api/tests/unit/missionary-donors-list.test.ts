@@ -494,9 +494,13 @@ describe("buildMissionaryDonorRows", () => {
         id: "pl-B",
         amount: 250,
         frequency: "Weekly",
-        payment_method: "Visa ending in 4242",
       }),
     ]);
+  });
+
+  it("answers no payment method, for a named or an anonymous donor", () => {
+    expect(JSON.stringify(pledges)).toMatch(/payment_method.+ACH.+4242/);
+    expect(JSON.stringify(rows)).not.toMatch(/payment_method|ACH|4242/);
   });
 
   it("normalizes persisted donor type and status values for presentation", () => {
@@ -755,9 +759,9 @@ describe("getMissionaryDonorRows", () => {
         id: "pledge-B",
         amount: 50,
         frequency: "Monthly",
-        payment_method: "Card ending in 1234",
       }),
     ]);
+    expect(JSON.stringify(page)).not.toMatch(/payment_method|1234/);
 
     expect(fake.partnersRpcArgs).toEqual({ p_limit: 3, p_offset: 0 });
     expectNoOperation(defined(fake.queries.donors), { method: "range" });

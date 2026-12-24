@@ -87,7 +87,7 @@ The server MUST decide whether an assignment is live. A failed read, an unreacha
 
 ### Requirement: Typed Work Survives An Expired Session For The Same Person Only
 
-When a session with a Core time limit expires while a page of Mission Control, the missionary workspace or the donor portal holds unsaved typing, the page MUST cover its content and keep the typing. It MUST show it again only after the server confirms that the person now signed in still holds the page's live assignment. A change that met the expiry, or was still waiting when the session ended, MUST NOT be sent by itself after the return.
+When a session with a Core time limit expires while a page of Mission Control, Web Studio, the missionary workspace or the donor portal holds unsaved typing, the page MUST cover its content and keep the typing. It MUST show it again only after the server confirms that the person now signed in still holds the page's live assignment. A change that met the expiry, or was still waiting when the session ended, MUST NOT be sent by itself after the return.
 
 #### Scenario: The same person signs in again
 
@@ -115,6 +115,14 @@ When a session with a Core time limit expires while a page of Mission Control, t
 - **WHEN** the same person signs in again
 - **THEN** the page keeps what they typed
 - **AND** sends none of it until they edit or save it
+
+#### Scenario: A Web Studio save waited for its next try
+
+- **GIVEN** an automatic save of a page failed, and more text was typed while it waited for its next try
+- **WHEN** the session ends and the same person signs in again
+- **THEN** the editor shows the text and says that it is not saved
+- **AND** sends none of it until they save it
+- **AND** asks before the page is left
 
 #### Scenario: A change was waiting its turn when the session ended
 

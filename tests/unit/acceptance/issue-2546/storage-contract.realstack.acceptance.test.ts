@@ -38,7 +38,7 @@ const NAME = "20270268160500_al2546_imports_migration_storage_contract.sql";
 const SWITCHES = "20270313050000_al2552_import_switches.sql";
 const NAMESPACES = "20270322510000_al2554_import_source_namespaces.sql";
 const IMPORTS = "20270357313500_al2557_import_records.sql";
-const IMPORT_JOB = "20270357349500_al2557_import_job.sql";
+const IMPORT_JOB = "20270357352550_al2557_import_job.sql";
 const REVIEW_PLAN = "20270357358000_al2561_review_plan.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 

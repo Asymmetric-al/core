@@ -905,7 +905,7 @@ export function describeReview(
         s.answers.validate = (request) =>
           request.record === undefined
             ? { outcome: "refused", fields: ["email"] }
-            : validate(request);
+            : (validate?.(request) ?? { outcome: "accepted", changes: [] });
 
         await checkRows(s, target(await readImport(s, id)));
 
