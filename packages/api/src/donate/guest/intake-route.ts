@@ -86,6 +86,12 @@ const signedInRecurringGiftForWorkerArgsSchema = z.object({
   p_req: z.json(),
 });
 
+const checkoutShownTermsArgsSchema = z.object({
+  p_host: z.string(),
+  p_source_site: z.string().nullable(),
+  p_targets: z.json(),
+});
+
 async function runGuestIntakeRpc(
   client: AdminSupabaseClient,
   fn: RecurringCommand,
@@ -126,6 +132,16 @@ async function runGuestIntakeRpc(
         rpcArgs(
           "begin_recurring_gift",
           beginRecurringGiftArgsSchema.parse(args),
+        ),
+      );
+    }
+
+    case "checkout_shown_terms": {
+      return await client.rpc(
+        "checkout_shown_terms",
+        rpcArgs(
+          "checkout_shown_terms",
+          checkoutShownTermsArgsSchema.parse(args),
         ),
       );
     }

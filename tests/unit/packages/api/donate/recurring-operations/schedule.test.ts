@@ -3,11 +3,11 @@ import { entryAt } from "../../../../../../packages/api/tests/fixtures/defined";
 import { afterEach, expect, test, vi } from "vitest";
 
 import {
-  ACCOUNT_READ_DEADLINE_MS,
   DATABASE_CALL_DEADLINE_MS,
   runMoneySchedule,
 } from "../../../../../../packages/api/src/donate/money-schedule";
 import type { MoneyScheduleRpc } from "../../../../../../packages/api/src/donate/money-schedule";
+import { ACCOUNT_READ_DEADLINE_MS } from "../../../../../../packages/api/src/stripe/payment-event-types";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const tenant = "22222222-2222-4222-8222-222222222222";

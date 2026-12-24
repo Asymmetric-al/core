@@ -403,6 +403,27 @@ test("sends nothing when the reading used up the lease", async () => {
   expect(update).not.toHaveBeenCalled();
 });
 
+test("names a refused key (401), and still says nothing was done when the reading was refused, or unknown when the pause was", async () => {
+  const refusal = Stripe.errors.StripeError.generate({
+    type: "invalid_request_error",
+    message: "private provider data",
+    statusCode: 401,
+  });
+
+  retrieve.mockRejectedValueOnce(refusal);
+  await expect(adapter.skipOccurrence(request)).resolves.toEqual({
+    result: "not_performed",
+    errorCode: "stripe_authentication",
+  });
+  expect(update).not.toHaveBeenCalled();
+
+  update.mockRejectedValueOnce(refusal);
+  await expect(adapter.skipOccurrence(request)).resolves.toEqual({
+    result: "unknown",
+    errorCode: "stripe_authentication",
+  });
+});
+
 test("keeps a lost answer unknown", async () => {
   update.mockRejectedValue(new Error("private provider data"));
 

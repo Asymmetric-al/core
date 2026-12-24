@@ -91,6 +91,17 @@ const WAITS_FOR_DRAFT = { result: "not_performed", errorCode: "invoice_draft" };
 const AWAITED = { result: "not_performed", errorCode: "invoice_awaited" };
 const UNREAD = { result: "not_performed", errorCode: "subscription_unread" };
 
+const REFUSED_KEY = Stripe.errors.StripeError.generate({
+  type: "invalid_request_error",
+  message: "private provider data",
+  statusCode: 401,
+});
+
+const KEY_NOT_READ = {
+  result: "not_performed",
+  errorCode: "stripe_authentication",
+};
+
 const retrieve = vi.fn();
 const update = vi.fn();
 const adapter = createStripeRecurringAdapter({ secretKey: "sk_test_dummy" });
@@ -390,6 +401,19 @@ describe.each(["pauseCollection", "resumeCollection"] as const)(
       await expect(adapter[name](request)).resolves.toEqual(UNREAD);
     });
 
+    it("names a refused key (401): nothing was done when the reading was refused, unknown when the change was", async () => {
+      retrieve.mockRejectedValueOnce(REFUSED_KEY);
+      await expect(adapter[name](request)).resolves.toEqual(KEY_NOT_READ);
+      expect(update).not.toHaveBeenCalled();
+
+      retrieve.mockResolvedValue(before);
+      update.mockRejectedValue(REFUSED_KEY);
+      await expect(adapter[name](request)).resolves.toEqual({
+        ...KEY_NOT_READ,
+        result: "unknown",
+      });
+    });
+
     it("does nothing when the last invoice was not read", async () => {
       retrieve.mockResolvedValue({ ...before, latest_invoice: "in_Current" });
 
@@ -432,4 +456,12 @@ test("a check reads the subscription and changes nothing", async () => {
     adapter.checkCollection({ ...request, params: { sub_id: "sub_1" } }),
   ).resolves.toEqual(RESTORED);
   expect(update).not.toHaveBeenCalled();
+});
+
+test("a check names a refused key", async () => {
+  retrieve.mockRejectedValue(REFUSED_KEY);
+
+  await expect(
+    adapter.checkCollection({ ...request, params: { sub_id: "sub_1" } }),
+  ).resolves.toEqual(KEY_NOT_READ);
 });

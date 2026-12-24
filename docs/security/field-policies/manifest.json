@@ -1037,6 +1037,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "purpose_snapshot": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "recurring_cohorts": {
@@ -9152,6 +9162,16 @@
         "nullable": false,
         "category": "internal",
         "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "purpose_snapshot": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "financial",
+        "mission_control": "---",
         "donor": "---",
         "missionary": "---",
         "public": "---",

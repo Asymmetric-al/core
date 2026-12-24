@@ -4,7 +4,6 @@ import type Stripe from "stripe";
 import { z } from "zod";
 
 import {
-  ACCOUNT_READ_DEADLINE_MS,
   AUTO_POSTING_BUDGET_MS,
   DATABASE_CALL_DEADLINE_MS,
   INLINE_SEND_BUDGET_MS,
@@ -15,7 +14,6 @@ import {
 } from "../../donate/money-schedule";
 import type {
   AccountReader,
-  MoneyScheduleDeps,
   MoneyScheduleRpc,
   PaymentReader,
   ProviderDispute,
@@ -29,6 +27,7 @@ import { createStripeRecurringAdapter } from "../../donate/recurring-operations/
 import { isObjectValue, isText } from "../../shared/json-coerce";
 import { createStripeClient } from "../../stripe/client";
 import { fetchConnectedAccountSnapshot } from "../../stripe/connect";
+import { ACCOUNT_READ_DEADLINE_MS } from "../../stripe/payment-event-types";
 import { assertStripeTestModeKey } from "../../stripe/test-mode-key";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { inngest } from "../inngest/client";
@@ -291,19 +290,14 @@ export const recurringDispatch: RecurringDispatchPort = {
 };
 
 async function runWithAdminClient() {
-  const deps: MoneyScheduleDeps = {
+  return await runMoneySchedule({
     rpc: scheduleRpc(),
     paymentAdapter: createSchedulePaymentAdapter,
     accountReader: () => accountReaderFor(testKey()),
     paymentReader: () => paymentReaderFor(testKey()),
+    recurringAdapter,
     postingBudgetMs: AUTO_POSTING_BUDGET_MS,
-  };
-
-  if (serverEnv.STRIPE_SECRET_KEY) {
-    deps.recurringAdapter = recurringAdapter;
-  }
-
-  return await runMoneySchedule(deps);
+  });
 }
 
 export async function sendFirstPayment(operationId: string) {

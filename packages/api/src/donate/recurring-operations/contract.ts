@@ -30,6 +30,14 @@ export const invalidRequest = z.object({
   code: z.string().optional(),
 });
 
+export const KEY_REFUSED = "stripe_authentication";
+
+export const keyRefusal = z.object({ statusCode: z.literal(401) });
+export const readRefusal = z.object({ statusCode: z.literal([401, 403]) });
+
+export const failureCode = (otherwise: string) =>
+  keyRefusal.transform((): string => KEY_REFUSED).catch(otherwise);
+
 const currency = z.string().regex(/^[a-z]{3}$/);
 const item = z.object({ line_id: z.guid(), amount_cents: z.int().positive() });
 

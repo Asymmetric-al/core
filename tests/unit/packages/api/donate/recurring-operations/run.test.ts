@@ -57,7 +57,7 @@ function worker(
     checkCollection: vi.fn(),
   };
 
-  return { rpc, adapter, opId };
+  return { rpc, adapter, opId, claimed };
 }
 
 test("sends the stored operation once and records only a classified unknown result on transport failure", async () => {
@@ -80,6 +80,28 @@ test("sends the stored operation once and records only a classified unknown resu
     p_attempt: 2,
     p_res: { result: "unknown", errorCode: "stripe_unconfirmed" },
   });
+});
+
+test("tells its caller the provider's answer before it reports it, so an unanswered report cannot hide it", async () => {
+  const deps = worker();
+  const answered = { result: "unknown", errorCode: "stripe_authentication" };
+  const reported: number[] = [];
+
+  const onAnswer = vi.fn(() => {
+    reported.push(deps.rpc.mock.calls.length);
+  });
+
+  deps.adapter.createSubscription.mockResolvedValue(answered);
+  deps.rpc
+    .mockReset()
+    .mockResolvedValueOnce({ data: deps.claimed, error: null })
+    .mockRejectedValueOnce(new Error("no answer"));
+
+  await expect(runRecurringOperation({ ...deps, onAnswer })).rejects.toThrow(
+    "no answer",
+  );
+  expect(onAnswer).toHaveBeenCalledExactlyOnceWith(answered);
+  expect(reported).toEqual([1]);
 });
 
 test("reserves reporting time and will not send near lease expiry", async () => {

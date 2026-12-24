@@ -664,6 +664,7 @@ export const POST = withOperation(
 );
 
 export {
+  postedPolicyGET,
   postedPolicyPUT,
   postedChangesGET,
   postedChangesPOST,

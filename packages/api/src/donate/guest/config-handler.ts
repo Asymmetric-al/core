@@ -1,12 +1,16 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
+import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import { fundTermsOf } from "./fund-terms";
+import type { FundTerms } from "./fund-terms";
 import { noDonorAccount } from "./intake-handler";
 import type { GuestActor } from "./intake-handler";
 
 export type GivingConfigCommand =
   | "checkout_giving_config"
+  | "checkout_shown_terms"
   | "signed_in_gift_for_fund"
   | "signed_in_gift_for_worker";
 
@@ -73,6 +77,7 @@ const configRowSchema = z.object({
   connected_account_id: z.string().regex(/^acct_[A-Za-z0-9]+$/),
   way_back_host: z.string().min(1).max(300).nullable(),
   recipient_name: z.string().nullish(),
+  fund_terms: z.json().optional(),
   verified_held_key: z.string().optional(),
   needs_legal_name: z.boolean().optional(),
 });
@@ -106,14 +111,20 @@ export type GivingConfig = {
   wayBackHost: string | null;
   recipientName: string | null;
   needsLegalName?: boolean;
+  fundTerms?: FundTerms[];
 };
 
-const configOf = (publishableKey: string, row: ConfigRow): GivingConfig => ({
-  publishableKey,
-  connectedAccountId: row.connected_account_id,
-  wayBackHost: row.way_back_host,
-  recipientName: shownName(row.recipient_name),
-});
+const configOf = (publishableKey: string, row: ConfigRow): GivingConfig => {
+  const fundTerms = fundTermsOf(row.fund_terms);
+
+  return {
+    publishableKey,
+    connectedAccountId: row.connected_account_id,
+    wayBackHost: row.way_back_host,
+    recipientName: shownName(row.recipient_name),
+    ...(fundTerms.length > 0 && { fundTerms }),
+  };
+};
 
 export function openGiving(deps: GivingConfigDeps): OpenGiving | null {
   let enabled: boolean;
@@ -183,6 +194,39 @@ export async function askGivingConfig(
   return configOf(open.publishableKey, rows.data[0]);
 }
 
+async function askFundTerms(
+  open: OpenGiving,
+  question: {
+    host: string;
+    targets: readonly GivingTarget[];
+    sourceSite: string | null;
+  },
+): Promise<FundTerms[]> {
+  if (!question.targets.some((target) => "fund_id" in target)) {
+    return [];
+  }
+
+  try {
+    const answer = await withinPublicReadDeadline((signal) =>
+      open.call(
+        "checkout_shown_terms",
+        {
+          p_host: question.host,
+          p_targets: [...question.targets],
+          p_source_site: question.sourceSite,
+        },
+        signal,
+      ),
+    );
+
+    const terms = z.json().safeParse(answer?.data);
+
+    return answer?.error || !terms.success ? [] : fundTermsOf(terms.data);
+  } catch {
+    return [];
+  }
+}
+
 export function createGivingConfigHandler(deps: GivingConfigDeps) {
   return async function POST(request: Request): Promise<Response> {
     const open = openGiving(deps);
@@ -245,7 +289,15 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
         sourceSiteId: sourceSite,
       });
 
-      return config ? configured(config) : unavailable();
+      if (!config) {
+        return unavailable();
+      }
+
+      const fundTerms = await askFundTerms(open, { host, targets, sourceSite });
+
+      return configured(
+        fundTerms.length > 0 ? { ...config, fundTerms } : config,
+      );
     }
 
     if (parsed.data.surface !== "donor_account") {

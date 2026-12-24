@@ -24,6 +24,7 @@ const adminClient = {
 
 async function databaseRequests(
   compare?: (signal: AbortSignal | null | undefined) => void,
+  monthlyDue: JsonObject[] = [],
 ) {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://schedule.example.test");
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-workflow-fixture");
@@ -65,6 +66,10 @@ async function databaseRequests(
         return Response.json([]);
       }
 
+      if (!compare && name === "recurring_due_work") {
+        return Response.json(monthlyDue);
+      }
+
       if (!compare && name === "purge_intake_attempts") {
         return Response.json({ message: "unexpected" }, { status: 400 });
       }
@@ -94,7 +99,7 @@ afterEach(() => {
 });
 
 describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 cadence (D-18, AL-2681 PR 2b: every tick first purges the limit's expired attempts)", () => {
-  it("its default runner holds an RPC-only client: one call of money_due_work and no table read (W8-R40; D-18, AL-2681 PR 2b: the purge of expired gift attempts comes first)", async () => {
+  it("its default runner holds an RPC-only client: one call of money_due_work, one of recurring_due_work and no table read (W8-R40; D-18, AL-2681 PR 2b: the purge of expired gift attempts comes before the due work)", async () => {
     adminClient.rpc.mockClear();
     adminClient.from.mockClear();
 
@@ -116,13 +121,36 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
       .object({ parts: z.array(z.object({ status: z.string() })) })
       .parse(await moneyScheduleHandler({ step }));
 
-    expect(adminClient.rpc.mock.calls.map((c) => c[0])).toEqual([
+    const called = adminClient.rpc.mock.calls.map((c) => c[0]);
+
+    expect(called.filter((name) => name !== "recurring_due_work")).toEqual([
       "purge_intake_attempts",
       "money_due_work",
     ]);
+    expect(called).toHaveLength(3);
+    expect(called).toContain("recurring_due_work");
     expect(adminClient.from).not.toHaveBeenCalled();
     expect(from).not.toHaveBeenCalled();
     expect(result.parts.every((p) => p.status === "idle")).toBe(true);
+  });
+
+  it("its default runner without a Stripe key asks for the monthly requests that are due, fails by name when there is one, and sends none (AL-2671 FR-149)", async () => {
+    adminClient.rpc.mockClear();
+    vi.stubEnv("STRIPE_SECRET_KEY", "");
+
+    await databaseRequests(undefined, [
+      { kind: "recurring_op", id: ACCOUNT_ROW, tenant_id: ACCOUNT_ROW },
+    ]);
+
+    const { moneyScheduleHandler } =
+      await import("../../../../../packages/api/src/workflows/functions/money-schedule");
+
+    await expect(moneyScheduleHandler({ step: {} })).rejects.toThrow(
+      /^provider_credentials_refused no_usable_key$/,
+    );
+    expect(adminClient.rpc.mock.calls.map((c) => c[0])).not.toContain(
+      "claim_recurring_op",
+    );
   });
 });
 
@@ -153,6 +181,10 @@ describe("AL-2671 FR-33: the scheduled function gives posting its own time", () 
         switch (pathname) {
           case "/rest/v1/rpc/purge_intake_attempts": {
             return Response.json(null);
+          }
+
+          case "/rest/v1/rpc/recurring_due_work": {
+            return Response.json([]);
           }
 
           case "/rest/v1/rpc/money_due_work": {
