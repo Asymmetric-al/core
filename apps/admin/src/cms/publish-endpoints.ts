@@ -9,7 +9,6 @@ import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { isSessionRootPath } from "@asym/auth/organization-name";
 import { rpcArgs, toJson } from "@asym/database/types";
 import {
-  inspectCoreAddressCandidate,
   opensGivingList,
   readLinkedPageAddress,
 } from "@asym/lib/payments/checkout-designations";
@@ -668,17 +667,7 @@ function readUnopenedPage(
   siteHosts: ReadonlySet<string>,
   openPaths: ReadonlySet<string>,
 ): string | null {
-  const { host, pathname } = inspectCoreAddressCandidate(href);
-
-  if (
-    pathname !== null &&
-    (host === null || siteHosts.has(host)) &&
-    isSessionRootPath(pathname.toLowerCase())
-  ) {
-    return pathname;
-  }
-
-  const address = readLinkedPageAddress(href, siteHosts);
+  const address = readLinkedPageAddress(href, siteHosts, isSessionRootPath);
 
   return address === null || openPaths.has(address) ? null : address;
 }
@@ -721,7 +710,9 @@ async function checkDraftLinks(
       publishHosts,
     );
 
-    const openPaths = new Set(sitePagePaths.values());
+    const openPaths = new Set(
+      [...sitePagePaths.values()].filter((path) => !isSessionRootPath(path)),
+    );
 
     const missing = new Set(
       links.flatMap(

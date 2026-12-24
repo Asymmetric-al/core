@@ -28,6 +28,7 @@ export type CoreAddressReferences = {
 export type CoreAddressCandidate = CoreAddressReferences & {
   host: string | null;
   pathname: string | null;
+  segments: string[];
   internalPagePaths: string[];
   unreadable: boolean;
 };
@@ -407,6 +408,7 @@ export function inspectCoreAddressCandidate(
   const empty: CoreAddressCandidate = {
     host: null,
     pathname: null,
+    segments: [],
     internalPagePaths: [],
     workerIds: [],
     fundIds: [],
@@ -499,6 +501,7 @@ export function inspectCoreAddressCandidate(
   return {
     host,
     pathname: parsed.pathname,
+    segments,
     internalPagePaths:
       parsed.pathname === "/index" || parsed.pathname === "/index/"
         ? ["/"]
@@ -597,12 +600,14 @@ function readOpenedPageAddress(pathname: string): string {
 export function readLinkedPageAddress(
   href: string | null | undefined,
   siteHosts: ReadonlySet<string>,
+  isKeptAddress: (address: string) => boolean = () => false,
 ): string | null {
-  const { host, pathname, internalPagePaths } =
+  const { host, pathname, segments, internalPagePaths } =
     inspectCoreAddressCandidate(href);
 
   return pathname === null ||
-    internalPagePaths.length === 0 ||
+    (internalPagePaths.length === 0 &&
+      !isKeptAddress(`/${segments.join("/")}`.toLowerCase())) ||
     (host !== null && !siteHosts.has(host))
     ? null
     : readOpenedPageAddress(pathname);

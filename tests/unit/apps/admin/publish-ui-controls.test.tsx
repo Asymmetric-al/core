@@ -451,7 +451,23 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       ],
       [
         ["/%20Team", "/i%6Edex"],
-        "This page links to /%20Team and /i%6Edex, which aren’t published. Visitors will see “Page not found” there. Publish those pages or change the links.",
+        "This page links to /%20Team, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link. It also links to /i%6Edex. No page can have that address, so visitors will see “Page not found” there. Change the link.",
+      ],
+      [
+        ["/login"],
+        "This page links to /login. No page can have that address, so visitors will see “Page not found” there. Change the link.",
+      ],
+      [
+        ["/Login"],
+        "This page links to /Login. No page can have that address, so visitors will see “Page not found” there. Change the link.",
+      ],
+      [
+        ["/choose-organization/start", "/operator%20"],
+        "This page links to /choose-organization/start and /operator%20. No page can have those addresses, so visitors will see “Page not found” there. Change the links.",
+      ],
+      [
+        ["/", "/About", "/Login", "/Operator", null],
+        "This page links to the home page and /About, which aren’t published. Visitors will see “Page not found” there. Publish those pages or change the links. Page addresses have no capital letters, so write /about. It also links to /Login and /Operator. No page can have those addresses, so visitors will see “Page not found” there. Change the links. We couldn’t check every link on this page, so check the others after you publish.",
       ],
       [
         ["/give", null],

@@ -1216,6 +1216,14 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
       });
     });
 
+    it("does not say whether visitors find a page at a sign-in address on that name", async () => {
+      await expect(
+        heads({
+          version: draft([button("https://www.hope.example//%6fperator")]),
+        }),
+      ).resolves.toMatchObject({ missingPagePaths: null });
+    });
+
     it("has nothing left to check when the address is open on this Site, or when the link opens no page", async () => {
       await expect(
         heads({
@@ -1262,6 +1270,49 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     ).resolves.toMatchObject({
       missingPagePaths: ["/Login", "/choose-organization", "/operator/reports"],
     });
+  });
+
+  it.each([
+    ["/%6fperator", "/operator"],
+    ["/choose%2Dorganization", "/choose-organization"],
+    ["https://hope.example//operator", "/operator"],
+    [
+      "https://hope.example//choose-organization/start",
+      "/choose-organization/start",
+    ],
+    ["/%4Cogin", "/Login"],
+    ["/operator%20", "/operator%20"],
+    ["/operator/Reports_2026/", "/operator/Reports_2026"],
+  ])(
+    "AL-2671 FR-167: names %s by the sign-in address a browser opens",
+    async (href, address) => {
+      await expect(
+        heads({ version: draft([button(href)]) }),
+      ).resolves.toMatchObject({ missingPagePaths: [address] });
+    },
+  );
+
+  it("AL-2671 FR-167: names a sign-in address also while a page published there earlier is still live, because visitors do not get it", async () => {
+    mocks.livePages.mockReturnValue([
+      { doc_id: OTHER_PAGE, path: "/operator" },
+    ]);
+
+    await expect(
+      heads({ version: draft([button("/operator"), button("/%4Fperator")]) }),
+    ).resolves.toMatchObject({ missingPagePaths: ["/Operator", "/operator"] });
+  });
+
+  it("AL-2671 FR-167: takes no page for a sign-in address because its name begins like one", async () => {
+    mocks.livePages.mockReturnValue([
+      { doc_id: OTHER_PAGE, path: "/operators" },
+      { doc_id: randomUUID(), path: "/login-help" },
+    ]);
+
+    await expect(
+      heads({
+        version: draft([button("/%6fperators"), button("/login-help")]),
+      }),
+    ).resolves.toMatchObject({ missingPagePaths: [] });
   });
 
   it("AL-2671: asks no Site question for a page without a full link to the organization's names", async () => {
