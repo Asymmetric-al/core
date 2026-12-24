@@ -4,13 +4,17 @@ import type { DocumentReleaseHead } from "./use-document-release-head";
 import type { WebStudioCollectionConfig } from "../../config";
 
 export function publishedPageURL(
-  head: Pick<DocumentReleaseHead, "status" | "path"> | null | undefined,
+  head:
+    | Pick<DocumentReleaseHead, "status" | "path" | "visibility">
+    | null
+    | undefined,
   siteHost: string | null | undefined,
 ): string | null {
   if (
     !siteHost ||
     !head ||
     head.status !== "live" ||
+    head.visibility === "not_shown" ||
     !head.path ||
     !head.path.startsWith("/")
   ) {

@@ -454,7 +454,7 @@ describe("AL-1047: connecting a QuickBooks Online company", () => {
       {
         legalEntityId: ENTITY,
         attemptId: ATTEMPT,
-        commandId: expect.any(String),
+        commandId: expect.any(String) as unknown,
       },
     );
   });

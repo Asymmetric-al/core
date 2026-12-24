@@ -26,6 +26,7 @@ import {
   workerNamesResponse,
 } from "../../../../../packages/api/tests/fixtures/worker-names";
 import type { WorkerRow } from "../../../../../packages/api/tests/fixtures/worker-names";
+import { crmPersonRecordDocument } from "./crm-person-record-document";
 import {
   OTHER_TENANT,
   TENANT,
@@ -286,6 +287,10 @@ function loginLabels(args: unknown) {
 
 const linkTableReads: string[] = [];
 
+const ownWorkers = PEOPLE.flatMap(({ worker }) =>
+  worker.tenant_id === TENANT ? [worker] : [],
+);
+
 async function answer(url: URL, request: Request): Promise<Response> {
   const asked = z.string().parse(url.pathname.split("/").at(-1));
   const giftList = asked === "staff_contribution_list";
@@ -300,13 +305,17 @@ async function answer(url: URL, request: Request): Promise<Response> {
 
     if (name === "staff_giving_report_snapshot") {
       return staffReportAnswer(
-        {
-          donations: tables.get("donations"),
-          missionaries: PEOPLE.flatMap(({ worker }) =>
-            worker.tenant_id === TENANT ? [worker] : [],
-          ),
-        },
+        { donations: tables.get("donations"), missionaries: ownWorkers },
         args,
+      );
+    }
+
+    if (name === "staff_crm_person_record") {
+      return Response.json(
+        crmPersonRecordDocument(
+          { ...Object.fromEntries(tables), missionaries: ownWorkers },
+          args,
+        ),
       );
     }
 

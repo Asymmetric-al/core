@@ -27,7 +27,7 @@ function quickBooks(
 ) {
   const request = vi.fn(
     async (input: RequestInfo | URL, _init?: RequestInit) =>
-      await answer(String(input)),
+      await answer(new Request(input).url),
   );
 
   return {
@@ -82,7 +82,7 @@ describe("QuickBooks Online as an accounting provider", () => {
     expect(request).toHaveBeenCalledOnce();
 
     const [url, init] = request.mock.calls[0] ?? [];
-    const sent = new Request(String(url), init);
+    const sent = new Request(url ?? "", init);
     expect(sent.url).toBe(
       "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
     );

@@ -56,7 +56,7 @@ describe("AL-1047: the settings for connecting QuickBooks Online", () => {
       Object.fromEntries(NAMES.map((name) => [name, ""])),
     );
 
-    expect(NAMES.filter((name) => serverEnv[name])).toEqual([]);
+    expect(NAMES.filter((name) => Boolean(serverEnv[name]))).toEqual([]);
   });
 
   it.each(["ACCOUNTING_CREDENTIAL_KEY", "ACCOUNTING_CREDENTIAL_KEY_PREVIOUS"])(

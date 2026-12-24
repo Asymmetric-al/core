@@ -216,7 +216,7 @@ export function createConnectionRoutes(outsideFor: typeof outsideBooksFor) {
       },
     ),
 
-    async CALLBACK(request: NextRequest) {
+    CALLBACK: async (request: NextRequest) => {
       const finished = await finish(request);
 
       return finished.status === 303

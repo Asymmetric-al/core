@@ -631,10 +631,9 @@ describe.skipIf(!ADMIN_URL)(
           world.service.confirmConnection(confirming(candidate.attemptId)),
         ).resolves.toEqual(refused("expired"));
         const attempts = await attemptsOf(world);
-        expect(attempts.map(({ status }) => status).toSorted()).toEqual([
-          "started",
-          "superseded",
-        ]);
+        expect(attempts.map(({ status }) => String(status)).toSorted()).toEqual(
+          ["started", "superseded"],
+        );
         expect(
           attempts.every(({ sealed_credentials: sealed }) => sealed === null),
         ).toBe(true);
@@ -988,10 +987,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const attempts = await attemptsOf(world);
-        expect(attempts.map(({ status }) => status).toSorted()).toEqual([
-          "started",
-          "superseded",
-        ]);
+        expect(attempts.map(({ status }) => String(status)).toSorted()).toEqual(
+          ["started", "superseded"],
+        );
         expect(
           attempts.flatMap((row) => [row.external_id, row.sealed_credentials]),
         ).toEqual([null, null, null, null]);
@@ -1138,7 +1136,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (await attemptsOf(world))
             .map(({ status, sealed_credentials: sealed }) => [status, sealed])
-            .toSorted(),
+            .toSorted(([first], [second]) =>
+              String(first).localeCompare(String(second)),
+            ),
         ).toEqual([
           ["connected", null],
           ["superseded", null],

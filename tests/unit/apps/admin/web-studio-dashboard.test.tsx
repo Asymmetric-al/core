@@ -13,7 +13,11 @@ import {
 
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 import { sanitizePermissions } from "../../../../apps/admin/node_modules/payload/dist/utilities/sanitizePermissions.js";
-import { fakePayload } from "./web-studio-dashboard-payload";
+import {
+  coreSession,
+  fakePayload,
+  LATEST_PAGE,
+} from "./web-studio-dashboard-payload";
 
 import { loadWebStudioDashboardData } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data";
 import { WebStudioDashboard } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/web-studio-dashboard";
@@ -38,6 +42,7 @@ vi.mock(
         serverURL: "",
       },
     }),
+    useLocale: () => ({ code: "en" }),
     usePreferences: () => ({
       getPreference: readPreference,
       setPreference: vi.fn(),
@@ -45,6 +50,9 @@ vi.mock(
     useServerFunctions: () => ({ serverFunction: readDocuments }),
   }),
 );
+
+const OTHER_PAGE = "6b222222-2222-4222-8222-222222222222";
+const APPEAL_PAGE = "7c333333-3333-4333-8333-333333333333";
 
 const readPreference = async () => undefined;
 const readDocuments = async () => ({ items: [], page: 1, totalDocs: 0 });
@@ -81,6 +89,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
     const data = await loadWebStudioDashboardData({
       payload: fixture.payload,
       req: fixture.req,
+      open: coreSession({}),
       permissions: sanitizePermissions({
         collections: {
           "cms-users": { fields: {}, read: { permission: true } },
@@ -107,14 +116,19 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       title: "Pages",
       href: "/web-studio/collections/pages",
       total: 14,
-      drafts: 1,
+      editorsOnly: 14,
+      editorsOnlyFailed: false,
     });
 
     const media = data.groups
       .flatMap((group) => group.collections)
       .find((collection) => collection.slug === "media");
 
-    expect(media).toMatchObject({ total: 6, drafts: null });
+    expect(media).toMatchObject({
+      total: 6,
+      editorsOnly: null,
+      editorsOnlyFailed: false,
+    });
 
     expect(data.recent.map((doc) => doc.title)).toEqual([
       "Latest navigation",
@@ -124,10 +138,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
     expect(data.recent[0]).toMatchObject({
       href: "/web-studio/collections/navigation/navigation-1",
       collectionLabel: "Navigation",
-      status: null,
     });
-    expect(data.recent[1]).toMatchObject({ status: "draft" });
-    expect(data.recent[2]).toMatchObject({ status: null });
     expect(
       fixture.count.mock.calls.map(([args]) => args.collection),
     ).not.toEqual(expect.arrayContaining(["cms-users"]));
@@ -139,6 +150,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
     const data = await loadWebStudioDashboardData({
       payload: fixture.payload,
       req: fixture.req,
+      open: coreSession({}),
       permissions: {
         collections: {
           "principal-links": { fields: {}, read: true },
@@ -149,6 +161,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
 
     expect(Object.keys(data).sort()).toEqual([
       "groups",
+      "pagesToCheck",
       "recent",
       "recentFailedCollections",
     ]);
@@ -157,46 +170,104 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
     expect(counted).not.toContain("site-presentations");
   });
 
-  it("marks a live document with a newer draft as changed, like the lists", async () => {
-    const fixture = await fakePayload({ publishedParents: ["pages-1"] });
+  it("AL-2671: counts pages by what Core serves, never by Payload's _status", async () => {
+    const fixture = await fakePayload();
 
     const data = await loadWebStudioDashboardData({
       payload: fixture.payload,
       req: fixture.req,
-      permissions: { collections: {} },
+      open: coreSession({
+        [LATEST_PAGE]: "shown",
+        [OTHER_PAGE]: "not_shown",
+        [APPEAL_PAGE]: "giving_off",
+      }),
+      permissions: undefined,
     });
 
     expect(
-      data.recent.find((doc) => doc.collectionSlug === "pages"),
-    ).toMatchObject({ status: "changed" });
+      data.groups
+        .flatMap((group) => group.collections)
+        .find((collection) => collection.slug === "pages"),
+    ).toMatchObject({ total: 14, editorsOnly: 11, editorsOnlyFailed: false });
     expect(
-      data.recent.find((doc) => doc.collectionSlug === "navigation"),
-    ).toMatchObject({ status: null });
+      fixture.count.mock.calls.flatMap(([{ where }]) => (where ? [where] : [])),
+    ).toEqual([{ id: { not_in: [LATEST_PAGE, OTHER_PAGE, APPEAL_PAGE] } }]);
+    expect(data.pagesToCheck).toEqual({
+      items: [
+        {
+          id: OTHER_PAGE,
+          title: "Page 6b",
+          href: `/web-studio/collections/pages/${OTHER_PAGE}`,
+          visibility: "not_shown",
+        },
+        {
+          id: APPEAL_PAGE,
+          title: "Page 7c",
+          href: `/web-studio/collections/pages/${APPEAL_PAGE}`,
+          visibility: "giving_off",
+        },
+      ],
+      more: 0,
+      unchecked: "none",
+    });
+  });
 
-    for (const call of fixture.findVersions.mock.calls) {
-      expect(call[0]).toMatchObject({
-        overrideAccess: false,
+  it("AL-2671: says how many more pages need a look than it lists", async () => {
+    const fixture = await fakePayload();
+
+    const data = await loadWebStudioDashboardData({
+      payload: fixture.payload,
+      req: fixture.req,
+      open: coreSession(
+        Object.fromEntries(
+          Array.from({ length: 8 }, (_, index) => [
+            `8${index}111111-1111-4111-8111-111111111111`,
+            "not_shown" as const,
+          ]),
+        ),
+      ),
+      permissions: undefined,
+    });
+
+    expect(data.pagesToCheck).toMatchObject({ more: 2, unchecked: "none" });
+    renderDashboard(data);
+    const region = screen.getByRole("region", { name: "Pages to check" });
+    expect(within(region).getAllByRole("link")).toHaveLength(6);
+    expect(region.textContent).toContain("2 more.");
+  });
+
+  it.each([
+    ["Core does not answer", coreSession("down"), "all"],
+    ["there is no Core session", async (): Promise<null> => null, "all"],
+    [
+      "one page is left out of the answer",
+      coreSession({ [LATEST_PAGE]: "shown", [OTHER_PAGE]: "unchecked" }),
+      "some",
+    ],
+    [
+      "no page is in the answer",
+      coreSession({ [OTHER_PAGE]: "unchecked" }),
+      "all",
+    ],
+  ] as const)(
+    "AL-2671: says it could not check when %s",
+    async (_, open, unchecked) => {
+      const fixture = await fakePayload();
+
+      const data = await loadWebStudioDashboardData({
+        payload: fixture.payload,
         req: fixture.req,
+        open,
+        permissions: undefined,
       });
-    }
-  });
 
-  it("marks publication status unknown when the version check fails", async () => {
-    const fixture = await fakePayload({
-      publishedParents: ["pages-1"],
-      failVersions: true,
-    });
-
-    const data = await loadWebStudioDashboardData({
-      payload: fixture.payload,
-      req: fixture.req,
-      permissions: { collections: {} },
-    });
-
-    expect(
-      data.recent.find((doc) => doc.collectionSlug === "pages"),
-    ).toMatchObject({ status: "unknown" });
-  });
+      expect(data.pagesToCheck).toEqual({ items: [], more: 0, unchecked });
+      renderDashboard(data);
+      expect(
+        screen.getByRole("region", { name: "Pages to check" }).textContent,
+      ).toContain("We couldn’t check");
+    },
+  );
 
   it.each(["all", ["pages"]] as const)(
     "reports recent-read failures without calling them empty: %s",
@@ -208,6 +279,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       const data = await loadWebStudioDashboardData({
         payload: fixture.payload,
         req: fixture.req,
+        open: coreSession({}),
         permissions: { collections: {} },
       });
 
@@ -240,6 +312,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
     const data = await loadWebStudioDashboardData({
       payload: fixture.payload,
       req: fixture.req,
+      open: coreSession({}),
       permissions: undefined,
     });
 
@@ -254,6 +327,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
     const data = await loadWebStudioDashboardData({
       payload: fixture.payload,
       req: fixture.req,
+      open: coreSession({}),
       permissions: { collections: {} },
     });
 
@@ -261,11 +335,16 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       .flatMap((group) => group.collections)
       .find((collection) => collection.slug === "pages");
 
-    expect(pages).toMatchObject({ total: null, drafts: null });
+    expect(pages).toMatchObject({
+      total: null,
+      editorsOnly: null,
+      editorsOnlyFailed: false,
+    });
   });
 });
 
 const DATA: WebStudioDashboardData = {
+  pagesToCheck: { items: [], more: 0, unchecked: "none" },
   recentFailedCollections: 0,
   groups: [
     {
@@ -278,8 +357,8 @@ const DATA: WebStudioDashboardData = {
           description: "Site pages with drafts and publishing.",
           href: "/web-studio/collections/pages",
           total: 14,
-          drafts: 2,
-          draftsFailed: false,
+          editorsOnly: 2,
+          editorsOnlyFailed: false,
         },
       ],
     },
@@ -293,29 +372,27 @@ const DATA: WebStudioDashboardData = {
           description: "Images and files used across the public site.",
           href: "/web-studio/collections/media",
           total: null,
-          drafts: null,
-          draftsFailed: false,
+          editorsOnly: null,
+          editorsOnlyFailed: false,
         },
       ],
     },
   ],
   recent: [
     {
-      id: "7",
+      id: LATEST_PAGE,
       title: "Year-End Giving",
-      href: "/web-studio/collections/pages/7",
+      href: `/web-studio/collections/pages/${LATEST_PAGE}`,
       collectionSlug: "pages",
       collectionLabel: "Pages",
-      status: "published",
       updatedAt: "2026-11-07T21:06:00.000Z",
     },
     {
-      id: "8",
+      id: OTHER_PAGE,
       title: "Contact Us",
-      href: "/web-studio/collections/pages/8",
+      href: `/web-studio/collections/pages/${OTHER_PAGE}`,
       collectionSlug: "pages",
       collectionLabel: "Pages",
-      status: "changed",
       updatedAt: "2026-11-07T20:06:00.000Z",
     },
   ],
@@ -371,26 +448,91 @@ describe("WebStudioDashboard (D-18: WP6 part 2b starts every page from New page 
     const directory = screen.getByRole("region", { name: "Collections" });
     const pages = within(directory).getByRole("link", { name: /^Pages/ });
     expect(pages.getAttribute("href")).toBe("/web-studio/collections/pages");
-    expect(pages.textContent).toContain("2 drafts");
+    expect(pages.textContent).toContain("2 editors only");
     // The count names what it counts for screen readers.
     expect(pages.textContent).toContain("14 documents");
     const media = within(directory).getByRole("link", { name: /^Media/ });
     expect(media.textContent).toContain("Count unavailable");
   });
 
-  it("shows recent documents with the lists' status words and no Administration group", () => {
+  it("shows recent pages with the Pages list's words and no Administration group", async () => {
+    const asked = vi.fn(async () =>
+      Response.json({
+        states: {
+          [LATEST_PAGE]: "public",
+          [OTHER_PAGE]: "older_version_public",
+        },
+        visibility: { [LATEST_PAGE]: "not_shown", [OTHER_PAGE]: "shown" },
+      }),
+    );
+
+    vi.stubGlobal("fetch", asked);
     renderDashboard(DATA);
     const recent = screen.getByRole("region", { name: "Recently updated" });
     const doc = within(recent).getByRole("link", { name: /Year-End Giving/ });
-    expect(doc.getAttribute("href")).toBe("/web-studio/collections/pages/7");
-    expect(within(doc).getByText("Published")).toBeTruthy();
+    expect(doc.getAttribute("href")).toBe(
+      `/web-studio/collections/pages/${LATEST_PAGE}`,
+    );
+    await expect(
+      within(doc).findByText("Not showing to visitors"),
+    ).resolves.toBeTruthy();
     const changed = within(recent).getByRole("link", { name: /Contact Us/ });
-    expect(within(changed).getByText("Changed")).toBeTruthy();
-    expect(within(changed).queryByText("Draft")).toBeNull();
+    expect(within(changed).getByText("Older version public")).toBeTruthy();
+    expect(
+      within(recent).queryByText(/^(?:Draft|Changed|Published)$/),
+    ).toBeNull();
+    expect(asked).toHaveBeenCalledOnce();
     const directory = screen.getByRole("region", { name: "Collections" });
     expect(
       within(directory).queryByRole("region", { name: "Administration" }),
     ).toBeNull();
+  });
+
+  it("never calls a recent page public when its state could not be read", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
+    renderDashboard(DATA);
+    const recent = screen.getByRole("region", { name: "Recently updated" });
+    await expect(
+      within(recent).findAllByText("Couldn’t check"),
+    ).resolves.toHaveLength(2);
+    expect(within(recent).queryByText("Public")).toBeNull();
+  });
+
+  it("lists pages visitors cannot see or give on, and nothing when all is well", () => {
+    renderDashboard({
+      ...DATA,
+      pagesToCheck: {
+        items: [
+          {
+            id: OTHER_PAGE,
+            title: "Contact Us",
+            href: `/web-studio/collections/pages/${OTHER_PAGE}`,
+            visibility: "not_shown",
+          },
+          {
+            id: APPEAL_PAGE,
+            title: "School appeal",
+            href: `/web-studio/collections/pages/${APPEAL_PAGE}`,
+            visibility: "giving_off",
+          },
+        ],
+        more: 0,
+        unchecked: "none",
+      },
+    });
+    const region = screen.getByRole("region", { name: "Pages to check" });
+    expect(
+      within(region)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual([
+      "Contact UsNot showing to visitors",
+      "School appealGiving is off",
+    ]);
+    cleanup();
+
+    renderDashboard(DATA);
+    expect(screen.queryByRole("region", { name: "Pages to check" })).toBeNull();
   });
 
   it("keeps the user's pinned and recently viewed documents on the home", () => {
@@ -453,14 +595,13 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
     await loadWebStudioDashboardData({
       payload: fixture.payload,
       req: fixture.req,
+      open: coreSession({ [OTHER_PAGE]: "not_shown" }),
       permissions: { collections: {} },
     });
 
-    const calls = [
-      ...fixture.count.mock.calls,
-      ...fixture.find.mock.calls,
-      ...fixture.findVersions.mock.calls,
-    ].map(([args]) => args);
+    const calls = [...fixture.count.mock.calls, ...fixture.find.mock.calls].map(
+      ([args]) => args,
+    );
 
     expect(calls.length).toBeLessThanOrEqual(10);
 
@@ -470,12 +611,13 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
     }
   });
 
-  it("shows a failed draft count as an error, never as no drafts, and reports it", async () => {
-    const fixture = await fakePayload({ failDraftCountFor: "pages" });
+  it("shows a failed count of editors-only pages as an error, never as none, and reports it", async () => {
+    const fixture = await fakePayload({ failEditorsOnlyCount: true });
 
     const data = await loadWebStudioDashboardData({
       payload: fixture.payload,
       req: fixture.req,
+      open: coreSession({ [LATEST_PAGE]: "shown" }),
       permissions: { collections: {} },
     });
 
@@ -485,28 +627,27 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
 
     expect(pages).toMatchObject({
       total: 14,
-      drafts: null,
-      draftsFailed: true,
+      editorsOnly: null,
+      editorsOnlyFailed: true,
     });
     renderDashboard(data);
-    expect(screen.getByText("Draft count unavailable")).toBeTruthy();
+    expect(screen.getByText("Couldn’t check which are public")).toBeTruthy();
     expect(fixture.error).toHaveBeenCalledOnce();
   });
 
-  it("shows a failed version-status read as an unknown status, and reports it", async () => {
-    const fixture = await fakePayload({ failVersions: true });
+  it("shows an unreadable Core answer as unknown, never as public or editors only, and reports it", async () => {
+    const fixture = await fakePayload();
 
     const data = await loadWebStudioDashboardData({
       payload: fixture.payload,
       req: fixture.req,
+      open: coreSession("down"),
       permissions: { collections: {} },
     });
 
-    expect(
-      data.recent.find((doc) => doc.collectionSlug === "pages"),
-    ).toMatchObject({ status: "unknown" });
     renderDashboard(data);
-    expect(screen.getByText("Status unavailable")).toBeTruthy();
+    expect(screen.getByText("Couldn’t check which are public")).toBeTruthy();
+    expect(screen.queryByText(/editors only/)).toBeNull();
     expect(fixture.error).toHaveBeenCalledOnce();
   });
 
@@ -519,6 +660,7 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
     await loadWebStudioDashboardData({
       payload: fixture.payload,
       req: fixture.req,
+      open: coreSession({}),
       permissions: { collections: {} },
     });
     expect(fixture.error).toHaveBeenCalledTimes(2);
@@ -529,6 +671,7 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
     await loadWebStudioDashboardData({
       payload: fixture.payload,
       req: fixture.req,
+      open: coreSession({}),
       permissions: { collections: {} },
     });
     expect(fixture.error).not.toHaveBeenCalled();

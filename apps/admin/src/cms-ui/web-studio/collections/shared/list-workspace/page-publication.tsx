@@ -1,13 +1,19 @@
 "use client";
 
-import { Badge } from "@asym/ui/components/shadcn/badge";
 import { useConfig, useLocale } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
 import { createContext, useContext } from "react";
 import { z } from "zod";
 
-import type { PagePublicationState } from "@asym/api/cms/publish/page-publication";
+import { PagePublicationStateBadge } from "../page-publication-badge";
+
+import type { PagePublicationAnswer } from "../../../../../cms/page-publication";
+import type {
+  PagePublicationState,
+  PageVisibility,
+} from "@asym/api/cms/publish/page-publication";
+import type { PropsWithChildren } from "react";
 
 export const PAGE_PUBLICATION_QUERY_KEY = [
   "web-studio",
@@ -19,9 +25,8 @@ const PAGE_PUBLICATION_BATCH = 100;
 const PAGE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type PagePublication = {
+export type PagePublication = PagePublicationAnswer & {
   status: "loading" | "ready" | "unavailable";
-  states: Readonly<Record<string, PagePublicationState>>;
 };
 
 const PAGE_PUBLICATION_STATES = [
@@ -34,28 +39,19 @@ const PAGE_PUBLICATION_STATES = [
   "withdrawn_automatically",
 ] as const satisfies readonly PagePublicationState[];
 
+const PAGE_VISIBILITIES = [
+  "shown",
+  "giving_off",
+  "not_shown",
+  "unchecked",
+] as const satisfies readonly PageVisibility[];
+
 const pagePublicationResponse = z.object({
   states: z.record(z.string(), z.enum(PAGE_PUBLICATION_STATES)),
+  visibility: z.record(z.string(), z.enum(PAGE_VISIBILITIES)).catch({}),
 });
 
-const BADGES = {
-  editors_only: { label: "Editors only", variant: "info" },
-  public: { label: "Public", variant: "success" },
-  shared_by_link: { label: "Shared by link", variant: "success" },
-  older_version_public: { label: "Older version public", variant: "warning" },
-  older_version_shared_by_link: {
-    label: "Older version shared by link",
-    variant: "warning",
-  },
-  withdrawn: { label: "Withdrawn", variant: "info" },
-  withdrawn_automatically: {
-    label: "Withdrawn automatically",
-    variant: "warning",
-  },
-} as const satisfies Record<
-  PagePublicationState,
-  { label: string; variant: "info" | "success" | "warning" }
->;
+const NOTHING_KNOWN: PagePublicationAnswer = { states: {}, visibility: {} };
 
 export const PagePublicationContext = createContext<PagePublication | null>(
   null,
@@ -125,24 +121,42 @@ export function usePagePublication(
               throw new Error("The publication state request failed.");
             }
 
-            return pagePublicationResponse.parse(await response.json()).states;
+            return pagePublicationResponse.parse(await response.json());
           },
         ),
       );
 
-      return Object.fromEntries(
-        batches.flatMap((states) => Object.entries(states)),
-      );
+      return {
+        states: Object.fromEntries(
+          batches.flatMap((batch) => Object.entries(batch.states)),
+        ),
+        visibility: Object.fromEntries(
+          batches.flatMap((batch) => Object.entries(batch.visibility)),
+        ),
+      };
     },
   });
 
   if (query.isError) {
-    return { status: "unavailable", states: {} };
+    return { status: "unavailable", ...NOTHING_KNOWN };
   }
 
   return query.data && !query.isFetching
-    ? { status: "ready", states: query.data }
-    : { status: pageIds.length > 0 ? "loading" : "ready", states: {} };
+    ? { status: "ready", ...query.data }
+    : { status: pageIds.length > 0 ? "loading" : "ready", ...NOTHING_KNOWN };
+}
+
+export function PagePublicationProvider({
+  pages,
+  children,
+}: PropsWithChildren<{ pages: Parameters<typeof usePagePublication>[0] }>) {
+  const publication = usePagePublication(pages);
+
+  return (
+    <PagePublicationContext.Provider value={publication}>
+      {children}
+    </PagePublicationContext.Provider>
+  );
 }
 
 export function PagePublicationBadge({ id }: { id: string }) {
@@ -152,13 +166,12 @@ export function PagePublicationBadge({ id }: { id: string }) {
     return null;
   }
 
-  const state = publication.states[id.toLowerCase()];
+  const page = id.toLowerCase();
 
-  if (!state || publication.status === "unavailable") {
-    return <Badge variant="outline">Status unavailable</Badge>;
-  }
-
-  const badge = BADGES[state];
-
-  return <Badge variant={badge.variant}>{badge.label}</Badge>;
+  return (
+    <PagePublicationStateBadge
+      state={publication.states[page]}
+      visibility={publication.visibility[page]}
+    />
+  );
 }

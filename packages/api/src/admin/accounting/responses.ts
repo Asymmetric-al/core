@@ -115,8 +115,16 @@ export function answerChange<Refusal extends string>(
       return NextResponse.json(result, { headers: NO_STORE });
     }
 
-    default: {
+    case "semantic_conflict":
+    case "blocked":
+    case "not_permitted_or_not_found":
+    case "unavailable":
+    case "unconfirmed": {
       return answerFailure(operation, result, words.blocked);
+    }
+
+    default: {
+      return result satisfies never;
     }
   }
 }

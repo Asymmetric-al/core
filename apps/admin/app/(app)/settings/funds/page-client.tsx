@@ -136,7 +136,7 @@ const RESTRICTION_CLASS_HINTS: Record<FundRestrictionClass, string> = {
 const REASON_TEXT = "Give a reason of at least 3 characters.";
 
 const WEB_STUDIO_WARNING =
-  "Web Studio can’t publish pages that give to a closed or hidden fund. Give links to this fund stop working on published pages. Republish those pages without this fund to keep them available.";
+  "Published pages stay public, but visitors can no longer give to this fund from them. Web Studio can’t publish a page or menu that still links to a closed or hidden fund, or to that fund’s page.";
 
 interface VisibilityUpdatePayload {
   publicVisibility: FundVisibility;

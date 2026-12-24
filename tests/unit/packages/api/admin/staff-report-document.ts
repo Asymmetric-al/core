@@ -247,6 +247,11 @@ function postedGifts(tables: ReportTables): Gift[] {
   return [...gifts.values()];
 }
 
+export const ledgerGifts = (tables: ReportTables): Gift[] => [
+  ...postedGifts(tables),
+  ...legacyGifts(tables),
+];
+
 function newestFirst(left: Gift, right: Gift) {
   return (
     right.day.localeCompare(left.day) ||

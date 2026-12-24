@@ -33,6 +33,7 @@ import {
   expectedFieldPolicyRows,
   loadManifest,
 } from "../../../../../scripts/verify/field-policy-census.mjs";
+import { crmPersonRecordDocument } from "../admin/crm-person-record-document";
 import { staffReportAnswer } from "../admin/staff-report-document";
 import type { Row as PortalRow } from "../donor-portal/portal-admin-fake";
 import { fixtureGiftPage } from "../donor-portal/portal-admin-fake";
@@ -618,6 +619,12 @@ function createFakeClient(
 
     if (name === "staff_giving_report_snapshot") {
       return staffReportAnswer(tables, await request.json());
+    }
+
+    if (name === "staff_crm_person_record") {
+      return Response.json(
+        crmPersonRecordDocument(tables, await request.json()),
+      );
     }
 
     const query = match?.[1]
@@ -1562,6 +1569,10 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         ],
         donations: [...MIXED_DONATIONS, ...POSTED_INTAKE_ROWS],
         posted_gifts: POSTED_GIFT_HEADERS,
+        posted_gift_effective_lines: POSTED_LINES_TENANT,
+        staff_posted_contribution_rows: postedContributionRows({
+          p_donation_ids: ["don-posted", "don-anon", "don-refunded"],
+        }),
         staged_gifts: [],
         donor_activities: [],
         donor_pledges: [],
@@ -1574,20 +1585,6 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         missionaries: [standardWorker(WORKER_1, TENANT, "Mina")],
       },
       {
-        posted_gift_effective_lines_for_staff: (args) =>
-          filterPostedLines(POSTED_LINES_TENANT, args),
-        posted_gift_anonymity_for_staff: (args) =>
-          POSTED_LINES_TENANT.flatMap((row) =>
-            (args.p_posted_gift_ids ?? []).includes(row.posted_gift_id)
-              ? [
-                  {
-                    posted_gift_id: row.posted_gift_id,
-                    is_anonymous: row.is_anonymous,
-                  },
-                ]
-              : [],
-          ),
-        staff_posted_contribution_rows: postedContributionRows,
         staff_receipt_delivery_states: () => [],
       },
     );
@@ -1613,79 +1610,75 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
     expect(detail.support.lastGiftAt).toBe("2026-11-14T00:00:00.000Z");
   });
 
-  it("A8(b): CRM donor detail fills empty lastGiftAt from posted gifts and ignores zero-effective lines", async () => {
-    const { client } = createFakeClient(
-      {
-        donors: [
-          {
-            id: DONOR,
-            tenant_id: TENANT,
-            name: "Ada",
-            email: "ada@example.test",
-            status: "active",
-            total_given: 0,
-            last_gift_date: null,
-            tags: [],
-          },
-        ],
-        donations: [],
-        posted_gifts: [
-          {
-            id: "pg-positive",
-            tenant_id: TENANT,
-            donor_id: DONOR,
-            donation_id: null,
-            amount: 4500,
-            fee_cover_amount_cents: 0,
-            posted_at: "2026-11-14T12:00:00.000Z",
-          },
-          {
-            id: "pg-zero",
-            tenant_id: TENANT,
-            donor_id: DONOR,
-            donation_id: null,
-            amount: 1000,
-            fee_cover_amount_cents: 0,
-            posted_at: "2026-12-01T12:00:00.000Z",
-          },
-        ],
-        staged_gifts: [],
-        donor_activities: [],
-        donor_pledges: [],
-        donor_merge_candidates: [],
-        contribution_adjustments: [],
-        funds: [{ id: FUND_A, tenant_id: TENANT, name: "General Fund" }],
-        missionaries: [],
-      },
-      {
-        posted_gift_effective_lines_for_staff: () => [
-          {
-            tenant_id: TENANT,
-            posted_gift_id: "pg-positive",
-            fund_id: FUND_A,
-            missionary_id: null,
-            legal_entity_id: "le-1",
-            donor_id: DONOR,
-            gift_date: "2026-11-14",
-            currency: "usd",
-            effective_amount_cents: 4500,
-            recorded_outside_asym: false,
-          },
-          {
-            tenant_id: TENANT,
-            posted_gift_id: "pg-zero",
-            fund_id: FUND_A,
-            missionary_id: null,
-            legal_entity_id: "le-1",
-            donor_id: DONOR,
-            gift_date: "2026-12-01",
-            currency: "usd",
-            effective_amount_cents: 0,
-            recorded_outside_asym: false,
-          },
-        ],
-      },
-    );
+  it("A8(b): CRM donor detail dates the last gift by posted gifts and ignores zero-effective lines", async () => {
+    const { client } = createFakeClient({
+      donors: [
+        {
+          id: DONOR,
+          tenant_id: TENANT,
+          name: "Ada",
+          email: "ada@example.test",
+          status: "active",
+          total_given: 0,
+          last_gift_date: null,
+          tags: [],
+        },
+      ],
+      donations: [],
+      posted_gifts: [
+        {
+          id: "pg-positive",
+          tenant_id: TENANT,
+          donor_id: DONOR,
+          donation_id: null,
+          amount: 4500,
+          fee_cover_amount_cents: 0,
+          posted_at: "2026-11-14T12:00:00.000Z",
+        },
+        {
+          id: "pg-zero",
+          tenant_id: TENANT,
+          donor_id: DONOR,
+          donation_id: null,
+          amount: 1000,
+          fee_cover_amount_cents: 0,
+          posted_at: "2026-12-01T12:00:00.000Z",
+        },
+      ],
+      posted_gift_effective_lines: [
+        {
+          tenant_id: TENANT,
+          posted_gift_id: "pg-positive",
+          fund_id: FUND_A,
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: DONOR,
+          gift_date: "2026-11-14",
+          currency: "usd",
+          effective_amount_cents: 4500,
+          recorded_outside_asym: false,
+        },
+        {
+          tenant_id: TENANT,
+          posted_gift_id: "pg-zero",
+          fund_id: FUND_A,
+          missionary_id: null,
+          legal_entity_id: "le-1",
+          donor_id: DONOR,
+          gift_date: "2026-12-01",
+          currency: "usd",
+          effective_amount_cents: 0,
+          recorded_outside_asym: false,
+        },
+      ],
+      staged_gifts: [],
+      donor_activities: [],
+      donor_pledges: [],
+      donor_merge_candidates: [],
+      contribution_adjustments: [],
+      funds: [{ id: FUND_A, tenant_id: TENANT, name: "General Fund" }],
+      missionaries: [],
+    });
 
     const detail = await getAdminCrmDonorDetail({
       sessionClient: client,
