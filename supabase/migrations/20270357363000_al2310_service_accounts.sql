@@ -9,7 +9,8 @@
 --    sender_constraint is a place kept for tokens bound to their sender; a
 --    check holds it empty until that exists.
 -- 2. authz.service_account_capability_grants: the rights an account was given,
---    one row per right, with who gave it. There is no row that denies. What an
+--    one row per right, with who gave it. An end is a date or absent, never
+--    infinity. There is no row that denies. What an
 --    account may do is never stored: it is these rights as far as its owner
 --    holds them at that moment (packages/api/src/principal/service-account.ts).
 -- 3. Both tables force row security, have no policy, and give nobody a
@@ -99,7 +100,9 @@ CREATE TABLE authz.service_account_capability_grants (
     CONSTRAINT sa_grants_capability_check
     CHECK (capability ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'),
   granted_by_assignment_id UUID NOT NULL,
-  expires_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ
+    CONSTRAINT sa_grants_expires_at_check
+    CHECK (pg_catalog.isfinite(expires_at)),
   created_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now(),
   CONSTRAINT sa_grants_account_capability_uq
     UNIQUE (service_account_id, capability),

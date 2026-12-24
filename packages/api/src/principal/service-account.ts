@@ -1,3 +1,4 @@
+import { isCapability } from "@asym/auth/context";
 import type { Capability } from "@asym/auth/context";
 import { z } from "zod";
 
@@ -12,6 +13,7 @@ const instant = z.iso.datetime({ offset: true });
 const accountRow = z.object({
   id: canonicalUuid,
   tenant_id: canonicalUuid,
+  tenant_status: z.string(),
   owner_membership_id: canonicalUuid,
   is_active: z.boolean(),
   credential_epoch: z.int().nonnegative(),
@@ -28,11 +30,11 @@ const ownerAssignmentRow = z.object({
 const ownGrantRow = z.object({
   service_account_id: canonicalUuid,
   tenant_id: canonicalUuid,
-  capability: z.string(),
+  capability: z.string().refine(isCapability),
   expires_at: instant.nullable(),
 });
 
-const capabilityNames = z.array(z.string());
+const ownerCapabilities = z.array(z.string().refine(isCapability));
 
 export type ServiceAccountRow = Readonly<z.infer<typeof accountRow>>;
 
@@ -80,6 +82,7 @@ export type ExpectedServiceAccount = Pick<
 
 export type ServiceAccountDenyReason =
   | "not_found"
+  | "tenant_inactive"
   | "inactive"
   | "owner_inactive"
   | "owner_revoked"
@@ -125,6 +128,10 @@ export async function resolveServiceAccountContext(
       return deny("tenant_mismatch");
     }
 
+    if (account.tenant_status !== "active") {
+      return deny("tenant_inactive");
+    }
+
     if (!account.is_active) {
       return deny("inactive");
     }
@@ -164,6 +171,7 @@ export async function resolveServiceAccountContext(
         nhiId: account.id,
         tenantId: account.tenant_id,
         ownerAssignmentId: owner.id,
+        ownerUserId: owner.user_id,
       }),
       contextRef: Object.freeze({
         kind: "service",
@@ -215,7 +223,17 @@ export async function resolveServiceAccountCeiling(
       return nothing;
     }
 
+    const owned = ownerCapabilities.parse(
+      await deps.ownerCapabilities.readAssignmentCapabilities(
+        ownerAssignmentId,
+      ),
+    );
+
     const now = deps.clock.now().getTime();
+
+    if (Number.isNaN(now)) {
+      return nothing;
+    }
 
     const granted = new Set(
       grants
@@ -223,14 +241,7 @@ export async function resolveServiceAccountCeiling(
         .map(({ capability }) => capability),
     );
 
-    const owned =
-      await deps.ownerCapabilities.readAssignmentCapabilities(
-        ownerAssignmentId,
-      );
-
-    return capabilityNames.safeParse(owned).success
-      ? new Set(owned.filter((capability) => granted.has(capability)))
-      : nothing;
+    return new Set(owned.filter((capability) => granted.has(capability)));
   } catch {
     return nothing;
   }

@@ -47,6 +47,7 @@ export interface ServiceAccountPrincipal {
   readonly nhiId: string;
   readonly tenantId: string;
   readonly ownerAssignmentId: string;
+  readonly ownerUserId: string;
   readonly membershipRole?: never;
   readonly staffRole?: never;
 }

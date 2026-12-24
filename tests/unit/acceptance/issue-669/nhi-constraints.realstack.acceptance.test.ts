@@ -202,6 +202,31 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it.each(["infinity", "-infinity"])(
+      "a grant that ends at %s, not one without an end or with a date",
+      async (end) =>
+        await inTx(db, async () => {
+          const { owner, admin } = await organization(db);
+          const account = await accountOf(db, owner);
+          await expect(
+            tryGrant(db, admin, account, { expires_at: end }),
+          ).resolves.toMatchObject({
+            ok: false,
+            code: "23514",
+            constraint: "sa_grants_expires_at_check",
+          });
+          await expect(
+            tryGrant(db, admin, account, { expires_at: null }),
+          ).resolves.toMatchObject({ ok: true });
+          await expect(
+            tryGrant(db, admin, account, {
+              capability: "admin.reports.view",
+              expires_at: "2027-01-01T00:00:00Z",
+            }),
+          ).resolves.toMatchObject({ ok: true });
+        }),
+    );
+
     it("the same right twice for one account, not for two", () =>
       inTx(db, async () => {
         const { owner, admin } = await organization(db);

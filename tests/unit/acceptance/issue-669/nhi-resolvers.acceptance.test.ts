@@ -33,6 +33,7 @@ const D = "accounting.view";
 const account = {
   id: ACCOUNT,
   tenant_id: TENANT,
+  tenant_status: "active",
   owner_membership_id: OWNER,
   is_active: true,
   credential_epoch: 7,
@@ -150,6 +151,7 @@ describe("AL-2310: the context of a service account", () => {
         nhiId: ACCOUNT,
         tenantId: TENANT,
         ownerAssignmentId: OWNER,
+        ownerUserId: LOGIN,
       },
       contextRef: ref,
     });
@@ -212,6 +214,18 @@ const REFUSALS: Refusal[] = [
     name: "an account that is switched off",
     reason: "inactive",
     given: { account: { ...account, is_active: false } },
+  },
+  ...["suspended", "closed", "a status of a later release"].map(
+    (status): Refusal => ({
+      name: `an organization that is ${status}`,
+      reason: "tenant_inactive",
+      given: { account: { ...account, tenant_status: status } },
+    }),
+  ),
+  {
+    name: "an account without the status of its organization",
+    reason: "reader_error",
+    given: { account: { ...account, tenant_status: undefined } },
   },
   {
     name: "an owner assignment that does not exist",
@@ -337,6 +351,25 @@ describe("AL-2310: a doubt gives a reason and no capability", () => {
         grants: [grant(B, "2027-01-01T00:00:00Z")],
       },
     },
+    {
+      name: "a clock without a time and a grant without an end",
+      given: { now: new Date(Number.NaN), grants: [grant(B)] },
+    },
+    {
+      name: "one granted key that the registry does not know",
+      given: { grants: [grant(B), grant("made.up")] },
+    },
+    {
+      name: "one owner capability that the registry does not know",
+      given: { capabilities: [B, "made.up"] },
+    },
+    {
+      name: "a key that every object has, on both sides",
+      given: {
+        grants: [grant(B), grant("constructor")],
+        capabilities: [B, "constructor"],
+      },
+    },
     { name: "grants that are not a list", given: { grants: null } },
     {
       name: "one grant of another account among good ones",
@@ -437,6 +470,25 @@ describe("AL-2310: the ceiling is the account's own grants that the owner may us
 
     const { deps } = world({ grants, capabilities: [A, B, C] });
     expect(held(await resolveServiceAccountCeiling(ref, deps))).toEqual([C]);
+  });
+
+  it("leaves out a grant that ends while the owner's rights are read", async () => {
+    const { deps, answers } = world({
+      grants: [grant(B, "2026-12-24T12:00:01Z"), grant(C)],
+    });
+
+    const slow: ServiceAccountDeps = {
+      ...deps,
+      ownerCapabilities: {
+        readAssignmentCapabilities: async (id) => {
+          answers.now = new Date("2026-12-24T12:00:02Z");
+
+          return await deps.ownerCapabilities.readAssignmentCapabilities(id);
+        },
+      },
+    };
+
+    expect(held(await resolveServiceAccountCeiling(ref, slow))).toEqual([C]);
   });
 
   it("gives every caller a set of its own", async () => {

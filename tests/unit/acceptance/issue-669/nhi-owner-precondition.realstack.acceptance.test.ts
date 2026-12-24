@@ -8,9 +8,12 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   attempt,
+  blockedBy,
   inTx,
+  launch,
+  pidOf,
   role,
-} from "../issue-2681/wp8a-rest1-harness";
+} from "../issue-2681/wp8a-rest2a-harness";
 import {
   TABLES,
   TOUCH,
@@ -122,6 +125,66 @@ describe.skipIf(!ADMIN_URL)(
           code: "42P07",
         });
       }));
+
+    describe("while other work goes on", () => {
+      const other = new Client({ connectionString: ADMIN_URL });
+
+      beforeAll(() => other.connect());
+
+      afterAll(() => other.end());
+
+      it("the rollback waits for the audit log before it holds anything a request reads", () =>
+        inTx(db, async () => {
+          await inTx(other, async () => {
+            const waiting = await pidOf(db);
+            await other.query(
+              "LOCK TABLE public.audit_logs IN ROW EXCLUSIVE MODE",
+            );
+
+            const answer = launch(db, backward());
+            await expect(blockedBy(other, waiting)).resolves.toBe(true);
+
+            const { rows } = await other.query(
+              `SELECT relation::regclass::text AS table, granted
+                 FROM pg_locks
+                WHERE pid = $1 AND mode = 'AccessExclusiveLock' AND locktype = 'relation'
+                ORDER BY 1`,
+              [waiting],
+            );
+
+            await other.query("SELECT pg_cancel_backend($1)", [waiting]);
+            await expect(answer).resolves.toMatchObject({ code: "57014" });
+            expect(readRows(rows)).toEqual([
+              { table: "audit_logs", granted: false },
+              {
+                table: "authz.service_account_capability_grants",
+                granted: true,
+              },
+              { table: "authz.service_accounts", granted: true },
+            ]);
+          });
+        }));
+
+      it.each(["public.tenants", "authz.memberships"])(
+        "the rollback stops at once, and changes nothing, while %s is in use",
+        async (table) => {
+          await inTx(db, async () => {
+            await inTx(other, async () => {
+              await other.query(`LOCK TABLE ${table} IN ACCESS SHARE MODE`);
+              await expect(attempt(db, backward())).resolves.toMatchObject({
+                ok: false,
+                code: "55P03",
+                message: expect.stringContaining("could not obtain lock"),
+              });
+              await expect(present()).resolves.toMatchObject({
+                tables: 2,
+                columns: 3,
+              });
+            });
+          });
+        },
+      );
+    });
 
     it("stay while an account exists", () =>
       inTx(db, async () => {

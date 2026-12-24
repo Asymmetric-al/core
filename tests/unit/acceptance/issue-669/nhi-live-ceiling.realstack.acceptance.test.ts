@@ -12,6 +12,7 @@ import type {
 } from "../../../../packages/api/src/principal/service-account";
 import { CAPABILITY_REGISTRY } from "../../../../packages/auth/capabilities";
 import type { Capability } from "../../../../packages/auth/context";
+import { readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -21,6 +22,7 @@ import {
   staff,
 } from "../issue-2681/wp8a-rest1-harness";
 import {
+  acceptAs,
   changeStaffRole,
   endAssignment,
 } from "../issue-3581/assignment-legal-entities-harness";
@@ -34,6 +36,7 @@ const capabilities = z.array(z.custom<Capability>(isCapability));
 const accountRow = z.object({
   id: z.string(),
   tenant_id: z.string(),
+  tenant_status: z.string(),
   owner_membership_id: z.string(),
   is_active: z.boolean(),
   credential_epoch: z.number(),
@@ -82,9 +85,18 @@ describe.skipIf(!ADMIN_URL)(
     const depsIn = (tenant: string): ServiceAccountDeps => ({
       reader: {
         readServiceAccount: async (id) =>
-          accountRow
-            .nullable()
-            .parse(await rowOf("authz.service_accounts", id)),
+          accountRow.nullable().parse(
+            (
+              await one(
+                db,
+                `SELECT (SELECT to_jsonb(s) || jsonb_build_object('tenant_status', t.status)
+                           FROM authz.service_accounts AS s
+                           JOIN public.tenants AS t ON t.id = s.tenant_id
+                          WHERE s.id = $1) AS row`,
+                [id],
+              )
+            ).row,
+          ),
         readAssignment: async (id) =>
           assignmentRow.nullable().parse(await rowOf("authz.memberships", id)),
         readOwnGrants: async (id, tenantId) =>
@@ -178,6 +190,89 @@ describe.skipIf(!ADMIN_URL)(
           reason: "owner_revoked",
         });
         await expect(ceiling(ref)).resolves.toEqual([]);
+      }));
+
+    it.each(["suspended", "closed"])(
+      "is empty while the organization is %s, although the owner's own rights still read as before",
+      async (status) =>
+        await inTx(db, async () => {
+          const { tenant, owner, admin } = await organization(db);
+          const account = await accountOf(db, owner);
+          await grantTo(db, admin, account);
+          const ref = refOf(owner, account);
+          await expect(ceiling(ref)).resolves.toEqual(["admin.crm.manage"]);
+
+          await db.query(
+            "UPDATE public.tenants SET status = $2 WHERE id = $1",
+            [tenant, status],
+          );
+          await expect(context(ref)).resolves.toEqual({
+            ok: false,
+            reason: "tenant_inactive",
+          });
+          await expect(ceiling(ref)).resolves.toEqual([]);
+
+          await role(db, null);
+          await expect(
+            one(
+              db,
+              "SELECT 'admin.crm.manage' = ANY (authz.assignment_capabilities($1)) AS held",
+              [owner.assignment],
+            ),
+          ).resolves.toEqual({ held: true });
+        }),
+    );
+
+    it("comes back with the owner's old team, because that is the same membership again", () =>
+      inTx(db, async () => {
+        const { owner, admin } = await organization(db);
+        const account = await accountOf(db, owner);
+        await grantTo(db, admin, account);
+        const ref = refOf(owner, account);
+
+        const moved = await changeStaffRole(
+          db,
+          admin,
+          owner.assignment,
+          "mobilizer",
+        );
+
+        await expect(ceiling(ref)).resolves.toEqual([]);
+        await expect(
+          changeStaffRole(db, admin, moved, "finance"),
+        ).resolves.toBe(owner.assignment);
+        await expect(ceiling(ref)).resolves.toEqual(["admin.crm.manage"]);
+
+        await role(db, null);
+        await db.query(
+          "UPDATE authz.service_accounts SET credential_epoch = credential_epoch + 1 WHERE id = $1",
+          [account],
+        );
+        await expect(context(ref)).resolves.toEqual({
+          ok: false,
+          reason: "epoch_mismatch",
+        });
+      }));
+
+    it("comes back when a person who left accepts a new invitation to the old team", () =>
+      inTx(db, async () => {
+        const { owner, admin } = await organization(db);
+        const account = await accountOf(db, owner);
+        await grantTo(db, admin, account);
+        const ref = refOf(owner, account);
+        await endAssignment(db, admin, owner.assignment);
+        await expect(ceiling(ref)).resolves.toEqual([]);
+
+        const { email } = await one(
+          db,
+          "SELECT email FROM auth.users WHERE id = $1",
+          [owner.user],
+        );
+
+        await expect(
+          acceptAs(db, admin, { user: owner.user, email: readText(email) }),
+        ).resolves.toBe(owner.assignment);
+        await expect(ceiling(ref)).resolves.toEqual(["admin.crm.manage"]);
       }));
 
     it("is empty once the owner moves to another team, because that is another membership", () =>
