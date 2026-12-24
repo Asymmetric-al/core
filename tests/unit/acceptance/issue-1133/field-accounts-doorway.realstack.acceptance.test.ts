@@ -52,6 +52,8 @@ const MIGRATIONS = path.resolve(
 
 const MIGRATION = "20270313036000_al1134_field_accounts_doorway.sql";
 
+const LATER_RIGHTS_MIGRATION = "20270357140000_al2145_resource_library.sql";
+
 const insideOneTransaction = (file: string) =>
   readFileSync(path.join(MIGRATIONS, file), "utf-8")
     .replace(/^BEGIN;$/mu, "")
@@ -462,6 +464,10 @@ describe.skipIf(!ADMIN_URL)(
 
           return rows[0]?.rights ?? [];
         };
+
+        await db.query(
+          insideOneTransaction(`rollback_${LATER_RIGHTS_MIGRATION}`),
+        );
 
         const financeRights = await rightsOf(org.finance);
         const administratorRights = await rightsOf(administrator);
