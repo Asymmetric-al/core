@@ -289,13 +289,13 @@ describe.skipIf(!ADMIN_URL)(
       return { user, assignment, tenant: side.tenant };
     }
 
-    async function heldGift(side: Side) {
+    async function giftFrom(side: Side, first: string) {
       const email = uniqueEmail("held");
 
       await existingDonor(db, side, { name: "Ann Lee", email });
 
       const intake = await giftIntake(db, side, {
-        contact: { email, first: "Bob", last: "Lee" },
+        contact: { email, first, last: "Lee" },
         lines: [{ amount: 5000 }],
       });
 
@@ -303,6 +303,8 @@ describe.skipIf(!ADMIN_URL)(
 
       return readStagedGift(await giftOf(db, intake.donationId)).id;
     }
+
+    const heldGift = (side: Side) => giftFrom(side, "Bob");
 
     it("the holds reader is a postgres-owned STABLE, PARALLEL UNSAFE, SECURITY DEFINER plpgsql function with an empty search path that authenticated alone may execute", () =>
       inTx(db, async () => {
@@ -465,6 +467,59 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(read.ok).toBe(true);
           expect(read.rows).toEqual([]);
+        }
+      }));
+
+    it("only staff who may apply corrections read a payment dispute hold; other staff read every other hold of the same gift", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const gift = await heldGift(fx.A);
+        const onlyDisputed = await giftFrom(fx.A, "Ann");
+        const other = (await holdsOf(db, gift)).map(readRowId);
+
+        expect(other.length).toBeGreaterThan(0);
+        await expect(holdsOf(db, onlyDisputed)).resolves.toEqual([]);
+        await role(db, "tenant_guard");
+
+        const dispute = async (stagedGift: string) =>
+          readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.staged_gift_holds
+                   (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
+                 SELECT tenant_id, id, donation_id, legal_entity_id, 'dispute_review', '{}'
+                   FROM public.staged_gifts WHERE id = $1
+                 RETURNING id`,
+                [stagedGift],
+              )
+            ).rows[0],
+          );
+
+        const disputes = new Map([
+          [gift, await dispute(gift)],
+          [onlyDisputed, await dispute(onlyDisputed)],
+        ]);
+
+        for (const [kind, seesDisputes] of [
+          ["finance", true],
+          ["admin", true],
+          ["development", false],
+          ["mobilizer", false],
+          ["member_care", false],
+        ] as const) {
+          const viewer = await staff(db, fx.A, kind);
+
+          for (const [id, disputeHold] of disputes) {
+            const read = await asCaller(db, viewer, HOLDS_SQL, [id]);
+
+            expect(read.ok, `${kind}: ${read.message ?? ""}`).toBe(true);
+            expect(read.rows.map(readRowId).toSorted(), kind).toEqual(
+              [
+                ...(id === gift ? other : []),
+                ...(seesDisputes ? [disputeHold] : []),
+              ].toSorted(),
+            );
+          }
         }
       }));
 

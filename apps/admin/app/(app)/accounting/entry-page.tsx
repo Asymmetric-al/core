@@ -2,6 +2,7 @@
 
 import { ENTRY_REFUSED } from "@asym/api/admin/accounting/entries-answer";
 import type { EntryDetail } from "@asym/api/admin/accounting/entries-answer";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { Alert, AlertTitle } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -32,6 +33,28 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
+function Source({
+  source: { contributionId, releaseSequence },
+}: {
+  source: NonNullable<EntryDetail["source"]>;
+}) {
+  const release = `release ${releaseSequence}`;
+
+  return contributionId ? (
+    <>
+      <Link
+        href={`/contributions/${contributionId}`}
+        className="underline underline-offset-4"
+      >
+        A gift in Contributions
+      </Link>
+      , posted by {release}
+    </>
+  ) : (
+    `A gift, posted by ${release}`
+  );
+}
+
 function EntryFacts({ entry }: { entry: EntryDetail }) {
   return (
     <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
@@ -39,6 +62,11 @@ function EntryFacts({ entry }: { entry: EntryDetail }) {
         <span className="tabular-nums">{inDollars(entry.amountCents)}</span>
       </Fact>
       <Fact term="Kind">{KIND_WORDS[entry.entryKind]}</Fact>
+      {entry.source ? (
+        <Fact term="Comes from">
+          <Source source={entry.source} />
+        </Fact>
+      ) : null}
       {entry.reason ? <Fact term="Why">{entry.reason}</Fact> : null}
       {entry.reference ? <Fact term="Reference">{entry.reference}</Fact> : null}
       <Fact term="Posted">

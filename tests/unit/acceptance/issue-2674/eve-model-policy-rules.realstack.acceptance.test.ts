@@ -8,9 +8,11 @@ import { readRows, readText } from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  asCaller,
   caller,
   eveOrg,
   inTx,
+  verifiedOperator,
 } from "../issue-2681/eve-human-commands-harness";
 import type { Caller } from "../issue-2681/eve-human-commands-harness";
 import {
@@ -471,6 +473,144 @@ describe.skipIf(!ADMIN_URL)(
         await expect(policy.rollback(ready)).resolves.toBe(
           "eve_model_policy_eval_required",
         );
+      }));
+
+    async function organizationPolicies(who: Caller) {
+      const owner = await eveOrg(db, "policy owner");
+
+      const add = async (status: string, version: number) =>
+        readText(
+          readRows(
+            (
+              await db.query(
+                `INSERT INTO public.eve_model_policies
+                   (scope_type, tenant_id, version, status, policy, policy_hash, eval_status, created_by_profile_id)
+                 VALUES ('tenant', $1, $2, $3, $4::jsonb, $5, $6, $7) RETURNING id`,
+                [
+                  owner,
+                  version,
+                  status,
+                  JSON.stringify(POLICY),
+                  HASH,
+                  status === "draft" ? "not_evaluated" : "passed",
+                  who.user,
+                ],
+              )
+            ).rows,
+          )[0]?.id,
+        );
+
+      return {
+        draft: await add("draft", 1),
+        evaluated: await add("evaluated", 2),
+        active: await add("active", 3),
+      };
+    }
+
+    it("evaluate, activate and both budget overrides act on platform policies only", () =>
+      inTx(db, async () => {
+        const policy = await world();
+        const first = await activePolicy(policy, null);
+        const other = await organizationPolicies(policy.who);
+        const some = { additional_requests: 1 };
+        const before = await state();
+        const recorded = (await audits(policy.who)).length;
+
+        const answers = {
+          evaluateDraft: await policy.evaluate(other.draft),
+          evaluateAgain: await policy.evaluate(other.evaluated),
+          activate: await policy.activate(other.evaluated, first),
+          applyOverride: await policy.apply_eve_model_budget_override(
+            other.active,
+            some,
+          ),
+          createOverride: await policy.create_eve_model_budget_override(
+            other.active,
+            some,
+          ),
+        };
+
+        expect(answers).toEqual({
+          evaluateDraft: "missing_eve_model_policy",
+          evaluateAgain: "missing_eve_model_policy",
+          activate: "missing_eve_model_policy",
+          applyOverride: "missing_eve_model_policy",
+          createOverride: "missing_eve_model_policy",
+        });
+        await expect(state()).resolves.toEqual(before);
+        await expect(audits(policy.who)).resolves.toHaveLength(recorded);
+      }));
+
+    it("a signed-in operator's evaluate, activate and budget override act on platform policies only", () =>
+      inTx(db, async () => {
+        const policy = await world();
+        const first = await activePolicy(policy, null);
+        const operator = await verifiedOperator(db, policy.who.tenant);
+        await tableWrites(db).create("eve_ai_settings_grants", {
+          tenant_id: operator.tenant,
+          profile_id: operator.user,
+          permission: "ai.settings.manage",
+        });
+        const other = await organizationPolicies(policy.who);
+        const before = await state();
+
+        const answer = async (command: string, id: string) => {
+          const { ok, message } = await asCaller(
+            db,
+            operator,
+            `SELECT public.${command}`,
+            [operator.tenant, id],
+          );
+
+          return ok ? "accepted" : message;
+        };
+
+        const commands = {
+          evaluate: [
+            `evaluate_eve_model_policy_draft_for_session($1::uuid, $2::uuid, '${HASH}', 'passed',
+               '{"status":"passed","checks":[]}'::jsonb, gen_random_uuid())`,
+            other.draft,
+          ],
+          activate: [
+            `activate_eve_model_policy_for_session($1::uuid, $2::uuid, '${first}'::uuid, gen_random_uuid())`,
+            other.evaluated,
+          ],
+          budgetOverride: [
+            `apply_eve_model_budget_override_for_session($1::uuid, gen_random_uuid(), $2::uuid, 'role', 'agent',
+               0, 0, 0, 1, now() + interval '1 hour', 'Incident', gen_random_uuid())`,
+            other.active,
+          ],
+        } as const;
+
+        for (const [name, [command, id]] of Object.entries(commands)) {
+          await expect(answer(command, id), name).resolves.toBe(
+            "missing_eve_model_policy",
+          );
+          await expect(answer(command, randomUUID()), name).resolves.toBe(
+            "missing_eve_model_policy",
+          );
+        }
+
+        await expect(state()).resolves.toEqual(before);
+        await expect(answer(commands.budgetOverride[0], first)).resolves.toBe(
+          "accepted",
+        );
+
+        const saved = await db.query(
+          `SELECT scope_type, scope_id, additional_requests::int AS requests, reason, created_by_profile_id
+             FROM public.eve_model_budget_overrides WHERE policy_id = $1`,
+          [first],
+        );
+
+        expect(saved.rows).toEqual([
+          {
+            scope_type: "role",
+            scope_id: "agent",
+            requests: 1,
+            reason: "Incident",
+            created_by_profile_id: operator.user,
+          },
+        ]);
       }));
 
     it.each([

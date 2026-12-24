@@ -45,6 +45,8 @@ import type { TaskCountsState } from "@asym/lib/hooks/use-tasks";
 
 type FormatDay = (value: string) => string;
 
+type RetryPart = Parameters<typeof useLoadRetry>[0]["onRetry"];
+
 function initials(name: string) {
   return (
     name
@@ -93,6 +95,65 @@ function RegionCard({
   );
 }
 
+export function LoadOrRetry({
+  failed,
+  loading = false,
+  message,
+  onRetry,
+  className,
+  children,
+}: {
+  failed: boolean;
+  loading?: boolean;
+  message: string;
+  onRetry: RetryPart;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const retryButton = React.useRef<HTMLButtonElement>(null);
+
+  const { failureView, ...load } = useLoadRetry({
+    retryRef: retryButton,
+    error: failed && !loading,
+    loading,
+    onRetry,
+    landing: (from) =>
+      from?.closest('[role="region"]')?.querySelector<HTMLElement>("h2"),
+  });
+
+  if (!load.error) {
+    return children;
+  }
+
+  return (
+    <div
+      ref={failureView}
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-3",
+        className,
+      )}
+    >
+      <p
+        key={load.failedRetries}
+        role="alert"
+        className="text-sm text-foreground"
+      >
+        {message}
+      </p>
+      <Button
+        ref={retryButton}
+        variant="outline"
+        size="sm"
+        disabled={load.retrying}
+        focusableWhenDisabled
+        onClick={load.retry}
+      >
+        {load.retrying ? "Trying again…" : "Try again"}
+      </Button>
+    </div>
+  );
+}
+
 function Stat({
   label,
   value,
@@ -124,6 +185,8 @@ export function SupportCard({
   lastMonthCents,
   yearCents,
   monthlyPartners,
+  commitmentsFailed = false,
+  onRetryCommitments,
   notIncluded,
   metricsLoading,
   metricsFailed = false,
@@ -139,6 +202,8 @@ export function SupportCard({
   lastMonthCents: number | null;
   yearCents: number | null;
   monthlyPartners: number | undefined;
+  commitmentsFailed?: boolean;
+  onRetryCommitments?: RetryPart;
   notIncluded?: string | null;
   metricsLoading: boolean;
   metricsFailed?: boolean;
@@ -157,19 +222,9 @@ export function SupportCard({
   const stillNeeded = progress?.remaining ?? null;
   // No commitments have no currency to show a zero in.
   const noCommitments = monthlyPartners === 0 && committedCents === null;
-  const totalsRetryButton = React.useRef<HTMLButtonElement>(null);
 
   const totalText = (minorUnits: number | null) =>
     metricsNoGifts ? "No gifts" : formatCents(minorUnits, metricsCurrency);
-
-  const { failureView, ...totalsRetry } = useLoadRetry({
-    retryRef: totalsRetryButton,
-    error: metricsFailed && !metricsLoading,
-    loading: metricsLoading,
-    onRetry: onRetryMetrics,
-    landing: (from) =>
-      from?.closest('[role="region"]')?.querySelector<HTMLElement>("h2"),
-  });
 
   const goalUnavailableMessage =
     goalCents !== null && goalCents > 0
@@ -201,60 +256,49 @@ export function SupportCard({
       className="h-full"
     >
       <div className="@container/support flex flex-col gap-6">
-        <div className="flex flex-col gap-3">
-          {noCommitments ? (
-            <p className="text-muted-foreground">
-              {notIncluded
-                ? "No partners give monthly support right now."
-                : "No partners have committed monthly support yet."}
-            </p>
-          ) : (
-            <p className="flex flex-wrap items-baseline gap-x-2">
-              <span className="text-4xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground">
-                {formatCents(committedCents, committedCurrency)}
-              </span>
-              <span className="text-muted-foreground">
-                {hasGoal
-                  ? `a month of your ${formatCents(goalCents, goalCurrency)} goal`
-                  : "a month"}
-              </span>
-            </p>
-          )}
-          {noCommitments ? null : goalProgressContent}
-          {notIncluded ? (
-            <p className="text-sm text-muted-foreground">{notIncluded}</p>
-          ) : null}
-        </div>
+        <LoadOrRetry
+          failed={commitmentsFailed}
+          message="We couldn’t load your monthly support."
+          onRetry={onRetryCommitments}
+        >
+          <div className="flex flex-col gap-3">
+            {noCommitments ? (
+              <p className="text-muted-foreground">
+                {notIncluded
+                  ? "No partners give monthly support right now."
+                  : "No partners have committed monthly support yet."}
+              </p>
+            ) : (
+              <p className="flex flex-wrap items-baseline gap-x-2">
+                <span className="text-4xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground">
+                  {formatCents(committedCents, committedCurrency)}
+                </span>
+                <span className="text-muted-foreground">
+                  {hasGoal
+                    ? `a month of your ${formatCents(goalCents, goalCurrency)} goal`
+                    : "a month"}
+                </span>
+              </p>
+            )}
+            {noCommitments ? null : goalProgressContent}
+            {notIncluded ? (
+              <p className="text-sm text-muted-foreground">{notIncluded}</p>
+            ) : null}
+          </div>
+        </LoadOrRetry>
         {!metricsLoading &&
         !metricsCurrency &&
         !metricsFailed &&
         !metricsNoGifts ? (
           <p className="text-sm text-muted-foreground">{MONEY_UNAVAILABLE}</p>
         ) : null}
-        {totalsRetry.error ? (
-          <div
-            ref={failureView}
-            className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"
-          >
-            <p
-              key={totalsRetry.failedRetries}
-              role="alert"
-              className="text-sm text-foreground"
-            >
-              We couldn’t load your giving totals.
-            </p>
-            <Button
-              ref={totalsRetryButton}
-              variant="outline"
-              size="sm"
-              disabled={totalsRetry.retrying}
-              focusableWhenDisabled
-              onClick={totalsRetry.retry}
-            >
-              {totalsRetry.retrying ? "Trying again…" : "Try again"}
-            </Button>
-          </div>
-        ) : (
+        <LoadOrRetry
+          failed={metricsFailed}
+          loading={metricsLoading}
+          message="We couldn’t load your giving totals."
+          onRetry={onRetryMetrics}
+          className="border-t border-border pt-4"
+        >
           <dl className="grid grid-cols-2 gap-4 border-t border-border pt-4 @2xl/support:grid-cols-4">
             <Stat
               label="This month so far"
@@ -276,12 +320,10 @@ export function SupportCard({
               value={monthlyPartners?.toString() ?? "Unavailable"}
             />
           </dl>
-        )}
-        {totalsRetry.error ? null : (
           <p className="text-sm text-muted-foreground">
             {OFFLINE_GIFTS_NOT_SHOWN}
           </p>
-        )}
+        </LoadOrRetry>
       </div>
     </RegionCard>
   );
@@ -441,9 +483,13 @@ export function NeedsYouCard({
 
 export function RecentGiftsCard({
   gifts,
+  failed = false,
+  onRetry,
   formatDay,
 }: {
   gifts: RecentGift[];
+  failed?: boolean;
+  onRetry?: RetryPart;
   formatDay: FormatDay;
 }) {
   return (
@@ -459,36 +505,42 @@ export function RecentGiftsCard({
         </Link>
       }
     >
-      {gifts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Gifts will show up here as they arrive.
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-4">
-          {gifts.map((gift) => (
-            <li key={gift.id} className="flex items-center gap-3">
-              <Avatar>
-                {gift.avatarUrl ? (
-                  <AvatarImage src={gift.avatarUrl} alt="" />
-                ) : null}
-                <AvatarFallback>{initials(gift.name)}</AvatarFallback>
-              </Avatar>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium wrap-anywhere text-foreground">
-                  {gift.name}
+      <LoadOrRetry
+        failed={failed}
+        message="We couldn’t load your recent gifts."
+        onRetry={onRetry}
+      >
+        {gifts.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Gifts will show up here as they arrive.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-4">
+            {gifts.map((gift) => (
+              <li key={gift.id} className="flex items-center gap-3">
+                <Avatar>
+                  {gift.avatarUrl ? (
+                    <AvatarImage src={gift.avatarUrl} alt="" />
+                  ) : null}
+                  <AvatarFallback>{initials(gift.name)}</AvatarFallback>
+                </Avatar>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium wrap-anywhere text-foreground">
+                    {gift.name}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {formatDay(gift.date)}
+                    {gift.recurring ? " · Monthly" : ""}
+                  </p>
+                </div>
+                <p className="text-sm font-semibold tabular-nums text-foreground">
+                  {formatCents(gift.amountCents, gift.currency)}
                 </p>
-                <p className="text-sm text-muted-foreground">
-                  {formatDay(gift.date)}
-                  {gift.recurring ? " · Monthly" : ""}
-                </p>
-              </div>
-              <p className="text-sm font-semibold tabular-nums text-foreground">
-                {formatCents(gift.amountCents, gift.currency)}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </LoadOrRetry>
     </RegionCard>
   );
 }
@@ -501,9 +553,13 @@ function responses(count: number) {
 
 export function LatestUpdatesCard({
   updates,
+  failed = false,
+  onRetry,
   formatDay,
 }: {
   updates: Update[];
+  failed?: boolean;
+  onRetry?: RetryPart;
   formatDay: FormatDay;
 }) {
   const published = updates
@@ -522,66 +578,72 @@ export function LatestUpdatesCard({
         </Link>
       }
     >
-      {published.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Your partners haven’t heard from you yet. A short update or prayer
-          request is a great start.
-        </p>
-      ) : (
-        <ul className="grid gap-6 md:grid-cols-3 md:gap-4">
-          {published.map((update) => {
-            const image = custodyImageSource(update.imageUrl);
+      <LoadOrRetry
+        failed={failed}
+        message="We couldn’t load your updates."
+        onRetry={onRetry}
+      >
+        {published.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Your partners haven’t heard from you yet. A short update or prayer
+            request is a great start.
+          </p>
+        ) : (
+          <ul className="grid gap-6 md:grid-cols-3 md:gap-4">
+            {published.map((update) => {
+              const image = custodyImageSource(update.imageUrl);
 
-            return (
-              <li key={update.id} className="flex min-w-0 flex-col gap-3">
-                <div className="relative aspect-video overflow-hidden rounded-lg bg-muted">
-                  {image ? (
-                    <Image
-                      src={image}
-                      alt=""
-                      fill
-                      sizes="(min-width: 768px) 30vw, 100vw"
-                      unoptimized
-                      className="object-cover"
-                    />
-                  ) : (
-                    // Text-only updates show their opening lines instead.
-                    <p
-                      aria-hidden
-                      className="line-clamp-4 p-4 text-sm text-muted-foreground"
-                    >
-                      {update.excerpt}
-                    </p>
-                  )}
-                </div>
-                <div className="flex min-w-0 flex-col gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="secondary">
-                      {postTypeLabel(update.postType)}
-                    </Badge>
-                    {update.visibility === "partners_only" ? (
-                      <Badge variant="outline">Partners only</Badge>
-                    ) : null}
+              return (
+                <li key={update.id} className="flex min-w-0 flex-col gap-3">
+                  <div className="relative aspect-video overflow-hidden rounded-lg bg-muted">
+                    {image ? (
+                      <Image
+                        src={image}
+                        alt=""
+                        fill
+                        sizes="(min-width: 768px) 30vw, 100vw"
+                        unoptimized
+                        className="object-cover"
+                      />
+                    ) : (
+                      // Text-only updates show their opening lines instead.
+                      <p
+                        aria-hidden
+                        className="line-clamp-4 p-4 text-sm text-muted-foreground"
+                      >
+                        {update.excerpt}
+                      </p>
+                    )}
                   </div>
-                  <p className="line-clamp-2 font-medium text-foreground">
-                    {update.title}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {[
-                      update.createdAt ? formatDay(update.createdAt) : null,
-                      update.engagementCount > 0
-                        ? responses(update.engagementCount)
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                  <div className="flex min-w-0 flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="secondary">
+                        {postTypeLabel(update.postType)}
+                      </Badge>
+                      {update.visibility === "partners_only" ? (
+                        <Badge variant="outline">Partners only</Badge>
+                      ) : null}
+                    </div>
+                    <p className="line-clamp-2 font-medium text-foreground">
+                      {update.title}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {[
+                        update.createdAt ? formatDay(update.createdAt) : null,
+                        update.engagementCount > 0
+                          ? responses(update.engagementCount)
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </LoadOrRetry>
     </RegionCard>
   );
 }

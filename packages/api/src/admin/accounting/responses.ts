@@ -5,7 +5,8 @@ import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { logApiError } from "../../shared/http-errors";
 
 import type { PolicyBlock } from "./answer";
-import type { ChangeResult, StepFailed } from "./service";
+import type { StepFailed } from "./service";
+import type { ChangeResult } from "./service-answers";
 
 export const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -25,7 +26,11 @@ export const refuse = (
 export const notFound = () =>
   refuse(404, "not_permitted_or_not_found", "Accounting wasn’t found.");
 
-export function failed(operation: string, cause: unknown, message: string) {
+function loggedFailure(
+  operation: string,
+  cause: unknown,
+  ...said: Parameters<typeof refuse>
+) {
   const error = databaseError.safeParse(cause);
   const refusal = error.success ? databaseStaffRefusal(error.data) : null;
 
@@ -35,8 +40,20 @@ export function failed(operation: string, cause: unknown, message: string) {
 
   logApiError(operation, cause);
 
-  return refuse(503, "unavailable", message);
+  return refuse(...said);
 }
+
+export const failed = (operation: string, cause: unknown, message: string) =>
+  loggedFailure(operation, cause, 503, "unavailable", message);
+
+export const notSaved = (operation: string, cause: unknown) =>
+  loggedFailure(
+    operation,
+    cause,
+    409,
+    "not_saved",
+    "This try couldn’t be finished and saved nothing. Check the page, then try again.",
+  );
 
 export function scopeOf(search: URLSearchParams) {
   const names = [...search.keys()];
@@ -72,7 +89,10 @@ export function answerFailure<Block extends string = PolicyBlock>(
       return refuse(409, result.reason, blocked[result.reason]);
     }
 
-    case "unavailable":
+    case "unavailable": {
+      return notSaved(operation, result.cause);
+    }
+
     case "unconfirmed": {
       return failed(
         operation,

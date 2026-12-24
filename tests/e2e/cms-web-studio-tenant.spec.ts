@@ -2034,6 +2034,57 @@ test("@cms Switch organization with unsaved changes asks once, then loads the ch
   }
 });
 
+test("@cms Back with unsaved changes asks once, keeps the text on Stay and goes back on Leave (FR-179)", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const stamp = `wsback-${Date.now()}`;
+
+  const created = await page.request.post(`${base}/web-studio/api/navigation`, {
+    headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
+    data: {
+      site: await siteOf(page, base),
+      label: `Back ${stamp}`,
+      items: [{ label: "Home", href: "https://example.org/" }],
+    },
+  });
+
+  expect(created.status()).toBe(201);
+  const id = String(createdDocSchema.parse(await created.json()).doc.id);
+  const browserDialogs = recordBrowserDialogs(page);
+  const question = page.getByRole("alertdialog");
+
+  try {
+    await page.goto(`${base}/web-studio/collections/navigation`);
+    await expect(page).toHaveURL(/[?&]limit=10/);
+    await page
+      .getByRole("link", { name: `Back ${stamp}` })
+      .first()
+      .click();
+    const label = page.getByRole("textbox", { name: /^Label/ }).first();
+    await expect(label).toHaveValue(`Back ${stamp}`);
+    await label.fill(`Unsaved ${stamp}`);
+
+    await page.goBack({ waitUntil: "commit" });
+    await expect(question).toHaveCount(1);
+    await question.getByRole("button", { name: "Stay on this page" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/navigation/${id}$`));
+    await expect(label).toHaveValue(`Unsaved ${stamp}`);
+
+    await page.goBack({ waitUntil: "commit" });
+    await question.getByRole("button", { name: "Leave anyway" }).click();
+    await page.waitForURL((url) =>
+      url.pathname.endsWith("/web-studio/collections/navigation"),
+    );
+    await expect(question).toHaveCount(0);
+    expect(browserDialogs).toEqual([]);
+  } finally {
+    await cleanUp(page, "navigation", id);
+  }
+});
+
 async function createMenu(page: Page, label: string) {
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
     headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
@@ -2167,11 +2218,6 @@ test("@cms Back with unsaved text gives the edit lock back, from a menu opened i
   const inList = page.getByRole("link", { name }).first();
   const label = page.getByRole("textbox", { name: /^Label/ }).first();
 
-  await page.addLocatorHandler(
-    page.getByRole("button", { name: "Leave anyway" }),
-    (leave) => leave.click(),
-  );
-
   const openers = [
     () => inList.click(),
     () => page.goto(`${list}/${id}`),
@@ -2187,7 +2233,13 @@ test("@cms Back with unsaved text gives the edit lock back, from a menu opened i
       await label.fill(`Unsaved ${name}`);
       await expect.poll(locks).toBe(1);
       await page.goBack({ waitUntil: "commit" });
-      await expect(inList).toBeVisible();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Leave anyway" })
+        .click();
+      await page.waitForURL((url) =>
+        url.pathname.endsWith("/web-studio/collections/navigation"),
+      );
       await expect.poll(locks).toBe(0);
     }
   } finally {

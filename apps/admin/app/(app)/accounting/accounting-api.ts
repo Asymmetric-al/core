@@ -22,7 +22,10 @@ import {
   entryPostedSchema,
   entryPreviewAnswerSchema,
 } from "@asym/api/admin/accounting/entries-answer";
-import type { AskedEntry } from "@asym/api/admin/accounting/entries-answer";
+import type {
+  AskedEntry,
+  EntryOrigin,
+} from "@asym/api/admin/accounting/entries-answer";
 import type { ChartEntry } from "@asym/api/admin/accounting/native-choices";
 import {
   accountingPeriodsAnswerSchema,
@@ -370,6 +373,7 @@ export interface EntryFilters {
   periodStart?: string;
   fundId?: string;
   accountId?: string;
+  origin?: EntryOrigin;
 }
 
 export async function loadEntries(

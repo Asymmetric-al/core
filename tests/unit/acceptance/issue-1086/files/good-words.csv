@@ -1,0 +1,4 @@
+Transaction ID,Date,Status,Kind,Amount,Description
+T-1,2026-03-02,Posted,Debit,$45.10,OFFICE STORE
+T-2,2026-03-03,Pending,Debit,$12.00,FUEL
+T-3,2026-03-03,Posted,Credit,$20.00,REFUND

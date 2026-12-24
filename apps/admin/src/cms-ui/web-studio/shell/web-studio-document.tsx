@@ -6,6 +6,7 @@ import type { DocumentScope } from "@asym/database/document-scope";
 import { createContext, useContext } from "react";
 
 import { installWebStudioDocumentFetch } from "./web-studio-document-fetch";
+import { WebStudioLeaveQuestion } from "./web-studio-leave-question";
 import { WebStudioRefusalDialog } from "./web-studio-refusal-dialog";
 import { WebStudioStaleDocumentNotice } from "./web-studio-stale-document-notice";
 import { installWebStudioLeaveGuard } from "../../../cms/web-studio-document-load";
@@ -67,7 +68,7 @@ export function WebStudioDocument({
           data-web-studio-assignment={scope.assignmentId}
           data-web-studio-generation={scope.generation}
         />
-        {children}
+        <WebStudioLeaveQuestion>{children}</WebStudioLeaveQuestion>
         <WebStudioRefusalDialog />
         <WebStudioStaleDocumentNotice />
       </WebStudioOrganizationContext.Provider>
