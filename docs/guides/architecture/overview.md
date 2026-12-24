@@ -201,6 +201,11 @@ marks the streamed copy of the anchor, and React may draw its own copy in its
 stead, so CSS `:target` alone shows the section only until the page's own code
 runs. A link to such a place is the browser's own (`TenantFragmentLink`): on
 the page that holds the place, the router changes the address and tells nobody.
+The browser gives such a link a history entry without the router's state, and
+the router ignores Back and Forward to an entry like that: the address changes
+and the other page stays. So `FragmentHistory` in the public layout
+(`apps/donor/app/(public)/fragment-history.tsx`) hands each new entry to the
+router, "Skip to main content" included. It serves the public pages only.
 The frames and the list read
 on every request and are never cached: `read_public_worker_frame` and
 `read_public_project_frame` (`packages/api/src/cms/public/frames.ts`) run

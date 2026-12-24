@@ -472,31 +472,34 @@ test("AL-2671: while no fund of the organization takes a gift, Give leads to a s
 test("AL-2671: the sentence stays when the page's own code draws the place before the streamed copy is put in, though the browser had marked that copy and it is thrown away", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 390, height: 360 });
   const failures = reactErrors(page);
+  const copies = page.locator("#support-our-ministry");
+
+  const markedInTheStream = page.locator(
+    "div[hidden] #support-our-ministry:target",
+  );
 
   await whileNoFundTakesAGift(async () => {
-    await page.goto(at(requireWorld().paths.untouchedStandard));
     await page.clock.install();
-    await page.clock.pauseAt(Date.now() + 60_000);
-    const asked: string[] = [];
-    page.on("request", (request) => asked.push(request.method()));
-    await giveButton(page).first().click();
-    await page.waitForURL(at("/#support-our-ministry"), {
-      waitUntil: "commit",
-    });
-    await expect
-      .poll(async () => {
+    await expect(async () => {
+      await page.clock.resume();
+      await page.goto(at(requireWorld().paths.untouchedStandard));
+      await page.clock.pauseAt(
+        (await page.evaluate(() => Date.now())) + 60_000,
+      );
+      await giveButton(page).first().click();
+      await page.waitForURL(at("/#support-our-ministry"));
+      await expect(async () => {
         await page.evaluate(() => {
           window.history.replaceState(null, "", window.location.href);
         });
-
-        return asked;
-      })
-      .toContain("HEAD");
-    await expect(page.locator("#support-our-ministry")).toHaveCount(2);
+        await expect(copies).toHaveCount(2, { timeout: 100 });
+      }).toPass({ timeout: 20_000 });
+      await expect(markedInTheStream).toHaveCount(1, { timeout: 100 });
+    }).toPass({ timeout: 90_000 });
     await page.clock.resume();
-    await expect(page.locator("#support-our-ministry")).toHaveCount(1);
+    await expect(copies).toHaveCount(1);
     await expectNoGiftsHere(page);
   });
 
@@ -561,6 +564,72 @@ test("AL-2671: Give on the home page itself shows the sentence there, on every p
     await page.goForward();
     await expectNoGiftsHere(page);
   });
+});
+
+const privacyPolicy = (page: Page) =>
+  page.getByRole("heading", { name: "Privacy Policy", level: 1 });
+
+const goToPrivacy = async (page: Page) => {
+  await page.getByRole("link", { name: "Privacy Policy" }).click();
+  await expect(privacyPolicy(page)).toBeVisible();
+};
+
+for (const [name, pressed] of [
+  ["Give", giveButton],
+  [
+    "a menu item",
+    (page: Page) => page.getByRole("link", { name: "Giving menu" }),
+  ],
+] as const) {
+  test(`AL-2671: Back from another page shows the home page again at the place ${name} led to, and Forward and Back go on from there`, async ({
+    page,
+  }) => {
+    const home = page.getByRole("heading", { name: "Home", level: 1 });
+    const place = supportPlace(page);
+
+    await whileNoFundTakesAGift(async () => {
+      await page.goto(at("/"));
+      await expect(home).toBeVisible();
+      await expect(place).toBeHidden();
+      await pressed(page).click();
+      await expectNoGiftsHere(page);
+
+      await goToPrivacy(page);
+      await page.goBack();
+      await expect(home).toBeVisible();
+      await expectNoGiftsHere(page);
+
+      await page.goForward();
+      await expect(privacyPolicy(page)).toBeVisible();
+      await page.goBack();
+      await expect(home).toBeVisible();
+      await expectNoGiftsHere(page);
+
+      await page.goBack();
+      await expect(page).toHaveURL(at("/"));
+      await expect(home).toBeVisible();
+      await expect(place).toBeHidden();
+    });
+  });
+}
+
+test("AL-2671: Back from another page shows the page again whose content was skipped to", async ({
+  page,
+}) => {
+  const home = page.getByRole("heading", { name: "Home", level: 1 });
+  await page.goto(at("/"));
+  await expect(home).toBeVisible();
+  await page.getByRole("link", { name: "Skip to main content" }).press("Enter");
+  await expect(page).toHaveURL(at("/#main-content"));
+  await expect(page.getByRole("main")).toBeFocused();
+
+  await goToPrivacy(page);
+  await page.goBack();
+  await expect(page).toHaveURL(at("/#main-content"));
+  await expect(home).toBeVisible();
+
+  await page.goForward();
+  await expect(privacyPolicy(page)).toBeVisible();
 });
 
 test("every call to give the frames and the home page's list draw addresses checkout by a fund's or worker's ID, and none names a fund", async ({
