@@ -14,7 +14,10 @@ import {
   fetchConnectedAccountSnapshot,
 } from "./connect";
 import type { ConnectedAccountSnapshot, StripeConnectClient } from "./connect";
-import { FINAL_EVENT_STATUSES } from "./payment-event-types";
+import {
+  ACCOUNT_READ_DEADLINE_MS,
+  FINAL_EVENT_STATUSES,
+} from "./payment-event-types";
 
 type AdminClientResult = ReturnType<typeof getAdminClient>;
 
@@ -112,7 +115,9 @@ export function createStripeConnectWebhookHandler(
     (() => createStripeClient("sk_test_webhook_verify_only"));
 
   const createProviderStripe =
-    deps.createProviderStripe ?? ((key: string) => createStripeClient(key));
+    deps.createProviderStripe ??
+    ((key: string) =>
+      createStripeClient(key, { timeout: ACCOUNT_READ_DEADLINE_MS }));
 
   return async function POST(request: NextRequest) {
     const webhookSecret = getWebhookSecret()?.trim();

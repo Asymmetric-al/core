@@ -73,11 +73,13 @@ function input(overrides: Partial<ReceiptFileInput["facts"]> = {}) {
 }
 
 describe("AL-2681 WP8b P4a: the receipt file's template", () => {
-  it("(e) renders exactly the versions it knows and refuses any other (D-18 AL-2681: template 2 is now known, so the refused list names 3 instead of 2)", () => {
+  it("(e) renders exactly the versions it knows and refuses any other (D-18 AL-578: templates 3 and 4 are now known, so the refused list names 5 instead of 3)", () => {
     expect(receiptFileTemplate(1)).toBeTypeOf("function");
     expect(receiptFileTemplate(2)).toBeTypeOf("function");
+    expect(receiptFileTemplate(3)).toBeTypeOf("function");
+    expect(receiptFileTemplate(4)).toBeTypeOf("function");
 
-    for (const version of [0, 3, 99, -1, 1.5]) {
+    for (const version of [0, 5, 99, -1, 1.5]) {
       expect(receiptFileTemplate(version), String(version)).toBeNull();
     }
   });

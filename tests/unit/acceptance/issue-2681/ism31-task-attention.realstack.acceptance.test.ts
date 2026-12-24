@@ -53,7 +53,15 @@ async function read(who: Staff) {
   const sessionClient = createClient<Database>("http://127.0.0.1", "fixture", {
     accessToken: async () => null,
     global: {
-      fetch: async () => {
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+
+        if (
+          url.searchParams.get("issue_type") === "eq.receipt_answer_missing"
+        ) {
+          return Response.json([]);
+        }
+
         const result = await asCaller(
           db,
           who,

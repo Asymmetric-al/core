@@ -32,7 +32,6 @@ const SCANNED_EXTENSIONS = new Set([
 
 const EXCLUDED_PATHS = [
   /^supabase\/migrations\//,
-  /^supabase\/schema\.sql$/,
   /^packages\/database\/types\/supabase\.generated\.ts$/,
   /(^|\/)node_modules\//,
   /(^|\/)tests?\//,

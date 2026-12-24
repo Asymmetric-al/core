@@ -7640,6 +7640,10 @@ export type Database = {
         Row: {
           created_at: string;
           currency: string;
+          dating_fact_id: string | null;
+          dating_fact_revision: number | null;
+          dating_fact_source_digest: string | null;
+          disclosure: string;
           donor_address: Json | null;
           donor_id: string;
           donor_legal_name: string;
@@ -7664,6 +7668,10 @@ export type Database = {
         Insert: {
           created_at?: string;
           currency: string;
+          dating_fact_id?: string | null;
+          dating_fact_revision?: number | null;
+          dating_fact_source_digest?: string | null;
+          disclosure?: string;
           donor_address?: Json | null;
           donor_id: string;
           donor_legal_name: string;
@@ -7687,6 +7695,10 @@ export type Database = {
         Update: {
           created_at?: string;
           currency?: string;
+          dating_fact_id?: string | null;
+          dating_fact_revision?: number | null;
+          dating_fact_source_digest?: string | null;
+          disclosure?: string;
           donor_address?: Json | null;
           donor_id?: string;
           donor_legal_name?: string;
@@ -7708,6 +7720,13 @@ export type Database = {
           total_amount_cents?: number;
         };
         Relationships: [
+          {
+            foreignKeyName: "gift_receipt_facts_dating_fact_fk";
+            columns: ["tenant_id", "posted_gift_id", "dating_fact_id"];
+            isOneToOne: false;
+            referencedRelation: "contribution_dating_facts";
+            referencedColumns: ["tenant_id", "posted_gift_id", "id"];
+          },
           {
             foreignKeyName: "gift_receipt_facts_donor_same_tenant_fk";
             columns: ["tenant_id", "donor_id"];
@@ -12949,6 +12968,9 @@ export type Database = {
           leg_index: number;
           livemode: boolean;
           p_status: string | null;
+          pause_behavior: string | null;
+          pause_resumes_at: string | null;
+          pause_seen_at: string | null;
           period_end: string | null;
           period_start: string | null;
           provider_account_id: string;
@@ -12967,6 +12989,9 @@ export type Database = {
           leg_index: number;
           livemode: boolean;
           p_status?: string | null;
+          pause_behavior?: string | null;
+          pause_resumes_at?: string | null;
+          pause_seen_at?: string | null;
           period_end?: string | null;
           period_start?: string | null;
           provider_account_id: string;
@@ -12984,6 +13009,9 @@ export type Database = {
           leg_index?: number;
           livemode?: boolean;
           p_status?: string | null;
+          pause_behavior?: string | null;
+          pause_resumes_at?: string | null;
+          pause_seen_at?: string | null;
           period_end?: string | null;
           period_start?: string | null;
           provider_account_id?: string;
@@ -13830,6 +13858,93 @@ export type Database = {
             columns: ["tenant_id", "leg_id"];
             isOneToOne: false;
             referencedRelation: "recurring_execution_legs";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      recurring_pause_events: {
+        Row: {
+          by_kind: string;
+          by_user_id: string | null;
+          cohort_id: string;
+          command_rev: number | null;
+          created_at: string;
+          ended_on: string | null;
+          event_num: number;
+          group_id: string;
+          id: string;
+          key_digest: string | null;
+          kind: string;
+          op_id: string | null;
+          pred_id: string | null;
+          resumes_on: string | null;
+          starts_on: string | null;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          by_kind: string;
+          by_user_id?: string | null;
+          cohort_id: string;
+          command_rev?: number | null;
+          created_at?: string;
+          ended_on?: string | null;
+          event_num: number;
+          group_id: string;
+          id?: string;
+          key_digest?: string | null;
+          kind: string;
+          op_id?: string | null;
+          pred_id?: string | null;
+          resumes_on?: string | null;
+          starts_on?: string | null;
+          tenant_id: string;
+        };
+        Update: {
+          by_kind?: string;
+          by_user_id?: string | null;
+          cohort_id?: string;
+          command_rev?: number | null;
+          created_at?: string;
+          ended_on?: string | null;
+          event_num?: number;
+          group_id?: string;
+          id?: string;
+          key_digest?: string | null;
+          kind?: string;
+          op_id?: string | null;
+          pred_id?: string | null;
+          resumes_on?: string | null;
+          starts_on?: string | null;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_pause_events_tenant_id_cohort_id_group_id_fkey";
+            columns: ["tenant_id", "cohort_id", "group_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_cohorts";
+            referencedColumns: ["tenant_id", "id", "group_id"];
+          },
+          {
+            foreignKeyName: "recurring_pause_events_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_pause_events_tenant_id_op_id_fkey";
+            columns: ["tenant_id", "op_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_provider_ops";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_pause_events_tenant_id_pred_id_fkey";
+            columns: ["tenant_id", "pred_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_pause_events";
             referencedColumns: ["tenant_id", "id"];
           },
         ];
@@ -17260,6 +17375,17 @@ export type Database = {
         Args: { p_artifact_id: string | null };
         Returns: Json;
       };
+      abandon_native_books: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_preparation: number | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       abandon_unpaid_intake: {
         Args: { p_donation_id: string | null };
         Returns: Json;
@@ -17739,6 +17865,19 @@ export type Database = {
         };
         Returns: undefined;
       };
+      approve_native_books: {
+        Args: {
+          p_accepted: boolean | null;
+          p_command_id: string | null;
+          p_content_sha256: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_preparation: number | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       archive_pdf_template: {
         Args: { p_template_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -18109,6 +18248,14 @@ export type Database = {
           recipient_name: string;
           way_back_host: string;
         }[];
+      };
+      checkout_shown_terms: {
+        Args: {
+          p_host: string | null;
+          p_source_site: string | null;
+          p_targets: Json | null;
+        };
+        Returns: Json;
       };
       claim_contribution_refund_attempt_locked: {
         Args: {
@@ -21103,6 +21250,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      pause_recurring_gift: {
+        Args: {
+          p_group: string | null;
+          p_key: string | null;
+          p_resumes_on: string | null;
+          p_rev: number | null;
+          p_starts_on: string | null;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       pin_organization_fund: {
         Args: { p_fund_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -21348,6 +21506,19 @@ export type Database = {
         Args: { p_asset_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      prepare_native_books: {
+        Args: {
+          p_answers: Json | null;
+          p_attestation_sha256: string | null;
+          p_attested: boolean | null;
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_expected_preparation: number | null;
+          p_legal_entity_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       prepare_recurring_pm_setup: {
         Args: {
           p_group: string | null;
@@ -21374,6 +21545,15 @@ export type Database = {
           p_amount_cents: number | null;
           p_gift_id: string | null;
           p_revision: number | null;
+        };
+        Returns: Json;
+      };
+      preview_recurring_pause: {
+        Args: {
+          p_action: string | null;
+          p_group: string | null;
+          p_resumes_on: string | null;
+          p_tenant: string;
         };
         Returns: Json;
       };
@@ -21446,6 +21626,10 @@ export type Database = {
           p_post_id: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      read_accounting_books: {
+        Args: { p_legal_entity_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       read_accounting_doorway: {
@@ -22236,6 +22420,16 @@ export type Database = {
           p_batch_id: string | null;
           p_phase: string | null;
           p_reason: string | null;
+        };
+        Returns: Json;
+      };
+      resume_recurring_gift: {
+        Args: {
+          p_ends_on: string | null;
+          p_group: string | null;
+          p_key: string | null;
+          p_rev: number | null;
+          p_tenant: string;
         };
         Returns: Json;
       };

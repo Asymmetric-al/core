@@ -4,24 +4,29 @@ import { z } from "zod";
 import {
   accountId,
   change,
+  collection,
   creation,
   customerId,
+  failureCode,
   invalidRequest,
   invoiceId,
   itemId,
+  keyRefusal,
   paymentMethod,
   paymentMethodId,
   productId,
+  readRefusal,
   setupId,
   skip,
   subscriptionId,
 } from "./contract";
 import { readInvoicePayments } from "./invoice-payments";
-import { skipResumesAt } from "./skip-window";
+import { skipRenewal, skipResumesAt } from "./skip-window";
 import { createStripeClient } from "../../stripe/client";
 import { assertStripeTestModeKey } from "../../stripe/test-mode-key";
 
 import type {
+  RecurringCollectionPause,
   RecurringInvoiceReader,
   RecurringProviderAdapter,
   RecurringProviderAnswer,
@@ -73,8 +78,56 @@ const unverified = {
   errorCode: "setup_unverified",
 } as const satisfies RecurringProviderAnswer;
 
+const unread = {
+  result: "not_performed",
+  errorCode: "subscription_unread",
+} as const satisfies RecurringProviderAnswer;
+
+const budgetSpent = {
+  result: "not_performed",
+  errorCode: "lease_budget_spent",
+} as const satisfies RecurringProviderAnswer;
+
+function collectionPause(sub: Stripe.Subscription): RecurringCollectionPause {
+  return sub.pause_collection
+    ? {
+        behavior: sub.pause_collection.behavior,
+        resumesAt: sub.pause_collection.resumes_at,
+      }
+    : null;
+}
+
+function heldUntil(resumesAt: number | null) {
+  return resumesAt === null
+    ? { behavior: "void" as const }
+    : { behavior: "void" as const, resumes_at: resumesAt };
+}
+
+const collectionSet = (sub: Stripe.Subscription) =>
+  ({
+    result: "succeeded",
+    providerObjectId: sub.id,
+    status: sub.status,
+    pauseCollection: collectionPause(sub),
+  }) as const satisfies RecurringProviderAnswer;
+
 const refused = (errorCode: string) =>
   ({ result: "refused", errorCode }) as const satisfies RecurringProviderAnswer;
+
+async function readablePage<Page>(
+  reading: Promise<Page>,
+  handedOn: z.ZodType = keyRefusal,
+) {
+  try {
+    return await reading;
+  } catch (error) {
+    if (handedOn.safeParse(error).success) {
+      throw error;
+    }
+
+    return null;
+  }
+}
 
 const skippable = z.enum(["active", "past_due"]);
 
@@ -92,11 +145,50 @@ function dayIn(timeZone: string, seconds: number) {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-function pausedUntil(sub: Stripe.Subscription, resumesAt: number) {
+function pausedUntil(sub: Stripe.Subscription, resumesAt: number | null) {
   return (
     sub.pause_collection?.behavior === "void" &&
     sub.pause_collection.resumes_at === resumesAt
   );
+}
+
+function pauseLapsed(sub: Stripe.Subscription) {
+  const resumesAt = sub.pause_collection?.resumes_at ?? null;
+
+  return (
+    !sub.pause_collection ||
+    (resumesAt !== null && resumesAt * 1000 <= Date.now())
+  );
+}
+
+function skipHolds(
+  sub: Stripe.Subscription,
+  timeZone: string,
+  date: string | null,
+) {
+  const pause = sub.pause_collection;
+
+  return (
+    date !== null &&
+    pause?.behavior === "void" &&
+    pause.resumes_at !== null &&
+    dayIn(timeZone, skipRenewal(pause.resumes_at)) === date
+  );
+}
+
+function cardProblem(method: Stripe.PaymentMethod | null) {
+  const holder = method?.customer ?? null;
+
+  if (!method?.card || holder === null) {
+    return "card_missing";
+  }
+
+  const now = new Date();
+  const month = now.getUTCFullYear() * 12 + now.getUTCMonth();
+
+  return method.card.exp_year * 12 + method.card.exp_month - 1 < month
+    ? "card_expired"
+    : null;
 }
 
 function pauseEndsBy(sub: Stripe.Subscription, renewal: number) {
@@ -266,11 +358,9 @@ export function createStripeRecurringAdapter({
         params.starting_after = cursor;
       }
 
-      const page = await sendRequest(
-        input,
-        (s, o) => s.subscriptionItems.list(params, o),
-        "",
-      ).catch(() => null);
+      const page = await readablePage(
+        sendRequest(input, (s, o) => s.subscriptionItems.list(params, o), ""),
+      );
 
       check(
         page !== null &&
@@ -313,7 +403,10 @@ export function createStripeRecurringAdapter({
           return { result: "refused", errorCode: "stripe_card_error" };
         }
 
-        return { result: "unknown", errorCode: "stripe_unconfirmed" };
+        return {
+          result: "unknown",
+          errorCode: failureCode("stripe_unconfirmed").parse(error),
+        };
       }
     };
   }
@@ -517,6 +610,97 @@ export function createStripeRecurringAdapter({
     }
   }
 
+  async function readSubscription(
+    input: Request,
+    id: string,
+    expand: ("latest_invoice" | "default_payment_method")[],
+  ) {
+    let sub: Stripe.Subscription;
+
+    try {
+      sub = await call(
+        input,
+        (s, o) => s.subscriptions.retrieve(id, { expand }, o),
+        "",
+      );
+    } catch (error) {
+      return {
+        ...unread,
+        errorCode: failureCode(unread.errorCode).parse(error),
+      };
+    }
+
+    const [first] = sub.items.data;
+
+    if (
+      sub.id !== id ||
+      !first ||
+      sub.items.data.some(
+        (entry) => entry.current_period_end !== first.current_period_end,
+      )
+    ) {
+      return unread;
+    }
+
+    return {
+      sub,
+      starts: first.current_period_start,
+      ends: first.current_period_end,
+    };
+  }
+
+  function invoiceHold(
+    read: Exclude<
+      Awaited<ReturnType<typeof readSubscription>>,
+      { result: "not_performed" }
+    >,
+    awaited: (day: (timeZone: string) => string) => boolean,
+  ) {
+    const latest = read.sub.latest_invoice;
+
+    if (latest === null || isReferenceId(latest)) {
+      return unread;
+    }
+
+    return latest.status === "draft" &&
+      awaited((timeZone) => dayIn(timeZone, read.starts))
+      ? ({ result: "not_performed", errorCode: "invoice_draft" } as const)
+      : null;
+  }
+
+  async function setCollection(
+    input: RecurringProviderRequest,
+    before: Stripe.Subscription,
+    resumesAt: number | null | undefined,
+    idempotencyKey = input.idempotencyKey,
+  ) {
+    const after = await call(
+      input,
+      (s, o) =>
+        s.subscriptions.update(
+          before.id,
+          {
+            pause_collection:
+              resumesAt === undefined ? "" : heldUntil(resumesAt),
+            proration_behavior: "none",
+          },
+          o,
+        ),
+      idempotencyKey,
+    );
+
+    check(
+      after.id === before.id &&
+        (resumesAt === undefined
+          ? !after.pause_collection
+          : pausedUntil(after, resumesAt)) &&
+        after.billing_cycle_anchor === before.billing_cycle_anchor &&
+        after.status === before.status,
+    );
+
+    return after;
+  }
+
   return {
     createSubscription: operation(async (given) => {
       const input = withDeadline(given);
@@ -638,7 +822,10 @@ export function createStripeRecurringAdapter({
           return unverified;
         }
 
-        return { result: "not_performed", errorCode: "setup_unavailable" };
+        return {
+          result: "not_performed",
+          errorCode: failureCode("setup_unavailable").parse(error),
+        };
       }
 
       const method = setup.payment_method;
@@ -715,98 +902,202 @@ export function createStripeRecurringAdapter({
       const input = withDeadline(given);
       const req = skip.parse(input.params);
 
-      const before = await call(
-        input,
-        (s, o) =>
-          s.subscriptions.retrieve(
-            req.sub_id,
-            { expand: ["latest_invoice"] },
-            o,
-          ),
-        "",
-      ).catch(() => null);
+      const read = await readSubscription(input, req.sub_id, [
+        "latest_invoice",
+      ]);
 
-      const first = before?.items.data[0];
-
-      if (
-        before?.id !== req.sub_id ||
-        !first ||
-        before.items.data.some(
-          (entry) => entry.current_period_end !== first.current_period_end,
-        )
-      ) {
-        return { result: "not_performed", errorCode: "subscription_unread" };
+      if ("errorCode" in read) {
+        return read;
       }
 
-      if (!skippable.safeParse(before.status).success) {
+      if (!skippable.safeParse(read.sub.status).success) {
         return refused("subscription_inactive");
       }
 
-      const renewal = [
-        first.current_period_end,
-        first.current_period_start,
-      ].find((moment) => dayIn(req.giving_tz, moment) === req.gift_date);
+      const renewal = [read.ends, read.starts].find(
+        (moment) => dayIn(req.giving_tz, moment) === req.gift_date,
+      );
 
       const resumesAt =
         renewal === undefined ? undefined : skipResumesAt(renewal);
 
-      if (resumesAt !== undefined && pausedUntil(before, resumesAt)) {
-        return {
-          result: "succeeded",
-          providerObjectId: before.id,
-          status: before.status,
-        };
+      if (resumesAt !== undefined && pausedUntil(read.sub, resumesAt)) {
+        return collectionSet(read.sub);
       }
 
       if (req.confirm_only) {
         return refused("skip_not_set");
       }
 
-      if (resumesAt === undefined || renewal !== first.current_period_end) {
+      if (resumesAt === undefined || renewal !== read.ends) {
         return refused("renewal_date_changed");
       }
 
-      if (!pauseEndsBy(before, renewal)) {
+      if (!pauseEndsBy(read.sub, renewal)) {
         return refused("collection_paused");
       }
 
       if (requestTimeout(input) < 1) {
-        return { result: "not_performed", errorCode: "lease_budget_spent" };
+        return budgetSpent;
       }
 
-      const latest = before.latest_invoice;
+      return (
+        invoiceHold(read, () => true) ??
+        collectionSet(await setCollection(input, read.sub, resumesAt))
+      );
+    }),
+    pauseCollection: operation(async (given) => {
+      const input = withDeadline(given);
+      const req = collection.parse(input.params);
 
-      if (latest === null || isReferenceId(latest)) {
-        return { result: "not_performed", errorCode: "subscription_unread" };
+      const read = await readSubscription(input, req.sub_id, [
+        "latest_invoice",
+      ]);
+
+      if ("errorCode" in read) {
+        return read;
       }
 
-      if (latest.status === "draft") {
-        return { result: "not_performed", errorCode: "invoice_draft" };
+      const pauseCollection = collectionPause(read.sub);
+
+      if (!skippable.safeParse(read.sub.status).success) {
+        return refused("subscription_inactive");
       }
 
-      const after = await call(input, (s, o) =>
-        s.subscriptions.update(
-          req.sub_id,
-          {
-            pause_collection: { behavior: "void", resumes_at: resumesAt },
-            proration_behavior: "none",
-          },
-          o,
+      if (pausedUntil(read.sub, null)) {
+        return collectionSet(read.sub);
+      }
+
+      if (req.confirm_only) {
+        return { ...refused("pause_not_set"), pauseCollection };
+      }
+
+      if (
+        !pauseLapsed(read.sub) &&
+        !skipHolds(read.sub, req.giving_tz, req.skip_date)
+      ) {
+        return { ...refused("collection_changed"), pauseCollection };
+      }
+
+      if (req.hold) {
+        return { result: "not_performed", errorCode: "invoice_awaited" };
+      }
+
+      const held = invoiceHold(
+        read,
+        (day) => !req.paused_dates.includes(day(req.giving_tz)),
+      );
+
+      if (held) {
+        return held;
+      }
+
+      if (requestTimeout(input) < 1) {
+        return budgetSpent;
+      }
+
+      const clear = pauseCollection
+        ? await setCollection(
+            input,
+            read.sub,
+            undefined,
+            `${input.idempotencyKey}:clear`,
+          )
+        : read.sub;
+
+      return collectionSet(await setCollection(input, clear, null));
+    }),
+    resumeCollection: operation(async (given) => {
+      const input = withDeadline(given);
+      const req = collection.parse(input.params);
+
+      const read = await readSubscription(input, req.sub_id, [
+        "latest_invoice",
+        "default_payment_method",
+      ]);
+
+      if ("errorCode" in read) {
+        return read;
+      }
+
+      const pauseCollection = collectionPause(read.sub);
+
+      if (!skippable.safeParse(read.sub.status).success) {
+        return refused("subscription_inactive");
+      }
+
+      const renewal = [read.ends, read.starts].find(
+        (moment) => dayIn(req.giving_tz, moment) === req.skip_date,
+      );
+
+      const skipUntil =
+        renewal === undefined || skipResumesAt(renewal) * 1000 <= Date.now()
+          ? undefined
+          : skipResumesAt(renewal);
+
+      if (
+        skipUntil === undefined
+          ? !read.sub.pause_collection
+          : pausedUntil(read.sub, skipUntil)
+      ) {
+        return collectionSet(read.sub);
+      }
+
+      if (!pauseLapsed(read.sub) && !pausedUntil(read.sub, null)) {
+        return { ...refused("collection_changed"), pauseCollection };
+      }
+
+      if (req.hold) {
+        return { result: "not_performed", errorCode: "invoice_awaited" };
+      }
+
+      const held = invoiceHold(read, (day) =>
+        req.paused_dates.includes(day(req.giving_tz)),
+      );
+
+      if (held) {
+        return held;
+      }
+
+      if (req.automatic) {
+        const method = read.sub.default_payment_method;
+
+        if (isReferenceId(method)) {
+          return unread;
+        }
+
+        const problem = cardProblem(method);
+
+        if (problem) {
+          return { ...refused(problem), pauseCollection };
+        }
+      }
+
+      if (requestTimeout(input) < 1) {
+        return budgetSpent;
+      }
+
+      return collectionSet(
+        await setCollection(
+          input,
+          read.sub,
+          skipUntil,
+          skipUntil === undefined
+            ? input.idempotencyKey
+            : `${input.idempotencyKey}:skip`,
         ),
       );
+    }),
+    checkCollection: operation(async (given) => {
+      const input = withDeadline(given);
 
-      check(
-        after.id === before.id &&
-          pausedUntil(after, resumesAt) &&
-          after.billing_cycle_anchor === before.billing_cycle_anchor &&
-          after.status === before.status,
+      const read = await readSubscription(
+        input,
+        subscriptionId.parse(input.params.sub_id),
+        [],
       );
 
-      return {
-        result: "succeeded",
-        providerObjectId: after.id,
-        status: after.status,
-      };
+      return "errorCode" in read ? read : collectionSet(read.sub);
     }),
     async createSetupIntent(input) {
       const customer = customerId.parse(input.customerId);
@@ -849,11 +1140,14 @@ export function createStripeRecurringAdapter({
       check(invoice.id === id);
 
       return await withAllInvoiceLines(invoice, async (params) => {
-        const page = await sendRequest(
-          timed,
-          (s, o) => s.invoices.listLineItems(id, params, o),
-          "",
-        ).catch(() => null);
+        const page = await readablePage(
+          sendRequest(
+            timed,
+            (s, o) => s.invoices.listLineItems(id, params, o),
+            "",
+          ),
+          readRefusal,
+        );
 
         check(page !== null);
 
