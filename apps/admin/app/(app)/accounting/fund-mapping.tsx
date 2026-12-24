@@ -28,7 +28,6 @@ import {
   changesOf,
   fateOf,
   isSameReview,
-  missionariesInWords,
   stillWithoutFund,
   withChoice,
 } from "./fund-mapping-words";
@@ -222,10 +221,10 @@ function MappingContent({
   if (
     reviewing &&
     !activate.isPending &&
-    !isSameReview(reviewing, { mapping, changes })
+    !(editable && isSameReview(reviewing, { mapping, changes }))
   ) {
     setReviewing(null);
-    setOvertaken(true);
+    setOvertaken(editable);
   }
 
   const problem =
@@ -329,7 +328,7 @@ function MappingBadge({ mapping }: { mapping: FundMapping }) {
   let words = ready ? "Ready" : "Not used yet";
 
   if (without > 0) {
-    words = `${missionariesInWords(without)} without a fund`;
+    words = `${without.toLocaleString("en-US")} without a fund`;
   }
 
   return (

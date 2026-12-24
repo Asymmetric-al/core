@@ -863,7 +863,7 @@ BEGIN
        GROUP BY g.missionary_id
     ) AS w ON w.missionary_id = (y.missionary ->> 'id')::UUID
    WHERE w.money IS NOT NULL
-      OR y.missionary ->> 'needs' IS NULL
+      OR y.missionary ->> 'fund_id' IS NOT NULL
       OR (y.missionary ->> 'removed')::BOOLEAN IS NOT TRUE;
 
   RETURN pg_catalog.jsonb_build_object(

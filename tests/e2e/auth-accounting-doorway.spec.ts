@@ -114,7 +114,7 @@ const LONG_NAME =
 
 const PUBLIC_NAME = "Friend of the Valley";
 const WITHHELD_NAME = "Hidden Fieldname";
-const WATER_FUND = "Clean Water";
+const WATER_FUND = "Clean Water for the villages of the upper valley";
 
 interface Placed {
   parties: string[];
@@ -279,6 +279,16 @@ async function expectNoSidewaysScroll(page: Page) {
     ),
   ).toBeLessThanOrEqual(0);
 }
+
+const cutOff = (part: Locator) =>
+  part.evaluate((element) => {
+    const box = element.parentElement ?? element;
+
+    return (
+      element.scrollWidth > element.clientWidth ||
+      box.scrollWidth > box.clientWidth
+    );
+  });
 
 async function capture(page: Page, name: string, part?: Locator) {
   if (!screenshots) {
@@ -755,9 +765,10 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(funds.getByRole("listitem")).toHaveCount(1);
     await choose.press("Enter");
     await page.keyboard.type(WATER_FUND);
-    await expect(page.getByRole("option", { name: /Clean Water/ })).toHaveCount(
-      1,
-    );
+
+    const water = page.getByRole("option", { name: WATER_FUND });
+    await expect(water).toHaveCount(1);
+    expect(await cutOff(water.getByText(WATER_FUND))).toBe(false);
     await capture(page, "mapping-choosing");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
@@ -789,7 +800,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expectNoSidewaysScroll(page);
     await funds.getByRole("button", { name: "Use this mapping" }).click();
     await expect(
-      funds.getByRole("alert").filter({ hasText: "Something is missing" }),
+      funds.getByRole("alert").filter({ hasText: "Check the reason" }),
     ).toBeFocused();
     await expectAccessible(page);
     await capture(page, "mapping-reason-missing", funds);
@@ -810,6 +821,12 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expectAccessible(page);
     await expectNoSidewaysScroll(page);
     await capture(page, "mapping-ready", funds);
+
+    await page.addStyleTag({ content: "html { font-size: 200%; }" });
+    await expect(choose).toBeVisible();
+    expect(await cutOff(funds)).toBe(false);
+    expect((await funds.boundingBox())?.width).toBeLessThanOrEqual(320);
+    await capture(page, "mapping-large-text", funds);
   });
 
   test("the page has no accessibility violation and no sideways scroll at 320 pixels", async ({
