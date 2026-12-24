@@ -375,26 +375,18 @@ export async function loadDesignationSetData(
     ...allocations.map((allocation) => allocation.fund_id),
   ]);
 
-  const missionaryIds = uniqueReferenceIds([
-    ...input.extraMissionaryIds,
-    ...allocations.map((allocation) => allocation.missionary_id),
-  ]);
-
   const queryableFundIds = fundIds.filter(isUuid);
-  const queryableMissionaryIds = missionaryIds.filter(isUuid);
 
-  const [fundsResult, missionaries] = await Promise.all([
+  const fundsResult =
     queryableFundIds.length > 0
-      ? reader
+      ? await reader
           .from("funds")
           .select(
             "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind, restriction_class",
           )
           .eq("tenant_id", input.tenantId)
           .in("id", queryableFundIds)
-      : Promise.resolve({ data: [], error: null }),
-    loadDesignationMissionaries(input, queryableMissionaryIds),
-  ]);
+      : { data: [], error: null };
 
   assertNoError(
     fundsResult.error,
@@ -402,6 +394,17 @@ export async function loadDesignationSetData(
   );
 
   const funds = (fundsResult.data ?? []).map(readDesignationFund);
+
+  const missionaryIds = uniqueReferenceIds([
+    ...input.extraMissionaryIds,
+    ...allocations.map((allocation) => allocation.missionary_id),
+    ...funds.map((fund) => fund.missionary_id),
+  ]);
+
+  const missionaries = await loadDesignationMissionaries(
+    input,
+    missionaryIds.filter(isUuid),
+  );
 
   return { allocations, funds, missionaries };
 }
