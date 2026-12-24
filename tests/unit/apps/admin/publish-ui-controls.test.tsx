@@ -386,17 +386,26 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     const openDialog = async (
       missingPagePaths?: (string | null)[] | null,
       linksToEmptyGivingList?: boolean | null,
+      {
+        docKind = "page",
+        hiddenPagePaths,
+      }: {
+        docKind?: "page" | "navigation";
+        hiddenPagePaths?: string[];
+      } = {},
     ) => {
       render(
         <DocumentPublishControls
           headAvailable
           apiRoute="/web-studio/api"
-          docKind="page"
+          docKind={docKind}
           docId={DOC_ID}
           siteId={SITE_ID}
           locale="en"
           latestVersionId={VER_ID}
-          navigationUpdatedAt={null}
+          navigationUpdatedAt={
+            docKind === "page" ? null : "2026-12-01T06:00:00.000Z"
+          }
           modified={false}
           headState={{
             siteHost: null,
@@ -404,6 +413,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
             orgDefaultReach: "listed",
             latestVersionId: VER_ID,
             missingPagePaths,
+            hiddenPagePaths,
             linksToEmptyGivingList,
             head: null,
             siteNavigations: [],
@@ -413,7 +423,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       );
       fireEvent.click(screen.getByRole("button", { name: "Publish" }));
 
-      return await screen.findByRole("dialog", { name: /Publish page/i });
+      return await screen.findByRole("dialog", {
+        name: /Publish (?:page|navigation)/i,
+      });
     };
 
     const publishes = async (dialog: HTMLElement) => {
@@ -451,7 +463,11 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       ],
       [
         ["/%20Team", "/i%6Edex"],
-        "This page links to /%20Team, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link. It also links to /i%6Edex. No page can have that address, so visitors will see “Page not found” there. Change the link.",
+        "This page links to /%20Team and /i%6Edex. No page can have those addresses, so visitors will see “Page not found” there. Change the links.",
+      ],
+      [
+        ["/about_us", "/help"],
+        "This page links to /about_us and /help. No page can have those addresses, so visitors will see “Page not found” there. Change the links.",
       ],
       [
         ["/login"],
@@ -512,6 +528,53 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         await publishes(dialog);
       },
     );
+
+    it.each([
+      [
+        ["/"],
+        "This page links to the home page, which is published but not showing to visitors, so they will see “Page not found” there. Open that page in Web Studio to see why, or change the link.",
+      ],
+      [
+        ["/about", "/team"],
+        "This page links to /about and /team, which are published but not showing to visitors, so they will see “Page not found” there. Open those pages in Web Studio to see why, or change the links.",
+      ],
+    ])(
+      "AL-2671 FR-181: says that visitors do not get %j, and still publishes",
+      async (hiddenPagePaths, text) => {
+        const dialog = await openDialog([], false, { hiddenPagePaths });
+
+        expect(within(dialog).getByRole("alert").textContent).toBe(text);
+        await publishes(dialog);
+      },
+    );
+
+    it("AL-2671 FR-181: calls a menu a menu", async () => {
+      const dialog = await openDialog(["/give", "/help", null], true, {
+        docKind: "navigation",
+        hiddenPagePaths: ["/team"],
+      });
+
+      expect(
+        within(dialog)
+          .getAllByRole("alert")
+          .map((alert) => alert.textContent),
+      ).toEqual([
+        "This menu links to /give, which isn’t published. Visitors will see “Page not found” there. Publish that page or change the link. It also links to /help. No page can have that address, so visitors will see “Page not found” there. Change the link. We couldn’t check every link on this menu, so check the others after you publish.",
+        "This menu links to /team, which is published but not showing to visitors, so they will see “Page not found” there. Open that page in Web Studio to see why, or change the link.",
+        "This menu links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Check that the home page is published, an organization fund is open and giving is set up, or change the link.",
+      ]);
+      cleanup();
+
+      const unchecked = await openDialog(null, null, { docKind: "navigation" });
+      expect(
+        within(unchecked)
+          .getAllByRole("alert")
+          .map((alert) => alert.textContent),
+      ).toEqual([
+        "We couldn’t check whether the pages this menu links to are published. Check its links after you publish.",
+        "This menu links to “Support our ministry” on the home page. We couldn’t check whether people can give there right now.",
+      ]);
+    });
 
     it("AL-2671: says nothing about a giving list where people can give", async () => {
       const dialog = await openDialog([], false);

@@ -102,19 +102,34 @@ async function readErrorMessage(
   return fallback;
 }
 
-export const EMPTY_GIVING_LIST_MESSAGE =
-  "This page links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Check that the home page is published, an organization fund is open and giving is set up, or change the link.";
+type LinkingDocument = "page" | "menu";
+
+const describeEmptyGivingList = (document: LinkingDocument) =>
+  `This ${document} links to “Support our ministry” on the home page, but no gift to the organization can be made there right now. Check that the home page is published, an organization fund is open and giving is set up, or change the link.`;
+
+export const EMPTY_GIVING_LIST_MESSAGE = describeEmptyGivingList("page");
 
 const LINKED_PAGES = new Intl.ListFormat("en", { type: "conjunction" });
 
+const PAGE_ADDRESS_RE = /^(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)+$/i;
+
 function isReservedAddress(path: string): boolean {
-  return path !== "/" && isReservedPublicPageSlug(path);
+  return (
+    path !== "/" &&
+    (isReservedPublicPageSlug(path) || !PAGE_ADDRESS_RE.test(path))
+  );
 }
 
-function describeUnpublished(paths: readonly string[]): string {
-  const names = LINKED_PAGES.format(
+const nameLinkedPages = (paths: readonly string[]) =>
+  LINKED_PAGES.format(
     paths.map((path) => (path === "/" ? "the home page" : path)),
   );
+
+function describeUnpublished(
+  paths: readonly string[],
+  document: LinkingDocument,
+): string {
+  const names = nameLinkedPages(paths);
 
   const [state, remedy] =
     paths.length === 1
@@ -122,9 +137,7 @@ function describeUnpublished(paths: readonly string[]): string {
       : ["aren’t", "Publish those pages or change the links."];
 
   const corrected = paths.flatMap((path) =>
-    path === path.toLowerCase() || path.includes("%")
-      ? []
-      : [path.toLowerCase()],
+    path === path.toLowerCase() ? [] : [path.toLowerCase()],
   );
 
   const spelling =
@@ -132,7 +145,7 @@ function describeUnpublished(paths: readonly string[]): string {
       ? ` Page addresses have no capital letters, so write ${LINKED_PAGES.format(corrected)}.`
       : "";
 
-  return `This page links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}${spelling}`;
+  return `This ${document} links to ${names}, which ${state} published. Visitors will see “Page not found” there. ${remedy}${spelling}`;
 }
 
 function describeReserved(paths: readonly string[], opening: string): string {
@@ -144,9 +157,41 @@ function describeReserved(paths: readonly string[], opening: string): string {
   return `${opening} links to ${LINKED_PAGES.format(paths)}. No page can have ${addresses}, so visitors will see “Page not found” there. ${remedy}`;
 }
 
+function HiddenPagesNotice({
+  document,
+  hidden,
+}: {
+  document: LinkingDocument;
+  hidden: readonly string[];
+}) {
+  if (hidden.length === 0) {
+    return null;
+  }
+
+  const [state, remedy] =
+    hidden.length === 1
+      ? ["is", "Open that page in Web Studio to see why, or change the link."]
+      : [
+          "are",
+          "Open those pages in Web Studio to see why, or change the links.",
+        ];
+
+  return (
+    <Alert variant="warning">
+      <AlertDescription>
+        <span className="wrap-anywhere">
+          {`This ${document} links to ${nameLinkedPages(hidden)}, which ${state} published but not showing to visitors, so they will see “Page not found” there. ${remedy}`}
+        </span>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function MissingPagesNotice({
+  document,
   missing,
 }: {
+  document: LinkingDocument;
   missing: (string | null)[] | null;
 }) {
   const paths = missing?.filter((path) => path !== null) ?? [];
@@ -155,8 +200,7 @@ function MissingPagesNotice({
     return missing?.length === 0 ? null : (
       <Alert variant="warning">
         <AlertDescription>
-          We couldn’t check whether the pages this page links to are published.
-          Check its links after you publish.
+          {`We couldn’t check whether the pages this ${document} links to are published. Check its links after you publish.`}
         </AlertDescription>
       </Alert>
     );
@@ -166,14 +210,14 @@ function MissingPagesNotice({
   const reserved = paths.filter((path) => isReservedAddress(path));
 
   const advice = [
-    unpublished.length > 0 && describeUnpublished(unpublished),
+    unpublished.length > 0 && describeUnpublished(unpublished, document),
     reserved.length > 0 &&
       describeReserved(
         reserved,
-        unpublished.length > 0 ? "It also" : "This page",
+        unpublished.length > 0 ? "It also" : `This ${document}`,
       ),
     missing?.includes(null) &&
-      "We couldn’t check every link on this page, so check the others after you publish.",
+      `We couldn’t check every link on this ${document}, so check the others after you publish.`,
   ].filter(Boolean);
 
   return (
@@ -185,7 +229,13 @@ function MissingPagesNotice({
   );
 }
 
-function GivingListNotice({ empty }: { empty: boolean | null }) {
+function GivingListNotice({
+  document,
+  empty,
+}: {
+  document: LinkingDocument;
+  empty: boolean | null;
+}) {
   if (empty === false) {
     return null;
   }
@@ -194,8 +244,8 @@ function GivingListNotice({ empty }: { empty: boolean | null }) {
     <Alert variant="warning">
       <AlertDescription>
         {empty === null
-          ? "This page links to “Support our ministry” on the home page. We couldn’t check whether people can give there right now."
-          : EMPTY_GIVING_LIST_MESSAGE}
+          ? `This ${document} links to “Support our ministry” on the home page. We couldn’t check whether people can give there right now.`
+          : describeEmptyGivingList(document)}
       </AlertDescription>
     </Alert>
   );
@@ -453,6 +503,8 @@ export function DocumentPublishControls({
     }
   };
 
+  const linkingDocument = docKind === "page" ? "page" : "menu";
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Dialog
@@ -617,10 +669,20 @@ export function DocumentPublishControls({
               </div>
             ) : null}
             {headState.missingPagePaths === undefined ? null : (
-              <MissingPagesNotice missing={headState.missingPagePaths} />
+              <MissingPagesNotice
+                document={linkingDocument}
+                missing={headState.missingPagePaths}
+              />
             )}
+            <HiddenPagesNotice
+              document={linkingDocument}
+              hidden={headState.hiddenPagePaths ?? []}
+            />
             {headState.linksToEmptyGivingList === undefined ? null : (
-              <GivingListNotice empty={headState.linksToEmptyGivingList} />
+              <GivingListNotice
+                document={linkingDocument}
+                empty={headState.linksToEmptyGivingList}
+              />
             )}
             <p id={nameCheckHelpId} className="text-xs text-muted-foreground">
               Name check: publishing is refused, naming the field to change,
