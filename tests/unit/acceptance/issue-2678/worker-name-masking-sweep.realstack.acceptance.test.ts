@@ -103,6 +103,11 @@ const unmaskedPublic = (org: Org) => unmasked(org, (n) => [n.publicName]);
 const unmaskedLoginDisplay = (org: Org) =>
   unmasked(org, (n) => [n.loginDisplay]);
 
+const staffWorkerNames = (org: Org) => [
+  ...unmasked(org, (n) => [n.staff]),
+  ...maskedPublic(org),
+];
+
 const unmaskedLoginNames = (org: Org) =>
   unmasked(org, (n) => [n.loginFirst, n.loginLast]);
 
@@ -115,7 +120,7 @@ const monthlyNames = (org: Org) => [
 ];
 
 const careLookupNames = (org: Org, level: Level) =>
-  names(org, level).masked ? own(org, level) : [names(org, level).loginDisplay];
+  names(org, level).masked ? own(org, level) : [names(org, level).staff];
 
 const giftNames = (org: Org) => [...publicNames(org), ...designated(org)];
 
@@ -523,7 +528,7 @@ const READERS = {
     calls: asStaff(
       () => "select * from public.admin_missionary_directory_rows(200, 0)",
       { capability: "admin.dashboard.access" },
-      maskedPublic,
+      staffWorkerNames,
     ),
   },
   "public.member_care_directory_rows(uuid,uuid,integer)": {
@@ -533,7 +538,7 @@ const READERS = {
         (o) =>
           `select * from public.member_care_directory_rows(${t(o)}, null, 250)`,
         { capability: "care.access" },
-        maskedPublic,
+        staffWorkerNames,
       )(org),
       ...LEVELS.flatMap((level) =>
         asStaff(
@@ -620,7 +625,7 @@ const READERS = {
     calls: asStaff(
       () => "select public.staff_giving_report_snapshot('missionaries') as r",
       { capability: "admin.reports.view" },
-      (o) => [...unmasked(o, (n) => [n.staff]), ...maskedPublic(o)],
+      staffWorkerNames,
     ),
   },
   "public.crm_missionary_labels(uuid,uuid[])": {
@@ -707,12 +712,12 @@ const READERS = {
   },
   "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamp with time zone)":
     {
-      audience: "staff",
+      audience: "staff_directory",
       calls: asStaff(
         (o) =>
           `select public.crm_relationships_page(${t(o)}, null, null, null, false, 0, 200, now()) as r`,
         "any staff",
-        unmaskedLoginDisplay,
+        staffWorkerNames,
       ),
       cross: crossAs(
         ADMIN,
