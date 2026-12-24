@@ -360,6 +360,53 @@ describe("#2561 the rows of one group", () => {
   });
 });
 
+describe("#2570 a held row", () => {
+  const notice = "Held for review: these are the server's own words.";
+
+  it.each([
+    ["with its cells", false],
+    ["without cells", true],
+  ])(
+    "shows the server's sentence and nothing of Asym, %s",
+    async (_, hidden) => {
+      server.shows(importWith({ held: 2 }, { hidden }));
+      server.on("GET rows", () =>
+        answer(
+          pageOf(
+            [2, 3].map((row) => {
+              const held = plainRow(row, "held", { notice });
+
+              return hidden ? { ...held, cells: null } : held;
+            }),
+            { hidden },
+          ),
+        ),
+      );
+      await openReview(server, "?group=held", hidden);
+
+      for (const row of [2, 3]) {
+        const held = rowNamed(row);
+
+        expect(within(held).getAllByText(notice)).toHaveLength(1);
+        expect(held.textContent).toBe(
+          `Row ${row}${notice}In your file${
+            hidden ? "Values hidden" : `Emailrow${row}@example.org`
+          }`,
+        );
+        expect(within(held).queryAllByRole("button")).toEqual([]);
+      }
+    },
+  );
+
+  it("is only counted for a person with View", async () => {
+    server.shows(importWith({ held: 2 }, { prepared: null }));
+    await openReview(server, "?group=held");
+
+    expect(screen.queryByRole("link", { name: /^Held for review/ })).toBeNull();
+    expect(server.askedFor("GET rows")).toEqual([]);
+  });
+});
+
 describe("#2561 the differences", () => {
   it("names Now, In your file and Result, with words for empty, removed and kept", async () => {
     server.shows(importWith({ fill_in: 1 }));

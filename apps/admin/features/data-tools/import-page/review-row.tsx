@@ -145,7 +145,7 @@ export function ReviewRowDetail({
   current: boolean;
   decisions: Decisions;
 }) {
-  const { cells, problems, reason, match, changes } = row;
+  const { cells, problems, reason, notice, match, changes } = row;
 
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
@@ -158,6 +158,7 @@ export function ReviewRowDetail({
           <span className="text-muted-foreground">{nextStep}</span>
         </p>
       ))}
+      {notice === undefined ? null : <p>{notice}</p>}
       {reason === null ? null : (
         <p>
           {reason.happened}{" "}

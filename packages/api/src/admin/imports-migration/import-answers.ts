@@ -157,6 +157,7 @@ export const rowsAnswer = z.object({
         .nullable(),
       problems: z.array(adviceSchema.extend({ label: z.string() })),
       reason: adviceSchema.extend({ code: z.string() }).nullable(),
+      notice: z.string().optional(),
       match: z
         .object({ record: z.string(), how: z.string().nullable() })
         .nullable(),
