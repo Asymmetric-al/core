@@ -1,4 +1,4 @@
--- Rollback of 20270357120000_al2553_chunk_acting_person.sql. Run it only after
+-- Rollback of 20270357280000_al2553_chunk_acting_person.sql. Run it only after
 -- the build that names an acting person is rolled back.
 -- It refuses while a chunk records a person: dropping the column would forget
 -- for whom rows were written.
