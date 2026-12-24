@@ -249,6 +249,10 @@ export const REVIEW_WORDS = {
   decidedByOther:
     "Somebody else decided this row while you were looking at it.",
   decideAgain: "Decide again, or keep their decision.",
+  decidedByYou: "You already decided this row.",
+  decideAgainYours: "Decide again, or keep your decision.",
+  checkedAgain: "Your file was checked again. Look at the new numbers first.",
+  askToCheck: "Ask a person who prepares imports to check the rows again.",
   fewerValues: "Show fewer values",
   back: "Go back",
   changeLater: "You can change each decision until you start the import.",
@@ -260,6 +264,7 @@ export const RESULT_WORDS = {
   added: "Added",
   notAdded: "Not added",
   waiting: "Still to do",
+  others: "Rows this import didn't add",
   showEach: "Show each row",
   hideEach: "Hide the rows",
 } as const;
