@@ -25,7 +25,8 @@
 --    unchanged, keeps a resumed job going. When a resume request finds its
 --    chunk completed, and the request queued for the next chunk names another
 --    person, waits no more or is a dead letter, the same transaction queues one
---    for the person of the resume request. A stop now takes its request out of
+--    for the person of the resume request, unless that request is a dead letter
+--    itself. A stop now takes its request out of
 --    the recovery scan also while another request holds the chunk, whose lease
 --    it leaves alone; only a live lease of an earlier attempt of the same
 --    request keeps it there. Every other claim answers as before.
@@ -257,7 +258,9 @@ BEGIN
 
     -- A resumed job goes on for the person of its own request. The request that
     -- the completion queued serves only while it names that person and waits.
+    -- A resume that was given up starts nothing.
     IF v_next.id IS NOT NULL
+       AND v_request.status <> 'dead_letter'
        AND v_request.context ? 'actorId'
        AND pg_catalog.starts_with(v_request.idempotency_key, v_key || v_chunk::text || '/')
        AND pg_catalog.substr(v_request.idempotency_key,

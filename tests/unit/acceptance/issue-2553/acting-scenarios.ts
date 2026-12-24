@@ -1003,6 +1003,31 @@ export function describeActingPerson(label: string, open: () => World) {
       await expect(s.requests()).resolves.toHaveLength(4);
     });
 
+    it("starts nothing for a resume that was given up before its event arrived", async () => {
+      const { world, s } = await begun();
+      const late: { requestId: string; event: SentEvent }[] = [];
+
+      duringFirst(s, async () => {
+        const requestId = await s.resume(s.resumer, 1);
+        late.push({ requestId, event: s.nextEvent() });
+      });
+
+      await s.run(s.nextEvent());
+
+      for (const { requestId, event } of late) {
+        await world.setRequest(requestId, { status: "dead_letter" });
+        const before = await s.requests();
+        await expect(s.run(event)).resolves.toMatchObject({
+          outcome: "completed",
+          replayed: true,
+        });
+        const after = await s.requests();
+        expect(after.map(({ id }) => id)).toEqual(before.map(({ id }) => id));
+      }
+
+      expect(late).toHaveLength(1);
+    });
+
     it("on the request the completion queued, while it waits for the same person or the claim is no resume", async () => {
       const world = open();
       const s = stage(world);

@@ -238,6 +238,7 @@ export function memoryWorld(): World {
       .split("/");
 
     const isResume =
+      request.status !== "dead_letter" &&
       actorId !== undefined &&
       more.length === 0 &&
       z.guid().safeParse(suffix).success;
