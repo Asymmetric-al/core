@@ -56,6 +56,7 @@ DROP FUNCTION private.check_bank_evidence();
 DROP FUNCTION private.compare_bank_rows(UUID, UUID, JSONB, INTEGER[]);
 DROP FUNCTION private.bank_rows_let_go(UUID, UUID, UUID[]);
 DROP FUNCTION private.bank_let_go_list(UUID[], UUID[], UUID[], INTEGER[]);
+DROP FUNCTION private.bank_rows_held_again(UUID, UUID[], UUID[]);
 DROP FUNCTION private.bank_statement_overlaps(UUID, UUID, UUID, private.compared_bank_row[], DATE, DATE);
 DROP FUNCTION private.bank_row_here_twice(UUID, UUID, private.compared_bank_row[], UUID[]);
 DROP FUNCTION private.bank_evidence_page(UUID, UUID, UUID, UUID, BOOLEAN, DATE, UUID, INTEGER);

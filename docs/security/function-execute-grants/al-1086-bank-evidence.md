@@ -9,6 +9,7 @@
 | `private.bank_let_go_list(uuid[], uuid[], uuid[], integer[])`                                                                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_row_here_twice(uuid, uuid, private.compared_bank_row[], uuid[])`                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_rows_come_back(uuid, private.compared_bank_row[], uuid[])`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.bank_rows_held_again(uuid, uuid[], uuid[])`                                                                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_rows_let_go(uuid, uuid, uuid[])`                                                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_rows_sha256(jsonb, integer[])`                                                                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.bank_statement_overlaps(uuid, uuid, uuid, private.compared_bank_row[], date, date)`                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
