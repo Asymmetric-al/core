@@ -1,4 +1,4 @@
--- Rollback of 20270357350000_al3702_accounting_entries.sql. Operator use only; the
+-- Rollback of 20270357352560_al3702_accounting_entries.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that calls these functions is rolled back. It
 -- refuses while any entry was posted. It restores the body that 20270357312000 gave
