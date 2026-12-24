@@ -31,6 +31,7 @@ import type {
 
 const GIFT_HISTORY_LIMIT = 100;
 const TIMELINE_ACTIVITY_LIMIT = 50;
+const DONOR_PLEDGE_LIMIT = 50;
 
 interface DonorRow {
   id: string;
@@ -227,6 +228,38 @@ type HistoryCandidate =
       sequence: string;
       donation: DonationRow;
     };
+
+async function loadDonorPledges(
+  client: RequestSessionClient,
+  tenantId: string,
+  donorId: string,
+): Promise<PledgeRow[]> {
+  const givers = await client
+    .rpc("staff_pledge_givers", { p_donor_id: donorId })
+    .select("pledge_id, updated_at")
+    .order("updated_at", { ascending: false })
+    .limit(DONOR_PLEDGE_LIMIT);
+
+  assertNoError(givers.error, "Failed to load donor commitments.");
+  const pledgeIds = (givers.data ?? []).map((giver) => giver.pledge_id);
+
+  if (pledgeIds.length === 0) {
+    return [];
+  }
+
+  const pledges = await client
+    .from("donor_pledges")
+    .select(
+      "id, amount, frequency, status, missionary_id, fund_id, next_payment_date, updated_at",
+    )
+    .eq("tenant_id", tenantId)
+    .in("id", pledgeIds)
+    .order("updated_at", { ascending: false });
+
+  assertNoError(pledges.error, "Failed to load donor commitments.");
+
+  return pledges.data ?? [];
+}
 
 function dayOf(value: string | null | undefined): string {
   return (value ?? "").slice(0, 10);
@@ -586,7 +619,7 @@ export async function getAdminCrmDonorDetail(input: {
   const [
     stagedGiftResult,
     activityResult,
-    pledgeResult,
+    pledges,
     duplicateResult,
     approvalPolicy,
   ] = await Promise.all([
@@ -600,20 +633,13 @@ export async function getAdminCrmDonorDetail(input: {
           .in("donation_id", donationIds)
       : Promise.resolve({ data: [], error: null }),
     input.sessionClient
-      .from("donor_activities")
+      .rpc("staff_donor_activities", {
+        p_donor_id: donor.id,
+        p_limit: TIMELINE_ACTIVITY_LIMIT + 1,
+      })
       .select("id, type, title, description, amount, date, created_at")
-      .eq("donor_id", donor.id)
-      .order("date", { ascending: false })
-      .limit(TIMELINE_ACTIVITY_LIMIT + 1),
-    input.sessionClient
-      .from("donor_pledges")
-      .select(
-        "id, amount, frequency, status, missionary_id, fund_id, next_payment_date, updated_at",
-      )
-      .eq("tenant_id", input.tenantId)
-      .eq("donor_id", donor.id)
-      .order("updated_at", { ascending: false })
-      .limit(50),
+      .order("date", { ascending: false }),
+    loadDonorPledges(input.sessionClient, input.tenantId, donor.id),
     input.sessionClient
       .from("donor_merge_candidates")
       .select(
@@ -630,7 +656,6 @@ export async function getAdminCrmDonorDetail(input: {
 
   assertNoError(stagedGiftResult.error, "Failed to load staged gift links.");
   assertNoError(activityResult.error, "Failed to load donor activities.");
-  assertNoError(pledgeResult.error, "Failed to load donor commitments.");
   assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
   const activityRows = activityResult.data ?? [];
 
@@ -638,7 +663,6 @@ export async function getAdminCrmDonorDetail(input: {
     activityRows.length > TIMELINE_ACTIVITY_LIMIT;
 
   const stagedGifts = stagedGiftResult.data ?? [];
-  const pledges = pledgeResult.data ?? [];
 
   const [sharedInputs, receiptStates, disputes] = await Promise.all([
     loadSharedContributionRowInputs(input.sessionClient, {

@@ -22,7 +22,7 @@ const reads: [
 ][] = [
   [detail, "staged_gifts", "receipt_status", "string"],
   [detail, "donor_pledges", "fund_id", "string | null"],
-  [detail, "donor_activities", "title", "string"],
+  [detail, "staff_donor_activities", "title", "string"],
   [contributions, "donors", "id", "string", (keys) => keys.size === 1],
   [contributions, "donors", "party_id", "string"],
   [contributions, "staged_gifts", "donation_id", "string"],
