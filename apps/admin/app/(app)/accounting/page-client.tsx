@@ -55,9 +55,11 @@ import {
 } from "./accounting-api";
 import { Books, useBooks } from "./books";
 import { NOT_MANAGED, isKeptOrPreparedInAsym, stateWords } from "./books-words";
+import { ConnectionSection } from "./connection";
 import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
+import { useConnectResult } from "./use-connection";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -389,6 +391,10 @@ function Doorway({
   );
 
   const books = useBooks(started);
+  const [connectResult, clearConnectResult] = useConnectResult();
+
+  const inAsym =
+    books.data?.state === "found" && isKeptOrPreparedInAsym(books.data.books);
 
   const start = useMutation({
     mutationFn: () =>
@@ -495,10 +501,15 @@ function Doorway({
       <SourceList sources={sources} />
       {started ? <Books answer={books} canManage={canManage} /> : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
-      {books.data?.state === "found" &&
-      isKeptOrPreparedInAsym(books.data.books) ? (
-        <FundMappingSection canManage={canManage} />
+      {books.data?.state === "found" && (!inAsym || connectResult) ? (
+        <ConnectionSection
+          canManage={canManage}
+          canOffer={!inAsym}
+          result={connectResult}
+          onStep={clearConnectResult}
+        />
       ) : null}
+      {inAsym ? <FundMappingSection canManage={canManage} /> : null}
       <RecordList
         authorities={authorities}
         booksStatus={booksStatusOf(started, books)}

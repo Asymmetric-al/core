@@ -226,6 +226,60 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("takes the QuickBooks code, state and company out of every address of the return (AL-1047)", async () => {
+    const [code, state, company] = [randomUUID(), randomUUID(), randomUUID()];
+    const path = "/api/admin/accounting/connection/quickbooks/callback";
+    const query = `code=${code}&state=${state}&realmId=${company}`;
+
+    Sentry.captureRequestError(
+      new Error(`local return fixture https://core.example.test${path}?${query}`),
+      { method: "GET", path: `/admin${path}?${query}`, headers: {} },
+      { routerKind: "App Router", routePath: path, routeType: "route" },
+    );
+    Sentry.captureEvent({
+      message: `sent to https://appcenter.intuit.com/connect/oauth2?client_id=x&state=${state}`,
+      contexts: {
+        trace: {
+          trace_id: "0".repeat(32),
+          span_id: "0".repeat(16),
+          data: { "url.path": path, "url.query": query, "http.query": query },
+        },
+      },
+      sdkProcessingMetadata: {
+        normalizedRequest: {
+          method: "GET",
+          url: `https://core.example.test${path}?${query}`,
+          query_string: query,
+          headers: {},
+        },
+      },
+    });
+    await Sentry.flush(1000);
+
+    const delivered = JSON.stringify(envelopes);
+    expect(delivered).toContain(path);
+    expect(delivered).not.toContain(code);
+    expect(delivered).not.toContain(state);
+    expect(delivered).not.toContain(company);
+  });
+
+  it("keeps a code and a state in the address of any other page", async () => {
+    Sentry.captureEvent({
+      message: "local list fixture",
+      sdkProcessingMetadata: {
+        normalizedRequest: {
+          method: "GET",
+          url: "https://core.example.test/reports?state=open&code=fall",
+          query_string: "state=open&code=fall",
+          headers: {},
+        },
+      },
+    });
+    await Sentry.flush(1000);
+
+    expect(JSON.stringify(envelopes)).toContain("state=open&code=fall");
+  });
+
   it("filters x-asym-front-* headers so stamps never reach Sentry error events", async () => {
     const request = await captureRequest({
       "x-asym-front-stamp": stampSecret,

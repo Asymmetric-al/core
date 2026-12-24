@@ -4,6 +4,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
+import type { AccountingConnection } from "../../packages/api/src/admin/accounting/connection-answer";
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
   createPerson,
@@ -314,6 +315,53 @@ async function capture(page: Page, name: string, part?: Locator) {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
+const STAND_IN = "https://appcenter.intuit.com/connect/oauth2";
+
+const RETURNED = {
+  code: "stand-in-code",
+  state: "stand-in-state",
+  realmId: "9130350000000347",
+};
+
+function connectionStandIn({ id, name }: { id: string; name: string }) {
+  const company = {
+    provider: "quickbooks_online",
+    environment: "sandbox",
+    companyName: `${name} and its affiliated ministries, operating account`,
+    companyIdEnding: "0347",
+    country: "US",
+    currency: "USD",
+  } as const;
+
+  const connection: AccountingConnection = {
+    legalEntityId: id,
+    legalEntityName: name,
+    canConnect: true,
+    connection: null,
+    candidate: null,
+  };
+
+  return {
+    answer: () => ({ state: "found", connection }),
+    review: () => {
+      connection.candidate = {
+        ...company,
+        attemptId: randomUUID(),
+        expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
+      };
+    },
+    connect: () => {
+      connection.candidate = null;
+      connection.connection = {
+        ...company,
+        id: randomUUID(),
+        connectedAt: new Date().toISOString(),
+        connectedByName: LONG_NAME,
+      };
+    },
+  };
+}
+
 test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
   test.describe.configure({ mode: "serial" });
 
@@ -352,6 +400,8 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       "/api/admin/accounting/policy",
       "/api/admin/accounting/books",
       "/api/admin/accounting/mapping",
+      "/api/admin/accounting/connection",
+      "/api/admin/accounting/connection/quickbooks/callback",
     ]);
   });
 
@@ -810,6 +860,124 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expectAccessible(page);
     await expectNoSidewaysScroll(page);
     await capture(page, "mapping-ready", funds);
+  });
+
+  test("connecting QuickBooks isn't available yet, and the page says so", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/accounting`);
+
+    const quickbooks = page.getByRole("region", { name: "QuickBooks Online" });
+    await expect(quickbooks.getByText("Not available yet")).toBeVisible();
+    await expect(quickbooks.getByRole("button")).toHaveCount(0);
+    await capture(page, "connection-off", quickbooks);
+  });
+
+  test("finance staff sign in at a stand-in for QuickBooks, come back to a clean address, and connect the company they checked by keyboard", async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+
+    const entity = await demoEntity();
+    const connection = connectionStandIn(entity);
+    const asked: string[] = [];
+    await page.route("**/api/admin/accounting/connection", (route) =>
+      route.fulfill({ json: connection.answer() }),
+    );
+    await page.route("**/api/admin/accounting/connection/begin", (route) =>
+      route.fulfill({
+        json: {
+          outcome: "applied",
+          authorizationUrl: `${STAND_IN}?state=${RETURNED.state}`,
+        },
+      }),
+    );
+    await page.route("**/api/admin/accounting/connection/confirm", (route) => {
+      connection.connect();
+
+      return route.fulfill({
+        json: {
+          outcome: "applied",
+          legalEntityId: entity.id,
+          connectionId: randomUUID(),
+        },
+      });
+    });
+    await page.route(`${STAND_IN}**`, (route) => {
+      const back = new URL(
+        "/api/admin/accounting/connection/quickbooks/callback",
+        page.url(),
+      );
+
+      back.search = new URLSearchParams(RETURNED).toString();
+
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><title>Stand-in</title><a href="${back.href.replaceAll("&", "&amp;")}">Allow</a>`,
+      });
+    });
+    page.on("request", (request) => asked.push(request.url()));
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/accounting`);
+
+    const quickbooks = page.getByRole("region", { name: "QuickBooks Online" });
+    const heading = quickbooks.getByRole("heading", { level: 2 });
+    await quickbooks
+      .getByRole("button", { name: "Sign in to QuickBooks" })
+      .press("Enter");
+    await page.getByRole("link", { name: "Allow" }).press("Enter");
+
+    await expect(page).toHaveURL(new RegExp(`/${DEMO}[^/]*/accounting$`, "u"));
+    await expect(heading).toBeFocused();
+    await expect(
+      quickbooks.getByText("Connecting QuickBooks Online isn’t available yet."),
+    ).toBeVisible();
+
+    const callback = asked.findIndex((url) => url.includes("realmId="));
+    expect(callback).toBeGreaterThan(-1);
+    expect(
+      asked
+        .slice(callback + 1)
+        .filter((url) =>
+          Object.values(RETURNED).some((value) => url.includes(value)),
+        ),
+    ).toEqual([]);
+
+    connection.review();
+    await page.goto(`/${DEMO}/accounting?connect=review`);
+    await expect(page).toHaveURL(new RegExp(`/${DEMO}[^/]*/accounting$`, "u"));
+    await expect(heading).toBeFocused();
+    await expect(quickbooks.getByText("Ends in 0347")).toBeVisible();
+    await expect(
+      quickbooks.getByText("Test company, not your real books"),
+    ).toBeVisible();
+    await expect(quickbooks.getByText(entity.name, { exact: true })).toBeVisible();
+
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expectNoSidewaysScroll(page);
+      await expectAccessible(page);
+    }
+
+    await capture(page, "connection-review", quickbooks);
+    await heading.focus();
+    await page.keyboard.press("Tab");
+    await expect(
+      quickbooks.getByRole("button", { name: "Connect this company" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    await expect(
+      quickbooks.getByText("Connected, setup not finished"),
+    ).toBeVisible();
+    await expect(heading).toBeFocused();
+    await expect(quickbooks.getByRole("button")).toHaveCount(0);
+    await expectAccessible(page);
+    await capture(page, "connection-connected", quickbooks);
   });
 
   test("the page has no accessibility violation and no sideways scroll at 320 pixels", async ({
