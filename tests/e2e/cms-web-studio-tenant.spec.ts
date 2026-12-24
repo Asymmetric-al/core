@@ -2085,6 +2085,23 @@ test("@cms Back with unsaved changes asks once, keeps the text on Stay and goes 
   }
 });
 
+async function typeUnsaved(
+  tab: Page,
+  name: string,
+  locks: () => Promise<number>,
+) {
+  const label = tab.getByRole("textbox", { name: /^Label/ }).first();
+  await expect(label).toHaveValue(name);
+
+  const checked = tab.waitForResponse((response) =>
+    (response.request().postData() ?? "").includes('returnLockStatus":true'),
+  );
+
+  await label.fill(`Unsaved ${name}`);
+  await checked;
+  await expect.poll(locks).toBe(1);
+}
+
 async function createMenu(page: Page, label: string) {
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
     headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
@@ -2216,27 +2233,32 @@ test("@cms Back with unsaved text gives the edit lock back, from a menu opened i
   const { id, locks } = await createMenu(page, name);
   const list = `${base}/web-studio/collections/navigation`;
   const inList = page.getByRole("link", { name }).first();
-  const label = page.getByRole("textbox", { name: /^Label/ }).first();
 
-  const openers = [
-    () => inList.click(),
-    () => page.goto(`${list}/${id}`),
+  recordBrowserDialogs(page);
+
+  const answerWebStudio = () =>
+    page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Leave anyway" })
+      .click();
+
+  const answeredByBrowser = () =>
+    expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+  const ways = [
+    { open: () => inList.click(), leave: answerWebStudio },
+    { open: () => page.goto(`${list}/${id}`), leave: answeredByBrowser },
   ] as const;
 
   try {
-    for (const open of openers) {
+    for (const { leave, open } of ways) {
       await page.goto(list);
       await expect(page).toHaveURL(/[?&]limit=10/);
       await expect(inList).toBeVisible();
       await open();
-      await expect(label).toHaveValue(name);
-      await label.fill(`Unsaved ${name}`);
-      await expect.poll(locks).toBe(1);
+      await typeUnsaved(page, name, locks);
       await page.goBack({ waitUntil: "commit" });
-      await page
-        .getByRole("alertdialog")
-        .getByRole("button", { name: "Leave anyway" })
-        .click();
+      await leave();
       await page.waitForURL((url) =>
         url.pathname.endsWith("/web-studio/collections/navigation"),
       );
@@ -2258,13 +2280,6 @@ test("@cms closing the tab gives the edit lock back, also one that was taken ove
   const address = `${base}/web-studio/collections/navigation/${id}`;
   const second = await browser.newContext();
 
-  const typeIn = async (tab: Page) => {
-    const label = tab.getByRole("textbox", { name: /^Label/ }).first();
-    await expect(label).toHaveValue(name);
-    await label.fill(`Unsaved ${name}`);
-    await expect.poll(locks).toBe(1);
-  };
-
   const closeTab = async (tab: Page) => {
     recordBrowserDialogs(tab);
     await tab.close({ runBeforeUnload: true });
@@ -2274,27 +2289,31 @@ test("@cms closing the tab gives the edit lock back, also one that was taken ove
   try {
     const tab = await page.context().newPage();
     await tab.goto(address);
-    await typeIn(tab);
+    await typeUnsaved(tab, name, locks);
     await closeTab(tab);
     await expect.poll(locks).toBe(0);
 
     await page.goto(address);
-    await typeIn(page);
+    await typeUnsaved(page, name, locks);
 
     const other = await second.newPage();
     await signInAs(other, "admin", "demoAdmin", base);
     await second.newPage();
     await other.goto(address);
 
-    const refreshed = other.waitForResponse(
-      (response) =>
-        response.request().headers().rsc === "1" &&
-        new URL(response.url()).pathname.endsWith(`/navigation/${id}`),
-    );
+    const refreshed = other.waitForResponse((response) => {
+      const headers = response.request().headers();
+
+      return (
+        headers.rsc === "1" &&
+        !("next-router-prefetch" in headers) &&
+        new URL(response.url()).pathname.endsWith(`/navigation/${id}`)
+      );
+    });
 
     await other.getByRole("button", { name: "Take over" }).click();
     await refreshed;
-    await typeIn(other);
+    await typeUnsaved(other, name, locks);
     await expect(
       other.getByText("Another editor is active on this document."),
     ).toHaveCount(0);
