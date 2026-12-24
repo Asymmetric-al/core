@@ -212,8 +212,8 @@ const headingAt = (
   },
 });
 
-const LONG_BUTTON =
-  "h-auto min-h-9 max-w-full self-start text-left whitespace-normal";
+const LONG_BUTTONS =
+  "flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal";
 
 type OpeningProps = Omit<
   ComponentProps<typeof Decisions>,
@@ -667,7 +667,7 @@ function OpeningContent({
           </OpeningImport>
         ) : null}
         {mayEdit && editing === null && kinds !== null ? (
-          <div className="flex flex-wrap gap-2">
+          <div className={LONG_BUTTONS}>
             {full ? (
               <p>{BOOKS_REFUSED.package_too_long}</p>
             ) : (
@@ -683,7 +683,6 @@ function OpeningContent({
             )}
             <Button
               variant="outline"
-              className={LONG_BUTTON}
               onClick={() => {
                 setFocusOn(linesId);
                 edit({ kind: "import" });
@@ -694,15 +693,13 @@ function OpeningContent({
           </div>
         ) : null}
         {mayEdit ? (
-          <Button
-            variant="ghost"
-            className={LONG_BUTTON}
-            onClick={() => downloadLines(review)}
-          >
-            {lines.length > 0
-              ? "Download these lines as a spreadsheet"
-              : "Download an empty spreadsheet"}
-          </Button>
+          <div className={LONG_BUTTONS}>
+            <Button variant="ghost" onClick={() => downloadLines(review)}>
+              {lines.length > 0
+                ? "Download these lines as a spreadsheet"
+                : "Download an empty spreadsheet"}
+            </Button>
+          </div>
         ) : null}
       </section>
       <OpeningLook review={review} nameOf={nameOf} />
