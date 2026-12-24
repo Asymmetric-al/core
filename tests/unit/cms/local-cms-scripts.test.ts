@@ -207,6 +207,22 @@ describe("local CMS setup scripts", () => {
       backgroundImage: "media_1",
     });
   });
+
+  it.each(["standard", "project"])(
+    "sends the seeded %s page's Give button to the home page's list of funds",
+    (variant) => {
+      const [hero] = createLocalPageLayout({
+        headline: "Local CMS Home",
+        mediaId: "media_1",
+        variant,
+      });
+
+      expect(hero).toMatchObject({
+        primaryCtaLabel: "Give locally",
+        primaryCtaHref: "/#support-our-ministry",
+      });
+    },
+  );
 });
 
 describe("local CMS script loopback target refusal (WP6 part 2a, W6-R11)", () => {

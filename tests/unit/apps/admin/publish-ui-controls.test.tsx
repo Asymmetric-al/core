@@ -32,7 +32,10 @@ import {
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import { buildNativeDocumentStateItems } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/editor-state";
-import { useDocumentReleaseHead } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
+import {
+  releaseHeadPayload,
+  useDocumentReleaseHead,
+} from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { MediaContainButton } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
 
 import type { JsonObject } from "../../../../apps/admin/lib/value-guards";
@@ -376,6 +379,111 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       JSON.parse(z.string().parse(fetchMock.mock.calls[0]?.[1]?.body)),
     ).toMatchObject({
       navigation: { docId: NAV_ID, updatedAt: "2026-12-01T06:00:00.000Z" },
+    });
+  });
+
+  describe("FR-80: a page that links to pages nobody can open", () => {
+    const openDialog = async (missingPagePaths?: string[] | null) => {
+      render(
+        <DocumentPublishControls
+          headAvailable
+          apiRoute="/web-studio/api"
+          docKind="page"
+          docId={DOC_ID}
+          siteId={SITE_ID}
+          locale="en"
+          latestVersionId={VER_ID}
+          navigationUpdatedAt={null}
+          modified={false}
+          headState={{
+            siteHost: null,
+            canPublish: true,
+            orgDefaultReach: "listed",
+            latestVersionId: VER_ID,
+            missingPagePaths,
+            head: null,
+            siteNavigations: [],
+          }}
+          onChanged={vi.fn<() => void>()}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+
+      return await screen.findByRole("dialog", { name: /Publish page/i });
+    };
+
+    const publishes = async (dialog: HTMLElement) => {
+      fetchMock.mockResolvedValueOnce(jsonResponse({ intentId: "x" }, 200));
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Publish now" }),
+      );
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/web-studio/api/web-studio/publish",
+        expect.objectContaining({ method: "POST" }),
+      );
+    };
+
+    it.each([
+      [
+        ["/give"],
+        "This page links to /give, which isn’t published. Visitors will see “Page not found” there.",
+      ],
+      [
+        ["/"],
+        "This page links to the home page, which isn’t published. Visitors will see “Page not found” there.",
+      ],
+      [
+        ["/", "/about-us", "/give"],
+        "This page links to the home page, /about-us, and /give, which aren’t published. Visitors will see “Page not found” there.",
+      ],
+    ])("names %j and still publishes", async (paths, text) => {
+      const dialog = await openDialog(paths);
+
+      expect(within(dialog).getByText(text)).toBeTruthy();
+      await publishes(dialog);
+    });
+
+    it("says when the links could not be checked, and still publishes", async () => {
+      const dialog = await openDialog(null);
+
+      expect(
+        within(dialog).getByText(
+          "We couldn’t check whether the pages this page links to are published. Check its links after you publish.",
+        ),
+      ).toBeTruthy();
+      await publishes(dialog);
+    });
+
+    it.each([[[]], [undefined]])(
+      "says nothing when there is nothing to say: %j",
+      async (paths) => {
+        const dialog = await openDialog(paths);
+
+        expect(within(dialog).queryByRole("alert")).toBeNull();
+        expect(dialog.textContent).not.toMatch(/links to|not found/i);
+      },
+    );
+
+    it("reads the answer the server sends, and treats a malformed one as not checked", () => {
+      const answer = {
+        canPublish: true,
+        orgDefaultReach: null,
+        latestVersionId: null,
+        siteHost: null,
+        head: null,
+        siteNavigations: [],
+      };
+
+      const read = (missingPagePaths: unknown) =>
+        releaseHeadPayload.parse({ ...answer, missingPagePaths })
+          .missingPagePaths;
+
+      expect(read(["/give"])).toEqual(["/give"]);
+      expect(read([])).toEqual([]);
+      expect(read(null)).toBeNull();
+      expect(read("/give")).toBeNull();
+      expect(read(undefined)).toBeUndefined();
     });
   });
 
