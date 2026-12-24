@@ -1,0 +1,897 @@
+import { randomUUID } from "node:crypto";
+
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
+
+import {
+  DonorCommitment,
+  StaffCommitment,
+} from "../../../../packages/api/src/donate/recurring-contract";
+import { staffCommitmentsArgs } from "../../../../packages/api/src/admin/recurring/service";
+import { readInteger, readRow, readText } from "../issue-2681/postgres-result";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  endClean,
+  inTx,
+  outcomeOf,
+  person,
+  requiredFixture,
+  role,
+  staff,
+  worker,
+} from "../issue-2681/wp8a-rest1-harness";
+import type { Side, Staff } from "../issue-2681/wp8a-rest1-harness";
+import { blockedBy, pidOf } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  asService,
+  claim,
+  dayFrom,
+  member,
+  report,
+} from "./al813-skip-harness";
+import { restartKit } from "./al813-restart-harness";
+import type { OldGift } from "./al813-restart-harness";
+
+const UNAVAILABLE = {
+  ok: false,
+  code: "P0002",
+  message: "restart_unavailable",
+};
+
+const NOT_READY = { ok: false, code: "55000", message: "restart_not_ready" };
+const EXISTS = { ok: false, code: "55000", message: "restart_exists" };
+
+const DAY = 86_400;
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-813 a donor starts a stopped monthly gift again",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+    const kit = restartKit(db);
+
+    beforeAll(async () => {
+      await db.connect();
+    });
+
+    afterAll(() => endClean(db));
+
+    const wells = (side: Side) =>
+      kit.orgFund(side, { name: "Clean water", code: `w-${randomUUID()}` });
+
+    const amounts = async (gift: OldGift) =>
+      (await kit.ready(gift)).destinations.map((line) => line.amount_cents);
+
+    async function staffList(who: Staff) {
+      const args = staffCommitmentsArgs(who.tenant, {});
+
+      const answer = await asCaller(
+        db,
+        who,
+        "SELECT public.staff_recurring_commitments($1,$2,$3,$4) AS r",
+        [args.p_tenant, args.p_donor, args.p_status, args.p_limit],
+      );
+
+      return StaffCommitment.array().parse(readRow(answer.rows[0]).r);
+    }
+
+    const donorGift = async (gift: OldGift, group = gift.group) => {
+      const found = DonorCommitment.array()
+        .parse(await kit.donorList(gift))
+        .find((row) => row.group_id === group);
+
+      if (!found || found.unverified) {
+        throw new Error("The donor does not see this gift.");
+      }
+
+      return found;
+    };
+
+    describe("what is suggested", () => {
+      it("names every destination with its own amount, and no fee line", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const recipient = await worker(db, A, "standard");
+          const fund = await wells(A);
+
+          const old = await kit.stopped(
+            A,
+            [
+              { fund, cents: 4000 },
+              { missionary: recipient, cents: 3500 },
+            ],
+            { coverFees: true },
+          );
+
+          await expect(kit.ready(old)).resolves.toEqual({
+            group_id: old.group,
+            state: "ready",
+            stopped_on: dayFrom(0),
+            currency: "usd",
+            cover_fees: true,
+            was_anonymous: false,
+            had_final_date: false,
+            restarted_as: [],
+            destinations: [
+              {
+                fund_id: fund,
+                amount_cents: 4000,
+                open: true,
+                label: "Clean water",
+              },
+              {
+                missionary_id: recipient,
+                amount_cents: 3500,
+                open: true,
+                label: "Field partner",
+              },
+            ],
+          });
+        }));
+
+      it("says that the old gift had a last date", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+          await kit.rows(
+            `insert into public.recurring_schedule_epochs
+               (tenant_id,cohort_id,epoch_num,cadence,giving_tz,anchor_date,anchor_day,effective_date,final_date)
+             select e.tenant_id,e.cohort_id,2,e.cadence,e.giving_tz,e.anchor_date,e.anchor_day,e.effective_date,e.anchor_date+400
+               from public.recurring_schedule_epochs e join public.recurring_cohorts c on c.id=e.cohort_id
+              where c.group_id=$1`,
+            [old.group],
+          );
+
+          await expect(kit.ready(old)).resolves.toMatchObject({
+            had_final_date: true,
+          });
+        }));
+
+      it("leaves out an amount that would have started after the stop", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.started(A, [{ fund: A.fund, cents: 2500 }]);
+          await kit.changeAmount(old, 0, 9000);
+          await kit.stop(old);
+
+          await expect(amounts(old)).resolves.toEqual([2500]);
+        }));
+
+      it("takes an amount that a gift was still taken with before the stop was done", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.started(A, [{ fund: A.fund, cents: 2500 }]);
+          const start = await kit.changeAmount(old, 0, 9000);
+          const op = await kit.askStop(old);
+          await kit.paid(old, { start, cents: [9000] });
+          await kit.send(op, {
+            result: "succeeded",
+            providerObjectId: old.sub,
+            status: "canceled",
+          });
+
+          await expect(amounts(old)).resolves.toEqual([9000]);
+        }));
+
+      it("takes an amount whose day came before the donor stopped, without a gift", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.started(A, [{ fund: A.fund, cents: 2500 }]);
+          await kit.changeAmount(old, 0, 9000);
+          await kit.stop(old);
+          await kit.rows(
+            "update public.recurring_groups set cancel_at=cancel_at+interval '40 days', ended_at=ended_at+interval '40 days' where id=$1",
+            [old.group],
+          );
+
+          await expect(amounts(old)).resolves.toEqual([9000]);
+        }));
+
+      it("leaves out an amount change that failed", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.started(A, [{ fund: A.fund, cents: 2500 }]);
+          await kit.failedAmountChange(old, 9000);
+          await kit.stop(old);
+          await kit.rows(
+            "update public.recurring_groups set cancel_at=cancel_at+interval '40 days', ended_at=ended_at+interval '40 days' where id=$1",
+            [old.group],
+          );
+
+          await expect(amounts(old)).resolves.toEqual([2500]);
+        }));
+
+      it("gives no name for a destination that takes no new gift", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const hidden = await worker(db, A, "standard");
+          const fund = await wells(A);
+
+          const old = await kit.stopped(A, [
+            { fund, cents: 4000 },
+            { missionary: hidden, cents: 3500 },
+          ]);
+
+          await kit.rows(
+            "update public.parties set do_not_publish=true where id=(select party_id from public.missionaries where id=$1)",
+            [hidden],
+          );
+          await kit.rows(
+            "update public.funds set public_visibility='hidden' where id=$1",
+            [fund],
+          );
+
+          await expect(kit.ready(old)).resolves.toMatchObject({
+            destinations: [
+              { fund_id: fund, open: false, label: null },
+              { missionary_id: hidden, open: false, label: null },
+            ],
+          });
+        }));
+
+      it("answers every gift that is not the login's own as one that does not exist", () =>
+        inTx(db, async () => {
+          const { A, B } = await kit.world();
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+          const foreign = await kit.stopped(B, [{ fund: B.fund, cents: 2500 }]);
+          const neighbour = await kit.newGiver(A);
+
+          const unproven = await kit.stopped(A, [
+            { fund: A.fund, cents: 2500 },
+          ]);
+
+          await kit.rows(
+            "update public.recurring_groups set needs_proof=true where id=$1",
+            [unproven.group],
+          );
+
+          const neverPaid = await kit.signUp(
+            A,
+            [{ fund: A.fund, cents: 2500 }],
+            { giver: old.giver },
+          );
+
+          const nowhere = await kit.ask(randomUUID(), old.giver);
+          expect(nowhere).toMatchObject(UNAVAILABLE);
+
+          const others = [
+            await kit.ask(old.group, neighbour),
+            await kit.ask(foreign.group, old.giver),
+            await kit.ask(unproven.group, unproven.giver),
+            await kit.ask(neverPaid.group, old.giver),
+            await kit.ask(old.group, foreign.giver),
+          ];
+
+          for (const answer of others) {
+            expect(answer).toEqual(nowhere);
+          }
+        }));
+
+      it("answers nobody while the organization or the login is suspended", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+
+          await db.query("savepoint before_suspension");
+          await kit.rows(
+            "update authz.memberships set is_active=false, revoked_at=now() where id=$1",
+            [old.giver.assignment],
+          );
+          await expect(kit.ask(old.group, old.giver)).resolves.toMatchObject(
+            UNAVAILABLE,
+          );
+          await db.query("rollback to savepoint before_suspension");
+
+          await kit.rows(
+            "update public.tenants set status='suspended' where id=$1",
+            [A.tenant],
+          );
+          await expect(kit.ask(old.group, old.giver)).resolves.toMatchObject(
+            UNAVAILABLE,
+          );
+          await expect(kit.again(old)).resolves.toMatchObject({ ok: false });
+        }));
+
+      it("is for the server's checkout only", async () => {
+        const { rows } = await db.query(
+          `SELECT r.role, has_function_privilege(r.role,'public.recurring_restart_terms(uuid,jsonb)','EXECUTE') AS runs
+             FROM (VALUES ('anon'),('authenticated'),('service_role')) AS r(role)`,
+        );
+
+        expect(rows).toEqual([
+          { role: "anon", runs: false },
+          { role: "authenticated", runs: false },
+          { role: "service_role", runs: true },
+        ]);
+      });
+    });
+
+    describe("when it can be started again", () => {
+      const both = async (gift: OldGift) => ({
+        suggested: (await kit.suggested(gift)).state,
+        shown: (await donorGift(gift)).restart,
+        begun: await kit.again(gift),
+      });
+
+      it("offers nothing while the gift runs or its stop is not proven", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const gift = await kit.started(A, [{ fund: A.fund, cents: 2500 }]);
+
+          await expect(both(gift)).resolves.toMatchObject({
+            suggested: "running",
+            shown: "running",
+            begun: NOT_READY,
+          });
+
+          await kit.askStop(gift);
+          await expect(both(gift)).resolves.toMatchObject({
+            suggested: "stopping",
+            shown: "stopping",
+            begun: NOT_READY,
+          });
+        }));
+
+      it.each([
+        [
+          "an operation without an answer",
+          "update public.recurring_provider_ops set unknown_out=true, status='parked', park_reason='outcome_unknown' where group_id=$1 and request_kind='create_subscription'",
+        ],
+        [
+          "an operation that waits",
+          "update public.recurring_provider_ops set status='queued' where group_id=$1 and request_kind='create_subscription'",
+        ],
+        [
+          "a subscription the provider still keeps",
+          "update public.recurring_execution_legs set p_status='unpaid' where cohort_id=(select id from public.recurring_cohorts where group_id=$1)",
+        ],
+        [
+          "an account whose identity is in doubt",
+          "update public.recurring_cohorts set ctrl_state='quarantined' where group_id=$1",
+        ],
+      ])("offers nothing with %s", (_name, change) =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const gift = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+          await kit.rows(change, [gift.group]);
+
+          await expect(both(gift)).resolves.toMatchObject({
+            suggested: "unresolved",
+            shown: "unresolved",
+            begun: NOT_READY,
+          });
+        }),
+      );
+
+      it("is not held back by an operation that was never sent, or by an old unpaid gift", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const gift = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+          await kit.rows(
+            "update public.recurring_provider_ops set status='parked', park_reason='binding_disconnected' where group_id=$1 and request_kind='create_subscription'",
+            [gift.group],
+          );
+          await kit.rows(
+            "update public.recurring_invoices set invoice_status='payment_failed', paid_cents=0 where group_id=$1",
+            [gift.group],
+          );
+
+          await expect(both(gift)).resolves.toMatchObject({
+            suggested: "ready",
+            shown: "ready",
+            begun: { ok: true },
+          });
+        }));
+    });
+
+    describe("the new gift", () => {
+      it("follows the old one, which stays as it was", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+          const before = await kit.group(old.group);
+          const next = await kit.follow(old);
+
+          expect(next.sub).not.toBe(old.sub);
+          await expect(kit.group(next.group)).resolves.toMatchObject({
+            status: "active",
+            pred: old.group,
+            ops: 1,
+          });
+          await expect(kit.group(old.group)).resolves.toEqual(before);
+          expect(before).toMatchObject({ status: "cancelled", pred: null });
+        }));
+
+      it("keeps its link for good", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+          const other = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+          const next = await kit.follow(old);
+
+          for (const [group, pred] of [
+            [next.group, null],
+            [next.group, other.group],
+            [other.group, old.group],
+          ]) {
+            await db.query("SAVEPOINT sealed");
+            await expect(
+              db.query(
+                "UPDATE public.recurring_groups SET pred_group_id=$2 WHERE id=$1",
+                [group, pred],
+              ),
+            ).rejects.toMatchObject({ code: "23514" });
+            await db.query("ROLLBACK TO SAVEPOINT sealed");
+          }
+        }));
+
+      it("refuses a gift that is not the login's own, and a guest", () =>
+        inTx(db, async () => {
+          const { A, B } = await kit.world();
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+          const foreign = await kit.stopped(B, [{ fund: B.fund, cents: 2500 }]);
+          const neighbour = await kit.newGiver(A);
+
+          await expect(
+            kit.again(old, { giver: neighbour }),
+          ).resolves.toMatchObject(UNAVAILABLE);
+          await expect(
+            kit.again(
+              { ...old, group: foreign.group },
+              {
+                lines: [{ fund: A.fund, cents: 2500 }],
+              },
+            ),
+          ).resolves.toMatchObject(UNAVAILABLE);
+          await expect(
+            kit.again(
+              { ...old, group: randomUUID() },
+              {
+                lines: [{ fund: A.fund, cents: 2500 }],
+              },
+            ),
+          ).resolves.toMatchObject(UNAVAILABLE);
+
+          const guest = await asService(
+            db,
+            `select public.begin_recurring_gift(p_host => h.host, p_surface => 'website', p_key => 'guest-key',
+               p_lines => $1::jsonb, p_fee => 0, p_pm => 'card', p_anon => false, p_source => null,
+               p_contact => $2::jsonb, p_actor => null, p_site_id => null, p_cadence => 'monthly') as r
+               from (select $3::text as host) h`,
+            [
+              JSON.stringify([{ fund_id: A.fund, amount: 2500 }]),
+              JSON.stringify({
+                email: old.giver.email,
+                anchor_date: dayFrom(0),
+                restart: { group_id: old.group, known: [] },
+              }),
+              (await kit.admit(A)).site,
+            ],
+          );
+
+          expect(guest).toMatchObject(UNAVAILABLE);
+          await expect(kit.followers(old.group)).resolves.toEqual([]);
+        }));
+
+      it("answers a lost answer with the gift it began, and refuses the key for another one", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+
+          const other = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }], {
+            giver: old.giver,
+          });
+
+          const key = randomUUID();
+          const first = outcomeOf(await kit.again(old, { key }));
+          const second = outcomeOf(await kit.again(old, { key }));
+
+          expect(first.outcome).toBe("created");
+          expect(second).toMatchObject({
+            outcome: "replayed",
+            group_id: first.group_id,
+          });
+          await expect(kit.followers(old.group)).resolves.toHaveLength(1);
+          await expect(kit.again(other, { key })).resolves.toMatchObject({
+            ok: false,
+            message: "idempotency_key_reused",
+          });
+        }));
+
+      it("asks before a second gift to a destination that runs again", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const fund = await wells(A);
+
+          const old = await kit.stopped(A, [
+            { fund: A.fund, cents: 2500 },
+            { fund, cents: 1000 },
+          ]);
+
+          const first = [{ fund: A.fund, cents: 2500 }];
+          const next = await kit.follow(old, { lines: first });
+
+          await expect(kit.again(old, { lines: first })).resolves.toMatchObject(
+            EXISTS,
+          );
+          await expect(
+            kit.again(old, { lines: first, known: [randomUUID()] }),
+          ).resolves.toMatchObject(EXISTS);
+          await expect(
+            kit.again(old, { lines: [{ fund, cents: 1000 }] }),
+          ).resolves.toMatchObject({ ok: true });
+          await expect(
+            kit.again(old, { lines: first, known: [next.group] }),
+          ).resolves.toMatchObject({ ok: true });
+
+          await kit.stop(next);
+          await expect(kit.again(old, { lines: first })).resolves.toMatchObject(
+            { ok: true },
+          );
+        }));
+
+      it("counts a paid gift that the subscription did not report yet", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+          const next = await kit.follow(old);
+          await kit.rows(
+            "update public.recurring_groups set commitment_status='pending' where id=$1",
+            [next.group],
+          );
+
+          await expect(kit.again(old)).resolves.toMatchObject(EXISTS);
+        }));
+
+      it("is not held back by a gift that never got its first payment", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+
+          const waiting = await kit.signUp(A, [{ fund: A.fund, cents: 2500 }], {
+            giver: old.giver,
+            restart: { groupId: old.group, known: [] },
+          });
+
+          await expect(kit.ready(old)).resolves.toMatchObject({
+            restarted_as: [{ group_id: waiting.group, state: "unconfirmed" }],
+          });
+          await expect(kit.again(old)).resolves.toMatchObject({ ok: true });
+
+          await kit.rows(
+            "update public.recurring_groups set commitment_status='not_started' where pred_group_id=$1",
+            [old.group],
+          );
+          await expect(kit.ready(old)).resolves.toMatchObject({
+            restarted_as: [],
+          });
+        }));
+
+      it("refuses a closed destination as every new gift does", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const fund = await wells(A);
+          const old = await kit.stopped(A, [{ fund, cents: 2500 }]);
+          await kit.rows(
+            "update public.funds set public_visibility='hidden' where id=$1",
+            [fund],
+          );
+
+          await expect(kit.again(old)).resolves.toMatchObject({
+            ok: false,
+            code: "22023",
+            message: "target_not_found",
+          });
+        }));
+    });
+
+    describe("the history", () => {
+      it("shows the donor each gift from the other", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+
+          await expect(donorGift(old)).resolves.toMatchObject({
+            restart: "ready",
+            restart_of: null,
+            restarted_as: [],
+          });
+
+          const next = await kit.follow(old);
+
+          await expect(donorGift(old)).resolves.toMatchObject({
+            restarted_as: [
+              {
+                group_id: next.group,
+                started_on: dayFrom(0),
+                state: "running",
+              },
+            ],
+          });
+          await expect(donorGift(old, next.group)).resolves.toMatchObject({
+            restart: "running",
+            restart_of: { group_id: old.group, stopped_on: dayFrom(0) },
+            restarted_as: [],
+          });
+        }));
+
+      it("says when the new gift is not confirmed yet", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+          const begun = outcomeOf(await kit.again(old));
+
+          await expect(donorGift(old)).resolves.toMatchObject({
+            restarted_as: [{ group_id: begun.group_id, state: "unconfirmed" }],
+          });
+        }));
+
+      it("shows staff the link only between gifts whose giver they may see", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const old = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+          const next = await kit.follow(old, { anonymous: true });
+          const finance = await staffList(await staff(db, A, "finance"));
+
+          const others = await staffList(await staff(db, A, "development"));
+
+          const of = (rows: typeof finance, group: string) =>
+            requiredFixture(rows.find((row) => row.group_id === group));
+
+          expect(of(finance, old.group).restarted_as).toMatchObject([
+            { group_id: next.group, state: "running" },
+          ]);
+          expect(of(finance, next.group).restart_of).toMatchObject({
+            group_id: old.group,
+          });
+          expect(of(others, old.group).donor_id).not.toBeNull();
+          expect(of(others, old.group)).toMatchObject({
+            restart_of: null,
+            restarted_as: [],
+          });
+          expect(of(others, next.group)).toMatchObject({
+            donor_id: null,
+            restart_of: null,
+            restarted_as: [],
+          });
+        }));
+
+      it("gives the missionary two ordinary gifts and no link", () =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const recipient = await person(db, A, { link: true, worker: true });
+
+          const login = await member(
+            db,
+            A.tenant,
+            recipient.user,
+            "missionary",
+          );
+
+          const old = await kit.stopped(A, [
+            { missionary: requiredFixture(recipient.worker), cents: 2500 },
+          ]);
+
+          await kit.follow(old);
+
+          const answer = await asCaller(
+            db,
+            login,
+            "SELECT public.missionary_recurring_support($1,NULL,100) AS r",
+            [A.tenant],
+          );
+
+          const rows = z
+            .array(z.looseObject({ status: z.string() }))
+            .parse(readRow(answer.rows[0]).r);
+
+          expect(rows.map((row) => row.status).toSorted()).toEqual([
+            "active",
+            "cancelled",
+          ]);
+          expect(JSON.stringify(rows)).not.toMatch(/restart|group_id/);
+        }));
+    });
+
+    describe("with two connections", () => {
+      const other = new Client({ connectionString: ADMIN_URL });
+      const beside = restartKit(other);
+
+      beforeAll(async () => {
+        await other.connect();
+      });
+
+      afterAll(() => other.end());
+
+      async function committed<T>(work: () => Promise<T>) {
+        await db.query("BEGIN");
+
+        try {
+          const result = await work();
+          await db.query("COMMIT");
+
+          return result;
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
+      }
+
+      async function race<First, Second>(
+        first: () => Promise<First>,
+        second: () => Promise<Second>,
+      ) {
+        const waiter = await pidOf(other);
+        await db.query("BEGIN");
+        await other.query("BEGIN");
+
+        try {
+          const won = await first();
+          await role(db, null);
+          const pending = second();
+          const waited = await blockedBy(db, waiter);
+          await db.query("COMMIT");
+          const followed = await pending;
+          await other.query("COMMIT");
+
+          return { won, waited, followed };
+        } finally {
+          await db.query("ROLLBACK");
+          await other.query("ROLLBACK");
+        }
+      }
+
+      const canceled = (gift: OldGift) =>
+        ({
+          result: "succeeded",
+          providerObjectId: gift.sub,
+          status: "canceled",
+        }) as const;
+
+      it("waits for a late stop and then starts, or is refused before it", async () => {
+        const make = () =>
+          committed(async () => {
+            const { A } = await kit.world();
+            const gift = await kit.started(A, [{ fund: A.fund, cents: 2500 }]);
+            const op = await kit.askStop(gift);
+            const claimed = await claim(db, op);
+
+            return { gift, op, attempt: readInteger(claimed.attempt) };
+          });
+
+        const late = await make();
+
+        const after = await race(
+          () => report(db, late.op, late.attempt, canceled(late.gift)),
+          () => beside.again(late.gift),
+        );
+
+        expect(after).toMatchObject({ waited: true, followed: { ok: true } });
+
+        const early = await make();
+
+        const before = await race(
+          async () => {
+            await db.query("SAVEPOINT refused");
+            const answer = await kit.again(early.gift);
+
+            return answer;
+          },
+          () => report(other, early.op, early.attempt, canceled(early.gift)),
+        );
+
+        expect(before.won).toMatchObject(NOT_READY);
+        expect(before.followed).toMatchObject({ status: "linked" });
+        await expect(
+          committed(() => kit.group(early.gift.group)),
+        ).resolves.toMatchObject({ status: "cancelled" });
+      });
+
+      it("gives two tabs one gift", async () => {
+        const old = await committed(async () => {
+          const { A } = await kit.world();
+
+          return await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+        });
+
+        const key = randomUUID();
+
+        const result = await race(
+          () => kit.again(old, { key }),
+          () => beside.again(old, { key }),
+        );
+
+        expect(result.waited).toBe(true);
+        expect(outcomeOf(result.won).outcome).toBe("created");
+        expect(outcomeOf(result.followed)).toMatchObject({
+          outcome: "replayed",
+          group_id: outcomeOf(result.won).group_id,
+        });
+        await expect(
+          committed(() => kit.followers(old.group)),
+        ).resolves.toHaveLength(1);
+      });
+
+      it("sees the answer that is being recorded for the old gift's last operation", async () => {
+        const make = () =>
+          committed(async () => {
+            const { A } = await kit.world();
+            const gift = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+
+            const [op] = await kit.rows(
+              `insert into public.recurring_provider_ops
+                 (tenant_id,group_id,cohort_id,cohort_seq,binding_id,provider_account_id,livemode,request_kind,
+                  idem_key,req_params,req_digest,status,attempts,max_attempts,next_at,unknown_out)
+               select tenant_id,group_id,cohort_id,cohort_seq+10,binding_id,provider_account_id,livemode,'disable_invoice_auto_advance',
+                      'rec:'||group_id||':late',jsonb_build_object('invoice_id',$2::text),req_digest,'queued',0,8,now(),false
+                 from public.recurring_provider_ops where group_id=$1 and request_kind='create_subscription'
+               returning id`,
+              [gift.group, gift.firstInvoice],
+            );
+
+            const id = readText(readRow(op).id);
+            const claimed = await claim(db, id);
+
+            return { gift, op: id, attempt: readInteger(claimed.attempt) };
+          });
+
+        const known = await make();
+
+        const answered = await race(
+          () =>
+            report(db, known.op, known.attempt, {
+              result: "succeeded",
+              providerObjectId: known.gift.firstInvoice,
+            }),
+          () => beside.again(known.gift),
+        );
+
+        expect(answered).toMatchObject({
+          waited: true,
+          followed: { ok: true },
+        });
+
+        const unknown = await make();
+
+        const lost = await race(
+          () =>
+            report(db, unknown.op, unknown.attempt, {
+              result: "unknown",
+              errorCode: "stripe_unconfirmed",
+            }),
+          () => beside.again(unknown.gift),
+        );
+
+        expect(lost).toMatchObject({ waited: true, followed: NOT_READY });
+      });
+
+      it("counts a gift that got its first payment meanwhile", async () => {
+        const { old, next } = await committed(async () => {
+          const { A } = await kit.world();
+          const gift = await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+
+          return {
+            old: gift,
+            next: await kit.signUp(A, [{ fund: A.fund, cents: 2500 }], {
+              giver: gift.giver,
+              restart: { groupId: gift.group, known: [] },
+            }),
+          };
+        });
+
+        await committed(() => kit.paid(next, { start: 1_800_000_000 + DAY }));
+        await expect(committed(() => kit.again(old))).resolves.toMatchObject(
+          EXISTS,
+        );
+      });
+    });
+  },
+);
