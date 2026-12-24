@@ -277,4 +277,6 @@ GRANT EXECUTE ON FUNCTION public.missionary_named_partners(uuid[]) TO authentica
 COMMENT ON FUNCTION public.missionary_named_partners(uuid[]) IS
   'AL-2671: of the partners asked about, name, email and picture of those named to the calling missionary.';
 
+NOTIFY pgrst, 'reload schema';
+
 COMMIT;
