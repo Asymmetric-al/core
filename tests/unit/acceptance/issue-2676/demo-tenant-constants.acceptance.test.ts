@@ -36,8 +36,7 @@ function isRecordOrSchema(path: string): boolean {
     path.startsWith("docs/") ||
     path.endsWith(".md") ||
     path.startsWith("supabase/migrations/") ||
-    path === "supabase/seed.sql" ||
-    path === "supabase/schema.sql"
+    path === "supabase/seed.sql"
   );
 }
 

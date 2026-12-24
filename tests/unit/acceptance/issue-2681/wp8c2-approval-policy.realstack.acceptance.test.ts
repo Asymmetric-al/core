@@ -661,7 +661,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      expect(entries.rowCount).toBe(8);
+      expect(entries.rowCount).toBe(9);
 
       for (const row of readRows(entries.rows)) {
         expect(row).toMatchObject({

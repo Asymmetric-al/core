@@ -66,6 +66,17 @@ describe.skipIf(!ADMIN_URL)(
             and has_schema_privilege($1, n.oid, 'usage')
             and has_any_column_privilege($1, c.oid, 'select')`;
 
+    const MATCHING_COLUMN = `a.attnum > 0 and not a.attisdropped
+            and (a.attname ~ $2 or a.atttypid in ('json'::regtype, 'jsonb'::regtype))`;
+
+    const matchingColumnsOf = async (table: string) =>
+      await names(
+        `select a.attname as name from pg_attribute a
+          where a.attrelid = $3::regclass and ${MATCHING_COLUMN}
+            and has_column_privilege($1, a.attrelid, a.attnum, 'select')`,
+        ["authenticated", MONEY_OR_MEDIA_COLUMN, `public.${table}`],
+      );
+
     const tablesOfAVisitor = async () =>
       await names(
         `select n.nspname || '.' || c.relname as name
@@ -84,10 +95,7 @@ describe.skipIf(!ADMIN_URL)(
                           where f.contype = 'f' and f.conrelid = c.oid
                             and f.confrelid = any (${RECORDS}))
               or exists (select 1 from pg_attribute a
-                          where a.attrelid = c.oid and a.attnum > 0
-                            and not a.attisdropped
-                            and (a.attname ~ $2
-                              or a.atttypid in ('json'::regtype, 'jsonb'::regtype))))`,
+                          where a.attrelid = c.oid and ${MATCHING_COLUMN}))`,
         ["authenticated", MONEY_OR_MEDIA_COLUMN],
       );
 
@@ -129,6 +137,15 @@ describe.skipIf(!ADMIN_URL)(
         ].toSorted(),
       );
     });
+
+    it.each(Object.entries(NOT_A_GIFT_OR_A_PRIVATE_IMAGE))(
+      "public.%s shows a signed-in person only the columns of money, of an address or of JSON that its entry names",
+      async (table, { columns }: { readonly columns: readonly string[] }) => {
+        await expect(matchingColumnsOf(table)).resolves.toEqual(
+          columns.toSorted(),
+        );
+      },
+    );
 
     it("gives a signed-out visitor no table at all but the list of currencies", async () => {
       await expect(tablesOfAVisitor()).resolves.toEqual(
