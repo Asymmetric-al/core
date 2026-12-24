@@ -73,7 +73,13 @@ const rowsSchema = problemsSchema.extend({
   group: z.enum(REVIEW_GROUPS),
   reason: z.enum(MATCH_REASONS).optional(),
   problem: z.enum(PROBLEM_CODES).optional(),
-  search: z.string().trim().min(1).max(200).optional(),
+  search: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .refine((word) => !word.includes("\0"))
+    .optional(),
 });
 
 const fileStartSchema = z.strictObject({
