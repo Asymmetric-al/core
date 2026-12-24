@@ -157,7 +157,9 @@ export function loopbackEndpoint(option: string, address: string) {
     );
   }
 
-  return address;
+  const { origin, pathname } = new URL(address);
+
+  return `${origin}${pathname.replace(/\/+$/, "")}`;
 }
 
 const PROXY_VARIABLES = [

@@ -858,6 +858,62 @@ describe("restore", () => {
     expect(held.has(other)).toBe(true);
   });
 
+  it.each([
+    ["other bytes", "receipT", { restored: 0, present: 0 }, ["other bytes"]],
+    ["the right bytes", "receipt", { restored: 0, present: 1 }, []],
+  ])(
+    "does not replace a file whose first read failed when the second gives %s",
+    async (_name, text, counts, reasons) => {
+      const w = world();
+      const key = `${TENANT}/r.pdf`;
+      w.file("gift-files", key, "receipt");
+      await runCopy(w.input);
+      const { held, lostBytes, target } = w.bucket("gift-files");
+      held.set(key, { bytes: bytesOf(text), contentType: "image/png" });
+      lostBytes.add(key);
+      const { read } = target;
+
+      target.read = async (asked) => {
+        const answer = await read(asked);
+        lostBytes.delete(asked);
+
+        return answer;
+      };
+
+      const outcome = await runRestore(w.input);
+      expect(outcome).toMatchObject(counts);
+      expect(outcome.failures).toEqual(
+        reasons.map((reason) => expect.stringContaining(reason)),
+      );
+      expect(w.bucket("gift-files").text(key)).toBe(text);
+    },
+  );
+
+  it("does not repair the metadata of a file that can no longer be read", async () => {
+    const w = world();
+    const key = `${TENANT}/r.pdf`;
+    w.file("gift-files", key, "receipt");
+    const { held, lostBytes, target } = w.bucket("gift-files");
+    const good = held.get(key);
+    assert.isDefined(good);
+    good.metadata = { receiptProjection: "abc" };
+    await runCopy(w.input);
+    held.set(key, { ...good, metadata: null });
+    const { read } = target;
+
+    target.read = async (asked) => {
+      const answer = await read(asked);
+      lostBytes.add(asked);
+
+      return answer;
+    };
+
+    const outcome = await runRestore(w.input);
+    expect(outcome.repaired).toBe(0);
+    expect(outcome.failures).toEqual([expect.stringContaining(key)]);
+    expect(held.get(key)?.metadata).toBeNull();
+  });
+
   it("repairs missing metadata, and never replaces other metadata", async () => {
     const w = world();
     const key = `${TENANT}/r.pdf`;
@@ -1080,7 +1136,7 @@ describe("the S3 store", () => {
     ]);
 
     const target = createTargetStore(
-      { url: "http://127.0.0.1:1/", serviceKey: "key", bucket: "bucket" },
+      { url: "http://127.0.0.1:1", serviceKey: "key", bucket: "bucket" },
       send,
     );
 
@@ -1142,8 +1198,15 @@ describe("the S3 store", () => {
     ).not.toThrow();
   });
 
-  it("takes an address on this machine", () => {
+  it("takes an address on this machine, and reads one address however it is written", () => {
     const address = "http://127.0.0.1:54321/storage/v1/s3";
-    expect(loopbackEndpoint("--copy-endpoint", address)).toBe(address);
+
+    for (const written of [address, `${address}/`, `${address}//`]) {
+      expect(loopbackEndpoint("--copy-endpoint", written)).toBe(address);
+    }
+
+    expect(loopbackEndpoint("--target-url", "HTTP://LOCALHOST:80/")).toBe(
+      "http://localhost",
+    );
   });
 });
