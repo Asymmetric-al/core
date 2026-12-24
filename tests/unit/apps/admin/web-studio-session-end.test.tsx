@@ -358,8 +358,8 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
     expect(titles()).toEqual(["One"]);
     expect(
       JSON.stringify([
-        { ...window.localStorage },
-        { ...window.sessionStorage },
+        Object.entries(window.localStorage),
+        Object.entries(window.sessionStorage),
       ]),
     ).not.toContain("Typed in the wait");
   });
