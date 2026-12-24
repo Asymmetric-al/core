@@ -271,6 +271,14 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
     }),
+    "private.accounting_coverage_units": () => ({
+      disposition: "included",
+      covered_by_ordinal: 1,
+    }),
+    "private.accounting_effect_lines": ({ cents }) => ({
+      account_role: "processor_clearing",
+      debit_amount: cents,
+    }),
     "private.accounting_policy_versions": ({ marker }) => {
       const content = JSON.stringify({ choices: {}, note: `${marker} rules` });
 
@@ -279,6 +287,20 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         replaces_version: 0,
         content,
         content_sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    },
+    "private.accounting_posting_intents": ({ marker, cents }) => {
+      const content = JSON.stringify({ lines: [`${marker} effect line`] });
+      const digest = createHash("sha256").update(content).digest("hex");
+
+      return {
+        amount: cents,
+        intent_content: content,
+        intent_sha256: digest,
+        effect_content: content,
+        effect_sha256: digest,
+        coverage_content: content,
+        coverage_sha256: digest,
       };
     },
     "private.accounting_source_readiness_changes": ({ marker }) => ({
