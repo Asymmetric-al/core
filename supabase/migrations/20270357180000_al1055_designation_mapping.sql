@@ -878,7 +878,6 @@ BEGIN
          AND f.legal_entity_id = v_entity
          AND f.missionary_id IS NULL
          AND f.fund_kind NOT IN ('missionary', 'system')
-         AND NOT f.is_reserved_fee_cover
          AND (f.is_active IS TRUE OR EXISTS (
            SELECT 1 FROM private.accounting_mapping_assignments AS a
             WHERE a.tenant_id = v_ctx.tenant_id
@@ -1124,8 +1123,7 @@ BEGIN
               AND f.legal_entity_id = v_entity
               AND f.id = c.fund_id
               AND f.missionary_id IS NULL
-              AND f.fund_kind NOT IN ('missionary', 'system')
-              AND NOT f.is_reserved_fee_cover)
+              AND f.fund_kind NOT IN ('missionary', 'system'))
     ) THEN 'fund_not_allowed'
     WHEN EXISTS (
       SELECT 1
