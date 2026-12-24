@@ -42,6 +42,8 @@ const ARGUMENTS = {
   ],
   consume_accounting_connection: [
     "p_tenant_id",
+    "p_provider",
+    "p_environment",
     "p_state_sha256",
     "p_correlation_id",
   ],
@@ -182,7 +184,19 @@ export function connectionServiceFor(
   );
 }
 
-export async function letBooksConnect(db: Client, allowed: boolean) {
+const SESSION_SWITCH = "al1047.may_connect";
+
+const ANSWERS = {
+  yes: "TRUE",
+  no: "FALSE",
+  in_told_sessions: `pg_catalog.current_setting('${SESSION_SWITCH}', TRUE) IS NOT DISTINCT FROM 'yes'`,
+};
+
+export async function tellSession(db: Client) {
+  await db.query("SELECT set_config($1, 'yes', false)", [SESSION_SWITCH]);
+}
+
+export async function letBooksConnect(db: Client, to: keyof typeof ANSWERS) {
   await role(db, null);
 
   const { source } = readRow(
@@ -193,14 +207,13 @@ export async function letBooksConnect(db: Client, allowed: boolean) {
     ).rows[0],
   );
 
-  const [from, to] = allowed
-    ? ["SELECT FALSE", "SELECT TRUE"]
-    : ["SELECT TRUE", "SELECT FALSE"];
+  const changed = readText(source).replace(
+    /^\s*SELECT .*;$/mu,
+    `  SELECT ${ANSWERS[to]};`,
+  );
 
-  const changed = readText(source).replace(from, to);
-
-  if (changed === source) {
-    throw new Error(`Expected the switch to say ${from}`);
+  if (!changed.includes(ANSWERS[to])) {
+    throw new Error("Expected a switch with one answer");
   }
 
   await db.query(changed);

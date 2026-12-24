@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   GET as UNCONFIGURED_GET,
@@ -21,6 +22,7 @@ import {
   staffRpc,
 } from "../../packages/api/admin/staff-requests";
 import { callerOf } from "../issue-1041/accounting-doorway-harness";
+import { startedOrg } from "../issue-1041/accounting-policy-harness";
 import { ADMIN_URL, inTx } from "../issue-2681/wp8a-rest2a-harness";
 import {
   EVERYTHING,
@@ -35,6 +37,11 @@ import type { SignedIn, World } from "./connection-harness";
 import type { FakeIntuit } from "./fake-intuit";
 
 const ORIGIN = "https://admin.example.test";
+
+const assignmentsSchema = z.array(z.record(z.string(), z.json()));
+
+const isAssignments = (asked: Parameters<typeof fetch>) =>
+  new Request(...asked).url.endsWith("/rest/v1/rpc/current_user_assignments");
 
 const ROUTE = `${ORIGIN}/api/admin/accounting/connection`;
 
@@ -105,7 +112,7 @@ describe.skipIf(!ADMIN_URL)(
     const inWorld = async (run: (world: World) => Promise<void>) => {
       await inTx(db, async () => {
         const world = await connectionWorld(db);
-        await letBooksConnect(db, true);
+        await letBooksConnect(db, "yes");
         ({ signedIn, intuit } = world);
         caller.select(callerOf(world.finance, "finance"));
         await run(world);
@@ -197,6 +204,45 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("/accounting?connect=wrong_session");
         expect(scopedClient).not.toHaveBeenCalled();
         expect(world.intuit.calls).toEqual([]);
+      });
+    });
+
+    it("returns to the assignment that began, for a person who has two", async () => {
+      await inWorld(async (world) => {
+        const other = await startedOrg(db);
+        const realm = world.intuit.addCompany({ name: "Hope Mission" });
+        const { authorizationUrl, cookie } = await beginSignIn();
+        const answer = world.intuit.allow(authorizationUrl, realm);
+        const only = globalThis.fetch;
+
+        vi.stubGlobal("fetch", async (...asked: Parameters<typeof fetch>) => {
+          const response = await only(...asked);
+
+          if (isAssignments(asked)) {
+            const [began] = assignmentsSchema.parse(await response.json());
+
+            return Response.json([
+              {
+                ...began,
+                id: other.finance.assignment,
+                tenant_id: other.tenant,
+              },
+              began,
+            ]);
+          }
+
+          return response;
+        });
+
+        expect(locationOf(await routes.CALLBACK(returning(answer)))).toBe(
+          "/accounting?connect=wrong_session",
+        );
+        expect(world.intuit.calls).toEqual([]);
+        expect(
+          locationOf(
+            await routes.CALLBACK(returning(answer, cookie.split(";")[0])),
+          ),
+        ).toBe(`/${world.tenant}~finance/accounting?connect=review`);
       });
     });
 

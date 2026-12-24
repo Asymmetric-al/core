@@ -265,6 +265,76 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     expect(delivered).not.toContain(company);
   });
 
+  it.each([
+    ["live", "https://quickbooks.api.intuit.com"],
+    ["test", "https://sandbox-quickbooks.api.intuit.com"],
+  ])(
+    "takes the company ID out of every address of a %s QuickBooks company (AL-1047)",
+    async (_label, origin) => {
+      const company = String(
+        9_130_350_000_000_000 + Math.floor(Math.random() * 1e9),
+      );
+
+      const addresses = [
+        `${origin}/v3/company/${company}/companyinfo/${company}`,
+        `${origin}/v3/company/${company}/preferences`,
+      ].flatMap((address) => [
+        address,
+        encodeURIComponent(address),
+        encodeURIComponent(encodeURIComponent(address)),
+      ]);
+
+      const crumbs = addresses.map((url) => ({
+        type: "http",
+        category: "fetch",
+        data: { method: "GET", url, status_code: 503 },
+      }));
+
+      const span = { trace_id: "0".repeat(32), span_id: "0".repeat(16) };
+
+      Sentry.captureEvent({
+        message: `local company fixture ${addresses.join(" ")}`,
+        breadcrumbs: crumbs,
+      });
+      Sentry.captureEvent({
+        type: "transaction",
+        transaction: "GET /api/fixture",
+        start_timestamp: 1,
+        timestamp: 2,
+        contexts: { trace: span },
+        breadcrumbs: crumbs,
+        spans: addresses.map((url) => ({
+          ...span,
+          start_timestamp: 1,
+          timestamp: 2,
+          op: "http.client",
+          description: `GET ${url}`,
+          data: {
+            "http.url": url,
+            "url.full": url,
+            "url.path": url.slice(url.indexOf("v3") - 1),
+          },
+        })),
+      });
+      Sentry.captureRequestError(
+        new Error(`local company fixture ${addresses[0]}`),
+        { method: "GET", path: "/reports", headers: {} },
+        { routerKind: "App Router", routePath: "/reports", routeType: "route" },
+      );
+      await Sentry.flush(1000);
+
+      const delivered = JSON.stringify(envelopes);
+      expect(delivered).toContain('"type":"transaction"');
+      expect(delivered).toContain(
+        `${origin}/v3/company/[Filtered]/companyinfo/[Filtered]`,
+      );
+      expect(delivered).toContain(
+        `${origin}/v3/company/[Filtered]/preferences`,
+      );
+      expect(delivered).not.toContain(company);
+    },
+  );
+
   it("keeps a code and a state in the address of any other page", async () => {
     Sentry.captureEvent({
       message: "local list fixture",

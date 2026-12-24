@@ -2,6 +2,12 @@
 -- only; the migration runner never applies it. Run it only while that migration
 -- is the newest applied and after the application that calls these functions is
 -- rolled back. It refuses while any attempt, grant or connection exists.
+--
+-- Run it in a quiet period. Dropping the foreign keys of these tables takes
+-- ACCESS EXCLUSIVE on public.tenants, public.accounting_roots and
+-- private.accounting_destinations until this commits. While it waits for those
+-- locks (5 seconds at most) and while it holds them, every read of
+-- public.tenants waits behind it, giving included.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -24,14 +30,14 @@ $$;
 DROP FUNCTION public.confirm_accounting_connection(UUID, UUID, UUID, UUID, UUID);
 DROP FUNCTION public.reject_accounting_connection(UUID, UUID, TEXT, UUID);
 DROP FUNCTION public.stage_accounting_connection(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, UUID);
-DROP FUNCTION public.consume_accounting_connection(UUID, TEXT, UUID);
+DROP FUNCTION public.consume_accounting_connection(UUID, TEXT, TEXT, TEXT, UUID);
 DROP FUNCTION public.begin_accounting_connection(UUID, UUID, TEXT, TEXT, TEXT[], TEXT, UUID);
 DROP FUNCTION public.read_accounting_connection(UUID, UUID);
 SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.confirm_accounting_connection(UUID, UUID, UUID, UUID, UUID);
 DROP FUNCTION tenant_guard.reject_accounting_connection(UUID, UUID, TEXT, UUID);
 DROP FUNCTION tenant_guard.stage_accounting_connection(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TIMESTAMPTZ, TIMESTAMPTZ, TIMESTAMPTZ, UUID);
-DROP FUNCTION tenant_guard.consume_accounting_connection(UUID, TEXT, UUID);
+DROP FUNCTION tenant_guard.consume_accounting_connection(UUID, TEXT, TEXT, TEXT, UUID);
 DROP FUNCTION tenant_guard.begin_accounting_connection(UUID, UUID, TEXT, TEXT, TEXT[], TEXT, UUID);
 DROP FUNCTION tenant_guard.read_accounting_connection(UUID, UUID);
 RESET ROLE;

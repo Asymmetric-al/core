@@ -53,6 +53,13 @@ const QUICKBOOKS_ADDRESS_PATTERN = new RegExp(
   "gi",
 );
 
+const QUICKBOOKS_COMPANY_PATTERN = new RegExp(
+  `((?:${plainOrPercentEncoded("v3/company/")}|${plainOrPercentEncoded(
+    "companyinfo/",
+  )}))(?:[0-9]|%(?:25)*3[0-9])+`,
+  "gi",
+);
+
 const QUERY_KEYS: ReadonlySet<string> = new Set([
   "query_string",
   "http.query",
@@ -135,12 +142,14 @@ function scrubCareWorkerFromUrl(value: string): string {
   return value.replaceAll(CARE_WORKER_ADDRESS_PATTERN, "$1[Filtered]");
 }
 
-function scrubQuickBooksSignIn(value: string): string {
-  return value.replaceAll(QUICKBOOKS_ADDRESS_PATTERN, "$1$2");
+function scrubQuickBooksAddresses(value: string): string {
+  return value
+    .replaceAll(QUICKBOOKS_ADDRESS_PATTERN, "$1$2")
+    .replaceAll(QUICKBOOKS_COMPANY_PATTERN, "$1[Filtered]");
 }
 
 function scrubText(value: string): string {
-  return scrubQuickBooksSignIn(
+  return scrubQuickBooksAddresses(
     scrubCareWorkerFromUrl(
       scrubClientSecrets(scrubInviteFragmentFromUrl(value)),
     ),

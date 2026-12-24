@@ -6,8 +6,14 @@
 --    the state, never the state, and names the person, their assignment and
 --    session, the Legal Entity, provider, environment, scopes and setup
 --    revision it was started for. It is working state, not history: its row
---    changes, and the encrypted credentials leave it as soon as it ends. The
---    history of an attempt is in public.audit_logs, which Core only adds to.
+--    changes. The encrypted credentials leave it when a command ends it:
+--    confirming ends it, and ends every other open attempt of a Legal Entity
+--    that has its books by then; the same person beginning again ends it too.
+--    One that only runs out can't be used any more, but keeps its encrypted
+--    credentials until somebody of the organization next begins, also when
+--    that is then refused because connecting is off or the books exist. No job
+--    clears it yet (#1049). The history of an attempt is in public.audit_logs,
+--    which Core only adds to.
 -- 2. private.accounting_provider_grants and
 --    private.accounting_grant_credentials: the authorization a provider gave,
 --    and its encrypted credentials by generation. Refresh (#1049) adds a
@@ -25,7 +31,9 @@
 --    typed into a request. The slice that opens the connection settles that,
 --    and replaces this function.
 -- 5. Five human commands and one reader, with their public wrappers. Beginning
---    needs a fresh identity proof. Every later step checks the live assignment,
+--    needs a fresh identity proof, and takes no scopes but the ones Core asks
+--    that provider for. The return names the provider and environment the
+--    server runs with, and ends an attempt that was begun for another. Every later step checks the live assignment,
 --    its permission, the Legal Entity, the person, the session and the setup
 --    revision again. Only confirm_accounting_connection writes a destination, a
 --    grant or a connection, and it writes all of them or none.
@@ -34,7 +42,8 @@
 --
 -- Locks. A command locks, in this order: the tenant row FOR SHARE, the caller's
 -- assignment FOR SHARE, the advisory lock accounting_books:<tenant> (begin and
--- confirm only, as #3702 does), then the attempt. Two organizations that confirm
+-- confirm only, as #3702 does), then the attempt, and last the other attempts it
+-- ends. Two organizations that confirm
 -- one company at once meet at the unique index: the second waits for the first
 -- and is refused. No command waits for the provider: the calls to it are made
 -- between commands.
@@ -90,6 +99,9 @@ CREATE TABLE private.accounting_connection_attempts (
   PRIMARY KEY (tenant_id, id),
   CONSTRAINT accounting_connection_attempts_state_key UNIQUE (tenant_id, state_sha256),
   CONSTRAINT accounting_connection_attempts_grant_key UNIQUE (tenant_id, grant_id),
+  CONSTRAINT accounting_connection_attempts_external_id_check CHECK (
+    provider <> 'quickbooks_online' OR external_id ~ '^[1-9][0-9]{0,19}$'
+  ),
   CONSTRAINT accounting_connection_attempts_consumed_check CHECK (
     CASE WHEN status IN ('consumed', 'review', 'connected') THEN consumed_at IS NOT NULL
          WHEN status = 'started' THEN consumed_at IS NULL
@@ -228,6 +240,9 @@ CREATE TABLE private.accounting_destination_connections (
   ended_at TIMESTAMPTZ,
   command_id UUID NOT NULL,
   PRIMARY KEY (tenant_id, id),
+  CONSTRAINT accounting_destination_connections_quickbooks_id_check CHECK (
+    provider <> 'quickbooks_online' OR external_id ~ '^[1-9][0-9]{0,19}$'
+  ),
   CONSTRAINT accounting_destination_connections_command_key UNIQUE (tenant_id, command_id),
   CONSTRAINT accounting_destination_connections_attempt_key UNIQUE (tenant_id, attempt_id),
   CONSTRAINT accounting_destination_connections_destination_key
@@ -456,10 +471,25 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  IF p_scopes IS DISTINCT FROM (
+    CASE p_provider
+      WHEN 'quickbooks_online' THEN ARRAY['com.intuit.quickbooks.accounting']
+    END
+  ) THEN
+    RAISE EXCEPTION 'accounting_connection_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'accounting.manage_setup');
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended('accounting_books:' || v_ctx.tenant_id::TEXT, 0)
   );
+
+  UPDATE private.accounting_connection_attempts AS t
+     SET status = 'superseded', sealed_credentials = NULL
+   WHERE t.tenant_id = v_ctx.tenant_id
+     AND t.status IN ('started', 'consumed', 'review')
+     AND t.expires_at <= pg_catalog.clock_timestamp();
 
   SELECT e.legal_entity_id, e.problem
     INTO v_entity, v_problem
@@ -494,8 +524,8 @@ BEGIN
      SET status = 'superseded', sealed_credentials = NULL
    WHERE t.tenant_id = v_ctx.tenant_id
      AND t.status IN ('started', 'consumed', 'review')
-     AND (t.expires_at <= v_now
-          OR (t.legal_entity_id = v_entity AND t.started_by = v_ctx.actor_id));
+     AND t.legal_entity_id = v_entity
+     AND t.started_by = v_ctx.actor_id;
 
   INSERT INTO private.accounting_connection_attempts (
     tenant_id, id, legal_entity_id, provider, environment, scopes, setup_revision,
@@ -536,6 +566,8 @@ GRANT EXECUTE ON FUNCTION tenant_guard.begin_accounting_connection(UUID, UUID, T
 
 CREATE FUNCTION tenant_guard.consume_accounting_connection(
   p_tenant_id UUID,
+  p_provider TEXT,
+  p_environment TEXT,
   p_state_sha256 TEXT,
   p_correlation_id UUID
 )
@@ -558,7 +590,9 @@ BEGIN
       USING ERRCODE = '25001';
   END IF;
 
-  IF p_state_sha256 IS NULL
+  IF p_provider IS NULL
+     OR p_environment IS NULL
+     OR p_state_sha256 IS NULL
      OR p_correlation_id IS NULL THEN
     RAISE EXCEPTION 'accounting_connection_invalid'
       USING ERRCODE = '22023';
@@ -595,6 +629,27 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
   END IF;
 
+  IF v_attempt.provider <> p_provider OR v_attempt.environment <> p_environment THEN
+    UPDATE private.accounting_connection_attempts AS t
+       SET status = 'failed'
+     WHERE t.tenant_id = v_ctx.tenant_id AND t.id = v_attempt.id;
+
+    INSERT INTO public.audit_logs (
+      tenant_id, user_id, action, resource_type, resource_id, details
+    )
+    VALUES (
+      v_ctx.tenant_id, v_ctx.actor_id, 'accounting_connection_rejected', 'legal_entity', v_entity::TEXT,
+      pg_catalog.jsonb_build_object(
+        'assignment_id', v_ctx.assignment_id,
+        'attempt_id', v_attempt.id,
+        'reason', 'wrong_scope',
+        'correlation_id', p_correlation_id
+      )
+    );
+
+    RETURN pg_catalog.jsonb_build_object('outcome', 'wrong_scope');
+  END IF;
+
   UPDATE private.accounting_connection_attempts AS t
      SET status = 'consumed', consumed_at = pg_catalog.clock_timestamp()
    WHERE t.tenant_id = v_ctx.tenant_id AND t.id = v_attempt.id;
@@ -602,16 +657,14 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'applied',
     'attempt_id', v_attempt.id,
-    'grant_id', v_attempt.grant_id,
-    'provider', v_attempt.provider,
-    'environment', v_attempt.environment
+    'grant_id', v_attempt.grant_id
   );
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.consume_accounting_connection(UUID, TEXT, UUID)
+REVOKE ALL ON FUNCTION tenant_guard.consume_accounting_connection(UUID, TEXT, TEXT, TEXT, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.consume_accounting_connection(UUID, TEXT, UUID)
+GRANT EXECUTE ON FUNCTION tenant_guard.consume_accounting_connection(UUID, TEXT, TEXT, TEXT, UUID)
   TO authenticated;
 
 CREATE FUNCTION tenant_guard.stage_accounting_connection(
@@ -913,6 +966,13 @@ BEGIN
   v_problem := private.accounting_attempt_problem(
     v_attempt, v_ctx.actor_id, v_ctx.assignment_id, 'review');
 
+  IF v_problem = 'expired'
+     AND (SELECT b.state FROM private.accounting_books_state(v_ctx.tenant_id, v_entity) AS b)
+         <> 'not_managed' THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'destination_conflict', 'reason', 'books_exist');
+  END IF;
+
   IF v_problem IS NOT NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
   END IF;
@@ -977,6 +1037,14 @@ BEGIN
      SET status = CASE WHEN v_problem IS NULL THEN 'connected' ELSE 'failed' END,
          sealed_credentials = NULL
    WHERE t.tenant_id = v_ctx.tenant_id AND t.id = v_attempt.id;
+
+  IF v_problem IS DISTINCT FROM 'company_not_available' THEN
+    UPDATE private.accounting_connection_attempts AS t
+       SET status = 'superseded', sealed_credentials = NULL
+     WHERE t.tenant_id = v_ctx.tenant_id
+       AND t.legal_entity_id = v_entity
+       AND t.status IN ('started', 'consumed', 'review');
+  END IF;
 
   INSERT INTO public.audit_logs (
     tenant_id, user_id, action, resource_type, resource_id, details
@@ -1067,6 +1135,8 @@ GRANT EXECUTE ON FUNCTION public.begin_accounting_connection(UUID, UUID, TEXT, T
 
 CREATE FUNCTION public.consume_accounting_connection(
   p_tenant_id UUID,
+  p_provider TEXT,
+  p_environment TEXT,
   p_state_sha256 TEXT,
   p_correlation_id UUID
 )
@@ -1077,14 +1147,14 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT tenant_guard.consume_accounting_connection(
-    p_tenant_id, p_state_sha256, p_correlation_id
+    p_tenant_id, p_provider, p_environment, p_state_sha256, p_correlation_id
   );
 $$;
 
-ALTER FUNCTION public.consume_accounting_connection(UUID, TEXT, UUID) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.consume_accounting_connection(UUID, TEXT, UUID)
+ALTER FUNCTION public.consume_accounting_connection(UUID, TEXT, TEXT, TEXT, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.consume_accounting_connection(UUID, TEXT, TEXT, TEXT, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.consume_accounting_connection(UUID, TEXT, UUID)
+GRANT EXECUTE ON FUNCTION public.consume_accounting_connection(UUID, TEXT, TEXT, TEXT, UUID)
   TO authenticated;
 
 CREATE FUNCTION public.stage_accounting_connection(

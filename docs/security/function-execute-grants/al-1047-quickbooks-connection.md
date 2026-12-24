@@ -6,13 +6,13 @@
 | `private.outside_books_can_connect(uuid, uuid)`                                                                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.read_accounting_connection(uuid, uuid)`                                                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.begin_accounting_connection(uuid, uuid, text, text, text[], text, uuid)`                                                  | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.consume_accounting_connection(uuid, text, uuid)`                                                                          | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.consume_accounting_connection(uuid, text, text, text, uuid)`                                                              | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.stage_accounting_connection(uuid, uuid, text, text, text, text, text, text, timestamptz, timestamptz, timestamptz, uuid)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.reject_accounting_connection(uuid, uuid, text, uuid)`                                                                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.confirm_accounting_connection(uuid, uuid, uuid, uuid, uuid)`                                                              | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `public.read_accounting_connection(uuid, uuid)`                                                                                         | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.begin_accounting_connection(uuid, uuid, text, text, text[], text, uuid)`                                                        | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.consume_accounting_connection(uuid, text, uuid)`                                                                                | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.consume_accounting_connection(uuid, text, text, text, uuid)`                                                                    | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.stage_accounting_connection(uuid, uuid, text, text, text, text, text, text, timestamptz, timestamptz, timestamptz, uuid)`       | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.reject_accounting_connection(uuid, uuid, text, uuid)`                                                                           | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.confirm_accounting_connection(uuid, uuid, uuid, uuid, uuid)`                                                                    | INVOKER  | `postgres` (owner), `authenticated`     |

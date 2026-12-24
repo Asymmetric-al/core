@@ -271,7 +271,7 @@ const providerReturnSchema = z.object({
   code: z.string().min(1).max(2048).optional(),
   realmId: z
     .string()
-    .regex(/^[0-9]{1,20}$/u)
+    .regex(/^[1-9][0-9]{0,19}$/u)
     .optional(),
   error: z.string().optional(),
 });
@@ -1035,6 +1035,8 @@ export function createAccountingOperationsService(
 
       const consumed = await database.rpc("consume_accounting_connection", {
         p_tenant_id: context.tenantId,
+        p_provider: provider.provider,
+        p_environment: provider.environment,
         p_state_sha256: digestOf(state),
         p_correlation_id: context.correlationId,
       });

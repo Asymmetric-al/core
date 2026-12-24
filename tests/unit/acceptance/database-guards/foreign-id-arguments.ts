@@ -433,6 +433,7 @@ const VALUES = new Map<string, Json>(
     "complete_eve_replay_artifact.content_type": "application/json",
     "complete_eve_replay_artifact.sha256": "a".repeat(64),
     "begin_accounting_connection.provider": "quickbooks_online",
+    "consume_accounting_connection.provider": "quickbooks_online",
     "begin_accounting_connection.scopes": ["com.intuit.quickbooks.accounting"],
     "begin_accounting_connection.state_sha256": "a".repeat(64),
     "reject_accounting_connection.reason": "declined",

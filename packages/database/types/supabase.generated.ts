@@ -18853,6 +18853,8 @@ export type Database = {
       consume_accounting_connection: {
         Args: {
           p_correlation_id: string | null;
+          p_environment: string | null;
+          p_provider: string | null;
           p_state_sha256: string | null;
           p_tenant_id: string;
         };
