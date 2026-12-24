@@ -117,6 +117,14 @@ describeLive(
         finance = await staff(db, A, "finance");
         development = await staff(db, A, "development");
         adminB = world.adminB;
+
+        const currencyRule = await db.query<{ definition: string }>(
+          `SELECT pg_get_constraintdef(oid) AS definition
+             FROM pg_constraint
+            WHERE conrelid = 'public.legal_entities'::regclass
+              AND conname = 'legal_entities_currency_check'`,
+        );
+
         const books = await crmKeptGivingKit(db).cad(A);
 
         const online = await posting.giver(A);
@@ -230,6 +238,14 @@ describeLive(
 
         person.plain = await giving.donor(A, { name: "Plain Giver" });
         await role(db, null);
+
+        for (const { definition } of currencyRule.rows) {
+          await db.query(
+            `ALTER TABLE public.legal_entities
+               ADD CONSTRAINT legal_entities_currency_check ${definition.replace(/ NOT VALID$/, "")} NOT VALID`,
+          );
+        }
+
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK");
