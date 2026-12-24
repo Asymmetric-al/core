@@ -275,10 +275,27 @@ export async function fetchMissionaryPortalSnapshot(): Promise<MissionaryPortalS
   return payload.portal;
 }
 
+const AUTOMATIC_RETRIES = 3;
+
+function lacksShownPart(snapshot: MissionaryPortalSnapshot) {
+  return (
+    snapshot.support?.monthlyPartnerCount === null ||
+    snapshot.recentGifts === null ||
+    snapshot.ministryUpdates === null
+  );
+}
+
 export function useMissionaryPortalSnapshot() {
   return useQuery({
     queryKey: MISSIONARY_PORTAL_QUERY_KEY,
     queryFn: fetchMissionaryPortalSnapshot,
+    refetchInterval: ({ state }) =>
+      state.status === "success" &&
+      state.data &&
+      lacksShownPart(state.data) &&
+      state.dataUpdateCount <= AUTOMATIC_RETRIES
+        ? 1000 * 2 ** (state.dataUpdateCount - 1)
+        : false,
   });
 }
 

@@ -58,6 +58,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   getQueryClient().clear();
   vi.unstubAllGlobals();
 
@@ -295,7 +296,7 @@ describe("one part of Home that couldn’t load", () => {
           return answer(failed);
         }
 
-        return next.promise;
+        return next.promise.then((response) => response.clone());
       });
       const region = await card(name);
       const firstAlert = within(region).getByRole("alert");
@@ -322,6 +323,44 @@ describe("one part of Home that couldn’t load", () => {
       );
     },
   );
+
+  it.each([
+    ["Monthly support", supportFailed, "$200.00"],
+    ["Recent gifts", giftsFailed, "$50.00"],
+    ["Your latest updates", { ministryUpdates: null }, "New classroom opens"],
+  ])(
+    "loads the %s card on its own once its read answers again",
+    async (name, failed, recovered) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let asked = 0;
+      await home(() => {
+        asked += 1;
+
+        return answer(asked === 1 ? failed : {});
+      });
+      const region = await card(name);
+      expect(within(region).getByRole("alert")).toBeTruthy();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await waitFor(() => expect(region.textContent).toContain(recovered));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(asked).toBe(2);
+    },
+  );
+
+  it("stops asking on its own after three more tries", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let asked = 0;
+    await home(() => {
+      asked += 1;
+
+      return answer(giftsFailed);
+    });
+    await card("Recent gifts");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(asked).toBe(4);
+    expect(failures()).toEqual([NO_GIFTS]);
+  });
 
   it.each([401, 403, 500])(
     "still ends the whole page when the request itself is answered %s",
