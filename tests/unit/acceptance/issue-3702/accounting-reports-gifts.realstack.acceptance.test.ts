@@ -162,12 +162,15 @@ describe.skipIf(!ADMIN_URL)(
 
         const position = financialPosition(report);
         expect(rows(position.cash)).toStrictEqual([[clearing, 290]]);
-        expect(new Map(rows(position.liabilities))).toStrictEqual(
-          new Map([
-            [conditional, 20],
-            [agent, 10],
-          ]),
-        );
+        expect(
+          rows(position.liabilities).toSorted(
+            ([, one], [, other]) => Number(one) - Number(other),
+          ),
+        ).toStrictEqual([
+          [agent, 10],
+          [conditional, 20],
+        ]);
+
         expect(
           [
             position.assets,
