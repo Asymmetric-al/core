@@ -1,7 +1,8 @@
 import { custodyImagePath } from "@asym/database/media-address";
 import { z } from "zod";
 
-import { commonMoneyCurrency, knownCurrency } from "./currency";
+import { knownCurrency } from "./currency";
+import { committedAmount, supportBeside } from "./monthly-support";
 import {
   isAnonymousToRecipient,
   isNamedToWorker,
@@ -9,6 +10,7 @@ import {
   redactGiftForMissionary,
   redactTaskDonorForMissionary,
 } from "./redaction";
+import type { MonthlySupport } from "./monthly-support";
 import type { GivingPreferences } from "./redaction";
 
 import type { RawProfileForPublic } from "../public-giving/types";
@@ -173,6 +175,9 @@ export type MissionaryPortalSnapshot = {
     recurringCurrency: string | null;
     /** Partners with an active recurring gift to this missionary. */
     monthlyPartnerCount: number;
+    unnamedMonthlyPartnerCount: number;
+    pausedSupport: ReturnType<typeof supportBeside>;
+    uncollectedSupport: ReturnType<typeof supportBeside>;
     percentFunded: number | null;
     activeDonorCount: number;
     giftCount: number;
@@ -396,95 +401,12 @@ export function mapMissionaryTask<Timestamp extends string | null>(
   };
 }
 
-/** The pledge fields monthly support is computed from. */
-export type MissionaryPortalPledgeRow = {
-  id?: string;
-  donor_id: string | null;
-  amount: number | null;
-  currency: string | null;
-  frequency: string | null;
-  status: string | null;
-  is_current_commitment?: boolean;
-};
-
-const PERIODS_PER_YEAR = new Map<string, number>([
-  ["weekly", 52],
-  ["biweekly", 26],
-  ["monthly", 12],
-  ["quarterly", 4],
-  ["annually", 1],
-  ["annual", 1],
-  ["yearly", 1],
-]);
-
-/**
- * Committed monthly support from this missionary's pledges: each partner's
- * newest active recurring pledge, normalised to a month. Anonymous partners
- * count too — the total names no one.
- */
-function committedPledges(pledges: readonly MissionaryPortalPledgeRow[]) {
-  const byGiver = new Map<string | null, MissionaryPortalPledgeRow>();
-
-  for (const pledge of pledges) {
-    if (pledge.status?.toLowerCase() !== "active") {
-      continue;
-    }
-
-    if (pledge.donor_id === null && pledge.is_current_commitment === false) {
-      continue;
-    }
-
-    const giver =
-      pledge.donor_id ??
-      (pledge.is_current_commitment ? (pledge.id ?? null) : null);
-
-    if (byGiver.has(giver)) {
-      continue;
-    }
-
-    const periods = PERIODS_PER_YEAR.get(pledge.frequency?.toLowerCase() ?? "");
-
-    if (periods === undefined) {
-      continue;
-    }
-
-    byGiver.set(giver, pledge);
-  }
-
-  return byGiver;
-}
-
-export function monthlyCommittedCents(
-  pledges: readonly MissionaryPortalPledgeRow[],
-): number | null {
-  const committed = [...committedPledges(pledges).values()];
-
-  if (!commonMoneyCurrency(committed)) {
-    return null;
-  }
-
-  // Keep one common denominator until the final rounding. Floating-point
-  // division per pledge can put an exact half-unit just below its boundary.
-  let annualTotal = 0n;
-
-  for (const pledge of committed) {
-    const periods =
-      PERIODS_PER_YEAR.get(pledge.frequency?.toLowerCase() ?? "") ?? 12;
-
-    annualTotal += BigInt(pledge.amount ?? 0) * BigInt(periods);
-  }
-
-  const total = (annualTotal + 6n) / 12n;
-
-  return total <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(total) : null;
-}
-
 export function buildMissionaryPortalSnapshot(input: {
   profile: MissionaryPortalProfileRow;
   missionary: MissionaryPortalMissionaryRow;
   donations: MissionaryPortalDonationRow[];
   donors: MissionaryPortalDonorRow[];
-  pledges?: MissionaryPortalPledgeRow[];
+  monthlySupport: MonthlySupport;
   tasks: MissionaryPortalTaskRow[];
   posts: MissionaryPortalPostRow[];
 }): MissionaryPortalSnapshot {
@@ -516,13 +438,7 @@ export function buildMissionaryPortalSnapshot(input: {
       ),
     );
 
-  const pledgedDonorIds = input.pledges
-    ? new Set(
-        input.pledges
-          .filter((pledge) => pledge.status?.toLowerCase() === "active")
-          .map((pledge) => pledge.donor_id),
-      )
-    : null;
+  const monthlyDonorIds = new Set(input.monthlySupport.named_donor_ids);
 
   const donorRelationships = input.donors.map((donor) =>
     redactDonorRelationshipForMissionary(
@@ -544,23 +460,13 @@ export function buildMissionaryPortalSnapshot(input: {
         giftCount: donor.gift_count ?? 0,
         frequency: donor.frequency,
         tags: donor.tags ?? [],
-        hasActivePledge:
-          pledgedDonorIds && namedDonorIds.has(donor.id)
-            ? pledgedDonorIds.has(donor.id)
-            : Boolean(donor.has_active_pledge),
+        hasActivePledge: namedDonorIds.has(donor.id)
+          ? monthlyDonorIds.has(donor.id)
+          : Boolean(donor.has_active_pledge),
       },
       !namedDonorIds.has(donor.id),
     ),
   );
-
-  const recurringMonthlyCents = monthlyCommittedCents(input.pledges ?? []);
-
-  const recurringCurrency =
-    recurringMonthlyCents === null
-      ? null
-      : commonMoneyCurrency([
-          ...committedPledges(input.pledges ?? []).values(),
-        ]);
 
   const displayName =
     displayNameFromParts(input.profile) || input.profile.email || "Missionary";
@@ -588,9 +494,12 @@ export function buildMissionaryPortalSnapshot(input: {
       goalCents: null,
       goalCurrency: null,
       raisedCents: null,
-      recurringMonthlyCents,
-      recurringCurrency,
-      monthlyPartnerCount: committedPledges(input.pledges ?? []).size,
+      ...committedAmount(input.monthlySupport),
+      monthlyPartnerCount: input.monthlySupport.current.giver_count,
+      unnamedMonthlyPartnerCount:
+        input.monthlySupport.current.giver_count - monthlyDonorIds.size,
+      pausedSupport: supportBeside(input.monthlySupport.paused),
+      uncollectedSupport: supportBeside(input.monthlySupport.uncollected),
       percentFunded: null,
       // Active partners only, as on the Partners page (not lapsed or at risk).
       activeDonorCount: donorRelationships.filter(

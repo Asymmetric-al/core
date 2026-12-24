@@ -5,6 +5,7 @@ import {
   buildMissionaryPortalSnapshot,
   mapMissionaryTask,
 } from "../../src/missionary-portal/model";
+import { NO_MONTHLY_SUPPORT } from "../fixtures/monthly-support";
 
 /**
  * TDD — end-to-end proof that the missionary-portal snapshot REDACTS anonymous
@@ -294,6 +295,7 @@ describe("buildMissionaryPortalSnapshot redaction", () => {
       nullPrefsDonor,
       missingPrefsDonor,
     ],
+    monthlySupport: NO_MONTHLY_SUPPORT,
     tasks,
     posts: [],
   });

@@ -20691,6 +20691,10 @@ export type Database = {
           isSetofReturn: true;
         };
       };
+      missionary_monthly_support: {
+        Args: { p_donor_ids?: string[] | null };
+        Returns: Json;
+      };
       missionary_own_donor_activities: {
         Args: { p_donor_ids: string[] | null };
         Returns: {

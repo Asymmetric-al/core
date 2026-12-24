@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/model";
+import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 const PHOTO = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
 
@@ -62,6 +63,7 @@ describe("WP7 2a: Home's picture of an update", () => {
   it("is its first custody image at its canonical address, and never an old web address", () => {
     const snapshot = buildMissionaryPortalSnapshot({
       ...base,
+      monthlySupport: NO_MONTHLY_SUPPORT,
       posts: [
         post({
           id: "a",
