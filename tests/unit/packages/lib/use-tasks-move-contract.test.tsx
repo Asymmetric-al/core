@@ -9,6 +9,8 @@ import type { Task, TaskQuery, TaskStatus } from "@asym/lib/hooks/use-tasks";
 
 import { makeTask, serveTaskApi } from "./task-api-server";
 
+type MoveResult = Promise<boolean | "changed">;
+
 const BOARD: TaskQuery = { view: "board" };
 
 const tasks: Task[] = [
@@ -87,7 +89,7 @@ test.each<{
   "a move to $name shows at once and sends the shown neighbours, with no client-made sort key",
   async ({ status, index, place, order }) => {
     const { server, result, column, total } = await board(tasks);
-    let saved = Promise.resolve(false);
+    let saved: MoveResult = Promise.resolve(false);
     act(() => {
       saved = result.current.moveTask("a", status, index);
     });
@@ -126,7 +128,7 @@ test.each(["denied", "network"] as const)(
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const { server, result, column, total } = await board(tasks);
     const shown = result.current.tasks;
-    let saved = Promise.resolve(true);
+    let saved: MoveResult = Promise.resolve(true);
     act(() => {
       saved = result.current.moveTask("a", "waiting", 1);
     });
@@ -215,7 +217,7 @@ test.each<{ filter: string; query: TaskQuery }>([
   async ({ query }) => {
     const { server, result, column } = await board(neighbours, query);
     expect(column("waiting")).toEqual(["c", "d"]);
-    let saved = Promise.resolve(false);
+    let saved: MoveResult = Promise.resolve(false);
     act(() => {
       saved = result.current.moveTask("a", "waiting", 1);
     });
@@ -249,7 +251,7 @@ test("a move to the end of a column that has more tasks than are loaded names no
 
   expect(column("waiting")).toHaveLength(25);
   expect(total("waiting")).toBe(30);
-  let saved = Promise.resolve(false);
+  let saved: MoveResult = Promise.resolve(false);
   act(() => {
     saved = result.current.moveTask("a", "waiting", 25);
   });
@@ -294,7 +296,7 @@ test("a move that can no longer be made writes nothing and still lets the runnin
 test("while several moves are being saved the board is read again once, after the last of them", async () => {
   const { server, result, column } = await board(tasks);
   const reads = server.reads.length;
-  const saves: Promise<boolean>[] = [];
+  const saves: MoveResult[] = [];
   act(() => {
     saves.push(result.current.moveTask("a", "in_progress", 0));
   });

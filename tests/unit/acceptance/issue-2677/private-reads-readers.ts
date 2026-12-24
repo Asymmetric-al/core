@@ -498,6 +498,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   missionary_own_tasks: "a worker's own to-do list",
   missionary_task_counts: "how many of a worker's own tasks are open or late",
   missionary_task_page: "one page of a worker's own to-do list",
+  missionary_task_receipt:
+    "what a worker's own saved to-do change did, and that to-do",
   organization_fund_fixed_codes:
     "the ids of the caller's funds whose code can no longer change",
   organization_website_host: "the organization's public web address",

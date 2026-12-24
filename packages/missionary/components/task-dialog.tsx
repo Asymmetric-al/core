@@ -814,7 +814,6 @@ export function TaskDialog({
           }}
         >
           <FieldGroup>
-            {changedTo ? <ChangedMeanwhile onShowNewest={showNewest} /> : null}
             <TaskTitleField form={form} />
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -861,6 +860,8 @@ export function TaskDialog({
               form={form}
               cut={task?.description_cut === true}
             />
+
+            {changedTo ? <ChangedMeanwhile onShowNewest={showNewest} /> : null}
 
             <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
               <Button onClick={handleClose} type="button" variant="outline">
