@@ -54,6 +54,13 @@
 -- the second. Nothing in giving takes either. This file takes SHARE ROW EXCLUSIVE
 -- on public.tenants and private.accounting_destinations while the empty tables
 -- are created. lock_timeout = '5s' stops rather than queue behind traffic.
+--
+-- Recovery. The whole file is one transaction, so a run that fails leaves nothing
+-- behind and can run again as it is. After a run that committed, a second run
+-- stops at its first statement, CREATE FUNCTION private.accounting_account_roles(),
+-- with SQLSTATE 42723 (duplicate_function) and changes nothing. Whether the file
+-- has committed:
+-- SELECT to_regprocedure('private.accounting_account_roles()') IS NOT NULL;
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
