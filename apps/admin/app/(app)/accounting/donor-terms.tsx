@@ -63,7 +63,7 @@ function Problem({
       tabIndex={-1}
     >
       <AlertCircle aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">{title}</AlertTitle>
+      <AlertTitle>{title}</AlertTitle>
       <AlertDescription>{children}</AlertDescription>
     </Alert>
   );
@@ -73,9 +73,7 @@ function Saved({ seen }: { seen: boolean }) {
   return (
     <Alert role="status">
       <CircleCheck aria-hidden="true" />
-      <AlertTitle className="line-clamp-none">
-        Your decision is saved
-      </AlertTitle>
+      <AlertTitle>Your decision is saved</AlertTitle>
       {seen ? null : (
         <AlertDescription>
           This page couldn’t load the change, so what you see below is older.
@@ -256,9 +254,7 @@ function TermsContent({
       {overtaken && !problem ? (
         <Alert role="note" ref={focusOnArrival} tabIndex={-1}>
           <AlertCircle aria-hidden="true" />
-          <AlertTitle className="line-clamp-none">
-            These terms changed
-          </AlertTitle>
+          <AlertTitle>These terms changed</AlertTitle>
           <AlertDescription>
             They changed while you were deciding. Check what they say now, then
             decide again.
@@ -357,7 +353,7 @@ export function DonorTermsSection({ canDecide }: { canDecide: boolean }) {
       {answer.isError ? (
         <Alert variant={data ? "warning" : "destructive"}>
           <AlertCircle aria-hidden="true" />
-          <AlertTitle className="line-clamp-none">
+          <AlertTitle>
             {data ? "This may be out of date" : "These terms couldn’t load"}
           </AlertTitle>
           <AlertDescription>
