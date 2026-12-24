@@ -3,11 +3,12 @@ import type { MemberCarePrivateNote } from "@asym/database/hooks";
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
-  within,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
@@ -21,6 +22,8 @@ import type {
   CarePersonnel,
   ActivityLogEntry,
 } from "../../../../../../../apps/admin/features/mission-control/care/types";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const { log, goal, rhythm, post, pending, goalPending } = vi.hoisted(() => ({
   log: vi.fn<

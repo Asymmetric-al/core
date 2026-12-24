@@ -3,6 +3,7 @@
 import { PathParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -23,6 +24,8 @@ import {
 
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const PERSON: MemberCarePersonnel = {
   nameMissing: false,

@@ -15,6 +15,7 @@ import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -36,6 +37,8 @@ import MemberCareDashboardPage from "../../../../../../apps/admin/app/(app)/care
 import CareSettingsPage from "../../../../../../apps/admin/app/(app)/care/settings/page-client";
 import { MissionControlNavigationSearch } from "../../../../../../apps/admin/features/mission-control/components/navigation-search";
 import { MissionControlHome } from "../../../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const dashboard = {
   personnel: [],

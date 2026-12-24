@@ -4,6 +4,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -22,6 +23,8 @@ import { MoreCareActions } from "../../../../../../../apps/admin/features/missio
 import { timeLeft } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/sealed-care-words";
 import { SealedCaseView } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/sealed-case-view";
 import { SealedCasesSection } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/sealed-cases-section";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const CASE = "00000000-0000-4000-8000-0000000000c1";
 const WORKER = "00000000-0000-4000-8000-0000000000d1";

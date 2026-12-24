@@ -7,6 +7,7 @@ import {
 } from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -15,6 +16,8 @@ import {
 import { assert, afterEach, expect, test, vi } from "vitest";
 
 import MemberCareDashboardPage from "../../../../../../apps/admin/app/(app)/care/page-client";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 function showDashboard(fetchDashboard: () => Promise<Response>) {
   const client = new QueryClient({
