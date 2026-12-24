@@ -1,3 +1,4 @@
+-- EXPAND-EXCEPTION: The REVOKE takes UPDATE, DELETE and TRUNCATE on public.audit_logs from service_role, so that the record of openings is append-only. The running release only selects and inserts there with that role, and no function in the database updates, deletes or truncates that table. issue=AL-2437
 -- AL-2437 (tasks 2.1, 2.2 and 2.6 of add-files-documents). The private file
 -- store: which kinds of private file Core keeps, the record of each file, its
 -- holds, the record of every opening, and the cleanup of uploads that were
