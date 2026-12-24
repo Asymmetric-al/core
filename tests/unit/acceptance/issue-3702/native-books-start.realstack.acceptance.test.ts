@@ -1650,9 +1650,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows.map(({ name }) => name)).toEqual([
           "private.accounting_books_state",
           "private.accounting_earlier_activity",
+          "private.accounting_mapping_books",
           "private.native_books_refusal",
           "private.native_books_waiting_for",
           "tenant_guard.abandon_native_books",
+          "tenant_guard.activate_accounting_fund_mapping",
           "tenant_guard.approve_native_books",
           "tenant_guard.prepare_native_books",
           "tenant_guard.read_accounting_books",

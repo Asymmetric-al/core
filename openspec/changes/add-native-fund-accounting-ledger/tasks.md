@@ -58,7 +58,10 @@ Needs the accounting policy (#1052).
 - [ ] 2.2 Use Giving's Funds with their live restriction class, and add only what
       accounting needs: the program Fund for a missionary's support (#1055), and
       board designations. The mapping has no provider binding and does not wait for
-      a Posting Profile.
+      a Posting Profile. Built with #1055: Finance chooses the program Fund of each
+      missionary, and every other Designation resolves to its own Fund. Not built:
+      board designations, and posting a missionary's gift, which also needs #1053 and
+      #696.
 - [ ] 2.3 Hold what depends on a policy that nobody has confirmed, and tell Finance.
       Test both the refusal and the posting.
 

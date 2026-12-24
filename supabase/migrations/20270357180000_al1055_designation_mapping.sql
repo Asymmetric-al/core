@@ -803,52 +803,58 @@ BEGIN
     FROM private.accounting_mapping_in_force(
       v_ctx.tenant_id, v_entity, 'core_ledger', 'posted_contributions');
 
-  WITH missionary AS MATERIALIZED (
-    SELECT m.id, a.fund_id,
-           CASE WHEN a.fund_id IS NULL THEN 'not_assigned'
-                WHEN f.is_active IS NOT TRUE THEN 'fund_closed'
-           END AS needs,
-           CASE WHEN p.security_level IN ('standard', 'sensitive')
-                THEN COALESCE(NULLIF(pg_catalog.btrim(p.display_name), ''), 'Name not set')
-                ELSE COALESCE(
-                  private.worker_public_name_in_tenant(v_ctx.tenant_id, m.id), 'Name withheld')
-           END AS name
-      FROM public.missionaries AS m
-      JOIN public.parties AS p
-        ON p.tenant_id = m.tenant_id AND p.id = m.party_id
-      LEFT JOIN private.accounting_mapping_assignments AS a
-        ON a.tenant_id = m.tenant_id
-       AND a.legal_entity_id = m.legal_entity_id
-       AND a.destination = 'core_ledger'
-       AND a.source_family = 'posted_contributions'
-       AND a.version = v_mapping.version
-       AND a.missionary_id = m.id
-      LEFT JOIN public.funds AS f
-        ON f.tenant_id = a.tenant_id AND f.id = a.fund_id
-     WHERE m.tenant_id = v_ctx.tenant_id
-       AND m.legal_entity_id = v_entity
-  ), waiting AS (
-    SELECT w.missionary_id,
-           pg_catalog.jsonb_agg(
-             pg_catalog.jsonb_build_object(
-               'currency', w.currency, 'gifts', w.gifts, 'amount', w.amount)
-             ORDER BY w.currency COLLATE "C") AS money
-      FROM private.accounting_mapping_waiting(
-        v_ctx.tenant_id, v_entity, v_books.opening_date,
-        ARRAY(SELECT x.id FROM missionary AS x WHERE x.needs IS NOT NULL)) AS w
-     GROUP BY w.missionary_id
-  )
   SELECT COALESCE(pg_catalog.jsonb_agg(
            pg_catalog.jsonb_build_object(
-             'id', y.id,
-             'name', y.name,
-             'fund_id', y.fund_id,
-             'needs', y.needs,
-             'waiting', COALESCE(w.money, '[]'::JSONB))
+             'id', y.id, 'name', y.name, 'fund_id', y.fund_id, 'needs', y.needs)
            ORDER BY pg_catalog.lower(y.name), y.id), '[]'::JSONB)
     INTO v_missionaries
-    FROM missionary AS y
-    LEFT JOIN waiting AS w ON w.missionary_id = y.id;
+    FROM (
+      SELECT m.id, a.fund_id,
+             CASE WHEN a.fund_id IS NULL THEN 'not_assigned'
+                  WHEN f.is_active IS NOT TRUE THEN 'fund_closed'
+             END AS needs,
+             CASE WHEN p.security_level IN ('standard', 'sensitive')
+                  THEN COALESCE(NULLIF(pg_catalog.btrim(p.display_name), ''), 'Name not set')
+                  ELSE COALESCE(
+                    private.worker_public_name_in_tenant(v_ctx.tenant_id, m.id), 'Name withheld')
+             END AS name
+        FROM public.missionaries AS m
+        JOIN public.parties AS p
+          ON p.tenant_id = m.tenant_id AND p.id = m.party_id
+        LEFT JOIN private.accounting_mapping_assignments AS a
+          ON a.tenant_id = m.tenant_id
+         AND a.legal_entity_id = m.legal_entity_id
+         AND a.destination = 'core_ledger'
+         AND a.source_family = 'posted_contributions'
+         AND a.version = v_mapping.version
+         AND a.missionary_id = m.id
+        LEFT JOIN public.funds AS f
+          ON f.tenant_id = a.tenant_id AND f.id = a.fund_id
+       WHERE m.tenant_id = v_ctx.tenant_id
+         AND m.legal_entity_id = v_entity
+    ) AS y;
+
+  SELECT COALESCE(pg_catalog.jsonb_agg(
+           y.missionary OPERATOR(pg_catalog.||) pg_catalog.jsonb_build_object(
+             'waiting', COALESCE(w.money, '[]'::JSONB))
+           ORDER BY y.place), '[]'::JSONB)
+    INTO v_missionaries
+    FROM pg_catalog.jsonb_array_elements(v_missionaries)
+           WITH ORDINALITY AS y(missionary, place)
+    LEFT JOIN (
+      SELECT g.missionary_id,
+             pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'currency', g.currency, 'gifts', g.gifts, 'amount', g.amount)
+               ORDER BY g.currency COLLATE "C") AS money
+        FROM private.accounting_mapping_waiting(
+          v_ctx.tenant_id, v_entity, v_books.opening_date,
+          ARRAY(
+            SELECT (x.missionary ->> 'id')::UUID
+              FROM pg_catalog.jsonb_array_elements(v_missionaries) AS x(missionary)
+             WHERE x.missionary ->> 'needs' IS NOT NULL)) AS g
+       GROUP BY g.missionary_id
+    ) AS w ON w.missionary_id = (y.missionary ->> 'id')::UUID;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',

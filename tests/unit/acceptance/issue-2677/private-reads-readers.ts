@@ -508,6 +508,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
   read_accounting_doorway:
     "a legal entity's name and whether its accounting setup has begun",
+  read_accounting_fund_mapping:
+    "which fund a legal entity's books use for each missionary, and how many gifts and how much money wait for one, never which gifts",
   read_accounting_policy:
     "the rules a legal entity confirmed for its gifts and who confirmed them",
   read_contribution_approval_policy:
@@ -547,6 +549,8 @@ export const CHANGES_SOMETHING = {
   abandon_native_books: "ends a preparation of a legal entity's books in Asym",
   admit_donor_avatar_finalize: UPLOAD,
   admit_own_media_finalize: UPLOAD,
+  activate_accounting_fund_mapping:
+    "chooses which fund a legal entity's books use for each missionary",
   adopt_recurring_invoice_case: RECURRING,
   apply_posted_gift_item: "corrects a gift",
   approve_and_post_staged_gift: "posts a gift",

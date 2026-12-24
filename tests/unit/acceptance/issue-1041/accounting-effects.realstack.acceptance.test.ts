@@ -1624,6 +1624,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(rows.map((row) => readText(readRow(row).name))).toStrictEqual([
         "private.accounting_gift_content",
         "private.accounting_gift_kind",
+        "private.accounting_mapping_coverage",
+        "private.accounting_mapping_waiting",
         "private.accounting_posting_intent_closed",
         "private.accounting_posting_intent_complete",
         "tenant_guard.admit_posted_gift_to_accounting",
