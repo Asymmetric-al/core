@@ -826,163 +826,170 @@ function CommitmentCard({
     commitment.status === "pending" && !commitment.has_subscription;
 
   return (
-    <Card
+    <div
       id={cardId(commitment.group_id)}
       role="group"
       aria-labelledby={titleId}
       tabIndex={-1}
       className="scroll-mt-24"
     >
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div id={titleId} className="min-w-0 text-sm">
-              <p className="font-medium text-foreground">
-                {commitment.donor_label ??
-                  (commitment.needs_proof
-                    ? "Unverified donor"
-                    : "Donor not shown")}
-                {" · "}
-                {formatCents(commitment.amount_cents, commitment.currency)} a
-                month · {label}
-              </p>
-              <p className="break-all text-muted-foreground">
-                Commitment {commitment.group_id}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Badge
-                variant={
-                  stopFailed ? "destructive" : statusVariant(commitment.status)
-                }
-              >
-                {stopFailed ? "Stop failed" : STATUS_LABELS[commitment.status]}
-              </Badge>
-              {commitment.invoice_status === "payment_failed" ? (
-                <Badge variant="destructive">Last payment failed</Badge>
-              ) : null}
-              {commitment.invoice_status !== "payment_failed" &&
-              commitment.has_failed_invoice ? (
-                <Badge variant="warning">Earlier payment failed</Badge>
-              ) : null}
-              {commitment.needs_proof ? (
-                <Badge variant="warning">Needs proof</Badge>
-              ) : null}
-              {commitment.is_anonymous ? (
-                <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
-              ) : null}
-              {commitment.ctrl_state === "managed" ? null : (
-                <Badge variant="warning">
-                  {CONTROL_LABELS[commitment.ctrl_state]}
+      <Card>
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div id={titleId} className="min-w-0 text-sm">
+                <p className="font-medium text-foreground">
+                  {commitment.donor_label ??
+                    (commitment.needs_proof
+                      ? "Unverified donor"
+                      : "Donor not shown")}
+                  {" · "}
+                  {formatCents(commitment.amount_cents, commitment.currency)} a
+                  month · {label}
+                </p>
+                <p className="break-all text-muted-foreground">
+                  Commitment {commitment.group_id}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Badge
+                  variant={
+                    stopFailed
+                      ? "destructive"
+                      : statusVariant(commitment.status)
+                  }
+                >
+                  {stopFailed
+                    ? "Stop failed"
+                    : STATUS_LABELS[commitment.status]}
                 </Badge>
-              )}
+                {commitment.invoice_status === "payment_failed" ? (
+                  <Badge variant="destructive">Last payment failed</Badge>
+                ) : null}
+                {commitment.invoice_status !== "payment_failed" &&
+                commitment.has_failed_invoice ? (
+                  <Badge variant="warning">Earlier payment failed</Badge>
+                ) : null}
+                {commitment.needs_proof ? (
+                  <Badge variant="warning">Needs proof</Badge>
+                ) : null}
+                {commitment.is_anonymous ? (
+                  <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
+                ) : null}
+                {commitment.ctrl_state === "managed" ? null : (
+                  <Badge variant="warning">
+                    {CONTROL_LABELS[commitment.ctrl_state]}
+                  </Badge>
+                )}
+              </div>
             </div>
-          </div>
-          {awaitingSubscription && commitment.ctrl_state === "managed" ? (
-            <p role="status">
-              You can cancel this gift once the payment provider finishes setup.
-            </p>
-          ) : null}
-          {commitment.status === "stop_pending" ? (
-            <p role="status">{stopNotice}</p>
-          ) : null}
-          {commitment.amount_change ? (
-            <p role="status">{AMOUNT_STATUS[commitment.amount_change]}</p>
-          ) : null}
-          {commitment.pause ? (
-            <p role="status">
-              {PAUSE_STATUS[commitment.pause.state](commitment.pause)}
-            </p>
-          ) : null}
-          {commitment.skip ? (
-            <p role="status">
-              {SKIP_STATUS[commitment.skip.state](
-                formatGiftDate(commitment.skip.date),
-              )}
-            </p>
-          ) : null}
-          <p className="text-sm text-muted-foreground">
-            {commitment.next_date
-              ? `Next gift ${formatGiftDate(commitment.next_date)}`
-              : `Gift day ${formatGiftDate(commitment.anchor_date)}`}
-          </p>
-          {commitment.skipped_dates && commitment.skipped_dates.length > 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Skipped by the donor ·{" "}
-              {commitment.skipped_dates.map(formatGiftDate).join(", ")}
-            </p>
-          ) : null}
-          {commitment.paused_dates && commitment.paused_dates.length > 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Not taken while paused ·{" "}
-              {commitment.paused_dates.map(formatGiftDate).join(", ")}
-            </p>
-          ) : null}
-          <RestartHistory
-            commitment={commitment}
-            listed={listed}
-            onRecord={onRecord}
-          />
-        </div>
-        {adoptionIssue ? (
-          <Alert variant="warning">
-            <TriangleAlert aria-hidden="true" />
-            <AlertDescription>{adoptionIssue}</AlertDescription>
-          </Alert>
-        ) : null}
-        {commitment.cases.map((invoiceCase) => {
-          const fee = invoiceFee(commitment, invoiceCase);
-
-          return (
-            <div key={invoiceCase.case_id} className="flex flex-col gap-3">
-              <p className="text-sm text-foreground">
-                {CASE_LABELS[invoiceCase.kind]}: paid{" "}
-                {formatCents(invoiceCase.paid_cents, invoiceCase.currency)}
-                {invoiceCase.expected_cents === null
-                  ? ""
-                  : `, expected ${formatCents(invoiceCase.expected_cents, invoiceCase.currency)}`}
+            {awaitingSubscription && commitment.ctrl_state === "managed" ? (
+              <p role="status">
+                You can cancel this gift once the payment provider finishes
+                setup.
               </p>
-              {fee === "unverified" ? (
-                <p className="text-sm text-muted-foreground">
-                  Fee cover could not be verified. This payment remains in
-                  review.
+            ) : null}
+            {commitment.status === "stop_pending" ? (
+              <p role="status">{stopNotice}</p>
+            ) : null}
+            {commitment.amount_change ? (
+              <p role="status">{AMOUNT_STATUS[commitment.amount_change]}</p>
+            ) : null}
+            {commitment.pause ? (
+              <p role="status">
+                {PAUSE_STATUS[commitment.pause.state](commitment.pause)}
+              </p>
+            ) : null}
+            {commitment.skip ? (
+              <p role="status">
+                {SKIP_STATUS[commitment.skip.state](
+                  formatGiftDate(commitment.skip.date),
+                )}
+              </p>
+            ) : null}
+            <p className="text-sm text-muted-foreground">
+              {commitment.next_date
+                ? `Next gift ${formatGiftDate(commitment.next_date)}`
+                : `Gift day ${formatGiftDate(commitment.anchor_date)}`}
+            </p>
+            {commitment.skipped_dates && commitment.skipped_dates.length > 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Skipped by the donor ·{" "}
+                {commitment.skipped_dates.map(formatGiftDate).join(", ")}
+              </p>
+            ) : null}
+            {commitment.paused_dates && commitment.paused_dates.length > 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Not taken while paused ·{" "}
+                {commitment.paused_dates.map(formatGiftDate).join(", ")}
+              </p>
+            ) : null}
+            <RestartHistory
+              commitment={commitment}
+              listed={listed}
+              onRecord={onRecord}
+            />
+          </div>
+          {adoptionIssue ? (
+            <Alert variant="warning">
+              <TriangleAlert aria-hidden="true" />
+              <AlertDescription>{adoptionIssue}</AlertDescription>
+            </Alert>
+          ) : null}
+          {commitment.cases.map((invoiceCase) => {
+            const fee = invoiceFee(commitment, invoiceCase);
+
+            return (
+              <div key={invoiceCase.case_id} className="flex flex-col gap-3">
+                <p className="text-sm text-foreground">
+                  {CASE_LABELS[invoiceCase.kind]}: paid{" "}
+                  {formatCents(invoiceCase.paid_cents, invoiceCase.currency)}
+                  {invoiceCase.expected_cents === null
+                    ? ""
+                    : `, expected ${formatCents(invoiceCase.expected_cents, invoiceCase.currency)}`}
                 </p>
-              ) : null}
-              {fee !== null && fee !== "unverified" ? (
-                <p className="text-sm text-muted-foreground">
-                  Fee cover is fixed at{" "}
-                  {formatCents(fee.amount_cents, invoiceCase.currency)} for this
-                  payment.
-                </p>
-              ) : null}
-              {canAdopt &&
-              fee !== "unverified" &&
-              commitment.ctrl_state !== "quarantined" &&
-              invoiceCase.kind !== "retry_fired_anyway" &&
-              invoiceCase.paid_cents > 0 &&
-              moneyCurrency(invoiceCase.currency) ? (
-                <AdoptCaseForm
-                  caseId={invoiceCase.case_id}
-                  commitment={commitment}
-                  currency={invoiceCase.currency}
-                  fee={fee}
-                  paidCents={invoiceCase.paid_cents}
-                  onIssue={setAdoptionIssue}
-                />
-              ) : null}
-            </div>
-          );
-        })}
-        {canCancel &&
-        !awaitingSubscription &&
-        ((commitment.ctrl_state === "managed" &&
-          (CANCELLABLE.has(commitment.status) || stopFailed)) ||
-          (commitment.ctrl_state === "control_lost" &&
-            CANCELLABLE.has(commitment.status))) ? (
-          <CancelCommitmentForm commitment={commitment} titleId={titleId} />
-        ) : null}
-      </CardContent>
-    </Card>
+                {fee === "unverified" ? (
+                  <p className="text-sm text-muted-foreground">
+                    Fee cover could not be verified. This payment remains in
+                    review.
+                  </p>
+                ) : null}
+                {fee !== null && fee !== "unverified" ? (
+                  <p className="text-sm text-muted-foreground">
+                    Fee cover is fixed at{" "}
+                    {formatCents(fee.amount_cents, invoiceCase.currency)} for
+                    this payment.
+                  </p>
+                ) : null}
+                {canAdopt &&
+                fee !== "unverified" &&
+                commitment.ctrl_state !== "quarantined" &&
+                invoiceCase.kind !== "retry_fired_anyway" &&
+                invoiceCase.paid_cents > 0 &&
+                moneyCurrency(invoiceCase.currency) ? (
+                  <AdoptCaseForm
+                    caseId={invoiceCase.case_id}
+                    commitment={commitment}
+                    currency={invoiceCase.currency}
+                    fee={fee}
+                    paidCents={invoiceCase.paid_cents}
+                    onIssue={setAdoptionIssue}
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+          {canCancel &&
+          !awaitingSubscription &&
+          ((commitment.ctrl_state === "managed" &&
+            (CANCELLABLE.has(commitment.status) || stopFailed)) ||
+            (commitment.ctrl_state === "control_lost" &&
+              CANCELLABLE.has(commitment.status))) ? (
+            <CancelCommitmentForm commitment={commitment} titleId={titleId} />
+          ) : null}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
