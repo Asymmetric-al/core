@@ -33,12 +33,15 @@
 -- 7. private.native_posting_admission(...): the one question a posting asks: may
 --    this role be posted to now, on which account, and does it wait for a policy
 --    choice. Nothing posts yet. Group 4 calls it.
+--    It always waits until the policy says that every operation is in U.S.
+--    dollars, also when an organization takes that answer back later.
 -- 8. Three human commands with their public wrappers. read_accounting_chart needs
 --    accounting.view. change_accounting_account and record_board_designation need
 --    accounting.manage_setup. Neither is on the list of changes that need a fresh
 --    proof or of acts that need two people. Each keeps its reason, and what was
 --    there before and after, in audit_logs in the same transaction.
 --
+-- The funds a missionary has and the internal fund for covered fees are not listed.
 -- Funds stay with Giving. read_accounting_chart reads their name, state and
 -- restriction class where it shows them, and nothing here stores or locks one.
 --
@@ -244,10 +247,13 @@ CREATE TABLE private.accounting_accounts (
   changed_at TIMESTAMPTZ NOT NULL,
   changed_by UUID NOT NULL,
   command_id UUID,
+  reason TEXT,
   PRIMARY KEY (tenant_id, account_id),
   CONSTRAINT accounting_accounts_number_key
     UNIQUE (tenant_id, legal_entity_id, native_preparation, number),
   CONSTRAINT accounting_accounts_command_key UNIQUE (tenant_id, command_id),
+  CONSTRAINT accounting_accounts_reason_check
+    CHECK ((command_id IS NULL) = (reason IS NULL)),
   CONSTRAINT accounting_accounts_text_check
     CHECK (private.accounting_account_text_problem(number, name) IS NULL),
   CONSTRAINT accounting_accounts_books_fk
@@ -262,7 +268,7 @@ ALTER TABLE private.accounting_accounts FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.accounting_accounts
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT SELECT, INSERT ON TABLE private.accounting_accounts TO tenant_guard;
-GRANT UPDATE (account_role, number, name, revision, retired_at, changed_at, changed_by, command_id)
+GRANT UPDATE (account_role, number, name, revision, retired_at, changed_at, changed_by, command_id, reason)
   ON TABLE private.accounting_accounts TO tenant_guard;
 
 CREATE POLICY tenant_guard_isolation ON private.accounting_accounts
@@ -1038,7 +1044,7 @@ BEGIN
   waits_for := ARRAY(
     SELECT u.choice
       FROM pg_catalog.unnest(private.native_policy_undecided(v_policy.content)) AS u(choice)
-     WHERE u.choice = ANY (p_choices)
+     WHERE u.choice = 'operations_in_usd' OR u.choice = ANY (p_choices)
   );
 
   IF pg_catalog.cardinality(waits_for) > 0 THEN
@@ -1690,7 +1696,7 @@ BEGIN
         FROM public.funds AS f
        WHERE f.tenant_id = v_ctx.tenant_id
          AND f.legal_entity_id = v_entity
-         AND f.fund_kind <> 'missionary'
+         AND f.fund_kind NOT IN ('missionary', 'system')
     ) ELSE '[]'::JSONB END,
     'policy', CASE WHEN v_asked THEN (
       SELECT pg_catalog.jsonb_build_object(
@@ -1792,6 +1798,7 @@ BEGIN
     IF (v_after.changed_by = v_ctx.actor_id
         AND v_after.legal_entity_id = v_entity
         AND v_after.revision = p_expected_revision + 1
+        AND v_after.reason = v_reason
         AND CASE p_action
               WHEN 'retire' THEN v_after.account_id = p_chart_entry_id
                 AND v_after.retired_at = v_after.changed_at
@@ -1818,6 +1825,19 @@ BEGIN
 
   IF v_books.state <> 'native' THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'reason', 'books_not_started');
+  END IF;
+
+  -- An account that was added has the id of its command. That id is spent for
+  -- every other request; only its own late repeat goes on, and answers 'stale'.
+  IF EXISTS (
+    SELECT 1 FROM private.accounting_accounts AS a
+     WHERE a.tenant_id = v_ctx.tenant_id
+       AND a.account_id = p_command_id
+       AND (p_action <> 'add'
+            OR a.legal_entity_id <> v_entity
+            OR a.native_preparation <> v_books.native_preparation)
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'semantic_conflict');
   END IF;
 
   SELECT * INTO v_before
@@ -1867,9 +1887,10 @@ BEGIN
       WHEN p_chart_role = v_before.account_role THEN
         CASE WHEN p_number = v_before.number AND v_name = v_before.name
           THEN 'nothing_changed' END
-      WHEN v_before.retired_at IS NOT NULL
-           OR private.accounting_account_is_used(v_ctx.tenant_id, v_before.account_id)
-        THEN 'role_is_fixed'
+      WHEN v_before.account_id IS NOT NULL AND (
+        v_before.retired_at IS NOT NULL
+        OR private.accounting_account_is_used(v_ctx.tenant_id, v_before.account_id)
+      ) THEN 'role_is_fixed'
       WHEN EXISTS (
         SELECT 1 FROM private.accounting_account_roles() AS r
          WHERE r.account_role = p_chart_role AND NOT r.several
@@ -1895,11 +1916,11 @@ BEGIN
   IF p_action = 'add' THEN
     INSERT INTO private.accounting_accounts (
       tenant_id, legal_entity_id, native_preparation, account_id, account_role,
-      number, name, revision, changed_at, changed_by, command_id
+      number, name, revision, changed_at, changed_by, command_id, reason
     )
     VALUES (
       v_ctx.tenant_id, v_entity, v_books.native_preparation, p_command_id, p_chart_role,
-      p_number, v_name, 1, v_now, v_ctx.actor_id, p_command_id
+      p_number, v_name, 1, v_now, v_ctx.actor_id, p_command_id, v_reason
     )
     RETURNING * INTO v_after;
   ELSE
@@ -1911,7 +1932,8 @@ BEGIN
            revision = a.revision + 1,
            changed_at = v_now,
            changed_by = v_ctx.actor_id,
-           command_id = p_command_id
+           command_id = p_command_id,
+           reason = v_reason
      WHERE a.tenant_id = v_ctx.tenant_id
        AND a.account_id = p_chart_entry_id
     RETURNING * INTO v_after;

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import {
   addEntity,
   grantAllEntities,
+  provisionedTenant,
 } from "../issue-1041/accounting-doorway-harness";
 import {
   SEPARATE,
@@ -792,14 +793,26 @@ describe.skipIf(!ADMIN_URL)(
           const spare = adding(org);
 
           for (const [command, others] of [
-            [spare, [{ p_number: "1011" }, { p_name: "Another" }]],
+            [
+              spare,
+              [
+                { p_number: "1011" },
+                { p_name: "Another" },
+                { p_reason: "Another reason." },
+                { p_reason: null },
+              ],
+            ],
             [
               changing(org, bank, { p_name: "Main account" }),
-              [{ p_name: "Another" }, { p_expected_revision: 7 }],
+              [
+                { p_name: "Another" },
+                { p_expected_revision: 7 },
+                { p_reason: "Another reason." },
+              ],
             ],
             [
               retiring(org, { id: bank.id, revision: 2 }),
-              [{ p_expected_revision: 1 }],
+              [{ p_expected_revision: 1 }, { p_reason: "Another reason." }],
             ],
           ] as const) {
             const first = readRow(await change(db, org, command));
@@ -826,6 +839,75 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             change(db, org, changing(org, bank, { p_name: "Late" })),
           ).resolves.toEqual(STALE);
+        });
+      });
+
+      it("never uses the id of an account for another request", async () => {
+        await inTx(db, async () => {
+          const org = await bookkeeping(db);
+          const bank = await accountFor(db, org, "bank");
+          const expense = await accountFor(db, org, "expense");
+          const first = adding(org);
+          const spent = { p_command_id: first.p_command_id };
+          await expect(change(db, org, first)).resolves.toMatchObject(APPLIED);
+
+          const spare = {
+            id: readText(first.p_command_id),
+            revision: 1,
+            number: "1010",
+            name: "Savings account",
+            accountRole: "bank",
+          };
+
+          const renamed = changing(org, spare, { p_name: "Field bank" });
+          await expect(change(db, org, renamed)).resolves.toMatchObject(
+            APPLIED,
+          );
+          await expect(change(db, org, first)).resolves.toEqual(STALE);
+
+          const now = { ...spare, revision: 2 };
+
+          for (const command of [
+            changing(org, bank, { ...spent, p_name: "Main account" }),
+            changing(org, now, { ...spent, p_name: "Main account" }),
+            retiring(org, now, spent),
+            changing(org, bank, {
+              p_command_id: expense.id,
+              p_name: "Main account",
+            }),
+          ]) {
+            await expect(change(db, org, command)).resolves.toEqual(CONFLICT);
+          }
+
+          const elsewhere = randomUUID();
+          const neighbour = await addEntity(db, org.tenant);
+          await db.query("SET LOCAL session_replication_role = replica");
+          await db.query(
+            `INSERT INTO private.accounting_accounts (tenant_id, legal_entity_id, native_preparation, account_id, account_role, number, name, revision, changed_at, changed_by)
+             VALUES ($1, $2, 1, $3, 'bank', '1000', 'Bank account', 1, now(), $4)`,
+            [org.tenant, neighbour, elsewhere, org.finance.user],
+          );
+          await db.query("SET LOCAL session_replication_role = origin");
+          await grantAllEntities(db, org.finance);
+          await expect(
+            change(
+              db,
+              org,
+              adding(org, { p_command_id: elsewhere, p_number: "1012" }),
+            ),
+          ).resolves.toEqual(CONFLICT);
+          await expect(
+            auditsOf(db, org.tenant, "accounting_account_%"),
+          ).resolves.toHaveLength(2);
+        });
+      });
+
+      it("adds an account for a use whose accounts are already used", async () => {
+        await inTx(db, async () => {
+          const org = await bookkeeping(db);
+          await expect(
+            whileUsed(db, async () => await change(db, org, adding(org))),
+          ).resolves.toMatchObject(APPLIED);
         });
       });
 
@@ -961,6 +1043,25 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("holds everything once the organization takes back that every operation is in U.S. dollars", async () => {
+        await inTx(db, async () => {
+          const org = await bookkeeping(db);
+          await confirmNativePolicy(db, org, {
+            operations_in_usd: "not_decided",
+          });
+
+          for (const choices of [[], ["shared_cash"], ["operations_in_usd"]]) {
+            await expect(
+              admission(db, org, "contribution_income", { choices }),
+            ).resolves.toMatchObject({
+              status: "policy_choice_not_decided",
+              account_id: null,
+              waits_for: ["operations_in_usd"],
+            });
+          }
+        });
+      });
+
       it("holds everything when no policy version is in force", async () => {
         await inTx(db, async () => {
           const org = await bookkeeping(db);
@@ -1037,6 +1138,16 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(rows).toEqual([]);
+        });
+      });
+
+      it("leaves out the fund Core keeps for covered fees", async () => {
+        await inTx(db, async () => {
+          const org = await startedOrg(db, await provisionedTenant(db));
+          await prepare(db, org);
+          await expect(chartOf(db, org)).resolves.toMatchObject({
+            funds: [{ name: "General Fund" }],
+          });
         });
       });
 
