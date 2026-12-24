@@ -559,6 +559,28 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
   const accept = async (view: View) =>
     fireEvent.click(await view.findByRole("checkbox", { name: ACCEPTANCE }));
 
+  it("sends people with books in Asym to the rules for dates, and tells the others the date isn't decided", async () => {
+    const view = show();
+    await confirmButton(view);
+    expect(
+      view.getByText(/The date for refunds and disputes isn’t decided yet/u),
+    ).toBeTruthy();
+    expect(view.queryByText(/“When something changes later”/u)).toBeNull();
+    cleanup();
+    client.clear();
+    server.start = { ...START, nativeBooks: NATIVE };
+    const native = show();
+    await confirmButton(native);
+    expect(
+      native.getByText(/under “When something changes later”/u).textContent,
+    ).toContain(
+      "Asym doesn’t record either one in your books yet, and won’t record a lost dispute until it also has a rule for open ones.",
+    );
+    expect(
+      native.queryByText(/date for refunds and disputes isn’t decided/u),
+    ).toBeNull();
+  });
+
   it("asks nothing about books kept in Asym when the entity has none", async () => {
     const view = show();
     await confirmButton(view);

@@ -67,7 +67,7 @@ export interface Confirmation {
   rules: PolicyRules;
 }
 
-function reasonFor(replacing: boolean, reason: string) {
+export function reasonFor(replacing: boolean, reason: string) {
   if (replacing && !reason) {
     return "Say why the rules change.";
   }
@@ -204,7 +204,7 @@ function Changes({
   );
 }
 
-function RulesNotShown({
+export function RulesNotShown({
   problem,
   onRetry,
 }: {

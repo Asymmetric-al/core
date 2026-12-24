@@ -58,6 +58,7 @@ import { Books, useBooks } from "./books";
 import { NOT_MANAGED, booksInAsym, stateWords } from "./books-words";
 import { ConnectionSection } from "./connection";
 import { ReturnNotice } from "./connection-problem";
+import { CorrectionRules } from "./correction-rules";
 import { DonorTermsSection } from "./donor-terms";
 import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
@@ -533,6 +534,7 @@ function Doorway({
       {started ? <Books answer={books} canManage={canManage} /> : null}
       {inAsym === "books_exist" ? <StartedBooks canManage={canManage} /> : null}
       {started ? <GiftRules canConfirm={canConfirm} /> : null}
+      {inAsym ? <CorrectionRules canConfirm={canConfirm} /> : null}
       {started ? <DonorTermsSection canDecide={canConfirm} /> : null}
       {known && (!inAsym || connectResult || connecting) ? (
         <ConnectionSection

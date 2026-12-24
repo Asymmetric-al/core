@@ -44,7 +44,11 @@ import type {
 
 const CURRENT = policyQueryKey(null);
 
-function VersionLine({ version }: { version: PolicyVersion }) {
+export function VersionLine({
+  version,
+}: {
+  version: Pick<PolicyVersion, "version" | "effectiveFrom" | "confirmedByName">;
+}) {
   return (
     <>
       Version {version.version}, confirmed <Moment at={version.effectiveFrom} />
@@ -53,7 +57,11 @@ function VersionLine({ version }: { version: PolicyVersion }) {
   );
 }
 
-function WhyItChanged({ version }: { version: PolicyVersion }) {
+export function WhyItChanged({
+  version,
+}: {
+  version: Pick<PolicyVersion, "reason">;
+}) {
   return version.reason ? (
     <p className="text-muted-foreground wrap-anywhere">
       Why it changed: {version.reason}
