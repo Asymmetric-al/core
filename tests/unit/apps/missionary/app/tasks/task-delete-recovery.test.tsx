@@ -69,8 +69,8 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-async function openDeleteConfirmation() {
-  fireEvent.click(screen.getByRole("button", { name: "List view" }));
+async function openDeleteConfirmation(view = "List view") {
+  fireEvent.click(screen.getByRole("button", { name: view }));
 
   const trigger = await screen.findByRole("button", {
     name: "Actions for Call partner",
@@ -267,6 +267,27 @@ test("closes only after successful deletion and focuses Add Task after the row i
     ),
   );
   expect(tasks.deleteTask).toHaveBeenCalledOnce();
+});
+
+test("on the board focus does not go to the deleted card while it is still shown", async () => {
+  const next: Task = { ...task, id: "next", title: "Thank Ana", sort_key: 2 };
+  tasks.data = [task, next];
+  const view = await renderLoaded(<TasksPage />);
+  const { dialog, trigger } = await openDeleteConfirmation("Board view");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete task" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(trigger.isConnected).toBe(true);
+
+  const nextCard = screen.getByRole("button", {
+    name: "Actions for Thank Ana",
+  });
+
+  await waitFor(() => expect(document.activeElement).toBe(nextCard));
+
+  tasks.data = [next];
+  view.rerender(<TasksPage />);
+  await waitFor(() => expect(trigger.isConnected).toBe(false));
+  expect(document.activeElement).toBe(nextCard);
 });
 
 test("recovers focus when refreshed task data removes the row from the active filter", async () => {

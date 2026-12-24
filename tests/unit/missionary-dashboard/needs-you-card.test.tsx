@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { TaskCounts } from "../../../packages/database/missionary-tasks";
 import { NeedsYouCard } from "../../../packages/missionary/components/home/home-cards";
 
 afterEach(cleanup);
@@ -15,9 +16,84 @@ const item = (n: number) => ({
   action: "Review",
 });
 
+const countsWith = (by_status: Partial<TaskCounts["by_status"]>) => ({
+  by_status: {
+    not_started: 0,
+    in_progress: 0,
+    waiting: 0,
+    completed: 0,
+    deferred: 0,
+    ...by_status,
+  },
+  overdue: 0,
+  due_today: 0,
+  oldest_overdue: null,
+});
+
+const region = () => screen.getByRole("region", { name: "Needs you" });
+
+describe("Open tasks on Home (AL-2334, B4)", () => {
+  it("counts the open tasks and links to them, without the finished and deferred ones", () => {
+    render(
+      <NeedsYouCard
+        items={[]}
+        tasks={countsWith({
+          not_started: 100,
+          in_progress: 20,
+          waiting: 3,
+          completed: 9,
+          deferred: 4,
+        })}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: "123 open tasks" }).getAttribute("href"),
+    ).toBe("/tasks");
+    expect(region().textContent).not.toContain("all caught up");
+    expect(region().textContent).not.toContain("Nothing is waiting");
+  });
+
+  it("writes one open task in the singular, beside the overdue item", () => {
+    render(
+      <NeedsYouCard items={[item(1)]} tasks={countsWith({ waiting: 1 })} />,
+    );
+    expect(screen.getByRole("link", { name: "1 open task" })).toBeTruthy();
+    expect(screen.getByText("Item 1")).toBeTruthy();
+  });
+
+  it("tells loading, a failed read, no access and zero apart", () => {
+    const states = [
+      "loading",
+      "unavailable",
+      "not_allowed",
+      "not_set_up",
+      countsWith({ completed: 2 }),
+    ] as const;
+
+    const texts = states.map((tasks) => {
+      render(<NeedsYouCard items={[item(1)]} tasks={tasks} />);
+      const text = region().textContent;
+      cleanup();
+
+      return text;
+    });
+
+    expect(new Set(texts).size).toBe(states.length);
+    expect(texts[0]).toContain("Counting your open tasks…");
+    expect(texts[1]).toContain("We couldn’t count your open tasks.");
+    expect(texts[2]).toContain(
+      "You don’t have access to tasks in this organization.",
+    );
+    expect(texts[4]).toContain("No open tasks");
+    expect(texts.slice(0, 4).join(" ")).not.toContain("No open tasks");
+  });
+});
+
 describe("Needs you", () => {
   it("shows the three most urgent items and reveals the rest on request", () => {
-    render(<NeedsYouCard items={[1, 2, 3, 4, 5].map(item)} />);
+    render(
+      <NeedsYouCard items={[1, 2, 3, 4, 5].map(item)} tasks={countsWith({})} />,
+    );
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
     const toggle = screen.getByRole("button", { name: "Show 2 more" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -33,6 +109,7 @@ describe("Needs you", () => {
   it("names each partner link for its partner, starting with the visible action", () => {
     render(
       <NeedsYouCard
+        tasks={countsWith({})}
         items={[
           {
             id: "thank-grace",
@@ -73,7 +150,7 @@ describe("Needs you", () => {
   });
 
   it("says when nothing is waiting", () => {
-    render(<NeedsYouCard items={[]} />);
+    render(<NeedsYouCard items={[]} tasks={countsWith({})} />);
     expect(screen.getByText("You’re all caught up.")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });

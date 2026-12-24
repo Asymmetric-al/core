@@ -169,6 +169,7 @@ export default defineConfig({
     "**/auth-starting-guide.spec.ts",
     "**/auth-operator-area.spec.ts",
     "**/auth-session-cookie.spec.ts",
+    "**/missionary-independent-work.spec.ts",
   ],
   outputDir: "test-results/auth-mail",
   fullyParallel: false,
