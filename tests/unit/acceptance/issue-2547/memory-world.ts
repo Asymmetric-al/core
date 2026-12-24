@@ -238,6 +238,7 @@ export function memoryWorld(): World {
       .split("/");
 
     const isResume =
+      request.status !== "dead_letter" &&
       actorId !== undefined &&
       more.length === 0 &&
       z.guid().safeParse(suffix).success;
@@ -245,6 +246,7 @@ export function memoryWorld(): World {
     return next &&
       isResume &&
       (next.lease_expires_at === null ||
+        next.status === "dead_letter" ||
         placeSchema.parse(next.context).actorId !== actorId)
       ? queueNext(request, `${next.idempotency_key}/${request.id}`)
       : next;
@@ -270,11 +272,11 @@ export function memoryWorld(): World {
       input.p_held_token !== lease.fencing_token;
 
     if (input.p_stop) {
-      if (!heldElsewhere) {
-        if (lease && isLive(lease)) {
-          lease.lease_expires_at = after(0);
-        }
+      if (!heldElsewhere && lease && isLive(lease)) {
+        lease.lease_expires_at = after(0);
+      }
 
+      if (!heldElsewhere || lease.dispatch_request_id !== request.id) {
         request.lease_expires_at = null;
       }
 

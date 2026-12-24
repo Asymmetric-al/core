@@ -74,7 +74,7 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
     });
   });
 
-  it("normalizes missionary giving CTAs through the checkout route", () => {
+  it("keeps the address an editor gave a missionary page's button", () => {
     const out = serializePublishedPageLike({
       id: PAGE_ID,
       title: "Missionary",
@@ -117,8 +117,7 @@ describe("serializePublishedPageLike (D-18: WP6 part 2b gives pages a family ins
           mimeType: null,
         },
         primaryCtaLabel: "Give monthly",
-        primaryCtaHref:
-          "/checkout?missionary_id=123e4567-e89b-42d3-a456-426614174111",
+        primaryCtaHref: "https://example.org/manual-link",
       },
     ]);
   });

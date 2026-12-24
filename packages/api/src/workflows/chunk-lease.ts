@@ -25,10 +25,14 @@ export class ChunkLeaseError extends Error {
 
 const unknownSchema = z.object({ outcome: z.literal("unknown_anchor") });
 
+const nextRequestSchema = workflowDispatchRequestRowSchema.extend({
+  lease_expires_at: z.string().nullable(),
+});
+
 const finishedFields = {
   tenant_id: z.string(),
   result: z.record(z.string(), z.json()),
-  next_request: workflowDispatchRequestRowSchema.nullable(),
+  next_request: nextRequestSchema.nullable(),
 };
 
 const claimSchema = z.discriminatedUnion("outcome", [
@@ -78,9 +82,13 @@ export interface ChunkRequestRef {
   dispatchRequestId: string;
 }
 
+export interface NextChunkRequest extends WorkflowDispatchRequest {
+  leaseExpiresAt: string | null;
+}
+
 export interface FinishedChunk {
   result: JsonObject;
-  nextRequest: WorkflowDispatchRequest | null;
+  nextRequest: NextChunkRequest | null;
 }
 
 export type ChunkClaim =
@@ -137,12 +145,16 @@ function readAnswer<Known extends { outcome: string; tenant_id: string }>(
 
 function finished(answer: {
   result: JsonObject;
-  next_request: z.output<typeof workflowDispatchRequestRowSchema> | null;
+  next_request: z.output<typeof nextRequestSchema> | null;
 }): FinishedChunk {
+  const { result, next_request: next } = answer;
+
   return {
-    result: answer.result,
-    nextRequest:
-      answer.next_request && mapWorkflowDispatchRequestRow(answer.next_request),
+    result,
+    nextRequest: next && {
+      ...mapWorkflowDispatchRequestRow(next),
+      leaseExpiresAt: next.lease_expires_at,
+    },
   };
 }
 
@@ -298,5 +310,6 @@ export async function completeChunk(
   return { replayed: answer.outcome === "replayed", ...finished(answer) };
 }
 
-export const isWaiting = (request: WorkflowDispatchRequest): boolean =>
-  request.status === "pending" || request.status === "failed";
+export const isWaiting = (request: NextChunkRequest): boolean =>
+  request.leaseExpiresAt !== null &&
+  (request.status === "pending" || request.status === "failed");

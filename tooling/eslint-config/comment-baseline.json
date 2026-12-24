@@ -593,7 +593,7 @@
   "packages/api/src/workflows/summaries.ts": 4,
   "packages/api/tests/unit/cms-public-boundary.test.ts": 6,
   "packages/api/tests/unit/cms-public-contract.test.ts": 6,
-  "packages/api/tests/unit/cms-public-serializer.test.ts": 6,
+  "packages/api/tests/unit/cms-public-serializer.test.ts": 5,
   "packages/api/tests/unit/donate-fee-policy.test.ts": 1,
   "packages/api/tests/unit/donor-matching.test.ts": 3,
   "packages/api/tests/unit/donor-merge.test.ts": 6,

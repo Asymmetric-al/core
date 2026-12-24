@@ -42,6 +42,7 @@ export type DocumentReleaseHeadPayload = {
   orgDefaultReach: "listed" | "link_only" | null;
   latestVersionId: string | null;
   latestVersionUpdatedAt?: string | null;
+  missingPagePaths?: string[] | null;
   siteHost: string | null;
   head: DocumentReleaseHead | null;
   siteNavigations: SiteNavigationSummary[];
@@ -98,6 +99,7 @@ export const releaseHeadPayload = z.object({
   orgDefaultReach: reachValue,
   latestVersionId: optionalText,
   latestVersionUpdatedAt: z.string().nullish().catch(undefined),
+  missingPagePaths: z.array(z.string()).nullable().optional().catch(null),
   siteHost: z.string().min(1).nullable().catch(null),
   head: releaseHeadValue,
   siteNavigations: z

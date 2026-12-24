@@ -19,7 +19,7 @@ const DECISION_POINT = `${DOMAIN}data-tools-access.ts`;
 const JOB_STEP = `${DOMAIN}job-step.ts`;
 const REGISTER = "packages/api/src/workflows/chunk-jobs.ts";
 const DRIVER = "packages/api/src/workflows/chunk-job.ts";
-const NAME = "20270357280000_al2553_chunk_acting_person.sql";
+const NAME = "20270357291000_al2553_chunk_acting_person.sql";
 const JOB = `${DOMAIN}people-job.ts`;
 
 const JOB_MARKS = new Set([CARRIER, JOB_STEP, DRIVER]);
@@ -130,7 +130,31 @@ function eachNode(node: ts.Node, visit: (node: ts.Node) => void): void {
   });
 }
 
-function skipsTheCarrier(source: ts.SourceFile): boolean {
+const MEMBERS = new Set(["boundaryCheck", "processChunk"]);
+
+const memberName = (node: ts.Node) => {
+  if (ts.isComputedPropertyName(node)) {
+    return nameOf(node.expression);
+  }
+
+  if (ts.isPropertyAccessExpression(node)) {
+    return node.name.text;
+  }
+
+  return ts.isElementAccessExpression(node)
+    ? nameOf(node.argumentExpression)
+    : nameOf(node);
+};
+
+const isMember = (node: ts.Node | undefined) =>
+  node !== undefined && MEMBERS.has(memberName(node));
+
+const isFunction = (node: ts.Node) =>
+  ts.isArrowFunction(node) ||
+  ts.isFunctionExpression(node) ||
+  ts.isMethodDeclaration(node);
+
+function carrierUses(files: Sources, file: string, source: ts.SourceFile) {
   const factories = new Set<string>();
   const carriers = new Set<string>();
   const taken = new Map<string, string>();
@@ -143,7 +167,12 @@ function skipsTheCarrier(source: ts.SourceFile): boolean {
   eachNode(source, (node) => {
     if (
       ts.isImportSpecifier(node) &&
-      nameOf(node.propertyName ?? node.name) === CARRIER_FACTORY
+      nameOf(node.propertyName ?? node.name) === CARRIER_FACTORY &&
+      resolve(
+        files,
+        file,
+        nameOf(node.parent.parent.parent.moduleSpecifier),
+      ) === CARRIER
     ) {
       factories.add(node.name.text);
     }
@@ -169,58 +198,108 @@ function skipsTheCarrier(source: ts.SourceFile): boolean {
     }
   });
 
-  const isCarriers = (node: ts.Node, member: string) =>
+  return (node: ts.Node, member: string) =>
     ts.isPropertyAccessExpression(node)
       ? node.name.text === member && carriers.has(nameOf(node.expression))
       : ts.isIdentifier(node) && taken.get(node.text) === member;
+}
 
-  const asksTheCarrier = (property: ts.ObjectLiteralElement) => {
-    let asks = false;
+function skipsTheCarrier(
+  files: Sources,
+  file: string,
+  isRegistered: boolean,
+): boolean {
+  const source = parse(file, files.get(file) ?? "");
+  const isCarriers = carrierUses(files, file, source);
 
-    let answer: ts.Node | undefined = property;
+  const callsTheCarrier = (node: ts.Node, member: string) =>
+    ts.isCallExpression(node) && isCarriers(node.expression, member);
 
-    if (ts.isPropertyAssignment(property)) {
-      answer = property.initializer;
-    } else if (ts.isMethodDeclaration(property)) {
-      answer = property.body;
-    }
+  const takesTheCheck = (node: ts.Node) => {
+    let calls = false;
 
-    if (answer !== undefined) {
-      eachNode(answer, (node) => {
-        asks ||= isCarriers(node, "boundaryCheck");
+    if (isFunction(node)) {
+      eachNode(node, (inner) => {
+        calls ||= callsTheCarrier(inner, "boundaryCheck");
       });
     }
 
-    return asks;
+    return calls || isCarriers(node, "boundaryCheck");
   };
 
+  const isTheCarriers = (property: ts.ObjectLiteralElement) => {
+    if (
+      property.name === undefined ||
+      ts.isComputedPropertyName(property.name)
+    ) {
+      return false;
+    }
+
+    const answer = ts.isPropertyAssignment(property)
+      ? property.initializer
+      : property;
+
+    if (nameOf(property.name) === "processChunk") {
+      return callsTheCarrier(answer, "actingStep");
+    }
+
+    return takesTheCheck(
+      ts.isShorthandPropertyAssignment(answer) ? answer.name : answer,
+    );
+  };
+
+  let shows = false;
   let skips = false;
 
   eachNode(source, (node) => {
-    if (!ts.isObjectLiteralElement(node) || node.name === undefined) {
-      return;
-    }
+    if (ts.isObjectLiteralExpression(node)) {
+      const members = node.properties.filter(({ name }) => isMember(name));
 
-    if (nameOf(node.name) === "processChunk") {
-      skips ||= !(
-        ts.isPropertyAssignment(node) &&
-        ts.isCallExpression(node.initializer) &&
-        isCarriers(node.initializer.expression, "actingStep")
+      const canBeReplaced = node.properties.some(
+        (property) =>
+          property.name === undefined ||
+          ts.isComputedPropertyName(property.name),
       );
+
+      skips ||=
+        members.length > 0 && (canBeReplaced || !members.every(isTheCarriers));
+      shows ||=
+        new Set(members.map(({ name }) => name && memberName(name))).size ===
+        MEMBERS.size;
     }
 
-    if (nameOf(node.name) === "boundaryCheck") {
-      skips ||= !asksTheCarrier(node);
-    }
+    skips ||=
+      ts.isClassElement(node) &&
+      !ts.isObjectLiteralExpression(node.parent) &&
+      isMember(node.name);
+    skips ||=
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      (isMember(node.left) || memberName(node.left) === "proceed");
+    skips ||=
+      ts.isObjectLiteralElement(node) &&
+      node.name !== undefined &&
+      memberName(node.name) === "proceed" &&
+      !(
+        ts.isPropertyAssignment(node) &&
+        node.initializer.kind === ts.SyntaxKind.FalseKeyword
+      );
   });
 
-  return skips;
+  return skips || (isRegistered && !shows);
 }
 
-const carrierProblems = (files: Sources) =>
-  [...jobModules(files)].filter((file) =>
-    skipsTheCarrier(parse(file, files.get(file) ?? "")),
+function carrierProblems(files: Sources): string[] {
+  const { modules } = phase30Files(files);
+
+  const registered = new Set(
+    targetsOf(files, REGISTER).filter((target) => modules.has(target)),
   );
+
+  return [...jobModules(files)].filter((file) =>
+    skipsTheCarrier(files, file, registered.has(file)),
+  );
+}
 
 const CACHE_CALLS = new Set([
   "cache",
@@ -350,8 +429,94 @@ describe("#2553 job steps", () => {
          processChunk: other.actingStep(step),
        };`,
     ],
+    [
+      "a carrier of the same name from another file",
+      `import { createActingPersonCarrier } from "../../workflows/raw-carrier";
+       const carrier = createActingPersonCarrier({ readAuthority });
+       export const job = {
+         boundaryCheck: carrier.boundaryCheck,
+         processChunk: carrier.actingStep(step),
+       };`,
+    ],
+    [
+      "a class",
+      `export class PeopleJob {
+         boundaryCheck = async () => await allow();
+         processChunk = async ({ client }) => { await client.rpc("create_crm_person", {}); };
+       }
+       export const job = new PeopleJob();`,
+    ],
+    [
+      "a member set later",
+      `${withCarrier} export const job = {
+         boundaryCheck: carrier.boundaryCheck,
+         processChunk: carrier.actingStep(step),
+       };
+       job.boundaryCheck = allow;`,
+    ],
+    [
+      "computed names",
+      `export const job = { ["boundaryCheck"]: allow, ["processChunk"]: write };`,
+    ],
+    [
+      "a name or a spread that can replace the carrier's",
+      `${withCarrier} export const job = {
+         boundaryCheck: carrier.boundaryCheck,
+         processChunk: carrier.actingStep(step),
+         ...own,
+       };`,
+    ],
+    [
+      "a job that is only passed on",
+      'export { job } from "../../workflows/raw-job";',
+    ],
+    [
+      "an answer of its own after the carrier's check",
+      `${withCarrier} export const job = {
+         boundaryCheck: async (ref, client) => {
+           await carrier.boundaryCheck(ref, client);
+           return { proceed: true as const };
+         },
+         processChunk: carrier.actingStep(step),
+       };`,
+    ],
+    [
+      "the carrier's answer changed",
+      `${withCarrier} export const job = {
+         boundaryCheck: async (ref, client) => {
+           const answer = await carrier.boundaryCheck(ref, client);
+           answer.proceed = true;
+           return answer;
+         },
+         processChunk: carrier.actingStep(step),
+       };`,
+    ],
+    [
+      "the carrier's check named but not called",
+      `${withCarrier} export const job = {
+         boundaryCheck: async () => { void carrier.boundaryCheck; return await allow(); },
+         processChunk: carrier.actingStep(step),
+       };`,
+    ],
   ])("would be found with %s", (_name, text) => {
     expect(carrierProblems(registered(text))).toEqual([JOB]);
+  });
+
+  it("would be found with a helper that lets a job go on", () => {
+    const helper = `${DOMAIN}people-check.ts`;
+
+    const files = new Map([
+      ...registered(`${withCarrier}
+        import { check } from "./people-check";
+        export const job = {
+          boundaryCheck: async (ref, client) =>
+            await check(await carrier.boundaryCheck(ref, client)),
+          processChunk: carrier.actingStep(step),
+        };`),
+      [helper, "export const check = async () => ({ proceed: true });"],
+    ]);
+
+    expect(carrierProblems(files)).toEqual([helper]);
   });
 
   it.each([
