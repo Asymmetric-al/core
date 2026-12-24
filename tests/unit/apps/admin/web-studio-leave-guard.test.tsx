@@ -623,23 +623,31 @@ describe("FR-179: Back and Forward ask the same question", () => {
       return 1;
     });
 
-    const closing = new MutationObserver(() => {
-      closing.disconnect();
-      setTimeout(() => screen.getByText("Another page").focus(), 0);
-    });
-
-    for (const payloadQuestion of document.querySelectorAll("dialog")) {
-      closing.observe(payloadQuestion, { attributeFilter: ["class"] });
-    }
-
-    await traverse(-1, async () => {
-      for (let waited = 0; waited < 300; waited += 5) {
-        await pass(5);
+    for (const time of ["first", "second"]) {
+      if (time === "second") {
+        await answer("Stay on this page");
+        await followLink();
       }
-    });
-    expect(
-      screen.getByRole("alertdialog").contains(document.activeElement),
-    ).toBe(true);
+
+      const closing = new MutationObserver(() => {
+        closing.disconnect();
+        setTimeout(() => screen.getByText("Another page").focus(), 0);
+      });
+
+      for (const payloadQuestion of document.querySelectorAll("dialog")) {
+        closing.observe(payloadQuestion, { attributeFilter: ["class"] });
+      }
+
+      await traverse(-1, async () => {
+        for (let waited = 0; waited < 300; waited += 5) {
+          await pass(5);
+        }
+      });
+      expect(
+        screen.getByRole("alertdialog").contains(document.activeElement),
+        time,
+      ).toBe(true);
+    }
   });
 
   it.each([

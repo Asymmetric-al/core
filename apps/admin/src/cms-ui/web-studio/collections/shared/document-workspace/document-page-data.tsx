@@ -75,28 +75,17 @@ export function DocumentTextRecord({
   saveKey: string | null;
   textRef: RefObject<DocumentText>;
 }): null {
-  const { initialState } = useDocumentInfo();
   const { dispatchFields, setModified } = useForm();
   const [fields] = useAllFormFields();
   const modified = useFormModified();
 
   useEffect(() => {
-    const { hasLeft, stored, typed } = textRef.current;
-    const isPageData = fields === initialState;
-
-    const now = {
-      fields,
-      isSending,
-      savedAt: hasLeft && modified && typed ? typed.savedAt : savedAt,
-    };
-
-    const shown = modified
-      ? { stored, typed: now }
-      : { stored: now, typed: null };
+    const { stored } = textRef.current;
+    const now = { fields, isSending, savedAt };
 
     textRef.current = {
       ...textRef.current,
-      ...(isPageData ? { stored, typed } : shown),
+      ...(modified ? { stored, typed: now } : { stored: now, typed: null }),
       form: { dispatchFields, setModified },
       isModified: modified,
       saveKey,
@@ -104,7 +93,6 @@ export function DocumentTextRecord({
   }, [
     dispatchFields,
     fields,
-    initialState,
     isSending,
     modified,
     savedAt,

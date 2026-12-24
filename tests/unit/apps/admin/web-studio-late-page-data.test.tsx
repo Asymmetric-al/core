@@ -279,6 +279,22 @@ describe("FR-186: page data that arrives after the person typed", () => {
     expect(loadedTimes()).toEqual([OPENED, COLLEAGUE]);
   });
 
+  it("shows the newer version that arrived before the person left, and saves from it", async () => {
+    const { leaveForGood, pageDataArrives, returnTo } =
+      await openStudioEditor();
+
+    await pageDataArrives({
+      updatedAt: COLLEAGUE,
+      values: { title: "Theirs" },
+    });
+    await leaveForGood();
+    await returnTo({});
+    expect(field("title").value).toBe("Theirs");
+
+    await typeUntilSaved(network, "Theirs and mine");
+    expect(loadedTimes()).toEqual([COLLEAGUE]);
+  });
+
   it("takes the newer version once the person has undone the typed text", async () => {
     const { pageDataArrives } = await openStudioEditor();
     const theirs = { updatedAt: COLLEAGUE, values: { title: "Theirs" } };
@@ -340,6 +356,31 @@ describe("FR-186: page data that arrives after the person typed", () => {
     expect(loadedTimes()).toEqual([OPENED, FIRST_SAVE]);
   });
 
+  it.each(["as the person comes back", "while the person is away"])(
+    "never takes a newer version that arrives %s for the one that text was typed on",
+    async (arrives) => {
+      const { leave, pageDataArrives, returnTo } = await openStudioEditor();
+      const theirs = { updatedAt: COLLEAGUE, values: { title: "Theirs" } };
+      const save = held();
+      network.answers.push(save.answer);
+      await typeUntilSaved(network, "Mine");
+
+      await leave();
+
+      if (arrives === "while the person is away") {
+        await pageDataArrives(theirs);
+      }
+
+      await returnTo(theirs);
+      expect(field("title").value).toBe("Mine");
+
+      save.release(failed(500));
+      await pass(1000);
+      await typeUntilSaved(network, "Mine again");
+      expect(loadedTimes()).toEqual([OPENED, OPENED]);
+    },
+  );
+
   it("does not save again only because page data arrived during a save", async () => {
     const { pageDataArrives } = await openStudioEditor();
     const save = held();
@@ -373,6 +414,32 @@ describe("FR-186: page data that arrives after the person typed", () => {
       expect(field("alt").value).toBe("Mine");
       expect(payloadForm().modified).toBe(true);
       expect(reload()).toBeNull();
+    });
+
+    it("says nothing about the person's own save while it is on its way", async () => {
+      const { pageDataArrives } = await openStudioEditor({
+        collection: "media",
+      });
+
+      const save = held();
+      network.answers.push(save.answer);
+      type("alt", "Mine");
+      await pass(100);
+      void payloadForm().submit();
+      await pass(100);
+      expect(network.saves).toHaveLength(1);
+
+      await pageDataArrives({
+        updatedAt: FIRST_SAVE,
+        values: { alt: "Mine" },
+      });
+      expect(field("alt").value).toBe("Mine");
+      expect(reload()).toBeNull();
+
+      save.release(saved);
+      await pass(1000);
+      expect(reload()).toBeNull();
+      expect(payloadForm().modified).toBe(false);
     });
 
     it("says that somebody saved a newer version, and shows it after Reload", async () => {

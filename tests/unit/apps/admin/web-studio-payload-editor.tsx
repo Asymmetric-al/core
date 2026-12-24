@@ -263,7 +263,7 @@ function studioNetwork() {
 
       const method = init?.method ?? request?.method ?? "GET";
 
-      if (/\/api\/(pages|navigation)(\/|$)/.test(pathname)) {
+      if (/\/api\/(pages|navigation|media)(\/|$)/.test(pathname)) {
         const save: Save = {
           body: readBody(init),
           headers: new Headers(init?.headers ?? request?.headers),
