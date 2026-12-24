@@ -873,6 +873,39 @@ describe.skipIf(!ADMIN_URL)(
         expect(lost).toMatchObject({ waited: true, followed: NOT_READY });
       });
 
+      it("waits for the gift before it takes the cohort, as every recurring command does", async () => {
+        const old = await committed(async () => {
+          const { A } = await kit.world();
+
+          return await kit.stopped(A, [{ fund: A.fund, cents: 2500 }]);
+        });
+
+        const waiter = await pidOf(other);
+        await db.query("BEGIN");
+        await other.query("BEGIN");
+
+        try {
+          await db.query(
+            "SELECT FROM public.recurring_groups WHERE id=$1 FOR NO KEY UPDATE",
+            [old.group],
+          );
+          const pending = beside.again(old);
+          await expect(blockedBy(db, waiter)).resolves.toBe(true);
+          await expect(
+            db.query(
+              "SELECT FROM public.recurring_cohorts WHERE group_id=$1 FOR NO KEY UPDATE NOWAIT",
+              [old.group],
+            ),
+          ).resolves.toMatchObject({ rowCount: 1 });
+          await db.query("COMMIT");
+          await expect(pending).resolves.toMatchObject({ ok: true });
+          await other.query("COMMIT");
+        } finally {
+          await db.query("ROLLBACK");
+          await other.query("ROLLBACK");
+        }
+      });
+
       it("counts a gift that got its first payment meanwhile", async () => {
         const { old, next } = await committed(async () => {
           const { A } = await kit.world();
