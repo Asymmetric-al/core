@@ -208,9 +208,10 @@
       `tests-naming-changes.mjs`.
 - [x] 14.2 Amend the pinned lists of `ci-gate`'s jobs (#2153, #2158, #2201,
       #2221) and update `docs/ci.md` and `docs/ai/rules/general.md`.
-- [ ] 14.3 After the merge, confirm on GitHub that a pull request runs
+- [x] 14.3 After the merge, confirm on GitHub that a pull request runs
       `affected-tests`, that the queue skips it, and that the next failed shard
-      in the queue cancels the others.
+      in the queue cancels the others. Seen on 23 December 2026: queue runs
+      51340531203, 51340125695 and 51338126316 each cancelled a second shard.
 - [x] 14.4 Red first, from the review after the merge: the shards wait for
       `lint` as well; `ci-gate` accepts only a skipped or passed
       `affected-tests` beside the whole suites; the search finds a relative
@@ -221,6 +222,12 @@
       and the gate's answer for each result. Then add the job, the script and
       the plan's answer, and amend the pinned lists of `ci-gate`'s jobs and of
       the jobs with permissions (#2153, #2158, #2201, #2221).
-- [ ] 14.6 After the merge, confirm on GitHub that a pull request with a
+- [x] 14.6 After the merge, confirm on GitHub that a pull request with a
       migration runs `affected-database`, that one without skips it, and record
-      its time.
+      its time. In the ten hours after the merge it ran on 78 of 98 finished
+      pull request runs, with a median of 3.7 minutes, and stopped two changes
+      that failed a suite they had edited. No queue run failed in a job of
+      `ci-integration.yml`.
+- [x] 14.7 Red first: leave `schema-fingerprint.realstack`, which took 12 of
+      the longest run's 24 minutes, to the merge queue, so a change that edits
+      it stays clear of the job's 30-minute limit.
