@@ -124,7 +124,7 @@ export const bankEvidenceRow = z
   }))
   .pipe(bankEvidenceSchema);
 
-const changedRow = z
+const shownRow = z
   .object({
     row: z.number(),
     bank_date: z.string(),
@@ -168,7 +168,9 @@ export const bankComparisonRow = z
     already_count: z.number(),
     changed_count: z.number(),
     let_go_count: z.number(),
-    changed_rows: z.array(changedRow),
+    changed_rows: z.array(shownRow),
+    already_rows: z.array(shownRow),
+    already_ranges: z.array(z.array(z.number())),
     overlaps: z.array(overlapRow),
   })
   .transform((row) => ({
@@ -180,6 +182,8 @@ export const bankComparisonRow = z
     changedCount: row.changed_count,
     letGoCount: row.let_go_count,
     changedRows: row.changed_rows,
+    alreadyRows: row.already_rows,
+    alreadyRanges: row.already_ranges,
     overlaps: row.overlaps,
   }))
   .pipe(bankComparisonSchema);

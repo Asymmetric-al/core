@@ -33,8 +33,9 @@
 -- more, and the row comes in twice; or one file ends and the next begins inside a
 -- day, and two different but fully equal rows of that day, one in each, count as
 -- one. No amount, date or description decides, so Core does not guess.
--- check_bank_statement says which live statements cover the same days and which
--- rows are here already, changed or new inside them, and the import takes only
+-- check_bank_statement says which live statements cover the same days, names every
+-- row it takes as here already, and shows which are changed or new inside those
+-- statements, so a person can see such a case. The import takes only
 -- the comparison the person saw. A bank reference that comes back with other facts
 -- replaces the earlier row only when the person accepts it.
 --
@@ -1142,6 +1143,38 @@ BEGIN
         ) AS c
         JOIN private.bank_evidence_observations AS o
           ON o.tenant_id = v_ctx.tenant_id AND o.observation_id = c.observation_id
+    ),
+    'already_ranges', (
+      SELECT COALESCE(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_array(together.first_row, together.last_row)
+               ORDER BY together.first_row), '[]'::JSONB)
+        FROM (
+          SELECT pg_catalog.min(k.row_number) AS first_row,
+                 pg_catalog.max(k.row_number) AS last_row
+            FROM (
+              SELECT r.row_number,
+                     r.row_number - pg_catalog.row_number() OVER (ORDER BY r.row_number) AS run
+                FROM pg_catalog.unnest(v_rows) AS r
+               WHERE r.finding = 'already'
+            ) AS k
+           GROUP BY k.run
+        ) AS together
+    ),
+    'already_rows', (
+      SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'row', k.row_number,
+               'bank_date', k.bank_date,
+               'direction', k.direction,
+               'amount_minor', k.amount_minor,
+               'booking_status', k.booking_status,
+               'description', k.description) ORDER BY k.row_number), '[]'::JSONB)
+        FROM (
+          SELECT r.*
+            FROM pg_catalog.unnest(v_rows) AS r
+           WHERE r.finding = 'already'
+           ORDER BY r.row_number
+           LIMIT 50
+        ) AS k
     ),
     'overlaps', (
       WITH added AS MATERIALIZED (

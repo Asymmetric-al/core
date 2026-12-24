@@ -195,6 +195,51 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("shows which rows of the next file are here already", async () => {
+      await withService(async ({ org, account, service, put }) => {
+        const text = golden("good-signed.csv").toString("utf-8");
+        const [, fee = ""] = text.split("\n");
+
+        const first = asking(org, account, put(golden("good-signed.csv")));
+        const checked = await service.checkStatement(first);
+
+        if (checked.outcome !== "ready") {
+          throw new Error("The file was not ready");
+        }
+
+        await service.importStatement({
+          ...first,
+          comparisonSha256: checked.comparison.comparisonSha256,
+          acceptsChanges: false,
+          commandId: randomUUID(),
+        });
+
+        const next = put(
+          Buffer.from(
+            text.replace(fee, `${fee.replace("2.50", "3.75")}\n${fee}`),
+          ),
+        );
+
+        await expect(
+          service.checkStatement(asking(org, account, next)),
+        ).resolves.toMatchObject({
+          outcome: "ready",
+          comparison: {
+            newCount: 1,
+            alreadyCount: 5,
+            alreadyRanges: [[3, 7]],
+            alreadyRows: [
+              { row: 3, bankDate: "2026-03-04", amountMinor: 250 },
+              { row: 4, amountMinor: 5000 },
+              { row: 5, amountMinor: 120_000 },
+              { row: 6, amountMinor: 900 },
+              { row: 7, amountMinor: 900 },
+            ],
+          },
+        });
+      });
+    });
+
     it("keeps nothing of a file with one bad row, and names the row", async () => {
       await withService(async ({ org, account, service, put }) => {
         const text = golden("good-signed.csv").toString("utf-8");

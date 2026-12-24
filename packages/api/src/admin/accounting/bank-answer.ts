@@ -232,10 +232,12 @@ export const BANK_ROW_PROBLEMS: Record<BankRowProblemCode, string> = {
   text_too_long: "This text is too long.",
 };
 
+const rowRangeSchema = z.tuple([z.number().int(), z.number().int()]);
+
 const bankRowProblemsSchema = z.object({
   code: bankRowProblemSchema,
   column: z.number().int().positive(),
-  rows: z.array(z.tuple([z.number().int(), z.number().int()])),
+  rows: z.array(rowRangeSchema),
 });
 
 export type BankRowProblems = z.infer<typeof bankRowProblemsSchema>;
@@ -295,6 +297,8 @@ export const bankComparisonSchema = z.object({
   changedCount: z.number().int().nonnegative(),
   letGoCount: z.number().int().nonnegative(),
   changedRows: z.array(shownRowSchema),
+  alreadyRows: z.array(shownRowSchema),
+  alreadyRanges: z.array(rowRangeSchema),
   overlaps: z.array(
     z.object({
       statementId: z.string(),

@@ -275,6 +275,8 @@ describe.skipIf(!ADMIN_URL)(
             already_count: 0,
             changed_count: 0,
             changed_rows: [],
+            already_rows: [],
+            already_ranges: [],
             overlaps: [],
             let_go_count: 0,
             first_date: "2026-03-02",
@@ -367,6 +369,70 @@ describe.skipIf(!ADMIN_URL)(
             admit(db, org, { account, rows }),
           ).resolves.toMatchObject({ ...APPLIED, new_count: 2 });
           await expect(lines(db, org)).resolves.toHaveLength(5);
+        });
+      });
+
+      it("takes one of two equal payments of a day split over two files as known, and shows which row", async () => {
+        await withAccount(async (org, account) => {
+          await admitted(db, org, { account, rows: MARCH });
+
+          const next = [
+            FEE,
+            bankRow("2026-03-05", 7000, "DEPOSIT"),
+            bankRow("2026-03-06", -900, "PARKING"),
+          ];
+
+          expect(
+            (await check(db, org, { account, rows: next })).data,
+          ).toMatchObject({
+            new_count: 2,
+            already_count: 1,
+            already_ranges: [[2, 2]],
+            already_rows: [
+              {
+                row: 2,
+                bank_date: "2026-03-04",
+                direction: "money_out",
+                amount_minor: 250,
+                booking_status: "posted",
+                description: "CARD FEE",
+              },
+            ],
+          });
+          await admitted(db, org, { account, rows: next });
+          await expect(lines(db, org)).resolves.toHaveLength(5);
+        });
+      });
+
+      it("names every known row by number, and shows the first fifty of them", async () => {
+        await withAccount(async (org, account) => {
+          const known = Array.from({ length: 60 }, (_, index) =>
+            bankRow("2026-03-07", 100 + index, `ROW ${index}`),
+          );
+
+          await admitted(db, org, { account, rows: known });
+
+          const { data } = await check(db, org, {
+            account,
+            rows: [
+              ...known.slice(0, 40),
+              bankRow("2026-03-08", 1, "NEW"),
+              ...known.slice(40),
+            ],
+          });
+
+          expect(data).toMatchObject({
+            already_count: 60,
+            already_ranges: [
+              [2, 41],
+              [43, 62],
+            ],
+          });
+          expect(listOf(data.already_rows)).toHaveLength(50);
+          expect(listOf(data.already_rows)[49]).toMatchObject({
+            row: 52,
+            description: "ROW 49",
+          });
         });
       });
 
