@@ -33,12 +33,13 @@ export function givingLastYear(gifts: readonly Gift[], now: Date) {
 
   const last = between(-11, 1);
   const before = partners(between(-23, -11));
+  const lately = partners(last);
 
   return {
     giftCount: last.length,
     medianGiftCents: middle(last.map(({ amountCents }) => amountCents)),
     priorPartners: before.size,
-    retainedPartners: before.intersection(partners(last)).size,
+    retainedPartners: [...before].filter((id) => lately.has(id)).length,
   };
 }
 

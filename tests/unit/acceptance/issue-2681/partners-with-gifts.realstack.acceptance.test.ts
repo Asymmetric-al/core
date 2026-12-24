@@ -784,6 +784,28 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    async function giftsAroundMonths(owner: Worker) {
+      await role(db, null);
+
+      const { rows } = await db.query(
+        `SELECT m AS months, current_date
+                - (date_trunc('month', current_date) - make_interval(months => m))::date AS first
+           FROM unnest(ARRAY[0, 11, 12, 23]) AS m`,
+      );
+
+      for (const row of readRows(rows)) {
+        const first = Number(row.first);
+
+        for (const day of [first, first + 1]) {
+          const giver = await partnerOf(owner, `Gave ${day} days ago`);
+          const amount = 10_000 + day;
+          await post(owner.side, giver, [{ worker: owner.worker, amount }], {
+            day,
+          });
+        }
+      }
+    }
+
     it("Analytics adds up the same giving as the list of every gift, old records and corrections included", () =>
       inTx(db, async () => {
         const made = await ledger();
@@ -791,13 +813,26 @@ describe.skipIf(!ADMIN_URL)(
         const { side, owner, other, abroad, partners } = made;
         const toOwner = [{ worker: owner.worker, amount: 3300 }];
         await post(side, giver, toOwner, { day: 500 });
-        await post(side, partners.unnamed, toOwner, { day: 450 });
+        await post(side, giver, toOwner, { day: 800 });
+        await post(side, partners.asksToBeUnnamed, toOwner, { day: 450 });
+        await post(side, partners.restricted, toOwner, { day: 450 });
+        await post(abroad.side, made.foreign, [
+          { worker: abroad.worker, amount: 3333 },
+        ]);
         await oldGifts(owner, { giver, unnamed: partners.restricted });
+        await giftsAroundMonths(owner);
 
         const now = new Date();
-        const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+        const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
-        for (const who of [owner, other, abroad]) {
+        for (const [who, at] of [
+          [owner, now],
+          [owner, lastMonth],
+          [other, now],
+          [abroad, now],
+        ] as const) {
+          const month = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}`;
+
           const read = async (path: string) => {
             const { body, reads } = await page(
               who,
@@ -823,7 +858,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(every.donations.length).toBeGreaterThan(0);
           expect(perDay(summary.giving)).toEqual(perDay(every));
-          expect(summary.giving.lastYear).toEqual(givingLastYear(gifts, now));
+          expect(summary.giving.lastYear).toEqual(givingLastYear(gifts, at));
           expect(summary.reads).toEqual([
             "profiles",
             "missionary_own_workspace_record",
