@@ -367,6 +367,26 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       recorded_by: marker.toLowerCase(),
     }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
+    "private.file_holds": ({ marker }) => ({
+      kind: "statement",
+      reason: `${marker} audit`,
+      released_by: null,
+      released_by_assignment_id: null,
+      released_at: null,
+    }),
+    "private.file_removals": () => ({ bucket: "private-files", problem: null }),
+    "private.stored_files": ({ marker }) => ({
+      kind: "statement",
+      bucket: "private-files",
+      status: "ready",
+      file_name: `${marker} statement.csv`,
+      content_type: "text/csv",
+      byte_size: 100,
+      sha256: hexDigest(),
+      object_generation: `${marker} upload`,
+      retention_class: "statement",
+      ready_at: minutesFromNow(0),
+    }),
     "private.import_batches": ({ side, marker, staff: actor }) => {
       const id = randomUUID();
 

@@ -164,6 +164,7 @@ project is lost with it. The tests use such a bucket only to prove the script.
 | ---------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------- |
 | `cms-media`            | Copied       | Images of pages, updates, profiles and care notes. Unfinished uploads under `tmp/` are left out                   |
 | `gift-files`           | Copied       | Issued receipts                                                                                                   |
+| `private-files`        | Copied       | Evidence an organization keeps, such as bank statements. An upload nobody kept is left out                        |
 | `email-assets`         | Copied       | Images in templates and sent mail. No row holds their digest, so this kind rests on the bucket's listing          |
 | `core-imports`         | Left out     | People's data with a promised removal. A second copy would outlive that promise, and the file can be loaded again |
 | `eve-replay-artifacts` | Left out     | Operators' own files, kept for a limited time                                                                     |

@@ -46,48 +46,48 @@ export const claimSchema = z.strictObject({
 const COMMANDS = [
   {
     name: "start",
-    takes: "p_name text, p_type text, p_size bigint",
+    takes: "p_file_name text, p_content_type text, p_byte_size bigint",
     types: "text, text, bigint",
-    gives: "p_name, p_type, p_size",
-    body: `RETURN tenant_guard.start_file(v_ctx, '${KIND}', p_name, p_type, p_size);`,
+    gives: "p_file_name, p_content_type, p_byte_size",
+    body: `RETURN tenant_guard.start_file(v_ctx, '${KIND}', p_file_name, p_content_type, p_byte_size);`,
   },
   {
     name: "pending",
-    takes: "p_file uuid",
+    takes: "p_file_id uuid",
     types: "uuid",
-    gives: "p_file",
-    body: `RETURN tenant_guard.pending_file(v_ctx, '${KIND}', p_file);`,
+    gives: "p_file_id",
+    body: `RETURN tenant_guard.pending_file(v_ctx, '${KIND}', p_file_id);`,
   },
   {
     name: "keep",
-    takes: "p_file uuid",
+    takes: "p_file_id uuid",
     types: "uuid",
-    gives: "p_file",
-    body: `PERFORM tenant_guard.keep_file(v_ctx, '${KIND}', p_file);
+    gives: "p_file_id",
+    body: `PERFORM tenant_guard.keep_file(v_ctx, '${KIND}', p_file_id);
            INSERT INTO private.al2437_uses (tenant_id, kind, file_id)
-           VALUES (v_ctx.tenant_id, '${KIND}', p_file);
-           RETURN pg_catalog.to_jsonb(p_file);`,
+           VALUES (v_ctx.tenant_id, '${KIND}', p_file_id);
+           RETURN pg_catalog.to_jsonb(p_file_id);`,
   },
   {
     name: "open",
-    takes: "p_file uuid",
+    takes: "p_file_id uuid",
     types: "uuid",
-    gives: "p_file",
-    body: `RETURN tenant_guard.open_file(v_ctx, '${KIND}', p_file, '${PURPOSE}');`,
+    gives: "p_file_id",
+    body: `RETURN tenant_guard.open_file(v_ctx, '${KIND}', p_file_id, '${PURPOSE}');`,
   },
   {
     name: "open_other",
-    takes: "p_file uuid",
+    takes: "p_file_id uuid",
     types: "uuid",
-    gives: "p_file",
-    body: `RETURN tenant_guard.open_file(v_ctx, '${OTHER_KIND}', p_file, '${PURPOSE}');`,
+    gives: "p_file_id",
+    body: `RETURN tenant_guard.open_file(v_ctx, '${OTHER_KIND}', p_file_id, '${PURPOSE}');`,
   },
   {
     name: "hold",
-    takes: "p_file uuid, p_reason text",
+    takes: "p_file_id uuid, p_reason text",
     types: "uuid, text",
-    gives: "p_file, p_reason",
-    body: `RETURN pg_catalog.to_jsonb(tenant_guard.hold_file(v_ctx, '${KIND}', p_file, p_reason));`,
+    gives: "p_file_id, p_reason",
+    body: `RETURN pg_catalog.to_jsonb(tenant_guard.hold_file(v_ctx, '${KIND}', p_file_id, p_reason));`,
   },
   {
     name: "release",
@@ -122,6 +122,9 @@ export async function removeTestKind(db: pg.Client) {
 
   await db.query("COMMIT");
   await db.query("DELETE FROM private.file_removals");
+  await db.query(
+    "SELECT set_config('storage.allow_delete_query', 'true', FALSE)",
+  );
   await db.query("DELETE FROM storage.objects WHERE bucket_id = $1", [
     KIND_ROW.bucket,
   ]);
