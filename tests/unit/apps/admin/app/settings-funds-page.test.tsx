@@ -233,13 +233,10 @@ function itemOf(view: ReturnType<typeof show>, name: string) {
 
 function expectWebStudioWarning(dialog: HTMLElement) {
   expect(dialog.textContent).toContain(
-    "Web Studio can’t publish pages that give to a closed or hidden fund.",
+    "Published pages stay public, but visitors can no longer give to this fund from them.",
   );
   expect(dialog.textContent).toContain(
-    "Give links to this fund stop working on published pages.",
-  );
-  expect(dialog.textContent).toContain(
-    "Republish those pages without this fund",
+    "Web Studio can’t publish a page or menu that still links to a closed or hidden fund, or to that fund’s page.",
   );
 }
 

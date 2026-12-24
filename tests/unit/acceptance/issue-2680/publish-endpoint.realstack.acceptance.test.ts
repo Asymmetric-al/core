@@ -340,12 +340,14 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         expect(response.status).toBe(200);
         await expect(readList()).resolves.toEqual({
           states: { [page.id]: initial },
+          visibility: { [page.id]: "not_shown" },
         });
 
         await autosave("Later draft");
         await expect(latestVersion()).resolves.toBe(versionId);
         await expect(readList()).resolves.toEqual({
           states: { [page.id]: edited },
+          visibility: { [page.id]: "not_shown" },
         });
       },
     );
