@@ -1322,8 +1322,8 @@ export function NativeCollectionEditView({
           releaseHead.confirmedHead?.isSubjectGivingOff ? (
             <Alert variant="warning">
               <AlertDescription>
-                Visitors can’t give to the person or fund this page is about
-                right now. Finish setting up giving.
+                Visitors can’t give right now to a person or fund this page is
+                about or links to. Finish setting up giving.
               </AlertDescription>
             </Alert>
           ) : null}
