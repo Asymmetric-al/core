@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 
 import { Client } from "pg";
@@ -87,7 +87,10 @@ test.runIf(process.env.GITHUB_JOB === "local-supabase" && !READY)(
 function storageFront(
   answer: (incoming: IncomingMessage) => Promise<"pass" | "refuse">,
 ) {
-  const server = createServer(async (incoming, outgoing) => {
+  const forward = async (
+    incoming: IncomingMessage,
+    outgoing: ServerResponse,
+  ) => {
     if ((await answer(incoming)) === "refuse") {
       incoming.resume();
       outgoing.writeHead(503).end();
@@ -111,8 +114,16 @@ function storageFront(
       },
     );
 
-    forwarded.on("error", () => outgoing.destroy());
+    forwarded.on("error", () => {
+      outgoing.destroy();
+    });
     incoming.pipe(forwarded);
+  };
+
+  const server = createServer((incoming, outgoing) => {
+    forward(incoming, outgoing).catch(() => {
+      outgoing.destroy();
+    });
   });
 
   return {
@@ -203,8 +214,12 @@ describe.skipIf(!READY)(
       );
 
       let output = "";
-      child.stdout.on("data", (part) => (output += String(part)));
-      child.stderr.on("data", (part) => (output += String(part)));
+      child.stdout.on("data", (part) => {
+        output += String(part);
+      });
+      child.stderr.on("data", (part) => {
+        output += String(part);
+      });
 
       const ended = once(child, "close").then(([status]) => ({
         status: z.number().nullable().parse(status),

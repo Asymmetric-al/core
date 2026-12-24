@@ -38,17 +38,15 @@ export interface SnapshotSource {
 }
 
 async function takeSnapshot(db: Client): Promise<Snapshot> {
-  const {
-    rows: [head],
-  } = await db.query(
+  const { rows: heads } = await db.query<{ taken_at: string }>(
     `SELECT to_char(transaction_timestamp() AT TIME ZONE 'UTC',
        'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS taken_at,
      ARRAY(SELECT id::text FROM storage.buckets ORDER BY id) AS buckets`,
   );
 
-  const { taken_at: takenAt, buckets } = z
-    .object({ taken_at: z.string(), buckets: z.array(z.string()) })
-    .parse(head);
+  const [{ taken_at: takenAt, buckets }] = z
+    .tuple([z.object({ taken_at: z.string(), buckets: z.array(z.string()) })])
+    .parse(heads);
 
   const rows = new Map<string, FileRow[]>();
   const objects = new Map<string, Set<string>>();
