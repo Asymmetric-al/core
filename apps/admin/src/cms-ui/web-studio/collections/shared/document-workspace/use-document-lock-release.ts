@@ -1,6 +1,6 @@
 import { useAuth, useDocumentInfo } from "@payloadcms/ui";
 import { extractID, formatAdminURL } from "payload/shared";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 
@@ -33,7 +33,7 @@ function useTakenOverLock() {
     setDocumentIsLocked,
   } = useDocumentInfo();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (
       user &&
       isOwnLockWithoutEditor(currentEditor, documentLockState.current, user.id)

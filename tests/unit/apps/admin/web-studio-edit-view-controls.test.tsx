@@ -20,7 +20,7 @@ import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-
 import { RouterAdapterContext } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const ME = "00000000-0000-4000-8000-0000000000a1";
 const OTHER = "00000000-0000-4000-8000-0000000000b2";
@@ -321,12 +321,15 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
   });
 
   describe("after the person took the document over, and the page was read again", () => {
-    const takeOver = () => {
+    const readAgain = () =>
       Object.assign(fixture.info, {
         currentEditor: undefined,
         documentIsLocked: false,
         documentLockState: { current: { isLocked: true, user: { id: ME } } },
       });
+
+    const takeOver = () => {
+      readAgain();
       const view = editor();
       view.rerender(editorElement());
 
@@ -342,6 +345,28 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
           searchParams.get("where[user.value][equals]"),
         ),
       ).toEqual([ME]);
+    });
+
+    it("knows the lock is theirs before the tab can be closed", () => {
+      const seen: unknown[] = [];
+
+      function FirstToRun() {
+        useEffect(() => {
+          seen.push(fixture.info.currentEditor);
+        }, []);
+
+        return null;
+      }
+
+      readAgain();
+      render(
+        <>
+          <FirstToRun />
+          {editorElement()}
+        </>,
+      );
+
+      expect(seen).toEqual([{ id: ME }]);
     });
 
     it("does not tell them that another editor is active once they type", () => {
