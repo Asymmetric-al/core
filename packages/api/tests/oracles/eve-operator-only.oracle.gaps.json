@@ -475,22 +475,77 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-false:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
-      "operator": "if-false",
-      "original": "type === undefined ? carriesBody(request) : !MUTATION_MEDIA_TYPES.has(type)",
-      "replacement": "false",
-      "outcome": "branch-never-taken",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:drop-not:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;",
+      "operator": "drop-not",
+      "original": "!",
+      "replacement": "",
+      "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:value-undefined:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:value-undefined:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;",
       "operator": "value-undefined",
       "original": "carriesBody(request)",
       "replacement": "undefined",
       "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;~3",
+      "operator": "binary-swap",
+      "original": "&&",
+      "replacement": "||",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Only a write whose media type is neither JSON nor form data reaches this part of the line, which lets a route that asks for the bytes of a file take them. Every write of the law is a JSON write (law limits), so it stops before this part.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts :: takes the bytes of a file only where the route asks for them"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;~4",
+      "operator": "binary-swap",
+      "original": "===",
+      "replacement": "!==",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Only a write whose media type is neither JSON nor form data reaches this part of the line, which lets a route that asks for the bytes of a file take them. Every write of the law is a JSON write (law limits), so it stops before this part.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts :: takes the bytes of a file only where the route asks for them"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:bool-flip:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;",
+      "operator": "bool-flip",
+      "original": "true",
+      "replacement": "false",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Only a write whose media type is neither JSON nor form data reaches this part of the line, which lets a route that asks for the bytes of a file take them. Every write of the law is a JSON write (law limits), so it stops before this part.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts :: takes the bytes of a file only where the route asks for them"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;~5",
+      "operator": "binary-swap",
+      "original": "===",
+      "replacement": "!==",
+      "outcome": "unreached",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Only a write whose media type is neither JSON nor form data reaches this part of the line, which lets a route that asks for the bytes of a file take them. Every write of the law is a JSON write (law limits), so it stops before this part.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts :: takes the bytes of a file only where the route asks for them"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-false:if ( ! accepted ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
+      "operator": "if-false",
+      "original": "!accepted",
+      "replacement": "false",
+      "outcome": "branch-never-taken",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
@@ -1520,9 +1575,9 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:delete-call:requireMutationAdmission ( request ) ;",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:delete-call:requireMutationAdmission ( request , options ) ;",
       "operator": "delete-call",
-      "original": "requireMutationAdmission(request);",
+      "original": "requireMutationAdmission(request, options);",
       "replacement": ";",
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
@@ -2268,18 +2323,7 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-true:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
-      "operator": "if-true",
-      "original": "type === undefined ? carriesBody(request) : !MUTATION_MEDIA_TYPES.has(type)",
-      "replacement": "true",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes mutation media-type or body admission. The driver sends JSON writes and the access law permits an extra refusal of a valid operator. The wrapper access tests exercise invalid and bodyless writes.",
-      "reference": "packages/api/tests/unit/with-operation-access.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;",
       "operator": "binary-swap",
       "original": "===",
       "replacement": "!==",
@@ -2290,10 +2334,10 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:drop-not:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
-      "operator": "drop-not",
-      "original": "!",
-      "replacement": "",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:binary-swap:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;~2",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
       "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
@@ -2301,10 +2345,32 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:value-undefined:if ( type === undefined ? carriesBody ( request ) : ! MUTATION_MEDIA_TYPES . has ( type ) ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }~2",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:value-undefined:const accepted = type === undefined ? ! carriesBody ( request ) : MUTATION_MEDIA_TYPES . has ( type ) || ( fileBytes === true && type === FILE_BYTES_TYPE ) ;~2",
       "operator": "value-undefined",
       "original": "MUTATION_MEDIA_TYPES.has(type)",
       "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes mutation media-type or body admission. The driver sends JSON writes and the access law permits an extra refusal of a valid operator. The wrapper access tests exercise invalid and bodyless writes.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-true:if ( ! accepted ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
+      "operator": "if-true",
+      "original": "!accepted",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "This changes mutation media-type or body admission. The driver sends JSON writes and the access law permits an extra refusal of a valid operator. The wrapper access tests exercise invalid and bodyless writes.",
+      "reference": "packages/api/tests/unit/with-operation-access.test.ts"
+    },
+    {
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:drop-not:if ( ! accepted ) { throw new ApiHttpError ( 415 , MUTATION_TYPE_REFUSAL , MUTATION_TYPE_REFUSAL_HEADERS , MUTATION_TYPE_REFUSAL_CODE , ) ; }",
+      "operator": "drop-not",
+      "original": "!",
+      "replacement": "",
       "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
