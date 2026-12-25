@@ -1264,12 +1264,15 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   never unprotected):
   1. Put the push triggers for `develop` back first. Without the queue nothing
      else tests the commit that lands. Revert commit `e95d838060` (AL-3537)
-     through the queue, and delete the two files Git reports as conflicts,
-     `develop-landed.yml` and its test. That returns `develop` to the push
-     triggers of `ci.yml`, `local-supabase.yml` and `api-contract.yml`. Do not
-     revert the whole pull request: #3557 landed inside #3572, and that merge
-     also holds the alert for failed runs on `develop`. Do not continue until
-     the push of the revert to `develop` has started all three workflows.
+     through the queue. Git reports conflicts. Delete `develop-landed.yml` and
+     its test. In `local-supabase.yml` only the comment at the top conflicts:
+     keep today's text and correct what it says about the push to `develop`.
+     If another file conflicts by then, keep today's text and put back only
+     the push to `develop`. The revert returns `develop` to the push triggers
+     of `ci.yml`, `local-supabase.yml` and `api-contract.yml`. Do not revert
+     the whole pull request: #3557 landed inside #3572, and that merge also
+     holds the alert for failed runs on `develop`. Do not continue until the
+     push of the revert to `develop` has started all three workflows.
   2. Put the long tests back on pull requests. They run only in the queue, so
      without it a pull request would merge on skipped checks. The change that
      moved them (AL-3450, pull request #3529) no longer reverts cleanly, so
@@ -1288,9 +1291,9 @@ Verified through the GitHub branch-protection API on 2026-12-19:
      - Make `deferTestsToQueue` in `scripts/verify/ci-build-policy.mjs` return
        `false`, so that `ci-gate` stops accepting skipped tests.
      - Update the tests and documents that state the rule.
-       `git diff --name-only 4aac3ab883^1 4aac3ab883` lists most of them. Add
-       `README.md`, `CONTRIBUTING.md` and
-       `docs/guides/development/build-runbook.md`.
+       `git diff --name-only 4aac3ab883^1 4aac3ab883` lists the tests and some
+       of the documents. `git grep -il 'merge queue' -- '*.md'` finds the rest.
+       Leave dated records as they are.
 
      Then open or update one pull request into `develop` and confirm that all
      eight required checks ran and none was skipped. Do not continue until they
