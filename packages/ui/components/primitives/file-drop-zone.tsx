@@ -45,7 +45,7 @@ export type FileTransferPort = {
 
 export type FileTransferWords = {
   progressLabel: string;
-  resume: string;
+  resume: (cause: unknown) => string | null;
   moving: (progress: FileTransferProgress) => string;
   disconnected: (progress: FileTransferProgress) => string;
   reconnected: (progress: FileTransferProgress) => string;
@@ -80,6 +80,7 @@ type TransferStatus = {
   state: "moving" | "disconnected" | "finished" | "failed";
   progress: FileTransferProgress;
   text: string;
+  resume: string | null;
 };
 
 type Attempt = {
@@ -148,8 +149,12 @@ function useFileTransfer(
     const isCurrent = () =>
       attempt.current === running && !running.controller.signal.aborted;
 
-    const show = (state: TransferStatus["state"], text: string) => {
-      setStatus({ state, progress: running.progress, text });
+    const show = (
+      state: TransferStatus["state"],
+      text: string,
+      resume: string | null = null,
+    ) => {
+      setStatus({ state, progress: running.progress, text, resume });
     };
 
     attempt.current = running;
@@ -200,7 +205,7 @@ function useFileTransfer(
 
       attempt.current = null;
       const text = words.failed(error);
-      show("failed", text);
+      show("failed", text, words.resume(error));
       announce(text);
     }
   };
@@ -274,7 +279,7 @@ function TransferView({
         />
         <span className="min-w-0 wrap-anywhere">{status.text}</span>
       </p>
-      {status.state === "failed" ? (
+      {status.resume ? (
         <Button
           type="button"
           variant="outline"
@@ -285,7 +290,7 @@ function TransferView({
             onResume();
           }}
         >
-          {words.resume}
+          {status.resume}
         </Button>
       ) : null}
     </div>

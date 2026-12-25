@@ -102,7 +102,7 @@ const TRANSFER: FileTransfer = {
   port,
   words: {
     progressLabel: "Upload progress",
-    resume: "Continue upload",
+    resume: () => "Continue upload",
     moving: (progress) => `${percent(progress)} received`,
     disconnected: (progress) =>
       `Connection lost at ${percent(progress)}. The upload goes on when it returns.`,
