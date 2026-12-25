@@ -225,7 +225,7 @@ export const REVIEW_WORDS = {
   rows: "Rows in your file",
   fixInFile: "Fix these rows in your file. Then choose the file again.",
   notYet: "You can't start this import yet.",
-  noRun: "You can't start this import.",
+  noRun: "You don't have permission to start this import.",
   noRunNextStep: "Ask a person who may start imports.",
   starting: "Starting this import…",
   checkAgain: "Check the rows again",

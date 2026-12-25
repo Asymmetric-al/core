@@ -155,6 +155,19 @@ describe("#2571 pressing Confirm", () => {
 });
 
 describe("#2571 what the review adds", () => {
+  it("says to a person who may only prepare which permission is missing, with no Confirm", async () => {
+    server.shows(ready({ confirm: null }));
+    await openReview(server);
+
+    expect(
+      screen.getByText("You don't have permission to start this import."),
+    ).toBeDefined();
+    expect(
+      screen.getByText("Ask a person who may start imports."),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+  });
+
   it("lists the groups that a new check changed", async () => {
     server.shows(
       ready({
