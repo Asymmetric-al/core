@@ -10,7 +10,6 @@ import {
   attempt,
   blockedBy,
   feeFund,
-  inTx,
   launch,
   role,
   worker,
@@ -52,6 +51,7 @@ import {
   countOf,
   dueList,
   givingTrail,
+  inTxAlone,
   manyGifts,
   quickestOfThree,
   reasonsOf,
@@ -225,7 +225,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("ready without anybody's help", () => {
       it("makes an entity without a gift ready, in Giving's name, for 35 days, and only this family", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await expect(dueList(db)).resolves.toContain(org.entity);
           await expect(check(db, org.entity)).resolves.toStrictEqual({
@@ -260,7 +260,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("makes a second legal entity that came later ready by itself", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await check(db, org.entity);
           const second = await addEntity(db, org.tenant);
@@ -273,7 +273,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("records nothing again while the check is younger than seven days", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await check(db, org.entity);
           await expect(check(db, org.entity)).resolves.toMatchObject({
@@ -284,14 +284,14 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("answers unknown_anchor for an entity that does not exist", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           await expect(check(db, randomUUID())).resolves.toStrictEqual({
             outcome: "unknown_anchor",
           });
         }));
 
       it("keeps the entity ready with gifts that accounting must hold back for their own reasons", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const kit = termsKit(db);
 
           const org = await kit.books({ confirmed: false, ready: false });
@@ -350,7 +350,7 @@ describe.skipIf(!ADMIN_URL)(
       it(
         "checks 100,000 gifts in under three seconds, and lists who is due in under 50 ms",
         () =>
-          inTx(db, async () => {
+          inTxAlone(db, async () => {
             const { kit, org } = await giving();
             const { id: donor } = await kit.giver(org);
             await manyGifts(db, { ...org, donor }, 100_000);
@@ -384,7 +384,7 @@ describe.skipIf(!ADMIN_URL)(
       it.each(RULES)(
         "stops the entity without $name of $table, once, and starts it again when it is back",
         (rule) =>
-          inTx(db, async () => {
+          inTxAlone(db, async () => {
             const { org, gift } = await giving();
             await gift();
             await expect(check(db, org.entity)).resolves.toMatchObject(READY);
@@ -423,7 +423,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it("does not take a rule that is not validated, or whose checks are switched off, for a rule", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
 
           const putBack = await takeAway(db, {
@@ -451,7 +451,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("wants the refusal to change a posted row switched on for every session", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await db.query(
             "ALTER TABLE public.posted_gifts ENABLE TRIGGER posted_gifts_no_mutate",
@@ -554,7 +554,7 @@ describe.skipIf(!ADMIN_URL)(
       ];
 
       it.each(PLANTED)("finds %s in %s", (key, table, plant) =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const { org, gift } = await giving();
           const sound = await gift();
           const bad = await gift();
@@ -575,7 +575,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it("finds a line without a Fund or a worker", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const { org, gift } = await giving();
           const bad = await gift();
           await takeAway(db, {
@@ -607,7 +607,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
       it("finds an entry on the line of another gift", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const { org, gift } = await giving();
           const one = await gift();
           const other = await gift();
@@ -626,7 +626,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("accepts an entry from before entries named a line", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const { org, gift } = await giving();
           const one = await gift();
           await takeAway(db, {
@@ -642,7 +642,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("finds a gap in the revisions of a gift's date", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const { org, gift } = await giving();
           const bad = await gift();
           await unguarded(db, ["contribution_dating_facts"], () =>
@@ -663,7 +663,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("leaves every other entity ready", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const { org, gift } = await giving();
           const bad = await gift();
           const second = await addEntity(db, org.tenant);
@@ -689,7 +689,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       it("renews after seven days at night, and by day only from the ninth day on", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const young = await zoned(3, 6.9);
           const night = await zoned(3, 7.1);
           const day = await zoned(12, 7.1);
@@ -717,15 +717,14 @@ describe.skipIf(!ADMIN_URL)(
         [0, false],
         [5, false],
       ])("counts %i o'clock as night: %s", (hour, isNight) =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await zoned(hour, 7.5);
           expect((await dueList(db)).includes(org.entity)).toBe(isNight);
         }),
       );
 
       it("names the night's renewals first, then who waits longest, and faults last", () =>
-        inTx(db, async () => {
-          await tableRows(db, "UPDATE public.tenants SET status = 'closed'");
+        inTxAlone(db, async () => {
           const faulty = await oneEntityTenant(db);
           await declared(db, faulty, {
             ...provedDaysAgo(20),
@@ -750,7 +749,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("never names more than 50 entities", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await tableRows(
             db,
@@ -765,7 +764,7 @@ describe.skipIf(!ADMIN_URL)(
       it.each(["suspended", "closed"])(
         "leaves a %s organization out, and takes it back by itself",
         (status) =>
-          inTx(db, async () => {
+          inTxAlone(db, async () => {
             const org = await oneEntityTenant(db);
 
             const become = (to: string) =>
@@ -783,7 +782,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it("holds the evidence through day 34 and not on day 36, and then renews it", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const held = await oneEntityTenant(db);
           await declared(db, held, provedDaysAgo(34));
           await expect(stateOf(db, held)).resolves.toBe("ready");
@@ -797,7 +796,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("what a record is worth", () => {
       it("records again after the database became one of another kind", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await db.query("UPDATE platform.environment SET kind = 'shared'");
           await check(db, org.entity);
@@ -813,7 +812,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("fails and records nothing where nobody says what kind of database it is", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await db.query(
             "ALTER TABLE platform.environment DISABLE TRIGGER USER",
@@ -831,7 +830,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("leaves a contract that Giving took back alone", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await check(db, org.entity);
           await declared(db, org, {
@@ -850,7 +849,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("does not follow accounting to a version that Giving's own code does not know", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
 
           const [row] = await tableRows(
@@ -873,7 +872,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("replaces a record of another version of the contract at once", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await declared(db, org, { version: 2 });
           await expect(dueList(db)).resolves.toContain(org.entity);
@@ -887,7 +886,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("who may say it", () => {
       it("lets only the service run the check and read who is due", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
 
           for (const name of ["anon", "authenticated"]) {
@@ -920,7 +919,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("refuses the guard another family and another organization's entity", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const own = await oneEntityTenant(db);
           const other = await oneEntityTenant(db);
           await db.query(
@@ -954,7 +953,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it("lets the guard only add to the trail", () =>
-        inTx(db, async () => {
+        inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await check(db, org.entity);
           await db.query(
@@ -976,7 +975,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("carries a gift from checkout to its posted entry with nobody declaring readiness by hand", () =>
-      inTx(db, async () => {
+      inTxAlone(db, async () => {
         const kit = termsKit(db);
         const world = await kit.books({ confirmed: false, ready: false });
         await booksSince(db, 3, world);

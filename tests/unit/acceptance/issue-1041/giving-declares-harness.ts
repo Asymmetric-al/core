@@ -7,7 +7,7 @@ import {
   readRows,
   readText,
 } from "../issue-2681/postgres-result";
-import { attempt, role } from "../issue-2681/wp8a-rest2a-harness";
+import { attempt, inTx, role } from "../issue-2681/wp8a-rest2a-harness";
 import { admissionOf } from "./accounting-source-readiness-harness";
 import type { Scope } from "./accounting-source-readiness-harness";
 
@@ -33,6 +33,16 @@ export const tableRows = async (
 
   return readRows((await db.query(sql, args)).rows);
 };
+
+export const inTxAlone = <T>(db: Client, run: () => Promise<T>) =>
+  inTx(db, async () => {
+    await tableRows(
+      db,
+      "UPDATE public.tenants SET status = 'closed' WHERE status = 'active'",
+    );
+
+    return await run();
+  });
 
 export type Rows = Awaited<ReturnType<typeof tableRows>>;
 
