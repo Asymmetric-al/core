@@ -104,19 +104,22 @@ Before it, WP7 pull request 1 (`supabase/migrations/20261127070000_wp7_1_review.
 
 ## Gifts, pledges and activity: direct reads for staff, gated readers for everyone else (AL-2671)
 
-`supabase/migrations/20270323010000_al2671_narrow_unused_direct_table_reads.sql` removes unused direct-table read branches and aligns column grants with the gated readers. Row security, the tenant condition and the policy names are unchanged.
+`supabase/migrations/20270323010000_al2671_narrow_unused_direct_table_reads.sql` and `supabase/migrations/20270357399000_al2671_close_direct_reads.sql` remove the direct-table read branches the gated readers replaced and align column grants with those readers. Row security, the tenant condition and the policy names are unchanged.
 
-| Table                | Who reads it directly                                                          | Columns `authenticated` is not granted          |
-| -------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------- |
-| `donations`          | staff of the request's tenant                                                  |                                                 |
-| `donor_activities`   | staff of the request's tenant                                                  |                                                 |
-| `donor_pledges`      | staff of the request's tenant, and a missionary for the pledges that name them | `stripe_payment_method_id`                      |
-| `posted_gifts`       | staff of the request's tenant                                                  | `donor_id`                                      |
-| `gift_receipt_facts` | staff of the request's tenant                                                  | `donor_id`, `donor_legal_name`, `donor_address` |
+| Table                 | Who reads it directly         | Columns `authenticated` is not granted                                                                                                 |
+| --------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `donors`              | staff of the request's tenant | `stripe_customer_id`                                                                                                                   |
+| `donations`           | staff of the request's tenant | `donor_id`, `pledge_id`, `provider_account_ref`, `stripe_charge_id`, `stripe_payment_intent_id`, `stripe_refund_ids`                   |
+| `donor_activities`    | staff of the request's tenant | `donor_id`                                                                                                                             |
+| `donor_pledges`       | staff of the request's tenant | `donor_id`, `payment_method`, `stripe_payment_method_id`, `stripe_subscription_id`                                                     |
+| `posted_gifts`        | staff of the request's tenant | `donor_id`                                                                                                                             |
+| `posted_gift_entries` | staff of the request's tenant | `entry_kind`, `entry_reason`, `source_key`, `actor_user_id`, `actor_assignment_id`                                                     |
+| `gift_receipt_facts`  | staff of the request's tenant | `donor_id`, `donor_legal_name`, `donor_address`, `fact_reason`, and the facts only the receipt file states (its lines and its grounds) |
+| `email_send_logs`     | staff of the request's tenant | `recipient_id`, `recipient_kind`, and every column its readers do not need                                                             |
 
-- **Donors** read their giving through `public.donor_own_*`, and **missionaries** read gifts and activity through `public.missionary_own_*`. **Staff** read the donor of a posted gift through `public.staff_posted_lines_page`.
-- **Column grants:** `posted_gifts` and `donor_pledges` grant a column list, not the table, because a table grant overrides a column revoke. A column added to either needs its own `GRANT SELECT (<column>)` to be read on a session. `select *` is refused with `42501`.
-- **Gates:** the catalog gate holds both halves (`LOCKED_READ_COLUMNS`, `STAFF_ONLY_READS` and `STAFF_OR_MISSIONARY_READS` in `scripts/verify/tenant-rls-catalog.mjs`), and `tests/unit/api-contract/locked-column-reads.test.ts` fails when code in `apps` or `packages` names one of the columns on any client but the service key.
+- **Donors** read their profile and giving through `public.donor_own_*`, and **missionaries** read partners, pledges, gifts and activity through `public.missionary_own_*`. **Staff** read a gift's giver, its agreement and its payment references through the gated `public.staff_*` readers.
+- **Column grants:** each of these tables grants a column list, not the table, because a table grant overrides a column revoke. A column added to one of them needs its own `GRANT SELECT (<column>)` to be read on a session. `select *` is refused with `42501`.
+- **Gates:** the catalog gate holds both halves (`LOCKED_READ_COLUMNS` and `STAFF_ONLY_READS` in `scripts/verify/tenant-rls-catalog.mjs`), and `tests/unit/api-contract/locked-column-reads.test.ts` fails when code in `apps` or `packages` names one of the columns on any client but the service key.
 
 ## Live names and the pre-assert
 

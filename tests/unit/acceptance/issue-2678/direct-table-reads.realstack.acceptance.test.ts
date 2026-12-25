@@ -30,32 +30,50 @@ import {
 import type { Side, Staff } from "../issue-2681/wp8a-rest1-harness";
 import {
   DIRECT_READS_SQL,
+  LOCKED_READ_COLUMNS,
+  STAFF_ONLY_READS,
   evaluateDirectReads,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import { CLOSE_DIRECT_READS, REOPEN_DIRECT_READS } from "./close-direct-reads";
 import { checkSql } from "./harness";
 
-const FORWARD =
-  "supabase/migrations/20270323010000_al2671_narrow_unused_direct_table_reads.sql";
+const NARROWED = "20270323010000_al2671_narrow_unused_direct_table_reads.sql";
 
-const ROLLBACK =
-  "supabase/migrations/rollback_20270323010000_al2671_narrow_unused_direct_table_reads.sql";
+const FORWARD = [`supabase/migrations/${NARROWED}`, CLOSE_DIRECT_READS];
 
-const LOCKED = {
-  posted_gifts: ["donor_id"],
-  donor_pledges: ["stripe_payment_method_id"],
-  gift_receipt_facts: ["donor_id", "donor_legal_name", "donor_address"],
-} as const;
-
-const NEVER_GRANTED = [
-  "issuer_tax_id",
-  "lines_snapshot",
-  "disclosure",
-  "dating_fact_id",
-  "dating_fact_revision",
-  "dating_fact_source_digest",
+const ROLLBACK = [
+  REOPEN_DIRECT_READS,
+  `supabase/migrations/rollback_${NARROWED}`,
 ];
 
-const LOCKED_TABLES = ["posted_gifts", "donor_pledges", "gift_receipt_facts"];
+const LOCKED = LOCKED_READ_COLUMNS.map((name) => {
+  const [table = "", column = ""] = name.split(".");
+
+  return { table, column };
+});
+
+const LOCKED_TABLES = [...new Set(LOCKED.map(({ table }) => table))];
+
+const ALREADY_LOCKED = new Set([
+  "donor_pledges.stripe_payment_method_id",
+  "gift_receipt_facts.donor_address",
+  "gift_receipt_facts.donor_id",
+  "gift_receipt_facts.donor_legal_name",
+  "posted_gift_entries.entry_reason",
+  "posted_gifts.donor_id",
+]);
+
+const RETIRED_FUNCTIONS = [
+  "private.giving_report_population(uuid,date,date)",
+  "private.giving_report_request(text,date,date,jsonb,integer)",
+  "private.giving_report_rows(uuid,text,date,date,text,boolean,boolean,boolean)",
+  "public.crm_missionary_labels(uuid,uuid[])",
+  "public.staff_giving_report(text,date,date,jsonb,text,integer)",
+  "public.staff_giving_report_members(text,text,text,date,date,jsonb,text,uuid,integer)",
+];
+
+const PLEDGE_READER =
+  "public.missionary_own_pledge_rows(uuid[],boolean,uuid,integer)";
 
 const FIGURES = {
   A: { legacy: 4100, posted: 10_300, pledge: 1100 },
@@ -76,20 +94,18 @@ const withBranches = (table: string, policy: string, ...branches: string[]) =>
   `ALTER POLICY "${policy}" ON public.${table} USING (${TENANT} AND (${["(SELECT authz.staff_read())", ...branches].join(" OR ")}))`;
 
 const WIDENED: [string, string, string[]][] = [
-  ...Object.entries(LOCKED).flatMap(([table, names]) =>
-    names.map((column): [string, string, string[]] => [
-      `a grant of ${table} ${column}`,
-      `GRANT SELECT (${column}) ON public.${table} TO authenticated`,
-      [`LOCKED_READ_COLUMN_GRANTED ${table}`],
-    ]),
-  ),
-  ...(["posted_gifts", "donor_pledges"] as const).map(
-    (table): [string, string, string[]] => [
-      `a table grant of ${table}`,
-      `GRANT SELECT ON public.${table} TO authenticated`,
-      [`LOCKED_READ_COLUMN_GRANTED ${table}`],
-    ],
-  ),
+  ...LOCKED.map(({ table, column }): [string, string, string[]] => [
+    `a grant of ${table} ${column}`,
+    `GRANT SELECT (${column}) ON public.${table} TO authenticated`,
+    [`LOCKED_READ_COLUMN_GRANTED ${table}`],
+  ]),
+  ...LOCKED_TABLES.map((name): [string, string, string[]] => [
+    `a table grant of ${name}`,
+    `GRANT SELECT ON public.${name} TO authenticated`,
+    LOCKED.filter(({ table }) => table === name).map(
+      ({ table }) => `LOCKED_READ_COLUMN_GRANTED ${table}`,
+    ),
+  ]),
   [
     "a grant to PUBLIC",
     "GRANT SELECT (donor_id) ON public.posted_gifts TO PUBLIC",
@@ -124,9 +140,26 @@ const WIDENED: [string, string, string[]][] = [
       "donor_pledges",
       "donor pledges owner or staff select",
       DONOR_BRANCH,
+    ),
+    ["DIRECT_READ_WIDENED donor_pledges"],
+  ],
+  [
+    "a missionary branch on donor_pledges",
+    withBranches(
+      "donor_pledges",
+      "donor pledges owner or staff select",
       MISSIONARY_BRANCH,
     ),
     ["DIRECT_READ_WIDENED donor_pledges"],
+  ],
+  [
+    "a donor branch on donors",
+    withBranches(
+      "donors",
+      "donors owner or staff select",
+      "((SELECT authz.assignment_is('donor'::authz.membership_role)) AND id IN (SELECT authz.caller_donor_ids()))",
+    ),
+    ["DIRECT_READ_WIDENED donors"],
   ],
 ];
 
@@ -165,7 +198,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2671: donations, activity, pledges, posted gifts and receipt facts are read directly by staff, and by everyone else through the gated readers",
+  "AL-2671: donors, gifts, activity, pledges, receipt facts and mail records are read directly by staff, and by everyone else through the gated readers",
   { timeout: 240_000 },
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
@@ -295,6 +328,31 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(posted.ok, posted.message).toBe(true);
+      const postedGift = readText(readCommand(posted.rows[0]).posted_gift_id);
+      await role(db, null);
+
+      for (const [kind, sign] of [
+        ["refund_reversal", -1],
+        ["refund_reinstatement", 1],
+      ] as const) {
+        await db.query(
+          `insert into public.posted_gift_entries
+             (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency, entry_kind, amount_delta_cents, source_key)
+           select l.tenant_id, l.posted_gift_id, l.id, l.legal_entity_id, l.currency, $2, $3, $2
+             from public.posted_gift_lines l where l.posted_gift_id = $1`,
+          [postedGift, kind, sign * 100],
+        );
+      }
+
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        `insert into public.email_send_logs
+           (tenant_id, idempotency_key, correlation_id, status, purpose, source_kind, source_id,
+            staged_gift_id, recipient_kind, recipient_id, consent, request_digest)
+         values ($1, $2::text, $2::text, 'sent', 'receipt', 'staged_gift', $3, $3, 'donor', $4, '{}', repeat('a', 64))`,
+        [side.tenant, randomUUID(), staged.id, donor.record],
+      );
+      await db.query("set local session_replication_role = origin");
 
       return {
         side,
@@ -305,7 +363,7 @@ describe.skipIf(!ADMIN_URL)(
         admin: await staff(db, side, "admin"),
         legacyGift,
         onlineGift: intake.donationId,
-        postedGift: readText(readCommand(posted.rows[0]).posted_gift_id),
+        postedGift,
         pledge,
         activity,
       };
@@ -329,10 +387,14 @@ describe.skipIf(!ADMIN_URL)(
     const ids = async (who: Staff, table: string) =>
       (await rows(who, `select id from public.${table}`)).map(readRowId).sort();
 
-    async function columns(table: string) {
+    async function granted(table: string) {
+      await role(db, null);
+
       const { rows: found } = await db.query(
         `select attname::text as name from pg_catalog.pg_attribute
-          where attrelid = $1::regclass and attnum > 0 and not attisdropped order by attnum`,
+          where attrelid = $1::regclass and attnum > 0 and not attisdropped
+            and has_column_privilege('authenticated', attrelid, attnum, 'SELECT')
+          order by attnum`,
         [`public.${table}`],
       );
 
@@ -352,6 +414,7 @@ describe.skipIf(!ADMIN_URL)(
               "select * from public.donor_own_gift_page()",
               "select public.donor_own_donations() as donations",
               "select public.donor_own_pledges() as pledges",
+              "select * from public.donor_own_record()",
             ],
           ],
           missionary: [
@@ -359,7 +422,8 @@ describe.skipIf(!ADMIN_URL)(
             [
               "select * from public.missionary_own_legacy_gifts()",
               `select * from public.missionary_own_donor_activities(array['${org.donor.record}']::uuid[])`,
-              "select id, donor_id, amount, status from public.donor_pledges",
+              "select id, donor_id, missionary_id, amount, currency, frequency, status, is_current_commitment from public.missionary_own_pledge_rows()",
+              "select * from public.missionary_own_partners()",
             ],
           ],
           ...Object.fromEntries(
@@ -372,8 +436,15 @@ describe.skipIf(!ADMIN_URL)(
                   "select * from public.staff_posted_lines_page()",
                   "select id, amount, missionary_id, status from public.donations order by id",
                   "select id, type, title, description from public.donor_activities order by id",
-                  "select id, donor_id, amount, status from public.donor_pledges order by id",
+                  "select id, amount, status, missionary_id from public.donor_pledges order by id",
                   "select id, donation_id, amount, posted_at from public.posted_gifts order by id",
+                  "select id, amount_delta_cents, entry_number from public.posted_gift_entries order by id",
+                  "select id, name, email from public.donors order by id",
+                  `select * from public.crm_donor_rows('${org.side.tenant}', 'a') order by id`,
+                  `select * from public.crm_donors_list('${org.side.tenant}') order by id`,
+                  `select * from public.search_crm_donors('${org.side.tenant}', 'a') order by id`,
+                  `select * from public.crm_relationships_page('${org.side.tenant}', null, null, 'displayName', false, 0, 100, now())`,
+                  `select public.staff_home_counts('${org.side.tenant}') as counts`,
                 ],
               ],
             ]),
@@ -395,7 +466,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const { rows: found } = await db.query(
         `with tables as (
-           select unnest(array['donations', 'donor_activities', 'donor_pledges', 'posted_gifts', 'gift_receipt_facts']) as name
+           select unnest($1::text[]) as name
          )
          select 'policy ' || p.tablename || ' ' || p.policyname as key,
                 concat_ws(' | ', p.permissive, p.roles::text, p.cmd, p.qual, p.with_check) as value
@@ -411,7 +482,13 @@ describe.skipIf(!ADMIN_URL)(
                 a.grantor::regrole::text || ' ' || a.is_grantable::text
            from tables t join pg_catalog.pg_class c on c.oid = ('public.' || t.name)::regclass
            join pg_catalog.pg_attribute att on att.attrelid = c.oid and att.attnum > 0 and not att.attisdropped
-          cross join lateral aclexplode(att.attacl) a`,
+          cross join lateral aclexplode(att.attacl) a
+         union all
+         select 'function ' || p.oid::regprocedure::text,
+                concat_ws(' | ', p.proowner::regrole::text, p.proacl::text, pg_get_functiondef(p.oid))
+           from pg_catalog.pg_proc p
+          where p.oid = any (array(select to_regprocedure(f) from unnest($2::text[]) f))`,
+        [LOCKED_TABLES, [...RETIRED_FUNCTIONS, PLEDGE_READER]],
       );
 
       return Object.fromEntries(
@@ -422,7 +499,15 @@ describe.skipIf(!ADMIN_URL)(
     async function committed() {
       await role(db, null);
 
-      return readRow((await db.query(checkSql(FORWARD))).rows[0]).committed;
+      const answers: unknown[] = [];
+
+      for (const file of FORWARD) {
+        answers.push(
+          readRow((await db.query(checkSql(file))).rows[0]).committed,
+        );
+      }
+
+      return answers;
     }
 
     async function after<T>(sql: string, run: () => Promise<T>) {
@@ -439,7 +524,10 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const withEarlierReads = <T>(run: () => Promise<T>) =>
-      after(body(ROLLBACK), run);
+      after(ROLLBACK.map(body).join("\n"), run);
+
+    const beforeTheClosing = <T>(run: () => Promise<T>) =>
+      after(body(ROLLBACK[0] ?? ""), run);
 
     async function gateFindings() {
       const { rows: found } = await db.query(DIRECT_READS_SQL);
@@ -465,17 +553,19 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    it.each(["donations", "donor_activities", "donor_pledges"])(
-      "%s: a donor's direct read answers no row, and staff of the same organization read the donor's rows",
+    it.each(STAFF_ONLY_READS)(
+      "%s: a donor's and a missionary's direct read answers no row, and staff of the same organization read the rows",
       async (table) => {
         for (const org of each()) {
           const own = {
             donations: [org.legacyGift, org.onlineGift].sort(),
             donor_activities: [org.activity],
             donor_pledges: [org.pledge],
+            donors: [org.donor.record],
           }[table];
 
           await expect(ids(org.donor, table)).resolves.toEqual([]);
+          await expect(ids(org.missionary, table)).resolves.toEqual([]);
 
           for (const reader of [org.mobilizer, org.finance, org.admin]) {
             await expect(ids(reader, table)).resolves.toEqual(own);
@@ -484,23 +574,20 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("a missionary's direct read of donations and donor_activities answers no row, and of donor_pledges answers the pledges to them in this organization", async () => {
-      for (const org of each()) {
-        await expect(ids(org.missionary, "donations")).resolves.toEqual([]);
-        await expect(ids(org.missionary, "donor_activities")).resolves.toEqual(
-          [],
-        );
-        await expect(ids(org.missionary, "donor_pledges")).resolves.toEqual([
-          org.pledge,
-        ]);
-      }
+    it("before the closing, the same donor read their own record and the same missionary the pledges to them, so the reads above can see", async () => {
+      await beforeTheClosing(async () => {
+        for (const org of each()) {
+          await expect(ids(org.donor, "donors")).resolves.toEqual([
+            org.donor.record,
+          ]);
+          await expect(ids(org.missionary, "donor_pledges")).resolves.toEqual([
+            org.pledge,
+          ]);
+        }
+      });
     });
 
-    it.each(
-      Object.entries(LOCKED).flatMap(([table, names]) =>
-        names.map((column) => ({ table, column })),
-      ),
-    )(
+    it.each(LOCKED)(
       "$table $column is not granted: no signed-in caller selects it, filters on it or sorts by it",
       async ({ table, column }) => {
         for (const org of each()) {
@@ -524,29 +611,29 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it.each(LOCKED_TABLES)(
-      "%s: every other granted column still reads the stored value for staff, and a whole-row read is refused",
+      "%s: the closing took the locked columns and no other, staff read every remaining one as before, and a whole-row read is refused",
       async (table) => {
-        const withheld = new Set<string>([
-          ...NEVER_GRANTED,
-          ...Object.entries(LOCKED).flatMap(([name, names]) =>
-            name === table ? names : [],
-          ),
-        ]);
+        const now = await granted(table);
+        const before = await beforeTheClosing(() => granted(table));
 
-        const readable = (await columns(table)).filter(
-          (name) => !withheld.has(name),
+        const taken = LOCKED_READ_COLUMNS.filter(
+          (name) => name.startsWith(`${table}.`) && !ALREADY_LOCKED.has(name),
+        ).map((name) => name.slice(table.length + 1));
+
+        expect(before.filter((column) => !now.includes(column)).sort()).toEqual(
+          taken.sort(),
         );
+        expect(now.filter((column) => !before.includes(column))).toEqual([]);
 
         for (const org of each()) {
-          const read = `select ${readable.join(", ")} from public.${table} where tenant_id = $1 order by id`;
-          await role(db, null);
-          const stored = await db.query(read, [org.side.tenant]);
-          expect(stored.rows).toHaveLength(1);
+          const read = `select ${now.join(", ")} from public.${table} order by id`;
 
           for (const reader of [org.mobilizer, org.finance, org.admin]) {
+            const remaining = await rows(reader, read);
+            expect(remaining).not.toEqual([]);
             await expect(
-              rows(reader, read, [org.side.tenant]),
-            ).resolves.toEqual(stored.rows);
+              beforeTheClosing(() => rows(reader, read)),
+            ).resolves.toEqual(remaining);
             await expect(
               outcome(reader, `select * from public.${table}`),
             ).resolves.toEqual(REFUSED);
@@ -554,6 +641,45 @@ describe.skipIf(!ADMIN_URL)(
         }
       },
     );
+
+    it("the functions no release calls are gone, and the partner pledge reader has no payment method", async () => {
+      await role(db, null);
+
+      const exist = (names: string[]) =>
+        db
+          .query(
+            "select f as name from unnest($1::text[]) f where to_regprocedure(f) is not null",
+            [names],
+          )
+          .then(({ rows: found }) =>
+            readRows(found).map((row) => readText(row.name)),
+          );
+
+      await expect(exist(RETIRED_FUNCTIONS)).resolves.toEqual([]);
+      await expect(
+        beforeTheClosing(() => exist(RETIRED_FUNCTIONS)),
+      ).resolves.toEqual(RETIRED_FUNCTIONS);
+
+      const { rows: named } = await db.query(
+        `select p.oid::regprocedure::text as name from pg_catalog.pg_proc p
+          where p.prosrc ~ $1 and p.pronamespace::regnamespace::text !~ '^pg_'`,
+        [
+          `\\m(${RETIRED_FUNCTIONS.map((name) => /\.(\w+)\(/.exec(name)?.[1]).join("|")})\\M`,
+        ],
+      );
+
+      expect(named).toEqual([]);
+
+      for (const org of each()) {
+        const [row] = await rows(
+          org.missionary,
+          "select * from public.missionary_own_pledge_rows()",
+        );
+
+        expect(row).toMatchObject({ id: org.pledge });
+        expect(row).not.toHaveProperty("payment_method");
+      }
+    });
 
     it("the gated readers answer each donor and missionary their own giving, and staff the organization's totals", async () => {
       for (const label of ["A", "B"] as const) {
@@ -609,22 +735,27 @@ describe.skipIf(!ADMIN_URL)(
       const now = await readerAnswers();
       const before = await withEarlierReads(readerAnswers);
 
-      expect(now.size).toBe(52);
+      expect(now.size).toBe(98);
       expect([...now].filter(([, answer]) => answer.length === 0)).toEqual([]);
       expect(now).toEqual(before);
     });
 
     it("the catalog gate finds nothing here, and every column and policy under the earlier reads", async () => {
       await expect(after("select 1", gateFindings)).resolves.toEqual([]);
-      await expect(withEarlierReads(gateFindings)).resolves.toEqual([
-        "LOCKED_READ_COLUMN_GRANTED donor_pledges",
-        ...LOCKED.gift_receipt_facts.map(
-          () => "LOCKED_READ_COLUMN_GRANTED gift_receipt_facts",
-        ),
-        "LOCKED_READ_COLUMN_GRANTED posted_gifts",
-        "DIRECT_READ_WIDENED donations",
-        "DIRECT_READ_WIDENED donor_activities",
+      await expect(beforeTheClosing(gateFindings)).resolves.toEqual([
+        ...LOCKED.filter(
+          ({ table, column }) => !ALREADY_LOCKED.has(`${table}.${column}`),
+        ).map(({ table }) => `LOCKED_READ_COLUMN_GRANTED ${table}`),
         "DIRECT_READ_WIDENED donor_pledges",
+        "DIRECT_READ_WIDENED donors",
+      ]);
+      await expect(withEarlierReads(gateFindings)).resolves.toEqual([
+        ...LOCKED.filter(({ column }) => column !== "entry_reason").map(
+          ({ table }) => `LOCKED_READ_COLUMN_GRANTED ${table}`,
+        ),
+        ...["donations", "donor_activities", "donor_pledges", "donors"].map(
+          (table) => `DIRECT_READ_WIDENED ${table}`,
+        ),
       ]);
     });
 
@@ -635,19 +766,25 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("the rollback restores the earlier reads and the forward file, run once more and again, returns to this catalog; the recovery check follows both", async () => {
+    it("each rollback restores the reads before its file, and the forward files, run once more, return to this catalog; the recovery checks follow", async () => {
       const current = await catalog();
-      await expect(committed()).resolves.toBe(true);
+      await expect(committed()).resolves.toEqual([true, true]);
+
+      const beforeLast = await beforeTheClosing(async () => {
+        await expect(committed()).resolves.toEqual([true, false]);
+
+        return await catalog();
+      });
+
+      expect(
+        Object.keys(beforeLast).filter((key) => key.startsWith("function ")),
+      ).toHaveLength(RETIRED_FUNCTIONS.length + 1);
 
       await withEarlierReads(async () => {
-        await expect(committed()).resolves.toBe(false);
+        await expect(committed()).resolves.toEqual([false, false]);
         const earlier = await catalog();
 
-        for (const table of [
-          "donations",
-          "donor_activities",
-          "donor_pledges",
-        ]) {
+        for (const table of STAFF_ONLY_READS) {
           const policy = Object.entries(earlier).find(
             ([key]) =>
               key.startsWith(`policy ${table} `) &&
@@ -675,12 +812,13 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }
 
-        for (const _run of ["once more", "again"]) {
-          await role(db, null);
-          await db.query(body(FORWARD));
-          await expect(committed()).resolves.toBe(true);
-          await expect(catalog()).resolves.toEqual(current);
-        }
+        await role(db, null);
+        await db.query(body(FORWARD[0] ?? ""));
+        await expect(committed()).resolves.toEqual([true, false]);
+        await expect(catalog()).resolves.toEqual(beforeLast);
+        await db.query(body(FORWARD[1] ?? ""));
+        await expect(committed()).resolves.toEqual([true, true]);
+        await expect(catalog()).resolves.toEqual(current);
       });
     });
   },

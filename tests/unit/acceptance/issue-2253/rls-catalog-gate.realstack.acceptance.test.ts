@@ -265,6 +265,7 @@ const CASES: [string, string, string[][]][] = [
       ["GRANT_TO_PUBLIC", "tenants"],
       ["GRANT_UNSAFE_PRIVILEGE", "funds"],
       ["GRANT_WITHOUT_POLICY", "donors"],
+      ["LOCKED_READ_COLUMN_GRANTED", "donors"],
     ],
   ],
   // Amended by AL-2675's fixcheck F4 (record D-18): the gate now reads a

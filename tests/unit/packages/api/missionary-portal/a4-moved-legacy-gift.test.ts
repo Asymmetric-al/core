@@ -226,7 +226,7 @@ function fakeClient(
       return Response.json(posted);
     }
 
-    if (rpc && name !== "crm_missionary_labels") {
+    if (rpc) {
       throw new Error(`Unexpected RPC ${name}`);
     }
 

@@ -111,23 +111,6 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     },
   },
   {
-    name: "crm_missionary_labels(uuid, uuid[])",
-    refusal: { kind: "empty" },
-    build: (f) => ({
-      sql: "select id, profile_id, member_profile_id, display_name, email from public.crm_missionary_labels($1::uuid, array[$2::uuid])",
-      params: [f.tenantB, f.missionaryB],
-    }),
-    assertServed: (f, _tag, rows) => {
-      expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({
-        id: f.missionaryB,
-        profile_id: f.uMemberB,
-        member_profile_id: f.uMemberB,
-        display_name: "CallerOrg Member B",
-      });
-    },
-  },
-  {
     name: "create_crm_table_named_view",
     refusal: { kind: "42501", message: CRM_PREFS_MSG },
     build: (f, tag) => ({

@@ -262,29 +262,6 @@ const NO_ANSWER = new Set([
   "staff_receipt_delivery_states",
 ]);
 
-const labelArguments = z.object({
-  p_tenant_id: z.string(),
-  p_ids: z.array(z.string()),
-});
-
-function loginLabels(args: unknown) {
-  const { p_tenant_id, p_ids } = labelArguments.parse(args);
-
-  return PEOPLE.flatMap((at) =>
-    at.worker.tenant_id === p_tenant_id && p_ids.includes(at.worker.id)
-      ? [
-          {
-            id: at.worker.id,
-            profile_id: at.login ? loginId(at) : null,
-            member_profile_id: at.login?.member ? loginId(at) : null,
-            display_name: at.login?.member ? at.login.name : null,
-            email: at.login?.member ? `${at.worker.id}@login.test` : null,
-          },
-        ]
-      : [],
-  );
-}
-
 const linkTableReads: string[] = [];
 
 const ownWorkers = PEOPLE.flatMap(({ worker }) =>
@@ -297,10 +274,6 @@ async function answer(url: URL, request: Request): Promise<Response> {
   const name = giftList ? "donations" : asked;
 
   if (url.pathname.includes("/rpc/") && !giftList) {
-    if (name === "crm_missionary_labels") {
-      return Response.json(loginLabels(await request.json()));
-    }
-
     const args: unknown = await request.json();
 
     if (name === "staff_giving_report_snapshot") {

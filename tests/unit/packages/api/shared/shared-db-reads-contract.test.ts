@@ -155,7 +155,7 @@ export async function positiveControl(
   request: Request,
 ) {
   const login = { userId: "u1", tenantId: "t1" };
-  const own = await findOwnDonor(session, login);
+  const own = await findOwnDonor(admin, login);
   const id: string | null = own.status === "found" ? own.donor.id : null;
   const flags = await findOwnDonor(admin, login, "id, do_not_email");
   const optedOut: boolean | null = flags.status === "found" ? flags.donor.do_not_email : null;
@@ -251,16 +251,16 @@ export async function negOwnDonorField(client: AdminSupabaseClient) {
   return row.status === "found" ? row.donor.do_not_email : null;
 }
 
-export async function negOwnDonorDefault(client: RequestSessionClient) {
+export async function negOwnDonorDefault(client: AdminSupabaseClient) {
   const row = await findOwnDonor(client, { userId: "u", tenantId: "t" });
   return row.status === "found" ? row.donor.email : null;
 }
 
-export function negOwnDonorClient(client: Pick<RequestSessionClient, "rpc">) {
+export function negOwnDonorClient(client: Pick<AdminSupabaseClient, "rpc">) {
   return findOwnDonor(client, { userId: "u", tenantId: "t" });
 }
 
-export async function negOwnDonorTenant(client: RequestSessionClient) {
+export async function negOwnDonorTenant(client: AdminSupabaseClient) {
   const row = await findOwnDonor(client, { userId: "u", tenantId: "t" }, "id, tenant_id");
   const tenant: string = row.status === "found" ? row.donor.tenant_id : "none";
   return tenant;

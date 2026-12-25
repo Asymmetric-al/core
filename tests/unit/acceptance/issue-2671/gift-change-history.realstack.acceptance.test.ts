@@ -38,6 +38,10 @@ import {
   worker,
 } from "../issue-2681/wp8a-rest1-harness";
 import type { Line, Side, Staff } from "../issue-2681/wp8a-rest1-harness";
+import {
+  CLOSE_DIRECT_READS,
+  REOPEN_DIRECT_READS,
+} from "../issue-2678/close-direct-reads";
 
 const MIGRATION =
   "supabase/migrations/20270329010000_al2671_r30c_gift_change_history.sql";
@@ -1203,7 +1207,9 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).resolves.toMatch(/"amount":5662.*"amount":3775/u);
         await expect(
-          answers("select public.staff_giving_report('funds',null,null) r"),
+          answers(
+            "select public.staff_giving_report_snapshot('funds',null,null) r",
+          ),
         ).resolves.toContain("9437");
         await expect(
           answers("select * from public.staff_contributions_summary()"),
@@ -1411,6 +1417,7 @@ describe.skipIf(!ADMIN_URL)(
           "Bank showed 94.37",
         );
         const current = await catalogState();
+        await db.query(transactionBody(REOPEN_DIRECT_READS));
         await db.query(transactionBody(LATER_ROLLBACK));
         const applied = await catalogState();
         const answer = await changesFor(w.finance, w.gift.id);
@@ -1449,6 +1456,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(catalogState()).resolves.toEqual(applied);
         await expect(changesFor(w.finance, w.gift.id)).resolves.toEqual(answer);
         await db.query(transactionBody(LATER_MIGRATION));
+        await db.query(transactionBody(CLOSE_DIRECT_READS));
         await expect(catalogState()).resolves.toEqual(current);
       }));
   },

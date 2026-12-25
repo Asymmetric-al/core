@@ -838,6 +838,11 @@
         },
         {
           "file": "scripts/verify/tenant-rls-catalog.mjs",
+          "symbol": "LOCKED_READ_COLUMNS",
+          "kinds": ["table"]
+        },
+        {
+          "file": "scripts/verify/tenant-rls-catalog.mjs",
           "symbol": "RETIRED_RLS_EXCEPTIONS",
           "kinds": ["table"]
         }

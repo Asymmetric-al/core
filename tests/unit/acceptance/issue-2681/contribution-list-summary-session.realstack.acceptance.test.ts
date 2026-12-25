@@ -35,7 +35,6 @@ const LIST_AND_SUMMARY_READS = {
   donations: [
     "id",
     "tenant_id",
-    "donor_id",
     "missionary_id",
     "fund_id",
     "amount",
@@ -46,16 +45,13 @@ const LIST_AND_SUMMARY_READS = {
     "is_recurring",
     "recurring_interval",
     "notes",
-    "stripe_payment_intent_id",
     "gift_date",
     "campaign_id",
-    "pledge_id",
     "processed_at",
     "completed_at",
     "failed_at",
     "error_code",
     "error_message",
-    "stripe_charge_id",
     "refunded_at",
     "refund_amount",
     "source",
@@ -126,7 +122,6 @@ const LIST_AND_SUMMARY_READS = {
 const SESSION_FUNCTIONS = [
   "public.staff_contributions_summary()",
   "public.tenant_member_directory(uuid,uuid[])",
-  "public.crm_missionary_labels(uuid,uuid[])",
   "public.staff_posted_contribution_rows(uuid,uuid[])",
 ];
 

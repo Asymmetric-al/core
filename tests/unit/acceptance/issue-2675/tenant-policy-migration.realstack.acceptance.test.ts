@@ -48,6 +48,7 @@ import {
   commentsForReaderSql,
 } from "../shared/comments-for-reader";
 import { fixtureSessionId } from "../shared/provider-session";
+import { REOPEN_DIRECT_READS } from "../issue-2678/close-direct-reads";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -1215,21 +1216,18 @@ describe.skipIf(!ADMIN_URL)(
             expect(direct.rows).toEqual([]);
           }
 
-          const donors = await as(
-            "authenticated",
-            { sub: "UMG", headers: under("mMGm") },
-            "select id from public.donors",
+          for (const m of ["mMGm", "mMGd"]) {
+            const donors = await gifts(m, "select id from public.donors");
+            expect(donors.code, donors.message).toBeNull();
+            expect(donors.rows).toEqual([]);
+          }
+
+          const own = await gifts(
+            "mMGd",
+            "select id from public.donor_own_record()",
           );
 
-          expect(donors.code, donors.message).toBeNull();
-          expect(donors.rows).toEqual([]);
-
-          const own = await as(
-            "authenticated",
-            { sub: "UMG", headers: under("mMGd") },
-            "select id from public.donors",
-          );
-
+          expect(own.code, own.message).toBeNull();
           expect(ids(own)).toEqual(["dMG"]);
         }));
 
@@ -2070,7 +2068,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(oneNoHeader.rows).toEqual([]);
         }));
 
-      it("defect 10: both own-row reads of donor_pledges answer on a signed-in token: given under the donor assignment, received under the missionary one (AL-2671: given through donor_own_pledges; donor_pledges itself answers a donor no row)", () =>
+      it("defect 10: both own-row reads of donor_pledges answer on a signed-in token: given under the donor assignment, received under the missionary one (AL-2671: given through donor_own_pledges, received through missionary_own_pledge_rows; donor_pledges itself answers either no row)", () =>
         tx(async () => {
           await replica(true);
           await insertRow("donor_pledges", {
@@ -2092,9 +2090,11 @@ describe.skipIf(!ADMIN_URL)(
             sql = "select id::text from public.donor_pledges order by id",
           ) => as("authenticated", { sub: "UMG", headers: under(m) }, sql);
 
-          const direct = await pledges("mMGd");
-          expect(direct.code, direct.message).toBeNull();
-          expect(direct.rows).toEqual([]);
+          for (const m of ["mMGd", "mMGm"]) {
+            const direct = await pledges(m);
+            expect(direct.code, direct.message).toBeNull();
+            expect(direct.rows).toEqual([]);
+          }
 
           const gave = await pledges(
             "mMGd",
@@ -2105,7 +2105,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(gave.rows).toEqual([
             { id: "7e000000-0000-4000-8000-000000000001" },
           ]);
-          const received = await pledges("mMGm");
+
+          const received = await pledges(
+            "mMGm",
+            "select id::text from public.missionary_own_pledge_rows()",
+          );
+
           expect(received.code, received.message).toBeNull();
           expect(received.rows).toEqual([
             { id: "7e000000-0000-4000-8000-000000000002" },
@@ -3025,8 +3030,15 @@ describe.skipIf(!ADMIN_URL)(
           ].map((m) => m[0]);
 
           expect(policies).toHaveLength(6);
+
+          const [donorsPolicy] =
+            /^ALTER POLICY "donors owner or staff select"[\s\S]*?;$/m.exec(
+              readFileSync(REOPEN_DIRECT_READS, "utf-8"),
+            ) ?? [];
+
+          assert.isDefined(donorsPolicy);
           await expect(
-            run([helper, ...policies].join("\n")),
+            run([donorsPolicy, helper, ...policies].join("\n")),
           ).resolves.toBeNull();
 
           const after = await claimless();
@@ -3137,7 +3149,10 @@ describe.skipIf(!ADMIN_URL)(
           judge(
             "create policy acc2675_anon_read on public.donors for select to anon using (true)",
           ),
-        ).resolves.toEqual(["TENANT_CONDITION_MISSING donors"]);
+        ).resolves.toEqual([
+          "TENANT_CONDITION_MISSING donors",
+          "DIRECT_READ_WIDENED donors",
+        ]);
       });
 
       it("fails a policy on a tenant table addressed to a role that authenticated is a member of", async () => {
@@ -3147,7 +3162,10 @@ describe.skipIf(!ADMIN_URL)(
              grant acc2675_reader to authenticated;
              create policy acc2675_member_read on public.donors for select to acc2675_reader using (true)`,
           ),
-        ).resolves.toEqual(["TENANT_CONDITION_MISSING donors"]);
+        ).resolves.toEqual([
+          "TENANT_CONDITION_MISSING donors",
+          "DIRECT_READ_WIDENED donors",
+        ]);
       });
 
       it("fails a request-tenant helper without its empty search path", async () => {

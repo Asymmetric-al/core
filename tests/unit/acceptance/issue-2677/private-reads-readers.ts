@@ -16,8 +16,6 @@ const MONEY_STAFF = [
   "operatorWithSecondFactor",
 ] as const;
 
-const DONOR_AND_STAFF = [...STAFF, "donor"] as const;
-
 type Readers = readonly CallerName[];
 
 const id = (key: FixtureId) => `'${fixtureIds[key]}'`;
@@ -41,8 +39,8 @@ export const TABLE_READERS = {
   donations: STAFF,
   donor_activities: STAFF,
   donor_avatar_uploads: STAFF,
-  donor_pledges: [...STAFF, "worker"],
-  donors: DONOR_AND_STAFF,
+  donor_pledges: STAFF,
+  donors: STAFF,
   email_send_logs: STAFF,
   eve_replay_artifacts: ["operatorWithSecondFactor"],
   funds: STAFF,
@@ -285,7 +283,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read(
     "crm_relationships_page",
     `${organization}, null, null, 'name', false, 0, 50, now()`,
-    DONOR_AND_STAFF,
+    STAFF,
   ),
   read("donor_annual_activity", "extract(year from current_date)::int", [
     "donor",
@@ -446,16 +444,6 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_gift_receipt_attempt", id("staged"), MONEY_STAFF),
   read("staff_gift_commitment", id("donation"), STAFF),
   read("staff_giving_months", "", STAFF, NOT_ZERO),
-  read(
-    "staff_giving_report",
-    "'missionaries', current_date - 30, current_date + 1",
-    STAFF,
-  ),
-  read(
-    "staff_giving_report_members",
-    `'missionaries', ${id("workerRecord")}, 'usd', current_date - 30, current_date + 1`,
-    STAFF,
-  ),
   read("staff_organization_funds_awaiting_review", "", STAFF),
   read("staff_pledge_givers", "", STAFF),
   read(

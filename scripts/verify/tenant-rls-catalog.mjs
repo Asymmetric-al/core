@@ -115,19 +115,36 @@ export const KEPT_READS = Object.freeze([
 ]);
 
 export const LOCKED_READ_COLUMNS = Object.freeze([
+  "donations.donor_id",
+  "donations.pledge_id",
+  "donations.provider_account_ref",
+  "donations.stripe_charge_id",
+  "donations.stripe_payment_intent_id",
+  "donations.stripe_refund_ids",
+  "donor_activities.donor_id",
+  "donor_pledges.donor_id",
+  "donor_pledges.payment_method",
   "donor_pledges.stripe_payment_method_id",
+  "donor_pledges.stripe_subscription_id",
+  "donors.stripe_customer_id",
+  "email_send_logs.recipient_id",
+  "email_send_logs.recipient_kind",
   "gift_receipt_facts.donor_address",
   "gift_receipt_facts.donor_id",
   "gift_receipt_facts.donor_legal_name",
+  "gift_receipt_facts.fact_reason",
+  "posted_gift_entries.entry_kind",
+  "posted_gift_entries.entry_reason",
+  "posted_gift_entries.source_key",
   "posted_gifts.donor_id",
 ]);
 
 export const STAFF_ONLY_READS = Object.freeze([
   "donations",
   "donor_activities",
+  "donor_pledges",
+  "donors",
 ]);
-
-export const STAFF_OR_MISSIONARY_READS = Object.freeze(["donor_pledges"]);
 
 /** Reviewed SECURITY DEFINER functions that anon may execute (plan 5.4). */
 export const ANON_DEFINER_ALLOWLIST_PATH =
@@ -250,8 +267,6 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.staff_gift_receipt_attempt(p_staged_gift_id uuid, p_attempt_id uuid, p_parent_id uuid)",
   "public.staff_gift_commitment(p_donation_id uuid)",
   "public.staff_giving_months(p_from_month date, p_to_month date)",
-  "public.staff_giving_report(p_slice text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_key text, p_take integer)",
-  "public.staff_giving_report_members(p_slice text, p_group_id text, p_currency text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_source text, p_after_gift_id uuid, p_take integer)",
   "public.staff_giving_report_snapshot(p_slice text, p_from date, p_to_exclusive date, p_filters jsonb, p_gift_limit integer)",
   "public.staff_organization_funds_awaiting_review()",
   "public.staff_pledge_givers(p_donor_id uuid)",
@@ -1578,7 +1593,7 @@ export const CATALOG_RULES_SINCE = Object.freeze({
   SAME_TENANT_KEYS: "20270152020000",
   DEFINER_CALLER_CHECK: "20270149010000",
   STORAGE_POLICY_TENANT_SCOPE: "20261119135300",
-  DIRECT_READS: "20270323010000",
+  DIRECT_READS: "20270357399000",
 });
 
 const MIGRATION_VERSION_RE = /^\d{14}$/;
@@ -1854,27 +1869,8 @@ export const tenantBound = (expr) => admitsOnly(expr, [TENANT_CONDITION]);
 
 const STAFF_READ_CONDITION = `SELECT ${STAFF_READ_HELPER}() AS staff_read`;
 
-const MISSIONARY_ROLE_CONDITION =
-  "SELECT authz.assignment_is('missionary'::authz.membership_role) AS assignment_is";
-
-const MISSIONARY_ROWS_CONDITION =
-  "missionary_id IN ( SELECT authz.caller_missionary_ids() AS caller_missionary_ids)";
-
-function directReadProblem(p) {
-  const using = p.using ?? "true";
-
-  if (STAFF_ONLY_READS.includes(p.table)) {
-    return admitsOnly(using, [STAFF_READ_CONDITION])
-      ? null
-      : `admits a caller without ${STAFF_READ_HELPER}(), and STAFF_ONLY_READS`;
-  }
-
-  return [MISSIONARY_ROLE_CONDITION, MISSIONARY_ROWS_CONDITION].every(
-    (condition) => admitsOnly(using, [STAFF_READ_CONDITION, condition]),
-  )
-    ? null
-    : `admits a caller who is neither staff nor the missionary the row names, and STAFF_OR_MISSIONARY_READS`;
-}
+const admitsStaffOnly = (p) =>
+  admitsOnly(p.using ?? "true", [STAFF_READ_CONDITION]);
 
 const DIRECT_READ_REMEDY =
   "donors and missionaries read these rows through the gated readers (docs/security/tenant-read-floor.md)";
@@ -1906,7 +1902,7 @@ export function evaluateDirectReads(snapshot) {
     }
   }
 
-  for (const table of [...STAFF_ONLY_READS, ...STAFF_OR_MISSIONARY_READS]) {
+  for (const table of STAFF_ONLY_READS) {
     const reads = (snapshot.policies ?? []).filter(
       (p) =>
         p.table === table &&
@@ -1918,18 +1914,16 @@ export function evaluateDirectReads(snapshot) {
       fail(
         "DIRECT_READ_POLICY_MISSING",
         table,
-        `no signed-in policy governs reads of public.${table}: correct the direct-read lists in ${CATALOG_GATE_PATH}, so the rule still holds the table it was written for`,
+        `no signed-in policy governs reads of public.${table}: correct STAFF_ONLY_READS in ${CATALOG_GATE_PATH}, so the rule still holds the table it was written for`,
       );
     }
 
     for (const p of reads) {
-      const problem = isPlainDeny(p) ? null : directReadProblem(p);
-
-      if (problem) {
+      if (!isPlainDeny(p) && !admitsStaffOnly(p)) {
         fail(
           "DIRECT_READ_WIDENED",
           table,
-          `policy "${p.policy}" ${problem} in ${CATALOG_GATE_PATH} lists the table: ${DIRECT_READ_REMEDY}`,
+          `policy "${p.policy}" admits a caller without ${STAFF_READ_HELPER}(), and STAFF_ONLY_READS in ${CATALOG_GATE_PATH} lists the table: ${DIRECT_READ_REMEDY}`,
         );
       }
     }
@@ -4299,7 +4293,7 @@ export function evaluateTenantRlsCatalog(
     directReads: directReads
       ? {
           columns: LOCKED_READ_COLUMNS.length,
-          tables: STAFF_ONLY_READS.length + STAFF_OR_MISSIONARY_READS.length,
+          tables: STAFF_ONLY_READS.length,
         }
       : undefined,
   };
@@ -4309,7 +4303,7 @@ export function evaluateTenantRlsCatalog(
 
 /** One-line summary printed by the verifier. */
 export const formatTenantRlsCatalogSummary = ({ counts: c }) =>
-  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no table grant in public outside a policy; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.${c.sameTenantKeys ? ` Same-tenant keys: ${c.sameTenantKeys.scoped} carry tenant_id on both sides, ${c.sameTenantKeys.covered} are covered by one that does, ${c.sameTenantKeys.excepted} are reviewed exceptions; no composite SET NULL key nulls a NOT NULL column.` : ""}${c.definerCallerChecks ? ` Definer caller checks: ${c.definerCallerChecks.judged} request-callable SECURITY DEFINER functions (${c.definerCallerChecks.passing} call an approved caller helper, ${c.definerCallerChecks.excepted} reviewed exceptions).` : ""}${c.storagePolicies ? ` Storage policies: ${c.storagePolicies.judged} storage.objects request-role policies bind bucket_id and a caller tenant path segment.` : ""}${c.directReads ? ` Direct reads: ${c.directReads.columns} columns are granted to no signed-in role, and ${c.directReads.tables} tables admit only the callers their lists name.` : ""}`;
+  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no table grant in public outside a policy; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.${c.sameTenantKeys ? ` Same-tenant keys: ${c.sameTenantKeys.scoped} carry tenant_id on both sides, ${c.sameTenantKeys.covered} are covered by one that does, ${c.sameTenantKeys.excepted} are reviewed exceptions; no composite SET NULL key nulls a NOT NULL column.` : ""}${c.definerCallerChecks ? ` Definer caller checks: ${c.definerCallerChecks.judged} request-callable SECURITY DEFINER functions (${c.definerCallerChecks.passing} call an approved caller helper, ${c.definerCallerChecks.excepted} reviewed exceptions).` : ""}${c.storagePolicies ? ` Storage policies: ${c.storagePolicies.judged} storage.objects request-role policies bind bucket_id and a caller tenant path segment.` : ""}${c.directReads ? ` Direct reads: ${c.directReads.columns} columns are granted to no signed-in role, and ${c.directReads.tables} tables admit staff alone.` : ""}`;
 
 function readJson(root, relativePath) {
   try {

@@ -51,7 +51,7 @@ import { getDonorPortalSnapshot } from "../../../../packages/api/src/donor-porta
 import { readMissionaryGiftHistory } from "../../../../packages/api/src/missionaries/metrics";
 import { getMissionaryPortalSnapshot } from "../../../../packages/api/src/missionary-portal/service";
 import { getDashboardStats } from "../../../../packages/api/src/reads/dashboard-stats";
-import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
+import { findOwnDonorRecord } from "../../../../packages/api/src/shared/queries";
 import { policies } from "../../packages/api/projection/fixtures";
 
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
@@ -590,16 +590,19 @@ describe.skipIf(!ready)(
       }
     });
 
-    it("resolves only the signed-in donor's account link through the session client", async () => {
+    it("resolves only the signed-in donor's own record through the session client", async () => {
       const client = asScopedSession("donorA");
       await expect(
-        findOwnDonor(client, {
+        findOwnDonorRecord(client, {
           userId: loginFor("donorA").id,
           tenantId: fx.A.tenant,
         }),
-      ).resolves.toEqual({ status: "found", donor: { id: ids.namedDonor } });
+      ).resolves.toMatchObject({
+        status: "found",
+        donor: { id: ids.namedDonor },
+      });
       await expect(
-        findOwnDonor(client, {
+        findOwnDonorRecord(client, {
           userId: loginFor("donorB").id,
           tenantId: fx.B.tenant,
         }),

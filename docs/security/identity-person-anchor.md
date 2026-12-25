@@ -402,9 +402,8 @@ worker's Party through `staffWorkerName`, which shows only the alias of a
 restricted or high-risk worker. `member_care_directory_rows`,
 `admin_missionary_directory_rows` and `crm_relationships_page` keep the same
 rule in SQL (`20270357290000`). `authenticated` gains a column grant on
-`missionaries.party_id`, the key the invoker reader `crm_missionary_labels`
-follows to the account link and `crm_relationships_page` to the Party; row
-security still decides which rows a caller sees. No trigger column
+`missionaries.party_id`, the key the invoker reader `crm_relationships_page`
+follows to the Party; row security still decides which rows a caller sees. No trigger column
 list names `missionaries.profile_id`, so Release 12 drops the four columns
 without CASCADE. `wp5-expand-drop-readiness` in `issue-2678` drops them in a
 rolled-back transaction and runs a new login, a restricted worker's post,

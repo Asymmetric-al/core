@@ -139,7 +139,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(donorActivitySchema.parse(rows[0]).id).toBe(ids.aDonor);
     });
 
-    it("a backfilled donor and a claimed donor whose donor record names no profile each read their own donor record and gifts, and nobody else's (AL-2671: the gifts through donor_own_donations and, for the missionary, missionary_own_legacy_gifts; donations and donor_activities answer them no row, while staff read both activities)", async () => {
+    it("a backfilled donor and a claimed donor whose donor record names no profile each read their own donor record and gifts, and nobody else's (AL-2671: the record through donor_own_record, the gifts through donor_own_donations and, for the missionary, missionary_own_legacy_gifts; donors, donations and donor_activities answer them no row, while staff read both activities)", async () => {
       const idsFrom = async (
         who: Person,
         path: string,
@@ -156,21 +156,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ["donor", ids.gDonor, ids.dDonor],
         ["claimed", ids.gClaimed, ids.dClaimed],
       ] satisfies [Person, string, string][]) {
-        for (const [table, expected] of [
-          ["donations", []],
-          ["donor_activities", []],
-          ["donors", [donor]],
-        ] as const) {
+        for (const table of ["donations", "donor_activities", "donors"]) {
           await expect(
             idsFrom(who, `rest/v1/${table}?select=id&tenant_id=eq.${TA}`),
             `${table}, ${who}`,
-          ).resolves.toEqual(expected);
+          ).resolves.toEqual([]);
         }
 
-        await expect(
-          idsFrom(who, "rest/v1/rpc/donor_own_donations", {}),
-          `donor_own_donations, ${who}`,
-        ).resolves.toEqual([gift]);
+        for (const [reader, own] of [
+          ["donor_own_record", donor],
+          ["donor_own_donations", gift],
+        ] as const) {
+          await expect(
+            idsFrom(who, `rest/v1/rpc/${reader}`, {}),
+            `${reader}, ${who}`,
+          ).resolves.toEqual([own]);
+        }
       }
 
       await expect(
@@ -198,7 +199,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       await expect(body(otherTenant)).resolves.toEqual([]);
     });
 
-    it("WP5 claim A fix round (B2): a linked donor reads no record of where its address came from through the Data API: a select naming email_source or email_revision on donors answers 400, its whole row carries neither, and the private provenance table is not served; its own row still reads, and the owner reads its provenance", async () => {
+    it("WP5 claim A fix round (B2): a linked donor reads no record of where its address came from through the Data API: a select naming email_source or email_revision on donors answers 400, its record through donor_own_record carries neither, and the private provenance table is not served; the owner reads its provenance", async () => {
       for (const column of ["email_source", "email_revision"]) {
         const named = await as(
           "donor",
@@ -208,10 +209,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect([column, named.status]).toEqual([column, 400]);
       }
 
-      const whole = await as(
-        "donor",
-        `rest/v1/donors?select=*&id=eq.${ids.dDonor}`,
-      );
+      const whole = await as("donor", "rest/v1/rpc/donor_own_record", {
+        body: {},
+      });
 
       const rows = readResponseRows(await body(whole));
       expect(whole.status, JSON.stringify(rows)).toBe(200);
@@ -246,13 +246,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ).toEqual([{ email_source: "unproven", revision: 1 }]);
     });
 
-    it("the running build's caller-token statements still answer a backfilled donor: the donor record by profile, the profile by id and by user_id, and the feed-preference read and upsert", async () => {
-      const byProfile = await as(
-        "donor",
-        `rest/v1/donors?select=id&profile_id=eq.${user.donor}`,
-      );
+    it("the running build's caller-token statements still answer a backfilled donor: its own donor record, the profile by id and by user_id, and the feed-preference read and upsert", async () => {
+      const record = await as("donor", "rest/v1/rpc/donor_own_record", {
+        body: {},
+      });
 
-      await expect(body(byProfile)).resolves.toEqual([{ id: ids.dDonor }]);
+      expect(readResponseRows(await body(record)).map((r) => r.id)).toEqual([
+        ids.dDonor,
+      ]);
 
       for (const column of ["id", "user_id"]) {
         const profile = await api(
@@ -262,13 +263,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         await expect(body(profile)).resolves.toEqual([{ id: user.donor }]);
       }
-
-      const lookup = await as(
-        "donor",
-        `rest/v1/donors?select=id&tenant_id=eq.${TA}&profile_id=in.(${user.donor})&limit=2`,
-      );
-
-      await expect(body(lookup)).resolves.toEqual([{ id: ids.dDonor }]);
 
       const upsert = await as(
         "donor",
