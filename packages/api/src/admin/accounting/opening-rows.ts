@@ -152,8 +152,9 @@ export const openingReviewRow = z
           gift_id: z.string().nullable(),
           reference: z.string(),
           gift_date: z.string(),
-          amount: z.number(),
+          amount: z.number().nullable(),
           beyond: z.number(),
+          unrecorded: z.boolean(),
           parts: z.array(
             z
               .object({
@@ -178,6 +179,7 @@ export const openingReviewRow = z
           giftDate: row.gift_date,
           amount: row.amount,
           beyond: row.beyond,
+          unrecorded: row.unrecorded,
           parts: row.parts,
         })),
     ),

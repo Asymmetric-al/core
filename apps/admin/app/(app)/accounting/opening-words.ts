@@ -68,6 +68,10 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
     "Together with another line, more is owed on this gift in this fund than was left of it before the opening.",
   dispute_not_carried:
     "The money the payment provider keeps back in an open dispute has to be on a line that names the gift.",
+  dispute_not_recorded:
+    "The payment provider reported a dispute that Asym hasn’t finished recording. These books can open once it has.",
+  gifts_on_one_line:
+    "This line names more than one gift with an open dispute, so it counts for none of them. Name one gift on each line.",
   gift_change_unfinished:
     "Asym hasn’t finished recording a refund or a dispute of this gift. Until it has, what is left of the gift isn’t certain, so this line can’t be complete.",
   lines_missing: "Add the balances.",

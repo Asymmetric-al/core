@@ -20,7 +20,7 @@ import {
   role,
   storeEvent,
 } from "../issue-2681/wp8a-rest2a-harness";
-import type { GiftLine, Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
+import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { addFund } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
 import {
@@ -418,6 +418,13 @@ export type Told = {
   created?: string;
   id?: string;
   worked?: boolean;
+};
+
+type GiftLine = {
+  amount: number;
+  fund?: string;
+  missionary?: string;
+  fee?: true;
 };
 
 export function givingKit(db: Client) {

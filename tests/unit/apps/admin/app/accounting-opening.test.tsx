@@ -1805,6 +1805,7 @@ describe("AL-3702: what the page says about an opening", () => {
     giftDate: "2025-11-03",
     amount: 7500,
     beyond: 0,
+    unrecorded: false,
     parts: [partOf()],
     ...given,
   });
@@ -1945,6 +1946,46 @@ describe("AL-3702: what the page says about an opening", () => {
       view.getByText(/^\$25\.00 is more than what was left of this gift\./u),
     ).toBeTruthy();
     expect(view.getByText(STATED)).toBeTruthy();
+  });
+
+  it.each([
+    ["a posted gift", GIFT],
+    ["a gift that isn't posted", null],
+  ])(
+    "says that the opening waits for a dispute of %s that isn't recorded, without an amount or a line to add",
+    async (_name, giftId) => {
+      keep(COMPLETE);
+      world.review = {
+        findings: [finding("dispute_not_recorded", { reference: LETTER })],
+        openDisputes: [
+          disputeOn({ giftId, amount: null, unrecorded: true, parts: [] }),
+        ],
+      };
+      const view = await opening();
+      expect(
+        view.getByRole("link", {
+          name: "Gift of November 3, 2025. The payment provider reported a dispute that Asym hasn’t finished recording. These books can open once it has.",
+        }),
+      ).toBeTruthy();
+      expect(view.getByText("Amount not known yet")).toBeTruthy();
+      expect(
+        view.getByText(
+          /^The payment provider reported a dispute of this gift/u,
+        ),
+      ).toBeTruthy();
+      expect(view.queryByText(/put this reference into its name/u)).toBeNull();
+      expect(view.queryByText(STATED)).toBeNull();
+    },
+  );
+
+  it("says at a line that names two disputed gifts that it counts for neither", async () => {
+    keep({ lines: [{ ...BANK, giftReference: "Two gifts" }] });
+    world.review = { findings: [finding("gifts_on_one_line", { line: 1 })] };
+    const view = await opening();
+    expect(
+      view.getAllByText(/counts for none of them\. Name one gift on each line/u)
+        .length,
+    ).toBeGreaterThan(0);
   });
 
   it("shows eight findings about disputes and says where the others are", async () => {

@@ -462,7 +462,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it.each(["refund", "dispute"] as const)(
-        "waits for a message about a %s that nobody has worked off, and not for one from before the opening",
+        "waits for a message about a %s that nobody has worked off, before the opening for a dispute alone",
         async (kind) => {
           await inTx(db, async () => {
             const { org, stage } = await withGift();
@@ -470,10 +470,14 @@ describe.skipIf(!ADMIN_URL)(
 
             const told = { status, cents: 1000, worked: false };
 
+            await db.query("SAVEPOINT untold");
             await giving[kind](org, stage, { ...told, at: LAST_MOMENT_BEFORE });
-            await db.query("SAVEPOINT before");
-            await expect(opening(org)).resolves.toMatchObject(APPLIED);
-            await db.query("ROLLBACK TO SAVEPOINT before");
+            await expect(opening(org)).resolves.toMatchObject(
+              kind === "refund"
+                ? APPLIED
+                : { outcome: "refused", reason: "package_unfinished" },
+            );
+            await db.query("ROLLBACK TO SAVEPOINT untold");
             await giving[kind](org, stage, { ...told, at: FIRST_MOMENT });
             await expect(opening(org)).resolves.toEqual(UNFINISHED);
           });
@@ -713,13 +717,25 @@ describe.skipIf(!ADMIN_URL)(
               at: LAST_MOMENT_BEFORE,
               worked,
             });
-            await expect(naming(gift)).resolves.toEqual([
+
+            const ofTheGift =
+              kind === "dispute"
+                ? [
+                    {
+                      reason: "dispute_not_recorded",
+                      reference: stage.donation,
+                    },
+                  ]
+                : [];
+
+            const onTheLine = [
               { reason: "gift_change_unfinished", line: 2 },
-            ]);
-            await expect(naming(stage.donation)).resolves.toEqual([
-              { reason: "gift_change_unfinished", line: 2 },
-            ]);
-            await expect(naming(other)).resolves.toEqual([]);
+              ...ofTheGift,
+            ];
+
+            await expect(naming(gift)).resolves.toEqual(onTheLine);
+            await expect(naming(stage.donation)).resolves.toEqual(onTheLine);
+            await expect(naming(other)).resolves.toEqual(ofTheGift);
           });
         },
       );

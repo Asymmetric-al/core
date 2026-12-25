@@ -52,7 +52,9 @@ export const OPENING_FINDINGS = [
   "gift_amount_too_large",
   "gift_owed_too_much",
   "gift_change_unfinished",
+  "gifts_on_one_line",
   "dispute_not_carried",
+  "dispute_not_recorded",
   "lines_missing",
   "fund_unbalanced",
   "closing_unbalanced",
@@ -124,8 +126,9 @@ export const openingReviewSchema = z.object({
       giftId: z.string().nullable(),
       reference: z.string(),
       giftDate: z.string(),
-      amount: cents,
+      amount: cents.nullable(),
       beyond: cents,
+      unrecorded: z.boolean(),
       parts: z.array(
         z.object({
           fundId: z.string().nullable(),

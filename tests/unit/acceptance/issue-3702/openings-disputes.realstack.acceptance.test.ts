@@ -3,7 +3,6 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { openingReviewRow } from "../../../../packages/api/src/admin/accounting/opening-rows";
-import type { Books } from "../issue-1041/accounting-effects-harness";
 import { readInteger, readRow } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -14,8 +13,21 @@ import {
 } from "../issue-2681/wp8a-rest2a-harness";
 import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 import { addFund } from "./chart-of-accounts-harness";
-import { OPENING } from "./native-books-answers";
-import { setTaxTimeZone } from "./native-books-harness";
+import {
+  APPLIED,
+  DISPUTED,
+  EARLY,
+  FIRST_MOMENT,
+  GIFT_DATE,
+  GIVEN,
+  HELD,
+  INCOMPLETE,
+  LAST_MOMENT_BEFORE,
+  LATER,
+  disputed,
+  disputesKit,
+  ofGifts,
+} from "./openings-disputes-harness";
 import {
   BANK,
   NET_ASSETS,
@@ -24,9 +36,6 @@ import {
   findingsOf,
   giftMovedTo,
   giftToFund,
-  givingKit,
-  open,
-  openingOrg,
   packageAt,
   rowsIn,
   save,
@@ -34,32 +43,6 @@ import {
   simple,
   workerFund,
 } from "./openings-harness";
-
-const GIVEN = "2025-06-30T12:00:00Z";
-
-const GIFT_DATE = "2025-06-30";
-
-const EARLY = "2025-10-01T12:00:00Z";
-
-const LAST_MOMENT_BEFORE = `${OPENING}T04:59:59Z`;
-
-const FIRST_MOMENT = `${OPENING}T05:00:00Z`;
-
-const LATER = `${OPENING.slice(0, 4)}-01-20T12:00:00Z`;
-
-const DISPUTED = "1120";
-
-const HELD = "2400";
-
-const APPLIED = { outcome: "applied" };
-
-const INCOMPLETE = { outcome: "refused", reason: "package_unfinished" };
-
-const disputed = (cents: number, status = "needs_response") => ({
-  status,
-  cents,
-  at: EARLY,
-});
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -69,19 +52,13 @@ describe.skipIf(!ADMIN_URL)(
   "AL-3702: an opening carries every open dispute",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const giving = givingKit(db);
+
+    const { giving, ready, holding, missing, disputesOf, listed, opening } =
+      disputesKit(db);
 
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
-
-    async function ready() {
-      const org = await giving.books({ confirmed: false });
-      await openingOrg(db, {}, org);
-      await setTaxTimeZone(db, org.entity, "America/New_York");
-
-      return org;
-    }
 
     async function disputedGift(
       cents: number,
@@ -109,39 +86,6 @@ describe.skipIf(!ADMIN_URL)(
 
       return { org, second, stage, gift, dispute };
     }
-
-    const holding = (fund: string, cents: number, name: JsonObject) => [
-      carried(DISPUTED, fund, cents, name),
-      carried(NET_ASSETS, fund, -cents),
-    ];
-
-    const missing = (
-      reference: string,
-      amount: number,
-      fund?: string,
-    ): JsonObject => {
-      const asked = { reason: "dispute_not_carried", reference, amount };
-
-      return fund === undefined ? asked : { ...asked, fund_id: fund };
-    };
-
-    const only = (findings: JsonObject[]) =>
-      findings.filter(({ reference }) => reference !== undefined);
-
-    const disputesOf = async (org: Books, lines: JsonObject[]) =>
-      only(await findingsOf(db, org, lines));
-
-    const listed = async (org: Books, lines: JsonObject[]) =>
-      rowsIn(
-        (await packageAt(db, org, await saved(db, org, lines))).open_disputes,
-      );
-
-    const opening = async (org: Books) => {
-      const { data } = await open(db, org);
-      await role(db, null);
-
-      return data;
-    };
 
     it("can't be stated as complete or approved without the line, and opens with it", async () => {
       await inTx(db, async () => {
@@ -368,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
             gift_date: GIFT_DATE,
             amount: 7500,
             beyond: 2500,
+            unrecorded: false,
             parts: [
               expect.objectContaining({
                 fund_id: org.fund,
@@ -434,55 +379,6 @@ describe.skipIf(!ADMIN_URL)(
         await expect(disputesOf(org, [])).resolves.toEqual([
           missing(stage.donation, 7500, second),
         ]);
-      });
-    });
-
-    it("takes the total of a gift that isn't posted, in whatever Funds the lines say", async () => {
-      await inTx(db, async () => {
-        const org = await ready();
-        const second = await addFund(db, org);
-        const stage = await giving.given(org, GIVEN);
-        await giving.dispute(org, stage, disputed(7500));
-
-        await expect(findingsOf(db, org, simple(org.fund))).resolves.toEqual([
-          {
-            reason: "dispute_not_carried",
-            amount: 7500,
-            reference: stage.donation,
-          },
-        ]);
-        await expect(listed(org, [])).resolves.toEqual([
-          {
-            gift_id: null,
-            reference: stage.donation,
-            gift_date: GIFT_DATE,
-            amount: 7500,
-            beyond: 0,
-            parts: [
-              {
-                fund_id: null,
-                fund_name: null,
-                of_one_worker: false,
-                amount: 7500,
-                carried: 0,
-              },
-            ],
-          },
-        ]);
-
-        const name = { gift_reference: `A dispute, ${stage.donation}` };
-
-        const split = (first: number, rest: number) => [
-          ...holding(org.fund, first, name),
-          ...holding(second, rest, name),
-        ];
-
-        await expect(disputesOf(org, split(5000, 2499))).resolves.toEqual([
-          missing(stage.donation, 1),
-        ]);
-        await expect(findingsOf(db, org, split(5000, 2500))).resolves.toEqual(
-          [],
-        );
       });
     });
 
@@ -796,7 +692,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("reads no more rows for the gifts that have no dispute", async () => {
+    it("reads no more rows for the gifts that have no dispute, beside 50 that have one", async () => {
       await inTx(db, async () => {
         const { org, gift } = await disputedGift(7500);
         const funds = [readRow({ id: org.fund }).id].map(String);
@@ -805,9 +701,26 @@ describe.skipIf(!ADMIN_URL)(
           funds.push(await addFund(db, org));
         }
 
+        const others: JsonObject[] = [];
+
+        while (others.length < 49) {
+          const other =
+            others.length % 2 === 0
+              ? await giving.given(org, GIVEN)
+              : (await giving.posted(org, GIVEN)).stage;
+
+          await giving.dispute(org, other, disputed(100));
+          others.push(
+            carried(DISPUTED, org.fund, 100, {
+              gift_reference: other.donation,
+            }),
+          );
+        }
+
         const lines = [
           carried(DISPUTED, org.fund, 7500, { gift_id: gift }),
-          ...Array.from({ length: 499 }, (_, index) =>
+          ...others,
+          ...Array.from({ length: 450 }, (_, index) =>
             carried(HELD, funds[index % 10] ?? org.fund, -1, {
               gift_reference: `Case ${index}`,
             }),
@@ -824,7 +737,8 @@ describe.skipIf(!ADMIN_URL)(
           const tables = `WITH asked AS (
                SELECT unnest(ARRAY['public.posted_gifts', 'public.posted_gift_lines',
                  'public.posted_gift_entries', 'public.posted_gift_successors',
-                 'public.donations', 'public.gift_disputes']::regclass[]) AS id
+                 'public.donations', 'public.gift_disputes', 'public.staged_gifts',
+                 'public.staged_gift_allocations', 'private.gift_refunds']::regclass[]) AS id
              ), counted AS (
                SELECT id FROM asked
                UNION ALL
@@ -845,7 +759,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const took = performance.now() - started;
-          expect(only(rowsIn(readRow(rows[0]).found))).toEqual([]);
+          expect(ofGifts(rowsIn(readRow(rows[0]).found))).toEqual([]);
           const after = await db.query(tables);
 
           return {

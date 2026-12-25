@@ -232,6 +232,7 @@ function DisputedGift({
   giftId,
   giftDate,
   reference,
+  amount,
 }: OpeningReview["openDisputes"][number]) {
   return giftId === null ? (
     <>
@@ -239,8 +240,9 @@ function DisputedGift({
         A gift of <Day on={giftDate} /> that isn’t posted yet
       </p>
       <p className="text-muted-foreground">
-        It has no page in Asym yet. On the line, answer that the gift is only in
-        your own records, and put this reference into its name:
+        {amount === null
+          ? "It has no page in Asym yet. Its reference:"
+          : "It has no page in Asym yet. On the line, answer that the gift is only in your own records, and put this reference into its name:"}
       </p>
       <p className="select-all">{reference}</p>
     </>
@@ -298,9 +300,17 @@ export function OpenDisputes({
                 <DisputedGift {...dispute} />
               </div>
               <span className="tabular-nums">
-                {inDollars(dispute.amount)} disputed
+                {dispute.amount === null
+                  ? "Amount not known yet"
+                  : `${inDollars(dispute.amount)} disputed`}
               </span>
             </div>
+            {dispute.unrecorded ? (
+              <p className="text-muted-foreground">
+                The payment provider reported a dispute of this gift that Asym
+                hasn’t finished recording. These books can open once it has.
+              </p>
+            ) : null}
             {dispute.parts.length > 0 ? (
               <ul className="flex flex-col gap-1 pl-4">
                 {dispute.parts.map((part) => (
