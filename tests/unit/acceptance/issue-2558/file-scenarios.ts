@@ -452,6 +452,11 @@ export function describeFileStep(
             {
               rpc: async (name, args) => {
                 const reply = await client.rpc(name, args);
+
+                if (reply.error !== null) {
+                  return reply;
+                }
+
                 const data = z.record(z.string(), z.json()).parse(reply.data);
 
                 return {
