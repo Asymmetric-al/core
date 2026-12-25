@@ -642,6 +642,8 @@ describe("refused headers", () => {
     ["bankaccountno", "bank_account"],
     ["bankacctno", "bank_account"],
     ["bankacctnum", "bank_account"],
+    ["bkacctno", "bank_account"],
+    ["chkacctno", "bank_account"],
     ["checkingaccountnumber", "bank_account"],
     ["savingsaccountnumber", "bank_account"],
     ["bankroutingnumber", "bank_account"],

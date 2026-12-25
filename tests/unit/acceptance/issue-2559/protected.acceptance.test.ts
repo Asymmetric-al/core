@@ -412,14 +412,14 @@ describe("rule 1: a column that the headings around it refuse", () => {
     ]);
   });
 
-  it("counts a name in the first of many rows above", async () => {
+  it.each([0, 4])("counts a name above, after %i other rows", async (rows) => {
     const world = await stagedImport();
+
+    const above = ["a,b", "c,d", "e,f", "g,h"].toSpliced(rows, 0, "Who,SSN");
 
     const { id } = await toColumns(
       world,
-      ["Who,SSN", "a,b", "c,d", "e,f", "g,h", "Name,Reference", "Ann,x"].join(
-        "\n",
-      ),
+      [...above, "Name,Reference", "Ann,x"].join("\n"),
       6,
     );
 
