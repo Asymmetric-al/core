@@ -4,6 +4,13 @@ export interface CommandRpcError {
   code?: string | null;
   message?: string | null;
   details?: string | null;
+  hint?: string | null;
+}
+
+interface CommandFallbacks {
+  notFound?: string;
+  fallback: string;
+  hints?: CommandMessages;
 }
 
 interface CommandStatuses {
@@ -36,7 +43,7 @@ const SAFE_COMMAND_MESSAGE: CommandMessages = {
 
 export function commandHttpError(
   error: CommandRpcError,
-  messages: { notFound?: string; fallback: string },
+  messages: CommandFallbacks,
 ): ApiHttpError {
   const code = error.code ?? undefined;
   const status = code ? (COMMAND_STATUS[code] ?? 500) : 500;
@@ -49,14 +56,20 @@ export function commandHttpError(
     return new ApiHttpError(500, messages.fallback);
   }
 
-  const safeMessage = (code && SAFE_COMMAND_MESSAGE[code]) || messages.fallback;
+  const named =
+    error.hint && messages.hints && Object.hasOwn(messages.hints, error.hint)
+      ? messages.hints[error.hint]
+      : undefined;
+
+  const safeMessage =
+    named || (code && SAFE_COMMAND_MESSAGE[code]) || messages.fallback;
 
   return new ApiHttpError(status, safeMessage, undefined, code);
 }
 
 export async function runCommand<T>(
   call: PromiseLike<{ data: T; error: CommandRpcError | null }>,
-  messages: { notFound?: string; fallback: string },
+  messages: CommandFallbacks,
 ): Promise<T> {
   const { data, error } = await call;
 

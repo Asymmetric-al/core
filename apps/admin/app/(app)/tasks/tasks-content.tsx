@@ -19,6 +19,8 @@ import { FollowUpsGrid } from "./follow-ups-grid";
 import { reloadThenFocus } from "./reload-then-focus";
 import { runDetached } from "../_lib/route-guards";
 
+import { MORE_FOLLOW_UPS_OPEN } from "@/features/mission-control/needs-attention/attention-vocabulary";
+
 export function TasksPageContent() {
   const query = useMissionControlNeedsAttention();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -51,8 +53,8 @@ export function TasksPageContent() {
     content = (
       <>
         <p className="text-sm text-muted-foreground">
-          Showing up to 100 most recently seen open follow-ups. Counts below
-          cover this list; older items may not be shown. Retired issues are
+          {query.data.hasMore ? `${MORE_FOLLOW_UPS_OPEN} ` : null}
+          Counts below cover the follow-ups listed here. Retired issues are
           excluded.
         </p>
         <MetricGrid label="Urgency of listed follow-ups">

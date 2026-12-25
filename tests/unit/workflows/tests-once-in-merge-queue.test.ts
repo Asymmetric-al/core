@@ -42,6 +42,7 @@ const LONG_TESTS = {
     "migrate-program-1",
     "migrate-program-2",
     "migrate-program-3",
+    "migrate-program-4",
     "smoke",
     "test-e2e-smoke",
     "test-e2e",
@@ -52,6 +53,8 @@ const LONG_TESTS = {
   ".github/workflows/local-supabase.yml": [
     "local-supabase",
     "local-supabase-auth-mail-a",
+    "local-supabase-auth-mail-b-1",
+    "local-supabase-auth-mail-b-2",
     "local-supabase-auth-mail-b",
   ],
 };

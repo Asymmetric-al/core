@@ -896,6 +896,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             },
           ],
           items: [],
+          hasMore: true,
         },
         isError: false,
         isPending: false,
@@ -905,6 +906,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const view = renderContributionsPage();
 
     expect(view.getByText("Needs attention")).toBeTruthy();
+    expect(view.getByText("1+ items")).toBeTruthy();
     expect(view.getByText("Donor notification")).toBeTruthy();
     expect(view.getByText("Donor correction email failed")).toBeTruthy();
   });

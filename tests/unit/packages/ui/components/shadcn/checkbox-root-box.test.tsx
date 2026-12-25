@@ -45,6 +45,25 @@ describe("Checkbox root", () => {
     );
   });
 
+  it("styles the disabled box by the attribute its span carries", () => {
+    render(
+      <>
+        <Checkbox aria-label="Locked" disabled />
+        <Checkbox aria-label="Open" />
+      </>,
+    );
+    const locked = rootOf("Locked");
+    expect(locked.matches(":disabled")).toBe(false);
+    expect(locked.matches("[data-disabled]")).toBe(true);
+    expect(rootOf("Open").matches("[data-disabled]")).toBe(false);
+    expect(locked.className.split(" ")).toEqual(
+      expect.arrayContaining([
+        "data-disabled:cursor-not-allowed",
+        "data-disabled:opacity-50",
+      ]),
+    );
+  });
+
   it("still shows a minus for the mixed state and a check when checked", () => {
     render(
       <>

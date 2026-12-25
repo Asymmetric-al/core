@@ -1,17 +1,25 @@
 import { createHash } from "node:crypto";
 
 import { traceEveAuditEvent } from "../audit";
-import { runGovernedEveAction } from "../governance";
+import { recheckEveGovernance, runGovernedEveAction } from "../governance";
 import { evaluateEveStrictAutoMerge } from "./policy";
 
+import type { EveGovernanceEvaluation } from "../governance";
 import type {
   EveStrictAutoMergeDependencies,
+  EveStrictAutoMergeEscalation,
   EveStrictAutoMergeEvidence,
   EveStrictAutoMergeInput,
   EveStrictAutoMergeResult,
 } from "./types";
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
+
+const GITHUB_WRITE_DOMAINS = [
+  "github_actions",
+  "active_runs",
+  "production_writes",
+] as const;
 
 function validateInput(input: EveStrictAutoMergeInput): void {
   if (input.owner !== "Asymmetric-al" || input.repo !== "core") {
@@ -93,15 +101,17 @@ function auditBase(input: {
   } as const;
 }
 
-async function recordBlockedGovernance(input: {
+async function refuseForGovernance(input: {
   dependencies: EveStrictAutoMergeDependencies;
+  evidence?: EveStrictAutoMergeEvidence;
   mergeInput: EveStrictAutoMergeInput;
   reason: string;
-}): Promise<void> {
+}): Promise<EveStrictAutoMergeResult> {
   await traceEveAuditEvent({
     store: input.dependencies.auditStore,
     event: {
       ...auditBase({
+        evidence: input.evidence,
         mergeInput: input.mergeInput,
         policyId: "eve-governance-kernel",
         policyStatus: "blocked",
@@ -110,18 +120,29 @@ async function recordBlockedGovernance(input: {
       result: "blocked",
     },
   }).catch(() => undefined);
+
+  return {
+    merged: false,
+    pullRequestNumber: input.mergeInput.pullRequestNumber,
+    reasons: [input.reason],
+  };
 }
 
 async function escalateAndAudit(input: {
   audit: ReturnType<typeof auditBase>;
   dependencies: EveStrictAutoMergeDependencies;
   evidence: EveStrictAutoMergeEvidence;
+  mergeInput: EveStrictAutoMergeInput;
   reasons: readonly string[];
+  recheckGovernance: () => Promise<EveGovernanceEvaluation>;
 }): Promise<EveStrictAutoMergeResult> {
+  let escalation: EveStrictAutoMergeEscalation;
+
   try {
-    await input.dependencies.escalate({
+    escalation = await input.dependencies.escalate({
       evidence: input.evidence,
       reasons: input.reasons,
+      recheckGovernance: input.recheckGovernance,
     });
   } catch (error) {
     await traceEveAuditEvent({
@@ -129,6 +150,15 @@ async function escalateAndAudit(input: {
       event: { ...input.audit, result: "failed" },
     }).catch(() => undefined);
     throw error;
+  }
+
+  if (!escalation.escalated) {
+    return await refuseForGovernance({
+      dependencies: input.dependencies,
+      evidence: input.evidence,
+      mergeInput: input.mergeInput,
+      reason: escalation.reason,
+    });
   }
 
   await traceEveAuditEvent({
@@ -149,6 +179,9 @@ export async function executeEveStrictAutoMerge(
   dependencies: EveStrictAutoMergeDependencies,
 ): Promise<EveStrictAutoMergeResult> {
   validateInput(input);
+
+  const recheckGovernance = () =>
+    recheckEveGovernance(dependencies.governanceStore, GITHUB_WRITE_DOMAINS);
 
   const governed = await runGovernedEveAction({
     accountableTrigger: input.accountableTrigger,
@@ -224,7 +257,9 @@ export async function executeEveStrictAutoMerge(
           },
           dependencies,
           evidence,
+          mergeInput: input,
           reasons: decision.reasons,
+          recheckGovernance,
         });
       }
 
@@ -232,6 +267,18 @@ export async function executeEveStrictAutoMerge(
         store: dependencies.auditStore,
         event: { ...evidenceAudit, result: "started" },
       });
+
+      const recheck = await recheckGovernance();
+
+      if (!recheck.allowed) {
+        return await refuseForGovernance({
+          dependencies,
+          evidence,
+          mergeInput: input,
+          reason: recheck.reason,
+        });
+      }
+
       const merged = await dependencies.merge({ evidence, request: input });
 
       if (!merged.merged) {
@@ -245,7 +292,9 @@ export async function executeEveStrictAutoMerge(
           },
           dependencies,
           evidence,
+          mergeInput: input,
           reasons: ["merge_api_rejected"],
+          recheckGovernance,
         });
       }
 
@@ -273,17 +322,11 @@ export async function executeEveStrictAutoMerge(
   });
 
   if (!governed.executed) {
-    await recordBlockedGovernance({
+    return await refuseForGovernance({
       dependencies,
       mergeInput: input,
       reason: governed.reason,
     });
-
-    return {
-      merged: false,
-      pullRequestNumber: input.pullRequestNumber,
-      reasons: [governed.reason],
-    };
   }
 
   return governed.value;

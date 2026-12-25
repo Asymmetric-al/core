@@ -73,8 +73,18 @@ Before enabling:
 
 ## Emergency stop and rollback
 
-Set `github_actions`, `production_writes`, or `all_automation`, or activate the
-global emergency stop. These checks precede policy and GitHub calls.
+Set `github_actions`, `active_runs`, `production_writes`, or `all_automation`,
+or activate the global emergency stop. Eve reads this saved state before it
+starts an evaluation. It reads the state again right before it sends the merge
+request, and again right before it posts an escalation comment, after it has
+searched the earlier comments. If either second read finds a stop, or cannot
+read the state, Eve does not send that request and records a `blocked` audit
+event with the reason. A request that has already passed its second read can
+still reach GitHub, so check the pull request after you set a stop.
+
+Webhooks skipped while a stop is set are not replayed when you clear it. For
+each pull request that still needs an evaluation, mention Eve on it or wait for
+its next completed check suite.
 
 To roll back capability, remove the strict tool and check-suite handler, revoke
 the App's merge-capable contents permission, and leave the release switch off.

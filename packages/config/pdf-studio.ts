@@ -108,7 +108,7 @@ export function getUnlayerAccountConfig(): UnlayerAccountConfig {
   };
 }
 
-export function getPDFStudioBrandConfig(): PDFStudioBrandConfig {
+function getPDFStudioBrandConfig(): PDFStudioBrandConfig {
   return {
     companyName: clientEnv.NEXT_PUBLIC_BRAND_NAME || "GiveHope",
     logoUrl: clientEnv.NEXT_PUBLIC_BRAND_LOGO_URL,

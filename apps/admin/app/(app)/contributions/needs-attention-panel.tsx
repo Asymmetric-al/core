@@ -25,13 +25,12 @@ import {
   attentionUrgency,
   FOLLOW_UP_NOT_LINKED,
   followUpLink,
+  MORE_FOLLOW_UPS_OPEN,
 } from "../../../features/mission-control/needs-attention/attention-vocabulary";
 
 import type { MissionControlNeedsAttentionGroup } from "@asym/database/hooks";
 
 const VISIBLE_GROUP_COUNT = 3;
-
-const NEEDS_ATTENTION_READ_LIMIT = 100;
 
 /**
  * A follow-up without a gift opens its donor in CRM; one with neither says
@@ -99,12 +98,14 @@ export function needsAttentionGroupLabel(
  */
 export function ContributionNeedsAttentionPanel({
   groups,
+  hasMore = false,
   failed = false,
   onRetry,
   onOpenContribution,
   onShowInGrid,
 }: {
   groups: MissionControlNeedsAttentionGroup[];
+  hasMore?: boolean;
   /**
    * The needs-attention check itself failed. Its empty groups are then not
    * "nothing needs attention", so the panel says so instead of vanishing.
@@ -143,7 +144,6 @@ export function ContributionNeedsAttentionPanel({
   }
 
   const totalCount = groups.reduce((sum, group) => sum + group.count, 0);
-  const atReadLimit = totalCount >= NEEDS_ATTENTION_READ_LIMIT;
   const visibleGroups = groups.slice(0, VISIBLE_GROUP_COUNT);
   const hasHiddenGroups = groups.length > VISIBLE_GROUP_COUNT;
 
@@ -184,8 +184,8 @@ export function ContributionNeedsAttentionPanel({
               Needs attention
             </span>
             <Badge variant="secondary">
-              {atReadLimit
-                ? `${NEEDS_ATTENTION_READ_LIMIT}+ items`
+              {hasMore
+                ? `${totalCount}+ items`
                 : `${totalCount} ${totalCount === 1 ? "item" : "items"}`}
             </Badge>
           </h2>
@@ -199,12 +199,8 @@ export function ContributionNeedsAttentionPanel({
               <span className="hidden lg:inline">{description}</span>
             </>
           )}
-          {atReadLimit ? (
-            <span className="block">
-              Shows up to {NEEDS_ATTENTION_READ_LIMIT} recent issues and the{" "}
-              {NEEDS_ATTENTION_READ_LIMIT} oldest waiting receipts; there may be
-              more.
-            </span>
+          {hasMore ? (
+            <span className="block">{MORE_FOLLOW_UPS_OPEN}</span>
           ) : null}
         </CardDescription>
         {onShowInGrid && hasUnreachedItemsOnPhone ? (
