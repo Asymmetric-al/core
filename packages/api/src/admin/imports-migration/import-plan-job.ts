@@ -114,7 +114,7 @@ const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
 
 type Ended = "authority_lost" | "replaced";
 
-const isOver = <Answer>(answer: Answer | Ended): answer is Ended =>
+const isOver = <Answer>(answer: Answer): answer is Extract<Answer, Ended> =>
   answer === "authority_lost" || answer === "replaced";
 
 async function usable<Answer>(
