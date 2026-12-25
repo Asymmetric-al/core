@@ -270,3 +270,20 @@
 - [ ] 16.4 After the merge, confirm on GitHub that a pull request skips all
       four program jobs and `e2e-smoke-gate`, that a queue run starts all four
       and `e2e-smoke-gate` reads them, and record their times.
+
+## 17. Web Studio's browser tests before the queue (AL-3618)
+
+- [x] 17.1 Red first: which pull requests ask for `affected-cms`, that its steps,
+      services and environment equal those of `test-e2e`, its result for each
+      failed step, and the gate's answer for each result. Then add the list, the
+      plan's answer and the job, and amend the pinned lists of `ci-gate`'s jobs
+      and of the jobs with permissions (#2153, #2158, #2201, #2221).
+- [x] 17.2 Run the decision on the files of #3371 and #3731 (both ask for the
+      job) and on the last 200 merges (32 ask), and record it in `design.md` §13.
+- [x] 17.3 Red first: a late list, one failed read and only failed reads in
+      `queue-proof`, and the imports that `windows-toolchain.yml` must start for.
+- [x] 17.4 Update `docs/ci.md`, `docs/ai/rules/testing.md` and
+      `docs/ai/rules/general.md`.
+- [ ] 17.5 After the merge, confirm on GitHub that a pull request without a Web
+      Studio change skips `affected-cms`, that the queue skips it, and record the
+      job's median time.
