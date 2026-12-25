@@ -101,17 +101,12 @@ export {
   useMemberCareDetailQuery,
   useMemberCareHistory,
   useCarePersonnel,
-  useCareActivity,
-  useCareProfile,
-  useCarePrivateNotes,
   useCreateCareThreadPost,
   useCreateCarePrivateNote,
-  useCreatePrivateNote,
   useCreateOrUpdateCareGoal,
   useLogCareActivity,
   useUpsertCareRequirement,
   useSetManualAttentionFlag,
-  useLogActivity,
 } from "./member-care";
 
 export {
