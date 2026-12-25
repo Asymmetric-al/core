@@ -1,7 +1,7 @@
 -- AL-2898 (an agent's request, step 5, part 2a). No agent can connect yet, and nothing calls
 -- private.name_agent_for_audit: the entries of a later part will.
 --
--- 1. The agent_work queue of 20270357364900. An agent's request joins it as a sharer and holds
+-- 1. The agent_work queue of 20270357364647. An agent's request joins it as a sharer and holds
 --    the organization's row and its owner's membership FOR SHARE until it ends. A waiting row
 --    lock does not hold back a new shared one, so overlapping requests could keep a person's
 --    command waiting until its lock_timeout. Every command that ends or narrows what such a
