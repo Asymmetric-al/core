@@ -65,7 +65,7 @@ import {
 } from "./monthly-requests-harness";
 
 const MIGRATION =
-  "supabase/migrations/20270357363200_al2671_settle_monthly_requests.sql";
+  "supabase/migrations/20270357363600_al2671_settle_monthly_requests.sql";
 
 const CLOSE_SQL = "SELECT public.close_monthly_follow_up($1,$2,$3,$4,$5) AS r";
 

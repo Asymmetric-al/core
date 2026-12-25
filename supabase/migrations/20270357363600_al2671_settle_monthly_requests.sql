@@ -84,10 +84,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.close_monthly_follow_up(uuid,uuid,timestamp with time zone,text,text)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357363200.
+-- Version: 20270357363600.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-settle-monthly-requests.md.
--- Down: rollback_20270357363200_al2671_settle_monthly_requests.sql.
+-- Down: rollback_20270357363600_al2671_settle_monthly_requests.sql.
 
 BEGIN;
 
