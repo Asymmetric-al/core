@@ -33,7 +33,7 @@
 -- auth request, with no gift):
 -- 1. email_send_logs_purpose_check and email_send_logs_gateway_record_check, from
 --    20261226020000, and communication_events_reason_check, from 20270268110000. They are
---    added NOT VALID; 20270357364358 validates them. Every row they allowed, they allow.
+--    added NOT VALID; 20270357365010 validates them. Every row they allowed, they allow.
 -- 2. private.record_mail_communication(), from 20270276070000 and 20270277040000. Its CASE
 --    raises for a purpose it does not know, so without this no proof mail could be opened.
 --    The mail is recorded as account_access, operational, like auth_recovery.
@@ -61,10 +61,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.redeem_recurring_proof(uuid,text,text,bytea)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357364357.
+-- Version: 20270357365000.
 --
 -- Grants: docs/security/function-execute-grants/al-3339-ism-29-monthly-gift-proof.md.
--- Down: rollback_20270357364357_al3339_monthly_gift_proof.sql.
+-- Down: rollback_20270357365000_al3339_monthly_gift_proof.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
