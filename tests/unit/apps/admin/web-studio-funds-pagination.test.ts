@@ -11,13 +11,10 @@ test("reads every offset, so a fund past the first 200 can be chosen", async () 
     const offset = Number(new URLSearchParams(url.split("?")[1]).get("offset"));
 
     return Response.json({
-      funds:
-        offset < 400
-          ? Array.from({ length: offset < 200 ? 200 : 1 }, (_, i) => ({
-              id: `f-${offset + i}`,
-              name: `Fund ${offset + i}`,
-            }))
-          : [],
+      funds: Array.from({ length: offset === 0 ? 200 : 1 }, (_, i) => ({
+        id: `f-${offset + i}`,
+        name: `Fund ${offset + i}`,
+      })),
     });
   });
 
@@ -30,6 +27,30 @@ test("reads every offset, so a fund past the first 200 can be chosen", async () 
     "/api/admin/funds?limit=200&offset=0",
     "/api/admin/funds?limit=200&offset=200",
   ]);
+
+  for (const [, init] of fetchMock.mock.calls) {
+    expect(init).toEqual({
+      cache: "no-store",
+      headers: new Headers(),
+      credentials: "include",
+      signal,
+    });
+  }
+});
+
+test("ends on the empty page after an exact multiple of 200", async () => {
+  const fetchMock = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        funds: Array.from({ length: 200 }, (_, i) => ({ id: `f-${i}` })),
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ funds: [] }));
+
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(fetchStudioFunds()).resolves.toHaveLength(200);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
 test.each(["http", "missing rows"])(

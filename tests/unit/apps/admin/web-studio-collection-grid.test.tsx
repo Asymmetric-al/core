@@ -2039,10 +2039,6 @@ describe("NativeCollectionGrid", () => {
       await waitFor(() =>
         expect(within(region).getAllByText("Grace Okafor")).toHaveLength(1),
       );
-      // The names list holds at most 200 records, so filtering by name
-      // would lose every missionary past it, and any applied ID it does not
-      // hold. The filter matches the stored ID (copied from the cell's copy
-      // button) and says so.
       const panel = screen.getByRole("group", { name: "Filter giving pages" });
       expect(panel.textContent).toContain("Missionary ID");
       expect(panel.textContent).not.toMatch(/can.t show/);
@@ -2194,65 +2190,223 @@ describe("NativeCollectionGrid", () => {
     }
   });
 
-  it("says when a shown column's names didn't load, and stays quiet while that column is hidden (ISM-63)", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) =>
-        url.endsWith("offset=0")
-          ? Response.json({
-              funds: Array.from({ length: 200 }, (_, i) => ({
-                id: `f-${i}`,
-                name: `Fund ${i}`,
-              })),
-            })
-          : new Response("down", { status: 503 }),
-      ),
-    );
+  describe("reference names (ISM-63)", () => {
+    const MISSIONARY = "5b0c2a52-8f1e-4d0f-9a51-6f3e2b1c0a01";
+    const FUND = "7d1e4b63-9a2f-4c1b-8e72-3f5a6c2d1b02";
 
-    try {
-      const view = setup({
-        docs: [{ id: 1, title: "Clean Water", fundId: "f-1" }],
-        totalDocs: 1,
-      });
+    const FUND_NOTICE =
+      "Fund names didn't load, so this list shows IDs. Reload the page to try again.";
 
-      const list = (
+    const BOTH_NOTICE =
+      "Missionary and fund names didn't load, so this list shows IDs. Reload the page to try again.";
+
+    const doc = {
+      id: 1,
+      title: "Clean Water",
+      missionaryId: MISSIONARY,
+      fundId: FUND,
+    };
+
+    const down = async () => new Response("down", { status: 503 });
+
+    function show(active: readonly string[]) {
+      fixture.columns = [
+        column("title", "Title", "text", true),
+        column("slug", "Slug", "text", true),
+        column(
+          "missionaryId",
+          "Missionary ID",
+          "text",
+          active.includes("missionaryId"),
+        ),
+        column("fundId", "Fund ID", "text", active.includes("fundId")),
+      ];
+    }
+
+    function pages(groupedData?: NativeCollectionGridProps["groupedData"]) {
+      return (
         <NativeCollectionGrid
-          title="Project Pages"
+          title="Pages"
           useAsTitle="title"
           hasDrafts={false}
-          listPath="/web-studio/collections/project-pages"
+          listPath="/web-studio/collections/pages"
           fields={[]}
+          groupedData={groupedData}
         />
       );
-
-      const notice =
-        "Fund names didn't load, so this list shows IDs. Reload the page to try again.";
-
-      fixture.columns = [
-        column("title", "Title", "text", true),
-        column("fundId", "Fund ID", "text", true),
-      ];
-      view.rerender(list);
-      await expect(screen.findByText(notice)).resolves.toBeTruthy();
-      expect(screen.queryByText("Fund 1")).toBeNull();
-
-      fixture.columns = [
-        column("title", "Title", "text", true),
-        column("fundId", "Fund ID", "text", false),
-      ];
-      view.rerender(
-        <NativeCollectionGrid
-          title="Project Pages"
-          useAsTitle="title"
-          hasDrafts={false}
-          listPath="/web-studio/collections/project-pages"
-          fields={[]}
-        />,
-      );
-      expect(screen.queryByText(notice)).toBeNull();
-    } finally {
-      vi.unstubAllGlobals();
     }
+
+    function serve(directory: (url: string) => Promise<Response>) {
+      const fetchMock = vi.fn(directory);
+      vi.stubGlobal("fetch", fetchMock);
+
+      return fetchMock;
+    }
+
+    async function settled(fetchMock: ReturnType<typeof serve>, lists: number) {
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(lists));
+      await act(async () => {});
+    }
+
+    function phone() {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 390,
+      });
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("loads names only for shown columns, and loads a column's names once it is turned on", async () => {
+      const fetchMock = serve(async () =>
+        Response.json({ funds: [{ id: FUND, name: "Clean Water Fund" }] }),
+      );
+
+      const view = setup({ docs: [doc], totalDocs: 1 });
+      show([]);
+      view.rerender(pages());
+      await act(async () => {});
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      show(["fundId"]);
+      view.rerender(pages());
+      await expect(screen.findByText("Clean Water Fund")).resolves.toBeTruthy();
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+        "/api/admin/funds?limit=200&offset=0",
+      ]);
+
+      show([]);
+      view.rerender(pages());
+      show(["fundId"]);
+      view.rerender(pages());
+      expect(screen.getByText("Clean Water Fund")).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("shows fund names while the missionary list is still loading", async () => {
+      serve((url) =>
+        url.startsWith("/api/admin/funds")
+          ? Promise.resolve(
+              Response.json({
+                funds: [{ id: FUND, name: "Clean Water Fund" }],
+              }),
+            )
+          : new Promise<Response>(() => {}),
+      );
+
+      const view = setup({ docs: [doc], totalDocs: 1 });
+      show(["missionaryId", "fundId"]);
+      view.rerender(pages());
+      await expect(screen.findByText("Clean Water Fund")).resolves.toBeTruthy();
+      expect(screen.getByText("5b0c2a52…0a01")).toBeTruthy();
+    });
+
+    it("fills one waiting status region with one sentence for every list that failed", async () => {
+      const fetchMock = serve(down);
+      const view = setup({ docs: [doc], totalDocs: 1 });
+      show(["missionaryId", "fundId"]);
+      view.rerender(pages());
+      const region = screen.getByRole("status");
+      expect(region.textContent).toBe("");
+
+      await settled(fetchMock, 2);
+      expect(screen.getAllByRole("status")).toEqual([region]);
+      expect(region.textContent).toBe(BOTH_NOTICE);
+
+      show(["fundId"]);
+      view.rerender(pages());
+      expect(region.textContent).toBe(FUND_NOTICE);
+
+      show([]);
+      view.rerender(pages());
+      expect(region.textContent).toBe("");
+    });
+
+    it.each([
+      ["an empty result", { docs: [], totalDocs: 0 }],
+      ["rows without a fund", { docs: [{ id: 1, title: "About us" }] }],
+    ])("says nothing about IDs over %s", async (_state, list) => {
+      const fetchMock = serve(down);
+      const view = setup(list);
+      show(["fundId"]);
+      view.rerender(pages());
+      await settled(fetchMock, 1);
+      expect(screen.getByRole("status").textContent).toBe("");
+    });
+
+    it("says nothing about IDs beside the list's own load error", async () => {
+      const fetchMock = serve(down);
+      const view = setup();
+      listState = { ...listState, data: null };
+      show(["fundId"]);
+      view.rerender(pages());
+      await settled(fetchMock, 1);
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Couldn't load pages",
+      );
+      expect(screen.getByRole("status").textContent).toBe("");
+    });
+
+    it.each([
+      ["leave the fund out", "title", ""],
+      ["show the fund they are sorted by", "fundId", FUND_NOTICE],
+    ])("speaks of IDs only where cards %s", async (_state, sort, notice) => {
+      phone();
+      const fetchMock = serve(down);
+
+      const view = setup({
+        docs: [doc],
+        totalDocs: 1,
+        query: { sort, page: 1, limit: 10 },
+      });
+
+      show(["fundId"]);
+      view.rerender(pages());
+      await settled(fetchMock, 1);
+      expect(screen.getByRole("status").textContent).toBe(notice);
+      expect(screen.queryAllByText("7d1e4b63…1b02")).toHaveLength(
+        notice ? 1 : 0,
+      );
+    });
+
+    it.each([
+      ["tables", 1024, FUND_NOTICE],
+      ["cards", 390, ""],
+    ])("follows grouped %s", async (_layout, innerWidth, notice) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: innerWidth,
+      });
+      const fetchMock = serve(down);
+
+      const groupedData = [
+        {
+          heading: "Project",
+          value: "project",
+          data: {
+            docs: [doc],
+            totalDocs: 1,
+            page: 1,
+            limit: 10,
+            totalPages: 1,
+            hasPrevPage: false,
+            hasNextPage: false,
+            pagingCounter: 1,
+          },
+        },
+      ];
+
+      const view = setup({
+        docs: [],
+        query: { sort: "title", page: 1, limit: 10, groupBy: "family" },
+        groupedData,
+      });
+
+      show(["fundId"]);
+      view.rerender(pages(groupedData));
+      await settled(fetchMock, 1);
+      expect(screen.getByRole("status").textContent).toBe(notice);
+    });
   });
 
   it("keeps a reference column sort while its cells show IDs", async () => {

@@ -62,8 +62,8 @@ async function callDirectory(
         calls.push(["ilike", key, filter.slice(6)]);
       }
 
-      if (key === "order") {
-        calls.push(["order", filter]);
+      if (["order", "limit", "offset"].includes(key)) {
+        calls.push([key, filter]);
       }
 
       if (filter === "is.null") {
@@ -142,6 +142,22 @@ describe("admin fund directory", () => {
 
     expect(calls).toContainEqual(["order", "name.asc,id.asc"]);
   });
+
+  it.each([
+    ["limit=200&offset=400", "200", "400"],
+    ["limit=999&offset=-5", "200", "0"],
+  ])(
+    "reads the page asked for, up to 200 rows: %s",
+    async (page, limit, offset) => {
+      const { calls } = await callDirectory(
+        `http://admin.test/api/admin/funds?${page}`,
+        { role: "admin", tenantId: "tenant-own" },
+      );
+
+      expect(calls).toContainEqual(["limit", limit]);
+      expect(calls).toContainEqual(["offset", offset]);
+    },
+  );
 
   it("adds no name filter for an empty search", async () => {
     const { calls } = await callDirectory(

@@ -95,10 +95,14 @@ import type { RelationshipFilterOptions } from "./payload-where-filters";
 import { ReferenceId } from "./reference-id";
 import {
   isNamedReferenceColumn,
+  isReferenceColumn,
   referenceColumnTitle,
-  unavailableNamesNotice,
   useReferenceLabels,
 } from "./reference-labels";
+import {
+  GroupLayoutReporter,
+  ReferenceNamesNotice,
+} from "./reference-names-notice";
 import {
   filterableRelationships,
   relationshipLabel,
@@ -701,6 +705,7 @@ function GroupGrid({
   renderCard,
   onSortingChange,
   onPageChange,
+  onLayoutChange,
 }: {
   group: ListViewGroup;
   title: string;
@@ -712,6 +717,7 @@ function GroupGrid({
   renderCard: (row: DataGridRow<GridRow>) => ReactNode;
   onSortingChange: (next: SortingState) => void;
   onPageChange: (page: number, limit: number) => void;
+  onLayoutChange: (cards: boolean) => void;
 }) {
   const headingId = useId();
   const selection = useSelection();
@@ -800,6 +806,7 @@ function GroupGrid({
             id={headingId}
             className="flex items-center gap-2 text-sm font-semibold text-foreground"
           >
+            <GroupLayoutReporter onChange={onLayoutChange} />
             {group.heading}
             <Badge variant="secondary">{total.toLocaleString("en-US")}</Badge>
           </h3>
@@ -857,6 +864,7 @@ function CollectionGrid({
   const filtersId = useId();
 
   const [filtersOpen, setFiltersOpen] = useState(() => hasActiveFilters);
+  const [groupsShowCards, setGroupsShowCards] = useState(false);
 
   // The data object a refinement was requested from; loading lasts until
   // Payload's server render replaces it.
@@ -891,7 +899,9 @@ function CollectionGrid({
 
   // Cells also name the missionary or fund behind a reference ID.
   const { labels: referenceLabels, unavailable: unnamedReferences } =
-    useReferenceLabels(dataColumns.map((column) => column.accessor));
+    useReferenceLabels(
+      dataColumns.flatMap((column) => (column.active ? [column.accessor] : [])),
+    );
 
   // Payload's order when no column is chosen: the collection's default sort,
   // else newest first.
@@ -946,10 +956,6 @@ function CollectionGrid({
 
   const shownColumns = dataColumns.filter(
     (column) => !soleOptionColumns.has(column.accessor),
-  );
-
-  const unnamedColumns = shownColumns.filter(
-    (column) => column.active && unnamedReferences.includes(column.accessor),
   );
 
   // Reference columns keep Payload's text filter on the stored ID.
@@ -1211,6 +1217,23 @@ function CollectionGrid({
   // under the same toolbar.
   const grouped = groupBy !== "" && (hasGroupedData || hasGroupedTable);
 
+  const listedDocs = grouped
+    ? (groupedData ?? []).flatMap((group): unknown[] => group.data?.docs ?? [])
+    : rows.map((row) => row.doc);
+
+  const showsUnnamedIds = ({ accessor }: Column) =>
+    unnamedReferences.includes(accessor) &&
+    listedDocs.some((doc) => {
+      const value = isJsonBodyRecord(doc) ? doc[accessor] : null;
+
+      return isString(value) && value.trim() !== "";
+    });
+
+  const unnamedIn = (candidates: readonly Column[]) =>
+    candidates.flatMap((column) =>
+      showsUnnamedIds(column) ? [column.accessor] : [],
+    );
+
   const toolbar = (
     <>
       <DataGridSearch
@@ -1315,15 +1338,15 @@ function CollectionGrid({
           )}
         </div>
       ) : null}
-      {unnamedColumns.map(({ accessor }) => (
-        <p
-          key={accessor}
-          role="status"
-          className="w-full basis-full text-sm text-muted-foreground"
-        >
-          {unavailableNamesNotice(accessor)}
-        </p>
-      ))}
+      {dataColumns.some((column) => isReferenceColumn(column.accessor)) ? (
+        <ReferenceNamesNotice
+          tableColumns={unnamedIn(visibleOthers)}
+          cardColumns={unnamedIn(
+            secondaryColumn ? [secondaryColumn, ...cardMeta] : cardMeta,
+          )}
+          groupsShowCards={grouped && groupsShowCards}
+        />
+      ) : null}
     </>
   );
 
@@ -1408,6 +1431,7 @@ function CollectionGrid({
               selectable={selectable}
               isLoading={refiningFrom === data && isTransitioning}
               renderCard={renderCard}
+              onLayoutChange={setGroupsShowCards}
               onSortingChange={(next) => {
                 const sort = toPayloadSort(next) ?? fallbackSort;
                 refine(() => handleSortChange?.(sort) ?? Promise.resolve());

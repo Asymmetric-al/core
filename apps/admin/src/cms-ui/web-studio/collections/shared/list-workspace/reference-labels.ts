@@ -1,7 +1,7 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 import { isString } from "../../../../../../lib/value-guards";
@@ -106,12 +106,22 @@ export function referenceColumnTitle(
     : null;
 }
 
-export function unavailableNamesNotice(accessor: string): string | null {
-  const source = referenceSource(accessor);
+export function unavailableNamesNotice(
+  accessors: readonly string[],
+): string | null {
+  const [first, ...rest] = REFERENCE_ACCESSORS.flatMap((accessor) =>
+    accessors.includes(accessor) ? [REFERENCE_SOURCES[accessor].title] : [],
+  );
 
-  return source
-    ? `${source.title} names didn't load, so this list shows IDs. Reload the page to try again.`
-    : null;
+  if (!first) {
+    return null;
+  }
+
+  const names = [first, ...rest.map((title) => title.toLowerCase())].join(
+    " and ",
+  );
+
+  return `${names} names didn't load, so this list shows IDs. Reload the page to try again.`;
 }
 
 /**
@@ -191,16 +201,15 @@ export async function loadReferenceLabels({
   return { labels, unavailable };
 }
 
-/** Loaded names for the list's reference-ID columns, once per set. */
-export function useReferenceLabels(
-  accessors: readonly string[],
+function useDirectoryLabels(
+  accessor: ReferenceAccessor,
+  wanted: boolean,
 ): ReferenceLabels {
-  const wanted = accessors.filter(isReferenceColumn);
-  const key = wanted.join(",");
-  const [labels, setLabels] = useState(NO_REFERENCE_LABELS);
+  const [loaded, setLoaded] = useState(NO_REFERENCE_LABELS);
+  const pending = wanted && !loaded.labels[accessor];
 
   useEffect(() => {
-    if (!key) {
+    if (!pending) {
       return () => undefined;
     }
 
@@ -208,19 +217,38 @@ export function useReferenceLabels(
 
     runDetached(
       (async () => {
-        const loaded = await loadReferenceLabels({
-          accessors: key.split(","),
+        const next = await loadReferenceLabels({
+          accessors: [accessor],
           signal: controller.signal,
         });
 
         if (!controller.signal.aborted) {
-          setLabels(loaded);
+          setLoaded(next);
         }
       })(),
     );
 
     return () => controller.abort();
-  }, [key]);
+  }, [accessor, pending]);
 
-  return labels;
+  return loaded;
+}
+
+export function useReferenceLabels(
+  accessors: readonly string[],
+): ReferenceLabels {
+  const missionaries = useDirectoryLabels(
+    "missionaryId",
+    accessors.includes("missionaryId"),
+  );
+
+  const funds = useDirectoryLabels("fundId", accessors.includes("fundId"));
+
+  return useMemo(
+    () => ({
+      labels: { ...missionaries.labels, ...funds.labels },
+      unavailable: [...missionaries.unavailable, ...funds.unavailable],
+    }),
+    [missionaries, funds],
+  );
 }
