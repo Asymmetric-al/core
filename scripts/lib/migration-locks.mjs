@@ -107,6 +107,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per reissued receipt of a posted gift, kept for the tax record",
   "public.payment_observations":
     "one row per payment effect the provider reports, from every payment event",
+  "private.listed_payment_invoices":
+    "one row per listed payment without a gift in Core whose invoice the provider listing settled",
   "public.gift_receipt_files":
     "one receipt file per receipt fact version, for every receipted gift and correction",
   "public.donation_intake_lines":
@@ -138,6 +140,8 @@ export const LARGE_TABLES = Object.freeze({
   "public.pledge_charge_attempts":
     "one row per charge attempt of every recurring pledge",
   "public.recurring_groups": "one row per recurring gift a donor sets up",
+  "private.recurring_proofs":
+    "one row per monthly-gift proof request, kept across ended and proven requests",
   "private.crm_donor_giving":
     "one row per donor, its kept giving totals rewritten by every posting",
   "public.communication_events":

@@ -88,6 +88,7 @@ export type ProviderPayment = {
   livemode: boolean;
   created: number | null;
   paid_at?: number | null;
+  invoice_reference?: string | null;
 };
 
 export type ProviderRefund = {
