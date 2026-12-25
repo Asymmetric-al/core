@@ -6,6 +6,7 @@ import type { ImportTargetProfile } from "@asym/lib/import/text";
 
 import { comma, d17Profile, sourceOf } from "../issue-2083/fixtures";
 import { collect, PART_SIZES, sourceOfParts } from "../issue-3649/in-parts";
+import { utf16 } from "./files";
 
 const encoder = new TextEncoder();
 
@@ -115,6 +116,29 @@ describe("#2558 the limit of one row", () => {
     );
 
     expect(read.ok ? read.value[0]?.cells : []).toHaveLength(columns);
+  });
+
+  it.each([
+    ["a very wide header", "", 2],
+    ["a title above a very wide header", "Export of 1 May\n", 3],
+  ])("reads %s in UTF-16 as it does in UTF-8", async (_name, title, count) => {
+    const header = Array.from({ length: 16_000 }, () => "x".repeat(40)).join(
+      ",",
+    );
+
+    const content = `${title}${header}\nAna,Reyes\n`;
+
+    for (const bytes of [encoder.encode(content), utf16(content, "le")]) {
+      const source = sourceOfParts(once(bytes));
+
+      const read = await readFirstRows(
+        { parts: source.parts },
+        { separator: "," },
+        staff,
+      );
+
+      expect(read.ok ? read.value.length : read).toBe(count);
+    }
   });
 
   it("says so when the first row is just over the limit", async () => {

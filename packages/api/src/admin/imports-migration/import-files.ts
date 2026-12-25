@@ -221,6 +221,23 @@ export const chosenEncoding = ({
 }: Pick<StoredFile, "encoding">): ImportTextOptions["encoding"] =>
   encoding === "windows-1252" ? encoding : undefined;
 
+async function inItsEncoding<Value>(
+  { stored, isChanged }: CleanFile,
+  read: (
+    encoding: ImportTextOptions["encoding"],
+  ) => Promise<ImportTextResult<Value>>,
+): Promise<ImportTextResult<Value>> {
+  const known = chosenEncoding(stored);
+  const first = await read(known);
+
+  return known === undefined &&
+    !first.ok &&
+    first.code === "encoding_unknown" &&
+    !isChanged()
+    ? await read("windows-1252")
+    : first;
+}
+
 const SAMPLES = 5;
 const SAMPLE_LENGTH = 80;
 const LETTER_IN_QUESTION = /[^\p{ASCII}\p{Cf}\s]/u;
@@ -313,27 +330,18 @@ async function readWith(
 }
 
 export async function readFacts(file: CleanFile): Promise<FileFacts | Refused> {
-  const known = chosenEncoding(file.stored);
+  const read = await inItsEncoding(
+    file,
+    async (encoding) => await readWith(file, encoding),
+  );
 
-  for (const encoding of known === undefined
-    ? ([undefined, "windows-1252"] as const)
-    : [known]) {
-    const read = await readWith(file, encoding);
-
-    if (file.isChanged()) {
-      return refuse("file_not_safe");
-    }
-
-    if (read.ok) {
-      return read.value ?? refuse("separator_needed");
-    }
-
-    if (read.code !== "encoding_unknown") {
-      return readerRefusal(read.code);
-    }
+  if (file.isChanged()) {
+    return refuse("file_not_safe");
   }
 
-  return refuse("file_not_readable");
+  return read.ok
+    ? (read.value ?? refuse("separator_needed"))
+    : readerRefusal(read.code);
 }
 
 export function notReadYet({
@@ -464,11 +472,11 @@ const firstRows = async (
   options: Omit<ImportTextOptions, "headerRow">,
 ) => await readFirstRows(source(), options, accepted.target);
 
-export async function readFileStart(
+async function readStart(
   { accepted, source, stored }: CleanFile,
   asked: ImportTextSeparator | undefined,
-): Promise<FileStart | Refused> {
-  const encoding = chosenEncoding(stored);
+  encoding: ImportTextOptions["encoding"],
+): Promise<ImportTextResult<FileStart>> {
   const separator = asked ?? stored.separator;
 
   const proposal =
@@ -477,11 +485,11 @@ export async function readFileStart(
       : ({ ok: true, value: separator } as const);
 
   if (!proposal.ok) {
-    return readerRefusal(proposal.code);
+    return proposal;
   }
 
   if (proposal.value === null) {
-    return { separator: null, rows: [] };
+    return { ok: true, value: { separator: null, rows: [] } };
   }
 
   const read = await firstRows(accepted, source, {
@@ -491,8 +499,26 @@ export async function readFileStart(
 
   return read.ok
     ? {
-        separator: proposal.value,
-        rows: read.value.map(({ ordinal, cells }) => ({ row: ordinal, cells })),
+        ok: true,
+        value: {
+          separator: proposal.value,
+          rows: read.value.map(({ ordinal, cells }) => ({
+            row: ordinal,
+            cells,
+          })),
+        },
       }
-    : readerRefusal(read.code);
+    : read;
+}
+
+export async function readFileStart(
+  file: CleanFile,
+  asked: ImportTextSeparator | undefined,
+): Promise<FileStart | Refused> {
+  const read = await inItsEncoding(
+    file,
+    async (encoding) => await readStart(file, asked, encoding),
+  );
+
+  return read.ok ? read.value : readerRefusal(read.code);
 }

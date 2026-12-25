@@ -150,7 +150,7 @@ export async function readFirstRows(
       return { ok: false, code: "row_exceeded" };
     }
 
-    unread -= block.bytes.length;
+    unread -= decoded.content.length;
   }
 
   return { ok: true, value: rows };

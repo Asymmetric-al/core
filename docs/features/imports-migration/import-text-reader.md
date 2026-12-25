@@ -28,8 +28,10 @@ Each returns `{ ok: true, value }` or `{ ok: false, code }`, and
   second upload of the same bytes does not make a plan stale.
 - The separator proposal looks at the first 64 KiB only. It never decides: `readText`
   needs the confirmed separator. A TXT file always gives `null`.
-- `readFirstRows` reads in parts and stops at the tenth nonblank row, or after
-  `maxRowBytes` and one block of 64 KiB more. A row that is cut off there is left
+- `readFirstRows` reads in parts and stops at the tenth nonblank row, or once it
+  has decoded as many characters as `maxRowBytes` and one block of 64 KiB more.
+  It counts characters and not the bytes of the file, so a file in UTF-16 is read
+  as far as the same file in UTF-8. A row that is cut off there is left
   out. If no nonblank row was complete by then, it gives `row_exceeded`, so a file
   with a very wide header is never taken for an empty one. Under a profile without
   `maxRowBytes` it reads the first 64 KiB only.
