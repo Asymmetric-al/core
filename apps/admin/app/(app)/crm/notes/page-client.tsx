@@ -23,7 +23,6 @@ import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
@@ -311,6 +310,16 @@ function RequiredMark() {
   );
 }
 
+function crmNoteInputBlocker(title: string, body: string): string | null {
+  if (!title.trim()) {
+    return body.trim()
+      ? "Add a title to save."
+      : "Add a title and note to save.";
+  }
+
+  return body.trim() ? null : "Add the note body to save.";
+}
+
 function CrmNoteComposer({
   createNote,
   isCreatingNote,
@@ -322,18 +331,18 @@ function CrmNoteComposer({
 }) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const hasInput = title.trim().length > 0 && body.trim().length > 0;
-  const canSubmit = hasInput && !writeBlocker;
+  const saveBlocker = writeBlocker ?? crmNoteInputBlocker(title, body);
   const saveHintId = useId();
 
   const saveHint =
-    writeBlocker ?? (hasInput ? null : "Add a title and note to save.");
+    saveBlocker ??
+    "Staff with CRM access in your organization can read this note as soon as you save it.";
 
   const formRef = useRef<HTMLFormElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const parkedRef = useRef(false);
-  const saveDisabled = !canSubmit || isCreatingNote;
+  const saveDisabled = !!saveBlocker || isCreatingNote;
   // A disabled submit button drops focus to the page, so focus waits on the
   // busy form, then goes to Save, or to Title once a saved note clears it.
   // Only parked focus moves on: Safari focuses the form on a button click.
@@ -366,7 +375,7 @@ function CrmNoteComposer({
   }, [isCreatingNote, saveDisabled, writeBlocker]);
 
   async function submitNote() {
-    if (!canSubmit) {
+    if (saveDisabled) {
       return;
     }
 
@@ -399,9 +408,6 @@ function CrmNoteComposer({
         <CardTitle>
           <h2>New note</h2>
         </CardTitle>
-        <CardDescription>
-          Saved to your organization&apos;s CRM right away.
-        </CardDescription>
       </CardHeader>
       <CardContent>
         <form
@@ -420,6 +426,7 @@ function CrmNoteComposer({
                 ref={titleRef}
                 id={NOTE_TITLE_FIELD_ID}
                 required
+                readOnly={isCreatingNote}
                 disabled={!!writeBlocker}
                 maxLength={TITLE_MAX}
                 aria-describedby="crm-note-title-count"
@@ -438,6 +445,7 @@ function CrmNoteComposer({
               <Textarea
                 id="crm-note-body"
                 required
+                readOnly={isCreatingNote}
                 disabled={!!writeBlocker}
                 rows={6}
                 maxLength={BODY_MAX}
@@ -458,16 +466,14 @@ function CrmNoteComposer({
               className="w-full"
               disabled={saveDisabled}
               focusableWhenDisabled={isCreatingNote}
-              aria-describedby={saveHint ? saveHintId : undefined}
+              aria-describedby={saveHintId}
             >
               {isCreatingNote ? <Spinner /> : null}
               {isCreatingNote ? "Saving..." : "Save note"}
             </Button>
-            {saveHint ? (
-              <p id={saveHintId} className="text-sm text-muted-foreground">
-                {saveHint}
-              </p>
-            ) : null}
+            <p id={saveHintId} className="text-sm text-muted-foreground">
+              {saveHint}
+            </p>
           </div>
         </form>
       </CardContent>
