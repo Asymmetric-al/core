@@ -1,0 +1,260 @@
+"use client";
+
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@asym/ui/components/shadcn/alert-dialog";
+import { Button } from "@asym/ui/components/shadcn/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@asym/ui/components/shadcn/collapsible";
+import { ChevronDown, Plus } from "lucide-react";
+import { useId, useRef, useState } from "react";
+
+import { AddSupportSourcesForm } from "./add-support-sources-form";
+import { SaveProblem } from "./save-problem";
+import { SourceList } from "./support-source-list";
+import { NOT_COUNTED_YET } from "./support-source-words";
+import { useSetSources, useSupportSources } from "./use-support-sources";
+
+import type {
+  LegalEntityChoice,
+  SupportAssignment,
+} from "@asym/api/field-accounts/answer";
+import type { SupportSource } from "@asym/api/field-accounts/support-source-answer";
+
+type Stopping = {
+  source: SupportSource;
+  name: string;
+  button: HTMLButtonElement;
+};
+
+function StopCounting({
+  assignment: { label, legalEntity },
+  stopping: { source, name },
+  onStopped,
+  onClose,
+}: {
+  assignment: SupportAssignment;
+  stopping: Stopping;
+  onStopped: () => void;
+  onClose: () => void;
+}) {
+  const { save, error, isPending } = useSetSources({ onSaved: onStopped });
+
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !isPending) {
+          onClose();
+        }
+      }}
+    >
+      <AlertDialogContent className="wrap-anywhere">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Stop counting {name} here?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {`Gifts from now on won’t count for any support assignment. Earlier gifts still count for ${label}. ${NOT_COUNTED_YET}`}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <SaveProblem failure={error} />
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
+          <Button
+            disabled={isPending}
+            focusableWhenDisabled
+            onClick={() =>
+              save({
+                legalEntityId: legalEntity.id,
+                supportAssignmentId: null,
+                sources: [
+                  {
+                    kind: source.kind,
+                    id: source.id,
+                    version: source.version,
+                  },
+                ],
+              })
+            }
+          >
+            {isPending ? "Saving…" : "Stop counting"}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function CountedHere({
+  assignment,
+  canChange,
+}: {
+  assignment: SupportAssignment;
+  canChange: boolean;
+}) {
+  const id = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const [adding, setAdding] = useState(false);
+  const [stopping, setStopping] = useState<Stopping | null>(null);
+  const [notice, setNotice] = useState("");
+  const { supportAssignmentId, label, legalEntity } = assignment;
+
+  const reading = useSupportSources({
+    legalEntityId: legalEntity.id,
+    list: "assignment",
+    supportAssignmentId,
+  });
+
+  const mayChange = canChange && reading.query.isSuccess;
+
+  const saved = (words: string) => {
+    setAdding(false);
+    setStopping(null);
+    setNotice(words);
+    requestAnimationFrame(() => panel.current?.focus());
+  };
+
+  return (
+    <div
+      ref={panel}
+      role="group"
+      aria-labelledby={id}
+      tabIndex={-1}
+      className="flex flex-col gap-3 pt-3 outline-none"
+    >
+      <h3 id={id} className="sr-only">
+        Gifts that count for {label}
+      </h3>
+      <p role="status">{notice}</p>
+      <SourceList
+        reading={reading}
+        labelledBy={id}
+        none="No missionary or fund counts here yet."
+        onStop={
+          mayChange
+            ? (source, name, button) => {
+                setNotice("");
+                setStopping({ source, name, button });
+              }
+            : undefined
+        }
+      />
+      {mayChange && !adding ? (
+        <Button
+          ref={opener}
+          variant="outline"
+          size="sm"
+          className="self-start"
+          onClick={() => {
+            setNotice("");
+            setAdding(true);
+          }}
+        >
+          <Plus aria-hidden="true" />
+          Add missionaries and funds
+        </Button>
+      ) : null}
+      {adding ? (
+        <AddSupportSourcesForm
+          assignment={assignment}
+          onAdded={(count) =>
+            saved(
+              `Saved. ${count} more ${count === 1 ? "counts" : "count"} for ${label}.`,
+            )
+          }
+          onCancel={() => {
+            setAdding(false);
+            requestAnimationFrame(() => opener.current?.focus());
+          }}
+        />
+      ) : null}
+      {stopping ? (
+        <StopCounting
+          assignment={assignment}
+          stopping={stopping}
+          onStopped={() =>
+            saved(
+              `Saved. Gifts to ${stopping.name} no longer count for ${label}.`,
+            )
+          }
+          onClose={() => {
+            setStopping(null);
+            requestAnimationFrame(() => stopping.button.focus());
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export function SupportSources({
+  assignment,
+  canChange,
+}: {
+  assignment: SupportAssignment;
+  canChange: boolean;
+}) {
+  return (
+    <Collapsible className="min-w-0 basis-full">
+      <CollapsibleTrigger
+        render={<Button variant="outline" size="sm" className="group" />}
+      >
+        Gifts that count here
+        <span className="sr-only">, {assignment.label}</span>
+        <ChevronDown
+          aria-hidden="true"
+          className="group-data-panel-open:rotate-180"
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <CountedHere assignment={assignment} canChange={canChange} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function CountedNowhere({ legalEntity }: { legalEntity: LegalEntityChoice }) {
+  const id = useId();
+
+  const reading = useSupportSources({
+    legalEntityId: legalEntity.id,
+    list: "uncounted",
+  });
+
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <h3 id={id} className="text-base font-medium">
+        Counts nowhere yet: {legalEntity.name}
+      </h3>
+      {reading.sources.length > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Gifts to these missionaries and funds count for no support assignment.
+        </p>
+      ) : null}
+      <SourceList
+        reading={reading}
+        labelledBy={id}
+        none="Every missionary and fund counts for a support assignment."
+      />
+    </section>
+  );
+}
+
+export function UncountedSources({
+  legalEntities,
+}: {
+  legalEntities: readonly LegalEntityChoice[];
+}) {
+  return legalEntities.map((legalEntity) => (
+    <CountedNowhere key={legalEntity.id} legalEntity={legalEntity} />
+  ));
+}
