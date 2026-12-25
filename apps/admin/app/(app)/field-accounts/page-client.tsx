@@ -241,9 +241,11 @@ function Doorway({
 function FieldAccountsContent({
   canViewAssignments,
   canManageAssignments,
+  canManagePeople,
 }: {
   canViewAssignments: boolean;
   canManageAssignments: boolean;
+  canManagePeople: boolean;
 }) {
   const queryClient = useQueryClient();
 
@@ -287,7 +289,10 @@ function FieldAccountsContent({
         ) : null}
         {canViewAssignments ? (
           <>
-            <SupportAssignments canCreate={canManageAssignments} />
+            <SupportAssignments
+              canCreate={canManageAssignments}
+              canManagePeople={canManagePeople}
+            />
             <About />
           </>
         ) : null}
@@ -307,6 +312,7 @@ export default function FieldAccountsPage() {
       canManageAssignments={capabilities.includes(
         "field_accounts.manage_assignments",
       )}
+      canManagePeople={capabilities.includes("field_accounts.manage_people")}
     />
   ) : (
     <NoAccess />
