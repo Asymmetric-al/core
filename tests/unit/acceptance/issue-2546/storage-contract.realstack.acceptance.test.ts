@@ -44,7 +44,7 @@ const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
 const FIRE_TIME = "20270357364200_al2259_fire_time_assignment.sql";
 const COLUMN_OVERRIDES = "20270357364400_al2559_column_overrides.sql";
 const RETENTION_SWEEP = "20270357364610_al2555_retention_sweep.sql";
-const LEGAL_HOLD = "20270357381000_al2555_legal_hold.sql";
+const LEGAL_HOLD = "20270357364645_al2555_legal_hold.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();

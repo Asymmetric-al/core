@@ -31,7 +31,7 @@
 -- Recovery. A second run stops at the first CREATE TABLE (42P07) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_legal_holds') IS NOT NULL;
--- Down: rollback_20270357381000_al2555_legal_hold.sql, only while no hold is recorded and no finding says
+-- Down: rollback_20270357364645_al2555_legal_hold.sql, only while no hold is recorded and no finding says
 -- held. After the first one, repair forward.
 
 BEGIN;
