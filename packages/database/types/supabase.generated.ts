@@ -7800,7 +7800,8 @@ export type Database = {
           receipt_file_reissue_pending: boolean | null;
         };
         ComputedFields:
-          "receipt_file_frozen_projection" | "receipt_file_reissue_pending";
+          | "receipt_file_frozen_projection"
+          | "receipt_file_reissue_pending";
         Insert: {
           attempts?: number;
           byte_size?: number | null;
@@ -25994,9 +25995,18 @@ export type Database = {
         | "household"
         | "organization";
       crm_link_status:
-        "active" | "suspected_duplicate" | "merged" | "archived" | "rejected";
+        | "active"
+        | "suspected_duplicate"
+        | "merged"
+        | "archived"
+        | "rejected";
       field_sensitivity_category:
-        "public" | "contact" | "internal" | "financial" | "care" | "security";
+        | "public"
+        | "contact"
+        | "internal"
+        | "financial"
+        | "care"
+        | "security";
       imports_migration_retention_class:
         | "final_export"
         | "superseded_export"
@@ -26052,7 +26062,8 @@ export type Tables<
 
 export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
-    keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
   TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
@@ -26076,7 +26087,8 @@ export type TablesInsert<
 
 export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
-    keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
   TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
@@ -26100,7 +26112,8 @@ export type TablesUpdate<
 
 export type Enums<
   DefaultSchemaEnumNameOrOptions extends
-    keyof DefaultSchema["Enums"] | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
   EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
