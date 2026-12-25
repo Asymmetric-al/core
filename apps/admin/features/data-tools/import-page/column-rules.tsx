@@ -254,12 +254,13 @@ function BlankTokens({
   return (
     <Collapsible open={isOpen} onOpenChange={setIsOpen}>
       <CollapsibleTrigger
-        render={<Button type="button" variant="ghost" size="sm" />}
-        className="-ml-3"
-      >
-        {RULE_WORDS.blankTokens}
-        <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
-      </CollapsibleTrigger>
+        render={
+          <Button type="button" variant="ghost" size="sm" className="-ml-3">
+            {RULE_WORDS.blankTokens}
+            <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
+          </Button>
+        }
+      />
       <CollapsibleContent>
         <FieldSet className="gap-3 pt-2" aria-describedby={`${id}-note`}>
           <FieldLegend className="sr-only">
