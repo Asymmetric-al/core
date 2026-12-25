@@ -55,10 +55,13 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   const other = new pg.Client({ connectionString: ADMIN_URL });
   const worlds: RealWorld[] = [];
+  let dbPid = 0;
   const counted: Record<string, number>[] = [];
 
   beforeAll(async () => {
     await Promise.all([db.connect(), other.connect()]);
+    const { rows } = await db.query("select pg_backend_pid() as pid");
+    dbPid = z.object({ pid: z.number() }).parse(rows[0]).pid;
   });
 
   beforeEach(async () => {
@@ -172,13 +175,41 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     };
   };
 
-  const waits = async (pending: Promise<unknown>) =>
-    await Promise.race([
-      pending.then(() => "went through"),
-      new Promise((resolve) => {
-        setTimeout(resolve, 400, "waits");
-      }),
-    ]);
+  const waits = async (pending: Promise<unknown>) => {
+    let answer = "";
+
+    const settled = (async () => {
+      try {
+        await pending;
+
+        return "went through";
+      } catch {
+        return "failed";
+      }
+    })();
+
+    while (answer === "") {
+      const { rows } = await other.query(
+        "select cardinality(pg_blocking_pids($1)) > 0 as blocked",
+        [dbPid],
+      );
+
+      const [{ blocked }] = z
+        .tuple([z.object({ blocked: z.boolean() })])
+        .parse(rows);
+
+      answer = blocked
+        ? "waits"
+        : await Promise.race([
+            settled,
+            new Promise<string>((resolve) => {
+              setTimeout(resolve, 20, "");
+            }),
+          ]);
+    }
+
+    return answer;
+  };
 
   it("keeps a draft that is confirmed while the sweep comes for it", async () => {
     await withReports(async () => {
