@@ -6,34 +6,56 @@
 -- for 'posted_contributions'. The other three families stay closed.
 --
 -- 1. tenant_guard.check_posted_gifts_contract(tenant, entity): the command.
---    It proves two things each time. The rules stand: every named constraint
---    and trigger of the four giving tables exists, is validated and is
---    switched on, a foreign key with its own system triggers. The rows agree:
---    for every posted gift of the entity the lines add up, each line has one
---    Fund or one worker of the same entity, fee cover is only in the reserved
---    Fund, an entry's line is a line of the same gift, and the revisions of a
---    gift's date have no gap. A gift without a saved purpose, without a date
---    basis, with undecided terms, in another currency or from an import keeps
---    the contract; accounting holds that one gift back with its own reason.
---    The proof takes no lock. The record is written after it by
---    private.record_accounting_source_readiness, which waits at most two
---    seconds for a release that holds the same lock. enable_nestloop is off
---    for this function: just after a large import the planner has no counts
---    yet, and a nested loop over 100,000 gifts does not end.
+--    It proves two things each time. The rules stand: every named rule of the
+--    giving tables exists, is still that rule and is switched on. The rows
+--    agree: for every posted gift of the entity the lines add up, each line has
+--    one Fund or one worker of the same entity, fee cover is only in the
+--    reserved Fund, an entry's line is a line of the same gift, and the
+--    revisions of a gift's date have no gap. A gift without a saved purpose,
+--    without a date basis, with undecided terms, in another currency or from an
+--    import keeps the contract; accounting holds that one gift back with its own
+--    reason.
+--    A rule is compared by its shape, not by its name alone: a foreign key by
+--    its target and both lists of columns; a CHECK by the columns it speaks of;
+--    a unique constraint or index by its columns and by having a predicate or
+--    none; a trigger by its function, its moments, and the columns of its WHEN;
+--    the guard's read policies by the column and the function they compare; the
+--    functions behind the triggers by the SHA-256 of their text.
+--    Limits. A CHECK, a WHEN or a predicate that was rewritten over the same
+--    columns is not noticed. Neither is a changed helper that one of the
+--    trigger functions calls. Every migration that changes one of the six
+--    functions, or one of the rules on purpose, must replace this function too:
+--    otherwise every entity stops. The "ready" tests are red until it does.
+--    The proof takes no lock while the newest record is good. The record is
+--    written after it by private.record_accounting_source_readiness, which
+--    waits at most two seconds for a release that holds the same lock. When the
+--    newest record is a fault, the lock is taken before the proof, so that an
+--    older proof can't overrule a fault that another check has just seen again.
+--    enable_nestloop is off for this function: just after a large import the
+--    planner has no counts yet, and a nested loop over 100,000 gifts does not
+--    end.
 --    It holds for 35 days and is renewed after seven. A fault is one row with
 --    is_enabled = false, not one for each run, and the next check that passes
---    certifies the contract again. It changes no giving row.
+--    certifies the contract again. It changes no giving row. The trail is
+--    permanent, so a Legal Entity can't be deleted after its first check. No
+--    product path deletes one; only the seed and tests do.
 --    The answer has counts and the names of broken rules, never a gift, a
 --    name or an amount. Only the SHA-256 of the evidence is stored.
 -- 2. public.check_posted_gifts_contract(entity): the entry for the schedule.
 --    The tenant comes from the entity's row.
 -- 3. public.posted_gifts_contract_due(limit): the entities whose check is due,
---    at most 50. It reads across organizations, so postgres owns it and it
---    answers with identifiers only. Suspended and closed organizations are
---    left out. A renewal goes first where the entity's own clock says 01:00 to
---    05:00; any other waits until the ninth day, because a renewal makes an
---    open review of a release out of date. Entities with a fault come last, in
---    an order that changes each hour, so that they keep no other one waiting.
+--    at most 500. It reads across organizations, so postgres owns it and it
+--    answers with identifiers only. Suspended and closed organizations are left
+--    out. Each entity is due once every night, in the one hour between 01:00
+--    and 05:00 of its own time zone (UTC where it has none) that its ID names,
+--    so that a rule that went missing is found within a day. That look writes
+--    nothing for seven days, because a renewal makes an open review of a release
+--    out of date. An entity that has no usable record, has a fault, or was not
+--    renewed for nine days is due every hour. The order changes each hour, so
+--    that entities whose check fails keep no other one waiting for good. One
+--    run a night hour takes 500, so up to about 2,000 entities of one time zone
+--    get their look every night; with more, some wait for a later night. A zone
+--    name that PostgreSQL doesn't know makes the list fail for everybody.
 -- 4. tenant_guard may execute the writer and insert into the trail, by a
 --    policy for its own tenant and this family only.
 --
@@ -148,13 +170,32 @@ BEGIN
    ORDER BY h.revision DESC
    LIMIT 1;
 
+  IF NOT v_newest.is_enabled THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(
+        pg_catalog.format(
+          'accounting_source:%s:%s:%s', p_tenant_id, p_legal_entity_id, 'posted_contributions'
+        ), 0
+      )
+    );
+
+    SELECT h.*
+      INTO v_newest
+      FROM private.accounting_source_readiness_changes AS h
+     WHERE h.tenant_id = p_tenant_id
+       AND h.legal_entity_id = p_legal_entity_id
+       AND h.source_family = 'posted_contributions'
+     ORDER BY h.revision DESC
+     LIMIT 1;
+  END IF;
+
   v_proved_at := pg_catalog.clock_timestamp();
   v_valid_until := v_proved_at + INTERVAL '35 days';
 
   SELECT pg_catalog.jsonb_object_agg(
            r.table_name || '.' || r.rule_name,
-           CASE r.kind
-             WHEN 'column' THEN EXISTS (
+           CASE
+             WHEN r.kind = 'column' THEN EXISTS (
                SELECT 1
                  FROM pg_catalog.pg_attribute AS a
                 WHERE a.attrelid = t.oid
@@ -162,76 +203,281 @@ BEGIN
                   AND a.attnotnull
                   AND NOT a.attisdropped
              )
-             WHEN 'constraint' THEN EXISTS (
+             WHEN r.kind = 'index' THEN EXISTS (
                SELECT 1
-                 FROM pg_catalog.pg_constraint AS c
-                WHERE c.conrelid = t.oid
-                  AND c.conname = r.rule_name
-                  AND c.convalidated
-                  AND (
-                    c.contype <> 'f'
-                    OR (
-                      SELECT pg_catalog.count(*) FILTER (WHERE g.tgenabled IN ('O', 'A')) = 4
-                        FROM pg_catalog.pg_trigger AS g
-                       WHERE g.tgconstraint = c.oid
-                    )
+                 FROM pg_catalog.pg_index AS i
+                 JOIN pg_catalog.pg_class AS n
+                   ON n.oid = i.indexrelid
+                WHERE i.indrelid = t.oid
+                  AND n.relname = r.rule_name
+                  AND i.indisunique
+                  AND i.indisvalid
+                  AND i.indnkeyatts = i.indnatts
+                  AND i.indexprs IS NULL
+                  AND (i.indpred IS NOT NULL) = r.is_partial
+                  AND r.own_columns = (
+                    SELECT pg_catalog.string_agg(a.attname, ' ' ORDER BY k.place)
+                      FROM pg_catalog.unnest(i.indkey) WITH ORDINALITY AS k(attnum, place)
+                      JOIN pg_catalog.pg_attribute AS a
+                        ON a.attrelid = i.indrelid
+                       AND a.attnum = k.attnum
                   )
              )
-             ELSE EXISTS (
+             WHEN r.kind = 'function' THEN EXISTS (
+               SELECT 1
+                 FROM pg_catalog.pg_proc AS p
+                WHERE p.pronamespace = 'private'::pg_catalog.regnamespace
+                  AND p.proname = r.rule_name
+                  AND p.pronargs = 0
+                  AND pg_catalog.encode(
+                        pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex'
+                      ) = r.target
+             )
+             WHEN r.kind = 'policy' THEN EXISTS (
+               SELECT 1
+                 FROM pg_catalog.pg_policy AS p
+                WHERE p.polrelid = t.oid
+                  AND p.polname = r.rule_name
+                  AND p.polpermissive
+                  AND p.polcmd IN ('r', '*')
+                  AND 'tenant_guard'::pg_catalog.regrole = ANY (p.polroles)
+                  AND (
+                    p.polwithcheck IS NULL
+                    OR pg_catalog.pg_get_expr(p.polqual, p.polrelid)
+                       = pg_catalog.pg_get_expr(p.polwithcheck, p.polrelid)
+                  )
+                  AND r.own_columns = (
+                    SELECT pg_catalog.string_agg(DISTINCT a.attname, ' ')
+                      FROM pg_catalog.pg_depend AS d
+                      JOIN pg_catalog.pg_attribute AS a
+                        ON a.attrelid = d.refobjid
+                       AND a.attnum = d.refobjsubid
+                     WHERE d.classid = 'pg_catalog.pg_policy'::pg_catalog.regclass
+                       AND d.objid = p.oid
+                       AND d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                       AND d.refobjsubid > 0
+                  )
+                  AND EXISTS (
+                    SELECT 1
+                      FROM pg_catalog.pg_depend AS d
+                      JOIN pg_catalog.pg_proc AS f
+                        ON f.oid = d.refobjid
+                     WHERE d.classid = 'pg_catalog.pg_policy'::pg_catalog.regclass
+                       AND d.objid = p.oid
+                       AND d.refclassid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                       AND f.pronamespace = 'tenant_guard'::pg_catalog.regnamespace
+                       AND f.proname = r.target
+                  )
+             ) AND NOT EXISTS (
+               SELECT 1
+                 FROM pg_catalog.pg_policy AS p
+                WHERE p.polrelid = t.oid
+                  AND NOT p.polpermissive
+                  AND p.polcmd IN ('r', '*')
+                  AND p.polroles && ARRAY[0, 'tenant_guard'::pg_catalog.regrole]::OID[]
+             )
+             WHEN r.kind IN ('trigger', 'always') THEN EXISTS (
                SELECT 1
                  FROM pg_catalog.pg_trigger AS g
+                 JOIN pg_catalog.pg_proc AS f
+                   ON f.oid = g.tgfoid
                 WHERE g.tgrelid = t.oid
                   AND g.tgname = r.rule_name
                   AND NOT g.tgisinternal
                   AND (g.tgenabled = 'A' OR (r.kind = 'trigger' AND g.tgenabled = 'O'))
+                  AND f.pronamespace = 'private'::pg_catalog.regnamespace
+                  AND f.proname = r.target
+                  AND g.tgtype = r.trigger_type
+                  AND pg_catalog.cardinality(g.tgattr::SMALLINT[]) = 0
+                  AND (g.tgqual IS NULL) = (r.own_columns IS NULL)
+                  AND r.own_columns IS NOT DISTINCT FROM (
+                    SELECT pg_catalog.string_agg(DISTINCT a.attname, ' ')
+                      FROM pg_catalog.pg_depend AS d
+                      JOIN pg_catalog.pg_attribute AS a
+                        ON a.attrelid = d.refobjid
+                       AND a.attnum = d.refobjsubid
+                     WHERE d.classid = 'pg_catalog.pg_trigger'::pg_catalog.regclass
+                       AND d.objid = g.oid
+                       AND d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                       AND d.refobjsubid > 0
+                  )
+             )
+             ELSE EXISTS (
+               SELECT 1
+                 FROM pg_catalog.pg_constraint AS c
+                WHERE c.conrelid = t.oid
+                  AND c.conname = r.rule_name
+                  AND c.contype = CASE r.kind
+                                    WHEN 'foreign key' THEN 'f' WHEN 'check' THEN 'c' WHEN 'unique' THEN 'u'
+                                  END
+                  AND (c.convalidated OR r.is_partial)
+                  AND r.own_columns = (
+                    SELECT pg_catalog.string_agg(
+                             a.attname, ' '
+                             ORDER BY CASE WHEN c.contype = 'c' THEN a.attname::TEXT END COLLATE "C", k.place
+                           )
+                      FROM pg_catalog.unnest(c.conkey) WITH ORDINALITY AS k(attnum, place)
+                      JOIN pg_catalog.pg_attribute AS a
+                        ON a.attrelid = c.conrelid
+                       AND a.attnum = k.attnum
+                  )
+                  AND (
+                    c.contype <> 'f'
+                    OR (
+                      EXISTS (
+                        SELECT 1
+                          FROM pg_catalog.pg_class AS f
+                         WHERE f.oid = c.confrelid
+                           AND f.relnamespace = 'public'::pg_catalog.regnamespace
+                           AND f.relname = r.target
+                      )
+                      AND r.target_columns = (
+                        SELECT pg_catalog.string_agg(a.attname, ' ' ORDER BY k.place)
+                          FROM pg_catalog.unnest(c.confkey) WITH ORDINALITY AS k(attnum, place)
+                          JOIN pg_catalog.pg_attribute AS a
+                            ON a.attrelid = c.confrelid
+                           AND a.attnum = k.attnum
+                      )
+                      AND (
+                        SELECT pg_catalog.count(*) FILTER (WHERE g.tgenabled IN ('O', 'A')) = 4
+                          FROM pg_catalog.pg_trigger AS g
+                         WHERE g.tgconstraint = c.oid
+                      )
+                    )
+                  )
+                  AND (
+                    c.contype <> 'u'
+                    OR EXISTS (
+                      SELECT 1
+                        FROM pg_catalog.pg_index AS i
+                       WHERE i.indexrelid = c.conindid
+                         AND i.indisunique
+                         AND i.indisvalid
+                         AND i.indpred IS NULL
+                    )
+                  )
              )
            END
          )
     INTO v_rules
     FROM (VALUES
-      ('posted_gifts', 'tenant_id', 'column'),
-      ('posted_gifts', 'legal_entity_id', 'column'),
-      ('posted_gifts', 'currency', 'column'),
-      ('posted_gifts', 'posted_gifts_legal_entity_currency_fk', 'constraint'),
-      ('posted_gifts', 'posted_gifts_amount_check', 'constraint'),
-      ('posted_gifts', 'posted_gifts_fee_cover_check', 'constraint'),
-      ('posted_gifts', 'posted_gifts_lines_balance', 'trigger'),
-      ('posted_gifts', 'posted_gifts_no_mutate', 'always'),
-      ('posted_gifts', 'posted_gifts_no_truncate', 'always'),
-      ('posted_gift_lines', 'tenant_id', 'column'),
-      ('posted_gift_lines', 'posted_gift_id', 'column'),
-      ('posted_gift_lines', 'legal_entity_id', 'column'),
-      ('posted_gift_lines', 'currency', 'column'),
-      ('posted_gift_lines', 'posted_gift_lines_gift_fk', 'constraint'),
-      ('posted_gift_lines', 'posted_gift_lines_fund_fk', 'constraint'),
-      ('posted_gift_lines', 'posted_gift_lines_missionary_fk', 'constraint'),
-      ('posted_gift_lines', 'posted_gift_lines_target_check', 'constraint'),
-      ('posted_gift_lines', 'posted_gift_lines_fee_cover_target_check', 'constraint'),
-      ('posted_gift_lines', 'posted_gift_lines_amount_check', 'constraint'),
-      ('posted_gift_lines', 'posted_gift_lines_balance', 'trigger'),
-      ('posted_gift_lines', 'posted_gift_lines_no_mutate', 'always'),
-      ('posted_gift_lines', 'posted_gift_lines_no_truncate', 'always'),
-      ('posted_gift_entries', 'tenant_id', 'column'),
-      ('posted_gift_entries', 'posted_gift_id', 'column'),
-      ('posted_gift_entries', 'legal_entity_id', 'column'),
-      ('posted_gift_entries', 'currency', 'column'),
-      ('posted_gift_entries', 'posted_gift_entries_gift_fk', 'constraint'),
-      ('posted_gift_entries', 'posted_gift_entries_line_fk', 'constraint'),
-      ('posted_gift_entries', 'posted_gift_entries_no_mutate', 'always'),
-      ('posted_gift_entries', 'posted_gift_entries_no_truncate', 'always'),
-      ('contribution_dating_facts', 'tenant_id', 'column'),
-      ('contribution_dating_facts', 'posted_gift_id', 'column'),
-      ('contribution_dating_facts', 'legal_entity_id', 'column'),
-      ('contribution_dating_facts', 'currency', 'column'),
-      ('contribution_dating_facts', 'contribution_dating_facts_gift_fk', 'constraint'),
-      ('contribution_dating_facts', 'contribution_dating_facts_supersedes_fk', 'constraint'),
-      ('contribution_dating_facts', 'contribution_dating_facts_correction_check', 'constraint'),
-      ('contribution_dating_facts', 'contribution_dating_facts_revision_key', 'constraint'),
-      ('contribution_dating_facts', 'contribution_dating_facts_successor_key', 'constraint'),
-      ('contribution_dating_facts', 'contribution_dating_facts_insert_guard', 'trigger'),
-      ('contribution_dating_facts', 'contribution_dating_facts_no_mutate', 'always'),
-      ('contribution_dating_facts', 'contribution_dating_facts_no_truncate', 'always')
-    ) AS r (table_name, rule_name, kind)
+      ('posted_gifts', 'tenant_id', 'column', NULL, NULL, NULL, NULL, false),
+      ('posted_gifts', 'legal_entity_id', 'column', NULL, NULL, NULL, NULL, false),
+      ('posted_gifts', 'currency', 'column', NULL, NULL, NULL, NULL, false),
+      ('posted_gifts', 'posted_gifts_legal_entity_currency_fk', 'foreign key',
+       'tenant_id legal_entity_id currency', 'legal_entities', 'tenant_id id currency', NULL, false),
+      ('posted_gifts', 'posted_gifts_donation_fk', 'foreign key',
+       'tenant_id donation_id legal_entity_id amount currency', 'donations', 'tenant_id id legal_entity_id amount currency', NULL, false),
+      ('posted_gifts', 'posted_gifts_binding_fk', 'foreign key',
+       'tenant_id payment_account_binding_id', 'payment_account_bindings', 'tenant_id id', NULL, false),
+      ('posted_gifts', 'posted_gifts_amount_check', 'check', 'amount', NULL, NULL, NULL, false),
+      ('posted_gifts', 'posted_gifts_fee_cover_check', 'check',
+       'amount fee_cover_amount_cents', NULL, NULL, NULL, false),
+      ('posted_gifts', 'posted_gifts_online_intake_check', 'check',
+       'donation_id payment_account_binding_id posting_kind recorded_outside_asym staged_gift_id', NULL, NULL, NULL, false),
+      ('posted_gifts', 'posted_gifts_source_occurrence_unique', 'unique',
+       'tenant_id source_occurrence_key posting_kind', NULL, NULL, NULL, false),
+      ('posted_gifts', 'posted_gifts_tenant_donation_unique', 'index',
+       'tenant_id donation_id', NULL, NULL, NULL, true),
+      ('posted_gifts', 'posted_gifts_tenant_staged_gift_unique', 'index',
+       'tenant_id staged_gift_id', NULL, NULL, NULL, true),
+      ('posted_gifts', 'posted_gifts_lines_balance', 'trigger',
+       NULL, 'posted_gift_lines_balance_check', NULL, 5, false),
+      ('posted_gifts', 'posted_gifts_insert_guard', 'trigger', NULL, 'posted_gifts_insert_guard', NULL, 7, false),
+      ('posted_gifts', 'posted_gifts_check_disputes', 'trigger',
+       'donation_id', 'block_disputed_posting', NULL, 7, false),
+      ('posted_gifts', 'posted_gifts_no_mutate', 'always', NULL, 'refuse_posted_fact_mutation', NULL, 27, false),
+      ('posted_gifts', 'posted_gifts_no_truncate', 'always', NULL, 'refuse_posted_fact_mutation', NULL, 34, false),
+      ('posted_gift_lines', 'tenant_id', 'column', NULL, NULL, NULL, NULL, false),
+      ('posted_gift_lines', 'posted_gift_id', 'column', NULL, NULL, NULL, NULL, false),
+      ('posted_gift_lines', 'legal_entity_id', 'column', NULL, NULL, NULL, NULL, false),
+      ('posted_gift_lines', 'currency', 'column', NULL, NULL, NULL, NULL, false),
+      ('posted_gift_lines', 'posted_gift_lines_gift_fk', 'foreign key',
+       'tenant_id posted_gift_id legal_entity_id currency', 'posted_gifts', 'tenant_id id legal_entity_id currency', NULL, false),
+      ('posted_gift_lines', 'posted_gift_lines_fund_fk', 'foreign key',
+       'tenant_id fund_id legal_entity_id is_fee_cover', 'funds', 'tenant_id id legal_entity_id is_reserved_fee_cover', NULL, false),
+      ('posted_gift_lines', 'posted_gift_lines_missionary_fk', 'foreign key',
+       'tenant_id missionary_id legal_entity_id', 'missionaries', 'tenant_id id legal_entity_id', NULL, false),
+      ('posted_gift_lines', 'posted_gift_lines_target_check', 'check',
+       'fund_id missionary_id', NULL, NULL, NULL, false),
+      ('posted_gift_lines', 'posted_gift_lines_fee_cover_target_check', 'check',
+       'fund_id is_fee_cover missionary_id', NULL, NULL, NULL, false),
+      ('posted_gift_lines', 'posted_gift_lines_amount_check', 'check', 'amount', NULL, NULL, NULL, false),
+      ('posted_gift_lines', 'posted_gift_lines_gift_line_number_key', 'unique',
+       'tenant_id posted_gift_id line_number', NULL, NULL, NULL, false),
+      ('posted_gift_lines', 'posted_gift_lines_one_fee_cover_idx', 'index',
+       'tenant_id posted_gift_id', NULL, NULL, NULL, true),
+      ('posted_gift_lines', 'posted_gift_lines_balance', 'trigger',
+       NULL, 'posted_gift_lines_balance_check', NULL, 5, false),
+      ('posted_gift_lines', 'posted_gift_lines_no_mutate', 'always',
+       NULL, 'refuse_posted_fact_mutation', NULL, 27, false),
+      ('posted_gift_lines', 'posted_gift_lines_no_truncate', 'always',
+       NULL, 'refuse_posted_fact_mutation', NULL, 34, false),
+      ('posted_gift_entries', 'tenant_id', 'column', NULL, NULL, NULL, NULL, false),
+      ('posted_gift_entries', 'posted_gift_id', 'column', NULL, NULL, NULL, NULL, false),
+      ('posted_gift_entries', 'legal_entity_id', 'column', NULL, NULL, NULL, NULL, false),
+      ('posted_gift_entries', 'currency', 'column', NULL, NULL, NULL, NULL, false),
+      ('posted_gift_entries', 'posted_gift_entries_gift_fk', 'foreign key',
+       'tenant_id posted_gift_id legal_entity_id currency', 'posted_gifts', 'tenant_id id legal_entity_id currency', NULL, false),
+      ('posted_gift_entries', 'posted_gift_entries_line_fk', 'foreign key',
+       'tenant_id posted_gift_line_id posted_gift_id legal_entity_id currency', 'posted_gift_lines', 'tenant_id id posted_gift_id legal_entity_id currency', NULL, false),
+      ('posted_gift_entries', 'posted_gift_entries_kind_check', 'check', 'entry_kind', NULL, NULL, NULL, true),
+      ('posted_gift_entries', 'posted_gift_entries_number_required', 'check', 'entry_number', NULL, NULL, NULL, true),
+      ('posted_gift_entries', 'posted_gift_entries_source_unique', 'unique',
+       'tenant_id posted_gift_id entry_kind source_key', NULL, NULL, NULL, false),
+      ('posted_gift_entries', 'posted_gift_entries_gift_number_key', 'index',
+       'tenant_id posted_gift_id entry_number', NULL, NULL, NULL, true),
+      ('posted_gift_entries', 'posted_gift_entries_number', 'trigger',
+       NULL, 'number_posted_gift_entry', NULL, 7, false),
+      ('posted_gift_entries', 'posted_gift_entries_no_mutate', 'always',
+       NULL, 'refuse_posted_fact_mutation', NULL, 27, false),
+      ('posted_gift_entries', 'posted_gift_entries_no_truncate', 'always',
+       NULL, 'refuse_posted_fact_mutation', NULL, 34, false),
+      ('posted_gift_successors', 'posted_gift_successors_no_mutate', 'always',
+       NULL, 'refuse_posted_fact_mutation', NULL, 27, false),
+      ('posted_gift_successors', 'posted_gift_successors_no_truncate', 'always',
+       NULL, 'refuse_posted_fact_mutation', NULL, 34, false),
+      ('contribution_dating_facts', 'tenant_id', 'column', NULL, NULL, NULL, NULL, false),
+      ('contribution_dating_facts', 'posted_gift_id', 'column', NULL, NULL, NULL, NULL, false),
+      ('contribution_dating_facts', 'legal_entity_id', 'column', NULL, NULL, NULL, NULL, false),
+      ('contribution_dating_facts', 'currency', 'column', NULL, NULL, NULL, NULL, false),
+      ('contribution_dating_facts', 'contribution_dating_facts_gift_fk', 'foreign key',
+       'tenant_id posted_gift_id legal_entity_id currency', 'posted_gifts', 'tenant_id id legal_entity_id currency', NULL, false),
+      ('contribution_dating_facts', 'contribution_dating_facts_supersedes_fk', 'foreign key',
+       'tenant_id posted_gift_id supersedes_dating_fact_id', 'contribution_dating_facts', 'tenant_id posted_gift_id id', NULL, false),
+      ('contribution_dating_facts', 'contribution_dating_facts_correction_check', 'check',
+       'corrected_by_assignment_id corrected_by_user_id correction_reason revision supersedes_dating_fact_id', NULL, NULL, NULL, false),
+      ('contribution_dating_facts', 'contribution_dating_facts_evidence_check', 'check',
+       'delivery_basis evidence_ref settlement_at', NULL, NULL, NULL, false),
+      ('contribution_dating_facts', 'contribution_dating_facts_revision_key', 'unique',
+       'tenant_id posted_gift_id revision', NULL, NULL, NULL, false),
+      ('contribution_dating_facts', 'contribution_dating_facts_successor_key', 'unique',
+       'tenant_id supersedes_dating_fact_id', NULL, NULL, NULL, false),
+      ('contribution_dating_facts', 'contribution_dating_facts_insert_guard', 'trigger',
+       NULL, 'contribution_dating_facts_insert_guard', NULL, 7, false),
+      ('contribution_dating_facts', 'contribution_dating_facts_no_mutate', 'always',
+       NULL, 'refuse_posted_fact_mutation', NULL, 27, false),
+      ('contribution_dating_facts', 'contribution_dating_facts_no_truncate', 'always',
+       NULL, 'refuse_posted_fact_mutation', NULL, 34, false),
+      ('private', 'block_disputed_posting', 'function', NULL,
+       '3060b0b3327a90613a5e5eb99b75e63872f8db69c791d378ec490af019b995ff', NULL, NULL, false),
+      ('private', 'contribution_dating_facts_insert_guard', 'function', NULL,
+       '7b646e3cbbb27b001492b31f48edf9e9047a573b3f32b7f01ffa71f55a708897', NULL, NULL, false),
+      ('private', 'number_posted_gift_entry', 'function', NULL,
+       '80ec61fb7fd3e13a04c7fa727c3a2990810d9a001899442d34855242b55aa03c', NULL, NULL, false),
+      ('private', 'posted_gift_lines_balance_check', 'function', NULL,
+       '78ba68b842e25b9fd7be7d31cf17b1cbd69d3e9024eee1fb28f9ee5c9fd0bc71', NULL, NULL, false),
+      ('private', 'posted_gifts_insert_guard', 'function', NULL,
+       'dcf293b14a83fc032cc2ae83a27fda37fb0225f7e25b7de1d574f00bd0ae14d4', NULL, NULL, false),
+      ('private', 'refuse_posted_fact_mutation', 'function', NULL,
+       '1eee0a9c376b51e5a74befbfd9f7858d920fccb3fd9de29bbd895d4442f47d23', NULL, NULL, false),
+      ('posted_gifts', 'tenant_guard_isolation', 'policy', 'tenant_id', 'current_tenant_id', NULL, NULL, false),
+      ('posted_gift_lines', 'tenant_guard_isolation', 'policy', 'tenant_id', 'current_tenant_id', NULL, NULL, false),
+      ('posted_gift_entries', 'tenant_guard_isolation', 'policy',
+       'tenant_id', 'current_tenant_id', NULL, NULL, false),
+      ('contribution_dating_facts', 'tenant_guard_isolation', 'policy',
+       'tenant_id', 'current_tenant_id', NULL, NULL, false)
+    ) AS r (table_name, rule_name, kind, own_columns, target, target_columns, trigger_type, is_partial)
     LEFT JOIN pg_catalog.pg_class AS t
       ON t.relnamespace = 'public'::pg_catalog.regnamespace
      AND t.relname = r.table_name;
@@ -478,52 +724,38 @@ SECURITY DEFINER
 SET search_path = ''
 SET jit = off
 AS $$
-  SELECT d.id
-    FROM (
-      SELECT e.id,
-             CASE
-               WHEN r.revision IS NULL
-                 OR r.environment IS DISTINCT FROM (SELECT private.accounting_environment())
-                 THEN 2
-               WHEN NOT r.is_enabled THEN 3
-               WHEN r.contract_version <> 1
-                 OR r.occurrence_types <> ARRAY['posted_contribution'] THEN 2
-               WHEN r.proved_at > pg_catalog.statement_timestamp() - INTERVAL '7 days' THEN NULL
-               WHEN EXTRACT(HOUR FROM pg_catalog.timezone(
-                      e.tax_time_zone, pg_catalog.statement_timestamp()
-                    )) BETWEEN 1 AND 4 THEN 1
-               WHEN r.proved_at <= pg_catalog.statement_timestamp() - INTERVAL '9 days' THEN 2
-             END AS place,
-             CASE
-               WHEN r.is_enabled
-                 AND r.environment = (SELECT private.accounting_environment())
-                 AND r.contract_version = 1 THEN r.proved_at + INTERVAL '7 days'
-               ELSE COALESCE(r.recorded_at, e.created_at)
-             END AS waiting_since
-        FROM public.legal_entities AS e
-        JOIN public.tenants AS t
-          ON t.id = e.tenant_id
-         AND t.status = 'active'
-        LEFT JOIN LATERAL (
-          SELECT h.*
-            FROM private.accounting_source_readiness_changes AS h
-           WHERE h.tenant_id = e.tenant_id
-             AND h.legal_entity_id = e.id
-             AND h.source_family = 'posted_contributions'
-           ORDER BY h.revision DESC
-           LIMIT 1
-        ) AS r ON TRUE
-       WHERE r.change_reason IS DISTINCT FROM 'contract_withdrawn'
-    ) AS d
-   WHERE d.place IS NOT NULL
-   ORDER BY d.place,
-            CASE WHEN d.place = 3 THEN pg_catalog.hashtextextended(
-              d.id::TEXT,
+  SELECT e.id
+    FROM public.legal_entities AS e
+    JOIN public.tenants AS t
+      ON t.id = e.tenant_id
+     AND t.status = 'active'
+    LEFT JOIN LATERAL (
+      SELECT h.*
+        FROM private.accounting_source_readiness_changes AS h
+       WHERE h.tenant_id = e.tenant_id
+         AND h.legal_entity_id = e.id
+         AND h.source_family = 'posted_contributions'
+       ORDER BY h.revision DESC
+       LIMIT 1
+    ) AS r ON TRUE
+   WHERE r.change_reason IS DISTINCT FROM 'contract_withdrawn'
+     AND (
+       r.revision IS NULL
+       OR r.environment IS DISTINCT FROM (SELECT private.accounting_environment())
+       OR r.contract_version <> 1
+       OR r.occurrence_types <> ARRAY['posted_contribution']
+       OR NOT r.is_enabled
+       OR r.proved_at <= pg_catalog.statement_timestamp() - INTERVAL '9 days'
+       OR EXTRACT(HOUR FROM pg_catalog.timezone(
+            COALESCE(e.tax_time_zone, 'UTC'), pg_catalog.statement_timestamp()
+          )) = 1 + (pg_catalog.hashtextextended(e.id::TEXT, 0) & 3)
+     )
+   ORDER BY pg_catalog.hashtextextended(
+              e.id::TEXT,
               pg_catalog.floor(EXTRACT(EPOCH FROM pg_catalog.statement_timestamp()) / 3600)::BIGINT
-            ) END,
-            d.waiting_since,
-            d.id
-   LIMIT LEAST(p_limit, 50);
+            ),
+            e.id
+   LIMIT LEAST(p_limit, 500);
 $$;
 
 ALTER FUNCTION public.posted_gifts_contract_due(INTEGER) OWNER TO postgres;

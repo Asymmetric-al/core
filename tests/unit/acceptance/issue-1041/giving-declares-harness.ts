@@ -80,6 +80,79 @@ export async function dueList(db: Client, limit = 50) {
   return readRows(rows).map((row) => readText(row.legal_entity_id));
 }
 
+export async function dueAt(db: Client, at: string, limit = 500) {
+  await role(db, null);
+  await db.query("SAVEPOINT clock");
+
+  const definition = await definitionOf(
+    db,
+    "SELECT pg_get_functiondef('public.posted_gifts_contract_due(integer)'::regprocedure) AS definition",
+    [],
+  );
+
+  await db.query(
+    definition.replaceAll(
+      "pg_catalog.statement_timestamp()",
+      `'${at}'::pg_catalog.timestamptz`,
+    ),
+  );
+  const due = await dueList(db, limit);
+  await db.query("ROLLBACK TO SAVEPOINT clock");
+
+  return due;
+}
+
+export const hoursAfter = (start: string, count: number) =>
+  Array.from({ length: count }, (_, hour) =>
+    new Date(Date.parse(start) + hour * 3_600_000).toISOString(),
+  );
+
+export const inZone = (db: Client, entity: string, zone: string | null) =>
+  tableRows(
+    db,
+    "UPDATE public.legal_entities SET tax_time_zone = $2 WHERE id = $1",
+    [entity, zone],
+  );
+
+export async function zoneAtHour(db: Client, hour: number) {
+  const [row] = await tableRows(
+    db,
+    `SELECT name FROM pg_timezone_names
+      WHERE name ~ '^Etc/GMT[+-][0-9]+$'
+        AND extract(hour FROM now() AT TIME ZONE name) = $1
+      ORDER BY name LIMIT 1`,
+    [hour],
+  );
+
+  return readText(readRow(row).name);
+}
+
+export const daytime = async (db: Client, entity: string) =>
+  await inZone(db, entity, await zoneAtHour(db, 12));
+
+export async function rulesInCatalog(db: Client, tables: string[]) {
+  const rows = await tableRows(
+    db,
+    `SELECT r.relname AS table_name, x.name
+       FROM pg_class AS r
+      CROSS JOIN LATERAL (
+        SELECT c.conname FROM pg_constraint AS c
+         WHERE c.conrelid = r.oid AND c.contype NOT IN ('n', 't')
+        UNION ALL
+        SELECT n.relname FROM pg_index AS i JOIN pg_class AS n ON n.oid = i.indexrelid
+         WHERE i.indrelid = r.oid AND i.indisunique
+           AND NOT EXISTS (SELECT 1 FROM pg_constraint AS c
+                            WHERE c.conindid = i.indexrelid AND c.conrelid = r.oid)
+        UNION ALL
+        SELECT g.tgname FROM pg_trigger AS g WHERE g.tgrelid = r.oid AND NOT g.tgisinternal
+      ) AS x(name)
+      WHERE r.relnamespace = 'public'::regnamespace AND r.relname = ANY ($1)`,
+    [tables],
+  );
+
+  return rows.map((row) => `${readText(row.table_name)}.${readText(row.name)}`);
+}
+
 export const stateOf = (db: Client, scope: Scope) =>
   admissionOf(db, scope, { family: "posted_contributions" });
 
@@ -137,10 +210,13 @@ export async function unguarded(
 }
 
 export interface Rule {
-  table: Guarded;
+  table: string;
   name: string;
-  kind: "column" | "constraint" | "trigger";
+  kind: "column" | "constraint" | "index" | "trigger" | "function";
 }
+
+const definitionOf = async (db: Client, sql: string, args: unknown[]) =>
+  readText(readRow((await tableRows(db, sql, args))[0]).definition);
 
 export async function takeAway(db: Client, { table, name, kind }: Rule) {
   await settleChecks(db);
@@ -164,7 +240,34 @@ export async function takeAway(db: Client, { table, name, kind }: Rule) {
     return `ALTER TABLE ${target} ENABLE ${readRow(row).mode === "A" ? "ALWAYS " : ""}TRIGGER ${name}`;
   }
 
-  const [row] = await tableRows(
+  if (kind === "index") {
+    const definition = await definitionOf(
+      db,
+      "SELECT pg_get_indexdef($1::regclass) AS definition",
+      [`public.${name}`],
+    );
+
+    await db.query(`DROP INDEX public.${name}`);
+
+    return definition;
+  }
+
+  if (kind === "function") {
+    const definition = await definitionOf(
+      db,
+      "SELECT pg_get_functiondef($1::regprocedure) AS definition",
+      [`private.${name}()`],
+    );
+
+    await db.query(
+      `CREATE OR REPLACE FUNCTION private.${name}() RETURNS trigger
+        LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'`,
+    );
+
+    return definition;
+  }
+
+  const definition = await definitionOf(
     db,
     `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
       WHERE conrelid = $1::regclass AND conname = $2`,
@@ -173,20 +276,7 @@ export async function takeAway(db: Client, { table, name, kind }: Rule) {
 
   await db.query(`ALTER TABLE ${target} DROP CONSTRAINT ${name}`);
 
-  return `ALTER TABLE ${target} ADD CONSTRAINT ${name} ${readText(readRow(row).definition)}`;
-}
-
-export async function zoneAtHour(db: Client, hour: number) {
-  const [row] = await tableRows(
-    db,
-    `SELECT name FROM pg_timezone_names
-      WHERE name ~ '^Etc/GMT[+-][0-9]+$'
-        AND extract(hour FROM now() AT TIME ZONE name) = $1
-      ORDER BY name LIMIT 1`,
-    [hour],
-  );
-
-  return readText(readRow(row).name);
+  return `ALTER TABLE ${target} ADD CONSTRAINT ${name} ${definition}`;
 }
 
 export async function manyGifts(

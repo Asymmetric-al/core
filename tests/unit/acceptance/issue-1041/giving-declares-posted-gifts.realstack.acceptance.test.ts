@@ -46,23 +46,29 @@ import {
 import type { Declaration, Scope } from "./accounting-source-readiness-harness";
 import {
   CHECK,
+  GUARDED,
   TRAIL,
   check,
   countOf,
+  daytime,
+  dueAt,
   dueList,
   givingTrail,
+  hoursAfter,
   inTxAlone,
+  inZone,
   manyGifts,
   quickestOfThree,
   reasonsOf,
+  rulesInCatalog,
   stateOf,
   tableRows,
   takeAway,
   tryCheck,
   unguarded,
-  zoneAtHour,
 } from "./giving-declares-harness";
-import type { Guarded, Rows, Rule } from "./giving-declares-harness";
+import type { Guarded, Rows } from "./giving-declares-harness";
+import { FUNCTIONS, LEFT_OUT, RULES } from "./giving-rules";
 
 const DAY = 24;
 
@@ -79,109 +85,6 @@ const provedDaysAgo = (days: number): Declaration => ({
 
 const declared = (db: Client, scope: Scope, given: Declaration = {}) =>
   declare(db, scope, "posted_contributions", given);
-
-const RULES: Rule[] = [
-  ...(["tenant_id", "legal_entity_id", "currency"] as const).map(
-    (name): Rule => ({ table: "posted_gifts", name, kind: "column" }),
-  ),
-  ...(
-    [
-      "posted_gifts_legal_entity_currency_fk",
-      "posted_gifts_amount_check",
-      "posted_gifts_fee_cover_check",
-    ] as const
-  ).map((name): Rule => ({ table: "posted_gifts", name, kind: "constraint" })),
-  ...(
-    [
-      "posted_gifts_lines_balance",
-      "posted_gifts_no_mutate",
-      "posted_gifts_no_truncate",
-    ] as const
-  ).map((name): Rule => ({ table: "posted_gifts", name, kind: "trigger" })),
-  ...(
-    ["tenant_id", "posted_gift_id", "legal_entity_id", "currency"] as const
-  ).map((name): Rule => ({ table: "posted_gift_lines", name, kind: "column" })),
-  ...(
-    [
-      "posted_gift_lines_gift_fk",
-      "posted_gift_lines_fund_fk",
-      "posted_gift_lines_missionary_fk",
-      "posted_gift_lines_target_check",
-      "posted_gift_lines_fee_cover_target_check",
-      "posted_gift_lines_amount_check",
-    ] as const
-  ).map((name): Rule => ({
-    table: "posted_gift_lines",
-    name,
-    kind: "constraint",
-  })),
-  ...(
-    [
-      "posted_gift_lines_balance",
-      "posted_gift_lines_no_mutate",
-      "posted_gift_lines_no_truncate",
-    ] as const
-  ).map((name): Rule => ({
-    table: "posted_gift_lines",
-    name,
-    kind: "trigger",
-  })),
-  ...(
-    ["tenant_id", "posted_gift_id", "legal_entity_id", "currency"] as const
-  ).map((name): Rule => ({
-    table: "posted_gift_entries",
-    name,
-    kind: "column",
-  })),
-  ...(
-    ["posted_gift_entries_gift_fk", "posted_gift_entries_line_fk"] as const
-  ).map((name): Rule => ({
-    table: "posted_gift_entries",
-    name,
-    kind: "constraint",
-  })),
-  ...(
-    [
-      "posted_gift_entries_no_mutate",
-      "posted_gift_entries_no_truncate",
-    ] as const
-  ).map((name): Rule => ({
-    table: "posted_gift_entries",
-    name,
-    kind: "trigger",
-  })),
-  ...(
-    ["tenant_id", "posted_gift_id", "legal_entity_id", "currency"] as const
-  ).map((name): Rule => ({
-    table: "contribution_dating_facts",
-    name,
-    kind: "column",
-  })),
-  ...(
-    [
-      "contribution_dating_facts_gift_fk",
-      "contribution_dating_facts_supersedes_fk",
-      "contribution_dating_facts_correction_check",
-      "contribution_dating_facts_revision_key",
-      "contribution_dating_facts_successor_key",
-    ] as const
-  ).map((name): Rule => ({
-    table: "contribution_dating_facts",
-    name,
-    kind: "constraint",
-  })),
-  ...(
-    [
-      "contribution_dating_facts_insert_guard",
-      "contribution_dating_facts_no_mutate",
-      "contribution_dating_facts_no_truncate",
-    ] as const
-  ).map((name): Rule => ({
-    table: "contribution_dating_facts",
-    name,
-    kind: "trigger",
-  })),
-];
 
 const ATTRIBUTION = new Set([
   "posted_gifts.tenant_id",
@@ -256,6 +159,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(admissions(db, org)).resolves.toEqual(
             allDarkBut({ posted_contributions: "ready" }),
           );
+          await daytime(db, org.entity);
           await expect(dueList(db)).resolves.not.toContain(org.entity);
         }));
 
@@ -263,6 +167,7 @@ describe.skipIf(!ADMIN_URL)(
         inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await check(db, org.entity);
+          await daytime(db, org.entity);
           const second = await addEntity(db, org.tenant);
           const later = { tenant: org.tenant, entity: second };
           await expect(stateOf(db, later)).resolves.toBe("not_recorded");
@@ -419,6 +324,174 @@ describe.skipIf(!ADMIN_URL)(
               "fault_found",
               "contract_certified",
             ]);
+          }),
+      );
+
+      it("knows every rule of these tables: each is in the check, or left out for a reason", () =>
+        inTxAlone(db, async () => {
+          const inCheck = RULES.filter(
+            ({ kind }) => kind !== "column" && kind !== "function",
+          ).map(({ table, name }) => `${table}.${name}`);
+
+          const leftOut = Object.entries(LEFT_OUT).flatMap(([table, names]) =>
+            Object.keys(names).map((name) => `${table}.${name}`),
+          );
+
+          const found = await rulesInCatalog(db, Object.keys(LEFT_OUT));
+          expect(found.toSorted()).toEqual([...inCheck, ...leftOut].toSorted());
+
+          const behind = await tableRows(
+            db,
+            `SELECT DISTINCT p.proname AS name FROM pg_trigger AS g
+               JOIN pg_proc AS p ON p.oid = g.tgfoid
+              WHERE NOT g.tgisinternal
+                AND g.tgrelid::regclass::text || '.' || g.tgname = ANY ($1)`,
+            [inCheck],
+          );
+
+          expect(behind.map(({ name }) => readText(name)).toSorted()).toEqual(
+            FUNCTIONS.toSorted(),
+          );
+        }));
+
+      it.each<[string, string, string]>([
+        [
+          "a foreign key without the entity",
+          "posted_gift_lines.posted_gift_lines_fund_fk",
+          `ALTER TABLE public.posted_gift_lines DROP CONSTRAINT posted_gift_lines_fund_fk,
+             ADD CONSTRAINT posted_gift_lines_fund_fk FOREIGN KEY (tenant_id, fund_id)
+                 REFERENCES public.funds (tenant_id, id)`,
+        ],
+        [
+          "a foreign key to another table",
+          "posted_gifts.posted_gifts_binding_fk",
+          `ALTER TABLE public.posted_gifts DROP CONSTRAINT posted_gifts_binding_fk,
+             ADD CONSTRAINT posted_gifts_binding_fk FOREIGN KEY (tenant_id, payment_account_binding_id)
+                 REFERENCES public.donors (tenant_id, id)`,
+        ],
+        [
+          "a check that is always true",
+          "posted_gifts.posted_gifts_amount_check",
+          `ALTER TABLE public.posted_gifts DROP CONSTRAINT posted_gifts_amount_check,
+             ADD CONSTRAINT posted_gifts_amount_check CHECK (true)`,
+        ],
+        [
+          "a check of another column",
+          "posted_gift_lines.posted_gift_lines_amount_check",
+          `ALTER TABLE public.posted_gift_lines DROP CONSTRAINT posted_gift_lines_amount_check,
+             ADD CONSTRAINT posted_gift_lines_amount_check CHECK (line_number > 0)`,
+        ],
+        [
+          "a check under the name of a unique rule",
+          "posted_gift_entries.posted_gift_entries_source_unique",
+          `ALTER TABLE public.posted_gift_entries DROP CONSTRAINT posted_gift_entries_source_unique,
+             ADD CONSTRAINT posted_gift_entries_source_unique
+                 CHECK (tenant_id IS NOT NULL AND posted_gift_id IS NOT NULL
+                        AND entry_kind IS NOT NULL AND source_key IS NOT NULL)`,
+        ],
+        [
+          "a unique rule with one column more",
+          "posted_gifts.posted_gifts_source_occurrence_unique",
+          `ALTER TABLE public.posted_gifts DROP CONSTRAINT posted_gifts_source_occurrence_unique,
+             ADD CONSTRAINT posted_gifts_source_occurrence_unique
+                 UNIQUE (tenant_id, source_occurrence_key, posting_kind, id)`,
+        ],
+        [
+          "an index that isn't unique",
+          "posted_gifts.posted_gifts_tenant_donation_unique",
+          `DROP INDEX public.posted_gifts_tenant_donation_unique;
+           CREATE INDEX posted_gifts_tenant_donation_unique
+             ON public.posted_gifts (tenant_id, donation_id) WHERE donation_id IS NOT NULL`,
+        ],
+        [
+          "a unique index with an expression more",
+          "posted_gifts.posted_gifts_tenant_staged_gift_unique",
+          `DROP INDEX public.posted_gifts_tenant_staged_gift_unique;
+           CREATE UNIQUE INDEX posted_gifts_tenant_staged_gift_unique
+             ON public.posted_gifts (tenant_id, staged_gift_id, (id::text)) WHERE staged_gift_id IS NOT NULL`,
+        ],
+        [
+          "a trigger with another function",
+          "posted_gifts.posted_gifts_insert_guard",
+          `DROP TRIGGER posted_gifts_insert_guard ON public.posted_gifts;
+           CREATE TRIGGER posted_gifts_insert_guard BEFORE INSERT ON public.posted_gifts
+             FOR EACH ROW EXECUTE FUNCTION private.block_disputed_posting()`,
+        ],
+        [
+          "a trigger that misses deletes",
+          "posted_gift_successors.posted_gift_successors_no_mutate",
+          `DROP TRIGGER posted_gift_successors_no_mutate ON public.posted_gift_successors;
+           CREATE TRIGGER posted_gift_successors_no_mutate BEFORE UPDATE ON public.posted_gift_successors
+             FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+           ALTER TABLE public.posted_gift_successors ENABLE ALWAYS TRIGGER posted_gift_successors_no_mutate`,
+        ],
+        [
+          "a trigger for one column only",
+          "posted_gift_lines.posted_gift_lines_no_mutate",
+          `DROP TRIGGER posted_gift_lines_no_mutate ON public.posted_gift_lines;
+           CREATE TRIGGER posted_gift_lines_no_mutate BEFORE UPDATE OF fund_id OR DELETE ON public.posted_gift_lines
+             FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+           ALTER TABLE public.posted_gift_lines ENABLE ALWAYS TRIGGER posted_gift_lines_no_mutate`,
+        ],
+        [
+          "a trigger with a condition it never had",
+          "posted_gift_entries.posted_gift_entries_number",
+          `DROP TRIGGER posted_gift_entries_number ON public.posted_gift_entries;
+           CREATE TRIGGER posted_gift_entries_number BEFORE INSERT ON public.posted_gift_entries
+             FOR EACH ROW WHEN (false) EXECUTE FUNCTION private.number_posted_gift_entry()`,
+        ],
+        [
+          "a trigger whose condition is never true",
+          "posted_gifts.posted_gifts_check_disputes",
+          `DROP TRIGGER posted_gifts_check_disputes ON public.posted_gifts;
+           CREATE TRIGGER posted_gifts_check_disputes BEFORE INSERT ON public.posted_gifts
+             FOR EACH ROW WHEN (false) EXECUTE FUNCTION private.block_disputed_posting()`,
+        ],
+      ])("does not take %s for the rule", (_, name, sql) =>
+        inTxAlone(db, async () => {
+          const org = await oneEntityTenant(db);
+          await expect(check(db, org.entity)).resolves.toMatchObject(READY);
+          await db.query(sql);
+          await expect(check(db, org.entity)).resolves.toMatchObject({
+            ...FAULT,
+            faults: [`rule:${name}`],
+          });
+        }),
+      );
+
+      it.each<[string, (table: string) => string]>([
+        [
+          "gone",
+          (table) => `DROP POLICY tenant_guard_isolation ON public.${table}`,
+        ],
+        [
+          "one that shows nothing",
+          (table) =>
+            `ALTER POLICY tenant_guard_isolation ON public.${table} USING (false)`,
+        ],
+        [
+          "narrowed by a second one",
+          (table) =>
+            `CREATE POLICY narrower ON public.${table} AS RESTRICTIVE FOR SELECT
+               TO tenant_guard USING (false)`,
+        ],
+      ])(
+        "never says ready over rows it can't see: the read policy is %s",
+        (_, change) =>
+          inTxAlone(db, async () => {
+            const { org, gift } = await giving();
+            await gift();
+
+            for (const table of GUARDED) {
+              await db.query("SAVEPOINT policy");
+              await db.query(change(table));
+              const answer = await check(db, org.entity);
+              expect(answer.outcome, table).toBe("fault_found");
+              expect(answer.faults, table).toContain(
+                `rule:${table}.tenant_guard_isolation`,
+              );
+              await db.query("ROLLBACK TO SAVEPOINT policy");
+            }
           }),
       );
 
@@ -676,89 +749,152 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("when the check is due", () => {
-      const zoned = async (hour: number, days: number) => {
-        const org = await oneEntityTenant(db);
-        await tableRows(
+      const START = "2026-01-05T00:17:00Z";
+
+      const numbered = (tenant: string, count: number) =>
+        tableRows(
           db,
-          "UPDATE public.legal_entities SET tax_time_zone = $2 WHERE id = $1",
-          [org.entity, await zoneAtHour(db, hour)],
+          `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
+           SELECT md5('entity ' || n)::uuid, $1, 'Entity ' || n, 'US', 'usd', 'Entity ' || n
+             FROM generate_series(1, $2::int) AS n
+           RETURNING id`,
+          [tenant, count],
         );
-        await declared(db, org, provedDaysAgo(days));
 
-        return org;
-      };
+      it.each<[string | null, number]>([
+        ["America/New_York", 5],
+        ["Asia/Kolkata", 19],
+        ["Pacific/Kiritimati", 10],
+        ["UTC", 0],
+        [null, 0],
+      ])(
+        "looks at a sound entity of the zone %s once a night, in one hour between 1 and 5",
+        (zone, utcAtMidnight) =>
+          inTxAlone(db, async () => {
+            const org = await oneEntityTenant(db);
+            await numbered(org.tenant, 40);
 
-      it("renews after seven days at night, and by day only from the ninth day on", () =>
+            const entities = await tableRows(
+              db,
+              "UPDATE public.legal_entities SET tax_time_zone = $2 WHERE tenant_id = $1 RETURNING id",
+              [org.tenant, zone],
+            );
+
+            for (const { id } of entities) {
+              await check(db, readText(id));
+            }
+
+            const today = new Date().toISOString().slice(0, 10);
+            const seen = new Map<string, number[]>();
+
+            for (const at of hoursAfter(`${today}T00:17:00Z`, 24)) {
+              for (const entity of await dueAt(db, at)) {
+                const hour = new Date(at).getUTCHours();
+                seen.set(entity, [...(seen.get(entity) ?? []), hour]);
+              }
+            }
+
+            const night =
+              zone === "America/New_York"
+                ? [5, 6, 7, 8, 9]
+                : [1, 2, 3, 4].map((hour) => (utcAtMidnight + hour) % 24);
+
+            expect(seen.size).toBe(entities.length);
+            expect([...seen.values()].every(({ length }) => length === 1)).toBe(
+              true,
+            );
+
+            const hours = new Set([...seen.values()].flat());
+            expect(hours.size).toBe(4);
+            expect([...hours].every((hour) => night.includes(hour))).toBe(true);
+          }),
+      );
+
+      it("writes nothing on that look for seven days, and then renews", () =>
         inTxAlone(db, async () => {
-          const young = await zoned(3, 6.9);
-          const night = await zoned(3, 7.1);
-          const day = await zoned(12, 7.1);
-          const dayLater = await zoned(12, 8.9);
-          const ninth = await zoned(12, 9.1);
-          const due = await dueList(db);
-          expect(due).toContain(night.entity);
-          expect(due).toContain(ninth.entity);
-
-          for (const { entity } of [young, day, dayLater]) {
-            expect(due).not.toContain(entity);
-          }
-
-          await expect(check(db, night.entity)).resolves.toMatchObject(READY);
-          await expect(reasonsOf(db, night)).resolves.toEqual([
+          const young = await oneEntityTenant(db);
+          await declared(db, young, provedDaysAgo(6.9));
+          await expect(check(db, young.entity)).resolves.toMatchObject({
+            outcome: "ready",
+            recorded: false,
+          });
+          await expect(countOf(db, young)).resolves.toBe(1);
+          const old = await oneEntityTenant(db);
+          await declared(db, old, provedDaysAgo(7.1));
+          await expect(check(db, old.entity)).resolves.toMatchObject(READY);
+          await expect(reasonsOf(db, old)).resolves.toEqual([
             "contract_certified",
             "evidence_renewed",
           ]);
-          await expect(dueList(db)).resolves.not.toContain(night.entity);
         }));
 
-      it.each([
-        [1, true],
-        [4, true],
-        [0, false],
-        [5, false],
-      ])("counts %i o'clock as night: %s", (hour, isNight) =>
-        inTxAlone(db, async () => {
-          const org = await zoned(hour, 7.5);
-          expect((await dueList(db)).includes(org.entity)).toBe(isNight);
-        }),
-      );
-
-      it("names the night's renewals first, then who waits longest, and faults last", () =>
+      it("asks at any hour for an entity with a fault or with evidence older than nine days", () =>
         inTxAlone(db, async () => {
           const faulty = await oneEntityTenant(db);
           await declared(db, faulty, {
-            ...provedDaysAgo(20),
+            ...provedDaysAgo(1),
             enabled: false,
             reason: "fault_found",
           });
-          const tenth = await zoned(12, 10);
-          const twentieth = await zoned(12, 20);
-          const night = await zoned(2, 7.5);
-          const fresh = await oneEntityTenant(db);
-          await expect(dueList(db)).resolves.toEqual([
-            night.entity,
-            twentieth.entity,
-            tenth.entity,
-            fresh.entity,
-            faulty.entity,
-          ]);
-          await expect(dueList(db, 2)).resolves.toEqual([
-            night.entity,
-            twentieth.entity,
-          ]);
+          const old = await oneEntityTenant(db);
+          await declared(db, old, provedDaysAgo(9.1));
+          const younger = await oneEntityTenant(db);
+          await declared(db, younger, provedDaysAgo(8.9));
+
+          for (const { entity } of [faulty, old, younger]) {
+            await daytime(db, entity);
+          }
+
+          const due = await dueList(db);
+          expect(due.toSorted()).toEqual(
+            [faulty.entity, old.entity].toSorted(),
+          );
         }));
 
-      it("never names more than 50 entities", () =>
+      it("gives everybody a turn although more entities fail than one run can take", () =>
         inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
+          await numbered(org.tenant, 61);
           await tableRows(
             db,
-            `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
-             SELECT gen_random_uuid(), $1, 'Entity ' || n, 'US', 'usd', 'Entity ' || n
-               FROM generate_series(1, 60) AS n`,
+            "UPDATE public.tenants SET status = 'closed' WHERE id = $1",
             [org.tenant],
           );
-          await expect(dueList(db, 1000)).resolves.toHaveLength(50);
+          await expect(dueAt(db, START)).resolves.toEqual([]);
+          await tableRows(
+            db,
+            "UPDATE public.tenants SET status = 'active' WHERE id = $1",
+            [org.tenant],
+          );
+          const reached = new Set<string>();
+
+          for (const at of hoursAfter(START, 48)) {
+            for (const entity of await dueAt(db, at, 10)) {
+              reached.add(entity);
+            }
+          }
+
+          reached.delete(org.entity);
+          expect(reached.size).toBe(61);
+        }));
+
+      it("never names more than 500 entities", () =>
+        inTxAlone(db, async () => {
+          const org = await oneEntityTenant(db);
+          await numbered(org.tenant, 510);
+          await expect(dueList(db, 1000)).resolves.toHaveLength(500);
+          await expect(dueList(db, 7)).resolves.toHaveLength(7);
+        }));
+
+      it("fails for everybody while one entity names a zone that PostgreSQL doesn't know", () =>
+        inTxAlone(db, async () => {
+          const org = await oneEntityTenant(db);
+          await check(db, org.entity);
+          await db.query(
+            "ALTER TABLE public.legal_entities DISABLE TRIGGER USER",
+          );
+          await inZone(db, org.entity, "Mars/Olympus");
+          await expect(dueList(db)).rejects.toMatchObject({ code: "22023" });
         }));
 
       it.each(["suspended", "closed"])(
@@ -829,6 +965,38 @@ describe.skipIf(!ADMIN_URL)(
           await expect(countOf(db, org)).resolves.toBe(0);
         }));
 
+      it.each([
+        [
+          "the database cuts it off",
+          "SET LOCAL statement_timeout = '1ms'",
+          "57014",
+        ],
+        [
+          "the database has no mark",
+          `ALTER TABLE platform.environment DISABLE TRIGGER USER;
+           DELETE FROM platform.environment`,
+          "55000",
+        ],
+      ])("renews nothing when %s", (_, sql, code) =>
+        inTxAlone(db, async () => {
+          const org = await oneEntityTenant(db);
+          await declared(db, org, provedDaysAgo(8));
+          await db.query("SAVEPOINT before");
+          await db.query(sql);
+          await role(db, "service_role");
+          await expect(attempt(db, CHECK, [org.entity])).resolves.toMatchObject(
+            {
+              ok: false,
+              code,
+            },
+          );
+          await db.query("ROLLBACK TO SAVEPOINT before");
+          await expect(reasonsOf(db, org)).resolves.toEqual([
+            "contract_certified",
+          ]);
+        }),
+      );
+
       it("leaves a contract that Giving took back alone", () =>
         inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
@@ -885,20 +1053,25 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("who may say it", () => {
-      it("lets only the service run the check and read who is due", () =>
+      it("lets only the service run the three functions, and nobody but the guard's command write", () =>
         inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
 
-          for (const name of ["anon", "authenticated"]) {
-            await expect(
-              tryCheck(db, org.entity, name),
-              name,
-            ).resolves.toMatchObject({ code: "42501" });
-            await role(db, name);
-            await expect(
-              attempt(db, "SELECT * FROM public.posted_gifts_contract_due(1)"),
-              name,
-            ).resolves.toMatchObject({ code: "42501" });
+          for (const name of ["anon", "authenticated", "tenant_guard"]) {
+            for (const [sql, args] of [
+              [CHECK, [org.entity]],
+              ["SELECT * FROM public.posted_gifts_contract_due(1)", []],
+              [
+                "SELECT tenant_guard.check_posted_gifts_contract($1, $2)",
+                [org.tenant, org.entity],
+              ],
+            ] as const) {
+              await role(db, name);
+              await expect(
+                attempt(db, sql, [...args]),
+                `${name}: ${sql}`,
+              ).resolves.toMatchObject({ code: "42501" });
+            }
           }
 
           for (const name of ["anon", "authenticated", "service_role"]) {
@@ -908,40 +1081,13 @@ describe.skipIf(!ADMIN_URL)(
             ).resolves.toMatchObject({ code: "42501" });
           }
 
-          await role(db, "authenticated");
-          await expect(
-            attempt(
-              db,
-              "SELECT tenant_guard.check_posted_gifts_contract($1, $2)",
-              [org.tenant, org.entity],
-            ),
-          ).resolves.toMatchObject({ code: "42501" });
+          await expect(countOf(db, org)).resolves.toBe(0);
         }));
 
-      it("refuses the guard another family and another organization's entity", () =>
+      it("refuses the service an entity of another organization", () =>
         inTxAlone(db, async () => {
           const own = await oneEntityTenant(db);
           const other = await oneEntityTenant(db);
-          await db.query(
-            "SELECT set_config('app.current_tenant_id', $1, true)",
-            [own.tenant],
-          );
-
-          for (const [scope, family] of [
-            [own, "credit_adjustments"],
-            [own, "deposit_groups"],
-            [own, "expense_handoffs"],
-            [other, "posted_contributions"],
-          ] as const) {
-            await expect(
-              tryDeclare(db, scope, family, {}, "tenant_guard"),
-              family,
-            ).resolves.toMatchObject({ code: "42501" });
-          }
-
-          await expect(
-            tryDeclare(db, own, "posted_contributions", {}, "tenant_guard"),
-          ).resolves.toMatchObject({ ok: true });
           await role(db, "service_role");
           await expect(
             attempt(
@@ -949,7 +1095,49 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT tenant_guard.check_posted_gifts_contract($1, $2)",
               [own.tenant, other.entity],
             ),
+          ).resolves.toMatchObject({
+            code: "42501",
+            message: "legal_entity_not_found",
+          });
+          await expect(countOf(db, other)).resolves.toBe(0);
+        }));
+
+      const entered = async (tenant: string) => {
+        await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+          tenant,
+        ]);
+      };
+
+      it("refuses the guard every other family of its own organization", () =>
+        inTxAlone(db, async () => {
+          const own = await oneEntityTenant(db);
+          await entered(own.tenant);
+
+          for (const family of [
+            "credit_adjustments",
+            "deposit_groups",
+            "expense_handoffs",
+          ] as const) {
+            await expect(
+              tryDeclare(db, own, family, {}, "tenant_guard"),
+              family,
+            ).resolves.toMatchObject({ code: "42501" });
+          }
+
+          await expect(
+            tryDeclare(db, own, "posted_contributions", {}, "tenant_guard"),
+          ).resolves.toMatchObject({ ok: true });
+        }));
+
+      it("refuses the guard its own family for another organization", () =>
+        inTxAlone(db, async () => {
+          const own = await oneEntityTenant(db);
+          const other = await oneEntityTenant(db);
+          await entered(own.tenant);
+          await expect(
+            tryDeclare(db, other, "posted_contributions", {}, "tenant_guard"),
           ).resolves.toMatchObject({ code: "42501" });
+          await expect(countOf(db, other)).resolves.toBe(0);
         }));
 
       it("lets the guard only add to the trail", () =>
@@ -1087,6 +1275,65 @@ describe.skipIf(!ADMIN_URL)("AL-695: Giving's check beside other work", () => {
         await expect(countOf(db, org)).resolves.toBe(4);
       },
     ));
+
+  const lineOf = (session: Client, gift: unknown, amount: string) =>
+    unguarded(session, ["posted_gift_lines"], () =>
+      tableRows(
+        session,
+        `UPDATE public.posted_gift_lines SET amount = ${amount} WHERE posted_gift_id = $1`,
+        [gift],
+      ),
+    );
+
+  it("does not say ready with an older proof after another check has seen a fault again", () =>
+    withTwoReleaseSessions(
+      db,
+      copy.url,
+      async ({ org, gifts, s1, s2, pid2 }) => {
+        await declared(db, org, {
+          expectedRevision: 1,
+          enabled: false,
+          reason: "fault_found",
+        });
+        await lineOf(s1, gifts[0], "1");
+        await expect(check(s1, org.entity)).resolves.toMatchObject({
+          outcome: "fault_found",
+          recorded: false,
+        });
+        await role(s2, "service_role");
+        const waiting = launch(s2, CHECK, [org.entity]);
+        await expect(blockedBy(db, pid2)).resolves.toBe(true);
+        await commit(s1);
+        await expect(waiting).resolves.toMatchObject({
+          ok: true,
+          rows: [{ r: { outcome: "fault_found", recorded: false } }],
+        });
+        await commit(s2);
+        await expect(stateOf(db, org)).resolves.toBe("disabled");
+      },
+    ));
+
+  it("leaves a contract alone that Giving takes back during the check", () =>
+    withTwoReleaseSessions(db, copy.url, async ({ org, s1, s2, pid2 }) => {
+      await weekOld(org);
+      await declared(s1, org, {
+        expectedRevision: 2,
+        enabled: false,
+        reason: "contract_withdrawn",
+        by: "giving:migration",
+      });
+      await role(s2, "service_role");
+      const waiting = launch(s2, CHECK, [org.entity]);
+      await expect(blockedBy(db, pid2)).resolves.toBe(true);
+      await commit(s1);
+      await expect(waiting).resolves.toMatchObject({
+        ok: true,
+        rows: [{ r: { recorded: false } }],
+      });
+      await commit(s2);
+      const reasons = await reasonsOf(db, org);
+      expect(reasons.at(-1)).toBe("contract_withdrawn");
+    }));
 
   it("waits for a release that is being made, and records after it", () =>
     withTwoReleaseSessions(db, copy.url, async ({ org, s1, s2, pid2 }) => {
