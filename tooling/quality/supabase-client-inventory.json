@@ -1942,7 +1942,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 194,
+    "line": 198,
     "column": 18,
     "kind": "call",
     "name": "commandClient",
@@ -1951,7 +1951,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 356,
+    "line": 360,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1960,7 +1960,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 380,
+    "line": 384,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1978,7 +1978,7 @@
   {
     "file": "packages/api/src/eve/retention/store.ts",
     "scope": "production",
-    "line": 135,
+    "line": 183,
     "column": 9,
     "kind": "call",
     "name": "commandClient",
@@ -17869,7 +17869,7 @@
   {
     "file": "tests/unit/packages/api/eve-operator-lockdown.test.ts",
     "scope": "test",
-    "line": 285,
+    "line": 289,
     "column": 42,
     "kind": "call",
     "name": "emptyAdminClient",
@@ -18112,7 +18112,16 @@
   {
     "file": "tests/unit/packages/api/eve-retention-control.test.ts",
     "scope": "test",
-    "line": 912,
+    "line": 628,
+    "column": 39,
+    "kind": "call",
+    "name": "eveRpcClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/eve-retention-control.test.ts",
+    "scope": "test",
+    "line": 935,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -18121,7 +18130,7 @@
   {
     "file": "tests/unit/packages/api/eve-retention-control.test.ts",
     "scope": "test",
-    "line": 1936,
+    "line": 1981,
     "column": 27,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -18130,7 +18139,7 @@
   {
     "file": "tests/unit/packages/api/eve-retention-control.test.ts",
     "scope": "test",
-    "line": 2177,
+    "line": 2464,
     "column": 44,
     "kind": "call",
     "name": "eveRpcClient",
@@ -18139,7 +18148,7 @@
   {
     "file": "tests/unit/packages/api/eve-retention-control.test.ts",
     "scope": "test",
-    "line": 2195,
+    "line": 2482,
     "column": 44,
     "kind": "call",
     "name": "eveRpcClient",
