@@ -37,6 +37,7 @@ import {
   staff,
   uniqueEmail,
   unwindGiftDateAtPayment,
+  unwindImportedGiftCorrections,
   worker,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
@@ -4683,6 +4684,7 @@ describe.skipIf(!ADMIN_URL)(
     it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18} ${WP5_EXPAND_READERS_D18} ${EFFECTIVE_READERS_D18} ${NET_INITIAL_POSTING_D18} ${STAFF_LEDGER_PAGES_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
+        await unwindImportedGiftCorrections(db);
         await unwindGiftDateAtPayment(db);
 
         const fnState = async (sig: string) =>

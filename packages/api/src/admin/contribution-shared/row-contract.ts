@@ -124,6 +124,7 @@ export interface BuildSharedContributionRowFieldsInput {
   refundBasis?: { originalAmountCents: number };
   amountNetOfRefunds?: boolean;
   isPosted?: boolean;
+  recordedOutsideAsym?: boolean;
   dispute?: SharedContributionDispute;
   /**
    * Full designation set when the caller has loaded allocation lines. When
@@ -544,9 +545,9 @@ export function buildSharedContributionRowFields(
     paymentStatus = normalizeSharedPaymentStatus(donation.status);
   }
 
-  const receiptStatus = normalizeSharedReceiptStatus(
-    stagedGift?.receipt_status,
-  );
+  const receiptStatus = input.recordedOutsideAsym
+    ? "not_sent"
+    : normalizeSharedReceiptStatus(stagedGift?.receipt_status);
 
   const postingState = deriveSharedPostingState({
     intakeFormat,
@@ -582,8 +583,15 @@ export function buildSharedContributionRowFields(
     ),
   };
 
-  if (stagedGift?.receipt_status === "suppressed") {
+  if (
+    input.recordedOutsideAsym ||
+    stagedGift?.receipt_status === "suppressed"
+  ) {
     row.receiptSuppressed = true;
+  }
+
+  if (input.recordedOutsideAsym) {
+    row.recordedOutsideAsym = true;
   }
 
   if (input.amountNetOfRefunds) {
