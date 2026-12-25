@@ -1,5 +1,9 @@
 # Tasks
 
+Tasks marked "Retired" were finished for the first version of this change. #2681
+later removed what they built. They stay listed as history and are not evidence
+for the amended requirement.
+
 ## 1. Core policy
 
 - [x] 1.1 Add Gift processing-fee policy in `packages/api/src/donate/fee-policy.ts`
@@ -8,56 +12,54 @@
 
 ## 2. Gift intake
 
-- [x] 2.1 Gift intake accepted `cover_fees` (default false) and
-      `payment_method` (default card); `amount` remains the gift in dollars.
-      The schema that did this has been removed: the body schema in
-      `donate/guest/intake-handler.ts` replaced it.
+- [x] 2.1 Gift intake requires `coverFees` and `paymentMethod` and takes the gift
+      as lines in cents: the body schema in `donate/guest/intake-handler.ts`. It
+      replaced a schema with a dollar `amount` and defaults for both fields.
 - [x] 2.2 `POST /api/donate` recomputes the fee and passes it to
       `begin_line_gift` as `p_fee_cover`, next to the gift lines.
-- [x] 2.3 First-shot PaymentIntent metadata carries the quote without overriding
-      `donation_id`. Staff `packages/api/src/donations/index.ts` unchanged.
+- [x] 2.3 PaymentIntent metadata carries the gift amount, cover choice, cover
+      amount and payment method from the stored lines, next to the ids of the
+      gift and the payment request.
 
 ## 3. Checkout adapter
 
-- [x] 3.1 `checkout-donation.ts` quotes through Core; POST body sends gift +
-      flags, never a client gross-up.
-- [x] 3.2 `checkout-client.tsx` drops hardcoded Stripe rates; cover-fees copy
-      is estimated; ACH/wallet confirm stays blocked.
+- [x] 3.1 `checkout-client.tsx` quotes through Core. The POST body sends gift
+      lines, `coverFees` and `paymentMethod`, never a client gross-up.
+- [x] 3.2 `checkout-client.tsx` has no hardcoded Stripe rates, and checkout offers
+      a card only. Its cover-fees label is open: see 5.2.
 
 ## 4. Verification
 
-- [x] 4.1 Unit tests for Core quotes, schema defaults, saga metadata merge,
-      adapter POST body, and checkout cover-fees / ACH quote without live bank
-      POST.
+- [x] 4.1 Unit tests for Core quotes, the intake body and the checkout POST body.
 - [x] 4.2 `bun run openspec -- validate guest-giving-gift-processing-fee-policy --type change --strict` passes.
       Full current-spec and active-change validation remains part of the
       integration gate. Archive this change only after deployment verification.
 - [x] 4.3 `guest-intake-handler.test.ts` asserts that `begin_line_gift` gets
       the gift lines and, as `p_fee_cover`, the fee cents Core quotes for them.
-- [x] 4.4 ADR-0118, runbook Guest Giving charged-amount section, and
-      `docs/guides/features/guest-giving-cover-fees.md` document recovery
-      extras and the staff-path exclusion.
-- [x] 4.5 HTTP donate replay unit tests lock matching charged cents + empty
-      or legacy `{}` continues without rewriting extras or provider parameters;
-      matching charged cents + a different stored full quote `409`s with no
-      rewrite; malformed stored extras `500`.
-- [x] 4.6 Reproduce provider success followed by a failed completion write through
-      the actual handler and saga; prove retry returns the same PaymentIntent
-      with identical provider parameters. Run focused tests, typechecking, and
-      strict OpenSpec validation after the replay-safety correction.
+- [x] 4.4 ADR-0118, the outbox runbook and
+      `docs/guides/features/guest-giving-cover-fees.md` documented the first
+      version. #3533 brings the ADR and the guide up to date.
+- [x] 4.5 Retired: HTTP replay tests for empty, different and malformed stored
+      `fee_extras`.
+- [x] 4.6 Retired: proof that a saga retry returned the same PaymentIntent after a
+      failed completion write.
+- [x] 4.8 Retired: legacy card-cover and ACH-cover retries, and a late
+      conflicting quote rejected before claim.
+- [x] 4.7 Merge through ordinary repository protections: #1331, merged on
+      22 September 2026 as `b391e74dc6`.
+- [ ] 4.9 Verify the cover-fees checkout on a hosted deployment. The preview
+      install pin this task first asked for is in place: all three app
+      `vercel.json` files pin their Bun install.
+- [x] 4.10 Retired: the quote check before claim and the frozen `fee_extras` in
+      `20261001053404_preserve_donation_saga_fee_replay.sql`.
+      `20261201030000_wp8b_contract.sql` dropped that claim function.
 
-- [x] 4.8 Cover matching-cents legacy card-cover and ACH-cover retries, an
-      unpersisted customer, modern quoted HTTP completion recovery, and a
-      late conflicting quote rejected before claim or provider calls.
+## 5. Amendment, 25 December 2026 (#2988)
 
-- [ ] 4.7 Complete `bun run ci:preflight` and applicable current-head CI and smoke
-      verification after the final integration-base update, then merge through
-      ordinary repository protections.
-
-- [ ] 4.9 Repair the verified preview install-tool mismatch by pinning Bun 1.4.0
-      installation, verify the toolchain/build-control contracts, and rerun
-      current-head hosted smoke.
-
-- [x] 4.10 Validate the quote atomically before claim without consuming recovery
-      attempts; freeze fee extras once processing starts. Verify the actual
-      migration and rollback-only SQL proof on seeded disposable Postgres.
+- [x] 5.1 Check each statement of this change against current code, and replace
+      those about a client that omits the fee choice and about stored
+      `fee_extras`.
+- [ ] 5.2 Owner decision: the checkout label or ADR-0118's copy rule
+      (`design.md`, open point 1). Then make the two agree.
+- [ ] 5.3 Owner decision: open points 2 to 6 in `design.md`. Then turn each
+      answer into an oracle law or a stated limit.
