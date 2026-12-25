@@ -22,6 +22,7 @@ import {
   resolvePayloadDatabaseConfig,
 } from "./src/cms/payload-database-config";
 import { resolvePayloadEmailAdapter } from "./src/cms/payload-runtime-integrations";
+import { keepOneConnectionForReads } from "./src/cms/payload-save-queue";
 import { resolvePayloadSchemaPush } from "./src/cms/payload-schema-push";
 import { resolvePayloadSecret } from "./src/cms/payload-secret";
 import {
@@ -70,7 +71,10 @@ const guardedDatabaseAdapter: typeof postgresDatabaseAdapter = {
   init: (args) => {
     assertPayloadDatabaseConfiguration(payloadDatabaseConfig);
 
-    return postgresDatabaseAdapter.init(args);
+    return keepOneConnectionForReads(
+      postgresDatabaseAdapter.init(args),
+      payloadDatabaseConfig.pool,
+    );
   },
 };
 

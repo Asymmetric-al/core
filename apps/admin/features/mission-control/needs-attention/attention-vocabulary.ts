@@ -49,6 +49,9 @@ export function attentionUrgency(value: string): AttentionPresentation {
 
 export const FOLLOW_UP_NOT_LINKED = "Not linked to a gift or donor yet";
 
+export const MORE_FOLLOW_UPS_OPEN =
+  "More follow-ups are open than are listed here. The most urgent and the oldest waiting receipts are listed first; others appear as these are resolved.";
+
 const DESTINATION_LINKS: Record<
   MissionControlAttentionDestination,
   { href: string; label: string }

@@ -46,6 +46,7 @@
     "unit/acceptance/issue-2555",
     "unit/acceptance/issue-2557",
     "unit/acceptance/issue-2259",
+    "unit/acceptance/issue-2559",
     "unit/acceptance/issue-2561",
     "unit/acceptance/issue-2570",
     "unit/acceptance/issue-2556",
@@ -71,7 +72,6 @@
     "unit/scripts/check-domain-cutover.test.ts",
     "unit/scripts/dashboard-http-fixture.test.ts",
     "unit/supabase/**",
-    "unit/ui/**",
-    "unit/scripts/factory-*.ts"
+    "unit/ui/**"
   ]
 }

@@ -42,7 +42,8 @@ const IMPORT_JOB = "20270357352550_al2557_import_job.sql";
 const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
 const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
 const FIRE_TIME = "20270357364200_al2259_fire_time_assignment.sql";
-const RETENTION_SWEEP = "20270357380000_al2555_retention_sweep.sql";
+const COLUMN_OVERRIDES = "20270357364400_al2559_column_overrides.sql";
+const RETENTION_SWEEP = "20270357364610_al2555_retention_sweep.sql";
 const LEGAL_HOLD = "20270357381000_al2555_legal_hold.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
@@ -1390,6 +1391,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       const before = await definition();
       await db.query(batch(`rollback_${LEGAL_HOLD}`));
       await db.query(batch(`rollback_${RETENTION_SWEEP}`));
+      await db.query(batch(`rollback_${COLUMN_OVERRIDES}`));
       await db.query(batch(`rollback_${FIRE_TIME}`));
       await db.query(batch(`rollback_${HELD_ROWS}`));
       await db.query(batch(`rollback_${REVIEW_PLAN}`));
@@ -1429,6 +1431,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(REVIEW_PLAN));
       await db.query(batch(HELD_ROWS));
       await db.query(batch(FIRE_TIME));
+      await db.query(batch(COLUMN_OVERRIDES));
       await db.query(batch(RETENTION_SWEEP));
       await db.query(batch(LEGAL_HOLD));
       await db.query("reset search_path");

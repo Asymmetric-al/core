@@ -66,6 +66,7 @@ const attentionItemsSchema = z.array(
 const attentionSchema: z.ZodType<{
   groups: MissionControlNeedsAttentionGroup[];
   items: MissionControlNeedsAttentionItem[];
+  hasMore?: boolean | undefined;
 }> = z.looseObject({
   groups: z.array(
     z.looseObject({
@@ -77,6 +78,7 @@ const attentionSchema: z.ZodType<{
     }),
   ),
   items: attentionItemsSchema,
+  hasMore: z.boolean().optional(),
 });
 
 export const MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY = [
