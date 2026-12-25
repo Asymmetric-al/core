@@ -5,7 +5,7 @@
 -- blocking event writes; the drop first clears an invalid index that an interrupted
 -- build left, so a fresh dispatch builds it again (docs/ops/release-job.md, step
 -- Migrate). Never mark this version applied while the index has indisvalid = false.
--- Down: rollback_20270357391100_al1080_payout_event_index.sql
+-- Down: rollback_20270357364380_al1080_payout_event_index.sql
 
 DROP INDEX CONCURRENTLY IF EXISTS public.stripe_connect_events_payout_idx;
 CREATE INDEX CONCURRENTLY stripe_connect_events_payout_idx
