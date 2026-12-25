@@ -1,4 +1,4 @@
--- Rollback of 20270357380000_al2555_retention_sweep.sql.
+-- Rollback of 20270357364610_al2555_retention_sweep.sql.
 -- It refuses while a setting, a run or a finding is recorded: dropping the tables would lose the trail,
 -- and a pause would be forgotten. Stop the dispatch recovery scan of the application first; without
 -- these functions it only reports that the sweep could not be requested.

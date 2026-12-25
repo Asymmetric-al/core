@@ -11,7 +11,7 @@ import {
 import { expectRealstackStep } from "../shared/realstack-step";
 import { WITHOUT_A_SOURCE } from "./artifact-tables";
 
-const NAME = "20270357380000_al2555_retention_sweep.sql";
+const NAME = "20270357364610_al2555_retention_sweep.sql";
 const OPERATIONS = `${DOMAIN}retention-operations.ts`;
 const SCRIPT = "scripts/platform/imports-switches.ts";
 const FOLDER = "tests/unit/acceptance/issue-2555";

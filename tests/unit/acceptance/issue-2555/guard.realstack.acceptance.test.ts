@@ -38,7 +38,7 @@ import {
 } from "./sweep-world";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const NAME = "20270357380000_al2555_retention_sweep.sql";
+const NAME = "20270357364610_al2555_retention_sweep.sql";
 
 const TABLES = [
   "sweep_settings",
