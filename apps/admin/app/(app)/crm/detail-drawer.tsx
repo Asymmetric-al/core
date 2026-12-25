@@ -1000,7 +1000,7 @@ export function RecordDrawer({
       title: activity.title,
     }));
 
-  const timeline = entries.toSorted(
+  const timeline = [...entries].sort(
     (left, right) =>
       crmDateOrder(right.occurredAt) - crmDateOrder(left.occurredAt),
   );
