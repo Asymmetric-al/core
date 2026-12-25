@@ -6,7 +6,7 @@ import type { Client } from "pg";
 import { createFakeSupabaseClient } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { postgrestOverPg } from "../issue-2671/postgrest-over-pg";
 import { readRow, readRowId, readText } from "./postgres-result";
-import { enterAs, feeFund, role } from "./wp8a-rest1-harness";
+import { feeFund, role } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
 
 const BALANCE =
@@ -184,16 +184,15 @@ export function givingKit(db: Client) {
     count: number,
     firstCents: number,
     dateSql: string,
-    donations: readonly string[] = [],
   ) {
     await role(db, null);
 
     const posted = await db.query(
       `WITH gifts AS (
          INSERT INTO public.posted_gifts(tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,
-           amount,currency,gift_date,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode,donation_id)
+           amount,currency,gift_date,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
          SELECT $1,gen_random_uuid()::text,'manual',$2,$3,$5::bigint + n * 3,'usd',${dateSql},
-           'issuer_tax_id_missing','issuer_tax_id_missing','human',($7::uuid[])[n + 1]
+           'issuer_tax_id_missing','issuer_tax_id_missing','human'
            FROM generate_series(0,$6::int - 1) AS n RETURNING id, amount
        ), lines AS (
          INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount)
@@ -201,48 +200,13 @@ export function givingKit(db: Client) {
          RETURNING posted_gift_id
        )
        SELECT id::text AS id FROM gifts`,
-      [
-        side.tenant,
-        giver,
-        side.entity,
-        side.fund,
-        firstCents,
-        count,
-        donations,
-      ],
+      [side.tenant, giver, side.entity, side.fund, firstCents, count],
     );
 
     await db.query(`SET CONSTRAINTS ${BALANCE} IMMEDIATE`);
     await db.query(`SET CONSTRAINTS ${BALANCE} DEFERRED`);
 
     return posted.rows.map((row) => readRowId(row));
-  }
-
-  async function postDonatedGifts(
-    side: Side,
-    giver: string,
-    count: number,
-    firstCents: number,
-    dateSql: string,
-  ) {
-    await enterAs(db, "tenant_guard", side.tenant);
-
-    const donated = await db.query(
-      `INSERT INTO public.donations(tenant_id,legal_entity_id,payment_account_binding_id,
-         provider_account_ref,livemode,amount,currency)
-       SELECT $1,$2,$3,$4,false,$5::bigint + n * 3,'usd' FROM generate_series(0,$6::int - 1) AS n
-       RETURNING id::text AS id`,
-      [side.tenant, side.entity, side.binding, side.account, firstCents, count],
-    );
-
-    return await postGifts(
-      side,
-      giver,
-      count,
-      firstCents,
-      dateSql,
-      donated.rows.map((row) => readRowId(row)),
-    );
   }
 
   async function book(giftId: string, kind: string, cents: number, line = 0) {
@@ -459,7 +423,6 @@ export function givingKit(db: Client) {
     giftAt,
     legacyGift,
     moveFund,
-    postDonatedGifts,
     postGifts,
     refund,
     reinstate,
