@@ -340,6 +340,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       fund_id: rows.get("closed fund")?.id,
       missionary_id: null,
       version: 1,
+      support_assignment_id: rows.get("private.field_support_assignments")?.id,
       effective_from: "-infinity",
       command_line: 1,
     }),
