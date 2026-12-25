@@ -1,0 +1,170 @@
+import { PAGE_SIZES } from "@asym/api/admin/imports-migration/import-list-answer";
+import type {
+  ListAnswer,
+  ListedImport,
+} from "@asym/api/admin/imports-migration/import-list-answer";
+import { LIST_WORDS } from "@asym/api/admin/imports-migration/import-list-words";
+import { DATA_TOOLS_WORDS } from "@asym/api/admin/imports-migration/data-tools-words";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
+import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
+import { Item, ItemContent, ItemTitle } from "@asym/ui/components/shadcn/item";
+import { useId } from "react";
+import type { ReactNode } from "react";
+
+import { StatusBadge } from "../import-page/status-badge";
+import { IMPORTS_ADDRESS, SWITCH_ADDRESS } from "../tabs";
+import type { Turn } from "./list-address";
+
+const inEnglish = (count: number) => count.toLocaleString("en-US");
+
+function ImportLink({ listed }: { listed: ListedImport }) {
+  return (
+    <Link
+      href={
+        listed.kind.code === "switch_run"
+          ? SWITCH_ADDRESS
+          : `${IMPORTS_ADDRESS}/${listed.id}`
+      }
+      className="font-medium underline underline-offset-4 wrap-anywhere"
+    >
+      {listed.name}
+    </Link>
+  );
+}
+
+function Outcomes({ outcomes }: Pick<ListedImport, "outcomes">) {
+  if (outcomes.length === 0) {
+    return LIST_WORDS.noOutcomes;
+  }
+
+  return (
+    <ul className="flex flex-col gap-1">
+      {outcomes.map(({ code, label, count }) => (
+        <li key={code}>{`${label}: ${inEnglish(count)}`}</li>
+      ))}
+    </ul>
+  );
+}
+
+const DETAILS: readonly {
+  readonly id: string;
+  readonly label: string;
+  readonly show: (listed: ListedImport) => ReactNode;
+}[] = [
+  { id: "kind", label: LIST_WORDS.kind, show: ({ kind }) => kind.label },
+  {
+    id: "status",
+    label: LIST_WORDS.status,
+    show: ({ status }) => <StatusBadge status={status} />,
+  },
+  {
+    id: "startedBy",
+    label: LIST_WORDS.startedBy,
+    show: ({ startedBy }) => startedBy,
+  },
+  { id: "when", label: LIST_WORDS.when, show: ({ when }) => when },
+  {
+    id: "rows",
+    label: LIST_WORDS.rows,
+    show: ({ rows }) =>
+      rows === null ? LIST_WORDS.notCounted : inEnglish(rows),
+  },
+  {
+    id: "outcomes",
+    label: LIST_WORDS.outcomes,
+    show: ({ outcomes }) => <Outcomes outcomes={outcomes} />,
+  },
+  {
+    id: "reversalDeadline",
+    label: LIST_WORDS.reversalDeadline,
+    show: ({ reversalDeadline }) => reversalDeadline ?? LIST_WORDS.noDeadline,
+  },
+];
+
+const COLUMNS: ColumnDef<ListedImport>[] = [
+  {
+    id: "name",
+    header: LIST_WORDS.name,
+    cell: ({ row }) => (
+      <div className="min-w-40 whitespace-normal">
+        <ImportLink listed={row.original} />
+      </div>
+    ),
+  },
+  ...DETAILS.map(({ id, label, show }): ColumnDef<ListedImport> => ({
+    id,
+    header: label,
+    cell: ({ row }) => (
+      <div className="min-w-24 whitespace-normal wrap-break-word">
+        {show(row.original)}
+      </div>
+    ),
+  })),
+];
+
+function ImportCard({ listed }: { listed: ListedImport }) {
+  const name = useId();
+
+  return (
+    <Item
+      variant="outline"
+      size="sm"
+      aria-labelledby={name}
+      render={<article />}
+    >
+      <ItemContent className="min-w-0 gap-3">
+        <ItemTitle id={name} className="max-w-full">
+          <ImportLink listed={listed} />
+        </ItemTitle>
+        <dl className="grid gap-x-4 gap-y-3 text-sm sm:grid-cols-2">
+          {DETAILS.map(({ id, label, show }) => (
+            <div key={id} className="min-w-0">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="wrap-anywhere">{show(listed)}</dd>
+            </div>
+          ))}
+        </dl>
+      </ItemContent>
+    </Item>
+  );
+}
+
+export function ImportsTable({
+  list: { imports, total, page, pageSize },
+  onTurn,
+}: {
+  list: ListAnswer;
+  onTurn: (next: Turn) => void;
+}) {
+  return (
+    <DataTableResponsive
+      columns={COLUMNS}
+      data={imports}
+      label={DATA_TOOLS_WORDS.imports}
+      rowCount={total}
+      getRowId={({ id }) => id}
+      state={{ pagination: { pageIndex: page - 1, pageSize } }}
+      onPaginationChange={(next) => {
+        onTurn(
+          next.pageSize === pageSize
+            ? { page: next.pageIndex + 1 }
+            : { page: 1, size: next.pageSize },
+        );
+      }}
+      mobileCardConfig={{
+        renderCard: ({ original }) => <ImportCard listed={original} />,
+      }}
+      config={{
+        manualPagination: true,
+        enablePagination: total > PAGE_SIZES[0],
+        enableRowSelection: false,
+        enableColumnVisibility: false,
+        enableSorting: false,
+        enableFilters: false,
+        enableKeyboardNavigation: false,
+        enableViewToggle: false,
+      }}
+    />
+  );
+}

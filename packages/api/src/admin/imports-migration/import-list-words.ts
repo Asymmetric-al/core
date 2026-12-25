@@ -36,6 +36,8 @@ export const LIST_WORDS = {
   statusNotKnown: "Status not known",
   loading: "Loading your imports…",
   notLoaded: "We couldn't load your imports.",
+  noListAccess:
+    "You can start an import, but you don't have access to the list of imports.",
   noMatch: "No import matches these filters.",
   noMatchNextStep: "Clear the filters to see every import.",
   empty: "Your ministry has no imports yet.",

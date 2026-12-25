@@ -1,0 +1,499 @@
+// @vitest-environment jsdom
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { NewImport } from "../../../../apps/admin/features/data-tools/import-page/new-import";
+import { ImportsList } from "../../../../apps/admin/features/data-tools/imports-list/imports-list";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import type { ListAnswer } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
+const PERSON = "11111111-1111-4111-8111-111111111111";
+
+const ROW: ListAnswer["imports"][number] = {
+  id: ID,
+  name: "People import, 4 Nov 2026, 10:42",
+  kind: { code: "people_import", label: "People import" },
+  status: { code: "needs_attention", label: "Needs attention" },
+  startedBy: "Ana Reyes",
+  when: "4 Nov 2026, 10:42 Indochina Time",
+  rows: 1200,
+  outcomes: [
+    { code: "added", label: "Added", count: 1197 },
+    { code: "not_added", label: "Not added", count: 3 },
+  ],
+  reversalDeadline: "4 Dec 2026, 10:42 Indochina Time",
+};
+
+const LIST: ListAnswer = {
+  any: true,
+  total: 1,
+  page: 1,
+  pageSize: 20,
+  imports: [ROW],
+  filters: {
+    kinds: [{ value: "people_import", label: "People import" }],
+    statuses: [{ value: "needs_attention", label: "Needs attention" }],
+    people: [{ value: PERSON, label: "Ana Reyes" }],
+  },
+  offered: [],
+};
+
+const EMPTY: ListAnswer = {
+  ...LIST,
+  any: false,
+  total: 0,
+  imports: [],
+  filters: { kinds: [], statuses: [], people: [] },
+};
+
+type Reply = (address: URL) => Response | Promise<Response>;
+
+const ROUTER = {
+  bfcacheId: "",
+  back: vi.fn<() => void>(),
+  forward: vi.fn<() => void>(),
+  refresh: vi.fn<() => void>(),
+  push: vi.fn<() => void>(),
+  replace: vi.fn<() => void>(),
+  prefetch: vi.fn<() => void>(),
+};
+
+let reply: Reply;
+let asked: string[];
+let addresses: string[];
+let spoken: string[];
+let observer: MutationObserver;
+
+const pass = async (ms = 100) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+const open = async (address = "", page: ReactNode = <ImportsList />) => {
+  render(
+    <NuqsTestingAdapter
+      searchParams={address}
+      hasMemory
+      onUrlUpdate={({ queryString }) => {
+        addresses.push(queryString);
+      }}
+    >
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <AppRouterContext value={ROUTER}>{page}</AppRouterContext>
+      </QueryClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  await pass();
+};
+
+const narrow = (yes: boolean) => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: yes && query.includes("max-width"),
+    media: query,
+    addEventListener: () => null,
+    removeEventListener: () => null,
+    addListener: () => null,
+    removeListener: () => null,
+    dispatchEvent: () => false,
+    onchange: null,
+  }));
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  narrow(false);
+  asked = [];
+  addresses = [];
+  spoken = [];
+  reply = () => Response.json(LIST);
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (input) => {
+      const address = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://localhost",
+      );
+
+      asked.push(`${address.pathname}${address.search}`);
+
+      return await reply(address);
+    }),
+  );
+
+  observer = new MutationObserver((changes) => {
+    for (const { target, addedNodes } of changes) {
+      const live =
+        target instanceof Element ? target : (target.parentElement ?? null);
+
+      if (live?.closest("[aria-live]") && addedNodes.length > 0) {
+        spoken.push(live.textContent);
+      }
+    }
+  });
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+});
+
+afterEach(async () => {
+  await pass(5000);
+  observer.disconnect();
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("the Imports list page", () => {
+  it("shows every column of an import, with the way back to it", async () => {
+    await open();
+
+    const table = screen.getByRole("table", { name: "Imports" });
+
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map(({ textContent }) => textContent),
+    ).toEqual([
+      "Name",
+      "Kind",
+      "Status",
+      "Started by",
+      "When",
+      "Rows",
+      "Outcome counts",
+      "Reversal deadline",
+    ]);
+    expect(
+      within(table).getByRole("link", { name: ROW.name }).getAttribute("href"),
+    ).toMatch(new RegExp(`/data-tools/imports/${ID}$`));
+
+    for (const words of [
+      "People import",
+      "Needs attention",
+      "Ana Reyes",
+      ROW.when,
+      "1,200",
+      "Added: 1,197",
+      "Not added: 3",
+      ROW.reversalDeadline ?? "",
+    ]) {
+      expect(within(table).getByText(words)).toBeTruthy();
+    }
+  });
+
+  it("shows every column on a narrow screen too", async () => {
+    narrow(true);
+    await open();
+
+    expect(screen.queryByRole("table")).toBeNull();
+    const card = screen.getByRole("article", { name: ROW.name });
+    expect(within(card).getByRole("link", { name: ROW.name })).toBeTruthy();
+    expect(
+      screen.getAllByRole("term").map(({ textContent }) => textContent),
+    ).toEqual([
+      "Kind",
+      "Status",
+      "Started by",
+      "When",
+      "Rows",
+      "Outcome counts",
+      "Reversal deadline",
+    ]);
+  });
+
+  it("shows a status it doesn't know instead of failing", async () => {
+    reply = () =>
+      Response.json({
+        ...LIST,
+        imports: [
+          { ...ROW, status: { code: "unheard_of", label: "Status not known" } },
+        ],
+      });
+    await open();
+
+    expect(screen.getByText("Status not known")).toBeTruthy();
+  });
+
+  it("leads a Switch run to the Switch", async () => {
+    reply = () =>
+      Response.json({
+        ...LIST,
+        imports: [
+          { ...ROW, kind: { code: "switch_run", label: "Switch run" } },
+        ],
+      });
+    await open();
+
+    expect(
+      screen.getByRole("link", { name: ROW.name }).getAttribute("href"),
+    ).toMatch(/\/data-tools\/switch$/);
+  });
+
+  it("puts Needs attention first, and names every filter", async () => {
+    await open();
+
+    const filters = screen.getByRole("group", { name: "Filter imports" });
+
+    expect(within(filters).getAllByRole("button")[0]?.textContent).toBe(
+      "Needs attention",
+    );
+
+    for (const name of ["Kind", "Status", "Started by"]) {
+      expect(within(filters).getByRole("combobox", { name })).toBeTruthy();
+    }
+
+    for (const name of ["Started on or after", "Started on or before"]) {
+      expect(within(filters).getByLabelText(name)).toBeTruthy();
+    }
+  });
+
+  it("keeps a filter in the address, goes back to page 1 and asks the server", async () => {
+    await open("?page=2&kind=people_import");
+    expect(asked).toEqual([
+      "/api/admin/data-tools/imports?kind=people_import&page=2",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention" }));
+    await pass();
+
+    expect(addresses.at(-1)).toBe("?kind=people_import&attention=yes");
+    expect(asked.at(-1)).toMatch(/attention=yes/);
+    expect(asked.at(-1)).not.toMatch(/page=/);
+    expect(
+      screen
+        .getByRole("button", { name: "Needs attention" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("asks for a date only when it is whole", async () => {
+    await open();
+    const from = screen.getByLabelText("Started on or after");
+
+    fireEvent.change(from, { target: { value: "0002-11-04" } });
+    await pass();
+    expect(asked).toHaveLength(1);
+
+    fireEvent.change(from, { target: { value: "2026-11-04" } });
+    await pass();
+    expect(asked.at(-1)).toMatch(/from=2026-11-04/);
+
+    fireEvent.change(from, { target: { value: "" } });
+    await pass();
+    expect(addresses.at(-1)).toBe("");
+  });
+
+  it("says that no import matches, and clears the filters", async () => {
+    reply = ({ search }) =>
+      Response.json(
+        search.includes("status") ? { ...LIST, total: 0, imports: [] } : LIST,
+      );
+    await open("?status=done");
+
+    expect(
+      screen.getByRole("heading", { name: "No import matches these filters." }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", {
+        name: "Your ministry has no imports yet.",
+      }),
+    ).toBeNull();
+
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Clear filters" })[0] ??
+        document.body,
+    );
+    await pass();
+
+    expect(addresses.at(-1)).toBe("");
+    expect(screen.getByRole("link", { name: ROW.name })).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("1 import");
+  });
+
+  it("explains both kinds when there are no imports, without an action for a View holder", async () => {
+    reply = () => Response.json(EMPTY);
+    await open();
+
+    expect(
+      screen.getByRole("heading", {
+        name: "Your ministry has no imports yet.",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText(/adds new people from a file/)).toBeTruthy();
+    expect(screen.getByText(/records gifts/)).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", {
+        name: "No import matches these filters.",
+      }),
+    ).toBeNull();
+    expect(screen.queryByRole("group", { name: "Filter imports" })).toBeNull();
+    expect(screen.queryAllByRole("link")).toEqual([]);
+    expect(screen.queryAllByRole("button")).toEqual([]);
+  });
+
+  it("starts only a kind that was offered", async () => {
+    reply = () =>
+      Response.json({
+        ...EMPTY,
+        offered: [{ kind: "people_import", label: "People import" }],
+      });
+    await open();
+
+    const links = screen.getAllByRole("link");
+
+    expect(links.map(({ textContent }) => textContent)).toEqual([
+      "Start a People import",
+    ]);
+    expect(links[0]?.getAttribute("href")).toMatch(
+      /\/data-tools\/imports\/new\?kind=people_import$/,
+    );
+  });
+
+  it("shows no rows of the last answer while another is on its way", async () => {
+    const { promise: next, resolve: finish } =
+      Promise.withResolvers<Response>();
+
+    await open();
+    reply = async () => await next;
+
+    const attention = screen.getByRole("button", { name: "Needs attention" });
+    attention.focus();
+    fireEvent.click(attention);
+    await pass();
+
+    expect(screen.queryByText(ROW.name)).toBeNull();
+    expect(screen.getByText("Loading your imports…")).toBeTruthy();
+    expect(document.activeElement).toBe(attention);
+
+    finish(Response.json(LIST));
+    await pass();
+    expect(screen.getByText(ROW.name)).toBeTruthy();
+  });
+
+  it("keeps nothing on screen once access has ended", async () => {
+    await open();
+
+    const { reason, nextStep, status } = OUTCOMES.access_refused;
+    reply = () =>
+      Response.json(
+        { error: reason, code: "access_refused", nextStep },
+        { status },
+      );
+
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention" }));
+    await pass();
+
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(screen.queryByText(ROW.name)).toBeNull();
+    expect(screen.queryByText("Ana Reyes")).toBeNull();
+  });
+
+  it("offers to try again after a failure", async () => {
+    reply = () => new Response("", { status: 500 });
+    await open();
+    expect(screen.getByText("We couldn't load your imports.")).toBeTruthy();
+
+    reply = () => Response.json(LIST);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await pass();
+
+    expect(screen.getByText(ROW.name)).toBeTruthy();
+  });
+
+  it("says the number of imports once for each change, also when it stays the same", async () => {
+    await open();
+    await pass(2000);
+    const before = spoken.filter((words) => words.includes("1 import"));
+    expect(before).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention" }));
+    await pass(3000);
+
+    expect(spoken.filter((words) => words.includes("1 import"))).toHaveLength(
+      2,
+    );
+  });
+
+  it("moves through the pages on the server", async () => {
+    reply = ({ searchParams }) =>
+      Response.json({
+        ...LIST,
+        total: 45,
+        page: Number(searchParams.get("page") ?? 1),
+        pageSize: Number(searchParams.get("size") ?? 20),
+      });
+    await open();
+    expect(screen.getByText("Page 1 of 3")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+    await pass();
+
+    expect(addresses.at(-1)).toBe("?page=2");
+    expect(screen.getByText("Page 2 of 3")).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("45 imports");
+  });
+});
+
+describe("New import, opened from the empty list", () => {
+  beforeEach(() => {
+    reply = () =>
+      Response.json({
+        kinds: [{ kind: "people_import", label: "People import" }],
+      });
+  });
+
+  it("has the kind of the link already chosen", async () => {
+    await open("?kind=people_import", <NewImport />);
+
+    expect(
+      screen
+        .getByRole("radio", { name: "People import" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  it.each(["", "?kind=gift_file"])(
+    "chooses nothing for a kind that isn't offered (%s)",
+    async (address) => {
+      await open(address, <NewImport />);
+
+      expect(
+        screen
+          .getByRole("radio", { name: "People import" })
+          .getAttribute("aria-checked"),
+      ).toBe("false");
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start this import" }),
+      );
+      expect(screen.getByText("Choose what you want to import.")).toBeTruthy();
+      expect(asked).toEqual(["/api/admin/data-tools/import-kinds"]);
+    },
+  );
+});
