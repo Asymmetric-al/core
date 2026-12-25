@@ -17,6 +17,7 @@ import {
   seedTwoTenants,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side } from "../issue-2681/wp8a-rest2a-harness";
+import { readRow, readRows } from "../issue-2681/postgres-result";
 import {
   DAY,
   FAIL,
@@ -755,6 +756,62 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         ).rejects.toMatchObject({ code: "42501" });
         await db.query("ROLLBACK TO SAVEPOINT caller");
       }
+    });
+
+    it("lets only the service role run a command, and writes to the evidence tables alone", async () => {
+      const commands = await db.query(
+        `SELECT p.oid::regprocedure::text AS command,
+                array_agg(DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC'
+                  ELSE a.grantee::regrole::text END) FILTER (WHERE a.grantee <> p.proowner)
+                  AS grantees
+           FROM pg_catalog.pg_proc AS p
+           CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) AS a
+          WHERE p.pronamespace IN ('public'::regnamespace, 'tenant_guard'::regnamespace)
+            AND p.proname IN ('settlement_due_work', 'start_settlement_read',
+              'record_settlement_page', 'record_settlement_failure')
+          GROUP BY p.oid`,
+      );
+
+      expect(commands.rows).toHaveLength(7);
+      expect(
+        commands.rows.every(
+          (row: unknown) =>
+            JSON.stringify(readRow(row).grantees) === '["service_role"]',
+        ),
+      ).toBe(true);
+
+      const written = async () => {
+        await role(db, null);
+
+        const { rows } = await db.query(
+          `SELECT schemaname || '.' || relname AS name,
+                  (n_tup_ins + n_tup_upd + n_tup_del)::int AS rows
+             FROM pg_catalog.pg_stat_xact_user_tables`,
+        );
+
+        return new Map(
+          readRows(rows).map((row) => [row.name, row.rows] as const),
+        );
+      };
+
+      const before = await written();
+      await readAll(db, id, A.account, {
+        components: items(3),
+        payouts: [payout()],
+      });
+      const failed = await start(db, id);
+      await said(db, FAIL, [id, failed.ticket, "read_failed"]);
+      const after = await written();
+
+      expect(
+        [...after]
+          .flatMap(([name, rows]) => (rows === before.get(name) ? [] : [name]))
+          .toSorted(),
+      ).toStrictEqual([
+        "private.processor_payouts",
+        "private.settlement_accounts",
+        "private.settlement_components",
+      ]);
     });
 
     it("classes only the pairs the provider prints and answers nothing for the rest", async () => {

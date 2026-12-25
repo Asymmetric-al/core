@@ -231,7 +231,7 @@ class SettlementScheduleFailedError extends Error {
 }
 
 export async function settlementScheduleHandler(
-  enabled: boolean = serverEnv.SETTLEMENT_EVIDENCE_ENABLED,
+  enabled = String(serverEnv.SETTLEMENT_EVIDENCE_ENABLED) === "true",
   run: () => Promise<SettlementRun> = runWithAdminClient,
 ): Promise<SettlementRun | { enabled: false }> {
   if (!enabled) {
