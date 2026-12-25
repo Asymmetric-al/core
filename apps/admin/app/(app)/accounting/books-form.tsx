@@ -147,7 +147,11 @@ export function TickBox({
   children: ReactNode;
 }) {
   return (
-    <Field orientation="horizontal" data-invalid={problem !== undefined}>
+    <Field
+      orientation="horizontal"
+      data-disabled={disabled}
+      data-invalid={problem !== undefined}
+    >
       <Checkbox
         id={id}
         checked={checked}
