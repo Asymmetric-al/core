@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 
+import { authMailPorts } from "../../scripts/e2e/auth-mail-ports.mjs";
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
   createPerson,
@@ -19,8 +20,14 @@ const runTag = randomUUID().slice(0, 6);
 const screenshots = process.env.E2E_FIELD_ACCOUNTS_SCREENSHOT_DIR;
 const API = "/api/admin/field-accounts";
 const SUPPORT_ASSIGNMENTS = `${API}/support-assignments`;
+const PEOPLE = `${API}/people`;
+const OWN_SUPPORT = "/api/missionary/support";
+const missionaryURL = `http://localhost:${authMailPorts().missionary}`;
+const OWN_NOT_STARTED = "Your support account hasn’t started yet";
 
 const TABLES = [
+  "field_support_participant_ends",
+  "field_support_participants",
   "field_accounts",
   "field_support_assignments",
   "field_account_default_currencies",
@@ -29,6 +36,9 @@ const TABLES = [
 const NOT_STARTED = "Field Accounts haven’t started yet";
 let finance: Person | null = null;
 let development: Person | null = null;
+let missionary: Person | null = null;
+let outsider: Person | null = null;
+const workerId = randomUUID();
 
 async function signInPerson(page: Page, person: Person | null) {
   if (!person) {
@@ -36,6 +46,23 @@ async function signInPerson(page: Page, person: Person | null) {
   }
 
   await signIn(page, person.email, person.password);
+}
+
+async function confirmIdentity(page: Page, person: Person | null) {
+  const prompt = page.getByRole("dialog", { name: "Confirm your identity" });
+  await expect(prompt.getByLabel("Current password")).toBeFocused();
+  await page.keyboard.type(person?.password ?? "");
+  await page.keyboard.press("Enter");
+
+  const done = page
+    .getByRole("dialog", { name: "Identity confirmed" })
+    .getByRole("button", { name: "Done" });
+
+  await expect(done).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(done).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(done).toBeHidden();
 }
 
 async function capture(page: Page, name: string) {
@@ -71,6 +98,10 @@ async function removeSupportAssignments() {
 
   await withOwner(env, async (db) => {
     await db.query("begin");
+    await db.query(
+      "delete from authz.assignment_support_grants where tenant_id = $1",
+      [DEMO],
+    );
 
     for (const table of TABLES) {
       await db.query(
@@ -88,7 +119,72 @@ async function removeSupportAssignments() {
   });
 }
 
-async function expectFitsAndAccessible(page: Page) {
+async function addWorker(person: Person) {
+  if (!env) {
+    throw new Error("The Field Accounts journey needs the local stack");
+  }
+
+  await withOwner(env, async (db) => {
+    await db.query("begin");
+    await db.query(
+      `with party as (
+         insert into public.parties (id, tenant_id, display_name)
+         values ($1, $2, $4) returning id)
+       insert into public.missionaries (id, tenant_id, profile_id, location, legal_entity_id, party_id)
+       select $1, tenant_id, $3, 'Lisbon', id, (select id from party)
+         from public.legal_entities where tenant_id = $2`,
+      [workerId, DEMO, person.userId, person.name],
+    );
+    await db.query(
+      `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
+       values ($1, $2, $3, 'profile_backfill')`,
+      [DEMO, person.userId, workerId],
+    );
+    await db.query("commit");
+  });
+}
+
+async function removeWorker() {
+  if (!env?.dbUrl) {
+    return;
+  }
+
+  await withOwner(env, async (db) => {
+    await db.query("delete from public.account_links where party_id = $1", [
+      workerId,
+    ]);
+    await db.query("delete from public.missionaries where id = $1", [workerId]);
+    await db.query("delete from public.parties where id = $1", [workerId]);
+  });
+}
+
+async function warmUpSignedIn(
+  browser: Browser,
+  baseURL: string,
+  person: Person,
+  path: string,
+) {
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  await signInPerson(page, person);
+  await page.goto(path, { timeout: 300_000 });
+  await context.close();
+}
+
+async function openMissionary(browser: Browser, person: Person | null) {
+  const context = await browser.newContext({
+    baseURL: missionaryURL,
+    viewport: { width: 1280, height: 900 },
+    reducedMotion: "reduce",
+  });
+
+  const page = await context.newPage();
+  await signInPerson(page, person);
+
+  return page;
+}
+
+async function expectFitsAndAccessible(page: Page, scope = "main") {
   expect(
     await page.evaluate(
       () =>
@@ -107,18 +203,31 @@ async function expectFitsAndAccessible(page: Page) {
 
   expect(cutOff).toEqual([]);
 
+  const window = page.viewportSize() ?? { width: 1280, height: 900 };
+
+  const pageHeight = await page.evaluate(
+    () => document.documentElement.scrollHeight,
+  );
+
+  await page.setViewportSize({
+    width: window.width,
+    height: Math.max(window.height, pageHeight),
+  });
+
   const { violations } = await new AxeBuilder({ page })
-    .include("main")
+    .include(scope)
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
 
+  await page.setViewportSize(window);
   expect(violations).toEqual([]);
 }
 
-test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Control", () => {
+test.describe("AL-1134, AL-1136 and AL-1137: the Field Accounts doorway in Mission Control", () => {
   test.describe.configure({ mode: "serial" });
 
-  test.beforeAll(async () => {
+  test.beforeAll(async ({ browser }) => {
+    test.setTimeout(1_500_000);
     test.skip(
       test.info().project.name !== "auth-mail-admin",
       "Real local admin sessions only.",
@@ -136,6 +245,13 @@ test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Contro
     development = await createPerson(env, `field-dev-${runTag}`, [
       { role: "staff", tenantId: DEMO, staffRole: "development", admin: false },
     ]);
+    missionary = await createPerson(env, `support-${runTag}`, [
+      { role: "missionary", tenantId: DEMO },
+    ]);
+    outsider = await createPerson(env, `outside-${runTag}`, [
+      { role: "missionary", tenantId: DEMO },
+    ]);
+    await addWorker(missionary);
     await removeSupportAssignments();
     await warmUpRoutes(baseURL, [
       "/login",
@@ -143,7 +259,21 @@ test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Contro
       `/${DEMO}/field-accounts`,
       API,
       SUPPORT_ASSIGNMENTS,
+      PEOPLE,
     ]);
+    await warmUpRoutes(missionaryURL, [
+      "/login",
+      `/${DEMO}`,
+      `/${DEMO}/support`,
+      OWN_SUPPORT,
+    ]);
+    await warmUpSignedIn(browser, baseURL, finance, `/${DEMO}/field-accounts`);
+    await warmUpSignedIn(
+      browser,
+      missionaryURL,
+      missionary,
+      `/${DEMO}/support`,
+    );
   });
 
   test.afterAll(async () => {
@@ -152,6 +282,9 @@ test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Contro
     }
 
     await removeSupportAssignments();
+    await removeWorker();
+    await deletePerson(env, missionary);
+    await deletePerson(env, outsider);
     await deletePerson(env, finance);
     await deletePerson(env, development);
   });
@@ -352,6 +485,199 @@ test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Contro
     await expect(main.getByRole("listitem")).toHaveCount(1);
   });
 
+  test("finance adds a person by keyboard alone at 320 pixels", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/field-accounts`);
+
+    const main = page.getByRole("main");
+    const opener = main.getByRole("button", { name: /^People & access/u });
+    const label = await main.getByText("Field account in USD").boundingBox();
+    const action = await opener.boundingBox();
+    expect(action?.y).toBeGreaterThan(label?.y ?? Infinity);
+    expect(label?.width).toBeGreaterThan(200);
+    await opener.focus();
+    await page.keyboard.press("Enter");
+
+    const panel = main.getByRole("region", { name: /^People & access/u });
+    await expect(panel.getByText("Nobody has been added yet")).toBeVisible();
+    await panel.getByRole("button", { name: "Add a person" }).focus();
+    await page.keyboard.press("Enter");
+
+    const form = panel.getByRole("form", { name: "Add a person" });
+    await expect(
+      form.getByRole("heading", { name: "Add a person" }),
+    ).toBeFocused();
+
+    const picker = form.getByRole("combobox", { name: "Missionary" });
+    await expect(picker).toContainText("Choose a missionary");
+    await page.keyboard.press("Tab");
+    await expect(picker).toBeFocused();
+    await page.keyboard.press("Enter");
+
+    const option = page.getByRole("option", { name: missionary?.name });
+    await expect(option).toBeVisible();
+    await page.keyboard.type(missionary?.name ?? "");
+    await expect(page.getByRole("option")).toHaveCount(1);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(picker).toContainText(missionary?.name ?? "");
+    await expect(picker).toBeFocused();
+    await page.keyboard.press("Tab");
+
+    const associated = form.getByRole("checkbox", {
+      name: "Associated with this support balance",
+    });
+
+    await expect(associated).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(associated).toBeChecked();
+
+    const mayUse = form.getByRole("checkbox", {
+      name: "Can use the Support Workspace",
+    });
+
+    await mayUse.focus();
+    await page.keyboard.press("Space");
+    await expect(mayUse).toBeChecked();
+    await expect(
+      form.getByText("No balance moves. No closed history changes."),
+    ).toBeVisible();
+    await expectFitsAndAccessible(page);
+    await capture(page, "people-add-320");
+    await page.keyboard.press("Tab");
+    const save = form.getByRole("button", { name: "Save" });
+    await expect(save).toBeFocused();
+
+    const posted = () =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === PEOPLE,
+      );
+
+    const refused = posted();
+    await page.keyboard.press("Enter");
+    expect((await refused).status()).toBe(403);
+    await confirmIdentity(page, finance);
+    await expect(save).toBeFocused();
+    await expect(save).toBeEnabled();
+    await expect(associated).toBeChecked();
+    await expect(mayUse).toBeChecked();
+    await capture(page, "people-confirmed-320");
+
+    const answered = posted();
+    await page.keyboard.press("Enter");
+    expect((await answered).status()).toBe(200);
+    await expect(
+      panel.getByRole("heading", { name: /^People & access/u }),
+    ).toBeFocused();
+
+    const person = panel.getByRole("listitem");
+    await expect(person).toHaveCount(1);
+    await expect(person).toContainText(missionary?.name ?? "");
+    await expect(person).toContainText("Associated with this support balance");
+    await expect(person).toContainText("Can use the Support Workspace");
+
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectFitsAndAccessible(page);
+      await capture(page, `people-${width}`);
+    }
+  });
+
+  test("the missionary finds their support account from the menu, and loses it when access ends", async ({
+    browser,
+    page,
+  }) => {
+    test.setTimeout(900_000);
+
+    const own = await openMissionary(browser, missionary);
+    await own.getByRole("link", { name: "Support account" }).click();
+    await expect(own).toHaveURL(/\/support$/u);
+    await expect(own.getByText(OWN_NOT_STARTED)).toBeVisible();
+    await expect(own.getByText(await demoEntityName())).toBeVisible();
+    await expect(own.getByText(`Coastal field ${runTag}`)).toHaveCount(0);
+
+    for (const width of [1280, 320]) {
+      await own.setViewportSize({ width, height: 900 });
+      await expectFitsAndAccessible(own, "#workspace-content");
+      await capture(own, `own-support-${width}`);
+    }
+
+    await own.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await signInPerson(page, finance);
+    await page.goto(`/${DEMO}/field-accounts`);
+
+    const main = page.getByRole("main");
+    await main.getByRole("button", { name: /^People & access/u }).click();
+
+    const panel = main.getByRole("region", { name: /^People & access/u });
+    await panel.getByRole("button", { name: /^End association/u }).click();
+    await expect(
+      panel.getByText("Ending this doesn’t change what they can see."),
+    ).toBeVisible();
+    await expectFitsAndAccessible(page);
+    await capture(page, "people-end-320");
+    await panel
+      .getByRole("button", { name: "Withdraw access", exact: true })
+      .click();
+
+    const withdraw = panel
+      .getByRole("form")
+      .getByRole("button", { name: "Withdraw access", exact: true });
+
+    await withdraw.click();
+    await confirmIdentity(page, finance);
+    await withdraw.click();
+    await expect(panel.getByRole("listitem")).toContainText(
+      "No workspace access",
+    );
+    await expect(panel.getByRole("listitem")).toContainText(
+      "Associated with this support balance",
+    );
+    await own.reload();
+    await expect(
+      own.getByRole("heading", { name: "Page not found" }),
+    ).toBeVisible();
+    await expect(
+      own.getByRole("link", { name: "Support account" }),
+    ).toHaveCount(0);
+    await own.context().close();
+  });
+
+  test("a missionary without access gets no menu entry, and the page answers not found", async ({
+    browser,
+  }) => {
+    const own = await openMissionary(browser, outsider);
+    await expect(
+      own.getByRole("link", { name: "Partners", exact: true }),
+    ).toBeVisible();
+
+    const answered = own.waitForResponse(
+      async (response) =>
+        new URL(response.url()).pathname === OWN_SUPPORT &&
+        response.status() === 200 &&
+        (await response.text().catch(() => "")) === '{"state":"not_found"}',
+    );
+
+    await own.goto(`/${DEMO}/support`);
+    await answered;
+    await expect(
+      own.getByRole("heading", { level: 1, name: "Page not found" }),
+    ).toBeVisible();
+    await expect(
+      own.getByRole("link", { name: "Support account" }),
+    ).toHaveCount(0);
+    await expectFitsAndAccessible(own, "#workspace-content");
+    await capture(own, "own-support-not-found");
+    await own.context().close();
+  });
+
   test("staff without the right get no link, and the page asks the server nothing", async ({
     page,
   }) => {
@@ -375,7 +701,7 @@ test.describe("AL-1134 and AL-1136: the Field Accounts doorway in Mission Contro
     await expect(page.getByText(NOT_STARTED)).toHaveCount(0);
     expect(asked).toEqual([]);
 
-    for (const route of [API, SUPPORT_ASSIGNMENTS]) {
+    for (const route of [API, SUPPORT_ASSIGNMENTS, PEOPLE]) {
       expect(
         await page.evaluate(async (url) => (await fetch(url)).status, route),
       ).toBe(403);
