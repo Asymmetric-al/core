@@ -2973,8 +2973,8 @@ export function evaluateTenantRlsCatalog(
     ...agentOpeningExceptions(
       {
         commands,
-        wrappers: snapshot.wrappers,
-        tokenReaders: snapshot.agent_token_readers,
+        wrappers: snapshot.wrappers ?? [],
+        tokenReaders: snapshot.agent_token_readers ?? [],
       },
       { stripComments, entryStatement, outerBlockHasHandler },
     ).failures,

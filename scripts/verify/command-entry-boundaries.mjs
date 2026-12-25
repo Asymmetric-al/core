@@ -338,7 +338,7 @@ const isAgentEntry = (command, frame, outerBlockHasHandler) => {
 };
 
 export function agentOpeningExceptions(
-  { commands, wrappers = [], tokenReaders = [] },
+  { commands, wrappers, tokenReaders },
   {
     reviewed = reviewedAgentOpening,
     readers = AGENT_TOKEN_READERS,

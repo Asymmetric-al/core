@@ -1,4 +1,4 @@
-## AL-2898 the opening of an agent's entry
+## AL-2898 begin an agent's command
 
 | Function                                                    | Security | EXECUTE grantees (exact)           |
 | ----------------------------------------------------------- | -------- | ---------------------------------- |

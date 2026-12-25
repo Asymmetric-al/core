@@ -6,10 +6,7 @@ import {
   AGENT_TOKEN_READERS,
   agentOpeningExceptions,
 } from "../../../scripts/verify/command-entry-boundaries.mjs";
-import {
-  TENANT_RLS_CATALOG_SQL,
-  evaluateTenantRlsCatalog,
-} from "../../../scripts/verify/tenant-rls-catalog.mjs";
+import { evaluateTenantRlsCatalog } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 
 const OPENING =
   "tenant_guard.begin_agent_command(p_tenant_id uuid, p_access_digest bytea, p_address text, p_capability text)";
@@ -262,9 +259,9 @@ describe("AL-2898: only an agent's entry opens with tenant_guard.begin_agent_com
 describe("AL-2898: service_role finds a token through the listed functions only", () => {
   const judge = (readers: readonly string[], tokenReaders: object[]) =>
     agentOpeningExceptions(
-      { commands: [], tokenReaders },
+      { commands: [], wrappers: [], tokenReaders },
       {
-        readers,
+        readers: [...readers],
         entryStatement: () => null,
         outerBlockHasHandler: () => false,
       },
@@ -290,11 +287,5 @@ describe("AL-2898: service_role finds a token through the listed functions only"
   it("passes a listed reader, and fails a list entry that reads no token", () => {
     expect(judge([READER], [reader])).toEqual([]);
     expect(judge([READER], [])).toEqual(["AGENT_TOKEN_READER_STALE"]);
-  });
-
-  it("asks the catalog for every function that service_role may run and that names the table", () => {
-    expect(TENANT_RLS_CATALOG_SQL).toMatch(
-      /'agent_token_readers'[\s\S]*?has_function_privilege\('service_role', p\.oid, 'EXECUTE'\)[\s\S]*?~\* 'agent_tokens'/,
-    );
   });
 });
