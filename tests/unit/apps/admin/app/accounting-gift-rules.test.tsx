@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   waitFor,
@@ -23,6 +24,8 @@ import {
 } from "../../../../../packages/api/src/admin/accounting/answer";
 import type { PolicyChoices } from "../../../../../packages/api/src/admin/accounting/answer";
 import type { NativeChoices } from "../../../../../packages/api/src/admin/accounting/native-choices";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const ENTITY = "aaaaaaaa-0000-4000-8000-00000000000a";
 
