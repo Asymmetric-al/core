@@ -732,7 +732,7 @@ export function describeReview(
         );
 
         await expect(view(s, id)).resolves.toMatchObject({
-          confirm: "Add 2 people",
+          confirm: "Add 2 people and update 1",
           plan: {
             rows: 5,
             groups: { new: 2, fill_in: 1, left_out: 2, needs_decision: 0 },
@@ -1234,7 +1234,7 @@ export function describeReview(
                 now: NOW_VALUE,
                 inYourFile: "filled2x@file.example.org",
                 result: "result@asym.example.org",
-                note: undefined,
+                note: "Will be added beside what is in Asym now.",
               },
             ],
             decision: undefined,

@@ -74,7 +74,9 @@ type Body = Readonly<
     string,
     | string
     | number
+    | boolean
     | null
+    | undefined
     | readonly { readonly column: number; readonly field: string | null }[]
   >
 >;
@@ -173,7 +175,12 @@ export const decideRows = async (importId: string, asked: DecisionAsked) =>
     CHANGE_FAILED,
   );
 
-export type RowOutcome = "added" | "not_added";
+export type RowOutcome =
+  | "added"
+  | "not_added"
+  | "filled_in"
+  | "not_filled_in"
+  | "kept";
 
 export const readOutcomes = async (
   importId: string,
@@ -220,7 +227,13 @@ export const confirmHeaderRow = async (
 export const confirmColumns = async (
   { importId, ...edit }: Edit,
   columns: readonly ColumnChoice[],
-) => await post(`${importRoute(importId)}/columns`, { ...edit, columns });
+  addressService: boolean | undefined,
+) =>
+  await post(`${importRoute(importId)}/columns`, {
+    ...edit,
+    columns,
+    addressService,
+  });
 
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });

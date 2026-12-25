@@ -31,6 +31,7 @@ import {
   startReadingAgain,
   waiting,
   waitingRow,
+  NO_OUTCOMES,
 } from "./review-page-fixture";
 import type { ReviewServer, Row } from "./review-page-fixture";
 
@@ -76,7 +77,7 @@ const ready = (changes = {}) =>
 
 const replaced = () => ({
   ...importWith({ needs_decision: 2, new: 2 }, { revision: 9 }),
-  plan: { revision: 3, rows: 4, new: 2, needsFixing: 0 },
+  plan: { revision: 3, rows: 4, new: 2, updates: 0, needsFixing: 0 },
 });
 
 const madeRow = (row: number, changes: Partial<Row> = {}) =>
@@ -932,7 +933,7 @@ describe("#2561 the results of a finished import", () => {
         {
           status: { code: "needs_attention", label: "Needs attention" },
           confirmed: true,
-          outcomes: { written: 2, notWritten: 0 },
+          outcomes: { ...NO_OUTCOMES, written: 2, notWritten: 0 },
         },
       ),
     );
@@ -966,7 +967,7 @@ describe("#2561 the results of a finished import", () => {
         {
           status: { code: "importing", label: "Importing" },
           confirmed: true,
-          outcomes: { written: 1, notWritten: 0 },
+          outcomes: { ...NO_OUTCOMES, written: 1, notWritten: 0 },
         },
       ),
     );

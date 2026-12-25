@@ -110,6 +110,15 @@ const scan = async (
   { dispatcher }: ReturnType<typeof outbox>,
 ) => await runDispatchRecoveryScan({ client: scanClient(work), dispatcher });
 
+export const recoverImport = async (
+  world: World,
+  box: ReturnType<typeof outbox>,
+) => {
+  await scan(world, box);
+  await world.work.expireLeases();
+  await recover(world.work, box);
+};
+
 export async function confirmedImport(
   world: World,
   content: string = FILE,
@@ -161,9 +170,7 @@ export async function confirmedImport(
     run: async (event: SentEvent, attempt = 0) =>
       await deliver(world.work, job, box, event, attempt),
     recover: async () => {
-      await scan(world, box);
-      await world.work.expireLeases();
-      await recover(world.work, box);
+      await recoverImport(world, box);
     },
     scan: async () => await scan(world, box),
   };
@@ -468,6 +475,7 @@ export function describeImportJob(
             row: 3,
             happened: "This person is already in Asym.",
             nextStep: "Check their record in the People list.",
+            notes: [],
           },
         ],
         nextAfterRow: undefined,
@@ -479,8 +487,8 @@ export function describeImportJob(
         .parse(await read("added"));
 
       expect(first.rows).toHaveLength(100);
-      expect(first.rows[0]).toEqual({ row: 2, happened: "Added" });
-      expect(first.rows[1]).toEqual({ row: 4, happened: "Added" });
+      expect(first.rows[0]).toEqual({ row: 2, happened: "Added", notes: [] });
+      expect(first.rows[1]).toEqual({ row: 4, happened: "Added", notes: [] });
 
       await expect(read("added", first.nextAfterRow)).resolves.toMatchObject({
         rows: { length: 29 },

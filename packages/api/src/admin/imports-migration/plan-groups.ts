@@ -82,6 +82,31 @@ const refusedChoiceOf = (
     : undefined;
 };
 
+export function decidedByPerson(
+  group: GroupedRow,
+  reason: MatchReason,
+): GroupedRow {
+  if (group.planned === "new") {
+    return {
+      planned: "needs_decision",
+      reason,
+      record: undefined,
+      matched: undefined,
+      refused: undefined,
+    };
+  }
+
+  return "by" in group
+    ? {
+        planned: "needs_decision",
+        reason,
+        record: group.matched.record,
+        matched: group.matched,
+        refused: { choice: "add_as_new", fields: [] },
+      }
+    : group;
+}
+
 export function groupRow(
   match: MatchAnswer,
   {

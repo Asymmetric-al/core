@@ -11,16 +11,19 @@ import type { Arguments } from "../issue-2552/harness";
 import { memoryWorld as switchWorld } from "../issue-2552/memory-world";
 import type { World } from "./harness";
 import {
+  columnUse,
   countsOf,
   decide,
+  householdRows,
   isChecked,
   NO_CHECK,
   NO_PLAN,
   planChunk,
   recordsOf,
   rowsOf,
+  writesToMatch,
 } from "./memory-plan";
-import type { PlannedImport, Reviewed } from "./memory-plan";
+import type { PlannedImport, Reviewed, StagedRow } from "./memory-plan";
 
 const text = z.string();
 const whole = z.number().int();
@@ -32,7 +35,13 @@ const heldSchema = z.object({
     .array(
       z.object({
         row_number: whole,
-        outcome: z.enum(["added", "not_added"]),
+        outcome: z.enum([
+          "added",
+          "not_added",
+          "filled_in",
+          "not_filled_in",
+          "kept",
+        ]),
         reason_code: text.nullable(),
         added_record_id: text.nullable(),
       }),
@@ -93,6 +102,11 @@ interface Row extends PlannedImport {
   readonly file_bytes: number | null;
   readonly written_count: number;
   readonly not_written_count: number;
+  readonly filled_in_count: number;
+  readonly not_filled_in_count: number;
+  readonly kept_outcome_count: number;
+  readonly moved_to_kept_count: number;
+  readonly incomplete_count: number;
   readonly confirmed_by: string | null;
   readonly acting_profile_id: string | null;
   readonly acting_assignment_id: string | null;
@@ -103,6 +117,45 @@ interface Stored extends Reviewed {
   row: Row;
   readonly mappings: { [key: string]: Json }[];
   readonly outcomes: Map<number, RowOutcome>;
+}
+
+const FITTING = new Map([
+  ["new", new Set(["added", "not_added"])],
+  ["fill_in", new Set(["filled_in", "not_filled_in", "kept"])],
+  ["kept", new Set(["not_filled_in", "kept"])],
+]);
+
+const NOTHING_WRITTEN = new Set(["not_added", "not_filled_in"]);
+
+function outcomeCounts(
+  outcomes: ReadonlyMap<number, RowOutcome>,
+  rows: readonly StagedRow[],
+) {
+  const known = [...outcomes.values()];
+
+  const count = (wanted: string) =>
+    known.filter(({ outcome }) => outcome === wanted).length;
+
+  const filledIn = new Set(
+    rows.flatMap(({ planned, content }) =>
+      planned === "fill_in" ? [content.ordinal] : [],
+    ),
+  );
+
+  return {
+    written_count: count("added"),
+    not_written_count: count("not_added"),
+    filled_in_count: count("filled_in"),
+    not_filled_in_count: count("not_filled_in"),
+    kept_outcome_count: count("kept"),
+    moved_to_kept_count: known.filter(
+      ({ outcome, row_number: row }) => outcome === "kept" && filledIn.has(row),
+    ).length,
+    incomplete_count: known.filter(
+      ({ outcome, reason_code: reason }) =>
+        !NOTHING_WRITTEN.has(outcome) && reason !== null,
+    ).length,
+  };
 }
 
 const newMember = () => ({
@@ -326,7 +379,7 @@ export function memoryWorld(
       return { outcome: "needs_decision" };
     }
 
-    if (row.new_count === 0) {
+    if ((row.new_count ?? 0) + (row.update_count ?? 0) === 0) {
       return { outcome: "nothing_to_add" };
     }
 
@@ -576,12 +629,17 @@ export function memoryWorld(
     const size = lease.chunk_size ?? 0;
     const from = (lease.chunk_key - 1) * size;
 
-    const planned = [
-      ...(plans.get(row.plan_revision ?? 0)?.rows.values() ?? []),
-    ].flatMap(({ position, planned: group, content }) =>
-      position > from && position <= from + size && group === "new"
-        ? [content]
-        : [],
+    const plan = plans.get(row.plan_revision ?? 0);
+
+    if (plan === undefined) {
+      return { data: { outcome: "not_found" } };
+    }
+
+    const planned = [...plan.rows.values()].filter(
+      (staged) =>
+        staged.position > from &&
+        staged.position <= from + size &&
+        (staged.planned === "new" || writesToMatch(staged)),
     );
 
     if (name === "read_import_chunk") {
@@ -590,17 +648,45 @@ export function memoryWorld(
           outcome: "found",
           tenant_id: tenant,
           row_count: row.row_count,
-          rows: z
-            .array(z.json())
-            .parse(planned.filter(({ ordinal }) => !outcomes.has(ordinal))),
+          plan_revision: row.plan_revision,
+          confirmed_on: row.confirmed_at?.slice(0, 10) ?? null,
+          use: columnUse(plan),
+          rows: z.array(z.json()).parse(
+            planned.flatMap((staged) => {
+              if (outcomes.has(staged.content.ordinal)) {
+                return [];
+              }
+
+              const handed = {
+                ...staged.content,
+                planned: staged.planned,
+                household_rows: householdRows(plan, staged),
+              };
+
+              return staged.planned === "new"
+                ? [handed]
+                : [
+                    {
+                      ...handed,
+                      record_id: staged.record_id,
+                      record_revision: staged.record_revision,
+                      changes: staged.changes,
+                    },
+                  ];
+            }),
+          ),
         },
       };
     }
 
     if (
       row.status !== "importing" ||
-      !held.p_outcomes.every(({ row_number: wanted }) =>
-        planned.some(({ ordinal }) => ordinal === wanted),
+      !held.p_outcomes.every(({ row_number: wanted, outcome }) =>
+        planned.some(
+          (staged) =>
+            staged.content.ordinal === wanted &&
+            FITTING.get(staged.planned)?.has(outcome) === true,
+        ),
       )
     ) {
       return { code: "22023", message: "refused" };
@@ -609,32 +695,31 @@ export function memoryWorld(
     for (const outcome of held.p_outcomes) {
       if (
         !outcomes.has(outcome.row_number) &&
-        (!isLost || outcome.outcome === "added")
+        (!isLost || !NOTHING_WRITTEN.has(outcome.outcome))
       ) {
         outcomes.set(outcome.row_number, outcome);
       }
     }
 
-    const written = [...outcomes.values()].filter(
-      ({ outcome }) => outcome === "added",
-    ).length;
+    const counts = outcomeCounts(outcomes, [...plan.rows.values()]);
 
-    const waiting =
-      (row.left_out_count ?? 0) +
-      (row.held_count ?? 0) +
-      (row.fill_in_count ?? 0);
+    const isDone =
+      counts.not_written_count === 0 &&
+      counts.not_filled_in_count === 0 &&
+      counts.incomplete_count === 0 &&
+      row.left_out_count === 0 &&
+      row.held_count === 0;
 
-    const done =
-      written === row.new_count && waiting === 0 ? "done" : "needs_attention";
+    const isFinished =
+      outcomes.size === (row.new_count ?? 0) + (row.update_count ?? 0);
 
-    const isFinished = outcomes.size === row.new_count;
+    const ended = isDone ? "done" : "needs_attention";
 
     stored.row = {
       ...stored.row,
+      ...counts,
       revision: row.revision + 1,
-      written_count: written,
-      not_written_count: outcomes.size - written,
-      status: isFinished ? done : "importing",
+      status: isFinished ? ended : "importing",
       importing_stopped: isFinished ? null : stored.row.importing_stopped,
     };
 
@@ -647,8 +732,8 @@ export function memoryWorld(
         outcome: "recorded",
         tenant_id: tenant,
         status: stored.row.status,
-        written_count: written,
-        not_written_count: outcomes.size - written,
+        written_count: counts.written_count,
+        not_written_count: counts.not_written_count,
       },
     };
   };
@@ -773,8 +858,7 @@ export function memoryWorld(
           ...NO_CHECK,
           last_plan_revision: 0,
           reviewed_plan_revision: null,
-          written_count: 0,
-          not_written_count: 0,
+          ...outcomeCounts(new Map(), []),
           confirmed_at: null,
           confirmed_by: null,
           acting_profile_id: null,

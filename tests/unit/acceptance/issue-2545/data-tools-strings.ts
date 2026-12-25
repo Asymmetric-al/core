@@ -3,6 +3,7 @@ import { importFileTooLargeText } from "@asym/lib/import/profiles";
 import { DATA_TOOLS_LEVELS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { DATA_TOOLS_WORDS } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
 import {
+  ADDITION_WORDS,
   addPeople,
   allValues,
   askForRows,
@@ -39,7 +40,9 @@ import {
   rowsToFix,
   sizeLimit,
   STATUS_WORDS,
+  startWords,
   STEP_WORDS,
+  updatePeople,
   valuesIn,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
@@ -83,6 +86,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     CHOICE_WORDS,
     MATCHED_BY_WORDS,
     CHANGE_WORDS,
+    ADDITION_WORDS,
   ].flatMap((words) => Object.values(words).map((text) => ({ text }))),
   ...[PROBLEM_WORDS, REFUSAL_WORDS, REASON_WORDS, CHECK_STOPPED_WORDS]
     .flatMap((words) => Object.values(words))
@@ -126,6 +130,10 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
   ].map((text) => ({ text })),
   { text: addPeople(1) },
   { text: addPeople(1200) },
+  { text: updatePeople(1) },
+  { text: updatePeople(1200) },
+  { text: startWords(1, 1) },
+  { text: startWords(1200, 1200) },
   ...[
     navigation.title,
     ...(navigation.keywords ?? []),

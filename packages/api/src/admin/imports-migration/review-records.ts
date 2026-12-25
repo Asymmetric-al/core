@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 import type { ImportReview } from "../../identity/tenant-guard";
-import { MATCH_REASONS, PERSON_REFUSALS } from "./import-owners";
+import { changesSchema } from "./import-job-records";
+import { MATCH_REASONS, ROW_REASONS } from "./import-owners";
 import { answered, problemSchema, savedSchema } from "./import-records";
 import type { ProblemCode, RowOutcome, Saved } from "./import-records";
 import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
@@ -28,23 +29,13 @@ const reviewRowSchema = matchSchema.extend({
   problems: z.array(problemSchema),
   matched_by: z.enum(["source_id", "owner_rule"]).nullable(),
   match_planned: z.enum(["fill_in", "no_change", "kept"]).nullable(),
-  changes: z
-    .array(
-      z.discriminatedUnion("kept", [
-        z.object({ field: z.string(), kept: z.literal(true) }),
-        z.object({
-          field: z.string(),
-          kept: z.literal(false),
-          result: z.string(),
-        }),
-      ]),
-    )
-    .nullable(),
+  changes: changesSchema.nullable(),
   refused_fields: z.array(z.string()).nullable(),
   decision: z.enum(ROW_CHOICES).nullable(),
   decision_id: z.int().positive().nullable(),
   decided_by_viewer: z.boolean().nullable(),
-  outcome_code: z.enum(PERSON_REFUSALS).catch("owner_refused").nullable(),
+  outcome_code: z.enum(ROW_REASONS).catch("owner_refused").nullable(),
+  household_rows: z.int().nonnegative(),
 });
 
 export type ReviewRow = z.output<typeof reviewRowSchema>;
@@ -91,7 +82,7 @@ export interface RowsWanted {
 export type RecordsWanted = Pick<
   RowsWanted,
   "importId" | "outcome" | "planRevision"
-> & { readonly group: ReviewGroup };
+> & { readonly group?: ReviewGroup | undefined };
 
 export interface RowsDecided {
   readonly operationId: string;
@@ -149,7 +140,7 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
           await review.readRecords({
             p_import_id: wanted.importId,
             p_plan_revision: wanted.planRevision,
-            p_group: wanted.group,
+            p_group: wanted.group ?? null,
             p_outcome: wanted.outcome ?? null,
           }),
         ),

@@ -158,6 +158,11 @@ export const OUTCOMES = {
     reason: "Some columns aren't confirmed yet.",
     nextStep: "Confirm each column in the Columns step.",
   },
+  address_source_needed: {
+    status: 409,
+    reason: "Do these addresses come from a change-of-address service?",
+    nextStep: "Answer this question in the Columns step.",
+  },
   required_columns_missing: {
     status: 409,
     reason: "A required field has no column.",

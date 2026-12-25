@@ -39,6 +39,7 @@ import {
 } from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
+import { createPeopleOwner } from "../issue-2568/people-owner";
 import { clientOf, REGISTRY, switchOn } from "../issue-2552/harness";
 import type { World as SwitchWorld } from "../issue-2552/harness";
 
@@ -79,7 +80,12 @@ export const PEOPLE_FIELDS: readonly PeopleField[] = [
 
 export interface StoredOutcome {
   readonly row_number: number;
-  readonly outcome: "added" | "not_added";
+  readonly outcome:
+    | "added"
+    | "not_added"
+    | "filled_in"
+    | "not_filled_in"
+    | "kept";
   readonly reason_code: string | null;
   readonly added_record_id: string | null;
 }
@@ -143,6 +149,7 @@ export function ownerDoubles() {
   const counted = new Map<string, RestrictedMatch>();
 
   const answers: OwnerAnswers = {};
+  const crm = createPeopleOwner();
 
   const custody: ImportOwners["custody"] = {
     store: async ({ tenantId, operationId, body }: FileUpload) => {
@@ -262,8 +269,11 @@ export function ownerDoubles() {
       const personId = people.get(known) ?? randomUUID();
       people.set(known, personId);
 
+      crm.add(personId, person);
+
       return { outcome: "added", personId };
     },
+    ...crm.ports,
   };
 
   return {
@@ -275,6 +285,7 @@ export function ownerDoubles() {
     reported,
     counted,
     people,
+    crm,
     answers,
     say(verdict: CustodyVerdict["state"]) {
       state = verdict;

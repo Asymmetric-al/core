@@ -13171,6 +13171,66 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "update_count": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "filled_in_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "not_filled_in_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "kept_outcome_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "moved_to_kept_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "incomplete_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_mapping_versions": {
@@ -13714,6 +13774,16 @@
         "type": "jsonb",
         "nullable": true,
         "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "household_key": {
+        "type": "text",
+        "nullable": true,
+        "category": "contact",
         "mission_control": "---",
         "donor": "---",
         "missionary": "---",

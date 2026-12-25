@@ -28,6 +28,7 @@ import {
   startReadingAgain,
   waiting,
   waitingRow,
+  NO_OUTCOMES,
 } from "./review-page-fixture";
 import type { ReviewServer } from "./review-page-fixture";
 
@@ -339,7 +340,7 @@ describe("#2561 the rows of one group", () => {
     const newer = importWith({ new: 1 }, { revision: 9 });
     server.shows({
       ...newer,
-      plan: { revision: 3, rows: 1, new: 1, needsFixing: 0 },
+      plan: { revision: 3, rows: 1, new: 1, updates: 0, needsFixing: 0 },
     });
     await press(button("Try again"));
     await press(link(/^New/));
@@ -922,7 +923,7 @@ describe("#2561 the results", () => {
         {
           status: { code: "done", label: "Done" },
           confirmed: true,
-          outcomes: { written: 1, notWritten: 2 },
+          outcomes: { ...NO_OUTCOMES, written: 1, notWritten: 2 },
           prepared: { ...PREPARED, fields: [] },
         },
       ),
@@ -934,6 +935,7 @@ describe("#2561 the results", () => {
             row: 4,
             happened: "This person couldn't be added.",
             nextStep: "Add them in the People list.",
+            notes: [],
           },
         ],
         nextAfterRow: null,

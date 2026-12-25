@@ -4,6 +4,7 @@ import type { ImportPlanRow } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import type { JobAuthority } from "./acting-person";
+import { columnUseSchema } from "./column-use";
 import { answered } from "./import-job-records";
 import type { Anchor, Reply } from "./import-job-records";
 import { FILE_TYPES, mappingSchema } from "./import-records";
@@ -42,6 +43,7 @@ const rowsSchema = z.object({
     mapping_version: row,
     catalog_revision: z.string(),
     policy_revision: z.string(),
+    use: columnUseSchema,
   }),
   rows: z.array(
     z.object({
@@ -87,6 +89,7 @@ export interface FileRow {
   readonly content: ImportPlanRow;
   readonly sourceId: string | undefined;
   readonly contentKey: string;
+  readonly householdKey: string | undefined;
 }
 
 export interface RecordedRow {
@@ -225,10 +228,11 @@ export function openPlanChunk(
             ...held,
             p_first_position: firstPosition,
             p_rows: z.json().parse(
-              rows.map(({ content, sourceId, contentKey }) => ({
+              rows.map(({ content, sourceId, contentKey, householdKey }) => ({
                 content,
                 source_id: sourceId ?? null,
                 content_key: contentKey,
+                household_key: householdKey ?? null,
               })),
             ),
           }),

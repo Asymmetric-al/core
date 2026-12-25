@@ -1,6 +1,7 @@
 import type { ImportStagedPlan } from "@asym/lib/import/text";
 import { z } from "zod";
 
+import type { ColumnUse } from "./column-use";
 import { SEPARATORS } from "./import-records";
 
 const fieldSchema = z.object({
@@ -55,7 +56,8 @@ const planSchema = z.union([
 export const storedPlan = (
   plan: ImportStagedPlan,
   decisionsFrom: number | null,
-): string => JSON.stringify({ ...plan, schemaVersion: 3, decisionsFrom });
+  use: ColumnUse,
+): string => JSON.stringify({ ...plan, schemaVersion: 3, decisionsFrom, use });
 
 export const parseStoredPlan = (
   content: string,

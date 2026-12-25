@@ -54,12 +54,17 @@ const importSchema = z
     kept_count: count.nullable(),
     left_out_count: count.nullable(),
     held_count: count.nullable(),
+    update_count: count.nullable(),
     checking_started_at: z.string().nullable(),
     checking_stopped: outcomeCode.catch("unexpected_failure").nullable(),
     checking_revision: z.int().positive().nullable(),
     checking_profile_id: z.guid().nullable(),
     written_count: count,
     not_written_count: count,
+    filled_in_count: count,
+    not_filled_in_count: count,
+    kept_outcome_count: count,
+    moved_to_kept_count: count,
     confirmed_at: z.string().nullable(),
     acting_profile_id: z.guid().nullable(),
     importing_stopped: outcomeCode.catch("unexpected_failure").nullable(),
@@ -83,14 +88,15 @@ const importSchema = z
             revision: row.plan_revision,
             rows: row.row_count ?? 0,
             new: row.new_count ?? 0,
+            updates: row.update_count ?? 0,
             needsFixing: row.needs_fixing_count ?? 0,
             groups: {
               needs_fixing: row.needs_fixing_count ?? 0,
               needs_decision: row.needs_decision_count ?? 0,
               new: row.new_count ?? 0,
-              fill_in: row.fill_in_count ?? 0,
+              fill_in: (row.fill_in_count ?? 0) - row.moved_to_kept_count,
               no_change: row.no_change_count ?? 0,
-              kept: row.kept_count ?? 0,
+              kept: (row.kept_count ?? 0) + row.moved_to_kept_count,
               left_out: row.left_out_count ?? 0,
               held: row.held_count ?? 0,
             } satisfies Record<ReviewGroup, number>,
@@ -108,6 +114,9 @@ const importSchema = z
           },
     written: row.written_count,
     notWritten: row.not_written_count,
+    filledIn: row.filled_in_count,
+    notFilledIn: row.not_filled_in_count,
+    keptOutcomes: row.kept_outcome_count,
     confirmed: row.confirmed_at !== null,
     actingPersonId: row.acting_profile_id ?? undefined,
     stopped: row.importing_stopped ?? undefined,
@@ -121,6 +130,7 @@ const columnSchema = z.object({
   empty: z.boolean(),
   proposed: z.string().nullable(),
   field: z.string().nullable(),
+  fromAddressService: z.boolean().optional(),
 });
 
 export type ImportColumn = Readonly<z.output<typeof columnSchema>>;
@@ -220,7 +230,13 @@ const problemsSchema = z.object({
   rows: problemRowsSchema,
 });
 
-export const ROW_OUTCOMES = ["added", "not_added"] as const;
+export const ROW_OUTCOMES = [
+  "added",
+  "not_added",
+  "filled_in",
+  "not_filled_in",
+  "kept",
+] as const;
 
 export type RowOutcome = (typeof ROW_OUTCOMES)[number];
 

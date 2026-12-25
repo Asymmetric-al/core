@@ -8,6 +8,7 @@ import { z } from "zod";
 import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
+import { columnUseOf, hasAddress, unclearFlags } from "./column-use";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { holdRows } from "./hold-rule";
 import type { HoldOwners } from "./hold-rule";
@@ -36,7 +37,13 @@ import type {
 } from "./import-plan-records";
 import { runImportsStep } from "./job-step";
 import type { OutcomeCode } from "./outcome-codes";
-import { groupRow, isWrittenAsNew, recordOf } from "./plan-groups";
+import {
+  decidedByPerson,
+  groupRow,
+  isWrittenAsNew,
+  recordOf,
+} from "./plan-groups";
+import type { GroupedRow } from "./plan-groups";
 import { storedPlan } from "./stored-plan";
 import { checkTarget, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
@@ -154,10 +161,11 @@ async function* keptAlive(
   }
 }
 
+const digestOf = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
 const contentKey = ({ effects }: ImportPlanRow) =>
-  createHash("sha256")
-    .update(JSON.stringify(effects.map(({ field, value }) => [field, value])))
-    .digest("hex");
+  digestOf(JSON.stringify(effects.map(({ field, value }) => [field, value])));
 
 const inOrder = <Answer>(
   people: readonly { readonly row: number }[],
@@ -264,6 +272,38 @@ async function groupRows(
 
   await keep();
 
+  const groupOf = (staged: ChunkRow, match: MatchAnswer): GroupedRow => {
+    const unclear = unclearFlags(source.use, staged.effects);
+
+    const checked = (
+      answers: ReadonlyMap<number, ValidationAnswer>,
+    ): ValidationAnswer | undefined => {
+      const answer = answers.get(staged.row);
+
+      if (answer === undefined || unclear.length === 0) {
+        return answer;
+      }
+
+      return {
+        outcome: "refused",
+        fields:
+          answer.outcome === "refused"
+            ? [...answer.fields, ...unclear]
+            : unclear,
+      };
+    };
+
+    const group = groupRow(match, {
+      asNew: checked(asNew),
+      asMatch: checked(asMatch),
+    });
+
+    return source.use.fromAddressService &&
+      hasAddress(source.use, staged.effects)
+      ? decidedByPerson(group, "address_from_service")
+      : group;
+  };
+
   return found.map(({ staged, match }) => {
     const heldFor = held.has(staged.row) ? recordOf(match) : undefined;
 
@@ -271,10 +311,7 @@ async function groupRows(
       staged,
       group:
         heldFor === undefined
-          ? groupRow(match, {
-              asNew: asNew.get(staged.row),
-              asMatch: asMatch.get(staged.row),
-            })
+          ? groupOf(staged, match)
           : { planned: "held", heldFor },
     };
   });
@@ -296,6 +333,11 @@ async function stageFile(
   }
 
   const catalog = await owners.peopleFields(actingPerson);
+  const use = columnUseOf(source.mapping.columns, catalog.fields);
+
+  if (use === undefined) {
+    return { stopped: "address_source_needed" };
+  }
 
   const file = await openCleanFile(
     {
@@ -330,7 +372,7 @@ async function stageFile(
 
   const opened = await usable(
     work,
-    await records.open(storedPlan(plan, source.decisions_from)),
+    await records.open(storedPlan(plan, source.decisions_from, use)),
   );
 
   if (opened === undefined) {
@@ -341,19 +383,28 @@ async function stageFile(
     return { stopped: "check_out_of_date" };
   }
 
-  const sourceIdFields = new Set(
-    catalog.fields.flatMap(({ key, kind }) =>
-      kind === "source_id" ? [key] : [],
-    ),
-  );
+  const idIn = (
+    { effects }: ImportPlanRow,
+    wanted: "household_id" | "source_id",
+  ) => {
+    const keys = new Set(
+      use.fields.flatMap(({ key, kind }) => (kind === wanted ? [key] : [])),
+    );
 
-  const fileRow = (content: ImportPlanRow): FileRow => ({
-    content,
-    contentKey: contentKey(content),
-    sourceId: content.effects
-      .find(({ field }) => sourceIdFields.has(field))
-      ?.value.trim(),
-  });
+    return effects.find(({ field }) => keys.has(field))?.value.trim();
+  };
+
+  const fileRow = (content: ImportPlanRow): FileRow => {
+    const householdId = idIn(content, "household_id");
+
+    return {
+      content,
+      contentKey: contentKey(content),
+      sourceId: idIn(content, "source_id"),
+      householdKey:
+        householdId === undefined ? undefined : digestOf(householdId),
+    };
+  };
 
   let position = 1;
 

@@ -1,0 +1,219 @@
+import { readFileSync } from "node:fs";
+
+import ts from "typescript";
+import { describe, expect, expectTypeOf, it } from "vitest";
+
+import type {
+  AboutPerson,
+  HouseholdMember,
+  ImportOwners,
+  OptInEvidence,
+  PersonAddition,
+  PersonFilledIn,
+  PersonRestricted,
+} from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import {
+  calledName,
+  DOMAIN,
+  importsOf,
+  parse,
+  phase30Files,
+  repositorySources,
+} from "../shared/phase-30-sources";
+import { expectRealstackStep } from "../shared/realstack-step";
+
+const NAME = "20270357378500_al2568_add_only.sql";
+const FIRE_TIME = "20270357377000_al2259_fire_time_assignment.sql";
+const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
+const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
+
+const sources = repositorySources();
+const modules = [...phase30Files(sources).modules];
+
+const readMigration = (name: string) =>
+  readFileSync(`supabase/migrations/${name}`, "utf-8");
+
+const visitAll = (file: string, look: (node: ts.Node) => void) => {
+  const visit = (node: ts.Node) => {
+    look(node);
+    ts.forEachChild(node, visit);
+  };
+
+  visit(parse(file, sources.get(file) ?? ""));
+};
+
+const callersOf = (name: string) =>
+  modules.filter((file) => {
+    let calls = false;
+    visitAll(file, (node) => {
+      calls ||=
+        ts.isCallExpression(node) && calledName(node.expression) === name;
+    });
+
+    return calls;
+  });
+
+const declaredNames = () =>
+  modules.flatMap((file) => {
+    const names: string[] = [];
+    visitAll(file, (node) => {
+      if (
+        (ts.isPropertySignature(node) ||
+          ts.isMethodSignature(node) ||
+          ts.isFunctionDeclaration(node) ||
+          ts.isVariableDeclaration(node) ||
+          ts.isPropertyAssignment(node)) &&
+        node.name !== undefined &&
+        (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name))
+      ) {
+        names.push(node.name.text);
+      }
+    });
+
+    return names;
+  });
+
+describe("#2568 what an import can say to the owner of People", () => {
+  it("has these ports and no other, so nothing replaces, takes off, consents or lifts", () => {
+    expectTypeOf<keyof ImportOwners>().toEqualTypeOf<
+      | "addPerson"
+      | "addToHousehold"
+      | "auditRestrictedMatches"
+      | "custody"
+      | "deceasedAmong"
+      | "fillInPerson"
+      | "keepOptInEvidence"
+      | "match"
+      | "peopleFields"
+      | "restrictPerson"
+      | "sightOf"
+      | "staffAmong"
+      | "validate"
+    >();
+    expectTypeOf<PersonAddition["add"]>().toEqualTypeOf<
+      "address" | "contact" | "empty_field" | "list" | "tag"
+    >();
+  });
+
+  it("has no word in a request for anything but an addition", () => {
+    type Write = "actingPerson" | "identity" | "origin";
+
+    expectTypeOf<keyof PersonFilledIn>().toEqualTypeOf<
+      Write | "additions" | "record"
+    >();
+    expectTypeOf<keyof AboutPerson>().toEqualTypeOf<Write | "personId">();
+    expectTypeOf<keyof PersonRestricted>().toEqualTypeOf<
+      Write | "personId" | "restriction"
+    >();
+    expectTypeOf<keyof OptInEvidence>().toEqualTypeOf<
+      Write | "given" | "personId"
+    >();
+    expectTypeOf<keyof HouseholdMember>().toEqualTypeOf<
+      Write | "household" | "personId"
+    >();
+    expectTypeOf<
+      keyof Extract<PersonAddition, { add: "empty_field" }>
+    >().toEqualTypeOf<"add" | "field" | "value">();
+    expectTypeOf<
+      keyof Extract<PersonAddition, { add: "contact" }>
+    >().toEqualTypeOf<"add" | "field" | "primary" | "value">();
+    expectTypeOf<
+      keyof Extract<PersonAddition, { add: "address" }>
+    >().toEqualTypeOf<"add" | "field" | "parts" | "previousEndsOn">();
+    expectTypeOf<
+      keyof Extract<PersonAddition, { add: "list" | "tag" }>
+    >().toEqualTypeOf<"add" | "field" | "value">();
+  });
+
+  it("is asked in one place for each port", () => {
+    for (const port of [
+      "fillInPerson",
+      "restrictPerson",
+      "addToHousehold",
+      "keepOptInEvidence",
+    ]) {
+      expect(callersOf(port), port).toEqual([`${DOMAIN}row-writer.ts`]);
+    }
+
+    expect(callersOf("addPerson")).toEqual([`${DOMAIN}people-import-job.ts`]);
+  });
+
+  it("names no command that takes away, replaces, consents or lifts", () => {
+    const names = declaredNames();
+
+    expect(names).toContain("fillInPerson");
+    expect(
+      names.filter((name) =>
+        /^(?:remove|delete|replace|clear|overwrite|unsubscribe|lift|revoke|grant|record)[A-Z]\w*(?:Tag|List|Contact|Phone|Email|Address|Consent|Restriction|Permission|Household)s?$|consent/i.test(
+          name,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("connects to no change-of-address service", () => {
+    expect(
+      modules.filter((file) =>
+        /\bfetch\(|https?:\/\/|ncoa|usps/i.test(sources.get(file) ?? ""),
+      ),
+    ).toEqual([]);
+  });
+
+  it("reaches nothing that sends, from the code that writes a row", () => {
+    for (const file of ["row-writer.ts", "row-writes.ts", "column-use.ts"]) {
+      const text = sources.get(`${DOMAIN}${file}`) ?? "";
+
+      expect(
+        importsOf(text).filter(
+          (name) => name !== "zod" && !name.startsWith("./"),
+        ),
+        file,
+      ).toEqual([]);
+    }
+  });
+});
+
+describe("#2568 migration and CI", () => {
+  const functionIn = (text: string, name: string) =>
+    new RegExp(
+      `CREATE (?:OR REPLACE )?(FUNCTION ${name.replace(".", "\\.")}\\([\\s\\S]*?\\n\\$\\$;)`,
+    ).exec(text)?.[1] ?? "";
+
+  it("names its rollback, which restores each function the migration replaced", () => {
+    const sql = readMigration(NAME);
+    const rollback = readMigration(`rollback_${NAME}`);
+    expect(sql).toContain(`Down: rollback_${NAME}`);
+
+    const earlier = new Map([
+      ["private.guard_imports_migration_import", FIRE_TIME],
+      ["private.guard_imports_migration_staged_row", REVIEW_PLAN],
+      ["tenant_guard.confirm_data_import", FIRE_TIME],
+      ["tenant_guard.read_import_chunk", FIRE_TIME],
+      ["tenant_guard.record_import_outcomes", FIRE_TIME],
+      ["tenant_guard.read_import_review_rows", REVIEW_PLAN],
+      ["tenant_guard.read_import_review_records", REVIEW_PLAN],
+      ["tenant_guard.read_import_plan_chunk", HELD_ROWS],
+      ["tenant_guard.stage_import_plan_rows", REVIEW_PLAN],
+    ]);
+
+    const replaced = [
+      ...sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gm),
+    ].map(([, name]) => name);
+
+    expect(replaced.toSorted()).toEqual([...earlier.keys()].toSorted());
+
+    for (const [name, file] of earlier) {
+      const before = functionIn(readMigration(file), name);
+      expect(before, name).not.toBe("");
+      expect(functionIn(rollback, name), name).toBe(before);
+      expect(functionIn(sql, name), name).not.toBe(before);
+    }
+  });
+
+  it("runs the real-database suite in the integration job", () => {
+    expect.hasAssertions();
+    expectRealstackStep("Verify tenant isolation (real stack)", [
+      "tests/unit/acceptance/issue-2568/add-only.realstack.acceptance.test.ts",
+    ]);
+  });
+});

@@ -189,6 +189,7 @@ function shownImport(
             revision: plan.revision,
             rows: plan.rows,
             new: plan.new,
+            updates: plan.updates,
             needsFixing: plan.needsFixing,
           },
     confirm: view.confirm ?? null,
@@ -469,10 +470,11 @@ export function createImportHandlers({
       requireAccepted(page);
 
       return answerWith({
-        rows: page.rows.map(({ row, happened, nextStep }) => ({
+        rows: page.rows.map(({ row, happened, nextStep, notes }) => ({
           row,
           happened,
           nextStep: nextStep ?? null,
+          notes: [...notes],
         })),
         nextAfterRow: page.nextAfterRow ?? null,
         notOpen: page.notOpen === undefined ? null : { ...page.notOpen },

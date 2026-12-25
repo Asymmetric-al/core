@@ -7,25 +7,25 @@ import type { ActingWork, ImportJob } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { openImportChunk, readImportJob } from "./import-job-records";
-import type { ImportChunkRecords, RowOutcome } from "./import-job-records";
+import type { ImportChunkRows, RowOutcome } from "./import-job-records";
 import { LIVE_IMPORT_OWNERS, PERSON_REFUSALS } from "./import-owners";
 import type { ImportOwners } from "./import-owners";
 import { runImportsStep } from "./job-step";
+import { fillInRow, finishAddedRow } from "./row-writer";
+import type { FillInOwners, WrittenRow } from "./row-writer";
+import { personValues } from "./row-writes";
 import { checkTarget, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
 export interface PeopleImportJobPorts {
-  readonly owners?: Pick<ImportOwners, "addPerson"> | undefined;
+  readonly owners?:
+    | (FillInOwners & Pick<ImportOwners, "addPerson">)
+    | undefined;
   readonly access?: AccessPorts;
   readonly registry?: ActivationRegistry;
   readonly telemetry?: TelemetryPorts;
 }
-
-type ChunkRows = Exclude<
-  Awaited<ReturnType<ImportChunkRecords["readRows"]>>,
-  string
->["rows"];
 
 const personAnswer = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("added"), personId: z.guid() }),
@@ -63,6 +63,26 @@ async function usable<Answer>(
   return answer;
 }
 
+function countsOf(outcomes: readonly RowOutcome[]) {
+  const matched = (wanted: string) =>
+    outcomes.filter(
+      (outcome) => "matched" in outcome && outcome.matched === wanted,
+    ).length;
+
+  const added = outcomes.filter((outcome) => "addedRecordId" in outcome).length;
+  const filledIn = matched("filled_in");
+  const kept = matched("kept");
+
+  const counts = {
+    added,
+    notAdded: outcomes.length - added - filledIn - kept,
+  };
+
+  return outcomes.some((outcome) => "matched" in outcome)
+    ? { ...counts, filledIn, kept }
+    : counts;
+}
+
 export function createPeopleImportJob({
   owners = LIVE_IMPORT_OWNERS,
   access,
@@ -81,8 +101,9 @@ export function createPeopleImportJob({
   const addRow = async (
     facts: ReturnType<typeof factsOf>,
     actingPerson: AccessSubject,
-    { ordinal, effects }: ChunkRows[number],
-  ): Promise<RowOutcome | "authority_lost"> =>
+    chunk: ImportChunkRows,
+    row: ImportChunkRows["rows"][number],
+  ): Promise<WrittenRow> =>
     await runImportsStep(
       facts,
       async () => {
@@ -90,22 +111,40 @@ export function createPeopleImportJob({
           throw new Error("people_import_not_ready");
         }
 
+        const { importId } = facts;
+        const { ordinal, effects } = row;
+
+        const origin = { kind: "import", importId, row: ordinal } as const;
+
+        const write = {
+          actingPerson,
+          identity: `import/${importId}/plan/${chunk.plan_revision}/row/${ordinal}`,
+          origin,
+        };
+
+        if (row.planned !== "new") {
+          return await fillInRow(owners, write, chunk, row);
+        }
+
         const answer = personAnswer.parse(
           await owners.addPerson({
             actingPerson,
-            identity: `import/${facts.importId}/row/${ordinal}`,
-            origin: { kind: "import", importId: facts.importId, row: ordinal },
-            values: effects,
+            identity: `import/${importId}/row/${ordinal}`,
+            origin,
+            values: personValues(chunk.use, effects),
           }),
         );
 
         if (answer.outcome === "authority_lost") {
-          return answer.outcome;
+          return { outcome: undefined, isLost: true };
         }
 
         return answer.outcome === "added"
-          ? { row: ordinal, addedRecordId: answer.personId }
-          : { row: ordinal, reasonCode: answer.code };
+          ? await finishAddedRow(owners, write, chunk, row, answer.personId)
+          : {
+              outcome: { row: ordinal, reasonCode: answer.code },
+              isLost: false,
+            };
       },
       telemetry,
     );
@@ -113,7 +152,7 @@ export function createPeopleImportJob({
   const addRows = async (
     work: ActingWork,
     actingPerson: AccessSubject,
-    rows: ChunkRows,
+    chunk: ImportChunkRows,
   ) => {
     const facts = factsOf(work, actingPerson);
     const outcomes: RowOutcome[] = [];
@@ -121,19 +160,26 @@ export function createPeopleImportJob({
     let renewedAt = Date.now();
 
     try {
-      for (const row of rows) {
+      for (const row of chunk.rows) {
         if (Date.now() - renewedAt >= renewAfter) {
           await work.renew();
           renewedAt = Date.now();
         }
 
-        const outcome = await addRow(facts, actingPerson, row);
+        const { outcome, isLost } = await addRow(
+          facts,
+          actingPerson,
+          chunk,
+          row,
+        );
 
-        if (outcome === "authority_lost") {
-          return { outcomes, isLost: true, failure: undefined };
+        if (outcome !== undefined) {
+          outcomes.push(outcome);
         }
 
-        outcomes.push(outcome);
+        if (isLost) {
+          return { outcomes, isLost, failure: undefined };
+        }
       }
     } catch (error) {
       return { outcomes, isLost: false, failure: { error } };
@@ -214,14 +260,12 @@ export function createPeopleImportJob({
       const { outcomes, isLost, failure } = await addRows(
         work,
         actingPerson,
-        chunk.rows,
+        chunk,
       );
 
       let isFinished = false;
 
-      const added = outcomes.filter(
-        (outcome) => "addedRecordId" in outcome,
-      ).length;
+      const counts = countsOf(outcomes);
 
       if (outcomes.length > 0 || isLost) {
         const recorded = await usable(
@@ -243,7 +287,7 @@ export function createPeopleImportJob({
           ...facts,
           stage: recorded.status,
           rowCount: outcomes.length,
-          changedCount: added,
+          changedCount: outcomes.length - counts.notAdded,
         });
       }
 
@@ -256,7 +300,7 @@ export function createPeopleImportJob({
       }
 
       return {
-        result: { added, notAdded: outcomes.length - added },
+        result: counts,
         hasNext: !isFinished && work.offset + work.chunkSize < chunk.row_count,
       };
     }),

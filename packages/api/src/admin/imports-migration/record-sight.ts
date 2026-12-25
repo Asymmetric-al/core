@@ -49,7 +49,9 @@ export const seesMatch = (
 ): boolean => id === null || sights.get(id)?.sight === "seen";
 
 export const isListed = (
-  row: Pick<ReviewRow, "group" | "reason_code" | "record_id">,
+  row: Pick<ReviewRow, "reason_code" | "record_id"> & {
+    readonly group?: ReviewRow["group"] | undefined;
+  },
   sights: Sights,
 ): boolean =>
   seesMatch(row, sights) &&

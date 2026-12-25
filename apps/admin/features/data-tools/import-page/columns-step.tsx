@@ -6,6 +6,7 @@ import {
 } from "@asym/api/admin/imports-migration/import-words";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import {
+  FieldDescription,
   FieldError,
   FieldLegend,
   FieldSet,
@@ -19,6 +20,8 @@ import type { Prepared, PreparedStepProps } from "./step-props";
 
 const LEFT_OUT = "leave-out";
 const USED = "use";
+const FROM_SERVICE = "yes";
+const NOT_FROM_SERVICE = "no";
 
 type Mapping = NonNullable<Prepared["mapping"]>;
 
@@ -37,6 +40,66 @@ const chosenBefore = ({ confirmed, columns }: Mapping) =>
       : [],
   );
 
+const answeredBefore = ({ confirmed, columns }: Mapping) =>
+  confirmed
+    ? columns.find(({ fromAddressService: given }) => given !== undefined)
+        ?.fromAddressService
+    : undefined;
+
+function serviceChoice(answer: boolean | undefined) {
+  if (answer === undefined) {
+    return null;
+  }
+
+  return answer ? FROM_SERVICE : NOT_FROM_SERVICE;
+}
+
+function AddressSource({
+  id,
+  answer,
+  missing,
+  onAnswer,
+}: {
+  id: string;
+  answer: boolean | undefined;
+  missing: boolean;
+  onAnswer: (answer: boolean) => void;
+}) {
+  return (
+    <div data-address-source className="rounded-lg border p-4">
+      <FieldSet>
+        <FieldLegend id={id} variant="label">
+          {COLUMN_WORDS.addressSource}
+        </FieldLegend>
+        <FieldDescription id={`${id}-note`}>
+          {COLUMN_WORDS.addressSourceNote}
+        </FieldDescription>
+        <RadioGroup
+          aria-labelledby={id}
+          aria-describedby={missing ? `${id}-note ${id}-missing` : `${id}-note`}
+          aria-invalid={missing}
+          value={serviceChoice(answer)}
+          onValueChange={(value: string) => {
+            onAnswer(value === FROM_SERVICE);
+          }}
+        >
+          <Choice id={`${id}-yes`} value={FROM_SERVICE}>
+            {COLUMN_WORDS.fromService}
+          </Choice>
+          <Choice id={`${id}-no`} value={NOT_FROM_SERVICE}>
+            {COLUMN_WORDS.notFromService}
+          </Choice>
+        </RadioGroup>
+        {missing ? (
+          <FieldError id={`${id}-missing`}>
+            {COLUMN_WORDS.answerFirst}
+          </FieldError>
+        ) : null}
+      </FieldSet>
+    </div>
+  );
+}
+
 export function ColumnsStep({
   view,
   prepared,
@@ -48,11 +111,22 @@ export function ColumnsStep({
   const form = useRef<HTMLFormElement>(null);
   const [used, setUsed] = useState(() => chosenBefore(mapping));
   const [missing, setMissing] = useState(false);
+  const [fromService, setFromService] = useState(() => answeredBefore(mapping));
+  const [unanswered, setUnanswered] = useState(false);
 
   const named = mapping.columns.filter(({ empty }) => !empty);
   const matched = named.filter(({ proposed }) => proposed !== null);
   const others = named.filter(({ proposed }) => proposed === null);
   const required = prepared.fields.filter((field) => field.required);
+
+  const addresses = new Set(
+    prepared.fields.flatMap(({ key, address }) => (address ? [key] : [])),
+  );
+
+  const asksSource = matched.some(
+    ({ column, proposed }) =>
+      used.get(column) === true && proposed !== null && addresses.has(proposed),
+  );
 
   const labelOf = (key: string | null) =>
     prepared.fields.find((field) => field.key === key)?.label ?? "";
@@ -84,13 +158,24 @@ export function ColumnsStep({
           return;
         }
 
+        if (asksSource && fromService === undefined) {
+          setUnanswered(true);
+          form.current
+            ?.querySelector<HTMLElement>('[data-address-source] [role="radio"]')
+            ?.focus();
+
+          return;
+        }
+
+        const addressService = asksSource ? fromService : undefined;
+
         const columns = named.map(({ column, proposed }) => ({
           column,
           field: used.get(column) === true ? proposed : null,
         }));
 
         change({
-          same: `columns/${view.revision}/${JSON.stringify(columns)}`,
+          same: `columns/${view.revision}/${JSON.stringify([columns, addressService ?? null])}`,
           carryOut: async (operationId) => {
             const { importId, revision } = await confirmColumns(
               {
@@ -99,6 +184,7 @@ export function ColumnsStep({
                 expectedRevision: view.revision,
               },
               columns,
+              addressService,
             );
 
             return await checkRows({
@@ -162,6 +248,17 @@ export function ColumnsStep({
           </FieldSet>
         </div>
       ))}
+      {asksSource ? (
+        <AddressSource
+          id={`${id}-source`}
+          answer={fromService}
+          missing={unanswered}
+          onAnswer={(answer) => {
+            setFromService(answer);
+            setUnanswered(false);
+          }}
+        />
+      ) : null}
       {others.length === 0 ? null : (
         <section
           aria-labelledby={`${id}-others`}

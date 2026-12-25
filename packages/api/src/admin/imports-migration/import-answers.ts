@@ -48,6 +48,7 @@ const mappingSchema = z.object({
       empty: z.boolean(),
       proposed: z.string().nullable(),
       field: z.string().nullable(),
+      fromAddressService: z.boolean().optional(),
     }),
   ),
 });
@@ -94,9 +95,21 @@ export const importAnswer = z.object({
     z.object({ group: groupSchema, label: z.string(), rows: count }),
   ),
   plan: z
-    .object({ revision: row, rows: count, new: count, needsFixing: count })
+    .object({
+      revision: row,
+      rows: count,
+      new: count,
+      updates: count,
+      needsFixing: count,
+    })
     .nullable(),
-  outcomes: z.object({ written: count, notWritten: count }),
+  outcomes: z.object({
+    written: count,
+    notWritten: count,
+    filledIn: count,
+    notFilledIn: count,
+    kept: count,
+  }),
   confirm: z.string().nullable(),
   notice: z.string().nullable(),
   prepared: z
@@ -108,6 +121,7 @@ export const importAnswer = z.object({
           key: z.string(),
           label: z.string(),
           required: z.boolean(),
+          address: z.boolean(),
         }),
       ),
     })
@@ -206,6 +220,7 @@ export const outcomesAnswer = z.object({
       row,
       happened: z.string(),
       nextStep: z.string().nullable(),
+      notes: z.array(z.string()),
     }),
   ),
   nextAfterRow: row.nullable(),

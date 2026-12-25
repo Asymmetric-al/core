@@ -24,9 +24,32 @@ export type CustodyVerdict =
       readonly digest: string;
     };
 
+export const PEOPLE_FIELD_KINDS = [
+  "text",
+  "date",
+  "yes_no",
+  "source_id",
+  "email",
+  "phone",
+  "address",
+  "postal_code",
+  "makes_primary",
+  "makes_current",
+  "tag",
+  "list",
+  "household_id",
+  "household_person",
+  "restriction",
+  "opt_in_date",
+] as const;
+
+export type PeopleFieldKind = (typeof PEOPLE_FIELD_KINDS)[number];
+
 export interface PeopleField extends ImportTargetField {
+  readonly kind: PeopleFieldKind;
   readonly label: string;
   readonly required: boolean;
+  readonly partOf?: string | undefined;
 }
 
 export interface PeopleFieldCatalog {
@@ -38,12 +61,17 @@ export interface PeopleFieldCatalog {
 export const PERSON_REFUSALS = [
   "value_not_accepted",
   "person_exists",
+  "email_taken",
   "owner_refused",
 ] as const;
 
 export type PersonRefusal = (typeof PERSON_REFUSALS)[number];
 
-export interface ImportedPerson {
+export const ROW_REASONS = [...PERSON_REFUSALS, "row_unfinished"] as const;
+
+export type RowReason = (typeof ROW_REASONS)[number];
+
+export interface ImportWrite {
   readonly actingPerson: AccessSubject;
   readonly identity: string;
   readonly origin: {
@@ -51,6 +79,9 @@ export interface ImportedPerson {
     readonly importId: string;
     readonly row: number;
   };
+}
+
+export interface ImportedPerson extends ImportWrite {
   readonly values: readonly PersonValue[];
 }
 
@@ -69,6 +100,74 @@ export interface RecordVersion {
   readonly revision: string;
 }
 
+export type PersonAddition =
+  | {
+      readonly add: "empty_field";
+      readonly field: string;
+      readonly value: PersonValue;
+    }
+  | {
+      readonly add: "contact";
+      readonly field: string;
+      readonly value: PersonValue;
+      readonly primary: boolean;
+    }
+  | {
+      readonly add: "address";
+      readonly field: string;
+      readonly parts: readonly PersonValue[];
+      readonly previousEndsOn?: string | undefined;
+    }
+  | {
+      readonly add: "tag" | "list";
+      readonly field: string;
+      readonly value: PersonValue;
+    };
+
+export interface PersonFilledIn extends ImportWrite {
+  readonly record: RecordVersion;
+  readonly additions: readonly PersonAddition[];
+}
+
+export type FillInAnswer =
+  | {
+      readonly outcome: "answered";
+      readonly fields: readonly {
+        readonly field: string;
+        readonly did: "added" | "kept" | PersonRefusal;
+      }[];
+    }
+  | { readonly outcome: "refused"; readonly code: PersonRefusal }
+  | { readonly outcome: "authority_lost" };
+
+export interface AboutPerson extends ImportWrite {
+  readonly personId: string;
+}
+
+export interface PersonRestricted extends AboutPerson {
+  readonly restriction: string;
+}
+
+export interface OptInEvidence extends AboutPerson {
+  readonly given: PersonValue;
+}
+
+export type HouseholdNamed =
+  | {
+      readonly sourceId: string;
+      readonly secondPerson?: string | undefined;
+    }
+  | { readonly secondPerson: string };
+
+export interface HouseholdMember extends AboutPerson {
+  readonly household: HouseholdNamed;
+}
+
+export type AdditionAnswer =
+  | { readonly outcome: "added" }
+  | { readonly outcome: "refused"; readonly code: PersonRefusal }
+  | { readonly outcome: "authority_lost" };
+
 export interface PersonToMatch {
   readonly row: number;
   readonly sourceId: string | undefined;
@@ -80,6 +179,7 @@ export const MATCH_REASONS = [
   "shared_mailbox",
   "email_in_use",
   "uncertain_match",
+  "address_from_service",
 ] as const;
 
 export type MatchReason = (typeof MATCH_REASONS)[number];
@@ -121,6 +221,7 @@ export type RecordSight =
       readonly sight: "seen";
       readonly label: string;
       readonly now: readonly PersonValue[];
+      readonly doNotContact?: boolean | undefined;
     }
   | { readonly sight: "alias"; readonly alias: string }
   | { readonly sight: "hidden" };
@@ -179,6 +280,14 @@ export interface ImportOwners {
     matches: readonly RestrictedMatch[],
   ) => Promise<readonly ("already_counted" | "counted")[]>;
   readonly addPerson: (person: ImportedPerson) => Promise<PersonAnswer>;
+  readonly fillInPerson: (person: PersonFilledIn) => Promise<FillInAnswer>;
+  readonly restrictPerson: (
+    person: PersonRestricted,
+  ) => Promise<AdditionAnswer>;
+  readonly addToHousehold: (person: HouseholdMember) => Promise<AdditionAnswer>;
+  readonly keepOptInEvidence: (
+    evidence: OptInEvidence,
+  ) => Promise<AdditionAnswer>;
 }
 
 export const LIVE_IMPORT_OWNERS: ImportOwners | undefined = undefined;

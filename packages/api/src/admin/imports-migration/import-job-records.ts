@@ -2,8 +2,10 @@ import type { Json, RpcClient } from "@asym/database/types";
 import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
+import { columnUseSchema } from "./column-use";
 import { DATA_TOOLS_KEYS } from "./data-tools-levels";
 import type { JobAuthority } from "./acting-person";
+import type { RowReason } from "./import-owners";
 import { identifier } from "./telemetry";
 
 const LEASE_LOST_CODE = "55000";
@@ -23,15 +25,40 @@ const jobSchema = z.object({
   profile_version: z.string(),
 });
 
+export const changesSchema = z.array(
+  z.discriminatedUnion("kept", [
+    z.object({ field: z.string(), kept: z.literal(true) }),
+    z.object({
+      field: z.string(),
+      kept: z.literal(false),
+      result: z.string(),
+    }),
+  ]),
+);
+
+const contentSchema = z.object({
+  ordinal: row,
+  effects: z.array(z.object({ field: z.string(), value: z.string() })),
+  household_rows: count,
+});
+
 const rowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   row_count: count,
+  plan_revision: row,
+  confirmed_on: z.iso.date(),
+  use: columnUseSchema,
   rows: z.array(
-    z.object({
-      ordinal: row,
-      effects: z.array(z.object({ field: z.string(), value: z.string() })),
-    }),
+    z.discriminatedUnion("planned", [
+      contentSchema.extend({ planned: z.literal("new") }),
+      contentSchema.extend({
+        planned: z.enum(["fill_in", "kept"]),
+        record_id: z.guid(),
+        record_revision: z.string().min(1),
+        changes: changesSchema,
+      }),
+    ]),
   ),
 });
 
@@ -49,9 +76,40 @@ const refusedSchema = z.object({
 
 const lostSchema = z.object({ outcome: z.literal("authority_lost") });
 
+export type MatchedOutcome = "filled_in" | "kept" | "not_filled_in";
+
 export type RowOutcome =
-  | { readonly row: number; readonly addedRecordId: string }
-  | { readonly row: number; readonly reasonCode: string };
+  | {
+      readonly row: number;
+      readonly addedRecordId: string;
+      readonly reasonCode?: RowReason | undefined;
+    }
+  | { readonly row: number; readonly reasonCode: RowReason }
+  | {
+      readonly row: number;
+      readonly matched: MatchedOutcome;
+      readonly reasonCode?: RowReason | undefined;
+    };
+
+const storedOutcome = (outcome: RowOutcome) => {
+  const stored = {
+    row_number: outcome.row,
+    reason_code: outcome.reasonCode ?? null,
+    added_record_id: null,
+  };
+
+  if ("matched" in outcome) {
+    return { ...stored, outcome: outcome.matched };
+  }
+
+  return "addedRecordId" in outcome
+    ? {
+        ...stored,
+        outcome: "added",
+        added_record_id: outcome.addedRecordId,
+      }
+    : { ...stored, outcome: "not_added" };
+};
 
 type Unavailable = "authority_lost" | "lease_lost" | "refused";
 
@@ -166,21 +224,7 @@ export function openImportChunk(
           "record_import_outcomes",
           rpcArgs("record_import_outcomes", {
             ...held,
-            p_outcomes: outcomes.map((outcome) =>
-              "addedRecordId" in outcome
-                ? {
-                    row_number: outcome.row,
-                    outcome: "added",
-                    reason_code: null,
-                    added_record_id: outcome.addedRecordId,
-                  }
-                : {
-                    row_number: outcome.row,
-                    outcome: "not_added",
-                    reason_code: outcome.reasonCode,
-                    added_record_id: null,
-                  },
-            ),
+            p_outcomes: outcomes.map(storedOutcome),
           }),
         ),
         tenantId,
@@ -189,3 +233,5 @@ export function openImportChunk(
 }
 
 export type ImportChunkRecords = ReturnType<typeof openImportChunk>;
+
+export type ImportChunkRows = Readonly<z.output<typeof rowsSchema>>;

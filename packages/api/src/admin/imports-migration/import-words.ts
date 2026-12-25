@@ -1,4 +1,4 @@
-import type { MatchReason, PersonRefusal } from "./import-owners";
+import type { MatchReason, RowReason } from "./import-owners";
 import type { ImportKind, ImportStatus, ProblemCode } from "./import-records";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 
@@ -20,6 +20,7 @@ export const IMPORT_WORDS = {
   needsFixing: "Needs fixing",
   canLeave: "You can leave this page.",
   added: "Added",
+  filledIn: "Filled in",
 } as const;
 
 export const PROBLEM_WORDS: Readonly<
@@ -88,6 +89,10 @@ export const REASON_WORDS: Readonly<
     happened: "This person may already be in Asym.",
     nextStep: "Decide if this is the same person.",
   },
+  address_from_service: {
+    happened: "This address comes from a change-of-address service.",
+    nextStep: "Decide if this person really moved there.",
+  },
 };
 
 export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
@@ -97,6 +102,14 @@ export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
 };
 
 export const KEPT_WORDS = "The value in Asym stays.";
+
+export const ADDITION_WORDS = {
+  beside: "Will be added beside what is in Asym now.",
+  movedHere: "The address in Asym now gets an end date.",
+  householdAlone:
+    "This import brings no second person with this household ID, so it makes no household.",
+  doNotContact: "This person asked not to be contacted. That stays as it is.",
+} as const;
 
 export const CORRECT_FOR_CHOICE =
   "To use this choice, correct the row in your file.";
@@ -128,10 +141,7 @@ export const CHECK_STOPPED_WORDS = {
 } as const;
 
 export const REFUSAL_WORDS: Readonly<
-  Record<
-    PersonRefusal,
-    { readonly happened: string; readonly nextStep: string }
-  >
+  Record<RowReason, { readonly happened: string; readonly nextStep: string }>
 > = {
   value_not_accepted: {
     happened: "A value in this row can't be used.",
@@ -145,13 +155,23 @@ export const REFUSAL_WORDS: Readonly<
     happened: "This person couldn't be added.",
     nextStep: "Add them in the People list.",
   },
+  email_taken: {
+    happened: "Another person in Asym now uses this email address.",
+    nextStep: "Check both people in the People list.",
+  },
+  row_unfinished: {
+    happened: "We couldn't write everything in this row.",
+    nextStep: "Check this person in the People list.",
+  },
 };
+
+export const NOT_WRITTEN_WORDS = REFUSAL_WORDS.row_unfinished;
 
 export const NEW_IMPORT_WORDS = {
   title: "New import",
   choose: "What do you want to import?",
   peopleImport:
-    "Adds new people from a file. It sends no messages and gives nobody access.",
+    "Adds new people from a file and fills in what is missing for people in Asym. It sends no messages and gives nobody access.",
   start: "Start this import",
   chooseFirst: "Choose what you want to import.",
   noKinds: "No kind of import is switched on for you.",
@@ -212,6 +232,11 @@ export const COLUMN_WORDS = {
   required: "Your file needs a column for each of these:",
   noMatches: "No column has the name of a field in Asym.",
   confirmEach: "Confirm each column first.",
+  addressSource: "Do these addresses come from a change-of-address service?",
+  addressSourceNote: "If they do, you decide about each person yourself.",
+  fromService: "Yes",
+  notFromService: "No",
+  answerFirst: "Answer this question first.",
   next: "Check the rows",
   checking: "Checking the rows…",
   inBackground: "We're checking your rows. You can leave this page.",
@@ -266,6 +291,8 @@ export const RESULT_WORDS = {
   results: "Results",
   added: "Added",
   notAdded: "Not added",
+  filledIn: "Filled in",
+  notFilledIn: "Not filled in",
   waiting: "Still to do",
   others: "Rows this import didn't add",
   showEach: "Show each row",
@@ -379,3 +406,16 @@ export const choiceNotPossible = (fields: readonly string[]): string => {
 
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;
+
+export const updatePeople = (count: number): string =>
+  count === 1 ? "Update 1 person" : `Update ${whole(count)} people`;
+
+export const startWords = (added: number, updated: number): string => {
+  if (updated === 0) {
+    return addPeople(added);
+  }
+
+  return added === 0
+    ? updatePeople(updated)
+    : `${addPeople(added)} and update ${whole(updated)}`;
+};

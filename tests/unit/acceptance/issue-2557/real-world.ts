@@ -201,7 +201,13 @@ const holdsSchema = z.array(
 const outcomesSchema = z.array(
   z.object({
     row_number: z.number(),
-    outcome: z.enum(["added", "not_added"]),
+    outcome: z.enum([
+      "added",
+      "not_added",
+      "filled_in",
+      "not_filled_in",
+      "kept",
+    ]),
     reason_code: z.string().nullable(),
     added_record_id: z.string().nullable(),
   }),

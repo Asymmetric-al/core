@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
+import { addressColumns } from "./column-use";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
@@ -115,6 +116,7 @@ const columnsSchema = z.strictObject({
       field: z.string().nullable(),
     }),
   ),
+  addressService: z.boolean().optional(),
 });
 
 const planSchema = z.strictObject(edit);
@@ -205,7 +207,7 @@ function matchedColumns(
     );
 
   return valid
-    ? columns.map((known) => ({
+    ? columns.map(({ fromAddressService: _, ...known }) => ({
         ...known,
         field: given.get(known.column) ?? null,
       }))
@@ -520,7 +522,7 @@ export function createImportCommands({
         return opened;
       }
 
-      const { columns: decisions, ...target } = opened.request;
+      const { columns: decisions, addressService, ...target } = opened.request;
       const { mapping } = opened.found;
 
       if (mapping === null) {
@@ -540,9 +542,19 @@ export function createImportCommands({
         return refuse("required_columns_missing");
       }
 
+      const addresses = addressColumns(columns, catalog.fields);
+
+      if (addresses.size > 0 && addressService === undefined) {
+        return refuse("address_source_needed");
+      }
+
       return await opened.records.recordColumns(target, {
         ...mapping,
-        columns: [...columns],
+        columns: columns.map((column) =>
+          addressService !== undefined && addresses.has(column.column)
+            ? { ...column, fromAddressService: addressService }
+            : column,
+        ),
         confirmed: true,
       });
     },

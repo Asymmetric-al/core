@@ -2,6 +2,7 @@ import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
+import { detailOf, isAddressKind, isYes } from "./column-use";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
@@ -14,16 +15,21 @@ import type {
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
-import type { PeopleField } from "./import-owners";
+import type { PeopleField, PeopleFieldKind } from "./import-owners";
 import {
   createImportRecords,
   PROBLEM_CODES,
   ROW_OUTCOMES,
   SEPARATORS,
 } from "./import-records";
-import type { ImportKind, ImportMapping, ImportRecord } from "./import-records";
+import type {
+  ImportKind,
+  ImportMapping,
+  ImportRecord,
+  RowOutcome,
+} from "./import-records";
 import {
-  addPeople,
+  ADDITION_WORDS,
   CHECK_STOPPED_WORDS,
   CHOICE_WORDS,
   choiceNotPossible,
@@ -35,10 +41,12 @@ import {
   KEPT_WORDS,
   KIND_WORDS,
   MATCHED_BY_WORDS,
+  NOT_WRITTEN_WORDS,
   notOpenRows,
   PROBLEM_WORDS,
   REASON_WORDS,
   REFUSAL_WORDS,
+  startWords,
   STATUS_WORDS,
 } from "./import-words";
 import { OUTCOMES } from "./outcome-codes";
@@ -134,7 +142,13 @@ export interface ImportView {
     readonly label: string;
     readonly rows: number;
   }[];
-  readonly outcomes: { readonly written: number; readonly notWritten: number };
+  readonly outcomes: {
+    readonly written: number;
+    readonly notWritten: number;
+    readonly filledIn: number;
+    readonly notFilledIn: number;
+    readonly kept: number;
+  };
   readonly confirm: string | undefined;
   readonly notice: string | undefined;
   readonly prepared:
@@ -142,10 +156,10 @@ export interface ImportView {
         readonly hasFile: boolean;
         readonly fileName: string | null | undefined;
         readonly mapping: ImportMapping | undefined;
-        readonly fields: readonly Pick<
+        readonly fields: readonly (Pick<
           PeopleField,
           "key" | "label" | "required"
-        >[];
+        > & { readonly address: boolean })[];
       }
     | undefined;
 }
@@ -241,6 +255,7 @@ export interface OutcomeView {
     readonly row: number;
     readonly happened: string;
     readonly nextStep?: string;
+    readonly notes: readonly string[];
   }[];
   readonly nextAfterRow: number | undefined;
   readonly notOpen: NotOpen | undefined;
@@ -306,11 +321,64 @@ const joined = (
   return found.length === 0 ? undefined : found.join(", ");
 };
 
+const BESIDE: ReadonlySet<PeopleFieldKind> = new Set([
+  "address",
+  "email",
+  "list",
+  "phone",
+  "postal_code",
+  "tag",
+] as const);
+
+type KnownFields = ReadonlyMap<string, PeopleField>;
+
+const isAlone = (
+  { cells, household_rows: rows }: ReviewRow,
+  fields: KnownFields,
+) => {
+  const has = (wanted: PeopleFieldKind) =>
+    cells.some(
+      ({ field, value }) =>
+        field !== null &&
+        fields.get(field)?.kind === wanted &&
+        value.trim() !== "",
+    );
+
+  return rows === 1 && has("household_id") && !has("household_person");
+};
+
+const makesCurrent = (
+  { cells }: ReviewRow,
+  address: PeopleField,
+  fields: KnownFields,
+) =>
+  cells.some(({ field, value }) => {
+    const known = field === null ? undefined : fields.get(field);
+
+    return (
+      known?.kind === "makes_current" &&
+      detailOf(known) === detailOf(address) &&
+      isYes(value)
+    );
+  });
+
+const besideNote = (row: ReviewRow, field: PeopleField, fields: KnownFields) =>
+  isAddressKind(field.kind) && makesCurrent(row, field, fields)
+    ? ADDITION_WORDS.movedHere
+    : ADDITION_WORDS.beside;
+
+const isRestricted = ({ record_id: id }: ReviewRow, sights: Sights) => {
+  const sight = id === null ? undefined : sights.get(id);
+
+  return sight?.sight === "seen" && sight.doNotContact === true;
+};
+
 function changesOf(
-  { record_id: id, changes, cells }: ReviewRow,
+  row: ReviewRow,
   sights: Sights,
-  labelOf: (field: string) => string,
+  fields: KnownFields,
 ): RowView["changes"] {
+  const { record_id: id, changes, cells } = row;
   const sight = id === null ? undefined : sights.get(id);
 
   if (changes === null || sight?.sight !== "seen") {
@@ -319,13 +387,29 @@ function changesOf(
 
   return changes.map((change) => {
     const now = joined(sight.now, change.field);
+    const known = fields.get(change.field);
 
-    return {
-      label: labelOf(change.field),
+    const shown = {
+      label: known?.label ?? change.field,
       now,
       inYourFile: joined(cells, change.field),
-      result: change.kept ? now : change.result,
-      note: change.kept ? KEPT_WORDS : undefined,
+    };
+
+    if (change.kept) {
+      return { ...shown, result: now, note: KEPT_WORDS };
+    }
+
+    if (known?.kind === "household_id" && isAlone(row, fields)) {
+      return { ...shown, result: now, note: ADDITION_WORDS.householdAlone };
+    }
+
+    return {
+      ...shown,
+      result: change.result,
+      note:
+        now !== undefined && known !== undefined && BESIDE.has(known.kind)
+          ? besideNote(row, known, fields)
+          : undefined,
     };
   });
 }
@@ -336,16 +420,20 @@ const offered = (choice: RowChoice): Offered => ({
 });
 
 const notPossibleIn = (
-  { refused_choice: choice, refused_fields: fields }: ReviewRow,
-  labels: ReadonlyMap<string, string>,
+  {
+    reason_code: reason,
+    refused_choice: choice,
+    refused_fields: fields,
+  }: ReviewRow,
+  labels: KnownFields,
 ): NonNullable<RowView["notPossible"]> =>
-  choice === null
+  choice === null || reason === "address_from_service"
     ? []
     : [
         {
           ...offered(choice),
           happened: choiceNotPossible(
-            (fields ?? []).flatMap((field) => labels.get(field) ?? []),
+            (fields ?? []).flatMap((field) => labels.get(field)?.label ?? []),
           ),
           nextStep: CORRECT_FOR_CHOICE,
         },
@@ -387,14 +475,19 @@ function rowView(
   row: ReviewRow,
   sights: Sights,
   { seesCells, mayDecide }: { seesCells: boolean; mayDecide: boolean },
-  labels: ReadonlyMap<string, string>,
+  fields: KnownFields,
 ): RowView {
   const { decision, decision_id: decisionId } = row;
   const reason = seesMatch(row, sights) ? row.reason_code : null;
   const offers = reason !== null && mayDecide;
 
   const labelOf = (field: string | null, column: number) =>
-    (field === null ? undefined : labels.get(field)) ?? columnName(column);
+    (field === null ? undefined : fields.get(field)?.label) ??
+    columnName(column);
+
+  const restricted = isRestricted(row, sights)
+    ? ADDITION_WORDS.doNotContact
+    : undefined;
 
   return {
     row: row.row,
@@ -414,17 +507,65 @@ function rowView(
       : [],
     reason:
       reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
-    notice: row.group === "held" ? HELD_ROW_WORDS : undefined,
+    notice: row.group === "held" ? HELD_ROW_WORDS : restricted,
     match: matchOf(row, sights),
-    changes: seesCells
-      ? changesOf(row, sights, (field) => labels.get(field) ?? field)
-      : undefined,
+    changes: seesCells ? changesOf(row, sights, fields) : undefined,
     decision:
       reason !== null && decision !== null && decisionId !== null
         ? { id: decisionId, ...offered(decision) }
         : undefined,
     choices: offers ? choicesOf(row).map(offered) : undefined,
-    notPossible: offers ? notPossibleIn(row, labels) : undefined,
+    notPossible: offers ? notPossibleIn(row, fields) : undefined,
+  };
+}
+
+const LISTED_UNDER: Readonly<
+  Record<RowOutcome, Pick<RowsWanted, "group" | "outcome">>
+> = {
+  added: { group: "new", outcome: "added" },
+  not_added: { group: "new", outcome: "not_added" },
+  filled_in: { group: "fill_in", outcome: "filled_in" },
+  not_filled_in: { outcome: "not_filled_in" },
+  kept: { group: "kept" },
+};
+
+function outcomeRow(
+  row: ReviewRow,
+  outcome: RowOutcome,
+  sights: Sights,
+  fields: KnownFields,
+): OutcomeView["rows"][number] {
+  const { outcome_code: code } = row;
+
+  const isUnfinished =
+    outcome !== "not_added" &&
+    (code === "owner_refused" || code === "person_exists");
+
+  const refusal = code === null ? null : REFUSAL_WORDS[code];
+  const reason = isUnfinished ? NOT_WRITTEN_WORDS : refusal;
+
+  const notes = [
+    ...(isAlone(row, fields) ? [ADDITION_WORDS.householdAlone] : []),
+    ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
+  ];
+
+  if (outcome === "not_added" || outcome === "not_filled_in") {
+    return { row: row.row, ...(reason ?? NOT_WRITTEN_WORDS), notes };
+  }
+
+  const done = {
+    added: IMPORT_WORDS.added,
+    filled_in: IMPORT_WORDS.filledIn,
+    kept: GROUP_WORDS.kept,
+  };
+
+  return {
+    row: row.row,
+    happened: done[outcome],
+    notes:
+      reason === null
+        ? notes
+        : [`${reason.happened} ${reason.nextStep}`, ...notes],
   };
 }
 
@@ -462,16 +603,12 @@ export function createImportQueries({
   const fieldsFor = async (subject: AccessSubject) => {
     const catalog = await owners?.peopleFields(subject);
 
-    return (catalog?.fields ?? []).map(({ key, label, required }) => ({
-      key,
-      label,
-      required,
-    }));
+    return catalog?.fields ?? [];
   };
 
   const readListed = async (
     { subject, assignment }: ReviewCaller,
-    wanted: Omit<RowsWanted, "limit"> & { readonly group: ReviewGroup },
+    wanted: Omit<RowsWanted, "limit">,
   ) => {
     const review = createReviewRecords(
       openReview(assignment),
@@ -552,7 +689,7 @@ export function createImportQueries({
       notOpen:
         notListed === 0
           ? undefined
-          : { rows: notListed, label: notOpenRows(group, notListed) },
+          : { rows: notListed, label: notOpenRows(group ?? "new", notListed) },
     } as const;
   };
 
@@ -606,7 +743,7 @@ export function createImportQueries({
       const ready =
         !confirmed &&
         plan !== undefined &&
-        plan.new > 0 &&
+        plan.new + plan.updates > 0 &&
         plan.needsFixing === 0 &&
         plan.groups.needs_decision === 0 &&
         (await holds(subject, "imports.run"));
@@ -629,8 +766,14 @@ export function createImportQueries({
                 label: GROUP_WORDS[group],
                 rows: plan.groups[group],
               })),
-        outcomes: { written: record.written, notWritten: record.notWritten },
-        confirm: ready ? addPeople(plan.new) : undefined,
+        outcomes: {
+          written: record.written,
+          notWritten: record.notWritten,
+          filledIn: record.filledIn,
+          notFilledIn: record.notFilledIn,
+          kept: record.keptOutcomes,
+        },
+        confirm: ready ? startWords(plan.new, plan.updates) : undefined,
         notice: noticeOf(record),
         prepared: (await holds(subject, "imports.prepare"))
           ? {
@@ -638,7 +781,16 @@ export function createImportQueries({
               fileName: record.file?.name,
               mapping: mapping ?? undefined,
               fields:
-                mapping === null || confirmed ? [] : await fieldsFor(subject),
+                mapping === null || confirmed
+                  ? []
+                  : (await fieldsFor(subject)).map(
+                      ({ key, label, required, kind: means }) => ({
+                        key,
+                        label,
+                        required,
+                        address: isAddressKind(means),
+                      }),
+                    ),
             }
           : undefined,
       };
@@ -752,13 +904,13 @@ export function createImportQueries({
       }
 
       const fields = seesCells ? await fieldsFor(subject) : [];
-      const labels = new Map(fields.map(({ key, label }) => [key, label]));
+      const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
 
       return {
         outcome: "found",
         rows: found.listed.map(({ row, sights }) =>
-          rowView(row, sights, { seesCells, mayDecide }, labels),
+          rowView(row, sights, { seesCells, mayDecide }, known),
         ),
         nextAfterRow: found.nextAfterRow,
         notOpen: found.notOpen,
@@ -801,8 +953,7 @@ export function createImportQueries({
           : await readListed(caller, {
               importId,
               planRevision: plan.revision,
-              group: "new",
-              outcome,
+              ...LISTED_UNDER[outcome],
               afterRow,
             });
 
@@ -810,15 +961,14 @@ export function createImportQueries({
         return found;
       }
 
+      const fields = new Map(
+        (await fieldsFor(subject)).map((field) => [field.key, field]),
+      );
+
       return {
         outcome: "found",
-        rows: (found?.listed ?? []).map(
-          ({ row: { row, outcome_code: code } }) => ({
-            row,
-            ...(code === null
-              ? { happened: IMPORT_WORDS.added }
-              : REFUSAL_WORDS[code]),
-          }),
+        rows: (found?.listed ?? []).map(({ row, sights }) =>
+          outcomeRow(row, outcome, sights, fields),
         ),
         nextAfterRow: found?.nextAfterRow,
         notOpen: found?.notOpen,
