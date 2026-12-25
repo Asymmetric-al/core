@@ -1064,6 +1064,11 @@ run cannot.
   is reported, not a closed one; the count is printed on every run. Each
   workspace's `results.json`, `summary.md` and log are uploaded as the
   `oracle-gaps-<sha>` artifact.
+  The job sets no `ORACLE_GAPS_CONTEXTS`, so the gate tries two fewer changes
+  at once than the runner has CPUs. Each change has ten seconds of clock time,
+  and more of them at once slow each other down: at three on a four-CPU
+  runner, slow runners cut changes short and reported them as `timeout`
+  (AL-3618).
 - `explore` runs weekly (Monday 06:23 UTC) and on manual dispatch:
   `bun run test:oracles --explore` draws fresh seeds and runs ten times the
   histories. Each property's seed is written to the job summary. To replay
