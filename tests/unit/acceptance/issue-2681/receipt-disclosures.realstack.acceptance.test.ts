@@ -1087,9 +1087,9 @@ describe.skipIf(!ADMIN_URL)(
             details: { contributionId: gift.donation },
             links: [["contribution", gift.donation, "receipt_answer_missing"]],
           });
-          expect(JSON.stringify(item)).not.toMatch(
-            /dinner|300|399|99\.99|\$|Ada/i,
-          );
+          expect(
+            JSON.stringify(item).replaceAll(gift.donation, "the gift"),
+          ).not.toMatch(/dinner|300|399|99\.99|\$|Ada/i);
         }));
 
       it.each([

@@ -115,25 +115,31 @@ const rulesFor = ({
 
   const processor = "processor_clearing";
 
+  const gift = (credit: string) => ({
+    recorded_as: "posted_gift",
+    source_date: "gift_date_as_giving_decides",
+    accounting_date: "source_date",
+    debit: processor,
+    credit,
+  });
+
   return {
-    rules_version: 1,
+    rules_version: 2,
     source_family: "posted_contributions",
     contract_version: 1,
     choices: { refunds, lost_disputes },
     account_roles: {
       processor_clearing: "asset",
       contribution_income: "revenue",
+      conditional_gift_liability: "liability",
+      agent_gift_liability: "liability",
       refund: "reduction_of_contributions",
       dispute: "reduction_of_contributions",
     },
     events: {
-      gift_posted: {
-        recorded_as: "posted_gift",
-        source_date: "gift_date_as_giving_decides",
-        accounting_date: "source_date",
-        debit: processor,
-        credit: "contribution_income",
-      },
+      gift_posted: gift("contribution_income"),
+      conditional_gift: gift("conditional_gift_liability"),
+      gift_held_as_agent: gift("agent_gift_liability"),
       refund: later("refund_reversal", { debit: refund, credit: processor }),
       dispute_lost: later("dispute_reversal", {
         debit: dispute,
@@ -141,7 +147,7 @@ const rulesFor = ({
       }),
       ...RETURNS,
     },
-    fee_cover: "contribution_income_on_its_own_line",
+    fee_cover: "contribution_income_on_its_own_line_without_donor_restrictions",
     reductions: {
       order: ["liability", "revenue", "promise_receivable"],
       covered: ["revenue"],
@@ -161,8 +167,6 @@ const rulesFor = ({
       "gift_correction",
       "gift_void",
       "gift_write_off",
-      "conditional_gift",
-      "gift_held_as_agent",
       "gift_toward_missionary",
       "gift_in_kind",
       "gift_outside_online_processor",
@@ -274,7 +278,7 @@ describe.skipIf(!ADMIN_URL)(
             version: 1,
             replaces_version: 0,
             contract_version: 1,
-            rules_version: 1,
+            rules_version: 2,
             content_sha256: shown.digest,
             reason: null,
             confirmed_by: org.finance.user,
@@ -374,8 +378,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const newer = readText(source).replace(
-          "'rules_version', 1",
           "'rules_version', 2",
+          "'rules_version', 3",
         );
 
         expect(newer).not.toBe(source);
@@ -417,7 +421,8 @@ describe.skipIf(!ADMIN_URL)(
         const rows = readRows(
           (
             await db.query(
-              'SELECT source_family, choice, answers, starting_answer FROM private.accounting_policy_choices() ORDER BY choice COLLATE "C"',
+              `SELECT source_family, choice, answers, starting_answer FROM private.accounting_policy_choices()
+                WHERE source_family = 'posted_contributions' ORDER BY choice COLLATE "C"`,
             )
           ).rows,
         );
@@ -1161,11 +1166,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(Object.keys(readRow(content.account_roles)).toSorted()).toEqual(
           POLICY_ACCOUNT_ROLES.toSorted(),
         );
-        expect(content.not_covered_yet).toEqual([...POLICY_NOT_COVERED]);
+        const events = new Set<string>(POLICY_EVENTS);
+        expect(content.not_covered_yet).toEqual(
+          POLICY_NOT_COVERED.filter((event) => !events.has(event)),
+        );
         await role(db, null);
 
         const { rows } = await db.query(
-          "SELECT DISTINCT answers FROM private.accounting_policy_choices()",
+          "SELECT DISTINCT answers FROM private.accounting_policy_choices() WHERE source_family = $1",
+          [POLICY_SOURCE],
         );
 
         expect(rows).toEqual([{ answers: [...POLICY_ANSWERS] }]);
@@ -1201,10 +1210,17 @@ describe.skipIf(!ADMIN_URL)(
           proposed: { choices },
         });
         expect(answer.setup.proposed.events[1]).toEqual({
+          event: "conditional_gift",
+          entry: {
+            debit: "processor_clearing",
+            credit: "conditional_gift_liability",
+          },
+        });
+        expect(answer.setup.proposed.events[3]).toEqual({
           event: "refund",
           entry: { debit: "refund", credit: "processor_clearing" },
         });
-        expect(answer.setup.proposed.events[2]).toEqual({
+        expect(answer.setup.proposed.events[4]).toEqual({
           event: "refund_returned",
           entry: { undoes: "refund" },
         });

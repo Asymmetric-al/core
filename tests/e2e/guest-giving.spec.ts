@@ -68,7 +68,6 @@ const WORDS = {
     "This page couldn't save your gift in this browser, so it took no payment. Allow this site to store data, then try again.",
   openElsewhere:
     "This gift is open in another tab or window. Finish it there, or close that tab and press Give again.",
-  toMissionary: "Your gift goes to a missionary of this ministry.",
   purpose: "What your gift is for",
   earlierUnconfirmed:
     "We could not confirm what happened to an earlier payment for this gift. Check your card or bank statement before you give again.",
@@ -841,7 +840,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
   });
 
-  test("item 48: before Give the page names the recipient the server admitted: a worker's public name, an active public fund's name without internal notes, the general line for an unpublished worker or unsafe fund name, and unavailable with no name for hidden/closed/fee-cover funds", async ({
+  test("item 48: before Give the page names the recipient the server admitted: a worker's public name, an active public fund's name without internal notes, the general line for an unsafe fund name, and unavailable with no name and one way back for a do-not-publish worker and for hidden/closed/fee-cover funds", async ({
     page,
   }) => {
     const posts = donatePosts(page);
@@ -860,14 +859,6 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       0,
     );
     await page.goto(
-      checkoutUrl(
-        world.hosts.siteA,
-        `missionary_id=${world.workers.unpublished}&amount=25`,
-      ),
-    );
-    await expect(page.getByText(WORDS.toMissionary)).toBeVisible();
-    await expect(page.getByText("Field Team Hidden")).toHaveCount(0);
-    await page.goto(
       checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=25`),
     );
     await expect(
@@ -876,15 +867,23 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByRole("button", { name: /^Give \$/ })).toBeVisible();
     await expect(page.getByText(JOURNEY_INTERNAL_FUND_NOTE)).toHaveCount(0);
 
-    for (const [fundId, forbiddenName] of [
-      [world.funds.hidden, "Hidden Internal Fund"],
-      [world.funds.closed, "Closed Legacy Fund"],
-      [world.funds.feeCover, "Fee cover"],
+    for (const [target, forbiddenName] of [
+      [`missionary_id=${world.workers.unpublished}`, "Field Team Hidden"],
+      [`fund_id=${world.funds.hidden}`, "Hidden Internal Fund"],
+      [`fund_id=${world.funds.closed}`, "Closed Legacy Fund"],
+      [`fund_id=${world.funds.feeCover}`, "Fee cover"],
     ] as const) {
-      await page.goto(
-        checkoutUrl(world.hosts.siteA, `fund_id=${fundId}&amount=25`),
-      );
+      await page.goto(checkoutUrl(world.hosts.siteA, `${target}&amount=25`));
       await expect(page.getByText(WORDS.configUnavailable)).toBeVisible();
+      await expect(
+        page
+          .getByRole("alert")
+          .filter({ hasText: WORDS.configUnavailable })
+          .getByRole("link", { name: /^Back to / }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: "Give signed in" }),
+      ).toHaveCount(0);
       await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(
         0,
       );

@@ -1,6 +1,9 @@
 export interface SafeOutcome {
   readonly code: string;
   readonly nextStep: string;
+  readonly present?:
+    | Readonly<Record<string, string | number | boolean>>
+    | undefined;
 }
 
 export interface ApiHttpErrorOptions extends ErrorOptions {

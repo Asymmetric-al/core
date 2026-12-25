@@ -10,11 +10,21 @@ import { useId, useRef, useState } from "react";
 
 import { inDollars } from "./amounts";
 import { ChoiceField } from "./choice-field";
-import { CORRECTION_WORDS, KIND_WORDS, expenseWords } from "./entries-words";
+import {
+  CORRECTION_WORDS,
+  KIND_WORDS,
+  ORIGIN_OPTIONS,
+  expenseWords,
+} from "./entries-words";
 import { EntryPage } from "./entry-page";
 import { EntryWriter } from "./entry-writer";
 import { Day, useDayName, useMonthName } from "./moment";
-import { ReadingStatus, unansweredPostings, useEntries } from "./use-entries";
+import {
+  LoadingChoice,
+  ReadingStatus,
+  unansweredPostings,
+  useEntries,
+} from "./use-entries";
 import { usePeriods } from "./use-periods";
 
 import type { EntryFilters } from "./accounting-api";
@@ -68,7 +78,7 @@ function Filters({
     <div
       role="group"
       aria-label="Which entries to show"
-      className="grid gap-3 sm:grid-cols-3"
+      className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
     >
       <ChoiceField
         id={`${id}-month`}
@@ -105,6 +115,13 @@ function Filters({
         )}
         value={filters.accountId ?? ALL}
         onChange={choose("accountId")}
+      />
+      <ChoiceField
+        id={`${id}-origin`}
+        label="Where from"
+        choices={withAll("Anywhere", ORIGIN_OPTIONS)}
+        value={filters.origin ?? ALL}
+        onChange={choose("origin")}
       />
     </div>
   );
@@ -149,6 +166,11 @@ function EntryRow({
           Open
         </Button>
       </div>
+      {entry.source ? (
+        <p className="text-muted-foreground">
+          From a gift in release {entry.source.releaseSequence}
+        </p>
+      ) : null}
       {entry.reason ? (
         <p className="wrap-anywhere text-muted-foreground">{entry.reason}</p>
       ) : null}
@@ -216,7 +238,8 @@ export function Entries({
         failed={reading.failed}
         retry={reading.retry}
       />
-      {first && entries.length === 0 ? (
+      {reading.changing ? <LoadingChoice title={TITLES.loading} /> : null}
+      {first && !reading.changing && entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {filtered
             ? "No entry matches these choices."
@@ -250,7 +273,7 @@ export function Entries({
           <AlertTitle>Older entries couldn’t load</AlertTitle>
         </Alert>
       ) : null}
-      {reading.more ? (
+      {reading.more && !reading.changing ? (
         <Button
           variant="outline"
           className="self-start"

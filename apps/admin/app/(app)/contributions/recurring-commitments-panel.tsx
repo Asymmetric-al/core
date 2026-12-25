@@ -4,6 +4,7 @@ import { runDetached } from "../_lib/route-guards";
 
 import { minorUnitExponent, parseMoneyToMinorUnits } from "@asym/api/money";
 import {
+  pauseStanding,
   StaffAdoption,
   StaffCommitment,
 } from "@asym/api/donate/recurring-contract";
@@ -155,8 +156,10 @@ const PAUSE_STATUS: Record<GiftPause["state"], (pause: GiftPause) => string> = {
       ? `Paused by the donor. Resumes on ${formatGiftDate(end)}, but it cannot start again yet: ${why}.`
       : `The pause is over, but the gift is still paused: ${why}.`;
   },
-  changed: () =>
-    "The subscription was changed at the payment provider, outside this system. Check whether it collects gifts.",
+  changed: ({ provider_paused: paused }) =>
+    paused
+      ? "This gift is paused at the payment provider, outside this system. No gifts are collected while it is paused."
+      : "The subscription was changed at the payment provider, outside this system. Check whether it collects gifts.",
 };
 
 const CASE_LABELS: Record<StaffCommitmentRow["cases"][number]["kind"], string> =
@@ -204,6 +207,23 @@ function statusVariant(status: StaffCommitmentRow["status"]) {
   }
 
   return status === "active" ? ("success" as const) : ("outline" as const);
+}
+
+const STANDING_BADGES = {
+  paused: { label: "Paused", variant: "outline" },
+  unconfirmed: { label: "Unconfirmed", variant: "warning" },
+} as const;
+
+function statusBadge({ status, stop_failed, pause }: StaffCommitmentRow) {
+  if (status === "stop_pending" && stop_failed) {
+    return { label: "Stop failed", variant: "destructive" as const };
+  }
+
+  const standing = status === "active" ? pauseStanding(pause) : null;
+
+  return standing
+    ? STANDING_BADGES[standing]
+    : { label: STATUS_LABELS[status], variant: statusVariant(status) };
 }
 
 function loadCommitments(
@@ -726,6 +746,8 @@ function CommitmentCard({
   const stopFailed =
     commitment.status === "stop_pending" && commitment.stop_failed;
 
+  const badge = statusBadge(commitment);
+
   const awaitingSubscription =
     commitment.status === "pending" && !commitment.has_subscription;
 
@@ -749,13 +771,7 @@ function CommitmentCard({
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Badge
-                variant={
-                  stopFailed ? "destructive" : statusVariant(commitment.status)
-                }
-              >
-                {stopFailed ? "Stop failed" : STATUS_LABELS[commitment.status]}
-              </Badge>
+              <Badge variant={badge.variant}>{badge.label}</Badge>
               {commitment.invoice_status === "payment_failed" ? (
                 <Badge variant="destructive">Last payment failed</Badge>
               ) : null}

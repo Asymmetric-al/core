@@ -14,7 +14,8 @@ Use this when adding tests, modifying critical flows, or verifying changes.
 - **Unit-test skill:** Use `docs/ai/skills/vitest/SKILL.md` for Core-specific
   Vitest 5 test placement, filtering, mocking, environments, isolation, and
   measured coverage scope. Required CI runs `bun run test:unit` for the full gate; do not use
-  `bun test`, which selects Bun's test runner. Without test filters,
+  `bun test`, which selects Bun's test runner without the unit network guard
+  (`bunfig.toml` refuses it in the repository root). Without test filters,
   `test:unit` leaves `tests/unit/acceptance/` to `bun run test:acceptance` (CI
   runs it once, in the `acceptance-tests` job). With filters
   (`bun run test:unit <filter>`) Vitest's own filter matching decides which
@@ -576,9 +577,9 @@ npx playwright show-report
   and only by the exact merge-queue rule in `docs/ci.md`), when a step of a required job or of a job
   it needs is skipped on one of those events although every job it needs
   succeeded and no step before it failed, when a gate stops needing or reading a job
-  it gates or is not `if: always()` (`e2e-smoke-gate`: `always()` and the
-  merge-queue rule), when `e2e-smoke-gate`'s script, run once
-  per outcome, passes although a job it gates did not succeed, when a required
+  it gates or is not `if: always()` (`e2e-smoke-gate` and `local-supabase-auth-mail-b`:
+  `always()` and the merge-queue rule), when the script of either of those
+  two gates, run once per outcome, passes although a job it gates did not succeed, when a required
   job id disappears, or when the helper's `REQUIRED_CHECKS` and that dated
   list in `docs/ci.md` differ. A step reads, for each earlier step id, the
   outcome that step has on that event in a healthy job (`success` where its

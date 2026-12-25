@@ -27,7 +27,12 @@ import {
   connectionStepRow,
 } from "./connection-rows";
 import { loginDigest, sealCredentials } from "./credential-seal";
-import { askedEntrySchema } from "./entries-answer";
+import {
+  ENTRY_ORIGINS,
+  askedEntrySchema,
+  donorRestrictionSchema,
+  expenseFunctionSchema,
+} from "./entries-answer";
 import {
   accountingEntriesRow,
   entryArgument,
@@ -41,6 +46,7 @@ import {
   SETUP_NOT_STARTED,
   changeOf,
   commandOf,
+  confirmationOf,
   failureOf,
   readFailureOf,
   recordSchema,
@@ -51,6 +57,7 @@ import {
 import type {
   Blocked,
   ChangeResult,
+  ConfirmPolicyResult,
   NotFound,
   PolicyBlocked,
   SemanticConflict,
@@ -84,12 +91,17 @@ import {
 } from "./periods-rows";
 import {
   choicesArgument,
-  policyConfirmedRow,
   policyRefusedRow,
-  policyStaleRow,
   postingSetupRow,
   setupNotStartedRow,
 } from "./policy-rows";
+import {
+  accountingReportRow,
+  beforeOpeningRow,
+  reportGapsRow,
+  reportLinesRow,
+  reportRefusedRow,
+} from "./reports-rows";
 import { termsChoicesSchema, termsKeySchema } from "./terms-answer";
 import { donorTermsRow, termsDecidedRow, termsRefusedRow } from "./terms-rows";
 
@@ -113,7 +125,6 @@ import type {
   BooksChanged,
   BooksRefusal,
   PolicyBlock,
-  PolicyConfirmed,
   PolicyRefusal,
   PostingSetup,
   ReadyForAccounting,
@@ -144,6 +155,13 @@ import type {
   MappingActivated,
   MappingRefusal,
 } from "./mapping-answer";
+import type {
+  AccountingReport,
+  BeforeOpening,
+  ReportGaps,
+  ReportLines,
+  ReportRefusal,
+} from "./reports-answer";
 import type { DonorTerms, TermsDecided, TermsRefusal } from "./terms-answer";
 import type {
   AccountingPeriods,
@@ -200,16 +218,6 @@ export type PostingSetupResult =
   | NotFound
   | { readonly outcome: "invalid"; readonly reason?: PolicyRefusal }
   | Unavailable;
-
-export type ConfirmPolicyResult =
-  | PolicyConfirmed
-  | { readonly outcome: "stale"; readonly currentVersion: number }
-  | SemanticConflict
-  | { readonly outcome: "invalid"; readonly reason?: PolicyRefusal }
-  | PolicyBlocked
-  | NotFound
-  | Unavailable
-  | Unconfirmed;
 
 export type AccountingBooksResult =
   | { readonly outcome: "found"; readonly books: AccountingBooks }
@@ -290,6 +298,23 @@ export type AccountingEntriesResult =
   | { readonly outcome: "found"; readonly entries: AccountingEntries }
   | PolicyBlocked
   | NotFound
+  | Unavailable;
+
+type ReportRefused =
+  | { readonly outcome: "refused"; readonly reason: ReportRefusal }
+  | { readonly outcome: "books_not_started" }
+  | PolicyBlocked
+  | NotFound;
+
+export type ReportResult =
+  | { readonly outcome: "found"; readonly report: AccountingReport }
+  | { readonly outcome: "before_opening"; readonly books: BeforeOpening }
+  | ReportRefused
+  | Unavailable;
+
+export type ReportPartResult<Part> =
+  | ({ readonly outcome: "found" } & Part)
+  | ReportRefused
   | Unavailable;
 
 export type EntryDetailResult =
@@ -486,10 +511,48 @@ const entriesScopeSchema = scopeSchema.extend({
   periodStart: z.iso.date().optional(),
   fundId: z.guid().optional(),
   accountId: z.guid().optional(),
+  origin: z.enum(ENTRY_ORIGINS).optional(),
   afterEntryId: z.guid().optional(),
 });
 
 const entryScopeSchema = scopeSchema.extend({ entryId: z.guid() });
+
+const reportScopeSchema = scopeSchema.extend({
+  firstMonth: z.iso.date().optional(),
+  lastMonth: z.iso.date().optional(),
+});
+
+const reportGapsScopeSchema = scopeSchema.extend({ lastMonth: z.iso.date() });
+
+const wholeNumber = z
+  .string()
+  .regex(/^\d{1,15}$/u)
+  .transform(Number);
+
+const reportLinesScopeSchema = scopeSchema.extend({
+  lastMonth: z.iso.date(),
+  markEntryId: z.guid().optional(),
+  markEntries: wholeNumber,
+  firstDay: z.iso.date().optional(),
+  lastDay: z.iso.date().optional(),
+  accountRoles: z
+    .string()
+    .transform((text) => text.split(","))
+    .pipe(z.array(z.enum(ACCOUNT_ROLES)))
+    .optional(),
+  accountId: z.guid().optional(),
+  fundId: z.guid().optional(),
+  donorRestriction: donorRestrictionSchema.optional(),
+  expenseFunction: expenseFunctionSchema.optional(),
+  afterEntryId: z.guid().optional(),
+  afterOrdinal: wholeNumber.optional(),
+});
+
+const isWholePlace = ({
+  afterEntryId,
+  afterOrdinal,
+}: z.infer<typeof reportLinesScopeSchema>) =>
+  (afterEntryId === undefined) === (afterOrdinal === undefined);
 
 const previewCommandSchema = z.object({ entry: askedEntrySchema });
 
@@ -580,7 +643,7 @@ const staleRow = z.object({
   revision: z.number(),
 });
 
-function confirmationOf(data: Json): ConfirmPolicyResult {
+function reportRefusalOf(data: Json): ReportRefused | null {
   const refusal = refusalOf(data);
 
   if (refusal) {
@@ -591,27 +654,15 @@ function confirmationOf(data: Json): ConfirmPolicyResult {
     return SETUP_NOT_STARTED;
   }
 
-  if (semanticConflictRow.safeParse(data).success) {
-    return { outcome: "semantic_conflict" };
+  if (booksNotStartedRow.safeParse(data).success) {
+    return { outcome: "books_not_started" };
   }
 
-  const stale = policyStaleRow.safeParse(data);
+  const refused = reportRefusedRow.safeParse(data);
 
-  if (stale.success) {
-    return { outcome: "stale", currentVersion: stale.data.version };
-  }
-
-  const refused = policyRefusedRow.safeParse(data);
-
-  if (refused.success) {
-    return { outcome: "invalid", reason: refused.data.reason };
-  }
-
-  const confirmed = policyConfirmedRow.safeParse(data);
-
-  return confirmed.success
-    ? confirmed.data
-    : { outcome: "unconfirmed", cause: confirmed.error };
+  return refused.success
+    ? { outcome: "refused", reason: refused.data.reason }
+    : null;
 }
 
 const setupRefusalOf = (data: Json) =>
@@ -1508,6 +1559,7 @@ export function createAccountingOperationsService(
         p_fund_id: scope.data.fundId ?? null,
         p_chart_entry_id: scope.data.accountId ?? null,
         p_after_entry_id: scope.data.afterEntryId ?? null,
+        p_origin: scope.data.origin ?? null,
       });
 
       if (error) {
@@ -1532,6 +1584,126 @@ export function createAccountingOperationsService(
 
       return row.success
         ? { outcome: "found", entries: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async getReport(input: Json): Promise<ReportResult> {
+      const scope = reportScopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc("read_accounting_report", {
+        p_tenant_id: context.tenantId,
+        p_legal_entity_id: scope.data.legalEntityId ?? null,
+        p_first_month: scope.data.firstMonth ?? null,
+        p_last_month: scope.data.lastMonth ?? null,
+      });
+
+      if (error) {
+        return readFailureOf(error);
+      }
+
+      const refusal = reportRefusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      const early = beforeOpeningRow.safeParse(data);
+
+      if (early.success) {
+        return { outcome: "before_opening", books: early.data };
+      }
+
+      const row = accountingReportRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", report: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async getReportLines(
+      input: Json,
+    ): Promise<ReportPartResult<{ page: ReportLines }>> {
+      const scope = reportLinesScopeSchema.safeParse(input);
+
+      if (!scope.success || !isWholePlace(scope.data)) {
+        return NOT_FOUND;
+      }
+
+      const asked = scope.data;
+
+      const { data, error } = await database.rpc(
+        "read_accounting_report_lines",
+        {
+          p_tenant_id: context.tenantId,
+          p_legal_entity_id: asked.legalEntityId ?? null,
+          p_last_month: asked.lastMonth,
+          p_mark_entry_id: asked.markEntryId ?? null,
+          p_mark_entries: asked.markEntries,
+          p_first_day: asked.firstDay ?? null,
+          p_last_day: asked.lastDay ?? null,
+          p_chart_roles: asked.accountRoles ?? null,
+          p_chart_entry_id: asked.accountId ?? null,
+          p_fund_id: asked.fundId ?? null,
+          p_donor_restriction: asked.donorRestriction ?? null,
+          p_expense_function: asked.expenseFunction ?? null,
+          p_after_entry_id: asked.afterEntryId ?? null,
+          p_after_ordinal: asked.afterOrdinal ?? null,
+        },
+      );
+
+      if (error) {
+        return readFailureOf(error);
+      }
+
+      const refusal = reportRefusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      const row = reportLinesRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", page: row.data }
+        : { outcome: "unavailable", cause: row.error };
+    },
+
+    async getReportGaps(
+      input: Json,
+    ): Promise<ReportPartResult<{ gaps: ReportGaps }>> {
+      const scope = reportGapsScopeSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc(
+        "read_accounting_report_gaps",
+        {
+          p_tenant_id: context.tenantId,
+          p_legal_entity_id: scope.data.legalEntityId ?? null,
+          p_last_month: scope.data.lastMonth,
+        },
+      );
+
+      if (error) {
+        return readFailureOf(error);
+      }
+
+      const refusal = reportRefusalOf(data);
+
+      if (refusal) {
+        return refusal;
+      }
+
+      const row = reportGapsRow.safeParse(data);
+
+      return row.success
+        ? { outcome: "found", gaps: row.data }
         : { outcome: "unavailable", cause: row.error };
     },
 

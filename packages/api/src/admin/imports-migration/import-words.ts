@@ -1,7 +1,6 @@
-import type { ImportPlanProblem } from "@asym/lib/import/text";
-
-import type { PersonRefusal } from "./import-owners";
-import type { ImportKind, ImportStatus } from "./import-records";
+import type { MatchReason, PersonRefusal } from "./import-owners";
+import type { ImportKind, ImportStatus, ProblemCode } from "./import-records";
+import type { ReviewGroup, RowChoice } from "./plan-groups";
 
 export const KIND_WORDS: Readonly<Record<ImportKind, string>> = {
   people_import: "People import",
@@ -24,10 +23,7 @@ export const IMPORT_WORDS = {
 } as const;
 
 export const PROBLEM_WORDS: Readonly<
-  Record<
-    ImportPlanProblem["code"],
-    { readonly happened: string; readonly nextStep: string }
-  >
+  Record<ProblemCode, { readonly happened: string; readonly nextStep: string }>
 > = {
   conflicting_value: {
     happened: "Two columns give different values for the same field.",
@@ -49,7 +45,87 @@ export const PROBLEM_WORDS: Readonly<
     happened: "A required value is missing.",
     nextStep: "Add the value to your file.",
   },
+  totals_row: {
+    happened: "This row looks like a total, not a person.",
+    nextStep: "Remove this row from your file.",
+  },
+  value_not_accepted: {
+    happened: "This value can't be used in Asym.",
+    nextStep: "Correct the value in your file.",
+  },
 };
+
+export const GROUP_WORDS: Readonly<Record<ReviewGroup, string>> = {
+  needs_fixing: "Needs fixing",
+  needs_decision: "Needs your decision",
+  new: "New",
+  fill_in: "Will be filled in",
+  no_change: "No change",
+  kept: "Changed in Asym since: kept",
+  left_out: "Left out",
+  held: "Held for review",
+};
+
+export const HELD_ROW_WORDS =
+  "Held for review: someone who can see the matching records will review these rows. Nothing has changed for them.";
+
+export const REASON_WORDS: Readonly<
+  Record<MatchReason, { readonly happened: string; readonly nextStep: string }>
+> = {
+  first_name_differs: {
+    happened: "A person in Asym has the same details with another first name.",
+    nextStep: "Decide if this is the same person.",
+  },
+  shared_mailbox: {
+    happened: "More than one person uses this email address.",
+    nextStep: "Decide if this person is already in Asym.",
+  },
+  email_in_use: {
+    happened: "Another person in Asym already uses this email address.",
+    nextStep: "Decide if this is the same person.",
+  },
+  uncertain_match: {
+    happened: "This person may already be in Asym.",
+    nextStep: "Decide if this is the same person.",
+  },
+};
+
+export const CHOICE_WORDS: Readonly<Record<RowChoice, string>> = {
+  add_as_new: "Add as a new person",
+  use_match: "Use the person in Asym",
+  leave_out: "Leave out",
+};
+
+export const KEPT_WORDS = "The value in Asym stays.";
+
+export const CORRECT_FOR_CHOICE =
+  "To use this choice, correct the row in your file.";
+
+export const MATCHED_BY_WORDS = {
+  source_id: "Same source ID",
+  owner_rule: "Same details",
+} as const;
+
+export const CHANGE_WORDS = {
+  now: "Now",
+  inYourFile: "In your file",
+  result: "Result",
+} as const;
+
+export const CHECK_STOPPED_WORDS = {
+  authority_lost: {
+    happened: "The person who started this check no longer has permission.",
+    nextStep: "Check the rows again.",
+  },
+  changed_elsewhere: {
+    happened: "The file changed while we checked it.",
+    nextStep: "Check the rows again.",
+  },
+  check_out_of_date: {
+    happened: "Something changed while we checked the rows.",
+    nextStep: "Check the rows again.",
+  },
+} as const;
 
 export const REFUSAL_WORDS: Readonly<
   Record<
@@ -138,19 +214,51 @@ export const COLUMN_WORDS = {
   confirmEach: "Confirm each column first.",
   next: "Check the rows",
   checking: "Checking the rows…",
+  inBackground: "We're checking your rows. You can leave this page.",
+  notStarted:
+    "This check hasn't started yet. You can leave this page, or ask for the check again.",
+  finished: "Your rows are checked.",
 } as const;
 
 export const REVIEW_WORDS = {
   counts: "What this import will do",
   rows: "Rows in your file",
-  toAdd: "People to add",
-  toFix: "Rows to fix",
   fixInFile: "Fix these rows in your file. Then choose the file again.",
+  notYet: "You can't start this import yet.",
   noRun: "You can't start this import.",
   noRunNextStep: "Ask a person who may start imports.",
   starting: "Starting this import…",
   checkAgain: "Check the rows again",
   showMore: "Show more rows",
+  search: "Search these rows",
+  searchHidden:
+    "You can't search while values are hidden. Switch Hide values off to search.",
+  problem: "Problem",
+  everyProblem: "All problems",
+  reason: "Reason",
+  everyReason: "All reasons",
+  byReason: "Decide all rows with the same reason",
+  inAsym: "In Asym",
+  noPerson: "There is no single person to compare with.",
+  ifMatched: "If you use the person in Asym",
+  field: "Field",
+  empty: "Empty",
+  removed: "Removed",
+  noChange: "Nothing changes.",
+  changes: "Changes",
+  yourDecision: "Your decision",
+  changeDecision: "Change this decision",
+  keepDecision: "Keep this decision",
+  decidedByOther:
+    "Somebody else decided this row while you were looking at it.",
+  decideAgain: "Decide again, or keep their decision.",
+  decidedByYou: "You already decided this row.",
+  decideAgainYours: "Decide again, or keep your decision.",
+  checkedAgain: "Your file was checked again. Look at the new numbers first.",
+  askToCheck: "Ask a person who prepares imports to check the rows again.",
+  fewerValues: "Show fewer values",
+  back: "Go back",
+  changeLater: "You can change each decision until you start the import.",
 } as const;
 
 export const RESULT_WORDS = {
@@ -159,6 +267,7 @@ export const RESULT_WORDS = {
   added: "Added",
   notAdded: "Not added",
   waiting: "Still to do",
+  others: "Rows this import didn't add",
   showEach: "Show each row",
   hideEach: "Hide the rows",
 } as const;
@@ -192,6 +301,81 @@ export const sizeLimit = (bytes: number): string =>
 
 export const rowsFinished = (done: number, rows: number): string =>
   `${whole(done)} of ${whole(rows)} ${rows === 1 ? "row" : "rows"} finished`;
+
+export const notOpenRows = (group: ReviewGroup, count: number): string => {
+  if (group === "needs_decision") {
+    return count === 1
+      ? "1 more row needs somebody who can open this person."
+      : `${whole(count)} more rows need somebody who can open these people.`;
+  }
+
+  return count === 1
+    ? "1 more row is about a person you can't open."
+    : `${whole(count)} more rows are about people you can't open.`;
+};
+
+const rowsIn = (count: number): string =>
+  `${whole(count)} ${count === 1 ? "row" : "rows"}`;
+
+export const rowsShown = (count: number, more: boolean): string => {
+  const shown = count === 0 ? "No rows shown." : `${rowsIn(count)} shown.`;
+
+  return more ? `${shown} More rows are below.` : shown;
+};
+
+export const rowsToFix = (count: number): string =>
+  `${rowsIn(count)} ${count === 1 ? "needs" : "need"} fixing`;
+
+export const rowsToDecide = (count: number): string =>
+  `${rowsIn(count)} ${count === 1 ? "needs" : "need"} your decision`;
+
+export const allValues = (count: number): string =>
+  `Show all ${whole(count)} values`;
+
+export const decisionMade = (choice: string): string => `Decision: ${choice}`;
+
+export const rowDecided = (row: number, choice: string): string =>
+  `${rowName(row)} decided: ${choice}.`;
+
+export const choiceForRows = (choice: string, count: number): string =>
+  `${choice}: ${rowsIn(count)}`;
+
+export const askForRows = (count: number): string =>
+  count === 1 ? "Decide 1 row?" : `Decide ${whole(count)} rows?`;
+
+export const reasonDecided = ({
+  decided,
+  others,
+  notPossible,
+}: {
+  readonly decided: number;
+  readonly others: number;
+  readonly notPossible: number;
+}): string => {
+  const said = [
+    decided > 0 ? `${rowsIn(decided)} decided.` : undefined,
+    others > 0
+      ? `Somebody else decided ${rowsIn(others)} meanwhile.`
+      : undefined,
+    notPossible > 0
+      ? `This choice isn't possible for ${rowsIn(notPossible)}. Decide ${notPossible === 1 ? "it" : "them"} one by one.`
+      : undefined,
+  ].filter((sentence) => sentence !== undefined);
+
+  return said.length === 0 ? "No row was left to decide." : said.join(" ");
+};
+
+const inWords = new Intl.ListFormat("en-US");
+
+export const choiceNotPossible = (fields: readonly string[]): string => {
+  if (fields.length === 0) {
+    return "The values in this row can't be used for this choice.";
+  }
+
+  return fields.length === 1
+    ? `The value for ${fields[0]} can't be used for this choice.`
+    : `The values for ${inWords.format(fields)} can't be used for this choice.`;
+};
 
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;

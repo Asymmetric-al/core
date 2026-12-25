@@ -86,12 +86,12 @@ The resolver lives in `packages/auth/principal` (`@asym/auth/principal`), and `p
 
 `Principal` is a discriminated union. The class is carried in `kind`, never derived from a role string.
 
-| `kind`              | Carries                                                | Status here                                        |
-| ------------------- | ------------------------------------------------------ | -------------------------------------------------- |
-| `human`             | `userId` plus exactly one validated `ActiveAssignment` | resolved by `resolveActivePrincipal`               |
-| `external`          | a server-produced `PublicProjectionContext` only       | type only; it cannot hold an assignment or a grant |
-| `service_account`   | `nhiId`, one `tenantId`, `ownerAssignmentId`           | type only; no table, ceiling or resolution         |
-| `platform_operator` | `operatorId`                                           | type only; no grant, sink or break-glass           |
+| `kind`              | Carries                                                     | Status here                                                                                  |
+| ------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `human`             | `userId` plus exactly one validated `ActiveAssignment`      | resolved by `resolveActivePrincipal`                                                         |
+| `external`          | a server-produced `PublicProjectionContext` only            | type only; it cannot hold an assignment or a grant                                           |
+| `service_account`   | `nhiId`, one `tenantId`, `ownerAssignmentId`, `ownerUserId` | resolved, but wired to nothing ([below](#service-account-nhi-principal-preparation-unwired)) |
+| `platform_operator` | `operatorId`                                                | type only; no grant, sink or break-glass                                                     |
 
 `ActiveAssignment` is one live `authz.memberships` row owned by the session user: `assignmentId`, `userId`, `tenantId`, `revision`, `membershipRole`, `staffRole` (`null` for donor and missionary rows) and `isTenantAdmin`, the tenant-administrator flag, which only a staff row carries. These fields feed the capability registry (`packages/auth/capabilities`), which authorizes; a role name never does. `revision` is the row's `updated_at`, opaque until #670 supplies an epoch. `toHumanProjectionAssignment` maps it onto the projection resolver's `assignment` input.
 
@@ -123,7 +123,7 @@ There is no default between classes: a staff row is never preferred over a donor
 
 One exception reads with a second reader (AL-2671 FR-02, plan 5.5 "Tenant status by operation"). A donor of a suspended organization keeps one portal page, `/auth/monthly-gifts`: their live monthly gifts and the stop. `createRpcSuspendedDonorAssignmentReader(client)` reads that donor through `public.current_user_suspended_donor_assignments()`, which returns the caller's live, unrevoked donor rows in `suspended` organizations, in the same columns. Only `getAuthContext(…, { roleClass: "donor", tenantStatus: "suspended" })` resolves an assignment with it. That call is made by the page and by its two routes, `/api/donor/suspended/recurring` and `…/[groupId]/cancel`. It admits the donor class only, takes no test-bypass session and fails closed without the reader. The donor proxy, the sign-in callback and the portal's own gate send exactly such a donor, one with one such row, to the page; every other page, read and command keeps the first reader and so refuses them. The database decides the stop itself (`docs/security/tenant-guard.md`).
 
-The three apps' `/no-access` pages also ask about a suspended organization, for their wording only (AL-2671 FR-75 (f)). `isSuspendedMember(roleClass)` in `@asym/auth/suspended-member` answers `true` only for a signed-in person the database itself confirms as a live member of that organization: the donor app through the same second reader, Mission Control and the missionary workspace through `public.resolve_command_assignment(tenant)` for the organization of the request's verified name. On Core's own address, which names no organization, staff and missionaries read the general text until FR-130 adds a reader of their own suspended rows. It resolves no assignment and admits nobody; an anonymous caller, a non-member and any failed read get the general text ([ADR 0022](../../../packages/auth/docs/adr/0022-no-access-names-a-suspended-organization-to-its-members.md)).
+The three apps' `/no-access` pages also ask about a suspended organization, for their wording only (AL-2671 FR-75 (f)). `isSuspendedMember(roleClass)` in `@asym/auth/suspended-member` answers `true` only for a signed-in person the database itself confirms as a live member of that organization: the donor app through the same second reader, Mission Control and the missionary workspace through `public.resolve_command_assignment(tenant)` for the organization of the request's verified name. On Core's own address, which names no organization, those two ask `public.current_user_in_suspended_organization(role)` (FR-130), which answers yes or no about the signed-in person alone and names no organization. It resolves no assignment and admits nobody; an anonymous caller, a non-member and any failed read get the general text ([ADR 0022](../../../packages/auth/docs/adr/0022-no-access-names-a-suspended-organization-to-its-members.md)).
 
 The RPC is `SECURITY INVOKER`, `STABLE` and `SET search_path = ''`, with no parameters. It returns `id, user_id, tenant_id, role, staff_role, is_tenant_admin, updated_at` for `authz.memberships` rows where `user_id = auth.uid()` and `is_active`, so the existing "select own" policy and grants bound it as well. Its EXECUTE grants are revoked by name from `PUBLIC`, `anon`, `authenticated` and `service_role`, then granted to `authenticated` only (see `docs/security/function-execute-grants.md`). It was created by `20261025120700_current_user_assignments_rpc.sql` and gained the flag in `20261117160000_membership_lifecycle_and_tenant_admin_flag.sql`, which also added it to `public.current_user_memberships(uuid)`.
 
@@ -149,9 +149,72 @@ Payload's screens and REST calls cannot carry a tenant in their address, so Web 
 
 ### What this does not do yet
 
-- **No persisted assignment.** No table or column stores the active assignment; it is validated per request. Web Studio's cookie stores only a proposal, which the resolver accepts while the person holds that row, live.
-- **No fire-time re-check.** Re-validating a deferred member action's assignment when it fires is #2259.
+- **No stored active assignment.** No table or column stores which assignment a person works under; it is validated per request. Web Studio's cookie stores only a proposal, which the resolver accepts while the person holds that row, live. Work that runs later is different: see the next section.
 - **No organization chooser in the donor portal.** Off an organization's verified name, a person with donor memberships in two tenants is refused there.
+
+### Work that runs after the request
+
+`packages/api/src/workflows/deferred-actions.ts` names every deferred action of Core: every event, every scheduled function, publishing and Eve's schedules. Each has one class, by decision 4 of [ADR-0224](../../adr/0224-caller-token-server-lanes-and-sql-commands.md):
+
+- `proves_assignment`: the writes were not decided when the person acted. The command stores the caller's assignment, and each part proves it again in the transaction that reads or writes. The entry names the functions that do so.
+- `decided_when_asked`: the writes were decided and stored when the person acted. The entry says why.
+- `system`: no person's authority is used.
+
+An action with parts of more than one kind has the strictest class.
+
+The one check is `tenant_guard.lock_live_assignment`. The assignment must be of the same person, live, in an active organization, and hold the capability. Another assignment of that person never stands in. Publishing (`tenant_guard.fulfil_site_publish`) holds the same proof in its own text. `tests/unit/packages/api/workflows/deferred-actions.test.ts` fails when an action is missing or listed twice, and when a function named under `proves_assignment` does not reach the check.
+
+A People import whose assignment is no longer live pauses with the reason `authority_lost`. The people already added stay and are recorded, also when the assignment ended while they were being added. A check can be started again by a person with the permission. The command that resumes a paused import is #2576.
+
+## Service-account (NHI) principal (preparation, unwired)
+
+An agent acts through a service account, a non-human identity (NHI) with one organization, one human owner and rights of its own (#669 slice (c), AL-2310; [ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md), section 5). The tables and the two resolvers exist. No route, worker or command uses them, no row exists and nothing can write one, so every real ceiling is empty.
+
+### The tables
+
+- `authz.service_accounts`: the organization, the owner's membership (`owner_membership_id`), a name, `is_active`, and `credential_epoch`, which is raised to end every credential issued before it. An account has no role. `sender_constraint` is kept for credentials bound to their sender (T21); a check holds it empty until then.
+- `authz.service_account_capability_grants`: one row per right the account was given, with the membership that gave it and an optional end, which is a date and never `infinity`. The key follows the registry's pattern (`CAPABILITY_KEY_PATTERN`). No row denies.
+
+Both force row security, have no policy and give nobody a privilege, `tenant_guard` and `service_role` included. The keys on an owner and a granter carry the organization, so the database refuses one of another organization, and refuses to move an account, a grant or a named membership to another. An owner may be staff, a missionary or a donor: the tables do not limit it. Agents owned by staff come first.
+
+### What an account may do
+
+`packages/api/src/principal/service-account.ts` (`@asym/api/principal`) answers from injected ports. Neither port has an implementation. All reads of one answer come from one snapshot, or hold a lock on the organization, the account and the membership until the action commits: otherwise an account that is switched off between two reads still gets its rights in that call.
+
+- `resolveServiceAccountContext(nhiId, expected, deps)` returns the principal, which also names the owner's login (`ownerUserId`) for the audit record, and a small context reference (`serviceAccountId`, `tenantId`, `ownerAssignmentId`, `credentialEpoch`), or a reason.
+- `resolveServiceAccountCeiling(contextRef, deps)` returns the account's own unexpired grants that its owner may use at this moment. It proves the context again and reads both sides on every call, and the clock last. Nothing is cached or stored. It never throws.
+
+The owner's side is the answer of `authz.assignment_capabilities(owner_membership_id)`. Only `tenant_guard` may execute that function, so the real call belongs in a guard-owned command.
+
+| Reason            | When                                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| `not_found`       | the ID is not a UUID, or names no account                                             |
+| `tenant_inactive` | the organization is not `active`: suspended, closed or anything else                  |
+| `inactive`        | the account is switched off                                                           |
+| `owner_revoked`   | the owner's membership was revoked                                                    |
+| `owner_inactive`  | the owner's membership is missing or not active                                       |
+| `tenant_mismatch` | the account is not in the expected organization, or its owner is not in the account's |
+| `epoch_mismatch`  | the credential belongs to another epoch                                               |
+| `reader_error`    | a read failed, or a row is malformed or not the one asked for                         |
+
+Every reason gives an empty ceiling. So do a reference that names an earlier owner, a grant row that is malformed or belongs elsewhere, a key on either side that the registry does not know, and a failure to read the owner's rights or the clock.
+
+The owner's rights come from the database and the registry from the deployed app. So a new right that reaches the database first empties the agents of every owner who holds it, until the app is deployed.
+
+`authz.assignment_capabilities` reads the membership only and still answers for a suspended or closed organization. That is why the account's reader also returns the organization's status.
+
+The database ends a membership by setting `revoked_at` and `is_active` together, so an ended owner reads as `owner_revoked`. A change of role or team moves the person to another membership row and ends the old one, so their agents hold nothing. That is not final. Membership rows are reused: when the owner gets the old role back, or leaves and is invited to it again, the same row is live again, and so is every agent it owns, with nobody touching the agent.
+
+### Who acted, in the audit log
+
+`public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). All three are empty and nothing writes them. They have no foreign key, like `user_id`, so the record outlives the account. The organization's staff can read them, as they can the rest of the row.
+
+### For whoever writes the first row
+
+- The keys on `authz.memberships` and `public.tenants` are `ON DELETE RESTRICT`. While an account exists, its owner's membership and its organization cannot be deleted, and neither can the membership of anyone who gave it a right. Erasing a person and closing an account delete memberships ([ADR-0239](../../adr/0239-tenant-erasure-is-distinct-from-account-closure.md)). Neither command is built. They must first end the agents the person owns, and decide what happens to rights that person gave to other people's agents.
+- Ending a membership, or changing its role, must switch off the agents it owns or raise their `credential_epoch`, in the same transaction. Without that, an agent comes back with its owner's old role.
+- The grant writer refuses what ADR-0240 keeps for people: payment accounts, domains, roles and agent rules, and bulk export of personal data. A Tier 3 grant needs fresh human proof.
+- It adds the grants, the policy and the reader the tables lack today.
 
 ## Key files
 
@@ -161,3 +224,4 @@ Payload's screens and REST calls cannot carry a tenant in their address, so Web 
 - `packages/auth/middleware.ts`
 - `packages/auth/principal/` (the resolver; `packages/api/src/principal/` re-exports it), `supabase/migrations/20261025120700_current_user_assignments_rpc.sql` and `supabase/migrations/20261117160000_membership_lifecycle_and_tenant_admin_flag.sql`
 - `packages/auth/capabilities/` and `supabase/migrations/20261117160100_assignment_capability_function.sql`
+- `packages/api/src/principal/service-account.ts` and `supabase/migrations/20270357363150_al2310_service_accounts.sql`

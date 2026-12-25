@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { z } from "zod";
 
-import { databaseWorld, LEDGER, TABLE } from "../issue-2547/database-world";
+import {
+  asServiceWithin,
+  databaseWorld,
+  LEDGER,
+  TABLE,
+} from "../issue-2547/database-world";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
 import {
@@ -18,6 +23,8 @@ export const RECORDS = [
   "mapping_versions",
   "plan_revisions",
   "staged_rows",
+  "plan_decisions",
+  "held_rows",
   "row_outcomes",
 ].map((name) => `public.imports_migration_${name}`);
 
@@ -31,6 +38,11 @@ export interface Member {
   readonly tenant: string;
   readonly assignment?: string;
 }
+
+export const assignmentOf = ({ user, assignment = "" }: Member) => ({
+  assignmentId: assignment,
+  userId: user,
+});
 
 const idSchema = z.object({ id: z.string() });
 
@@ -175,6 +187,17 @@ export async function addBatch(
   return id;
 }
 
+const holdsSchema = z.array(
+  z.object({
+    plan_revision: z.number(),
+    row_number: z.number(),
+    record_id: z.string(),
+    record_revision: z.string(),
+    state: z.string(),
+    prepared_by: z.string(),
+  }),
+);
+
 const outcomesSchema = z.array(
   z.object({
     row_number: z.number(),
@@ -225,11 +248,12 @@ export async function realWorld(
     [[...staff.values()].map(({ user }) => user)],
   );
 
+  const profileSchema = z.array(
+    z.object({ user_id: z.string(), id: z.string() }),
+  );
+
   const people = new Map(
-    z
-      .array(z.object({ user_id: z.string(), id: z.string() }))
-      .parse(profiles)
-      .map(({ user_id: user, id }) => [user, id]),
+    profileSchema.parse(profiles).map(({ user_id: user, id }) => [user, id]),
   );
 
   const rpc = async (caller: Caller, name: string, args: Arguments) => {
@@ -253,6 +277,7 @@ export async function realWorld(
     return answer;
   };
 
+  const { world: work } = databaseWorld(db, A, B);
   let last: Promise<unknown> = Promise.resolve();
 
   return {
@@ -260,7 +285,12 @@ export async function realWorld(
     B,
     operatorId,
     requests: new Map(),
-    work: databaseWorld(db, A, B).world,
+    work: commits
+      ? work
+      : {
+          ...work,
+          rpc: async (name, args) => await asServiceWithin(db, name, args),
+        },
     outcomes: async (importId) => {
       const { rows } = await db.query(
         `select row_number, outcome, reason_code, added_record_id
@@ -273,6 +303,39 @@ export async function realWorld(
     },
     staffOf,
     personOf: (tenant) => people.get(staffOf(tenant).user) ?? "",
+    assignmentOf: (tenant) => assignmentOf(staffOf(tenant)),
+    addColleague: async (tenant) =>
+      assignmentOf(await addMember(db, tenant, { admin: true })),
+    replaceStaff: async (tenant) => {
+      const member = await addMember(db, tenant, { admin: true });
+
+      const { rows } = await db.query(
+        "select user_id, id from public.profiles where user_id = $1",
+        [member.user],
+      );
+
+      for (const { user_id: user, id } of profileSchema.parse(rows)) {
+        people.set(user, id);
+      }
+
+      staff.set(tenant, member);
+    },
+    endAssignment: async (tenant) => {
+      await db.query(
+        "update authz.memberships set is_active = false where id = $1",
+        [staffOf(tenant).assignment],
+      );
+    },
+    heldRows: async (importId) => {
+      const { rows } = await db.query(
+        `select plan_revision, row_number, record_id, record_revision, state, prepared_by
+           from public.imports_migration_held_rows
+          where import_id = $1 order by plan_revision, row_number`,
+        [importId],
+      );
+
+      return holdsSchema.parse(rows);
+    },
     trail: async () => {
       const { rows } = await db.query(
         `select tenant_id, target, revision, was_on, is_on, operator_id, monitor_id, checked_gates

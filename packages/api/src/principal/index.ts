@@ -12,6 +12,24 @@ export type { AssignmentRpcClient } from "@asym/auth/principal";
 
 export { toHumanProjectionAssignment } from "./projection";
 
+export {
+  resolveServiceAccountCeiling,
+  resolveServiceAccountContext,
+} from "./service-account";
+
+export type {
+  ExpectedServiceAccount,
+  OwnerAssignmentRow,
+  OwnerCapabilityReader,
+  ServiceAccountContextRef,
+  ServiceAccountContextResult,
+  ServiceAccountDenyReason,
+  ServiceAccountDeps,
+  ServiceAccountGrantRow,
+  ServiceAccountReader,
+  ServiceAccountRow,
+} from "./service-account";
+
 export type {
   ActiveAssignment,
   AssignmentDenyReason,

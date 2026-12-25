@@ -91,8 +91,24 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const busy = await kit.donor(A, { name: "Busy Giver" });
-        await kit.postGifts(A, busy, 3000, 100, "DATE '2020-01-01' + n % 900");
+
+        const gifts = await kit.postGifts(
+          A,
+          busy,
+          3000,
+          100,
+          "DATE '2020-01-01' + n % 900",
+        );
+
         await role(db, null);
+        await db.query(
+          `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,
+             legal_entity_id,currency,entry_kind,amount_delta_cents,source_key)
+           SELECT tenant_id,posted_gift_id,id,legal_entity_id,currency,'refund_reversal',-1,gen_random_uuid()::text
+             FROM public.posted_gift_lines
+            WHERE tenant_id = $1 AND posted_gift_id = ANY($2::uuid[])`,
+          [A.tenant, gifts],
+        );
         await db.query(
           "ANALYZE public.donations, public.staged_gifts, public.posted_gifts, public.posted_gift_lines, public.posted_gift_entries",
         );

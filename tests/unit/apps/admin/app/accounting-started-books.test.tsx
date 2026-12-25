@@ -487,7 +487,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     answers.write = json({ error: "Sign in again." }, { status: 401 });
     type(view, "Name", "Kenya bank account");
     click(view, "Save account");
-    await view.findByText("Your change wasn’t saved");
+    await view.findByText("An earlier try may still have gone through.");
     click(view, "Save account");
     await waitFor(() => {
       expect(sent).toHaveBeenCalledTimes(3);
@@ -557,7 +557,7 @@ describe("AL-3702: the accounts of books kept in Asym", () => {
     await view.findByText("Your change isn’t confirmed");
     answers.write = json({ error: "Sign in again." }, { status: 401 });
     click(view, "Save account");
-    await view.findByText("Your change wasn’t saved");
+    await view.findByText("An earlier try may still have gone through.");
     answers.chart = found({
       accounts: [
         ...ACCOUNTS,
@@ -851,7 +851,7 @@ describe("AL-3702: what the board set aside", () => {
       fillDesignation(view);
       answers.write = json({ error: "Not now." }, { status });
       click(view, "Record designation");
-      await view.findByText("Your decision wasn’t saved");
+      await view.findByText("An earlier try may still have gone through.");
       click(view, "Record designation");
       await waitFor(() => {
         expect(sent).toHaveBeenCalledTimes(3);

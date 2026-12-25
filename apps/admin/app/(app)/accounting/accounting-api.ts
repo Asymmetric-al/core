@@ -15,6 +15,8 @@ import {
   accountingChartAnswerSchema,
   designationRecordedSchema,
 } from "@asym/api/admin/accounting/chart-answer";
+import { correctionSetupAnswerSchema } from "@asym/api/admin/accounting/corrections-answer";
+import type { CorrectionChoices } from "@asym/api/admin/accounting/corrections-answer";
 import {
   ENTRY_BLOCKED,
   accountingEntriesAnswerSchema,
@@ -22,7 +24,10 @@ import {
   entryPostedSchema,
   entryPreviewAnswerSchema,
 } from "@asym/api/admin/accounting/entries-answer";
-import type { AskedEntry } from "@asym/api/admin/accounting/entries-answer";
+import type {
+  AskedEntry,
+  EntryOrigin,
+} from "@asym/api/admin/accounting/entries-answer";
 import type { ChartEntry } from "@asym/api/admin/accounting/native-choices";
 import {
   accountingPeriodsAnswerSchema,
@@ -158,6 +163,52 @@ export function confirmAccountingPolicy(command: ConfirmPolicy) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(command),
+      }),
+    policyConfirmedSchema,
+    {
+      refused: "The rules weren’t confirmed.",
+      unknown:
+        "We couldn’t tell whether the rules were confirmed. You can try again: they won’t be confirmed twice.",
+    },
+  );
+}
+
+const CORRECTIONS_ROUTE = `${POLICY_ROUTE}/corrections`;
+
+export const correctionsQueryKey = (choices: CorrectionChoices | null) =>
+  [...ACCOUNTING_QUERY_KEY, "corrections", choices] as const;
+
+export function loadCorrectionRules(
+  choices: CorrectionChoices | null,
+  signal?: AbortSignal,
+) {
+  const query = choices ? `?${new URLSearchParams(choices)}` : "";
+
+  return readRoute(
+    () => ownApiFetch(`${CORRECTIONS_ROUTE}${query}`, { signal }),
+    correctionSetupAnswerSchema,
+    {
+      refused: "The rules for corrections couldn’t be read.",
+      unread: "The rules for corrections couldn’t be read.",
+    },
+  );
+}
+
+export type CorrectionRulesAsked = Omit<
+  ConfirmPolicy,
+  "choices" | "commandId"
+> & { choices: CorrectionChoices };
+
+export function confirmCorrectionRules(
+  body: CorrectionRulesAsked,
+  commandId: string,
+) {
+  return writeRoute(
+    () =>
+      ownApiFetch(CORRECTIONS_ROUTE, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, commandId }),
       }),
     policyConfirmedSchema,
     {
@@ -370,6 +421,7 @@ export interface EntryFilters {
   periodStart?: string;
   fundId?: string;
   accountId?: string;
+  origin?: EntryOrigin;
 }
 
 export async function loadEntries(

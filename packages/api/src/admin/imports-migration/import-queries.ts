@@ -1,28 +1,59 @@
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
+import { openImportReview } from "../../identity/tenant-guard";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
-import type { ImportCaller, ImportCommandPorts } from "./import-commands";
+import type {
+  ImportCaller,
+  ImportCommandPorts,
+  MadeDecision,
+  ReviewCaller,
+} from "./import-commands";
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
-import { LIVE_IMPORT_OWNERS } from "./import-owners";
+import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { PeopleField } from "./import-owners";
 import {
   createImportRecords,
+  PROBLEM_CODES,
   ROW_OUTCOMES,
   SEPARATORS,
 } from "./import-records";
 import type { ImportKind, ImportMapping, ImportRecord } from "./import-records";
 import {
   addPeople,
+  CHECK_STOPPED_WORDS,
+  CHOICE_WORDS,
+  choiceNotPossible,
+  columnName,
+  CORRECT_FOR_CHOICE,
+  GROUP_WORDS,
+  HELD_ROW_WORDS,
   IMPORT_WORDS,
+  KEPT_WORDS,
   KIND_WORDS,
+  MATCHED_BY_WORDS,
+  notOpenRows,
   PROBLEM_WORDS,
+  REASON_WORDS,
   REFUSAL_WORDS,
   STATUS_WORDS,
 } from "./import-words";
+import { OUTCOMES } from "./outcome-codes";
+import type { OutcomeCode } from "./outcome-codes";
+import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
+import type { ReviewGroup, RowChoice } from "./plan-groups";
+import {
+  isListed,
+  readGroupSight,
+  reviewPages,
+  seesMatch,
+} from "./record-sight";
+import type { Sights } from "./record-sight";
+import { choicesOf, createReviewRecords } from "./review-records";
+import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { checkTarget, staffSwitchReader } from "./switch-state";
@@ -38,6 +69,20 @@ const outcomesSchema = problemsSchema.extend({
   outcome: z.enum(ROW_OUTCOMES),
 });
 
+const rowsSchema = problemsSchema.extend({
+  planRevision: z.int().positive(),
+  group: z.enum(REVIEW_GROUPS),
+  reason: z.enum(MATCH_REASONS).optional(),
+  problem: z.enum(PROBLEM_CODES).optional(),
+  search: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .refine((word) => !word.includes("\0"))
+    .optional(),
+});
+
 const fileStartSchema = z.strictObject({
   importId: z.guid(),
   separator: z.enum(SEPARATORS).optional(),
@@ -47,6 +92,28 @@ const fileStartSchema = z.strictObject({
 export interface OfferedKind {
   readonly kind: ImportKind;
   readonly label: string;
+}
+
+export type CheckView =
+  | {
+      readonly state: "running";
+      readonly startedAt: string;
+      readonly working: boolean;
+    }
+  | {
+      readonly state: "stopped";
+      readonly happened: string;
+      readonly nextStep: string;
+    };
+
+function noticeOf({ status, stopped }: ImportRecord): string | undefined {
+  if (stopped !== undefined) {
+    const { reason, nextStep } = OUTCOMES[stopped];
+
+    return `${reason} ${nextStep}`;
+  }
+
+  return status === "importing" ? IMPORT_WORDS.canLeave : undefined;
 }
 
 export interface ImportView {
@@ -60,7 +127,13 @@ export interface ImportView {
   };
   readonly revision: number;
   readonly confirmed: boolean;
+  readonly check: CheckView | undefined;
   readonly plan: ImportRecord["plan"];
+  readonly groups: readonly {
+    readonly group: ReviewGroup;
+    readonly label: string;
+    readonly rows: number;
+  }[];
   readonly outcomes: { readonly written: number; readonly notWritten: number };
   readonly confirm: string | undefined;
   readonly notice: string | undefined;
@@ -92,6 +165,76 @@ export interface ProblemView {
   readonly nextAfterRow: number | undefined;
 }
 
+type Offered = Omit<MadeDecision, "id">;
+
+export interface RowView {
+  readonly row: number;
+  readonly group: ReviewGroup;
+  readonly cells:
+    | readonly {
+        readonly column: number;
+        readonly label: string;
+        readonly value: string;
+      }[]
+    | undefined;
+  readonly problems: readonly {
+    readonly label: string;
+    readonly happened: string;
+    readonly nextStep: string;
+  }[];
+  readonly reason:
+    | {
+        readonly code: string;
+        readonly happened: string;
+        readonly nextStep: string;
+      }
+    | undefined;
+  readonly notice: string | undefined;
+  readonly match:
+    | { readonly record: string; readonly how: string | undefined }
+    | undefined;
+  readonly changes:
+    | readonly {
+        readonly label: string;
+        readonly now: string | undefined;
+        readonly inYourFile: string | undefined;
+        readonly result: string | undefined;
+        readonly note: string | undefined;
+      }[]
+    | undefined;
+  readonly decision: MadeDecision | undefined;
+  readonly choices: readonly Offered[] | undefined;
+  readonly notPossible:
+    | readonly (Offered & {
+        readonly happened: string;
+        readonly nextStep: string;
+      })[]
+    | undefined;
+}
+
+interface NotOpen {
+  readonly rows: number;
+  readonly label: string;
+}
+
+interface ReasonView {
+  readonly code: string;
+  readonly happened: string;
+  readonly nextStep: string;
+  readonly rows: number;
+  readonly choices:
+    | readonly (Offered & { readonly rows: number })[]
+    | undefined;
+}
+
+export interface RowsView {
+  readonly outcome: "found";
+  readonly rows: readonly RowView[];
+  readonly nextAfterRow: number | undefined;
+  readonly notOpen: NotOpen | undefined;
+  readonly reasons: readonly ReasonView[] | undefined;
+}
+
 export interface OutcomeView {
   readonly outcome: "found";
   readonly rows: readonly {
@@ -100,15 +243,196 @@ export interface OutcomeView {
     readonly nextStep?: string;
   }[];
   readonly nextAfterRow: number | undefined;
+  readonly notOpen: NotOpen | undefined;
 }
 
 const nextAfter = (rows: readonly { readonly ordinal: number }[]) =>
   rows.length === PAGE_ROWS ? rows.at(-1)?.ordinal : undefined;
 
+function checkOf(
+  { check }: ImportRecord,
+  working: boolean,
+): CheckView | undefined {
+  if (check === undefined) {
+    return undefined;
+  }
+
+  const { startedAt, stopped } = check;
+
+  if (stopped === undefined) {
+    return { state: "running", startedAt, working };
+  }
+
+  const own: Partial<
+    Record<
+      OutcomeCode,
+      { readonly happened: string; readonly nextStep: string }
+    >
+  > = CHECK_STOPPED_WORDS;
+
+  const { reason, nextStep } = OUTCOMES[stopped];
+
+  return {
+    state: "stopped",
+    ...(own[stopped] ?? { happened: reason, nextStep }),
+  };
+}
+
+const shownStatus = ({ status, plan }: ImportRecord): ImportRecord["status"] =>
+  status === "ready_to_review" && plan === undefined ? "checking_file" : status;
+
+function matchOf(
+  { record_id: id, matched_by: by }: ReviewRow,
+  sights: Sights,
+): RowView["match"] {
+  const sight = id === null ? undefined : sights.get(id);
+
+  return sight?.sight === "seen"
+    ? {
+        record: sight.label,
+        how: by === null ? undefined : MATCHED_BY_WORDS[by],
+      }
+    : undefined;
+}
+
+const joined = (
+  values: readonly { readonly field: string | null; readonly value: string }[],
+  key: string,
+) => {
+  const found = values.flatMap(({ field, value }) =>
+    field === key ? [value] : [],
+  );
+
+  return found.length === 0 ? undefined : found.join(", ");
+};
+
+function changesOf(
+  { record_id: id, changes, cells }: ReviewRow,
+  sights: Sights,
+  labelOf: (field: string) => string,
+): RowView["changes"] {
+  const sight = id === null ? undefined : sights.get(id);
+
+  if (changes === null || sight?.sight !== "seen") {
+    return undefined;
+  }
+
+  return changes.map((change) => {
+    const now = joined(sight.now, change.field);
+
+    return {
+      label: labelOf(change.field),
+      now,
+      inYourFile: joined(cells, change.field),
+      result: change.kept ? now : change.result,
+      note: change.kept ? KEPT_WORDS : undefined,
+    };
+  });
+}
+
+const offered = (choice: RowChoice): Offered => ({
+  choice,
+  label: CHOICE_WORDS[choice],
+});
+
+const notPossibleIn = (
+  { refused_choice: choice, refused_fields: fields }: ReviewRow,
+  labels: ReadonlyMap<string, string>,
+): NonNullable<RowView["notPossible"]> =>
+  choice === null
+    ? []
+    : [
+        {
+          ...offered(choice),
+          happened: choiceNotPossible(
+            (fields ?? []).flatMap((field) => labels.get(field) ?? []),
+          ),
+          nextStep: CORRECT_FOR_CHOICE,
+        },
+      ];
+
+function reasonsOf(
+  records: readonly ReviewRecord[],
+  mayDecide: boolean,
+): readonly ReasonView[] {
+  return MATCH_REASONS.flatMap((code) => {
+    const found = records.filter(({ reason_code: reason }) => reason === code);
+
+    const count = (counted: readonly ReviewRecord[]) =>
+      counted.reduce((sum, { rows }) => sum + rows, 0);
+
+    return found.length === 0
+      ? []
+      : [
+          {
+            code,
+            ...REASON_WORDS[code],
+            rows: count(found),
+            choices: mayDecide
+              ? ROW_CHOICES.map((choice) => ({
+                  ...offered(choice),
+                  rows: count(
+                    found.filter((record) =>
+                      choicesOf(record).includes(choice),
+                    ),
+                  ),
+                }))
+              : undefined,
+          },
+        ];
+  });
+}
+
+function rowView(
+  row: ReviewRow,
+  sights: Sights,
+  { seesCells, mayDecide }: { seesCells: boolean; mayDecide: boolean },
+  labels: ReadonlyMap<string, string>,
+): RowView {
+  const { decision, decision_id: decisionId } = row;
+  const reason = seesMatch(row, sights) ? row.reason_code : null;
+  const offers = reason !== null && mayDecide;
+
+  const labelOf = (field: string | null, column: number) =>
+    (field === null ? undefined : labels.get(field)) ?? columnName(column);
+
+  return {
+    row: row.row,
+    group: row.group,
+    cells: seesCells
+      ? row.cells.map(({ field, column, value }) => ({
+          column,
+          label: labelOf(field, column),
+          value,
+        }))
+      : undefined,
+    problems: seesCells
+      ? row.problems.map(({ code, field, column }) => ({
+          label: labelOf(field, column),
+          ...PROBLEM_WORDS[code],
+        }))
+      : [],
+    reason:
+      reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
+    notice: row.group === "held" ? HELD_ROW_WORDS : undefined,
+    match: matchOf(row, sights),
+    changes: seesCells
+      ? changesOf(row, sights, (field) => labels.get(field) ?? field)
+      : undefined,
+    decision:
+      reason !== null && decision !== null && decisionId !== null
+        ? { id: decisionId, ...offered(decision) }
+        : undefined,
+    choices: offers ? choicesOf(row).map(offered) : undefined,
+    notPossible: offers ? notPossibleIn(row, labels) : undefined,
+  };
+}
+
 export function createImportQueries({
   owners = LIVE_IMPORT_OWNERS,
   access,
   registry,
+  openReview = openImportReview,
 }: ImportCommandPorts = {}) {
   const { decide } = createDataToolsAccess(access);
 
@@ -143,6 +467,93 @@ export function createImportQueries({
       label,
       required,
     }));
+  };
+
+  const readListed = async (
+    { subject, assignment }: ReviewCaller,
+    wanted: Omit<RowsWanted, "limit"> & { readonly group: ReviewGroup },
+  ) => {
+    const review = createReviewRecords(
+      openReview(assignment),
+      subject.tenantId,
+    );
+
+    const { group, afterRow, reason, problem, search } = wanted;
+
+    const isWhole = [reason, problem, search].every(
+      (filter) => filter === undefined,
+    );
+
+    let sight: ReturnType<typeof readGroupSight> | undefined;
+
+    const readSight = async () =>
+      await (sight ??= readGroupSight(review, owners, subject, wanted));
+
+    const reasoned =
+      group === "needs_decision" && isWhole && afterRow === 0
+        ? await readSight()
+        : undefined;
+
+    if (reasoned?.outcome === "refused") {
+      return reasoned;
+    }
+
+    const listed: { readonly row: ReviewRow; readonly sights: Sights }[] = [];
+    let confirmed = false;
+
+    for await (const page of reviewPages(review, owners, subject, {
+      ...wanted,
+      limit: PAGE_ROWS,
+    })) {
+      if (page.outcome === "refused") {
+        return page;
+      }
+
+      const { rows, sights, isLast } = page;
+      ({ confirmed } = page);
+
+      listed.push(
+        ...rows
+          .filter((row) => isListed(row, sights))
+          .slice(0, PAGE_ROWS - listed.length)
+          .map((row) => ({ row, sights })),
+      );
+
+      if (listed.length === PAGE_ROWS || isLast) {
+        break;
+      }
+
+      const known = await readSight();
+
+      if (known.outcome === "refused") {
+        return known;
+      }
+
+      if (known.lastRow <= (rows.at(-1)?.row ?? 0)) {
+        break;
+      }
+    }
+
+    const isFull = listed.length === PAGE_ROWS;
+    const known = isFull || !isWhole ? undefined : await readSight();
+
+    if (known?.outcome === "refused") {
+      return known;
+    }
+
+    const notListed = known?.notListed ?? 0;
+
+    return {
+      outcome: "found",
+      confirmed,
+      listed,
+      reasoned: reasoned?.visible,
+      nextAfterRow: isFull ? listed.at(-1)?.row.row : undefined,
+      notOpen:
+        notListed === 0
+          ? undefined
+          : { rows: notListed, label: notOpenRows(group, notListed) },
+    } as const;
   };
 
   return {
@@ -189,13 +600,15 @@ export function createImportQueries({
       }
 
       const { import: record, mapping } = found;
-      const { plan, kind, status, confirmed } = record;
+      const { plan, kind, confirmed } = record;
+      const status = shownStatus(record);
 
       const ready =
         !confirmed &&
         plan !== undefined &&
         plan.new > 0 &&
         plan.needsFixing === 0 &&
+        plan.groups.needs_decision === 0 &&
         (await holds(subject, "imports.run"));
 
       return {
@@ -206,10 +619,19 @@ export function createImportQueries({
         status: { code: status, label: STATUS_WORDS[status] },
         revision: record.revision,
         confirmed,
+        check: checkOf(record, found.check_opened),
         plan,
+        groups:
+          plan === undefined
+            ? []
+            : REVIEW_GROUPS.map((group) => ({
+                group,
+                label: GROUP_WORDS[group],
+                rows: plan.groups[group],
+              })),
         outcomes: { written: record.written, notWritten: record.notWritten },
         confirm: ready ? addPeople(plan.new) : undefined,
-        notice: status === "importing" ? IMPORT_WORDS.canLeave : undefined,
+        notice: noticeOf(record),
         prepared: (await holds(subject, "imports.prepare"))
           ? {
               hasFile: record.file !== undefined,
@@ -299,10 +721,56 @@ export function createImportQueries({
       };
     },
 
+    async readRows(
+      caller: ReviewCaller,
+      given: Json,
+    ): Promise<RowsView | Refused> {
+      const { subject } = caller;
+      const refused = await refusedFor(subject, "imports.view");
+
+      if (refused !== undefined) {
+        return refused;
+      }
+
+      const request = rowsSchema.safeParse(given);
+
+      if (!request.success) {
+        return refuse("request_refused");
+      }
+
+      const seesCells = await holds(subject, "imports.prepare");
+      const { search, problem } = request.data;
+
+      if (!seesCells && (search !== undefined || problem !== undefined)) {
+        return refuse("access_refused");
+      }
+
+      const found = await readListed(caller, request.data);
+
+      if (found.outcome === "refused") {
+        return found;
+      }
+
+      const fields = seesCells ? await fieldsFor(subject) : [];
+      const labels = new Map(fields.map(({ key, label }) => [key, label]));
+      const mayDecide = seesCells && !found.confirmed;
+
+      return {
+        outcome: "found",
+        rows: found.listed.map(({ row, sights }) =>
+          rowView(row, sights, { seesCells, mayDecide }, labels),
+        ),
+        nextAfterRow: found.nextAfterRow,
+        notOpen: found.notOpen,
+        reasons: found.reasoned && reasonsOf(found.reasoned, mayDecide),
+      };
+    },
+
     async readOutcomes(
-      { subject, client }: ImportCaller,
+      caller: ReviewCaller,
       given: Json,
     ): Promise<OutcomeView | Refused> {
+      const { subject, client } = caller;
       const refused = await refusedFor(subject, "imports.view");
 
       if (refused !== undefined) {
@@ -317,24 +785,43 @@ export function createImportQueries({
 
       const { importId, outcome, afterRow } = request.data;
 
-      const found = await createImportRecords(
-        client,
-        subject.tenantId,
-      ).readOutcomes(importId, outcome, afterRow, PAGE_ROWS);
+      const read = await createImportRecords(client, subject.tenantId).read(
+        importId,
+      );
 
-      if (found.outcome === "refused") {
+      if (read.outcome === "refused") {
+        return read;
+      }
+
+      const { plan } = read.import;
+
+      const found =
+        plan === undefined
+          ? undefined
+          : await readListed(caller, {
+              importId,
+              planRevision: plan.revision,
+              group: "new",
+              outcome,
+              afterRow,
+            });
+
+      if (found?.outcome === "refused") {
         return found;
       }
 
       return {
         outcome: "found",
-        rows: found.rows.map(({ ordinal, code }) => ({
-          row: ordinal,
-          ...(code === null
-            ? { happened: IMPORT_WORDS.added }
-            : REFUSAL_WORDS[code]),
-        })),
-        nextAfterRow: nextAfter(found.rows),
+        rows: (found?.listed ?? []).map(
+          ({ row: { row, outcome_code: code } }) => ({
+            row,
+            ...(code === null
+              ? { happened: IMPORT_WORDS.added }
+              : REFUSAL_WORDS[code]),
+          }),
+        ),
+        nextAfterRow: found?.nextAfterRow,
+        notOpen: found?.notOpen,
       };
     },
   };

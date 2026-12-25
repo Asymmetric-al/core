@@ -1,3 +1,4 @@
+import { pauseStanding } from "@asym/api/donate/recurring-contract";
 import type {
   DonorCommitmentRow,
   VerifiedDonorCommitmentRow,
@@ -341,12 +342,6 @@ export function nextScheduledGift(
   return upcoming[0] ?? null;
 }
 
-const UNDATED = new Set<string | undefined>([
-  "paused",
-  "resume_blocked",
-  "changed",
-]);
-
 export function noNextGiftNote(
   snapshot: DonorPortalSnapshot | undefined,
   monthlyGifts: DonorCommitmentRow[] = [],
@@ -365,10 +360,18 @@ export function noNextGiftNote(
     starting.length === 0 &&
     known.length > 0 &&
     known.length === continuing.length &&
-    known.every((gift) => !gift.next_date && UNDATED.has(gift.pause?.state))
+    known.every((gift) => !gift.next_date && pauseStanding(gift.pause) !== null)
   ) {
-    return known.some((gift) => gift.pause?.state === "changed")
-      ? "Your monthly gift was changed at the payment provider. The organization can tell you whether it will be charged."
+    const open = known
+      .filter((gift) => pauseStanding(gift.pause) === "unconfirmed")
+      .map((gift) => gift.pause?.state);
+
+    if (open.includes("changed")) {
+      return "Your monthly gift was changed at the payment provider. The organization can tell you whether it will be charged.";
+    }
+
+    return open.length > 0
+      ? "We couldn’t confirm whether your monthly gift is paused. The organization can tell you whether it will be charged."
       : "Your recurring gifts are paused.";
   }
 

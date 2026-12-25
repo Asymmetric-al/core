@@ -218,6 +218,35 @@ describe("admin/crm/table-preferences PUT handler", () => {
     });
   });
 
+  it.each(["all", "completed", "pending", "failed", "refunded", "reversed"])(
+    "saves %s as the payment filter",
+    async (paymentStatus) => {
+      const response = await PUT(
+        putRequest({
+          tableId: "crm.giftHistory",
+          filtersSort: { paymentStatus },
+        }),
+      );
+
+      expect(response.status).toBe(200);
+      expect(rpcCalls.map((call) => call.params.p_settings_patch)).toEqual([
+        { filtersSort: { paymentStatus } },
+      ]);
+    },
+  );
+
+  it("rejects a payment filter it does not know before persistence", async () => {
+    const response = await PUT(
+      putRequest({
+        tableId: "crm.giftHistory",
+        filtersSort: { paymentStatus: "posted" },
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(rpcCalls).toHaveLength(0);
+  });
+
   it("rejects unknown pinned operation ids with 400 before persistence", async () => {
     const response = await PUT(
       putRequest({

@@ -399,7 +399,7 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(rows).not.toEqual([]);
             expect(methods(rows)).toEqual(new Set([null]));
-            expect(JSON.stringify(rows)).not.toMatch(/visa|4242/i);
+            expect(JSON.stringify(rows)).not.toMatch(/visa|ending in/i);
           }
 
           for (const [person, source] of [

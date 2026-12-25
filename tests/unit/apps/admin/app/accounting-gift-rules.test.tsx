@@ -41,7 +41,8 @@ const digestOf = (choices: PolicyChoices) =>
     .update(JSON.stringify([choices, server.words]))
     .digest("hex");
 
-const rules = (choices: PolicyChoices) => ({
+const rules = (choices: PolicyChoices, rulesVersion = 2) => ({
+  rulesVersion,
   choices,
   events: POLICY_EVENTS.map((event) => ({
     event,
@@ -53,6 +54,7 @@ const rules = (choices: PolicyChoices) => ({
 });
 
 interface Stored {
+  rulesVersion?: number;
   choices: PolicyChoices;
   reason: string | null;
 }
@@ -120,11 +122,19 @@ function answer(search: URLSearchParams) {
       legalEntityId: ENTITY,
       version: server.versions.length,
       proposed: rules(
-        asked.success ? asked.data : { ...server.start, ...current?.choices },
+        asked.success
+          ? asked.data
+          : {
+              ...server.start,
+              ...current?.choices,
+              nativeBooks:
+                server.start.nativeBooks &&
+                (current?.choices.nativeBooks ?? server.start.nativeBooks),
+            },
       ),
       versions: server.versions
-        .map(({ choices, reason }, index) => ({
-          ...rules(choices),
+        .map(({ choices, reason, rulesVersion }, index) => ({
+          ...rules(choices, rulesVersion),
           version: index + 1,
           reason,
           effectiveFrom: `2026-12-2${index}T10:00:00Z`,
@@ -329,6 +339,50 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     ]);
   });
 
+  it("says that there are newer rules, what they change, and keeps the older ones readable", async () => {
+    server.versions = [{ choices: START, reason: null, rulesVersion: 1 }];
+    const view = show();
+    await view.findByText("There are newer rules");
+    expect(
+      view.getByText(/now go into your books as money you owe/u),
+    ).toBeTruthy();
+    expect(
+      view.getByText(/adds for fees now has no donor restrictions/u),
+    ).toBeTruthy();
+    expect(view.queryByText(/without donor restrictions/u)).toBeNull();
+    expect(
+      view.queryByText("Money you hold for someone else", { selector: "dt" }),
+    ).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+    expect(view.queryByText(/Nothing changes/u)).toBeNull();
+    expect(
+      view
+        .getByText(/now go into your books as money you owe/u)
+        .closest("section")?.textContent,
+    ).toContain("What changes");
+    expect(view.getByText(/without donor restrictions/u)).toBeTruthy();
+    expect(
+      view.getByText("Money you hold for someone else", { selector: "dt" }),
+    ).toBeTruthy();
+  });
+
+  it("asks a person who can only look for no change to the older rules", async () => {
+    server.versions = [{ choices: START, reason: null, rulesVersion: 1 }];
+    const view = show(false);
+    await view.findByText("There are newer rules");
+    expect(view.queryByText(/Change your rules/u)).toBeNull();
+    expect(
+      view.getByText(/administrators of this organization can change/u),
+    ).toBeTruthy();
+  });
+
+  it("says nothing of newer rules to people whose rules are the newest", async () => {
+    server.versions = [{ choices: START, reason: null }];
+    const view = show();
+    await view.findByRole("button", { name: "Change rules" });
+    expect(view.queryByText("There are newer rules")).toBeNull();
+  });
+
   it("keeps the current rules when the person changes nothing", async () => {
     server.versions = [{ choices: START, reason: null }];
     const view = show();
@@ -510,8 +564,57 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
 
   const withNative = { ...START, nativeBooks: NATIVE };
 
+  const DATES_IN_ASYM = /under “When something changes later”/u;
+
+  const DATES_UNDECIDED = /date for refunds and disputes isn’t decided/u;
+
   const accept = async (view: View) =>
     fireEvent.click(await view.findByRole("checkbox", { name: ACCEPTANCE }));
+
+  it("sends people with books in Asym to the rules for dates, and tells the others the date isn't decided", async () => {
+    const view = show();
+    await confirmButton(view);
+    expect(
+      view.getByText(/The date for refunds and disputes isn’t decided yet/u),
+    ).toBeTruthy();
+    expect(view.queryByText(/“When something changes later”/u)).toBeNull();
+    cleanup();
+    client.clear();
+    server.start = { ...START, nativeBooks: NATIVE };
+    const native = show();
+    await confirmButton(native);
+    expect(native.getByText(DATES_IN_ASYM).textContent).toContain(
+      "The dates for refunds, lost disputes, corrected gifts and late gifts follow the rules you confirm under “When something changes later”. Asym doesn’t record any of them in your books yet, and won’t record a lost dispute until it also has a rule for open ones.",
+    );
+    expect(
+      native.queryByText(/date for refunds and disputes isn’t decided/u),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["were given up after these rules", withNative, START, false],
+    ["were prepared after these rules", START, withNative, true],
+  ])(
+    "says where the date is decided when books in Asym %s",
+    async (_when, choices, start, inAsym) => {
+      server.versions = [{ choices, reason: null }];
+      server.start = start;
+      const view = show();
+      await view.findByRole("button", { name: "Change rules" });
+
+      const expectDates = () => {
+        expect(view.queryAllByText(DATES_IN_ASYM)).toHaveLength(inAsym ? 1 : 0);
+        expect(view.queryAllByText(DATES_UNDECIDED)).toHaveLength(
+          inAsym ? 0 : 1,
+        );
+      };
+
+      expectDates();
+      fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+      await view.findByRole("checkbox", { name: ACCEPTANCE });
+      expectDates();
+    },
+  );
 
   it("asks nothing about books kept in Asym when the entity has none", async () => {
     const view = show();
