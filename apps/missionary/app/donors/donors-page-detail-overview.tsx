@@ -1,5 +1,6 @@
 "use client";
 
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { motion, AnimatePresence } from "@asym/lib/motion";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -32,20 +33,19 @@ import {
   getActivityIcon,
   getGiftTypeIcon,
 } from "./donors-model";
-import { formatGiftDay, parseDisplayDate } from "./donors-page-dates";
+import { parseDisplayDate } from "./donors-page-dates";
 import { fadeInUp, smoothTransition } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
 import type { Activity } from "./donor-types";
 
 function activityDay({ type, date }: Activity) {
-  if (!date) {
-    return "Date unavailable";
-  }
+  const day =
+    type === "gift"
+      ? formatGiftDay(date)
+      : date && format(parseDisplayDate(date), "MMM d, yyyy");
 
-  return type === "gift"
-    ? formatGiftDay(date)
-    : format(parseDisplayDate(date), "MMM d, yyyy");
+  return day || "Date unavailable";
 }
 
 export function DonorsPageDetailOverview() {

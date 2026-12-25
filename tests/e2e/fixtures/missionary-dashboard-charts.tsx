@@ -3,7 +3,6 @@ import { createRoot } from "react-dom/client";
 
 import YearOverYearChart from "../../../apps/missionary/app/analytics/analytics-charts";
 import { GivingBreakdownChart } from "../../../packages/missionary/components/giving-breakdown-chart";
-import { MetricTiles } from "../../../packages/missionary/components/metric-tiles";
 
 const root = document.querySelector("#root");
 
@@ -24,12 +23,9 @@ createRoot(root).render(
         />
       </div>
     ) : (
-      <>
-        <MetricTiles missionaryId="local-chart-fixture" />
-        <div data-testid="breakdown">
-          <GivingBreakdownChart missionaryId="local-chart-fixture" />
-        </div>
-      </>
+      <div data-testid="breakdown">
+        <GivingBreakdownChart missionaryId="local-chart-fixture" />
+      </div>
     )}
   </main>,
 );

@@ -142,8 +142,7 @@ describe("program inventory", () => {
     const active = inputs.filter(
       (file) =>
         /^tests\/.*\.(?:ts|tsx|cts|mts)$/s.test(file) &&
-        !file.startsWith("tests/fixtures/capability-registry/") &&
-        !file.startsWith("tests/unit/scripts/factory-"),
+        !file.startsWith("tests/fixtures/capability-registry/"),
     );
 
     expect(active.length).toBeGreaterThan(0);
