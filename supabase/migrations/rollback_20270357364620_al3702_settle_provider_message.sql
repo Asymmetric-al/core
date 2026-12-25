@@ -1,4 +1,4 @@
--- Down for 20270357387000_al3702_settle_provider_message.sql.
+-- Down for 20270357364620_al3702_settle_provider_message.sql.
 -- Messages a person settled stay finished ('ignored'), with their decision in
 -- public.parked_provider_resolutions. One that is being tried again goes on as Giving's own work.
 BEGIN;
