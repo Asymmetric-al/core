@@ -86,6 +86,28 @@ export function staffRequests(
   };
 }
 
+const idRows = z.array(z.looseObject({ id: z.string() }));
+
+const pageQuery = z.strictObject({
+  order: z.literal("id.asc"),
+  limit: z.string().regex(/^\d+$/).transform(Number),
+  id: z
+    .string()
+    .regex(/^gt\./)
+    .transform((filter) => filter.slice(3))
+    .optional(),
+});
+
+function pageOf(data: unknown, query: z.infer<typeof pageQuery>) {
+  const { id: afterId, limit } = query;
+
+  return idRows
+    .parse(data ?? [])
+    .filter((row) => afterId === undefined || row.id > afterId)
+    .sort((left, right) => (left.id < right.id ? -1 : 1))
+    .slice(0, limit);
+}
+
 export async function staffRpc(
   url: URL,
   request: Request,
@@ -96,10 +118,14 @@ export async function staffRpc(
     args: JsonObject,
   ) => Promise<{ data: unknown; error: unknown }>,
 ) {
+  const query = url.search
+    ? pageQuery.safeParse(Object.fromEntries(url.searchParams))
+    : null;
+
   if (
     request.method !== "POST" ||
     !url.pathname.startsWith("/rest/v1/rpc/") ||
-    url.search
+    query?.success === false
   ) {
     throw new Error(`Unexpected RPC ${url.pathname}`);
   }
@@ -122,7 +148,12 @@ export async function staffRpc(
 
   const result = await rpc(name, args);
 
-  return Response.json(result.error ?? result.data, {
+  const data =
+    query && result.error === null
+      ? pageOf(result.data, query.data)
+      : result.data;
+
+  return Response.json(result.error ?? data, {
     status: result.error === null ? 200 : 400,
   });
 }

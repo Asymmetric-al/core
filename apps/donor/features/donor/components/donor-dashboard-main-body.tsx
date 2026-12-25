@@ -46,6 +46,7 @@ import { FeaturedUpdateHero } from "./featured-update-hero";
 import {
   giveHref,
   givenThisYear,
+  hasLiveMonthlyGift,
   hasPassedGiftDate,
   lastSupported,
   nextScheduledGift,
@@ -244,10 +245,14 @@ function SupportedCard({
   snapshot,
   today,
   loading,
+  hasMonthly,
+  monthlyUnknown,
 }: {
   snapshot: DonorPortalSnapshot | undefined;
   today: Date | null;
   loading: boolean;
+  hasMonthly: boolean;
+  monthlyUnknown: boolean;
 }) {
   const titleId = React.useId();
   const people = today === null ? [] : supportedMissionaries(snapshot, today);
@@ -270,11 +275,15 @@ function SupportedCard({
       </div>
     );
   } else if (people.length === 0) {
-    supportedContent = (
-      <p className="text-sm text-muted-foreground">
-        Missionaries you give to will appear here.
-      </p>
-    );
+    let note = "Missionaries you give to will appear here.";
+
+    if (hasMonthly) {
+      note = "Your monthly gifts are listed on Recurring gifts.";
+    } else if (monthlyUnknown) {
+      note = "We couldn’t check your monthly gifts.";
+    }
+
+    supportedContent = <p className="text-sm text-muted-foreground">{note}</p>;
   } else {
     supportedContent = (
       <>
@@ -777,6 +786,8 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
             snapshot={portal}
             today={today}
             loading={summaryLoading}
+            hasMonthly={hasLiveMonthlyGift(monthlyGifts)}
+            monthlyUnknown={monthlyRetry.retrying || monthlyFailed}
           />
         </div>
       )}

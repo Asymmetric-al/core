@@ -337,7 +337,7 @@
   {
     "file": "packages/api/src/admin/publication-policies.ts",
     "scope": "production",
-    "line": 70,
+    "line": 79,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -15169,7 +15169,7 @@
   {
     "file": "tests/unit/packages/api/admin/organization-funds-fixture.ts",
     "scope": "fixture",
-    "line": 409,
+    "line": 411,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -19270,7 +19270,7 @@
   {
     "file": "tests/unit/packages/api/pdf-template-store.test.ts",
     "scope": "test",
-    "line": 155,
+    "line": 157,
     "column": 33,
     "kind": "call",
     "name": "createFakeSupabase",
@@ -19279,7 +19279,7 @@
   {
     "file": "tests/unit/packages/api/pdf-template-store.test.ts",
     "scope": "test",
-    "line": 171,
+    "line": 176,
     "column": 43,
     "kind": "call",
     "name": "createFakeSupabase",
@@ -19288,7 +19288,7 @@
   {
     "file": "tests/unit/packages/api/pdf-template-store.test.ts",
     "scope": "test",
-    "line": 213,
+    "line": 218,
     "column": 34,
     "kind": "call",
     "name": "createFakeSupabase",
@@ -19297,7 +19297,7 @@
   {
     "file": "tests/unit/packages/api/pdf-template-store.test.ts",
     "scope": "test",
-    "line": 248,
+    "line": 253,
     "column": 43,
     "kind": "call",
     "name": "createFakeSupabase",
@@ -19306,7 +19306,7 @@
   {
     "file": "tests/unit/packages/api/pdf-template-store.test.ts",
     "scope": "test",
-    "line": 274,
+    "line": 279,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabase",
@@ -19315,7 +19315,7 @@
   {
     "file": "tests/unit/packages/api/pdf-template-store.test.ts",
     "scope": "test",
-    "line": 290,
+    "line": 295,
     "column": 34,
     "kind": "call",
     "name": "createFakeSupabase",
@@ -19324,7 +19324,7 @@
   {
     "file": "tests/unit/packages/api/pdf-template-store.test.ts",
     "scope": "test",
-    "line": 303,
+    "line": 308,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabase",
