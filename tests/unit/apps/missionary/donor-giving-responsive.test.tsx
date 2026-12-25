@@ -336,6 +336,7 @@ test("a refusal is not asked again and reads as a refusal", async () => {
   );
   expect(alert.textContent).not.toMatch(/Forbidden|Could not load/u);
   expect(giving.queryByText(/No gifts/u)).toBeNull();
+  expect(giving.queryByRole("button", { name: "Retry" })).toBeNull();
   expect(fixture.asked.filter((path) => path === GIFTS_PATH)).toHaveLength(1);
 });
 

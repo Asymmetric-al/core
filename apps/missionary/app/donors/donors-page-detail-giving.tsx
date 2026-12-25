@@ -1,6 +1,7 @@
 "use client";
 
 import { usePartnerGifts } from "@asym/database/hooks";
+import { readRefusalKind } from "@asym/database/load-failure";
 import { PARTNER_GIFT_LIMIT } from "@asym/database/partner-gift";
 import type { PartnerGiftRow } from "@asym/database/partner-gift";
 import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
@@ -116,16 +117,18 @@ function PartnerGifts({ donor }: { donor: Donor }) {
       <Alert variant="destructive">
         <AlertDescription>
           {gifts.error.message}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={gifts.isFetching}
-            onClick={() => {
-              gifts.refetch().catch(() => undefined);
-            }}
-          >
-            Retry
-          </Button>
+          {readRefusalKind(gifts.error) === "forbidden" ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={gifts.isFetching}
+              onClick={() => {
+                gifts.refetch().catch(() => undefined);
+              }}
+            >
+              Retry
+            </Button>
+          )}
         </AlertDescription>
       </Alert>
     );
