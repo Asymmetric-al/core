@@ -61,7 +61,11 @@ const CASES: readonly (Pick<GivingListLinkCase, "href" | "opens"> &
     opens: false,
     publishable: false,
   },
-  { href: "https://HOST:99999/#support-our-ministry", opens: false },
+  {
+    href: "https://HOST:99999/#support-our-ministry",
+    opens: false,
+    publishable: false,
+  },
   { href: "mailto:office@HOST#support-our-ministry", opens: false },
 ];
 

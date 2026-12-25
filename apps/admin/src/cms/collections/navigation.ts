@@ -1,3 +1,5 @@
+import { MAX_LABEL, MAX_MENU_ITEMS } from "@asym/lib/cms/public-menu";
+
 import { sameSitePageOptions } from "./page-builders";
 import { siteField } from "./site-field";
 import { isNativeCollectionWebStudioEnabled } from "../../cms-ui/web-studio/feature-flags";
@@ -64,11 +66,13 @@ export const Navigation: CollectionConfig = tenantScoped(
             },
           ],
         },
+        maxRows: MAX_MENU_ITEMS,
         fields: [
           {
             name: "label",
             type: "text",
             required: true,
+            admin: { description: `Up to ${MAX_LABEL} characters.` },
           },
           {
             name: "page",

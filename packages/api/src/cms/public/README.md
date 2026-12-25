@@ -20,6 +20,10 @@ PR #962 — and epic #520).
 | `frames.ts`           | `readPublicWorkerFrame`, `readPublicProjectFrame`: the admitted release's worker or project frame, read on every request and never cached; an update's text as plain paragraphs; nothing for a failure       |
 | `site.ts`             | Public site identity, navigation, generation and authorized host lookups                                                                                                                                     |
 
+`site.ts` takes the menu limits (12 links, 60 characters in a label) from
+`@asym/lib/cms/public-menu`. Web Studio refuses a menu past them on save and on
+publish; the reader still cuts a longer menu that is already live.
+
 ## Boundary rules (enforced)
 
 - **Server-only.** `index.ts` imports `server-only`; a client-component import

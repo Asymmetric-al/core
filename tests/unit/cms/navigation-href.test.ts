@@ -362,4 +362,153 @@ describe("AL-2671 B-1: a link that was refused is still there on the next save",
       });
     },
   );
+
+  it.each([
+    ["page", { page: "q" }, "items.2.page", "r", { page: "r" }],
+    [
+      "web address",
+      { href: "https://x.test/a" },
+      "items.2.href",
+      "https://x.test/b",
+      { href: "https://x.test/b" },
+    ],
+  ])(
+    "stores a link that repeated a %s once it points somewhere else",
+    async (_case, target, path, value, kept) => {
+      const opened = await openMenu([
+        home,
+        { id: "first", label: "Give", ...target },
+        { id: "again", label: "Again", ...target },
+      ]);
+
+      const refused = await save(opened);
+      expect(refused.stored).toBeNull();
+
+      const second = await save(enter(refused.form, path, value));
+
+      expect(second.stored).toEqual([
+        expect.objectContaining({ label: "Home" }),
+        expect.objectContaining({ id: "first", label: "Give", ...target }),
+        expect.objectContaining({ id: "again", label: "Again", ...kept }),
+      ]);
+    },
+  );
+
+  it("keeps the other links of a menu that was too long once one is removed", async () => {
+    const opened = await openMenu(
+      Array.from({ length: 13 }, (_, index) => ({
+        id: `link-${index}`,
+        label: `Link ${index}`,
+        href: `https://x.test/${index}`,
+      })),
+    );
+
+    const refused = await save(opened);
+    expect(refused.stored).toBeNull();
+
+    const second = await save(
+      fieldReducer(refused.form, {
+        type: "REMOVE_ROW",
+        path: "items",
+        rowIndex: 4,
+      }),
+    );
+
+    expect(second.stored).toHaveLength(12);
+    expect(second.stored).not.toContainEqual(
+      expect.objectContaining({ id: "link-4" }),
+    );
+  });
+});
+
+describe("AL-3339 ISM-03a: a menu is refused on save when visitors would not see all of it", () => {
+  const link = (label: string, path = label) => ({
+    label,
+    href: `https://x.test/${path}`,
+  });
+
+  const links = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      link(`Page ${index}`, `${index}`),
+    );
+
+  it("keeps 12 links and refuses 13 at the list", () => {
+    expect(refusalsOf(links(12))).toEqual([]);
+    expect(refusalsOf(links(13))).toEqual([
+      expect.objectContaining({
+        path: "items",
+        message: "A menu shows at most 12 links. Remove some.",
+      }),
+    ]);
+  });
+
+  it("counts characters, so 60 emoji pass and 61 do not", () => {
+    expect(paths([link("🌍".repeat(60), "a")])).toEqual([]);
+    expect(paths([link("🌍".repeat(61), "a")])).toEqual(["items.0.label"]);
+  });
+
+  it.each([
+    ["a".repeat(61), "Use 60 characters or fewer."],
+    [
+      "Give\u2028now",
+      "This text has a hidden character, such as a line break. Type it again.",
+    ],
+    [
+      "Give\u202Enow",
+      "This text has a hidden character, such as a line break. Type it again.",
+    ],
+    ["   ", "Write the text visitors see."],
+  ])("refuses the label %j with its own cause", (label, message) => {
+    expect(refusalsOf([link("Home"), link(label, "b")])).toEqual([
+      expect.objectContaining({ path: "items.1.label", message }),
+    ]);
+  });
+
+  it("names the link and its label field", () => {
+    expect(refusalText([link("Home"), link("   ", "b")])).toMatch(
+      /Link 2 > Label$/,
+    );
+  });
+
+  it.each([
+    ["page", { page: "p" }, { page: { id: "p" } }],
+    ["href", { href: "https://x.test/a" }, { href: "HTTPS://X.test:443/a" }],
+  ])("refuses a second link to one %s, naming the first", (field, one, two) => {
+    const items = [
+      link("Home"),
+      { label: "Give", ...one },
+      { label: "Again", ...two },
+    ];
+
+    expect(refusalsOf(items)).toEqual([
+      expect.objectContaining({
+        path: `items.2.${field}`,
+        message: "Link 2 already points here. Remove one.",
+      }),
+    ]);
+    expect(refusalText(items)).toMatch(/Link 3 \("Again"\)$/);
+  });
+
+  it("keeps addresses that differ by query", () => {
+    expect(paths([link("A", "a?b=1"), link("B", "a?b=2")])).toEqual([]);
+  });
+
+  it("shows both limits in the form before they are reached", () => {
+    const items = req.payload.config.collections
+      .find(({ slug }) => slug === "navigation")
+      ?.fields.find((field) => "name" in field && field.name === "items");
+
+    if (items?.type !== "array") {
+      throw new Error("Missing items array field");
+    }
+
+    const label = items.fields.find(
+      (field) => "name" in field && field.name === "label",
+    );
+
+    expect(items.maxRows).toBe(12);
+    expect(label).toMatchObject({
+      admin: { description: "Up to 60 characters." },
+    });
+  });
 });
