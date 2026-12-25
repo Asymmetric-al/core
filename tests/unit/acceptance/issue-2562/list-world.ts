@@ -1,0 +1,188 @@
+import { randomUUID } from "node:crypto";
+
+import { z } from "zod";
+
+import type { World } from "../issue-2557/harness";
+import { memoryWorld } from "../issue-2557/memory-world";
+import { staffTenant } from "../issue-2552/harness";
+import type { Arguments } from "../issue-2552/harness";
+
+export interface Seed {
+  readonly id?: string;
+  readonly tenant?: "A" | "B";
+  readonly kind?: string;
+  readonly status?: string;
+  readonly name?: string;
+  readonly at?: string;
+  readonly by?: "staff" | "colleague" | "unnamed";
+  readonly rows?: number;
+  readonly added?: number;
+  readonly notAdded?: number;
+  readonly deadline?: string;
+  readonly environment?: "other";
+}
+
+export interface ListWorld {
+  readonly world: World;
+  readonly seed: (...imports: readonly Seed[]) => Promise<void>;
+  readonly starter: (by: NonNullable<Seed["by"]>) => string;
+}
+
+export const NAMES = {
+  staff: "Ana Reyes",
+  colleague: "Bo Lindqvist",
+} as const;
+
+export const CONFIRMED = new Set(["importing", "done", "needs_attention"]);
+
+const LISTED = new Set(["people_import", "gift_file", "switch_run"]);
+const ATTENTION = new Set(["needs_attention"]);
+const HOUR = 3_600_000;
+
+const wantedSchema = z.object({
+  p_tenant_id: z.guid(),
+  p_needs_attention: z.boolean(),
+  p_kind: z.string().nullable(),
+  p_status: z.string().nullable(),
+  p_started_by: z.guid().nullable(),
+  p_from: z.iso.date().nullable(),
+  p_to: z.iso.date().nullable(),
+  p_page: z.int().positive(),
+  p_page_size: z.int().positive().max(100),
+});
+
+const bangkokDay = (at: string) =>
+  new Date(Date.parse(at) + 7 * HOUR).toISOString().slice(0, 10);
+
+const present = (values: readonly string[]) =>
+  [...new Set(values)].toSorted((first, second) => first.localeCompare(second));
+
+export function listMemoryWorld(
+  ...given: Parameters<typeof memoryWorld>
+): ListWorld {
+  const base = memoryWorld(...given);
+
+  const stored: (Required<
+    Omit<Seed, "environment" | "tenant" | "by" | "deadline">
+  > & {
+    readonly tenantId: string;
+    readonly startedBy: string;
+    readonly deadline: string | null;
+  })[] = [];
+
+  const starters = {
+    staff: randomUUID(),
+    colleague: randomUUID(),
+    unnamed: randomUUID(),
+  };
+
+  const nameOf = (id: string) => {
+    if (id === starters.staff) {
+      return NAMES.staff;
+    }
+
+    return id === starters.colleague ? NAMES.colleague : null;
+  };
+
+  const list = (args: Arguments) => {
+    const wanted = wantedSchema.parse(args);
+
+    const listed = stored
+      .filter(
+        ({ tenantId, kind }) =>
+          tenantId === wanted.p_tenant_id && LISTED.has(kind),
+      )
+      .toSorted(
+        (first, second) =>
+          Date.parse(second.at) - Date.parse(first.at) ||
+          (second.id < first.id ? -1 : 1),
+      );
+
+    const people = [...new Set(listed.map(({ startedBy }) => startedBy))];
+
+    const matched = listed.filter(
+      ({ kind, status, startedBy, at }) =>
+        (!wanted.p_needs_attention || ATTENTION.has(status)) &&
+        (wanted.p_kind === null || kind === wanted.p_kind) &&
+        (wanted.p_status === null || status === wanted.p_status) &&
+        (wanted.p_started_by === null ||
+          startedBy === wanted.p_started_by ||
+          !people.includes(wanted.p_started_by)) &&
+        (wanted.p_from === null || bangkokDay(at) >= wanted.p_from) &&
+        (wanted.p_to === null || bangkokDay(at) <= wanted.p_to),
+    );
+
+    const page = Math.min(
+      wanted.p_page,
+      Math.max(1, Math.ceil(matched.length / wanted.p_page_size)),
+    );
+
+    return {
+      outcome: "found",
+      tenant_id: wanted.p_tenant_id,
+      time_zone: "Asia/Bangkok",
+      any: listed.length > 0,
+      total: matched.length,
+      page,
+      kinds: present(listed.map(({ kind }) => kind)),
+      statuses: present(listed.map(({ status }) => status)),
+      people: people
+        .map((id) => ({ id, name: nameOf(id) }))
+        .toSorted((first, second) =>
+          (first.name ?? "~").localeCompare(second.name ?? "~"),
+        ),
+      imports: matched
+        .slice((page - 1) * wanted.p_page_size, page * wanted.p_page_size)
+        .map(({ id, kind, name, status, startedBy, at, ...counts }) => ({
+          id,
+          kind,
+          name,
+          status,
+          started_by_name: nameOf(startedBy),
+          created_at: at,
+          row_count: counts.rows === 0 ? null : counts.rows,
+          outcomes: CONFIRMED.has(status)
+            ? { added: counts.added, not_added: counts.notAdded }
+            : null,
+          reversal_deadline: counts.deadline,
+        })),
+    };
+  };
+
+  return {
+    world: {
+      ...base,
+      backend: async (caller, name, args) => {
+        if (name !== "read_data_imports") {
+          return await base.backend(caller, name, args);
+        }
+
+        return staffTenant(caller) === args.p_tenant_id
+          ? { data: list(args) }
+          : { code: "42501", message: "refused" };
+      },
+    },
+    starter: (by) => starters[by],
+    seed: async (...imports) => {
+      await Promise.resolve();
+
+      for (const each of imports) {
+        if (each.environment === undefined) {
+          stored.push({
+            id: each.id ?? randomUUID(),
+            tenantId: each.tenant === "B" ? base.B : base.A,
+            kind: each.kind ?? "people_import",
+            status: each.status ?? "draft",
+            name: each.name ?? "People import, 4 Nov 2026, 10:42",
+            at: each.at ?? "2026-11-04T03:42:00.000Z",
+            startedBy: starters[each.by ?? "staff"],
+            rows: each.rows ?? 0,
+            added: each.added ?? 0,
+            notAdded: each.notAdded ?? 0,
+            deadline: each.deadline ?? null,
+          });
+        }
+      }
+    },
+  };
+}

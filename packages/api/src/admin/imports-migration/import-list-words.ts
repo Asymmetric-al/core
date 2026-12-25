@@ -1,0 +1,81 @@
+import type { ListedKind } from "./import-list-answer";
+import { KIND_WORDS, RESULT_WORDS, STATUS_WORDS } from "./import-words";
+
+export const LISTED_KIND_WORDS: Readonly<Record<ListedKind, string>> = {
+  ...KIND_WORDS,
+  gift_file: "Gift file",
+  switch_run: "Switch run",
+};
+
+export const OUTCOME_WORDS = [
+  ["added", RESULT_WORDS.added],
+  ["not_added", RESULT_WORDS.notAdded],
+] as const;
+
+export const LIST_WORDS = {
+  filters: "Filter imports",
+  needsAttention: STATUS_WORDS.needs_attention,
+  kind: "Kind",
+  everyKind: "All kinds",
+  status: "Status",
+  everyStatus: "All statuses",
+  startedBy: "Started by",
+  everyPerson: "Everyone",
+  from: "Started on or after",
+  to: "Started on or before",
+  clear: "Clear filters",
+  name: "Name",
+  when: "When",
+  rows: "Rows",
+  outcomes: "Outcome counts",
+  reversalDeadline: "Reversal deadline",
+  notCounted: "Not counted yet",
+  noOutcomes: "None yet",
+  noDeadline: "None",
+  noStarterName: "Name not available",
+  statusNotKnown: "Status not known",
+  loading: "Loading your imports…",
+  notLoaded: "We couldn't load your imports.",
+  noMatch: "No import matches these filters.",
+  noMatchNextStep: "Clear the filters to see every import.",
+  empty: "Your ministry has no imports yet.",
+  peopleImport:
+    "A People import adds new people from a file. It sends no messages and gives nobody access.",
+  giftFile:
+    "A Gift file records gifts your ministry received outside Asym, such as cheques and cash.",
+} as const;
+
+const inEnglish = (count: number) => count.toLocaleString("en-US");
+
+export const importsFound = (total: number): string =>
+  total === 1 ? "1 import" : `${inEnglish(total)} imports`;
+
+export const startOf = (kind: string): string => `Start a ${kind}`;
+
+export const statusLabel = (status: string): string => {
+  const words: Readonly<Partial<Record<string, string>>> = STATUS_WORDS;
+
+  return words[status] ?? LIST_WORDS.statusNotKnown;
+};
+
+function zoneOf(timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+    }).resolvedOptions().timeZone;
+  } catch {
+    return "UTC";
+  }
+}
+
+export const momentIn = (moment: string, timeZone: string): string =>
+  new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "long",
+    timeZone: zoneOf(timeZone),
+  }).format(new Date(moment));
