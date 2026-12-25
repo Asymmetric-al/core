@@ -13191,6 +13191,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "started_at": {
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_mapping_versions": {

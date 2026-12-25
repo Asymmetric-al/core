@@ -8384,6 +8384,7 @@ export type Database = {
           revision: number;
           row_count: number | null;
           schema_version: number | null;
+          started_at: string | null;
           status: string;
           tenant_id: string;
           updated_at: string;
@@ -8439,6 +8440,7 @@ export type Database = {
           revision?: number;
           row_count?: number | null;
           schema_version?: number | null;
+          started_at?: string | null;
           status?: string;
           tenant_id: string;
           updated_at?: string;
@@ -8493,6 +8495,7 @@ export type Database = {
           revision?: number;
           row_count?: number | null;
           schema_version?: number | null;
+          started_at?: string | null;
           status?: string;
           tenant_id?: string;
           updated_at?: string;
@@ -19511,6 +19514,7 @@ export type Database = {
         Args: {
           p_expected_revision: number | null;
           p_import_id: string | null;
+          p_may_wait: boolean | null;
           p_operation_id: string | null;
           p_plan_revision: number | null;
           p_tenant_id: string;
@@ -23240,6 +23244,10 @@ export type Database = {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
+      read_waiting_import: {
+        Args: { p_dispatch_request_id: string | null };
+        Returns: Json;
+      };
       read_workspace_guide: { Args: { p_tenant_id: string }; Returns: Json };
       read_workspace_resource: {
         Args: { p_resource_id: string | null; p_tenant_id: string };
@@ -25247,6 +25255,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      start_waiting_import: {
+        Args: { p_dispatch_request_id: string | null };
+        Returns: Json;
+      };
       stash_protected_landing_session: {
         Args: {
           p_kind: string | null;
@@ -25257,6 +25269,10 @@ export type Database = {
           p_selector: string | null;
           p_surface: string | null;
         };
+        Returns: Json;
+      };
+      stop_import_job: {
+        Args: { p_code: string | null; p_dispatch_request_id: string | null };
         Returns: Json;
       };
       stop_import_plan: {
