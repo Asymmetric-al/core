@@ -346,7 +346,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 190,
+    "line": 189,
     "column": 1,
     "kind": "wrapper",
     "name": "client",
@@ -355,7 +355,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 191,
+    "line": 190,
     "column": 20,
     "kind": "call",
     "name": "getSupportHubRequestSessionClient",
@@ -364,7 +364,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 210,
+    "line": 209,
     "column": 1,
     "kind": "wrapper",
     "name": "tenantScope",
@@ -373,7 +373,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 212,
+    "line": 211,
     "column": 20,
     "kind": "call",
     "name": "client",
@@ -382,7 +382,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 516,
+    "line": 515,
     "column": 31,
     "kind": "call",
     "name": "tenantScope",
@@ -391,7 +391,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 541,
+    "line": 540,
     "column": 31,
     "kind": "call",
     "name": "tenantScope",
@@ -400,7 +400,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 728,
+    "line": 727,
     "column": 31,
     "kind": "call",
     "name": "tenantScope",
@@ -409,7 +409,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 778,
+    "line": 777,
     "column": 31,
     "kind": "call",
     "name": "tenantScope",
@@ -418,7 +418,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 796,
+    "line": 795,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -427,7 +427,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 868,
+    "line": 867,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -436,7 +436,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 883,
+    "line": 882,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -445,7 +445,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 919,
+    "line": 918,
     "column": 11,
     "kind": "call",
     "name": "client",
@@ -454,7 +454,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 962,
+    "line": 961,
     "column": 11,
     "kind": "call",
     "name": "client",
@@ -463,7 +463,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1003,
+    "line": 1002,
     "column": 31,
     "kind": "call",
     "name": "client",
@@ -472,7 +472,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1072,
+    "line": 1071,
     "column": 33,
     "kind": "call",
     "name": "client",
@@ -481,7 +481,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1084,
+    "line": 1083,
     "column": 33,
     "kind": "call",
     "name": "client",
@@ -490,7 +490,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1101,
+    "line": 1100,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -499,7 +499,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1121,
+    "line": 1120,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -508,7 +508,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1140,
+    "line": 1139,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -517,7 +517,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1150,
+    "line": 1149,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -526,7 +526,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1175,
+    "line": 1174,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -535,7 +535,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1189,
+    "line": 1188,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -544,7 +544,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1199,
+    "line": 1198,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -553,7 +553,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1224,
+    "line": 1223,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -562,7 +562,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1236,
+    "line": 1235,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -571,7 +571,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1256,
+    "line": 1255,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -580,7 +580,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1269,
+    "line": 1268,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -589,7 +589,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1295,
+    "line": 1294,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -598,7 +598,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1309,
+    "line": 1308,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -607,7 +607,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1319,
+    "line": 1318,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -616,7 +616,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1345,
+    "line": 1344,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -625,7 +625,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1357,
+    "line": 1356,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -634,7 +634,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1383,
+    "line": 1382,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -643,7 +643,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1402,
+    "line": 1401,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -652,7 +652,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1414,
+    "line": 1413,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -661,7 +661,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1436,
+    "line": 1435,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -670,7 +670,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1466,
+    "line": 1465,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -679,7 +679,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1481,
+    "line": 1480,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -688,7 +688,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1491,
+    "line": 1490,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -697,7 +697,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1516,
+    "line": 1515,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -706,7 +706,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1530,
+    "line": 1529,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -715,7 +715,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1543,
+    "line": 1542,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -724,7 +724,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1576,
+    "line": 1575,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -733,7 +733,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1590,
+    "line": 1589,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -742,7 +742,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1603,
+    "line": 1602,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -751,7 +751,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1638,
+    "line": 1637,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -760,7 +760,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1657,
+    "line": 1656,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -769,7 +769,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1671,
+    "line": 1670,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -778,7 +778,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1681,
+    "line": 1680,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -787,7 +787,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1719,
+    "line": 1718,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -796,7 +796,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1759,
+    "line": 1758,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -805,7 +805,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1773,
+    "line": 1772,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -814,7 +814,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1786,
+    "line": 1785,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -823,7 +823,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1813,
+    "line": 1812,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -832,7 +832,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1829,
+    "line": 1826,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -841,16 +841,7 @@
   {
     "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
     "scope": "production",
-    "line": 1843,
-    "column": 35,
-    "kind": "call",
-    "name": "tenantScope",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/admin/support-hub/adapter/supabase.ts",
-    "scope": "production",
-    "line": 1863,
+    "line": 1846,
     "column": 35,
     "kind": "call",
     "name": "tenantScope",
@@ -19740,7 +19731,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 56,
+    "line": 55,
     "column": 1,
     "kind": "wrapper",
     "name": "createTypedTestClient",
@@ -19749,7 +19740,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 83,
+    "line": 82,
     "column": 18,
     "kind": "factory",
     "name": "createClient",
@@ -19759,7 +19750,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 537,
+    "line": 533,
     "column": 5,
     "kind": "wrapper",
     "name": "portalClient",
@@ -19768,7 +19759,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 538,
+    "line": 534,
     "column": 14,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19777,7 +19768,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 570,
+    "line": 566,
     "column": 36,
     "kind": "call",
     "name": "portalClient",
@@ -19786,7 +19777,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 615,
+    "line": 611,
     "column": 28,
     "kind": "call",
     "name": "portalClient",
@@ -19795,7 +19786,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 643,
+    "line": 639,
     "column": 26,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19804,7 +19795,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 662,
+    "line": 658,
     "column": 26,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19813,7 +19804,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 688,
+    "line": 684,
     "column": 28,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19822,7 +19813,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 703,
+    "line": 699,
     "column": 42,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19831,7 +19822,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 731,
+    "line": 727,
     "column": 28,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19840,7 +19831,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 752,
+    "line": 748,
     "column": 26,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19849,7 +19840,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 802,
+    "line": 798,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19858,7 +19849,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 874,
+    "line": 870,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19867,7 +19858,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 918,
+    "line": 914,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19876,7 +19867,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 969,
+    "line": 965,
     "column": 43,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19885,7 +19876,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 985,
+    "line": 981,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19894,7 +19885,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1040,
+    "line": 1036,
     "column": 42,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19903,7 +19894,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1059,
+    "line": 1055,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19912,7 +19903,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1109,
+    "line": 1105,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19921,7 +19912,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1123,
+    "line": 1119,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19930,7 +19921,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1154,
+    "line": 1150,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19939,7 +19930,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1197,
+    "line": 1193,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19948,7 +19939,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1255,
+    "line": 1251,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19957,7 +19948,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1297,
+    "line": 1293,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19966,7 +19957,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1396,
+    "line": 1392,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19975,7 +19966,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1526,
+    "line": 1518,
     "column": 36,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19984,7 +19975,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1566,
+    "line": 1558,
     "column": 43,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -19993,7 +19984,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1584,
+    "line": 1576,
     "column": 42,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -20002,7 +19993,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1671,
+    "line": 1663,
     "column": 42,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -20011,7 +20002,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1690,
+    "line": 1682,
     "column": 49,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -20020,7 +20011,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1720,
+    "line": 1712,
     "column": 9,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -20029,7 +20020,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1732,
+    "line": 1724,
     "column": 41,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -20038,7 +20029,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1748,
+    "line": 1740,
     "column": 40,
     "kind": "call",
     "name": "createTypedTestClient",
@@ -20047,7 +20038,7 @@
   {
     "file": "tests/unit/packages/api/shared/shared-db-reads-contract.test.ts",
     "scope": "test",
-    "line": 1789,
+    "line": 1781,
     "column": 43,
     "kind": "call",
     "name": "createTypedTestClient",
