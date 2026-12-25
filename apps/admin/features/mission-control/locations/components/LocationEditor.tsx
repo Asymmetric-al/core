@@ -475,7 +475,7 @@ export function LocationForm({
                     <FieldContent>
                       <FieldTitle>Published</FieldTitle>
                       <FieldDescription>
-                        Shown on the public map.
+                        No public page shows locations yet.
                       </FieldDescription>
                     </FieldContent>
                     <Switch

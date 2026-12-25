@@ -468,6 +468,7 @@ test("offers more updates instead of claiming the end while more remain", () => 
   feed.hasMore = true;
   render(<DonorFeedPage />);
   expect(screen.queryByText("You’re all caught up.")).toBeNull();
+  expect(screen.queryByText("Showing 2 updates.")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Load more updates" }));
   expect(feed.loadMore).toHaveBeenCalledOnce();
 });
@@ -565,13 +566,19 @@ test("updates the reason when a 401 retry settles as a 403 refusal", () => {
   expect(alert.textContent?.toLowerCase()).not.toContain("sign in");
 });
 
-test("says the donor is caught up only at the real end of the feed", () => {
-  feed.data = twoPosts();
+test("summarizes the updates shown without claiming the donor has read them", async () => {
+  feed.data = mixedPosts();
   render(<DonorFeedPage />);
-  expect(screen.getByText("You’re all caught up.")).toBeTruthy();
+  expect(screen.queryByText(/caught up/i)).toBeNull();
+  expect(screen.getByText("Showing 3 updates.")).toBeTruthy();
   expect(
     screen.queryByRole("button", { name: "Load more updates" }),
   ).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Prayer request" }));
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1));
+  expect(screen.getByText("Showing 1 of 3 loaded updates.")).toBeTruthy();
+  expect(screen.queryByText(/caught up/i)).toBeNull();
 });
 
 test("keeps loaded updates and offers a retry when a later page fails", () => {
@@ -735,7 +742,7 @@ test("keeps focus on Load more while it loads, then moves it to the first new up
   feed.hasMore = false;
   feed.data = [...twoPosts(), nextPost];
   view.rerender(<DonorFeedPage />);
-  expect(screen.getByText("You’re all caught up.")).toBeTruthy();
+  expect(screen.getByText("Showing 3 updates.")).toBeTruthy();
   expect(document.activeElement).toBe(
     screen.getByRole("article", { name: "Third update" }),
   );
@@ -1162,7 +1169,7 @@ test("moves focus to the first update when a refresh recovers on its own while T
   feed.isFetching = false;
   feed.error = null;
   view.rerender(<DonorFeedPage />);
-  expect(screen.getByText("You’re all caught up.")).toBeTruthy();
+  expect(screen.getByText("Showing 2 updates.")).toBeTruthy();
   expect(document.activeElement).toBe(
     screen.getByRole("article", { name: "Field update" }),
   );
@@ -1563,6 +1570,20 @@ const organizationPost = {
   comment_count: 0,
 };
 
+test.each(["organization", "empty"])(
+  "describes what the reader can see without assuming support in the %s feed",
+  (state) => {
+    feed.realNames = true;
+    feed.data = state === "empty" ? [] : [organizationPost];
+    render(<DonorFeedPage />);
+
+    expect(screen.queryAllByText(/missionaries you support/i)).toHaveLength(0);
+    expect(screen.getByText(/prayer requests/i).textContent).toMatch(
+      /available to you/i,
+    );
+  },
+);
+
 test("renders an organization's update, which has no author, under the real author fallback (AL-2678 r1, F8; B6: the real name helper, not the mock)", () => {
   feed.realNames = true;
   feed.data = [organizationPost];
@@ -1690,6 +1711,7 @@ test("the Updates page loads a real feed page and renders the public name", asyn
     );
     await screen.findByRole("heading", { name: "Field update" });
     expect(screen.getByText("Anna")).toBeTruthy();
+    expect(screen.getByText("Showing 1 update.")).toBeTruthy();
 
     const carousel = screen.getByRole("region", {
       name: "Photos from Field update",

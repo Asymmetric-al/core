@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { DEMO_TENANT_ID } from "@asym/auth/constants";
 import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
 import pagesRouter from "next/router";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -7,6 +8,7 @@ import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.share
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import ReportsLoading from "../../../../../../../apps/admin/app/(app)/support/reports/loading";
 import {
   SupportSettingsSideNav,
   SupportSubNav,
@@ -88,6 +90,19 @@ describe("Support settings navigation", () => {
     ).toBeGreaterThan(0);
   });
 
+  it.each([
+    ["reports", "Support report"],
+    ["settings", "Support settings page"],
+  ] as const)(
+    "names the mobile %s picker when Labels is selected",
+    (section, name) => {
+      route.pathname = `/support/${section}/labels`;
+      renderNav(<SupportSubNav section={section} />);
+      const picker = screen.getByRole("combobox", { name });
+      expect(within(picker).getByText("Labels")).toBeTruthy();
+    },
+  );
+
   it("draws the report tabs lighter than the section strip: muted until current", () => {
     route.pathname = "/support/reports/overview";
     renderNav(<SupportSubNav section="reports" />);
@@ -102,6 +117,18 @@ describe("Support settings navigation", () => {
         "hover:text-foreground",
       ]),
     );
+  });
+
+  it.each([
+    ["overview", "Reports overview"],
+    ["inbox", "Messages"],
+    ["agents", "Agents"],
+    ["labels", "Labels"],
+    ["teams", "Teams"],
+  ])("keeps the %s report heading while the page loads", (leaf, title) => {
+    route.pathname = `/${DEMO_TENANT_ID}/support/reports/${leaf}`;
+    renderNav(<ReportsLoading />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(title);
   });
 
   it("draws the section strip as the shared line tabs, current section marked", () => {
