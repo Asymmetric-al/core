@@ -14,30 +14,47 @@ export type StudioFundRow = {
   name?: string | null;
 };
 
-const studioFundsResponseSchema = z.object({
-  funds: z
-    .array(
-      z.object({
-        id: z.string(),
-        name: z.string().nullish(),
-      }),
-    )
-    .optional(),
+const PAGE_SIZE = 200;
+const LOAD_ERROR = "Funds didn't load. Try again.";
+
+const studioFundsPageSchema = z.object({
+  funds: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string().nullish(),
+    }),
+  ),
 });
 
 export async function fetchStudioFunds(
   signal?: AbortSignal,
+  fetcher: (
+    path: string,
+    init?: RequestInit,
+  ) => Promise<Response> = ownApiFetch,
 ): Promise<StudioFundRow[]> {
-  const res = await ownApiFetch("/api/admin/funds?limit=200", {
-    credentials: "include",
-    signal,
-  });
+  const funds: StudioFundRow[] = [];
 
-  if (!res.ok) {
-    throw new Error("Failed to load funds");
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const response = await fetcher(
+      `/api/admin/funds?limit=${PAGE_SIZE}&offset=${offset}`,
+      { credentials: "include", signal },
+    );
+
+    if (!response.ok) {
+      throw new Error(LOAD_ERROR);
+    }
+
+    const parsed = studioFundsPageSchema.safeParse(await response.json());
+
+    if (!parsed.success) {
+      throw new Error(LOAD_ERROR);
+    }
+
+    funds.push(...parsed.data.funds);
+
+    if (parsed.data.funds.length < PAGE_SIZE) {
+      return funds;
+    }
   }
-
-  const parsed = studioFundsResponseSchema.safeParse(await res.json());
-
-  return parsed.success ? (parsed.data.funds ?? []) : [];
 }
