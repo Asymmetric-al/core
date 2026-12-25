@@ -300,66 +300,71 @@ export function BusinessHoursForm({
               return (
                 <li
                   key={day}
-                  className="flex flex-wrap items-center gap-3 px-3 py-2"
+                  className="flex flex-wrap items-end gap-x-3 gap-y-2 px-3 py-2"
                 >
-                  <span className="w-24 text-xs font-medium text-foreground">
-                    {dayLabel}
-                  </span>
-                  <Switch
-                    checked={entry.enabled}
-                    onCheckedChange={(enabled) =>
-                      dispatch({
-                        type: "schedule",
-                        value: (previous) =>
-                          upsertDay(previous, day, { enabled }),
-                      })
-                    }
-                    aria-label={`Open on ${dayLabel}`}
-                  />
-                  {(["open", "close"] as const).map((part) => {
-                    const fieldId = `${day}-${part}`;
-                    const error = submitted ? errors[fieldId] : undefined;
+                  <div className="flex h-8 w-36 items-center justify-between gap-3">
+                    <span className="text-xs font-medium text-foreground">
+                      {dayLabel}
+                    </span>
+                    <Switch
+                      checked={entry.enabled}
+                      onCheckedChange={(enabled) =>
+                        dispatch({
+                          type: "schedule",
+                          value: (previous) =>
+                            upsertDay(previous, day, { enabled }),
+                        })
+                      }
+                      aria-label={`Open on ${dayLabel}`}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-2">
+                    {(["open", "close"] as const).map((part) => {
+                      const fieldId = `${day}-${part}`;
+                      const error = submitted ? errors[fieldId] : undefined;
+                      const moment = part === "open" ? "opening" : "closing";
 
-                    return (
-                      <div key={part} className="flex flex-col gap-1">
-                        <FieldLabel htmlFor={fieldId}>
-                          {dayLabel} {part === "open" ? "opening" : "closing"}{" "}
-                          time
-                        </FieldLabel>
-                        <Input
-                          id={fieldId}
-                          type="time"
-                          value={
-                            part === "open" ? entry.openTime : entry.closeTime
-                          }
-                          disabled={!entry.enabled}
-                          aria-invalid={Boolean(error)}
-                          aria-describedby={
-                            error ? `${fieldId}-error` : undefined
-                          }
-                          onChange={(event) =>
-                            dispatch({
-                              type: "schedule",
-                              value: (previous) =>
-                                upsertDay(
-                                  previous,
-                                  day,
-                                  part === "open"
-                                    ? { openTime: event.target.value }
-                                    : { closeTime: event.target.value },
-                                ),
-                            })
-                          }
-                          className="h-8 w-27.5 font-mono"
-                        />
-                        {error ? (
-                          <FieldError id={`${fieldId}-error`}>
-                            {error}
-                          </FieldError>
-                        ) : null}
-                      </div>
-                    );
-                  })}
+                      return (
+                        <div key={part} className="flex flex-col gap-1">
+                          <FieldLabel htmlFor={fieldId}>
+                            {part === "open" ? "Opening time" : "Closing time"}
+                          </FieldLabel>
+                          <Input
+                            id={fieldId}
+                            aria-label={`${dayLabel} ${moment} time`}
+                            type="time"
+                            value={
+                              part === "open" ? entry.openTime : entry.closeTime
+                            }
+                            disabled={!entry.enabled}
+                            aria-invalid={Boolean(error)}
+                            aria-describedby={
+                              error ? `${fieldId}-error` : undefined
+                            }
+                            onChange={(event) =>
+                              dispatch({
+                                type: "schedule",
+                                value: (previous) =>
+                                  upsertDay(
+                                    previous,
+                                    day,
+                                    part === "open"
+                                      ? { openTime: event.target.value }
+                                      : { closeTime: event.target.value },
+                                  ),
+                              })
+                            }
+                            className="h-8 w-auto tabular-nums"
+                          />
+                          {error ? (
+                            <FieldError id={`${fieldId}-error`}>
+                              {error}
+                            </FieldError>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </li>
               );
             })}

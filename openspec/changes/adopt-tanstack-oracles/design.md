@@ -267,8 +267,8 @@ The gate fails unless all of these hold:
    outcome or class;
 8. every ledger entry for a source in this run matches such a result.
 
-So a survivor that turns into a crash, a timeout or a setup error fails until
-someone looks, and an entry outlives neither its gap nor a change to it.
+So a survivor that turns into a crash, a timeout (twice, see D17) or a setup
+error fails until someone looks, and an entry outlives neither its gap nor a change to it.
 Unit tests give the gate each failing shape from recorded results, including
 an omitted source and a survivor that became a crash.
 
@@ -646,6 +646,27 @@ replaces what D1, D5, D7 and D16 say about the following.
 - **Time limit (D7).** Each change has ten seconds of run time. One that uses
   them without a kill is a `timeout`, which the gate already reads as an open
   gap.
+- **A timeout is asked again once (D7, 2026-12-25).** The limit is clock time,
+  so a stalled machine can use it up. In run 51708627707 a listed change that
+  took 1.1 to 1.9 seconds in 24 other runs was stopped at ten before its first
+  test began, and the job failed with no law or code at fault. Run 51736186317
+  failed the same way on a change in `workflows/ledger.ts`, where a slow
+  runner normally takes up to 8.7 of the ten seconds. The gate now
+  runs each change that timed out, and that the ledger does not list as a
+  `timeout`, once more by itself, and puts the second result in the place of
+  the first. Conditions 7 and 8 then apply unchanged. The first result stands
+  when the second run did not complete, was provisional, had a
+  nondeterministic test, or did not judge the change. A second run stopped at
+  the work budget is a `work-budget` gap. Unlisted changes are included,
+  because a timeout is no verdict on them either; one leaves the open gaps
+  only when its own run records a kill, by a law or, as in the full run, by
+  the tool's stop for looping or idling. Above ten timeouts none is run again: that many
+  is a slow machine, tool or law, not a stall. A rerun costs about 40 seconds
+  on GitHub, so ten fit in the job's 30 minutes. Every rerun is printed. Alternatives rejected: accept a
+  timeout as a match for any listed outcome, which would hide a changed
+  outcome; a longer limit, which is a constant in the tool and would need a
+  second patch; do nothing, which leaves a job that fails at random and
+  teaches readers to rerun it unread.
 - **Lint (D3).** The plugin's new `oracle/owns` rule is on. Its new
   `oracle/law-block` rule requires an opening comment in each oracle file, so
   it is off while the comment ban stands there (#2995, question 1).

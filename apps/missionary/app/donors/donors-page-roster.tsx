@@ -35,7 +35,7 @@ import {
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { focusIsLost, useLoadRetry } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
-import { Search, Filter, ArrowDownUp, X } from "lucide-react";
+import { Search, Filter, ArrowDownUp, Users, X } from "lucide-react";
 import * as React from "react";
 
 import {
@@ -288,12 +288,128 @@ function DonorRosterActiveFilters({
 // Static: cells read the open partner from RosterOpenPartnerContext.
 const DONOR_COLUMNS = createDonorColumns();
 
+interface EmptyRosterCopy {
+  icon: "users" | "search";
+  title: string;
+  description: string;
+  clearLabel: string | null;
+}
+
+function emptyRosterCopy({
+  loadedCount,
+  hasMore,
+  searching,
+  filtering,
+}: {
+  loadedCount: number;
+  hasMore: boolean;
+  searching: boolean;
+  filtering: boolean;
+}): EmptyRosterCopy {
+  if (loadedCount === 0 && !hasMore) {
+    return {
+      icon: "users",
+      title: "No partners yet",
+      description: "Add your first partner to get started",
+      clearLabel: null,
+    };
+  }
+
+  let title = "No partners loaded yet";
+  let description = "Load more partners to check the rest.";
+  let clearLabel: string | null = null;
+
+  if (searching && filtering) {
+    title = "No partners match your search and filters";
+    description = "Change the search or filters to see more partners.";
+    clearLabel = "Clear search and filters";
+  } else if (searching) {
+    title = "No partners match your search";
+    description = "Search looks at names, emails, locations and organizations.";
+    clearLabel = "Clear search";
+  } else if (filtering) {
+    title = "No partners match these filters";
+    description = "Change or clear the filters to see more partners.";
+    clearLabel = "Clear filters";
+  }
+
+  if (hasMore) {
+    description =
+      loadedCount === 0
+        ? "Load more partners to check the rest."
+        : `Only the ${loadedCount} ${loadedCount === 1 ? "partner" : "partners"} loaded so far ${loadedCount === 1 ? "was" : "were"} checked. Load more partners to check the rest.`;
+  }
+
+  return {
+    icon: searching || filtering ? "search" : "users",
+    title,
+    description,
+    clearLabel,
+  };
+}
+
+function DonorRosterEmpty({
+  loadedCount,
+  hasMore,
+  searching,
+  filtering,
+  clearAllFilters,
+  searchInputRef,
+}: {
+  loadedCount: number;
+  hasMore: boolean;
+  searching: boolean;
+  filtering: boolean;
+  clearAllFilters: ReturnType<
+    typeof useDonorsPageViewFields
+  >["filters"]["clearAll"];
+  searchInputRef: React.RefObject<HTMLInputElement | null>;
+}) {
+  const { icon, title, description, clearLabel } = emptyRosterCopy({
+    loadedCount,
+    hasMore,
+    searching,
+    filtering,
+  });
+
+  return (
+    <Empty className="h-64">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          {icon === "users" ? <Users /> : <Search />}
+        </EmptyMedia>
+        <EmptyTitle className="text-sm">{title}</EmptyTitle>
+        <EmptyDescription>{description}</EmptyDescription>
+      </EmptyHeader>
+      {clearLabel ? (
+        <EmptyContent>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              // This button leaves with the empty state; keep focus on the
+              // search box it cleared.
+              searchInputRef.current?.focus();
+              clearAllFilters();
+            }}
+          >
+            {clearLabel}
+          </Button>
+        </EmptyContent>
+      ) : null}
+    </Empty>
+  );
+}
+
 function DonorRosterResults({
   error,
   refreshDonors,
   isLoading,
   filteredDonors,
-  hasActiveFilters,
+  loadedCount,
+  hasMore,
+  searching,
+  filtering,
   clearAllFilters,
   searchInputRef,
   tableState,
@@ -308,9 +424,10 @@ function DonorRosterResults({
   filteredDonors: ReturnType<
     typeof useDonorsPageViewFields
   >["donors"]["filtered"];
-  hasActiveFilters: ReturnType<
-    typeof useDonorsPageViewFields
-  >["filters"]["hasActiveFilters"];
+  loadedCount: number;
+  hasMore: boolean;
+  searching: boolean;
+  filtering: boolean;
   clearAllFilters: ReturnType<
     typeof useDonorsPageViewFields
   >["filters"]["clearAll"];
@@ -350,39 +467,19 @@ function DonorRosterResults({
     resultsContent = <DonorListSkeleton />;
   } else if (filteredDonors.length === 0) {
     resultsContent = (
-      <Empty className="h-64">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Search />
-          </EmptyMedia>
-          <EmptyTitle className="text-sm">No partners found</EmptyTitle>
-          <EmptyDescription>
-            {hasActiveFilters
-              ? "Try adjusting your filters"
-              : "Add your first partner to get started"}
-          </EmptyDescription>
-        </EmptyHeader>
-        {hasActiveFilters ? (
-          <EmptyContent>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                // This button leaves with the empty state; keep focus on the
-                // search box it cleared.
-                searchInputRef.current?.focus();
-                clearAllFilters();
-              }}
-            >
-              Clear filters
-            </Button>
-          </EmptyContent>
-        ) : null}
-      </Empty>
+      <DonorRosterEmpty
+        loadedCount={loadedCount}
+        hasMore={hasMore}
+        searching={searching}
+        filtering={filtering}
+        clearAllFilters={clearAllFilters}
+        searchInputRef={searchInputRef}
+      />
     );
   } else {
     resultsContent = (
       <DataTableResponsive
+        label="Partners"
         columns={DONOR_COLUMNS}
         data={filteredDonors}
         // The open partner's row is the selected row: a muted fill, with a
@@ -759,7 +856,10 @@ export function DonorsPageRoster() {
             refreshDonors={refreshDonors}
             isLoading={isLoading}
             filteredDonors={filteredDonors}
-            hasActiveFilters={hasActiveFilters}
+            loadedCount={allDonors.length}
+            hasMore={hasMoreDonors}
+            searching={searchTerm.trim().length > 0}
+            filtering={pledgeFilter !== "All"}
             clearAllFilters={clearAllFilters}
             searchInputRef={searchInputRef}
             tableState={tableState}
