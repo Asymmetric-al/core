@@ -90,7 +90,7 @@ type Attempt = {
   file: File;
   progress: FileTransferProgress;
   controller: AbortController;
-  disconnected: string | null;
+  disconnected: boolean;
 };
 
 const STATUS_ICONS = {
@@ -146,7 +146,7 @@ function useFileTransfer(
       file,
       progress: from,
       controller: new AbortController(),
-      disconnected: null,
+      disconnected: false,
     };
 
     const isCurrent = () =>
@@ -174,8 +174,8 @@ function useFileTransfer(
           running.progress = progress;
           show("moving", words.moving(progress));
 
-          if (running.disconnected !== null) {
-            running.disconnected = null;
+          if (running.disconnected) {
+            running.disconnected = false;
             announce(words.reconnected(progress));
           }
         },
@@ -184,13 +184,8 @@ function useFileTransfer(
             return;
           }
 
+          running.disconnected = true;
           const text = words.disconnected(running.progress);
-
-          if (running.disconnected === text) {
-            return;
-          }
-
-          running.disconnected = text;
           show("disconnected", text);
           announce(text);
         },

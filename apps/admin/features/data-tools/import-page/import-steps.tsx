@@ -402,7 +402,7 @@ function OpenImport({
 
   const forgetNews = () => {
     setNews(undefined);
-    setSending((known) => (known?.at === view.revision ? known : undefined));
+    setSending(undefined);
   };
 
   const change = useImportChange({
@@ -436,9 +436,8 @@ function OpenImport({
     forgetNews();
     decisions.leave();
 
-    if (next !== place && sending?.uploads.isSending() === true) {
+    if (sending?.uploads.isSending() === true) {
       sending.uploads.keepOnly(null);
-      endSending();
       setNews({ happened: FILE_WORDS.cancelled });
     }
 

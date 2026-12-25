@@ -222,6 +222,35 @@ describe("#2558 the import changes while a file is being sent", () => {
     expect(screen.queryByText(STOPPED)).toBeNull();
   });
 
+  it("says that sending stopped before the server had answered the start", async () => {
+    server.shows(checking(true));
+    await openReview(server);
+    await replaceFile();
+    server.on("POST file", never);
+    await give(csv());
+    server.shows(importWith({ new: 4 }, { revision: 8 }));
+    await pass(6000);
+
+    expect(screen.getByText(STOPPED)).toBeDefined();
+  });
+
+  it("says nothing more about a cancelled file whose start is answered late", async () => {
+    const start = Promise.withResolvers<Response>();
+    server.shows(checking(true));
+    await openReview(server);
+    await replaceFile();
+    server.on("POST file", async () => await start.promise);
+    await give(csv());
+    await press(button("Cancel"));
+    start.resolve(uploadOf(0));
+    await pass();
+    server.shows(importWith({ new: 4 }, { revision: 8 }));
+    await pass(6000);
+
+    expect(heading("Review and import")).not.toBeNull();
+    expect(screen.queryByText(STOPPED)).toBeNull();
+  });
+
   it("takes the person's own file for arrived when its answer is lost", async () => {
     server.shows(checking(true));
     await openReview(server);
@@ -312,27 +341,26 @@ describe("#2558 the import changes while a file is being sent", () => {
 
   it("says that the second file was stopped when the first had already arrived", async () => {
     let started = 0;
+    const first = Promise.withResolvers<Response>();
     server.shows(importWith({ new: 4 }));
     server.on("POST file", () => {
       started += 1;
 
       return uploadOf(0, started === 1 ? UPLOAD : SECOND);
     });
-    server.on("DELETE file", ({ query }) => {
-      if (query.uploadId !== UPLOAD) {
-        return refuse("upload_out_of_date");
-      }
-
-      server.shows(
-        draft(readFile({ id: UPLOAD, name: "first.csv" }), { revision: 8 }),
-      );
-
-      return refuse("changed_elsewhere");
-    });
+    server.on("DELETE file", async ({ query }) =>
+      query.uploadId === UPLOAD
+        ? await first.promise
+        : refuse("changed_elsewhere"),
+    );
     await openReview(server);
     await replaceFile();
     await give(csv("first.csv"));
     await give(csv("second.csv"));
+    server.shows(
+      draft(readFile({ id: UPLOAD, name: "first.csv" }), { revision: 8 }),
+    );
+    first.resolve(refuse("changed_elsewhere"));
     await pass();
 
     expect(screen.getByText("first.csv")).toBeDefined();
@@ -342,6 +370,9 @@ describe("#2558 the import changes while a file is being sent", () => {
       ),
     ).toBeDefined();
     expect(alerts()).toHaveLength(1);
+    expect(
+      server.askedFor("DELETE file").map(({ query }) => query.uploadId),
+    ).toEqual([UPLOAD, SECOND]);
   });
 });
 
@@ -464,6 +495,23 @@ describe("#2558 the server can't take the file for a while", () => {
     globalThis.dispatchEvent(new Event("online"));
     await pass();
     expect(screen.getByText(CANT_SEND)).toBeDefined();
+  });
+
+  it("speaks of the connection when the device is offline at the last try", async () => {
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    server.on("PUT file", () => {
+      online.mockReturnValue(server.askedFor("PUT file").length < 7);
+
+      return new Response(null, { status: 502 });
+    });
+    await give(csv());
+    await pass(120_000);
+
+    expect(
+      screen.getAllByText(
+        "We lost the connection for too long. Continue when you're online again.",
+      ),
+    ).not.toEqual([]);
   });
 
   it("goes on after a request that never answers", async () => {
@@ -661,8 +709,10 @@ describe("#2558 the first rows of a file", () => {
     server.on("GET", () => new Response(null, { status: 503 }));
     await openReview(server);
     await pass(10_000);
-    server.shows(draft(null));
+    const slow = Promise.withResolvers<Response>();
+    server.on("GET", async () => await slow.promise);
     await press(button("Try again"));
+    slow.resolve(answer(draft(null)));
     await pass();
 
     expect(document.activeElement).toBe(heading("Choose your file"));
@@ -670,14 +720,41 @@ describe("#2558 the first rows of a file", () => {
 });
 
 describe("#2558 values are hidden over a list that is there", () => {
-  it("shows no value of the former answer", async () => {
-    server.shows(importWith({ new: 1 }));
+  const hide = async (shown: ImportAnswer) => {
+    server.shows({ ...shown, hidden: true, name: null });
+    await readAgain();
+  };
+
+  it("shows no row of the former answer on Review", async () => {
+    const shown = importWith({ new: 1 });
+    server.shows(shown);
     await openReview(server, "?group=new");
     expect(screen.getByText("row2@example.org")).toBeDefined();
     server.on("GET rows", never);
-    server.shows(importWith({ new: 1 }, { hidden: true, name: null }));
-    await readAgain();
+    await hide(shown);
 
-    expect(screen.queryByText("row2@example.org")).toBeNull();
+    expect(heading("Row 2")).toBeNull();
+  });
+
+  it("shows no row of the former answer in the results", async () => {
+    const shown = importWith(
+      { new: 1 },
+      { confirmed: true, outcomes: { written: 0, notWritten: 1 } },
+    );
+
+    server.shows(shown);
+    server.on("GET outcomes", () =>
+      answer({
+        rows: [{ row: 2, happened: "A former answer.", nextStep: null }],
+        nextAfterRow: null,
+        notOpen: null,
+      }),
+    );
+    await openReview(server);
+    expect(screen.getByText("A former answer.")).toBeDefined();
+    server.on("GET outcomes", never);
+    await hide(shown);
+
+    expect(screen.queryByText("A former answer.")).toBeNull();
   });
 });

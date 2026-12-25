@@ -453,6 +453,10 @@ describe("FileDropZone sending a file through its port", () => {
       attempt(0).onConnectionLost();
       attempt(0).onConnectionLost();
     });
+    await pass(60_000);
+    await act(async () => {
+      attempt(0).onConnectionLost();
+    });
     await pass(5000);
 
     expect(spoken).toEqual(["people.csv picked", "Line dropped at 0 of 10"]);
