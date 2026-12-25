@@ -1,63 +1,10 @@
--- AL-3450: the readers of posted gift lines read each asked gift by its key.
+-- Rollback of 20270357364343_al3450_gift_lines_by_key.sql: puts the
+-- bodies of 20270357364342_al2671_r66_imported_gift_corrections.sql back,
+-- and with them the settings before it (staff_posted_contribution_rows without
+-- jit = off). It stops if the bodies in force are not those 20270357364343 wrote.
 --
--- public.staff_posted_contribution_rows (the staff Contributions list, the gift
--- detail and the person record) and public.line_based_gift_lines (the same
--- screens and the donor portal) answer for the gifts of one page. Both are
--- LANGUAGE sql, so PostgreSQL plans them without knowing the organization: it
--- expects the average number of gifts per organization. For an organization with
--- many more gifts than the average it often chose to read every gift of that
--- organization, and with a small average it did so again for each gift asked
--- for. The answer was right, but its cost grew with the ledger. Fresh statistics
--- and vacuum do not prevent it: a vacuumed table makes that plan look cheaper.
---
--- The merge queue once counted 3,003 rows read for one page. It logged the
--- count, not the plan: that this plan caused it is inferred from reproducing it.
---
--- Now the reads of a gift, its staged gift and its intake row, and the reads of
--- their lines in line_based_gift_lines, are LATERAL subqueries for one gift. That
--- includes the gifts without an intake row that
--- 20270357364342_al2671_r66_imported_gift_corrections.sql added, which are asked
--- for by their own id. LIMIT or OFFSET 0 keeps the planner from merging a
--- subquery into a join over the organization's rows. Each LIMIT 1 is on a unique
--- key or asks only whether a row exists, so it leaves nothing out. In
--- staff_posted_contribution_rows, correction_cents and line_count stay the
--- correlated subqueries they were, keyed by posted_gift_id.
---
--- The condition amount > 0 is always true (posted_gifts_amount_check). No index
--- holds the amount, so a read through any index led by tenant_id, not only the
--- covering posted_gifts_report_idx (20270347520000), has to visit the table for
--- each gift. From an average of about 1.5 posted gifts per organization that
--- costs more than the unique key of the one gift, so the planner takes the key.
--- Below about 1.5 the index paths cost the same and it can take either.
---
--- staged_gifts has no index on (tenant_id, donation_id), only a unique one on
--- donation_id. An average of up to about 1.5 waiting gifts per organization can
--- still make the planner read an index led by tenant_id there. Above that, and
--- measured from 2, it takes the unique key.
---
--- staff_posted_contribution_rows now sets jit = off, as line_based_gift_lines
--- does since 20270357356500. Without the organization's statistics the LATERAL
--- plan has a higher estimated cost, above jit_above_cost, and compiling it took
--- far longer than running it.
---
--- The bodies are the ones in force with only these reads changed, and the file
--- stops if the ones in force are not those. Rows, signatures, owners, grants,
--- SECURITY DEFINER, search_path and every other setting stay the same. No table
--- or index changes.
---
--- Locks: functions take catalog locks only.
---
--- Recovery. This file runs in one transaction. A second run stops at its first
--- block ("Unexpected definition") and changes nothing. It has committed when
--- this read-only check is true:
--- Check begins
--- SELECT pg_catalog.strpos(p.prosrc, 'AND p.amount > 0') > 0 AS committed
---   FROM pg_catalog.pg_proc AS p
---  WHERE p.oid = pg_catalog.to_regprocedure('public.line_based_gift_lines(uuid,uuid[])');
--- Check ends
--- Version: 20270357364348.
---
--- Down: the rollback_ file of the same name.
+-- Roll it back in either order with the application: both bodies answer the
+-- same rows.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -67,14 +14,14 @@ BEGIN
   IF (SELECT pg_catalog.md5(p.prosrc)
         FROM pg_catalog.pg_proc AS p
        WHERE p.oid = pg_catalog.to_regprocedure('public.line_based_gift_lines(uuid,uuid[])'))
-     IS DISTINCT FROM 'bb2b9f0c2f347a9676384e8f1a07cd17' THEN
+     IS DISTINCT FROM '68c8a55fe1eeb0aef59495fdb19c4f39' THEN
     RAISE EXCEPTION 'Unexpected definition of public.line_based_gift_lines(uuid,uuid[])';
   END IF;
 
   IF (SELECT pg_catalog.md5(p.prosrc)
         FROM pg_catalog.pg_proc AS p
        WHERE p.oid = pg_catalog.to_regprocedure('public.staff_posted_contribution_rows(uuid,uuid[])'))
-     IS DISTINCT FROM 'f0112abf7c490a17fd14538420c0dfd2' THEN
+     IS DISTINCT FROM 'a6584ed613b73bff92e2ebe524e1c0b9' THEN
     RAISE EXCEPTION 'Unexpected definition of public.staff_posted_contribution_rows(uuid,uuid[])';
   END IF;
 END
@@ -104,52 +51,35 @@ AS $function$
       FROM pg_catalog.unnest(COALESCE(p_donation_ids, ARRAY[]::UUID[])) AS u(id)
   ),
   posted_hits AS (
-    SELECT r.donation_id, g.id AS posted_gift_id
-      FROM requested AS r
-      CROSS JOIN LATERAL (
-        SELECT p.id
-          FROM public.posted_gifts AS p
-         WHERE p.tenant_id = p_tenant_id
-           AND p.donation_id = r.donation_id
-           -- Always true. No index holds the amount, so reading the whole
-           -- organization through one costs more than this one gift.
-           AND p.amount > 0
-         LIMIT 1
-      ) AS g
+    SELECT g.donation_id, g.id AS posted_gift_id
+      FROM public.posted_gifts AS g
+      JOIN requested AS r
+        ON r.donation_id = g.donation_id
+     WHERE g.tenant_id = p_tenant_id
     UNION ALL
     SELECT g.id, g.id
-      FROM requested AS r
-      CROSS JOIN LATERAL (
-        SELECT p.id
-          FROM public.posted_gifts AS p
-         WHERE p.tenant_id = p_tenant_id
-           AND p.id = r.donation_id
-           AND p.donation_id IS NULL
-           AND p.amount > 0
-         LIMIT 1
-      ) AS g
+      FROM public.posted_gifts AS g
+      JOIN requested AS r
+        ON r.donation_id = g.id
+     WHERE g.tenant_id = p_tenant_id
+       AND g.donation_id IS NULL
   ),
   staged_hits AS (
-    SELECT r.donation_id, sg.id AS staged_gift_id
-      FROM requested AS r
-      CROSS JOIN LATERAL (
-        SELECT s.id
-          FROM public.staged_gifts AS s
-         WHERE s.tenant_id = p_tenant_id
-           AND s.donation_id = r.donation_id
-         LIMIT 1
-      ) AS sg
-      CROSS JOIN LATERAL (
-        SELECT 1
-          FROM public.staged_gift_allocations AS a
-         WHERE a.tenant_id = p_tenant_id
-           AND a.staged_gift_id = sg.id
-         LIMIT 1
-      ) AS allocated
-     WHERE NOT EXISTS (
+    SELECT sg.donation_id, sg.id AS staged_gift_id
+      FROM public.staged_gifts AS sg
+      JOIN requested AS r
+        ON r.donation_id = sg.donation_id
+     WHERE sg.tenant_id = p_tenant_id
+       AND NOT EXISTS (
          SELECT 1
            FROM posted_hits AS ph
-          WHERE ph.donation_id = r.donation_id
+          WHERE ph.donation_id = sg.donation_id
+       )
+       AND EXISTS (
+         SELECT 1
+           FROM public.staged_gift_allocations AS sa
+          WHERE sa.tenant_id = p_tenant_id
+            AND sa.staged_gift_id = sg.id
        )
   ),
   combined AS (
@@ -168,20 +98,10 @@ AS $function$
              WHERE e.tenant_id=pl.tenant_id AND e.posted_gift_id=pl.posted_gift_id AND e.posted_gift_line_id=pl.id),0))::bigint
            ELSE effective.effective_amount_cents END AS amount
       FROM posted_hits AS ph
-      CROSS JOIN LATERAL (
-        SELECT rs.is_void
-          FROM private.posted_gift_revision_state AS rs
-         WHERE rs.tenant_id = p_tenant_id
-           AND rs.posted_gift_id = ph.posted_gift_id
-         LIMIT 1
-      ) AS state
-      CROSS JOIN LATERAL (
-        SELECT t.*
-          FROM private.posted_gift_line_targets AS t
-         WHERE t.tenant_id = p_tenant_id
-           AND t.posted_gift_id = ph.posted_gift_id
-        OFFSET 0
-      ) AS pl
+      JOIN private.posted_gift_revision_state state ON state.tenant_id=p_tenant_id AND state.posted_gift_id=ph.posted_gift_id
+      JOIN private.posted_gift_line_targets AS pl
+        ON pl.tenant_id = p_tenant_id
+       AND pl.posted_gift_id = ph.posted_gift_id
       LEFT JOIN LATERAL (
         SELECT v.designation, v.effective_amount_cents
           FROM private.posted_gift_current_lines AS v
@@ -212,14 +132,9 @@ AS $function$
            COALESCE(sa.is_fee_cover, f.system_purpose = 'fee_cover', FALSE) AS is_fee_cover,
            sa.amount
       FROM staged_hits AS sh
-      CROSS JOIN LATERAL (
-        SELECT a.id, a.line_number, a.fund_id, a.missionary_id, a.is_fee_cover,
-               a.amount, a.created_at
-          FROM public.staged_gift_allocations AS a
-         WHERE a.tenant_id = p_tenant_id
-           AND a.staged_gift_id = sh.staged_gift_id
-        OFFSET 0
-      ) AS sa
+      JOIN public.staged_gift_allocations AS sa
+        ON sa.tenant_id = p_tenant_id
+       AND sa.staged_gift_id = sh.staged_gift_id
       LEFT JOIN public.funds AS f
         ON f.tenant_id = p_tenant_id
        AND f.id = sa.fund_id
@@ -237,19 +152,14 @@ AS $function$
            END AS worker_public_name,
            l.is_fee_cover,
            l.amount
-      FROM requested AS r
-      CROSS JOIN LATERAL (
-        SELECT i.donation_id, i.line_number, i.fund_id, i.missionary_id,
-               i.is_fee_cover, i.amount
-          FROM public.donation_intake_lines AS i
-         WHERE i.tenant_id = p_tenant_id
-           AND i.donation_id = r.donation_id
-        OFFSET 0
-      ) AS l
+      FROM public.donation_intake_lines AS l
+      JOIN requested AS r
+        ON r.donation_id = l.donation_id
       LEFT JOIN public.funds AS f
-        ON f.tenant_id = p_tenant_id
+        ON f.tenant_id = l.tenant_id
        AND f.id = l.fund_id
-     WHERE NOT EXISTS (
+     WHERE l.tenant_id = p_tenant_id
+       AND NOT EXISTS (
          SELECT 1
            FROM posted_hits AS ph
           WHERE ph.donation_id = l.donation_id
@@ -284,7 +194,6 @@ STABLE
 PARALLEL UNSAFE
 SECURITY DEFINER
 SET search_path = ''
-SET jit = off
 AS $function$
   WITH caller AS MATERIALIZED (
     SELECT authz.current_tenant_id() AS tenant_id,
@@ -307,29 +216,14 @@ AS $function$
            c.approver,
            c.requester
       FROM caller AS c
-      CROSS JOIN (
-        SELECT DISTINCT u.id
-          FROM pg_catalog.unnest(p_donation_ids) AS u(id)
-      ) AS asked
-      CROSS JOIN LATERAL (
-        SELECT p.tenant_id, p.donation_id, p.id
-          FROM public.posted_gifts AS p
-         WHERE p.tenant_id = c.tenant_id
-           AND p.donation_id = asked.id
-           -- Always true. No index holds the amount, so reading the whole
-           -- organization through one costs more than this one gift.
-           AND p.amount > 0
-         LIMIT 1
-      ) AS g
-      CROSS JOIN LATERAL (
-        SELECT 1
-          FROM public.donations AS dn
-         WHERE dn.tenant_id = g.tenant_id
-           AND dn.id = g.donation_id
-           AND dn.intake_format = 'line_based'
-         LIMIT 1
-      ) AS d
+      JOIN public.posted_gifts AS g
+        ON g.tenant_id = c.tenant_id
+      JOIN public.donations AS d
+        ON d.tenant_id = g.tenant_id
+       AND d.id = g.donation_id
+       AND d.intake_format = 'line_based'
      WHERE c.tenant_id = p_tenant_id
+       AND g.donation_id = ANY (p_donation_ids)
     UNION ALL
     SELECT g.tenant_id,
            g.id,
@@ -338,20 +232,11 @@ AS $function$
            c.approver,
            c.requester
       FROM caller AS c
-      CROSS JOIN (
-        SELECT DISTINCT u.id
-          FROM pg_catalog.unnest(p_donation_ids) AS u(id)
-      ) AS asked
-      CROSS JOIN LATERAL (
-        SELECT p.tenant_id, p.id
-          FROM public.posted_gifts AS p
-         WHERE p.tenant_id = c.tenant_id
-           AND p.id = asked.id
-           AND p.donation_id IS NULL
-           AND p.amount > 0
-         LIMIT 1
-      ) AS g
+      JOIN public.posted_gifts AS g
+        ON g.tenant_id = c.tenant_id
      WHERE c.tenant_id = p_tenant_id
+       AND g.donation_id IS NULL
+       AND g.id = ANY (p_donation_ids)
   ),
   projected AS MATERIALIZED (
     SELECT l.donation_id,
