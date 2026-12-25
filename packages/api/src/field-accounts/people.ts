@@ -13,9 +13,9 @@ import type {
 
 const BLOCKED: Record<SupportAccessBlock, string> = {
   no_login:
-    "This person has no sign-in yet, so they can’t be given access. Nothing changed.",
+    "This person has no active missionary sign-in here, so access wasn’t given.",
   several_logins:
-    "This person has more than one sign-in here, so access can’t be given. Nothing changed.",
+    "This person has more than one missionary sign-in here, so access wasn’t given. Ask an administrator to revoke the one they don’t use in Members, then give access.",
   own_access: "You can’t give yourself access. Ask another finance user.",
 };
 
@@ -23,9 +23,16 @@ const CONFLICTS: Record<SupportPersonConflict, string> = {
   command_reused:
     "This request was already used for something else. Reload the page and try again.",
   already_associated:
-    "This person is already associated with this support balance. Nothing changed.",
-  already_ended: "This association already has an end. Nothing changed.",
+    "This person already has an association in that time. End it first, or start the new one after it ends.",
+  already_ended:
+    "This association already ends by then. An end can only be moved to an earlier time. Nothing changed.",
 };
+
+const NOT_FOUND =
+  "This support assignment or person wasn’t found. Use Refresh, then try again.";
+
+const INVALID =
+  "Check your answers, then try again. If you chose a time, it may have passed: choose a later one, or leave it empty for now.";
 
 export const GET = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
@@ -39,7 +46,7 @@ export const GET = withOperation(
     );
 
     if (result.outcome === "not_permitted_or_not_found") {
-      return notFound();
+      return notFound(NOT_FOUND);
     }
 
     if (result.outcome === "unavailable") {
@@ -69,11 +76,11 @@ export const POST = withOperation(
     );
 
     if (result.outcome === "not_permitted_or_not_found") {
-      return notFound();
+      return notFound(NOT_FOUND);
     }
 
     if (result.outcome === "invalid") {
-      return refuse(400, "invalid", "Check your answers, then try again.");
+      return refuse(400, "invalid", INVALID);
     }
 
     if (result.outcome === "semantic_conflict") {

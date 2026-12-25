@@ -98,7 +98,7 @@ function RowAction({
   disabled,
   onClick,
 }: {
-  text: string;
+  text: ReactNode;
   name: string;
   disabled: boolean;
   onClick: (event: MouseEvent) => void;
@@ -129,20 +129,35 @@ function PersonActions({
 }) {
   const { name, workerId, access } = person;
   const { open, unended } = associationsOf(person, observedAt);
+  const plannedEnds = open.filter(({ endsAt }) => endsAt !== null).length;
 
   return (
     <div className="flex basis-full flex-wrap gap-2">
-      {unended ? (
+      {open.map((association) => (
         <RowAction
-          text="End association"
+          key={association.participantId}
+          text={
+            association.endsAt ? (
+              <>
+                Change the end
+                {plannedEnds > 1 ? (
+                  <>
+                    , <Moment at={association.endsAt} />
+                  </>
+                ) : null}
+              </>
+            ) : (
+              "End association"
+            )
+          }
           name={`of ${name}`}
           disabled={disabled}
           onClick={(event) =>
-            onOpen(event, { kind: "end", person, association: unended })
+            onOpen(event, { kind: "end", person, association })
           }
         />
-      ) : null}
-      {workerId && !open ? (
+      ))}
+      {workerId && !unended ? (
         <RowAction
           text="Associate"
           name={name}
@@ -200,6 +215,7 @@ function PersonItem({
 
 function usePeople(supportAssignmentId: string) {
   const items = useRef<HTMLDivElement>(null);
+  const [askingForMore, setAskingForMore] = useState(false);
 
   const query = useInfiniteQuery({
     queryKey: supportPeopleQueryKey(supportAssignmentId),
@@ -215,22 +231,47 @@ function usePeople(supportAssignmentId: string) {
     retry: false,
   });
 
-  const people = isNoAccess(query.error)
+  const noAccess = !askingForMore && isNoAccess(query.error);
+
+  const people = noAccess
     ? []
     : (query.data?.pages.flatMap((page) => page.people) ?? []);
+
+  const askForMore = async () => {
+    setAskingForMore(true);
+    const more = await query.fetchNextPage();
+
+    if (isNoAccess(more.error)) {
+      await query.refetch();
+    }
+
+    setAskingForMore(false);
+
+    return more;
+  };
 
   return {
     items,
     query,
     people,
     observedAt: query.data?.pages[0]?.observedAt,
-    showMore: useShowMore(items, people.length, query.fetchNextPage),
+    noAccess,
+    askingForMore,
+    showMore: useShowMore(items, people.length, askForMore),
   };
 }
 
 type PeopleQuery = ReturnType<typeof usePeople>["query"];
 
-function ReadState({ query }: { query: PeopleQuery }) {
+function ReadState({
+  query,
+  noAccess,
+  askingForMore,
+}: {
+  query: PeopleQuery;
+  noAccess: boolean;
+  askingForMore: boolean;
+}) {
   if (query.isPending) {
     return (
       <div role="status">
@@ -240,7 +281,7 @@ function ReadState({ query }: { query: PeopleQuery }) {
     );
   }
 
-  if (isNoAccess(query.error)) {
+  if (noAccess) {
     return (
       <ReadProblem
         title="You can’t see these people"
@@ -258,7 +299,7 @@ function ReadState({ query }: { query: PeopleQuery }) {
     );
   }
 
-  return query.isRefetchError ? (
+  return query.isRefetchError && !askingForMore ? (
     <ReadProblem
       warning
       title="Couldn’t refresh the people"
@@ -285,10 +326,17 @@ export function SupportPeople({
   const [form, setForm] = useState<PersonForm | null>(null);
   const [notice, setNotice] = useState("");
 
-  const { items, query, people, observedAt, showMore } =
-    usePeople(supportAssignmentId);
+  const {
+    items,
+    query,
+    people,
+    observedAt,
+    noAccess,
+    askingForMore,
+    showMore,
+  } = usePeople(supportAssignmentId);
 
-  const readable = observedAt !== undefined && !isNoAccess(query.error);
+  const readable = observedAt !== undefined && !noAccess;
 
   const openForm: OpenForm = (event, next) => {
     if (event.currentTarget instanceof HTMLElement) {
@@ -337,7 +385,11 @@ export function SupportPeople({
         </p>
         <p role="status">{notice}</p>
       </div>
-      <ReadState query={query} />
+      <ReadState
+        query={query}
+        noAccess={noAccess}
+        askingForMore={askingForMore}
+      />
       {readable && canManage && !form ? (
         <Button
           ref={addButton}
@@ -362,6 +414,11 @@ export function SupportPeople({
           onWithdraw={setForm}
         />
       ) : null}
+      {readable && !canManage ? (
+        <p className="text-muted-foreground">
+          Finance staff add people and give access.
+        </p>
+      ) : null}
       {readable && people.length === 0 && !form ? (
         <p className="text-muted-foreground">Nobody has been added yet</p>
       ) : null}
@@ -385,7 +442,7 @@ export function SupportPeople({
           ))}
         </ItemGroup>
       ) : null}
-      {query.isFetchNextPageError ? (
+      {query.isFetchNextPageError && !askingForMore && !noAccess ? (
         <ReadProblem
           title="More people couldn’t load"
           description="Check your connection, then use Show more people to try again."
@@ -396,7 +453,7 @@ export function SupportPeople({
           variant="outline"
           size="sm"
           className="self-start"
-          disabled={query.isFetching}
+          disabled={query.isFetching || askingForMore}
           focusableWhenDisabled
           onClick={() => runDetached(showMore())}
         >

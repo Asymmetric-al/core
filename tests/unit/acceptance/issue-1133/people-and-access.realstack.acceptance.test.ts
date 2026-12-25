@@ -101,6 +101,14 @@ const MIGRATION = "20270357396000_al1137_people_and_access.sql";
 
 const OWN_READ = "SELECT public.read_own_support_accounts($1) AS r";
 
+const revoking = (session: Database, by: FieldAccountCaller, who: string) =>
+  asCaller(
+    session,
+    by,
+    "SELECT public.revoke_membership(p_tenant_id => $1, p_membership_id => $2, p_reason => 'Left') AS r",
+    [by.tenant, who],
+  );
+
 const insideOneTransaction = (file: string) =>
   readFileSync(path.join(MIGRATIONS, file), "utf-8")
     .replace(/^BEGIN;$/mu, "")
@@ -625,6 +633,77 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("names the administrator who ended the membership as the one who withdrew the access", async () => {
+      await inTx(db, async () => {
+        const org = await peopleOrg(db);
+        const who = await missionary(db, org);
+        const administrator = await staff(db, org, "admin");
+        await save(db, org.finance, adding(org.x, who.worker));
+        await expect(
+          revoking(db, administrator, who.assignment),
+        ).resolves.toMatchObject({ ok: true });
+        const audits = await auditsOf(db, org.tenant);
+        expect(
+          audits.filter(
+            ({ action }) => action === "field_support_access_withdrawn",
+          ),
+        ).toEqual([
+          expect.objectContaining({
+            user_id: administrator.user,
+            resource_id: org.x,
+          }),
+        ]);
+
+        const { rows } = await db.query(
+          "SELECT withdrawn_by FROM authz.assignment_support_grants WHERE membership_id = $1",
+          [who.assignment],
+        );
+
+        expect(rows).toEqual([{ withdrawn_by: administrator.user }]);
+      });
+    });
+
+    it("gives access once: a second time changes nothing and keeps who gave it first", async () => {
+      await inTx(db, async () => {
+        const org = await peopleOrg(db);
+        const who = await missionary(db, org);
+        const colleague = await staff(db, org, "finance");
+        await grantAllEntities(db, colleague);
+        await save(db, org.finance, adding(org.x, who.worker));
+
+        const grants = async () => {
+          await role(db, null);
+
+          const { rows } = await db.query<{
+            granted_by: string;
+            granted_at: Date;
+          }>(
+            "SELECT granted_by, granted_at FROM authz.assignment_support_grants WHERE membership_id = $1",
+            [who.assignment],
+          );
+
+          return rows;
+        };
+
+        const first = await grants();
+        expect(first).toEqual([
+          expect.objectContaining({ granted_by: org.finance.user }),
+        ]);
+        await expect(
+          save(db, colleague, adding(org.x, who.worker, { associate: false })),
+        ).resolves.toEqual({
+          ...BOTH,
+          association: "unchanged",
+          access: "unchanged",
+        });
+        await expect(grants()).resolves.toEqual(first);
+        await expect(effectsOf(db, [org.tenant])).resolves.toMatchObject({
+          live: 1,
+          audits: 2,
+        });
+      });
+    });
+
     it("answers for a live membership only, whatever its grants say", async () => {
       await inTx(db, async () => {
         const org = await peopleOrg(db);
@@ -780,6 +859,46 @@ describe.skipIf(!ADMIN_URL)(
           ends: 3,
           audits: 5,
           receipts: 5,
+        });
+      });
+    });
+
+    it("cancels a planned association without a time, records the right start after it, and refuses an end before the start", async () => {
+      await inTx(db, async () => {
+        const org = await peopleOrg(db);
+        const who = await missionary(db, org);
+
+        const start = (startsAt: string) =>
+          save(
+            db,
+            org.finance,
+            adding(org.x, who.worker, { giveAccess: false, startsAt }),
+          );
+
+        await start("2099-02-01T08:00:00Z");
+        const [listed] = (await peopleOf(db, org.finance, org.x)).people;
+        const participantId = listed?.associations[0]?.participantId ?? "";
+        await expect(
+          save(
+            db,
+            org.finance,
+            ending(org.x, participantId, { endsAt: "2099-01-31T08:00:00Z" }),
+          ),
+        ).resolves.toEqual({ outcome: "invalid" });
+        await expect(
+          save(db, org.finance, ending(org.x, participantId)),
+        ).resolves.toMatchObject({ outcome: "applied", association: "ended" });
+        const [cancelled] = (await peopleOf(db, org.finance, org.x)).people;
+        expect(cancelled?.associations).toHaveLength(1);
+        expect(cancelled?.associations[0]?.endsAt).toBe(
+          cancelled?.associations[0]?.startsAt,
+        );
+        await expect(
+          save(db, org.finance, ending(org.x, participantId)),
+        ).resolves.toMatchObject({ reason: "already_ended" });
+        await expect(start("2099-01-01T08:00:00Z")).resolves.toMatchObject({
+          outcome: "applied",
+          association: "started",
         });
       });
     });
@@ -1541,6 +1660,120 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("records nothing for a finance person whose membership ends while their command waits", async () => {
+      const users: string[] = [];
+      await withTwoSessions(db, async ({ org, s1, s2, pid }) => {
+        const x = await committed(db, () =>
+          supportAssignment(db, org, "Assignment X"),
+        );
+
+        const administrator = await staff(db, org, "admin");
+        users.push(administrator.user);
+        const workerId = await worker(db, org, "standard");
+
+        await expect(
+          revoking(s1, administrator, org.finance.assignment),
+        ).resolves.toMatchObject({ ok: true });
+
+        const waiting = callFieldAccounts(
+          s2,
+          org.finance,
+          "save_field_support_person",
+          saveArguments(
+            org.tenant,
+            addRequest(x, workerId, { give_access: false }),
+          ),
+        );
+
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+        await launch(s1, "COMMIT");
+        expect((await waiting).error?.code).toBe("42501");
+        await s2.query("ROLLBACK");
+        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(NOTHING);
+      });
+      await removeTenantsAndLogins(db, { tenants: [], users });
+    });
+
+    it("gives no access to a membership that ends meanwhile, also not once it is live again", async () => {
+      const users: string[] = [];
+      await withTwoSessions(db, async ({ org, s1, s2, pid }) => {
+        const x = await committed(db, () =>
+          supportAssignment(db, org, "Assignment X"),
+        );
+
+        const who = await missionary(db, org);
+        const administrator = await staff(db, org, "admin");
+        users.push(who.user, administrator.user);
+
+        await expect(
+          revoking(s1, administrator, who.assignment),
+        ).resolves.toMatchObject({ ok: true });
+
+        const waiting = callFieldAccounts(
+          s2,
+          org.finance,
+          "save_field_support_person",
+          saveArguments(
+            org.tenant,
+            addRequest(x, who.worker, { associate: false }),
+          ),
+        );
+
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+        await launch(s1, "COMMIT");
+        expect((await waiting).data).toEqual({
+          outcome: "blocked",
+          reason: "no_login",
+        });
+        await s2.query("COMMIT");
+        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(NOTHING);
+
+        await role(db, null);
+
+        const { email } = readRow(
+          (
+            await db.query("SELECT email FROM auth.users WHERE id = $1", [
+              who.user,
+            ])
+          ).rows[0],
+        );
+
+        await s1.query("BEGIN");
+
+        const invitation = await asCaller(
+          s1,
+          administrator,
+          `SELECT public.invite_member(p_tenant_id => $1, p_email => $2, p_role => 'missionary',
+             p_staff_role => null, p_is_tenant_admin => false, p_reason => 'Back again') AS r`,
+          [org.tenant, email],
+        );
+
+        expect(invitation).toMatchObject({ ok: true });
+        const link = readRow(invitation.rows[0]?.r);
+
+        await expect(
+          asCaller(
+            s1,
+            { user: who.user, tenant: org.tenant, assignment: "" },
+            "SELECT public.accept_membership_invitation($1, $2) AS r",
+            [link.selector, link.verifier],
+            { "x-asym-tenant": org.tenant },
+          ),
+        ).resolves.toMatchObject({
+          ok: true,
+          rows: [{ r: { membership_id: who.assignment } }],
+        });
+        await expect(
+          asCaller(s1, who, OWN_READ, [org.tenant]),
+        ).resolves.toMatchObject({
+          ok: true,
+          rows: [{ r: { outcome: "not_found" } }],
+        });
+        await s1.query("COMMIT");
+      });
+      await removeTenantsAndLogins(db, { tenants: [], users });
+    });
+
     it("denies the next read after a withdrawal that committed while a read ran", async () => {
       const users: string[] = [];
       await withTwoSessions(db, async ({ org, s1, s2 }) => {
@@ -1781,19 +2014,35 @@ describe.skipIf(!ADMIN_URL)(
           body: {
             code: "no_login",
             error:
-              "This person has no sign-in yet, so they can’t be given access. Nothing changed.",
+              "This person has no active missionary sign-in here, so access wasn’t given.",
           },
         });
         await send(adding(org.x, who.worker));
         await expect(refusal(adding(org.x, who.worker))).resolves.toMatchObject(
           {
             status: 409,
-            body: { code: "already_associated" },
+            body: {
+              code: "already_associated",
+              error:
+                "This person already has an association in that time. End it first, or start the new one after it ends.",
+            },
           },
         );
         await expect(
-          refusal(adding(org.x, who.worker, { associate: "yes" })),
-        ).resolves.toMatchObject({ status: 400, body: { code: "invalid" } });
+          refusal(
+            adding(org.x, noLogin, {
+              giveAccess: false,
+              startsAt: "2020-01-01T08:00:00Z",
+            }),
+          ),
+        ).resolves.toMatchObject({
+          status: 400,
+          body: {
+            code: "invalid",
+            error:
+              "Check your answers, then try again. If you chose a time, it may have passed: choose a later one, or leave it empty for now.",
+          },
+        });
       });
     });
 
@@ -1816,6 +2065,22 @@ describe.skipIf(!ADMIN_URL)(
         expect((await readOwn()).status).toBe(401);
         expect(scopedClient).toHaveBeenCalledTimes(sessions);
 
+        const administrator = await staff(db, org, "admin");
+        await role(db, null);
+        await db.query(
+          "UPDATE authz.memberships SET staff_role = 'development' WHERE id = $1",
+          [administrator.assignment],
+        );
+        signedIn = administrator;
+        requests.select({
+          ...fieldAccountCallerOf(administrator, "admin"),
+          staffRole: "development",
+        });
+        expect((await read(query)).status).toBe(200);
+        const reading = scopedClient.mock.calls.length;
+        expect((await send(adding(org.x, who.worker))).status).toBe(403);
+        expect(scopedClient).toHaveBeenCalledTimes(reading);
+
         signIn(org.finance);
         const said = new Set<string>();
 
@@ -1836,7 +2101,13 @@ describe.skipIf(!ADMIN_URL)(
           said.add(JSON.stringify(body));
         }
 
-        expect([...said]).toHaveLength(1);
+        expect([...said]).toEqual([
+          JSON.stringify({
+            code: "not_permitted_or_not_found",
+            error:
+              "This support assignment or person wasn’t found. Use Refresh, then try again.",
+          }),
+        ]);
       });
     });
 

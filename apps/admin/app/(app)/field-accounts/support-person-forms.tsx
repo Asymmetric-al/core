@@ -23,6 +23,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject, SubmitEvent } from "react";
 
 import { runDetached } from "../_lib/route-guards";
+import { Moment } from "../accounting/moment";
 import { useSingleFlight } from "../contributions/single-flight";
 import {
   FIELD_ACCOUNTS_QUERY_KEY,
@@ -41,10 +42,11 @@ import {
   NO_SIGN_IN,
   savedWords,
 } from "./support-person-words";
-import type { Association } from "./support-person-words";
+import type { Association, SavedTime } from "./support-person-words";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { useWorkers } from "@/features/mission-control/workers/workers-api";
+import type { Worker } from "@/features/mission-control/workers/workers-api";
 
 import { supportAssociationEndReasonSchema } from "@asym/api/field-accounts/answer";
 import type {
@@ -78,44 +80,51 @@ function chosenTime(value: string) {
   return Number.isNaN(at.getTime()) ? undefined : at;
 }
 
-function hasChosenTime(change: SupportPersonChange) {
-  if (change.action === "add") {
-    return change.startsAt !== undefined;
-  }
+const NAMED_LEVELS = new Set<Worker["securityLevel"]>([
+  "standard",
+  "sensitive",
+]);
 
-  return change.action === "end_association" && change.endsAt !== undefined;
+function listedName({ displayName, publicAlias, securityLevel }: Worker) {
+  return NAMED_LEVELS.has(securityLevel)
+    ? displayName
+    : publicAlias?.trim() || "Name withheld";
 }
+
+type Saving = { change: SupportPersonChange; time: SavedTime };
 
 function useSave(name: string, onSaved: (words: string) => void) {
   const queryClient = useQueryClient();
   const flight = useSingleFlight();
 
-  const unanswered = useRef<{ content: string; commandId: string } | null>(
-    null,
-  );
+  const unanswered = useRef<{
+    content: string;
+    commandId: string;
+    sentAt: number;
+  } | null>(null);
 
   const readAgain = () =>
     queryClient.invalidateQueries({ queryKey: FIELD_ACCOUNTS_QUERY_KEY });
 
   const { mutate, error, isPending } = useMutation({
-    mutationFn: (change: SupportPersonChange) => {
+    mutationFn: ({ change }: Saving) => {
       const content = JSON.stringify(change);
 
       const last =
         unanswered.current?.content === content
           ? unanswered.current
-          : { content, commandId: crypto.randomUUID() };
+          : { content, commandId: crypto.randomUUID(), sentAt: Date.now() };
 
       unanswered.current = last;
 
       return saveSupportPerson({ ...change, commandId: last.commandId });
     },
-    onSuccess: async (saved, change) => {
+    onSuccess: async (saved, { time }) => {
       await readAgain();
-      onSaved(savedWords(name, saved, hasChosenTime(change)));
+      onSaved(savedWords(name, saved, time));
     },
     onError: async (failure) => {
-      if (!isUnknownOutcome(failure)) {
+      if (!isUnknownOutcome(failure) && !asksForIdentity(failure)) {
         unanswered.current = null;
       }
 
@@ -126,14 +135,17 @@ function useSave(name: string, onSaved: (words: string) => void) {
   return {
     error,
     isPending,
-    send: (change: SupportPersonChange) =>
-      flight.start(() => mutate(change, { onSettled: flight.settle })),
+    askedAt: () => unanswered.current?.sentAt ?? Date.now(),
+    send: (change: SupportPersonChange, time: SavedTime = "now") =>
+      flight.start(() =>
+        mutate({ change, time }, { onSettled: flight.settle }),
+      ),
   };
 }
 
 function FormShell<Name extends string>({
   title,
-  problems,
+  problemsAt,
   save,
   submitText,
   onChoose,
@@ -142,18 +154,18 @@ function FormShell<Name extends string>({
   children,
 }: {
   title: string;
-  problems: readonly Problem<Name>[];
+  problemsAt: (now: number) => readonly Problem<Name>[];
   save: ReturnType<typeof useSave>;
   submitText: string;
   onChoose: (field: Name) => void;
-  onSubmit: () => void;
+  onSubmit: (now: number) => void;
   onCancel: () => void;
   children: ReactNode;
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const summary = useRef<HTMLDivElement>(null);
-  const [checked, setChecked] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
 
   useEffect(() => {
     heading.current?.focus();
@@ -172,14 +184,16 @@ function FormShell<Name extends string>({
       return;
     }
 
-    if (problems.length > 0) {
-      setChecked(true);
+    const now = save.askedAt();
+
+    if (problemsAt(now).length > 0) {
+      setCheckedAt(now);
       requestAnimationFrame(() => summary.current?.focus());
 
       return;
     }
 
-    onSubmit();
+    onSubmit(now);
   };
 
   return (
@@ -199,7 +213,7 @@ function FormShell<Name extends string>({
       </h4>
       <ProblemSummary
         ref={summary}
-        problems={checked ? problems : []}
+        problems={checkedAt === null ? [] : problemsAt(checkedAt)}
         failure={save.error}
         titles={{
           refused: "It wasn’t saved",
@@ -311,14 +325,14 @@ function MissionaryField({
   fieldRef,
 }: {
   listed: readonly SupportPerson[];
-  value: string | null;
-  onChange: (worker: KnownWorker | null) => void;
+  value: Worker | null;
+  onChange: (worker: Worker | null) => void;
   fieldRef: RefObject<HTMLDivElement | null>;
 }) {
   const id = useId();
-  const { data, isError, isFetching, refetch } = useWorkers();
+  const { data, isLoadingError, isFetching, refetch } = useWorkers();
 
-  if (isError) {
+  if (isLoadingError) {
     return (
       <Alert variant="destructive">
         <AlertDescription>
@@ -340,9 +354,12 @@ function MissionaryField({
 
   const here = new Set(listed.map(({ personId }) => personId));
 
-  const choices = (data ?? []).filter(({ partyId }) => !here.has(partyId));
+  const offered = (data ?? []).filter(
+    ({ partyId, assignmentId }) =>
+      !here.has(partyId) && assignmentId !== value?.assignmentId,
+  );
 
-  const chosen = choices.find(({ assignmentId }) => assignmentId === value);
+  const choices = value ? [value, ...offered] : offered;
 
   return (
     <Field ref={fieldRef}>
@@ -360,18 +377,12 @@ function MissionaryField({
             ? `${displayName} (alias ${publicAlias})`
             : displayName,
         }))}
-        value={chosen?.assignmentId ?? null}
-        onValueChange={(next) => {
-          const worker = choices.find(
-            ({ assignmentId }) => assignmentId === next,
-          );
-
+        value={value?.assignmentId ?? null}
+        onValueChange={(next) =>
           onChange(
-            worker
-              ? { workerId: worker.assignmentId, name: worker.displayName }
-              : null,
-          );
-        }}
+            choices.find(({ assignmentId }) => assignmentId === next) ?? null,
+          )
+        }
         disabled={!data}
         required
         placeholder={data ? "Choose a missionary" : "Loading missionaries…"}
@@ -379,9 +390,7 @@ function MissionaryField({
       <FieldDescription id={`${id}-hint`}>
         People already on this list aren’t offered.
       </FieldDescription>
-      {chosen && !chosen.hasLogin ? (
-        <p>{NO_SIGN_IN}. You can associate them now and give access later.</p>
-      ) : null}
+      {value && !value.hasLogin ? <p>{NO_SIGN_IN}</p> : null}
     </Field>
   );
 }
@@ -395,32 +404,36 @@ function AddForm({
   const missionaryField = useRef<HTMLDivElement>(null);
   const associateField = useRef<HTMLElement>(null);
   const startField = useRef<HTMLInputElement>(null);
-  const [worker, setWorker] = useState<KnownWorker | null>(null);
+  const [worker, setWorker] = useState<Worker | null>(null);
   const [associate, setAssociate] = useState(false);
   const [giveAccess, setGiveAccess] = useState(false);
   const [starts, setStarts] = useState("");
-  const [openedAt] = useState(() => Date.now());
-  const save = useSave(worker?.name ?? "", onSaved);
+  const save = useSave(worker ? listedName(worker) : "", onSaved);
   const startsAt = associate ? chosenTime(starts) : undefined;
-  const problems: Problem<"missionary" | "answer" | "starts">[] = [];
 
-  if (!worker) {
-    problems.push({ field: "missionary", text: "Choose a missionary." });
-  }
+  const problemsAt = (now: number) => {
+    const problems: Problem<"missionary" | "answer" | "starts">[] = [];
 
-  if (!associate && !giveAccess) {
-    problems.push({ field: "answer", text: "Choose at least one." });
-  }
+    if (!worker) {
+      problems.push({ field: "missionary", text: "Choose a missionary." });
+    }
 
-  if (startsAt && startsAt.getTime() < openedAt) {
-    problems.push({ field: "starts", text: PASSED });
-  }
+    if (!associate && !giveAccess) {
+      problems.push({ field: "answer", text: "Choose at least one." });
+    }
+
+    if (startsAt && startsAt.getTime() < now) {
+      problems.push({ field: "starts", text: PASSED });
+    }
+
+    return problems;
+  };
 
   return (
     <FormShell
       title="Add a person"
       submitText="Save"
-      problems={problems}
+      problemsAt={problemsAt}
       save={save}
       onCancel={onCancel}
       onChoose={(field) => {
@@ -432,21 +445,24 @@ function AddForm({
       }}
       onSubmit={() => {
         if (worker) {
-          save.send({
-            action: "add",
-            supportAssignmentId,
-            workerId: worker.workerId,
-            associate,
-            giveAccess,
-            startsAt: startsAt?.toISOString(),
-          });
+          save.send(
+            {
+              action: "add",
+              supportAssignmentId,
+              workerId: worker.assignmentId,
+              associate,
+              giveAccess,
+              startsAt: startsAt?.toISOString(),
+            },
+            startsAt && "chosen",
+          );
         }
       }}
     >
       <MissionaryField
         fieldRef={missionaryField}
         listed={listed}
-        value={worker?.workerId ?? null}
+        value={worker}
         onChange={setWorker}
       />
       <Question
@@ -477,7 +493,6 @@ function AssociateForm({
 }: FormProps & { person: KnownWorker }) {
   const startField = useRef<HTMLInputElement>(null);
   const [starts, setStarts] = useState("");
-  const [openedAt] = useState(() => Date.now());
   const save = useSave(person.name, onSaved);
   const startsAt = chosenTime(starts);
 
@@ -485,8 +500,8 @@ function AssociateForm({
     <FormShell
       title={`Associate ${person.name}`}
       submitText="Associate"
-      problems={
-        startsAt && startsAt.getTime() < openedAt
+      problemsAt={(now) =>
+        startsAt && startsAt.getTime() < now
           ? [{ field: "starts", text: PASSED }]
           : []
       }
@@ -494,14 +509,17 @@ function AssociateForm({
       onCancel={onCancel}
       onChoose={() => startField.current?.focus()}
       onSubmit={() =>
-        save.send({
-          action: "add",
-          supportAssignmentId,
-          workerId: person.workerId,
-          associate: true,
-          giveAccess: false,
-          startsAt: startsAt?.toISOString(),
-        })
+        save.send(
+          {
+            action: "add",
+            supportAssignmentId,
+            workerId: person.workerId,
+            associate: true,
+            giveAccess: false,
+            startsAt: startsAt?.toISOString(),
+          },
+          startsAt && "chosen",
+        )
       }
     >
       <p>Starting this doesn’t change what they can see.</p>
@@ -522,7 +540,7 @@ function GiveForm({
     <FormShell
       title={`Give access to ${person.name}`}
       submitText="Give access"
-      problems={[]}
+      problemsAt={() => []}
       save={save}
       onCancel={onCancel}
       onChoose={onCancel}
@@ -568,26 +586,56 @@ function EndForm({
   const [openedAt] = useState(() => Date.now());
   const save = useSave(person.name, onSaved);
   const endsAt = chosenTime(ends);
-  const problems: Problem<"reason" | "ends">[] = [];
+  const start = Date.parse(association.startsAt);
+  const presentEnd = association.endsAt;
+  const action = presentEnd ? "Change the end" : "End association";
 
-  if (!reason) {
-    problems.push({ field: "reason", text: "Choose a reason." });
-  }
+  const endProblem = (now: number) => {
+    if (!endsAt) {
+      return null;
+    }
 
-  if (endsAt && endsAt.getTime() < openedAt) {
-    problems.push({ field: "ends", text: PASSED });
-  } else if (endsAt && endsAt.getTime() < Date.parse(association.startsAt)) {
-    problems.push({
-      field: "ends",
-      text: "Choose a time after the association starts.",
-    });
-  }
+    if (endsAt.getTime() < now) {
+      return PASSED;
+    }
+
+    if (endsAt.getTime() < start) {
+      return "Choose a time after the association starts.";
+    }
+
+    return presentEnd && endsAt.getTime() >= Date.parse(presentEnd)
+      ? "Choose a time before the end it has now."
+      : null;
+  };
+
+  const problemsAt = (now: number) => {
+    const problems: Problem<"reason" | "ends">[] = [];
+    const text = endProblem(now);
+
+    if (!reason) {
+      problems.push({ field: "reason", text: "Choose a reason." });
+    }
+
+    if (text) {
+      problems.push({ field: "ends", text });
+    }
+
+    return problems;
+  };
+
+  const timeAt = (now: number): SavedTime => {
+    if (start > now && (endsAt?.getTime() ?? start) === start) {
+      return "never";
+    }
+
+    return endsAt ? "chosen" : "now";
+  };
 
   return (
     <FormShell
-      title={`End association of ${person.name}`}
-      submitText="End association"
-      problems={problems}
+      title={`${action} of ${person.name}`}
+      submitText={action}
+      problemsAt={problemsAt}
       save={save}
       onCancel={onCancel}
       onChoose={(field) => {
@@ -599,19 +647,31 @@ function EndForm({
             ?.focus();
         }
       }}
-      onSubmit={() => {
+      onSubmit={(now) => {
         if (reason) {
-          save.send({
-            action: "end_association",
-            supportAssignmentId,
-            participantId: association.participantId,
-            reason,
-            endsAt: endsAt?.toISOString(),
-          });
+          save.send(
+            {
+              action: "end_association",
+              supportAssignmentId,
+              participantId: association.participantId,
+              reason,
+              endsAt: endsAt?.toISOString(),
+            },
+            timeAt(now),
+          );
         }
       }}
     >
       <div className="flex flex-col gap-2">
+        <p>
+          From <Moment at={association.startsAt} />
+          {presentEnd ? (
+            <>
+              {" "}
+              until <Moment at={presentEnd} />
+            </>
+          ) : null}
+        </p>
         <p>Ending this doesn’t change what they can see.</p>
         {person.access.length === 0 ? <p>{NO_ACCESS}</p> : null}
         {person.access.map(({ membershipId }) => (
@@ -663,10 +723,15 @@ function EndForm({
       <TimeField
         ref={endField}
         label="Ends"
-        description="In your own time zone. Leave it empty to end it now."
+        description={
+          start > openedAt
+            ? "In your own time zone. Leave it empty and it won’t start."
+            : "In your own time zone. Leave it empty to end it now."
+        }
         value={ends}
         onChange={setEnds}
       />
+      <p>An end can only be moved to an earlier time.</p>
     </FormShell>
   );
 }
@@ -684,7 +749,7 @@ function WithdrawAccessForm({
     <FormShell
       title={`Withdraw access of ${name}`}
       submitText="Withdraw access"
-      problems={[]}
+      problemsAt={() => []}
       save={save}
       onCancel={onCancel}
       onChoose={onCancel}

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -19,12 +20,15 @@ import { StaffProofPrompt } from "../../../../../apps/admin/app/staff-proof-prom
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 
+import type { workerListEnvelopeSchema } from "@asym/api/admin/workers/envelopes";
 import type {
   SupportPerson,
   SupportPersonSaved,
 } from "@asym/api/field-accounts/answer";
 
 type Association = SupportPerson["associations"][number];
+
+type ListedWorker = z.input<typeof workerListEnvelopeSchema>["workers"][number];
 
 const DOORWAY = "/api/admin/field-accounts";
 const LIST = `${DOORWAY}/support-assignments`;
@@ -92,7 +96,11 @@ const peoplePage = (people: object[] = [], hasMore = false) => ({
   observedAt: "2026-12-23T10:05:00Z",
 });
 
-const worker = (digit: number, displayName: string, hasLogin = true) => ({
+const worker = (
+  digit: number,
+  displayName: string,
+  more: Partial<ListedWorker> = {},
+) => ({
   assignmentId: id(digit + 3),
   partyId: id(digit),
   displayName,
@@ -101,8 +109,9 @@ const worker = (digit: number, displayName: string, hasLogin = true) => ({
   securityLevelSource: "manual",
   doNotPublish: false,
   hasLegalIdentity: null,
-  hasLogin,
+  hasLogin: true,
   createdAt: "2026-12-01T09:00:00Z",
+  ...more,
 });
 
 const saved = (more: Partial<SupportPersonSaved> = {}) => ({
@@ -248,6 +257,50 @@ async function pick(view: View, name: string) {
   fireEvent.click(await view.findByRole("option", { name: new RegExp(name) }));
 }
 
+async function readMissionariesAgain() {
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ["admin", "workers"] });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+  });
+}
+
+async function refuseAsAssociated(panel: Panel) {
+  const error =
+    "This person already has an association in that time. End it first, or start the new one after it ends.";
+
+  save = () => says({ code: "already_associated", error }, 409);
+  people = () => says(peoplePage([person(1, "Avery Stone", takesPart())]));
+  press(panel, "Save");
+  await panel.findByRole("listitem");
+  await waitFor(() => expect(panel.getByText("Save")).toBeTruthy());
+}
+
+const askForIdentity = () =>
+  Promise.resolve(
+    Response.json(
+      {
+        code: "FRESH_PROOF_REQUIRED",
+        error: "Confirm your identity to continue.",
+      },
+      { status: 403, headers: { "x-asym-fresh-proof": "password" } },
+    ),
+  );
+
+async function openEnd(association: Partial<Association>, name: string) {
+  people = () =>
+    says(peoplePage([person(1, "Avery Stone", takesPart(association))]));
+  const view = show();
+  const panel = await openPeople(view);
+  await panel.findByRole("listitem");
+  press(panel, `${name} of Avery Stone`);
+
+  return within(
+    await panel.findByRole("form", { name: `${name} of Avery Stone` }),
+  );
+}
+
 const tick = (panel: Panel, name: string) =>
   fireEvent.click(panel.getByRole("checkbox", { name }));
 
@@ -350,6 +403,169 @@ describe("AL-1137: who takes part and who may look", () => {
     );
   });
 
+  it("takes a start that was cancelled for nothing, and offers to associate the person again", async () => {
+    people = () =>
+      says(
+        peoplePage([
+          person(
+            1,
+            "Avery Stone",
+            takesPart({
+              startsAt: "2099-01-01T09:00:00Z",
+              endsAt: "2099-01-01T09:00:00Z",
+              reason: "recorded_in_error",
+            }),
+          ),
+        ]),
+      );
+    const view = show();
+    const panel = await openPeople(view);
+    const item = await panel.findByRole("listitem");
+    expect(item.textContent).toContain(
+      "Not associated with this support balance",
+    );
+    expect(item.textContent).not.toContain("yet");
+    expect(
+      within(item)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Associate Avery Stone", "Give access to Avery Stone"]);
+  });
+
+  it("offers a new association beside a planned end, and to change that end", async () => {
+    people = () =>
+      says(
+        peoplePage([
+          person(
+            1,
+            "Avery Stone",
+            takesPart({
+              endsAt: "2099-01-01T09:00:00Z",
+              reason: "no_longer_takes_part",
+            }),
+          ),
+        ]),
+      );
+    const view = show();
+    const panel = await openPeople(view);
+    const item = await panel.findByRole("listitem");
+    expect(item.textContent).toContain(ASSOCIATED);
+    expect(
+      within(item)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual([
+      "Change the end of Avery Stone",
+      "Associate Avery Stone",
+      "Give access to Avery Stone",
+    ]);
+  });
+
+  it("tells several planned ends apart, and keeps each within reach", async () => {
+    const [first] = takesPart({
+      endsAt: "2099-01-01T09:00:00Z",
+      reason: "no_longer_takes_part",
+    }).associations;
+
+    const [next] = takesPart({
+      participantId: id(7),
+      startsAt: "2099-06-01T09:00:00Z",
+      endsAt: "2099-09-01T09:00:00Z",
+      reason: "no_longer_takes_part",
+    }).associations;
+
+    people = () =>
+      says(
+        peoplePage([
+          person(1, "Avery Stone", {
+            associations: [next, first].flatMap((one) => one ?? []),
+          }),
+        ]),
+      );
+    const view = show();
+    const panel = await openPeople(view);
+    const item = within(await panel.findByRole("listitem"));
+    const changes = item.getAllByRole("button", { name: /^Change the end/u });
+
+    expect(
+      changes.map((button) =>
+        button.querySelector("time")?.getAttribute("datetime"),
+      ),
+    ).toEqual(["2099-09-01T09:00:00Z", "2099-01-01T09:00:00Z"]);
+    fireEvent.click(changes[1] ?? document.body);
+    await panel.findByRole("form", { name: "Change the end of Avery Stone" });
+    fireEvent.click(panel.getByRole("radio", { name: "Recorded in error" }));
+    press(panel, "Change the end");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.participantId).toBe(id(9));
+  });
+
+  it("moves a planned end to an earlier time only, and says so", async () => {
+    const form = await openEnd(
+      { endsAt: "2099-06-01T09:00:00Z", reason: "no_longer_takes_part" },
+      "Change the end",
+    );
+
+    expect(
+      form.getByText("An end can only be moved to an earlier time."),
+    ).toBeTruthy();
+    const ends = form.getByLabelText("Ends");
+    fireEvent.click(form.getByRole("radio", { name: "Recorded in error" }));
+    fireEvent.change(ends, { target: { value: "2099-07-01T09:00" } });
+    fireEvent.click(form.getByRole("button", { name: "Change the end" }));
+    await expect(
+      form.findByRole("link", {
+        name: "Choose a time before the end it has now.",
+      }),
+    ).resolves.toBeTruthy();
+    expect(sent).toEqual([]);
+    fireEvent.change(ends, { target: { value: "2099-05-01T09:00" } });
+    save = () => says(saved({ association: "ended" }));
+    fireEvent.click(form.getByRole("button", { name: "Change the end" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      action: "end_association",
+      participantId: id(9),
+      endsAt: new Date(2099, 4, 1, 9).toISOString(),
+    });
+  });
+
+  it("says that a planned association won’t start, and never that it has ended", async () => {
+    const form = await openEnd(
+      { startsAt: "2099-01-01T09:00:00Z" },
+      "End association",
+    );
+
+    expect(
+      form.getByLabelText("Ends").getAttribute("aria-describedby"),
+    ).toBeTruthy();
+    expect(
+      form.getByText(
+        "In your own time zone. Leave it empty and it won’t start.",
+      ),
+    ).toBeTruthy();
+    expect(form.queryByText(/end it now/u)).toBeNull();
+    fireEvent.click(form.getByRole("radio", { name: "Recorded in error" }));
+    fireEvent.change(form.getByLabelText("Ends"), {
+      target: { value: "2098-01-01T09:00" },
+    });
+    fireEvent.click(form.getByRole("button", { name: "End association" }));
+    await expect(
+      form.findByRole("link", {
+        name: "Choose a time after the association starts.",
+      }),
+    ).resolves.toBeTruthy();
+    fireEvent.change(form.getByLabelText("Ends"), { target: { value: "" } });
+    save = () => says(saved({ association: "ended" }));
+    fireEvent.click(form.getByRole("button", { name: "End association" }));
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        "The planned association of Avery Stone won’t start.",
+      ),
+    );
+    expect(document.body.textContent).not.toContain("has ended");
+  });
+
   it("adds a person with both answers in one request, then says so", async () => {
     const view = show();
     const panel = await openAdd(view);
@@ -424,11 +640,16 @@ describe("AL-1137: who takes part and who may look", () => {
   });
 
   it("saves the association and says plainly when the person has no sign-in", async () => {
-    workers = () => says({ workers: [worker(1, "Avery Stone", false)] });
+    workers = () =>
+      says({ workers: [worker(1, "Avery Stone", { hasLogin: false })] });
     const view = show();
     const panel = await openAdd(view);
     await pick(view, "Avery Stone");
-    expect(panel.getByText(/This person has no sign-in yet/u)).toBeTruthy();
+    expect(
+      panel.getByText(
+        "This person has no sign-in yet. An administrator can give them one from Workers. You can associate them now and give access later.",
+      ),
+    ).toBeTruthy();
     tick(panel, ASSOCIATED);
     tick(panel, MAY_USE);
     save = () =>
@@ -443,7 +664,7 @@ describe("AL-1137: who takes part and who may look", () => {
     press(panel, "Save");
     await expect(
       panel.findByText(
-        "Avery Stone is associated with this support balance. This person has no sign-in yet, so access wasn’t given.",
+        "Avery Stone is associated with this support balance. This person has no active missionary sign-in here, so access wasn’t given.",
       ),
     ).resolves.toBeTruthy();
     expect(view.container.textContent).not.toMatch(PROHIBITED);
@@ -463,9 +684,29 @@ describe("AL-1137: who takes part and who may look", () => {
     ).resolves.toBeTruthy();
     expect(sent).toEqual([]);
     fireEvent.change(starts, { target: { value: "2099-01-01T09:00" } });
+    vi.spyOn(Date, "now").mockReturnValue(new Date(2099, 0, 1, 9, 1).getTime());
+    press(panel, "Save");
+    expect(sent).toEqual([]);
+    vi.restoreAllMocks();
     press(panel, "Save");
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.startsAt).toBe(new Date(2099, 0, 1, 9).toISOString());
+  });
+
+  it("sends no start for somebody it doesn’t associate", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, ASSOCIATED);
+    fireEvent.change(panel.getByLabelText("Starts"), {
+      target: { value: "2099-01-01T09:00" },
+    });
+    tick(panel, ASSOCIATED);
+    tick(panel, MAY_USE);
+    press(panel, "Save");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ associate: false, giveAccess: true });
+    expect(sent[0]).not.toHaveProperty("startsAt");
   });
 
   it("ends an association with a reason, and says that sight goes on, with the other control beside it", async () => {
@@ -570,7 +811,7 @@ describe("AL-1137: who takes part and who may look", () => {
     tick(panel, MAY_USE);
 
     const reason =
-      "This person has no sign-in yet, so they can’t be given access. Nothing changed.";
+      "This person has no active missionary sign-in here, so access wasn’t given.";
 
     save = () => says({ code: "no_login", error: reason }, 409);
     press(panel, "Save");
@@ -590,16 +831,7 @@ describe("AL-1137: who takes part and who may look", () => {
     const panel = await openAdd(view);
     await pick(view, "Avery Stone");
     tick(panel, MAY_USE);
-    save = () =>
-      Promise.resolve(
-        Response.json(
-          {
-            code: "FRESH_PROOF_REQUIRED",
-            error: "Confirm your identity to continue.",
-          },
-          { status: 403, headers: { "x-asym-fresh-proof": "password" } },
-        ),
-      );
+    save = askForIdentity;
 
     const reading = Promise.withResolvers<Response>();
     people = () => reading.promise;
@@ -649,6 +881,146 @@ describe("AL-1137: who takes part and who may look", () => {
     press(panel, "Save");
     await waitFor(() => expect(panel.queryByRole("form")).toBeNull());
     expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("lets a lost answer be asked for again after the chosen time has passed", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, ASSOCIATED);
+    fireEvent.change(panel.getByLabelText("Starts"), {
+      target: { value: "2099-01-01T09:00" },
+    });
+    save = () => Promise.reject(new TypeError("offline"));
+    press(panel, "Save");
+    await panel.findByText("It may have been saved");
+    vi.spyOn(Date, "now").mockReturnValue(new Date(2099, 0, 1, 9, 1).getTime());
+    save = () =>
+      says(saved({ outcome: "exact_replay", association: "started" }));
+    press(panel, "Save");
+    vi.restoreAllMocks();
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("keeps the command of a lost answer through a password question", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, MAY_USE);
+    save = () => Promise.reject(new TypeError("offline"));
+    press(panel, "Save");
+    await panel.findByText("It may have been saved");
+    save = askForIdentity;
+    press(panel, "Save");
+    fireEvent.change(await view.findByLabelText("Current password"), {
+      target: { value: "a phrase" },
+    });
+    fireEvent.click(view.getByRole("button", { name: "Confirm identity" }));
+    fireEvent.click(await view.findByRole("button", { name: "Done" }));
+    save = () => says(saved({ outcome: "exact_replay", access: "given" }));
+    fireEvent.click(await panel.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(new Set(sent.map(({ commandId }) => commandId)).size).toBe(1);
+  });
+
+  it("goes on naming the person it will save when they have come onto the list meanwhile", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, ASSOCIATED);
+    await refuseAsAssociated(panel);
+    const picker = view.getByRole("combobox", { name: "Missionary" });
+    expect(picker.textContent).toContain("Avery Stone");
+    tick(panel, ASSOCIATED);
+    tick(panel, MAY_USE);
+    save = () => says(saved({ access: "given" }));
+    press(panel, "Save");
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({ workerId: id(4), giveAccess: true });
+  });
+
+  it("repeats the very same command after a lost answer that did reach the list", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, ASSOCIATED);
+    save = () => Promise.reject(new TypeError("offline"));
+    people = () => says(peoplePage([person(1, "Avery Stone", takesPart())]));
+    press(panel, "Save");
+    await panel.findByText("It may have been saved");
+    await panel.findByRole("listitem");
+    expect(
+      view.getByRole("combobox", { name: "Missionary" }).textContent,
+    ).toContain("Avery Stone");
+    save = () =>
+      says(saved({ outcome: "exact_replay", association: "started" }));
+    press(panel, "Save");
+    await expect(
+      panel.findByText("Avery Stone is associated with this support balance."),
+    ).resolves.toBeTruthy();
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("keeps the chosen person when the missionaries can’t be read again, or no longer name them", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+
+    for (const answer of [
+      () => says({ error: "x" }, 503),
+      () => says({ workers: [worker(2, "Blake Reed")] }),
+    ]) {
+      workers = answer;
+      const before = asked.filter((url) => url === WORKERS).length;
+      await readMissionariesAgain();
+      expect(asked.filter((url) => url === WORKERS)).toHaveLength(before + 1);
+      expect(panel.queryByText("The missionaries couldn’t load.")).toBeNull();
+      expect(
+        view.getByRole("combobox", { name: "Missionary" }).textContent,
+      ).toContain("Avery Stone");
+    }
+  });
+
+  it("says that the missionaries couldn’t load when none were ever read", async () => {
+    workers = () => says({ error: "x" }, 503);
+    const view = show();
+    const panel = await openAdd(view);
+    await expect(
+      panel.findByText("The missionaries couldn’t load."),
+    ).resolves.toBeTruthy();
+  });
+
+  it("names a protected person in the saved message as the list does", async () => {
+    workers = () =>
+      says({
+        workers: [
+          worker(1, "Avery Stone", {
+            publicAlias: "Sam",
+            securityLevel: "high_risk",
+          }),
+          worker(2, "Blake Reed", { securityLevel: "restricted" }),
+          worker(3, "Casey Lane", { securityLevel: "sensitive" }),
+        ],
+      });
+    const view = show();
+    const panel = await openPeople(view);
+
+    for (const [real, shown] of [
+      ["Avery Stone", "Sam"],
+      ["Blake Reed", "Name withheld"],
+      ["Casey Lane", "Casey Lane"],
+    ] as const) {
+      fireEvent.click(
+        await panel.findByRole("button", { name: "Add a person" }),
+      );
+      await pick(view, real);
+      tick(panel, ASSOCIATED);
+      press(panel, "Save");
+      await expect(
+        panel.findByText(`${shown} is associated with this support balance.`),
+      ).resolves.toBeTruthy();
+    }
   });
 
   it("keeps the saved message and marks the list as old when it can’t be read again", async () => {
@@ -739,6 +1111,69 @@ describe("AL-1137: who takes part and who may look", () => {
     await waitFor(() =>
       expect(document.activeElement?.textContent).toContain("Blake Reed"),
     );
+  });
+
+  it("reads the list again from the start when the last person shown has gone from it", async () => {
+    people = (query) =>
+      query.has("before")
+        ? says({ error: "x" }, 404)
+        : says(
+            peoplePage(
+              asked.some((url) => url.includes("before="))
+                ? [person(2, "Blake Reed")]
+                : [person(1, "Avery Stone")],
+              true,
+            ),
+          );
+    const view = show(VIEW);
+    const panel = await openPeople(view);
+    await panel.findByText("Avery Stone");
+    const said: string[] = [];
+
+    const observer = new MutationObserver(() => {
+      said.push(view.container.textContent);
+    });
+
+    observer.observe(view.container, { childList: true, subtree: true });
+    press(panel, "Show more people");
+    await panel.findByText("Blake Reed");
+    observer.disconnect();
+    expect(said.join(" ")).not.toMatch(
+      /You can’t see these people|couldn’t load|Couldn’t refresh/u,
+    );
+    await waitFor(() =>
+      expect(
+        panel
+          .getByRole("button", { name: "Show more people" })
+          .getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
+  });
+
+  it("takes the names away when showing more proves that the reader lost the right", async () => {
+    people = () => says(peoplePage([person(1, "Avery Stone")], true));
+    const view = show(VIEW);
+    const panel = await openPeople(view);
+    await panel.findByText("Avery Stone");
+    people = () => says({ error: "x" }, 404);
+    press(panel, "Show more people");
+    await expect(
+      panel.findByText("You can’t see these people"),
+    ).resolves.toBeTruthy();
+    expect(view.queryByText("Avery Stone")).toBeNull();
+  });
+
+  it("tells a reader who can’t change the list who adds people", async () => {
+    const words = "Finance staff add people and give access.";
+    const reader = show(VIEW);
+    const panel = await openPeople(reader);
+    await panel.findByText("Nobody has been added yet");
+    expect(panel.getByText(words)).toBeTruthy();
+    cleanup();
+    const manager = show();
+    const managed = await openPeople(manager);
+    await managed.findByText("Nobody has been added yet");
+    expect(managed.queryByText(words)).toBeNull();
   });
 
   it("changes nothing on Cancel and gives the focus back", async () => {

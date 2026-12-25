@@ -8,7 +8,10 @@ import type {
 export const ASSOCIATED = "Associated with this support balance";
 export const MAY_USE = "Can use the Support Workspace";
 export const NO_ACCESS = "No workspace access";
-export const NO_SIGN_IN = "This person has no sign-in yet";
+
+export const NO_SIGN_IN =
+  "This person has no sign-in yet. An administrator can give them one from Workers. You can associate them now and give access later.";
+
 export const LAST_LINE = "No balance moves. No closed history changes.";
 
 export const END_REASONS: Record<SupportAssociationEndReason, string> = {
@@ -17,9 +20,10 @@ export const END_REASONS: Record<SupportAssociationEndReason, string> = {
 };
 
 const BLOCKED: Record<SupportAccessBlock, string> = {
-  no_login: `${NO_SIGN_IN}, so access wasn’t given.`,
+  no_login:
+    "This person has no active missionary sign-in here, so access wasn’t given.",
   several_logins:
-    "This person has more than one sign-in here, so access wasn’t given.",
+    "This person has more than one missionary sign-in here, so access wasn’t given. Ask an administrator to revoke the one they don’t use in Members, then give access.",
   own_access: "You can’t give yourself access. Ask another finance user.",
 };
 
@@ -29,36 +33,42 @@ export function associationsOf(person: SupportPerson, observedAt: string) {
   const now = Date.parse(observedAt);
 
   const open = person.associations.filter(
-    ({ endsAt }) => endsAt === null || Date.parse(endsAt) > now,
+    ({ startsAt, endsAt }) =>
+      endsAt === null ||
+      (Date.parse(endsAt) > now && Date.parse(endsAt) > Date.parse(startsAt)),
   );
 
   return {
-    open: open.length > 0,
+    open,
     present: open.some(({ startsAt }) => Date.parse(startsAt) <= now),
     later: open.some(({ startsAt }) => Date.parse(startsAt) > now),
-    unended: open.find(({ endsAt }) => endsAt === null),
+    unended: open.some(({ endsAt }) => endsAt === null),
   };
 }
+
+export type SavedTime = "now" | "chosen" | "never";
+
+const ENDED: Record<SavedTime, (name: string) => string> = {
+  now: (name) => `The association of ${name} has ended.`,
+  chosen: (name) => `The association of ${name} ends at the time you chose.`,
+  never: (name) => `The planned association of ${name} won’t start.`,
+};
 
 export function savedWords(
   name: string,
   { association, access, accessProblem }: SupportPersonSaved,
-  onDate: boolean,
+  time: SavedTime,
 ) {
   const words: string[] = [];
 
   if (association === "started") {
     words.push(
-      onDate
+      time === "chosen"
         ? `${name} will be associated with this support balance from the time you chose.`
         : `${name} is associated with this support balance.`,
     );
   } else if (association === "ended") {
-    words.push(
-      onDate
-        ? `The association of ${name} ends at the time you chose.`
-        : `The association of ${name} has ended.`,
-    );
+    words.push(ENDED[time](name));
   }
 
   if (access === "given") {
