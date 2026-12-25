@@ -1,4 +1,4 @@
--- Down for 20270357367000_al2671_own_linked_records.sql.
+-- Down for 20270357382000_al2671_own_linked_records.sql.
 -- Restores the four functions as they were before that file. No row was written.
 -- Both releases of the application work with either text, so it can run before
 -- or after an application rollback.
