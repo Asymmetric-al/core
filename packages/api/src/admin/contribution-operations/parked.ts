@@ -44,6 +44,21 @@ const allocation = z.union([
   }),
 ]);
 
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+
+const messageChoice = z.union([
+  z.strictObject({
+    seen: digest,
+    as: z.enum([
+      "already_recorded",
+      "outside_core",
+      "no_money_moved",
+      "superseded",
+    ]),
+  }),
+  z.strictObject({ seen: digest, identify: z.literal(true).optional() }),
+]);
+
 const decision = z
   .strictObject({
     kind: z.enum(["operation", "event_case", "event"]),
@@ -54,11 +69,36 @@ const decision = z
     confirmed: z.literal(true),
     eventId: z.guid().optional(),
     lines: z.array(allocation).min(1).max(100).optional(),
+    message: messageChoice.optional(),
   })
   .refine(
     (b) => b.action === "adopt" || !b.lines,
     "Allocations are only used to adopt a collection.",
+  )
+  .refine(
+    ({ action, eventId, kind, message }) =>
+      !message ||
+      (kind === "event" &&
+        eventId === undefined &&
+        action === ("as" in message ? "abandon" : "retry")),
+    "The choice doesn't fit this decision.",
   );
+
+const messageRefusals = new Map([
+  ["PARKED_ALREADY_DECIDED", "Someone already decided on this message."],
+  [
+    "PARKED_MESSAGE_HOLDS_MONEY",
+    "This message may name money that Core doesn't hold, so it can't be settled. Correct the gift or record the payment, then try again.",
+  ],
+  [
+    "PARKED_REFUND_NOT_SHOWN",
+    "The gift doesn't show this refund. Review its latest details.",
+  ],
+  [
+    "PARKED_WAITS_FOR_PAYMENT",
+    "Giving waits for the payment and takes this message up by itself once the payment is recorded.",
+  ],
+]);
 
 function response(
   data: Json,
@@ -87,6 +127,15 @@ function response(
       );
     }
 
+    const messageRefusal =
+      error.code === "55000" && error.hint
+        ? messageRefusals.get(error.hint)
+        : undefined;
+
+    if (messageRefusal && error.hint) {
+      throw new ApiHttpError(409, messageRefusal, undefined, error.hint);
+    }
+
     if (error.code === "55000" && error.hint === "PARKED_BINDING_INACTIVE") {
       throw new ApiHttpError(
         409,
@@ -112,7 +161,7 @@ function response(
       throw new ApiHttpError(404, "Item or evidence unavailable.");
     }
 
-    if (["55000", "40001", "23505", "55P03"].includes(error.code)) {
+    if (["55000", "40001", "40P01", "23505", "55P03"].includes(error.code)) {
       throw new ApiHttpError(
         409,
         "The item changed or the evidence does not support this decision. Refresh and review it.",
@@ -195,7 +244,7 @@ export const parkedPOST = withOperation(
           p_reason: body.reason,
           p_confirmed: body.confirmed,
           p_event: body.eventId ?? null,
-          p_lines: body.lines ?? null,
+          p_lines: body.message ?? body.lines ?? null,
         }),
       );
 
