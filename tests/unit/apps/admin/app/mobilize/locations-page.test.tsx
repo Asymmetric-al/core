@@ -413,7 +413,33 @@ describe("Locations list tab", () => {
     expect(
       within(confirm).getByRole("button", { name: "Delete location" }),
     ).toBeTruthy();
+    expect(within(confirm).queryByText(/public map/i)).toBeNull();
   });
+});
+
+test("does not promise a public map, which AL-2680 removed with Where we work", async () => {
+  const [location] = LOCATIONS;
+  assert.isDefined(location);
+  render(
+    <LocationEditor
+      isOpen
+      location={location}
+      onOpenChange={vi.fn<() => void>()}
+    />,
+  );
+  expect(screen.queryByText(/public map/i)).toBeNull();
+  expect(screen.getByText("No public page shows locations yet.")).toBeTruthy();
+  cleanup();
+  render(<LocationsPage />);
+  expect(
+    screen.getByText("Where missionaries serve and projects run."),
+  ).toBeTruthy();
+  expect(screen.queryByText(/public map/i)).toBeNull();
+  cleanup();
+  queryState.empty = true;
+  render(<LocationsPage />);
+  expect(screen.getByText("No locations yet")).toBeTruthy();
+  expect(screen.queryByText(/public map/i)).toBeNull();
 });
 
 test("switches from List to Map to place a pin and clears pick mode on List or the toggle", async () => {
