@@ -1788,7 +1788,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(none.now).toEqual([]);
         }));
 
-      it("the alias rule and the publish check read the same list of names", () =>
+      it("the alias rule, the publish check and the fund names read the same list of names", () =>
         inSavepoint(async () => {
           const read = await db.query(
             `select p.oid::regprocedure::text as fn
@@ -1801,6 +1801,7 @@ describe.skipIf(!ADMIN_URL)(
             {
               fn: "private.withheld_folded_names_as_if(uuid,uuid[],uuid,text,text,boolean)",
             },
+            { fn: "private.withheld_worker_names(uuid)" },
             { fn: "private.worker_alias_conflicts(uuid,uuid[])" },
           ]);
         }));
