@@ -570,7 +570,12 @@ export async function listAdminContributions(
       buildContributionGridRow({
         donation,
         // Effective amounts drive display; refund truth uses the provider charge.
-        refundBasis: { originalAmountCents: donationRow.amount },
+        refundBasis: {
+          originalAmountCents: donationRow.amount,
+          correctionCents: sharedInputs.correctionCentsByDonationId.get(
+            donationRow.id,
+          ),
+        },
         amountNetOfRefunds: isPosted,
         isPosted,
         dispute: disputes.get(donationRow.id),

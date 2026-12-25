@@ -3991,7 +3991,18 @@ figures but keeps the slower path that reads every posted gift. A later
 `--verify-only` check that finds a difference puts the organization back on the
 pending list so the list returns to that path at once, but `--verify-only` does
 not repair mismatched rows; run a full pass without `--verify-only` to repair
-them or after a Down and a second apply of `20270276230000`.
+them or after a Down and a second apply of `20270276230000`. A full pass
+rewrites the CRM row only for people who have a row in `private.donor_giving`.
+A person has none when their organization has no legal entity, and so no
+currency. If such a person's CRM row differs, the check still counts it as
+mismatched after a full pass, and the organization stays on the slower path,
+whose figures are right. To repair it, call
+`private.refresh_crm_donor_giving` with the organization and that person's
+donor ID, then run the script with `--verify-only`.
+
+After a Down of `20270276230000` the script still rebuilds and checks
+`private.donor_giving`. There is no CRM list row to check then, and after the
+counts line it says that the CRM list's own rows were not checked.
 
 Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 `private.giving_month`, monthly giving per organization, currency, month and
