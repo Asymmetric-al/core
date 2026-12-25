@@ -209,7 +209,7 @@ const press = (view: View, name: string | RegExp) =>
 async function openPanel(view: View) {
   fireEvent.click(
     await view.findByRole("button", {
-      name: "Gifts that count here, East field",
+      name: "Gifts that count here for East field",
     }),
   );
 

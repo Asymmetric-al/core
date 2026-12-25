@@ -217,9 +217,12 @@ export function SupportSources({
     >
       <CollapsibleTrigger
         render={
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`Gifts that count here for ${assignment.label}`}
+          >
             Gifts that count here
-            <span className="sr-only">, {assignment.label}</span>
             {open ? (
               <ChevronUp aria-hidden="true" />
             ) : (

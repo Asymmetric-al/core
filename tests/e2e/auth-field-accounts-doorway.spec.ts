@@ -377,7 +377,7 @@ test.describe("AL-1134, AL-1136 and AL-1144: the Field Accounts doorway in Missi
 
     await expect(uncounted.getByRole("listitem").first()).toBeVisible();
     await main
-      .getByRole("button", { name: `Gifts that count here, ${label}` })
+      .getByRole("button", { name: `Gifts that count here for ${label}` })
       .focus();
     await page.keyboard.press("Enter");
 
