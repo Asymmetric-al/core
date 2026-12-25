@@ -19,6 +19,7 @@ import {
   backward,
   forward,
   limitStopBackward,
+  queueAuditBackward,
   liveAgentBackward,
   memberOf,
   one,
@@ -44,14 +45,19 @@ describe.skipIf(!ADMIN_URL)(
     const auditOf = async (
       tenant: string,
       agent: { account: string; token: string; owner: string },
-    ) =>
-      await attempt(
+    ) => {
+      await db.query("SELECT private.name_agent_for_audit($1, $2, $3)", [
+        agent.account,
+        agent.token,
+        agent.owner,
+      ]);
+
+      return await attempt(
         db,
-        `INSERT INTO public.audit_logs
-           (tenant_id, action, resource_type, acted_by_agent, token_id, human_owner_id)
-         VALUES ($1, 'al2310.tried', 'task', $2, $3, $4)`,
-        [tenant, agent.account, agent.token, agent.owner],
+        "INSERT INTO public.audit_logs (tenant_id, action, resource_type) VALUES ($1, 'al2310.tried', 'task')",
+        [tenant],
       );
+    };
 
     it("adds three empty columns without a default, a key or a check", async () => {
       const { rows } = await db.query(
@@ -80,6 +86,7 @@ describe.skipIf(!ADMIN_URL)(
     it("neither rewrites the table nor changes a row that was there", () =>
       inTx(db, async () => {
         const { tenant, admin, owner } = await organization(db);
+        await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
         await db.query(liveAgentBackward());
         await db.query(backward());
@@ -105,13 +112,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(after).toEqual(before);
       }));
 
-    it("is written by no function yet, and a command that names no agent leaves them empty", () =>
+    it("is written by the trigger alone, and a command that names no agent leaves them empty", () =>
       inTx(db, async () => {
         const { rows } = await db.query(
           "SELECT p.oid::regprocedure::text AS writer FROM pg_proc AS p WHERE p.prosrc ~ 'acted_by_agent|human_owner_id'",
         );
 
-        expect(readRows(rows)).toEqual([]);
+        expect(readRows(rows)).toEqual([
+          { writer: "private.fill_audit_agent()" },
+        ]);
 
         const { tenant, admin, owner } = await organization(db);
         await endAssignment(db, admin, owner.assignment);
@@ -139,7 +148,7 @@ describe.skipIf(!ADMIN_URL)(
           owner: north.owner.user,
         };
 
-        await role(db, null);
+        await enterAs(db, "tenant_guard", north.tenant);
         await expect(auditOf(north.tenant, agent)).resolves.toMatchObject({
           ok: true,
         });
@@ -208,11 +217,13 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { tenant, owner } = await organization(db);
         const account = await accountOf(db, owner);
+        await enterAs(db, "tenant_guard", tenant);
         await auditOf(tenant, {
           account,
           token: randomUUID(),
           owner: owner.user,
         });
+        await role(db, null);
         await db.query("DELETE FROM authz.service_accounts WHERE id = $1", [
           account,
         ]);

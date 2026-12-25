@@ -219,15 +219,15 @@ The database ends a membership by setting `revoked_at` and `is_active` together,
 
 - **The owner's half** is `tenant_guard.lock_live_assignment`: the organization is active, the membership is live and holds the right.
 - **The agent's half**: the account is in this organization, belongs to that membership, is active, has the epoch the caller names, and holds a grant of exactly this right that has not ended. The right is still one that agents may have (`authz.agent_capabilities()`).
-- **It joins a queue first**, the transaction advisory lock `agent_work:<organization id>`, as a sharer (`private.share_agent_work`). `make_agent`, `set_agent_rights` and `stop_agent` take it alone (`private.hold_agent_work`), after they have shown the caller's right without a lock. Without it, requests that overlap would pass a waiting stop for as long as they keep coming, because a waiting row lock does not hold back a new shared one.
-- **It locks** the organization, then the owner's membership, then the agent, all `FOR SHARE` until the transaction ends. So whoever ends the authority either commits first, and the work is refused, or waits for the work. Take the queue and these locks in that order and never the other way round. The commands that end a membership do not join the queue yet, and the trigger that stops an owner's agents must not: it runs with the membership locked.
+- **It joins a queue first**, the transaction advisory lock `agent_work:<organization id>`, as a sharer (`private.share_agent_work`). Whoever ends or narrows what an agent's request has proved takes it alone (`private.hold_agent_work`), after the caller's right was shown without a lock: `make_agent`, `set_agent_rights`, `stop_agent`, `revoke_membership`, `set_assignment_legal_entity` and every command that calls `private.lock_tenant`, such as a role change or an invitation (`20270357364920`). They wait for the requests under way, and later requests wait for them. Without it, requests that overlap would pass a waiting stop for as long as they keep coming, because a waiting row lock does not hold back a new shared one.
+- **It locks** the organization, then the owner's membership, then the agent, all `FOR SHARE` until the transaction ends. So whoever ends the authority either commits first, and the work is refused, or waits for the work. Take the queue and these locks in that order and never the other way round. The trigger that stops an owner's agents must not take the queue: it runs with the membership locked. A new function that writes memberships or their Legal Entities, or locks a membership alone, gets its place in `agent-queue-order.realstack.acceptance.test.ts`, which knows them all.
 - **A grant has no lock of its own.** Whoever adds, changes or removes a grant first locks the agent's row `FOR UPDATE`. Without that, a right can be withdrawn while work that uses it is under way.
 - **It refuses** with `42501` and one text, whatever the cause, so a caller does not learn whether an ID exists in another organization. Two refusals say nothing about the agent and have their own code. At any isolation level but `READ COMMITTED` it is `25001` (`read_committed_required`), because a grant withdrawn after the transaction's first statement would still be seen there. A missing argument or a blank right is `22023`: `lock_live_assignment` reads a missing right as "any missionary".
 
 Inner text written for a person does not serve an agent as it is, for two reasons:
 
 - **The context carries the owner's whole authority.** For the agent, only the named right is proved. Inner text that proves a second right from the context, or reads the administrator flag, proves it for the owner alone: `tenant_guard.require_file_right` and `tenant_guard.lock_live_assignment` do so. Ask `lock_live_agent` for the second right where it is really needed, or do not use that text for an agent.
-- **The context does not name the agent.** Inner text that writes the audit log from it records the owner as if they had acted, which [ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md), section 5, forbids. An agent's command must write `acted_by_agent`, `token_id` and `human_owner_id`, so that text needs the agent passed to it first.
+- **The context does not name the agent.** Inner text that writes the audit log from it records the owner as if they had acted, which [ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md), section 5, forbids. An agent's command calls `private.name_agent_for_audit` first; see "Who acted, in the audit log".
 
 It gives the same answer as the resolver, with two exceptions:
 
@@ -257,7 +257,15 @@ Four commands, each with a wrapper in `public` that signed-in people call (`2027
 
 ### Who acted, in the audit log
 
-`public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). All three are empty and nothing writes them: a person who makes, changes or stops an agent acts as themselves (`agent_made`, `agent_rights_changed`, `agent_stopped`). They have no foreign key, like `user_id`, so the record outlives the account. The organization's staff can read them, as they can the rest of the row.
+`public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). A person who makes, changes or stops an agent acts as themselves (`agent_made`, `agent_rights_changed`, `agent_stopped`), so all three stay empty there. They have no foreign key, like `user_id`, so the record outlives the account. The organization's staff can read them, as they can the rest of the row.
+
+Only the trigger `audit_logs_fill_agent` writes them (`20270357364920`), so the commands that write the audit log need no change:
+
+- `private.name_agent_for_audit(agent, token, owner's login)` names the agent for the rest of the transaction. Nothing calls it yet. Call it outside a nested block: one that is rolled back takes the names with it.
+- While an agent is named, every audit row of the transaction gets the three values, whatever the row says. A row of another organization, or of none, is refused with `42501`.
+- With no agent named the three are emptied, so nobody can name an agent by hand.
+- `user_id` stays the owner's login. A rule that needs two people therefore counts an agent and its owner as one.
+- A restore that loads audit rows into a database where the trigger exists would empty them. Load them before the trigger, as a full `pg_dump` does, or with `session_replication_role = replica`.
 
 ### What is still open
 

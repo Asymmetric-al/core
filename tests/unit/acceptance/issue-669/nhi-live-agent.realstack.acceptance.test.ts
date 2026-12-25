@@ -37,6 +37,8 @@ import {
   liveAgentBackward,
   liveAgentForward,
   limitStopBackward,
+  queueAuditBackward,
+  queueAuditForward,
   limitStopForward,
   lockAgent,
   lockAgentOrThrow,
@@ -471,6 +473,7 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await expect(present()).resolves.toEqual(all);
+        await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
         await db.query(liveAgentBackward());
         await expect(present()).resolves.toEqual({
@@ -482,6 +485,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await db.query(liveAgentForward());
         await db.query(limitStopForward());
+        await db.query(queueAuditForward());
         await expect(present()).resolves.toEqual(all);
       }));
 

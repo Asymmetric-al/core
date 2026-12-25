@@ -23,6 +23,8 @@ import {
   liveAgentBackward,
   liveAgentForward,
   limitStopBackward,
+  queueAuditBackward,
+  queueAuditForward,
   limitStopForward,
   one,
   organization,
@@ -102,6 +104,7 @@ describe.skipIf(!ADMIN_URL)(
     it("are refused to a role that does not, before anything is made", () =>
       inTx(db, async () => {
         const weak = `al2310_${randomUUID().slice(0, 8)}`;
+        await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
         await db.query(liveAgentBackward());
         await db.query(backward());
@@ -125,6 +128,7 @@ describe.skipIf(!ADMIN_URL)(
     it("go away with the rollback and come back the same, leaving the memberships index alone", () =>
       inTx(db, async () => {
         const before = await catalog();
+        await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
         await db.query(liveAgentBackward());
         await db.query(backward());
@@ -132,6 +136,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(forward());
         await db.query(liveAgentForward());
         await db.query(limitStopForward());
+        await db.query(queueAuditForward());
         await expect(catalog()).resolves.toEqual(before);
       }));
 
