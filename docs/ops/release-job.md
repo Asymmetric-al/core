@@ -3830,6 +3830,44 @@ function must keep its `auto_post` rows coming from
 `public.auto_post_due_work`, or automatic posting goes back to taking the
 platform's oldest gifts first.
 
+### When a Giving contract check fails (AL-695)
+
+`giving-contract-check` tells accounting, for each Legal Entity, that Giving's
+posted gifts can be used. It runs at minute 17 of every hour. A run fails when
+it found a fault or could not check an entity. Only the runs of every other
+hour may show as failed in Inngest, because Inngest can pause a function that
+fails 20 times in a row. In the other hour the run completes with the same
+reason in `failed`. Every bad run logs `[giving-contract-check] run_failed`
+with the Legal Entities in `faults` and `errors`. Neither names a gift, a
+person or an amount.
+
+- `faults` with `rule:<table>.<name>`: that column rule, constraint or trigger
+  is missing, not validated or switched off. This holds for every organization.
+  Find the migration or the manual change that took it away and put it back in
+  a new migration.
+- `faults` with `rows:<what>`: posted rows of that entity break the rule. No
+  gift of the entity can be released until a migration repairs them.
+- `errors` with `environment_not_marked`: the database has no environment
+  marker. Nothing is recorded until it has one.
+- `errors` with another code: PostgreSQL's code for that call. `57014` is a
+  check that ran out of time.
+- `failed` with `due_unavailable` or `run_stopped`: the run could not read which
+  entities are due, or could not start. Nothing was checked.
+
+Nobody has to press anything after the repair: an entity with a fault is
+checked again every hour and is ready after the first check that passes. If the
+schedule stops, entities stay ready until 35 days after their last check. This
+read-only query shows the newest record of each entity:
+
+```sql
+SELECT DISTINCT ON (h.tenant_id, h.legal_entity_id)
+       h.tenant_id, h.legal_entity_id, h.environment, h.is_enabled,
+       h.change_reason, h.proved_at, h.valid_until
+  FROM private.accounting_source_readiness_changes AS h
+ WHERE h.source_family = 'posted_contributions'
+ ORDER BY h.tenant_id, h.legal_entity_id, h.revision DESC;
+```
+
 ### When a money schedule run fails (AL-2671 FR-117)
 
 A `money-schedule` run in Inngest fails when its work could not be done, and
@@ -4419,7 +4457,7 @@ below follow those decisions.
    5. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
    6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
-   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. The first release with #2437 adds `file-cleanup`, every half hour: it deletes the bytes of refused and abandoned private uploads, never those of a kept file. Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
+   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. The first release with #2437 adds `file-cleanup`, every half hour: it deletes the bytes of refused and abandoned private uploads, never those of a kept file. The first release with `20270357364600` adds `giving-contract-check`, at minute 17 of every hour (see "When a Giving contract check fails"). Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
    9. While Production reads disposable demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
    10. Check that the signed-in staff header shows no assistant and that `/settings/eve` is inaccessible on the staff host. Check Eve's session endpoint separately. For each row below, sign in on the indicated host as the indicated caller. Use an account whose only live staff assignment is a tenant administrator membership in each case: the probe names no assignment, and Eve's session check (`packages/api/src/eve/session-ownership/identity.ts`) refuses an account with a second live staff assignment as ambiguous before the operator check, so the last row would fail for a reason that is not the operator's. Run this in that tab's browser console so the request carries the session cookie and uses the same origin. Keep the JSON body empty so the probe cannot start a conversation.
 

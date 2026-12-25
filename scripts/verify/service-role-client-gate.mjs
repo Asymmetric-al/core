@@ -113,6 +113,7 @@ packages/api/src/stripe/connect-webhook.ts admin_client 1
 packages/api/src/stripe/payment-events-webhook.ts admin_client 1 ruling:W8-R39
 packages/api/src/workflows/admin-client.ts admin_client 1
 packages/api/src/workflows/functions/dispatch-recovery-scan.ts workflow_admin_wrapper 1
+packages/api/src/workflows/functions/giving-contract-check.ts workflow_admin_wrapper 1 ruling:D-695
 packages/api/src/workflows/functions/import-schedule.ts workflow_admin_wrapper 1 ruling:D-2686
 packages/api/src/workflows/functions/inbound-email-processing.ts workflow_admin_wrapper 1
 packages/api/src/workflows/functions/mail-schedule.ts workflow_admin_wrapper 1 ruling:W8-R42

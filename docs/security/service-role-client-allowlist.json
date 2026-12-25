@@ -301,6 +301,15 @@
       "follow_up": "#2261"
     },
     {
+      "file": "packages/api/src/workflows/functions/giving-contract-check.ts",
+      "kind": "workflow_admin_wrapper",
+      "count": 1,
+      "lines": [9],
+      "path_ref": "AL-695 giving contract check",
+      "reason": "The hourly schedule has no input and calls only posted_gifts_contract_due, which answers with the identifiers of at most 50 Legal Entities, and check_posted_gifts_contract, which takes the organization from the entity's own row and answers with counts and the names of broken rules. It reads no table.",
+      "follow_up": "#2261"
+    },
+    {
       "file": "packages/api/src/workflows/functions/import-schedule.ts",
       "kind": "workflow_admin_wrapper",
       "count": 1,
