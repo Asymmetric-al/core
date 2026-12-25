@@ -708,9 +708,11 @@ BEGIN
    END IF;
    IF p_action<>'retry' OR p_event IS NOT NULL OR p_lines IS NOT NULL THEN$new$),
   ('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)',
-   $old$  CROSS JOIN LATERAL (SELECT proof.obj) verified$old$,
-   $new$  CROSS JOIN LATERAL (SELECT proof.obj) verified
-  LEFT JOIN LATERAL (SELECT private.stopped_provider_message(p_tenant,p.id) AS message WHERE p.kind='event') stopped ON true$new$),
+   $old$  FROM page p CROSS JOIN visible v
+$old$,
+   $new$  FROM page p CROSS JOIN visible v
+  LEFT JOIN LATERAL (SELECT private.stopped_provider_message(p_tenant,p.id) AS message WHERE p.kind='event') stopped ON true
+$new$),
   ('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)',
    $old$  ORDER BY created_at DESC,id DESC LIMIT p_limit+1
  ), page AS MATERIALIZED$old$,

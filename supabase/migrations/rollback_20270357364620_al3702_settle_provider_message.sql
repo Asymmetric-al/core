@@ -81,9 +81,11 @@ $new$),
    $new$  ORDER BY created_at DESC,id DESC LIMIT p_limit+1
  ), page AS MATERIALIZED$new$),
   ('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)',
-   $old$  CROSS JOIN LATERAL (SELECT proof.obj) verified
-  LEFT JOIN LATERAL (SELECT private.stopped_provider_message(p_tenant,p.id) AS message WHERE p.kind='event') stopped ON true$old$,
-   $new$  CROSS JOIN LATERAL (SELECT proof.obj) verified$new$),
+   $old$  FROM page p CROSS JOIN visible v
+  LEFT JOIN LATERAL (SELECT private.stopped_provider_message(p_tenant,p.id) AS message WHERE p.kind='event') stopped ON true
+$old$,
+   $new$  FROM page p CROSS JOIN visible v
+$new$),
   ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)',
    $old$   IF p_event IS NULL AND p_lines IS NOT NULL THEN
      RETURN private.decide_provider_message(ctx,p_id,p_generation,p_action,reason,p_lines);
