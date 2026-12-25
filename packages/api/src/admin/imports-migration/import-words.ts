@@ -270,8 +270,10 @@ export const FILE_STATE_WORDS = {
     nextStep: "Read the file again.",
   },
   tooMuch: {
-    happened: "This file holds more than we can take at once.",
-    nextStep: "Choose another separator, or split the file into smaller files.",
+    happened:
+      "This file has too many rows or columns, or one value or row is too long.",
+    nextStep:
+      "Choose another separator, or look for a quotation mark that never closes.",
   },
 } as const;
 
@@ -281,7 +283,8 @@ export const FILE_STOPPED_WORDS = {
     nextStep: "Read the file again.",
   },
   authority_lost: {
-    happened: "The person who sent this file no longer has permission.",
+    happened:
+      "The person who asked us to read this file no longer has permission.",
     nextStep: "Read the file again.",
   },
   changed_elsewhere: {
@@ -289,7 +292,7 @@ export const FILE_STOPPED_WORDS = {
     nextStep: "Read the file again.",
   },
   not_switched_on: {
-    happened: "People import was switched off while we read your file.",
+    happened: "People import was switched off before we had read your file.",
     nextStep: "Ask Asym about switching this on.",
   },
   unexpected_failure: {

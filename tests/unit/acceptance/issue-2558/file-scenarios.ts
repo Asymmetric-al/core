@@ -8,6 +8,9 @@ import { createImportCommands } from "../../../../packages/api/src/admin/imports
 import type { UploadResult } from "../../../../packages/api/src/admin/imports-migration/import-file-commands";
 import { createImportFileJob } from "../../../../packages/api/src/admin/imports-migration/import-file-job";
 import type { JobResult } from "../../../../packages/api/src/admin/imports-migration/import-job-request";
+import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-migration/import-plan-job";
+import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { createFileRecords } from "../../../../packages/api/src/admin/imports-migration/import-file-records";
 import type { ImportOwners } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { FileView } from "../../../../packages/api/src/admin/imports-migration/import-queries";
@@ -500,7 +503,10 @@ export function describeFileStep(
         );
       });
 
-      it("keeps no byte of a part that was still being stored on Cancel", async () => {
+      const sendWhileCancelled = async (
+        breaksOff: boolean,
+        custody: Partial<ImportOwners["custody"]> = {},
+      ) => {
         const s = stage(world);
         const { store } = s.owners.custody;
         const { draft, begun } = await begin(s, FILE);
@@ -518,16 +524,50 @@ export function describeFileStep(
                   body: (async function* cancelled() {
                     yield* part.body;
                     await s.commands.cancelUpload(s.caller(), place);
+
+                    if (breaksOff) {
+                      throw new Error("aborted");
+                    }
                   })(),
                 }),
+              ...custody,
             },
           },
         });
 
-        await expect(
-          commands.sendPart(s.caller(), { ...place, from: 0 }, bodyOf(FILE)),
-        ).resolves.toEqual(refused("changed_elsewhere"));
-        expect(s.files.size).toBe(0);
+        return {
+          files: s.files,
+          sent: commands.sendPart(
+            s.caller(),
+            { ...place, from: 0 },
+            bodyOf(FILE),
+          ),
+        };
+      };
+
+      it("keeps no byte of a part that was still being stored on Cancel", async () => {
+        const { files, sent } = await sendWhileCancelled(false);
+
+        await expect(sent).resolves.toEqual(refused("changed_elsewhere"));
+        expect(files.size).toBe(0);
+      });
+
+      it("keeps no byte of a part whose request broke off on Cancel", async () => {
+        const { files, sent } = await sendWhileCancelled(true);
+
+        await expect(sent).rejects.toThrow("aborted");
+        expect(files.size).toBe(0);
+      });
+
+      it("tells why a part broke off, also when its bytes can't be discarded", async () => {
+        const discard = vi.fn<ImportOwners["custody"]["discard"]>(async () => {
+          await Promise.reject(new Error("no store"));
+        });
+
+        const { sent } = await sendWhileCancelled(true, { discard });
+
+        await expect(sent).rejects.toThrow("aborted");
+        expect(discard).toHaveBeenCalledTimes(1);
       });
 
       it("answers a repeated request like the first, and asks for one read", async () => {
@@ -596,7 +636,7 @@ export function describeFileStep(
 
       it("gives up an upload on Cancel, and changes nothing about a whole file", async () => {
         const s = stage(world);
-        const { draft, begun, part } = await begin(s, FILE);
+        const { draft, request, begun, part } = await begin(s, FILE);
         const place = { importId: draft.id, uploadId: begun.upload.id };
 
         await part(0, bodyOf(FILE.slice(0, 20)));
@@ -607,6 +647,9 @@ export function describeFileStep(
         await expect(part(20, bodyOf(FILE.slice(20)))).resolves.toEqual(
           refused("changed_elsewhere"),
         );
+        await expect(
+          s.commands.startUpload(s.caller(), request),
+        ).resolves.toEqual(refused("changed_elsewhere"));
 
         const whole = accepted(await sendFile(s, target(draft), FILE));
 
@@ -807,6 +850,125 @@ export function describeFileStep(
             s.queries.readFileStart(s.caller(), { importId: record.id }),
           ).resolves.toEqual(refused(code));
           expect(s.calls).not.toContain("read");
+        },
+      );
+
+      it.each([
+        ["size", { sizeBytes: 3 }],
+        ["digest", { digest: "b".repeat(64) }],
+        ["generation", { generation: "another" }],
+      ])(
+        "opens a file that was read no more when a clean verdict is now about another %s",
+        async (_, changes) => {
+          const s = stage(world);
+          const { import: record } = accepted(await upload(s, await start(s)));
+          const { custody } = s.owners;
+
+          const ports = {
+            ...s.ports,
+            owners: {
+              ...s.owners,
+              custody: {
+                ...custody,
+                verdict: async (
+                  held: Parameters<typeof custody.verdict>[0],
+                ) => ({
+                  ...(await custody.verdict(held)),
+                  ...changes,
+                }),
+              },
+            },
+          };
+
+          s.calls.length = 0;
+          await expect(
+            confirmHeader(
+              { ...s, commands: createImportCommands(ports) },
+              record,
+              1,
+            ),
+          ).resolves.toEqual(refused("file_not_safe"));
+          await expect(
+            createImportQueries(ports).readFileStart(s.caller(), {
+              importId: record.id,
+            }),
+          ).resolves.toEqual(refused("file_not_safe"));
+          expect(s.calls).not.toContain("read");
+        },
+      );
+
+      it("offers to read again when the check looks at the file once more before the read", async () => {
+        const s = stage(world);
+        const { verdict } = s.owners.custody;
+        let questions = 0;
+
+        const { id } = await runs(s, {
+          verdict: async (held) => {
+            questions += 1;
+
+            return questions === 1
+              ? await verdict(held)
+              : { state: "checking" };
+          },
+        });
+
+        expect(questions).toBe(2);
+        expect(s.calls).not.toContain("read");
+        await expect(fileOf(s, id)).resolves.toMatchObject({
+          state: "stopped",
+          readAgain: true,
+          summary: undefined,
+          advice: {
+            happened: "The File safety check looked at this file again.",
+            nextStep: "Read the file again.",
+          },
+        });
+      });
+
+      it.each([1, 2])(
+        "makes no plan when read %i of the check gives other bytes",
+        async (changedRead) => {
+          const s = stage(world);
+          const mapped = await toColumns(s, FILE, 1);
+
+          const confirmed = saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(mapped),
+              columns: MATCHES.slice(0, 3),
+            }),
+          );
+
+          const { custody } = s.owners;
+          let reads = 0;
+
+          const planJob = createImportPlanJob({
+            owners: {
+              ...s.owners,
+              custody: {
+                ...custody,
+                read: (held) => {
+                  reads += 1;
+
+                  return reads === changedRead
+                    ? bodyOf(FILE.replace("Ana", "Eve"))
+                    : custody.read(held);
+                },
+              },
+            },
+            access: s.ports.access,
+            registry: REGISTRY,
+          });
+
+          await checkRows({ ...s, planJob }, target(confirmed));
+
+          expect(reads).toBe(changedRead);
+          await expect(viewOf(s, confirmed.id)).resolves.toMatchObject({
+            plan: undefined,
+            check: {
+              state: "stopped",
+              happened: OUTCOMES.file_not_safe.reason,
+            },
+          });
         },
       );
 
@@ -1044,11 +1206,31 @@ export function describeFileStep(
       });
 
       it.each([
-        ["text", { fileType: "txt" }, "Ana,Reyes\nBen,Okoro"],
-        ["one column", {}, "Ana\nBen"],
+        [
+          "text",
+          { fileType: "txt" },
+          "Ana,Reyes\nBen,Okoro",
+          ",",
+          ["Ben", "Okoro"],
+        ],
+        ["one column", {}, "Ana\nBen", ",", ["Ben"]],
+        [
+          "text in Windows-1252",
+          { fileType: "txt" },
+          windows1252("First name\tLast name\nZoë\tMüller"),
+          "\t",
+          ["Zoë", "Müller"],
+        ],
+        [
+          "one column in Windows-1252",
+          {},
+          windows1252("Name\nZoë"),
+          ",",
+          ["Zoë"],
+        ],
       ])(
-        "asks what separates the values of a file with %s, and reads it once for each answer",
-        async (_, changes, content) => {
+        "asks what separates the values of a file with %s, shows its first rows, and reads it once for each answer",
+        async (_, changes, content, separator, cells) => {
           const s = stage(world);
           const draft = await start(s);
 
@@ -1070,10 +1252,20 @@ export function describeFileStep(
             },
           });
 
+          await expect(
+            s.queries.readFileStart(s.caller(), { importId: draft.id }),
+          ).resolves.toEqual({ separator: null, rows: [] });
+          await expect(
+            s.queries.readFileStart(s.caller(), {
+              importId: draft.id,
+              separator,
+            }),
+          ).resolves.toMatchObject({ separator, rows: [{}, { cells }] });
+
           const answer = {
             ...target(accepted(sent).import),
             uploadId: accepted(sent).upload.id,
-            separator: ",",
+            separator,
           };
 
           const asked = await s.commands.readAgain(s.caller(), answer);
@@ -1090,7 +1282,7 @@ export function describeFileStep(
           expect(s.calls).not.toContain("read");
           await expect(fileOf(s, draft.id)).resolves.toMatchObject({
             state: "read",
-            separator: ",",
+            separator,
             summary: { rows: 2 },
           });
         },
@@ -1107,6 +1299,20 @@ export function describeFileStep(
             separator: ";",
           }),
         ).resolves.toEqual(refused("changed_elsewhere"));
+      });
+
+      it("counts the rows below the header row by its place, not by its number", async () => {
+        const s = stage(world);
+
+        const sent = accepted(
+          await upload(
+            s,
+            await start(s),
+            "\nFirst name,Last name,Email\nAna,Reyes,ana@example.org\n",
+          ),
+        );
+
+        saved(await confirmHeader(s, sent.import, 2));
       });
 
       it("knows a column whose only value stands above the header row as empty", async () => {
@@ -1140,8 +1346,15 @@ export function describeFileStep(
         [
           "a row that is too large",
           `a,b\n${"x,".repeat(16_000)}\n${"y".repeat(90_000)},${`${"z".repeat(90_000)},`.repeat(12)}`,
-          "This file holds more than we can take at once.",
-          "Choose another separator, or split the file into smaller files.",
+          "This file has too many rows or columns, or one value or row is too long.",
+          "Choose another separator, or look for a quotation mark that never closes.",
+          true,
+        ],
+        [
+          "a quotation mark that never closes",
+          `First name,Last name\nAna,"Reyes\n${"Ben,Okoro\n".repeat(12_000)}`,
+          "This file has too many rows or columns, or one value or row is too long.",
+          "Choose another separator, or look for a quotation mark that never closes.",
           true,
         ],
       ])(
@@ -1320,7 +1533,7 @@ export function describeFileStep(
               readAgain: true,
               advice: {
                 happened:
-                  "The person who sent this file no longer has permission.",
+                  "The person who asked us to read this file no longer has permission.",
                 nextStep: "Read the file again.",
               },
             },
@@ -1382,7 +1595,11 @@ export function describeFileStep(
         ).resolves.toMatchObject({
           state: "stopped",
           readAgain: true,
-          advice: { nextStep: "Ask Asym about switching this on." },
+          advice: {
+            happened:
+              "People import was switched off before we had read your file.",
+            nextStep: "Ask Asym about switching this on.",
+          },
         });
       });
 
@@ -1404,7 +1621,8 @@ export function describeFileStep(
           readAgain: true,
           summary: undefined,
           advice: {
-            happened: "The person who sent this file no longer has permission.",
+            happened:
+              "The person who asked us to read this file no longer has permission.",
             nextStep: "Read the file again.",
           },
         });
