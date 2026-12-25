@@ -845,11 +845,15 @@ const SERVES_NO_WORKER_NAME = {
   "public.search_crm_donors(uuid,text)": "donors' names",
   "public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
     "the givers' names; a gift's worker is an id",
+  "public.staff_gift_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
+    "the givers' names; a gift's worker is an id",
   "public.decide_follower_request(uuid,text,uuid,text,text)": "a donor's name",
   "tenant_guard.decide_follower_request(uuid,text,uuid,text,text)":
     "a donor's name",
   "public.missionary_own_follower_requests()": "donors' names",
   "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
+  "public.staff_monthly_gifts()":
+    "donor and commitment ids, amounts and statuses; no name of anyone",
   "public.missionary_partners_with_gifts(uuid[])":
     "the donor ids it was asked about; no name of anyone",
   "public.missionary_named_partners(uuid[])": "donors' names",

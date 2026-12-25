@@ -7,6 +7,7 @@ import { mailSchedule } from "../../../../../packages/api/src/workflows/function
 import { mediaPurge } from "../../../../../packages/api/src/workflows/functions/media-purge";
 import { moneySchedule } from "../../../../../packages/api/src/workflows/functions/money-schedule";
 import { receiptFileSchedule } from "../../../../../packages/api/src/workflows/functions/receipt-file-schedule";
+import { settlementSchedule } from "../../../../../packages/api/src/workflows/functions/settlement-schedule";
 
 const INNGEST_FREE_MONTHLY_EXECUTIONS = 50_000;
 const MINUTES_IN_31_DAYS = 31 * 24 * 60;
@@ -101,6 +102,12 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
       expectedCron: "*/30 * * * *",
       stepsPerRun: 0,
     },
+    {
+      name: "settlement-schedule",
+      fn: settlementSchedule,
+      expectedCron: "*/30 * * * *",
+      stepsPerRun: 0,
+    },
   ] as const;
 
   it("runs imports every ten minutes and preserves the other schedules", () => {
@@ -110,7 +117,7 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
     }
   });
 
-  it("keeps the 31-day total at 13,423 executions, below the free-plan cap", () => {
+  it("keeps the 31-day total at 14,911 executions, below the free-plan cap", () => {
     let totalExecutions = 0;
 
     for (const scan of scans) {
@@ -119,7 +126,7 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
       totalExecutions += runsPer31Days(cron) * (scan.stepsPerRun + 1);
     }
 
-    expect(totalExecutions).toBe(13_423);
+    expect(totalExecutions).toBe(14_911);
     expect(totalExecutions).toBeLessThanOrEqual(15_000);
     expect(totalExecutions).toBeLessThan(INNGEST_FREE_MONTHLY_EXECUTIONS);
   });

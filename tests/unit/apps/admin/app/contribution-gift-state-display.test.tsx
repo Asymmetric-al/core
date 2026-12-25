@@ -10,7 +10,13 @@ import { cleanup, render, within } from "@testing-library/react";
 import { Fragment } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { giftWithState, POSTED, READY, WAITING } from "./gift-state-fixture";
+import {
+  giftWithState,
+  IMPORTED,
+  POSTED,
+  READY,
+  WAITING,
+} from "./gift-state-fixture";
 import type { GiftStateFacts } from "./gift-state-fixture";
 import { getContributionColumns } from "../../../../../apps/admin/app/(app)/contributions/columns";
 import { ContributionDetailSheet } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet";
@@ -217,6 +223,24 @@ describe.each(SURFACES)("a gift's state on the %s (FR-68)", (surface) => {
 
     expect(view.queryByText(/dispute/i)).toBeNull();
   });
+
+  it("says that an imported gift was recorded outside Asym, once", () => {
+    const view = within(show(surface, IMPORTED));
+
+    expect(view.getAllByText("Recorded outside Asym")).toHaveLength(1);
+    expect(view.getByText("No receipt from Asym")).toBeTruthy();
+    expect(view.getByText("Completed")).toBeTruthy();
+    expect(view.queryByText("Not yet")).toBeNull();
+  });
+
+  it.each([POSTED, WAITING])(
+    "says nothing of the kind for a gift that came through Asym",
+    (facts) => {
+      const view = within(show(surface, facts));
+
+      expect(view.queryByText(/outside Asym|receipt from Asym/)).toBeNull();
+    },
+  );
 
   it("keeps an anonymous giver withheld beside the new facts", () => {
     const shown = show(surface, {
