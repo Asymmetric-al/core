@@ -388,9 +388,7 @@ export async function readHeader(
     return readerRefusal(read.code);
   }
 
-  const place = read.value
-    .slice(0, FIRST_ROWS)
-    .findIndex(({ ordinal }) => ordinal === headerRow);
+  const place = read.value.findIndex(({ ordinal }) => ordinal === headerRow);
 
   const header = read.value[place];
 
@@ -450,8 +448,6 @@ export interface FileStart {
   }[];
 }
 
-const FIRST_ROWS = 10;
-
 const proposed = async (
   accepted: ImportFileAccepted,
   source: CleanFile["source"],
@@ -496,9 +492,7 @@ export async function readFileStart(
   return read.ok
     ? {
         separator: proposal.value,
-        rows: read.value
-          .slice(0, FIRST_ROWS)
-          .map(({ ordinal, cells }) => ({ row: ordinal, cells })),
+        rows: read.value.map(({ ordinal, cells }) => ({ row: ordinal, cells })),
       }
     : readerRefusal(read.code);
 }

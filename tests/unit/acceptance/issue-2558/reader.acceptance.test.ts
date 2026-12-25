@@ -20,6 +20,11 @@ const once = (bytes: Uint8Array) => {
   return () => parts.shift();
 };
 
+const staff: ImportTargetProfile = {
+  ...importProfiles.current("staff-import"),
+  fields: [],
+};
+
 const REFUSED = { ok: false, code: "row_exceeded" };
 
 describe("#2558 the limit of one row", () => {
@@ -65,6 +70,74 @@ describe("#2558 the limit of one row", () => {
 
     await expect(read(10)).resolves.toMatchObject({ ok: true });
     await expect(read(9)).resolves.toEqual(REFUSED);
+  });
+
+  it("reads on until ten rows are there, and closes the file then", async () => {
+    const row = encoder.encode(`${"x".repeat(9000)},y\n`);
+    const source = sourceOfParts(() => new Uint8Array(row));
+
+    const read = await readFirstRows(
+      { parts: source.parts },
+      { separator: "," },
+      staff,
+    );
+
+    expect(read).toMatchObject({ ok: true });
+    expect(read.ok ? read.value.map(({ ordinal }) => ordinal) : []).toEqual(
+      Array.from({ length: 10 }, (_value, index) => index + 1),
+    );
+    expect(source.taken()).toBeLessThan(200_000);
+    expect(source.closed()).toBe(1);
+  });
+
+  it.each([
+    [
+      "a header of 5,003 columns",
+      ["Heading of a column,".repeat(5002), "Last\n1,2\n"],
+      5003,
+    ],
+    [
+      "one row of just under the limit",
+      [
+        "x".repeat(90_000),
+        `,${"y".repeat(90_000)}`.repeat(10),
+        `,${"z".repeat(1_048_576 - 990_000)}`,
+      ],
+      12,
+    ],
+  ])("gives %s, not an empty file", async (_name, content, columns) => {
+    const bytes = encoder.encode(content.join(""));
+
+    const read = await readFirstRows(
+      { parts: sourceOfParts(once(bytes)).parts },
+      { separator: "," },
+      staff,
+    );
+
+    expect(read.ok ? read.value[0]?.cells : []).toHaveLength(columns);
+  });
+
+  it("says so when the first row is just over the limit", async () => {
+    const bytes = encoder.encode(
+      `${"x".repeat(90_000)}${`,${"y".repeat(90_000)}`.repeat(10)},${"z".repeat(1_048_577 - 990_000)}\n1,2\n`,
+    );
+
+    const source = sourceOfParts(once(bytes));
+
+    await expect(
+      readFirstRows({ parts: source.parts }, { separator: "," }, staff),
+    ).resolves.toEqual(REFUSED);
+  });
+
+  it("gives up on blank rows after the length of one row", async () => {
+    const part = encoder.encode("\n".repeat(10_000));
+    const source = sourceOfParts(() => new Uint8Array(part));
+
+    await expect(
+      readFirstRows({ parts: source.parts }, { separator: "," }, staff),
+    ).resolves.toEqual(REFUSED);
+    expect(source.taken()).toBeLessThan(1_300_000);
+    expect(source.closed()).toBe(1);
   });
 
   it("stops a row that never ends before the row fills the memory", async () => {

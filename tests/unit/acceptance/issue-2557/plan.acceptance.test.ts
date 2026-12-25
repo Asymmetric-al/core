@@ -248,11 +248,11 @@ describe("#2557 the first rows of a file", () => {
   });
 
   it("leave out a row that the first part of the file cuts in two", async () => {
-    const line = `${"x".repeat(999)}\n`;
+    const line = `${"x".repeat(9999)}\n`;
     const rows = await firstRows(line.repeat(100));
 
-    expect(rows).toHaveLength(65);
-    expect(rows.every(({ cells }) => cells[0]?.length === 999)).toBeTruthy();
+    expect(rows).toHaveLength(6);
+    expect(rows.every(({ cells }) => cells[0]?.length === 9999)).toBeTruthy();
   });
 
   it("are none in an empty file", async () => {
