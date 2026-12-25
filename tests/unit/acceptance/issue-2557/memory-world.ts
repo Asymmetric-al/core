@@ -407,7 +407,9 @@ export function memoryWorld(
       return true;
     }
 
-    stored.row = { ...stored.row, importing_stopped: "authority_lost" };
+    if (stored.row.status === "importing") {
+      stored.row = { ...stored.row, importing_stopped: "authority_lost" };
+    }
 
     return false;
   };

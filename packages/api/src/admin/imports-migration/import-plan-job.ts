@@ -112,10 +112,15 @@ const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
     chunk: work.chunk,
   }) satisfies SafeFacts;
 
+type Ended = "authority_lost" | "replaced";
+
+const hasEnded = <Answer>(answer: Answer | Ended): answer is Ended =>
+  answer === "authority_lost" || answer === "replaced";
+
 async function usable<Answer>(
   work: ActingWork,
-  answer: Answer | "authority_lost" | "lease_lost" | "refused" | "replaced",
-): Promise<Answer | undefined> {
+  answer: Answer | Ended | "lease_lost" | "refused",
+): Promise<Answer | Ended> {
   if (answer === "lease_lost") {
     await work.renew();
 
@@ -126,9 +131,7 @@ async function usable<Answer>(
     throw new NonRetriableError("job_request_refused");
   }
 
-  return answer === "authority_lost" || answer === "replaced"
-    ? undefined
-    : answer;
+  return answer;
 }
 
 function leaseKeeper({ leaseSeconds, renew }: ActingWork) {
@@ -287,12 +290,12 @@ async function stageFile(
   records: PlanChunkRecords,
   keep: () => Promise<void>,
 ): Promise<
-  { readonly rows: number } | { readonly stopped: OutcomeCode } | undefined
+  { readonly rows: number } | { readonly stopped: OutcomeCode } | Ended
 > {
   const source = await usable(work, await records.readSource());
 
-  if (source === undefined) {
-    return undefined;
+  if (hasEnded(source)) {
+    return source;
   }
 
   const catalog = await owners.peopleFields(actingPerson);
@@ -333,8 +336,8 @@ async function stageFile(
     await records.open(storedPlan(plan, source.decisions_from)),
   );
 
-  if (opened === undefined) {
-    return undefined;
+  if (hasEnded(opened)) {
+    return opened;
   }
 
   if (opened.outcome === "out_of_date") {
@@ -371,8 +374,8 @@ async function stageFile(
         await records.stage(position, part.map(fileRow)),
       );
 
-      if (staged === undefined) {
-        return undefined;
+      if (hasEnded(staged)) {
+        return staged;
       }
 
       position += part.length;
@@ -478,6 +481,11 @@ export function createImportPlanJob({
       const facts = factsOf(work, actingPerson);
       const keep = leaseKeeper(work);
 
+      const endedPart = (ended: Ended) =>
+        ended === "authority_lost"
+          ? { stopped: ended, actorId: actingPerson.personId }
+          : NOTHING_LEFT;
+
       return await runImportsStep(
         facts,
         async () => {
@@ -488,14 +496,16 @@ export function createImportPlanJob({
           const finish = async (rows: number) => {
             const finished = await usable(work, await records.finish());
 
-            if (finished !== undefined) {
-              reports.log("stage_changed", {
-                ...facts,
-                stage: "ready_to_review",
-                previousStage: "checking_file",
-                rowCount: finished.row_count,
-              });
+            if (hasEnded(finished)) {
+              return endedPart(finished);
             }
+
+            reports.log("stage_changed", {
+              ...facts,
+              stage: "ready_to_review",
+              previousStage: "checking_file",
+              rowCount: finished.row_count,
+            });
 
             return { result: { rows }, hasNext: false };
           };
@@ -509,14 +519,17 @@ export function createImportPlanJob({
               keep,
             );
 
-            if (staged === undefined) {
-              return NOTHING_LEFT;
+            if (hasEnded(staged)) {
+              return endedPart(staged);
             }
 
             if ("stopped" in staged) {
-              await usable(work, await records.stop(staged.stopped));
+              const recorded = await usable(
+                work,
+                await records.stop(staged.stopped),
+              );
 
-              return NOTHING_LEFT;
+              return hasEnded(recorded) ? endedPart(recorded) : NOTHING_LEFT;
             }
 
             return staged.rows === 0
@@ -526,8 +539,8 @@ export function createImportPlanJob({
 
           const chunk = await usable(work, await records.readRows());
 
-          if (chunk === undefined) {
-            return NOTHING_LEFT;
+          if (hasEnded(chunk)) {
+            return endedPart(chunk);
           }
 
           const grouped = await groupRows(
@@ -537,11 +550,12 @@ export function createImportPlanJob({
             keep,
           );
 
-          if (
-            grouped.length > 0 &&
-            (await usable(work, await records.record(grouped))) === undefined
-          ) {
-            return NOTHING_LEFT;
+          if (grouped.length > 0) {
+            const recorded = await usable(work, await records.record(grouped));
+
+            if (hasEnded(recorded)) {
+              return endedPart(recorded);
+            }
           }
 
           return (work.chunk - 1) * work.chunkSize < chunk.row_count
