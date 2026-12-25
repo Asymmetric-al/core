@@ -13,6 +13,7 @@ export type Answer = {
   rows: ReturnType<typeof readRows>;
   code?: string;
   message?: string;
+  hint?: string;
 };
 
 export type Caller = {
@@ -50,7 +51,7 @@ export async function attempt(
     await db.query("ROLLBACK TO SAVEPOINT eve_human_attempt");
     const e = readFailure(error);
 
-    return { ok: false, rows: [], code: e.code, message: e.message };
+    return { ok: false, rows: [], ...e };
   }
 }
 

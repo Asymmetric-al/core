@@ -6,19 +6,23 @@ import * as React from "react";
 import { useSupportReport } from "../../../hooks/use-support-reports";
 import { useSupportReportRouteState } from "../../../lib/report-state";
 import { useReportStatus } from "../../../lib/report-status";
+import { ConversationWindowNotice } from "../../alerts/ConversationWindowNotice";
 import { ReportExportMenu } from "../ReportExportMenu";
 import { ReportFilters } from "../ReportFilters";
 import { ReportLineChart } from "../ReportLineChart";
 import { ReportLoadError } from "../ReportLoadError";
+import { ReportRefreshNotice } from "../ReportRefreshNotice";
 import { ReportSummaryCards } from "../ReportSummaryCards";
 import { ReportTable } from "../ReportTable";
 
+const inboxScope = { lockScopeKind: "inbox" } as const;
+
 export function InboxReport() {
   const { request, state } = useSupportReportRouteState();
-  const received = useSupportReport(request("messages-received"));
-  const sent = useSupportReport(request("messages-sent"));
-  const resolved = useSupportReport(request("resolution-count"));
-  const snoozed = useSupportReport(request("snoozed-count"));
+  const received = useSupportReport(request("messages-received"), inboxScope);
+  const sent = useSupportReport(request("messages-sent"), inboxScope);
+  const resolved = useSupportReport(request("resolution-count"), inboxScope);
+  const snoozed = useSupportReport(request("snoozed-count"), inboxScope);
 
   const cards = React.useMemo(
     () => [
@@ -69,7 +73,7 @@ export function InboxReport() {
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
         <ReportFilters
-          lockScopeKind="inbox"
+          {...inboxScope}
           trailing={
             <ReportExportMenu
               items={exports}
@@ -102,8 +106,13 @@ export function InboxReport() {
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
       <ReportFilters
-        lockScopeKind="inbox"
+        {...inboxScope}
         trailing={<ReportExportMenu items={exports} />}
+      />
+      <ReportRefreshNotice {...reportStatus} />
+      <ConversationWindowNotice
+        surface="report"
+        truncatedAt={received.truncatedAt}
       />
       <ReportSummaryCards
         cards={cards.slice(0, 3)}

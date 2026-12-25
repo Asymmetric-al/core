@@ -8336,9 +8336,11 @@ export type Database = {
       };
       imports_migration_imports: {
         Row: {
+          acting_assignment_id: string | null;
           acting_needs: Json | null;
           acting_profile_id: string | null;
           checking_actor_id: string | null;
+          checking_assignment_id: string | null;
           checking_operation_id: string | null;
           checking_profile_id: string | null;
           checking_revision: number | null;
@@ -8358,6 +8360,7 @@ export type Database = {
           finished_at: string | null;
           held_count: number | null;
           id: string;
+          importing_stopped: string | null;
           kept_count: number | null;
           kind: string;
           last_plan_revision: number;
@@ -8386,9 +8389,11 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          acting_assignment_id?: string | null;
           acting_needs?: Json | null;
           acting_profile_id?: string | null;
           checking_actor_id?: string | null;
+          checking_assignment_id?: string | null;
           checking_operation_id?: string | null;
           checking_profile_id?: string | null;
           checking_revision?: number | null;
@@ -8408,6 +8413,7 @@ export type Database = {
           finished_at?: string | null;
           held_count?: number | null;
           id: string;
+          importing_stopped?: string | null;
           kept_count?: number | null;
           kind: string;
           last_plan_revision?: number;
@@ -8435,9 +8441,11 @@ export type Database = {
           written_count?: number;
         };
         Update: {
+          acting_assignment_id?: string | null;
           acting_needs?: Json | null;
           acting_profile_id?: string | null;
           checking_actor_id?: string | null;
+          checking_assignment_id?: string | null;
           checking_operation_id?: string | null;
           checking_profile_id?: string | null;
           checking_revision?: number | null;
@@ -8457,6 +8465,7 @@ export type Database = {
           finished_at?: string | null;
           held_count?: number | null;
           id?: string;
+          importing_stopped?: string | null;
           kept_count?: number | null;
           kind?: string;
           last_plan_revision?: number;
@@ -21582,6 +21591,15 @@ export type Database = {
         Args: { p_donor_ids?: string[] | null };
         Returns: Json;
       };
+      missionary_named_partners: {
+        Args: { p_donor_ids: string[] | null };
+        Returns: {
+          avatar_url: string;
+          email: string;
+          id: string;
+          name: string;
+        }[];
+      };
       missionary_own_donor_activities: {
         Args: { p_donor_ids: string[] | null };
         Returns: {
@@ -21942,6 +21960,17 @@ export type Database = {
           posted_gift_line_id: string;
           recorded_outside_asym: boolean;
           tenant_id: string;
+        }[];
+      };
+      missionary_recent_gifts: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          amount_cents: number;
+          currency: string;
+          donor_id: string;
+          gift_date: string;
+          is_recurring: boolean;
+          posted_gift_id: string;
         }[];
       };
       missionary_recurring_support: {
@@ -23571,6 +23600,10 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: string[];
       };
+      recurring_restart_terms: {
+        Args: { p_actor: Json | null; p_group: string | null };
+        Returns: Json;
+      };
       redeem_account_claim: {
         Args: { p_tenant_id: string; p_token: string | null };
         Returns: Json;
@@ -24905,6 +24938,18 @@ export type Database = {
           active_fund_count: number;
           crm_record_count: number;
           missionary_count: number;
+        }[];
+      };
+      staff_monthly_gifts: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          commitment_status: string;
+          created_at: string;
+          currency: string;
+          donor_id: string;
+          group_id: string;
+          monthly_cents: number;
+          needs_proof: boolean;
         }[];
       };
       staff_organization_funds_awaiting_review: {

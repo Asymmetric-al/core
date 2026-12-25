@@ -79,7 +79,11 @@ function ImportsNoAccess() {
   );
 }
 
-function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
+export function StartImport({
+  onStarted,
+}: {
+  onStarted: (batchId: string) => void;
+}) {
   const sourceId = useId();
   const fileId = useId();
   const fileHelpId = useId();
@@ -97,9 +101,13 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
 
     const slug = source.trim();
 
-    const badSource = IMPORT_SOURCE_PATTERN.test(slug)
-      ? null
-      : "Use letters, numbers, dashes or underscores, up to 100.";
+    let badSource: string | null = null;
+
+    if (slug === "") {
+      badSource = "Enter the source system.";
+    } else if (!IMPORT_SOURCE_PATTERN.test(slug)) {
+      badSource = "Use letters, numbers, dashes or underscores, up to 100.";
+    }
 
     const badFile = file && file.size > 0 ? null : "Choose the file to import.";
 

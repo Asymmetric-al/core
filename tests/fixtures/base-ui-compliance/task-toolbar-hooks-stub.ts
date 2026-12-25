@@ -32,6 +32,7 @@ interface TaskSnapshot {
   loading: boolean;
   deleteMode: FixtureDeleteMode;
   deletePending: boolean;
+  signedIn: boolean;
 }
 
 let snapshot: TaskSnapshot = {
@@ -39,6 +40,7 @@ let snapshot: TaskSnapshot = {
   loading: false,
   deleteMode: "success",
   deletePending: false,
+  signedIn: false,
 };
 
 const listeners = new Set<() => void>();
@@ -113,8 +115,18 @@ function record(action: string) {
   );
 }
 
+export function setTaskProfileFixture(signedIn: boolean) {
+  publish({ ...snapshot, signedIn });
+}
+
 export function useAuth() {
-  return { profile: null };
+  const { signedIn } = useTaskDeleteFixtureState();
+
+  return {
+    profile: signedIn ? { id: "missionary-fixture" } : null,
+    loading: false,
+    readFailed: false,
+  };
 }
 
 function countsOf(tasks: readonly Task[]): TaskCounts {

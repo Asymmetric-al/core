@@ -24,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@asym/ui/components/shadcn/dialog";
+import { FieldDescription } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import {
@@ -384,11 +385,17 @@ export function LinkedReceiptResendForm({
               </Label>
               <Input
                 id={`${prefix}-identifier`}
+                aria-describedby={`${prefix}-identifier-help`}
                 value={identifier}
                 required
                 maxLength={256}
                 onChange={(event) => setIdentifier(event.target.value)}
               />
+              <FieldDescription id={`${prefix}-identifier-help`}>
+                Find the message ID in your email provider’s log for this
+                receipt email, or ask your email administrator for its
+                submission key.
+              </FieldDescription>
             </div>
             <fieldset className="grid gap-2">
               <legend>Evidence type</legend>
@@ -422,11 +429,19 @@ export function LinkedReceiptResendForm({
               <Label htmlFor={`${prefix}-ref`}>Evidence reference</Label>
               <Input
                 id={`${prefix}-ref`}
+                aria-describedby={`${prefix}-ref-help`}
                 value={reference}
                 required
                 maxLength={160}
                 onChange={(event) => setReference(event.target.value)}
               />
+              <FieldDescription id={`${prefix}-ref-help`}>
+                {kind === "provider_case"
+                  ? "Enter the case number from the reply where your email provider confirmed the email wasn’t delivered."
+                  : "Enter the event ID from the delivery log for this email’s failure, bounce or suppression."}{" "}
+                Use 2–160 characters. Start with a letter or digit, then use
+                only A–Z, a–z, 0–9 or <code>_./:-</code>.
+              </FieldDescription>
             </div>
             {needsCopyConfirmation && (
               <Label htmlFor={`${prefix}-copy`}>

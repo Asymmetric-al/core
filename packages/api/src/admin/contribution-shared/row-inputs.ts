@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { buildContributionDesignationSet } from "./designation-set";
+import {
+  buildContributionDesignationSet,
+  namePostedDesignationLines,
+} from "./designation-set";
 import type {
   DesignationAllocationInput,
   DesignationFundInput,
@@ -290,17 +293,7 @@ export function buildSharedContributionDesignationSets(input: {
       missionaries: input.missionaries,
     });
 
-    if (postedRow) {
-      for (const [index, posted] of postedRow.lines.entries()) {
-        const line = designationSet.lines[index];
-
-        if (line) {
-          line.fundName = posted.fund_name ?? line.fundName;
-          line.missionaryName = posted.worker_public_name;
-        }
-      }
-    }
-
+    namePostedDesignationLines(designationSet, postedRow?.lines);
     sets.set(donation.id, designationSet);
   }
 

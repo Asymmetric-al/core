@@ -128,6 +128,7 @@ const WORKER_RPCS = new Set([
   "missionary_own_workspace_record",
   "missionary_own_legacy_gifts",
   "missionary_own_partners",
+  "missionary_recent_gifts",
   "missionary_own_donor_activities",
   "missionary_own_pledge_rows",
   "missionary_monthly_support",
@@ -736,7 +737,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       .filter(([fn]) => fn === "missionary_monthly_support")
       .map(([, callArgs]) => callArgs);
 
-  it("the dashboard reads partners through missionary_own_partners, legacy gifts through missionary_own_legacy_gifts and monthly support through missionary_monthly_support with no id from the caller, and updates by the worker row, never by the caller's profile id (never-1)", async () => {
+  it("the dashboard reads gifts through missionary_recent_gifts and missionary_own_legacy_gifts and monthly support through missionary_monthly_support with no id from the caller, and updates by the worker row, never by the caller's profile id (never-1)", async () => {
     expect((await portal.GET(request("GET"))).status).toBe(200);
 
     const by = (table: string) =>
@@ -744,9 +745,11 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
         .filter(([t, kind]) => t === table && kind === "eq")
         .map((filter) => [filter[2], filter[3]]);
 
-    expect(observed.rpc.mock.calls.map(([fn]) => fn)).toContain(
-      "missionary_own_partners",
-    );
+    expect(
+      observed.rpc.mock.calls.filter(
+        ([fn]) => fn === "missionary_recent_gifts",
+      ),
+    ).toEqual([["missionary_recent_gifts"]]);
     expect(by("posts")).toContainEqual(["ministry_assignment_id", WORKER]);
     expect(
       observed.rpc.mock.calls.filter(

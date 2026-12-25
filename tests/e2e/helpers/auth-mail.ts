@@ -314,6 +314,20 @@ export async function findUserIdByEmail(
   return rows[0]?.user_id ?? null;
 }
 
+const SESSION_COOKIE = /^(?:asym-session|sb-.+-auth-token(?:\.\d+)?)$/;
+
+export async function liveSessionCookies(page: Page): Promise<string[]> {
+  const cookies = await page.context().cookies();
+
+  return cookies.flatMap(({ name, value, expires }) =>
+    SESSION_COOKIE.test(name) &&
+    value !== "" &&
+    (expires === -1 || expires * 1000 > Date.now())
+      ? [name]
+      : [],
+  );
+}
+
 /**
  * Waits until the dev server has stopped sending the page's code, so the form
  * is hydrated. Text typed into a server-rendered field before hydration is

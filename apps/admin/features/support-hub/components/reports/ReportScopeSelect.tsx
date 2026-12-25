@@ -1,6 +1,5 @@
 "use client";
 
-import { Button } from "@asym/ui/components/shadcn/button";
 import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
 import {
   Select,
@@ -12,12 +11,7 @@ import {
 } from "@asym/ui/components/shadcn/select";
 import * as React from "react";
 
-import {
-  useSupportAgents,
-  useSupportTeams,
-} from "../../hooks/use-support-agents";
-import { useSupportInboxes } from "../../hooks/use-support-inbox-settings";
-import { useSupportLabels } from "../../hooks/use-support-labels";
+import { useReportScope } from "../../hooks/use-report-scope";
 import { useSupportReportRouteState } from "../../lib/report-state";
 
 import type { SupportReportScopeKind } from "../../types";
@@ -39,70 +33,67 @@ export function ReportScopeSelect({
   lockKind,
   kinds = DEFAULT_KINDS,
 }: ReportScopeSelectProps) {
-  const { state, setState } = useSupportReportRouteState();
-  const { data: agents } = useSupportAgents();
-  const teams = useSupportTeams();
-  const { data: inboxes } = useSupportInboxes();
-  const { data: labels } = useSupportLabels();
+  const { state, setState } = useSupportReportRouteState(
+    lockKind ? undefined : kinds,
+  );
 
-  const scopeSupported =
-    lockKind !== undefined || kinds.includes(state.scopeKind);
+  const activeKind = lockKind ?? state.scopeKind;
 
-  const activeKind = lockKind ?? (scopeSupported ? state.scopeKind : "all");
-
-  const kindLabel = (kind: SupportReportScopeKind) =>
+  const kindLabel = (kind: string) =>
     kind.charAt(0).toUpperCase() + kind.slice(1);
 
-  const options = React.useMemo(() => {
-    switch (activeKind) {
-      case "inbox": {
-        return inboxes.map((row) => ({ id: row.id, name: row.name }));
-      }
+  const { source } = useReportScope(activeKind);
+  const options = source?.data ?? [];
 
-      case "agent": {
-        return agents.map((row) => ({ id: row.id, name: row.name }));
-      }
+  const linkedId =
+    state.scopeKind === activeKind || state.scopeKind === "all"
+      ? state.scopeId
+      : "";
 
-      case "label": {
-        return labels.map((row) => ({ id: row.id, name: row.name }));
-      }
-
-      case "team": {
-        return teams.data.map((row) => ({ id: row.id, name: row.name }));
-      }
-
-      case "all": {
-        return [];
-      }
-
-      default: {
-        return [];
-      }
-    }
-  }, [activeKind, agents, inboxes, labels, teams.data]);
-
-  const selectedScopeId = state.scopeId || options[0]?.id || "";
+  const selectedScopeId = linkedId || options[0]?.id || "";
 
   React.useEffect(() => {
-    if (!scopeSupported) {
+    if (
+      lockKind &&
+      source?.isReady &&
+      !selectedScopeId &&
+      state.scopeKind !== "all"
+    ) {
       setState({ scopeKind: "all", scopeId: "" });
-
-      return;
+    } else if (
+      selectedScopeId &&
+      (state.scopeKind !== activeKind || state.scopeId !== selectedScopeId)
+    ) {
+      setState({ scopeKind: activeKind, scopeId: selectedScopeId });
     }
+  }, [
+    activeKind,
+    lockKind,
+    selectedScopeId,
+    setState,
+    source?.isReady,
+    state.scopeKind,
+    state.scopeId,
+  ]);
 
-    if (state.scopeId || !selectedScopeId) {
-      return;
-    }
+  const plural = activeKind === "inbox" ? "inboxes" : `${activeKind}s`;
+  let status: string | undefined;
 
-    setState({ scopeId: selectedScopeId });
-  }, [scopeSupported, selectedScopeId, setState, state.scopeId]);
-
-  let teamsStatus = "No teams yet. Create a team in Support settings.";
-
-  if (teams.isError) {
-    teamsStatus = "Teams unavailable.";
-  } else if (teams.isLoading) {
-    teamsStatus = "Loading teams…";
+  if (source?.isError && !source.isStale) {
+    status = `${kindLabel(plural)} unavailable.`;
+  } else if (source?.isLoading) {
+    status = `Loading ${plural}…`;
+  } else if (
+    source?.isReady &&
+    linkedId &&
+    !options.some((row) => row.id === linkedId)
+  ) {
+    status = `The selected ${activeKind} is unavailable. Choose another ${activeKind} or reset the report.`;
+  } else if (source?.isReady && options.length === 0 && !lockKind) {
+    status =
+      activeKind === "team"
+        ? "No teams yet. Create a team in Support settings."
+        : `No ${plural} available.`;
   }
 
   return (
@@ -140,30 +131,15 @@ export function ReportScopeSelect({
           </Select>
         </div>
       )}
-      {activeKind === "team" &&
-      (teams.isError || teams.isLoading || teams.data.length === 0) ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          {teamsStatus}
-        </p>
+      {lockKind === "inbox" &&
+      source?.isReady &&
+      !options.length &&
+      !linkedId ? (
+        <p className="text-sm text-muted-foreground">All inboxes</p>
       ) : null}
-      {activeKind === "team" && teams.isError ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            teams.refetch().catch(globalThis.reportError);
-          }}
-        >
-          Try again
-        </Button>
-      ) : null}
-      {activeKind === "team" &&
-      teams.isReady &&
-      state.scopeId &&
-      !teams.data.some((team) => team.id === state.scopeId) ? (
+      {status ? (
         <p role="status" className="text-sm text-muted-foreground">
-          The selected team is unavailable. Choose another team.
+          {status}
         </p>
       ) : null}
       {options.length > 0 ? (
@@ -179,9 +155,9 @@ export function ReportScopeSelect({
                 return;
               }
 
-              setState({ scopeId: value });
+              setState({ scopeKind: activeKind, scopeId: value });
             }}
-            label={activeKind.charAt(0).toUpperCase() + activeKind.slice(1)}
+            label={kindLabel(activeKind)}
             labelClassName="text-sm font-medium"
           />
         </div>

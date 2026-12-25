@@ -118,7 +118,12 @@ function fixturePage(
 
   document.body.innerHTML = `${marker}${content}`;
   let pathname = surface === "donor" ? "/donor-dashboard" : TENANT_PREFIX;
-  let title = surface === "admin" ? "Mission Control" : "Dashboard";
+
+  let title = {
+    admin: "Mission Control",
+    donor: "Dashboard",
+    missionary: "Home | Missionary Workspace",
+  }[surface];
 
   const currentUrl = () => `https://preview.example${pathname}`;
 

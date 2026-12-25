@@ -62,6 +62,32 @@ test("offers explicit account switching without signing out on mount", () => {
   expect(session.signOut).not.toHaveBeenCalled();
 });
 
+test("makes switching account the primary exit, since home refuses a person with no missionary row", () => {
+  render(<NoAccessPage />);
+
+  const switchAccount = screen.getByRole("button", { name: "Switch account" });
+  const home = screen.getByRole("link", { name: "Go to home" });
+  expect(switchAccount.getAttribute("data-variant")).toBe("default");
+  expect(home.getAttribute("data-variant")).toBe("outline");
+  expect(home.getAttribute("data-slot")).toBe("button-link");
+  expect(
+    switchAccount.compareDocumentPosition(home) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+test("explains both exits without assuming a session or calling the workspace a portal", () => {
+  render(<NoAccessPage />);
+
+  const message = screen.getByRole("main").textContent;
+  expect(message).not.toContain("Your account does not have permission");
+  expect(message).not.toContain("portal");
+  expect(message).toContain("Use “Switch account” to sign in");
+  expect(message).toContain(
+    "try Home if you already have access to the Missionary Dashboard",
+  );
+});
+
 test("keeps the exit pending, reports failure, and allows a retry", async () => {
   const first = deferred<Response>();
   const retry = deferred<Response>();

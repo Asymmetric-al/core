@@ -848,11 +848,16 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0];
 
-    const clearSupport = (owner: string) =>
-      db.query(
+    const clearSupport = async (owner: string) => {
+      await db.query(
+        "DELETE FROM public.communication_events WHERE tenant_id = $1",
+        [owner],
+      );
+      await db.query(
         "DELETE FROM public.support_conversations WHERE tenant_id = $1",
         [owner],
       );
+    };
 
     const failRouting = async (envelope: WorkflowDispatchInput["envelope"]) => {
       wire.route.mockRejectedValueOnce(

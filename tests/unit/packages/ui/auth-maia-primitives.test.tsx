@@ -91,8 +91,11 @@ describe("sign-in card", () => {
     expect(screen.getByRole("button", { name: "Demo access" })).toBeTruthy();
   });
 
-  it("ties a sign-in error to both fields", () => {
-    renderFullLogin({ error: "Invalid login credentials" });
+  it("ties a refused email and password to both fields", () => {
+    renderFullLogin({
+      error: "Invalid login credentials",
+      invalidCredentials: true,
+    });
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toBe("Invalid login credentials");
 
@@ -101,6 +104,19 @@ describe("sign-in card", () => {
       screen.getByLabelText("Password"),
     ]) {
       expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(field.getAttribute("aria-describedby")).toBe(alert.id);
+    }
+  });
+
+  it("describes the fields with any other error but leaves them unmarked (UI-076)", () => {
+    renderFullLogin({ error: "Sign-in isn’t available right now." });
+    const alert = screen.getByRole("alert");
+
+    for (const field of [
+      screen.getByLabelText("Email"),
+      screen.getByLabelText("Password"),
+    ]) {
+      expect(field.getAttribute("aria-invalid")).toBeNull();
       expect(field.getAttribute("aria-describedby")).toBe(alert.id);
     }
   });

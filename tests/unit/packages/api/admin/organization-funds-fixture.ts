@@ -347,7 +347,7 @@ export class QueryBuilder extends SupabaseQuery<{ data: Row[]; error: null }> {
   }
 }
 
-function applyReadFilters(
+export function applyReadFilters(
   query: QueryBuilder | StrictTableQuery<Row>,
   params: URLSearchParams,
 ) {
@@ -385,6 +385,8 @@ function applyReadFilters(
       } else {
         query.eq(key, filter);
       }
+    } else if (value.startsWith("gt.") && query instanceof StrictTableQuery) {
+      query.gt(key, value.slice(3));
     } else if (value.startsWith("neq.")) {
       query.neq(key, value.slice(4));
     } else if (value.startsWith("gte.")) {

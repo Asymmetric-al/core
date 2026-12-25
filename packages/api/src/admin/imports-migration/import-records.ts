@@ -62,6 +62,7 @@ const importSchema = z
     not_written_count: count,
     confirmed_at: z.string().nullable(),
     acting_profile_id: z.guid().nullable(),
+    importing_stopped: outcomeCode.catch("unexpected_failure").nullable(),
   })
   .transform((row) => ({
     tenantId: row.tenant_id,
@@ -109,6 +110,7 @@ const importSchema = z
     notWritten: row.not_written_count,
     confirmed: row.confirmed_at !== null,
     actingPersonId: row.acting_profile_id ?? undefined,
+    stopped: row.importing_stopped ?? undefined,
   }));
 
 export type ImportRecord = Readonly<z.output<typeof importSchema>>;

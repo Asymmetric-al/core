@@ -327,7 +327,7 @@ function givingOf(gifts: Gift[], limit: number) {
     }),
     by_fund: groupCents(
       money.flatMap((line) =>
-        !line.gift.posted || line.fund !== null || line.missionary === null
+        line.fund !== null || line.missionary === null
           ? [{ ...line, id: line.fund }]
           : [],
       ),
@@ -335,9 +335,7 @@ function givingOf(gifts: Gift[], limit: number) {
     ),
     by_worker: groupCents(
       money.flatMap((line) =>
-        !line.gift.posted || line.missionary !== null
-          ? [{ ...line, id: line.missionary }]
-          : [],
+        line.missionary === null ? [] : [{ ...line, id: line.missionary }],
       ),
       "missionary_id",
     ),
@@ -376,6 +374,39 @@ function postedOnlyGift(tables: Tables, gift: Gift) {
         cents,
       })),
   };
+}
+
+function importedRow(tables: Tables, gift: Gift): JsonObject {
+  const known = tables.staff_posted_contribution_rows?.find(
+    (row) => row.donation_id === gift.id,
+  );
+
+  const nameOf = (fund: string | null) =>
+    textOf(tables.funds?.find((row) => row.id === fund)?.name) || null;
+
+  const workers = workerSchema.array().parse(tables.missionaries ?? []);
+
+  return (
+    known ?? {
+      donation_id: gift.id,
+      correction_state: "none",
+      line_count: gift.lines.length,
+      lines: gift.lines.map(({ cents, fund, missionary }, index) => ({
+        line_number: index + 1,
+        fund_id: fund,
+        fund_name: nameOf(fund),
+        missionary_id: missionary,
+        worker_public_name:
+          missionary === null
+            ? null
+            : staffWorkerName(
+                workers.find((worker) => worker.id === missionary)?.party,
+              ),
+        is_fee_cover: false,
+        amount: cents,
+      })),
+    }
+  );
 }
 
 function commitmentsOf(tables: Tables, donorId: string) {
@@ -474,6 +505,10 @@ export function crmPersonRecordDocument(
     posted_rows: about("staff_posted_contribution_rows").map((row) => ({
       ...row,
     })),
+    imported_rows: listed
+      .filter((gift) => gift.donation === null)
+      .toSorted((left, right) => left.id.localeCompare(right.id))
+      .map((gift) => importedRow(tables, gift)),
     disputes:
       (viewer.seesDisputes ?? true)
         ? byId(about("gift_disputes"))

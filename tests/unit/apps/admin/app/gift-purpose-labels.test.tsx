@@ -3,6 +3,11 @@
 import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/catalog";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
+  dataGridFeatures,
+  useTable,
+} from "@asym/ui/components/data-grid-panel";
+import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
+import {
   act,
   cleanup,
   fireEvent,
@@ -22,6 +27,7 @@ import {
 
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import { makeMobileContribution } from "./contribution-mobile-fixture";
+import { getContributionColumns } from "../../../../../apps/admin/app/(app)/contributions/columns";
 import { ContributionDetailSheet } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet";
 import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contributions/main-body";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
@@ -166,6 +172,23 @@ function renderHub() {
   );
 }
 
+function Recipient({ donorName }: { donorName: string }) {
+  const table = useTable({
+    features: dataGridFeatures,
+    data: gifts.filter((gift) => gift.donorName === donorName),
+    columns: getContributionColumns({
+      onViewContribution: vi.fn<() => void>(),
+    }),
+  });
+
+  const cell = table
+    .getRowModel()
+    .rows[0]?.getAllCells()
+    .find((entry) => entry.column.id === "missionaryName");
+
+  return cell && flexRender(cell.column.columnDef.cell, cell.getContext());
+}
+
 function rowOf(donorName: string) {
   const row = screen
     .getByRole("button", { name: new RegExp(`^${donorName}`) })
@@ -193,6 +216,17 @@ describe("the contributions list", () => {
     expect(rowOf("Unnamed Giver").textContent).toContain(
       "Unnamed missionaryNo fund",
     );
+  });
+
+  it.each([
+    ["Worker Giver", "Kofi Mensah"],
+    ["Unnamed Giver", "Unnamed missionary"],
+    ["Split Giver", "2 designations"],
+    ["General Giver", "Unassigned"],
+  ])("answers the Recipient column for %s with %s", (donorName, recipient) => {
+    render(<Recipient donorName={donorName} />);
+
+    expect(document.body.textContent).toBe(recipient);
   });
 
   it("says the same on a phone's card", async () => {
