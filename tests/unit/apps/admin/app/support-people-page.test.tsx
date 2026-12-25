@@ -610,6 +610,11 @@ describe("AL-1137: who takes part and who may look", () => {
 
     const password = await view.findByLabelText("Current password");
     await waitFor(() => expect(document.activeElement).toBe(password));
+    expect(again.textContent).toBe("Saving…");
+    expect(again.getAttribute("aria-disabled")).toBe("true");
+    expect(again.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(again);
+    expect(sent).toHaveLength(1);
     reading.resolve(Response.json(peoplePage()));
     await panel.findByText("Confirm your identity to continue.");
     await waitFor(() => expect(again.textContent).toBe("Save"));

@@ -210,7 +210,11 @@ function FormShell<Name extends string>({
       {children}
       <p className="font-medium">{LAST_LINE}</p>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={save.isPending} focusableWhenDisabled>
+        <Button
+          type="submit"
+          aria-disabled={save.isPending}
+          className="aria-disabled:cursor-default aria-disabled:opacity-50"
+        >
           {save.isPending ? "Saving…" : submitText}
         </Button>
         <Button
