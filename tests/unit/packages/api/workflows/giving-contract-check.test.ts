@@ -225,6 +225,40 @@ describe("AL-695: Giving checks its posted gifts for accounting", () => {
     });
   });
 
+  it("starts no check that its own 45 seconds would cut off, so a long run isn't a failed one", async () => {
+    const allowed = new Map<AbortSignal, number>();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const { signal } = new AbortController();
+      allowed.set(signal, ms);
+
+      return signal;
+    });
+    let clock = 0;
+
+    const ids = [1, 2, 3, 4, 5, 6].map(
+      (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`,
+    );
+
+    const store = storeOf(
+      Object.fromEntries(ids.map((id) => [id, told(passed)])),
+    );
+
+    store.check.mockImplementation(async (_, signal) => {
+      const ms = allowed.get(signal) ?? 0;
+      clock += Math.min(ms, 8000);
+
+      return ms < 8000 ? refused("") : told(passed);
+    });
+
+    await expect(checkPostedGifts(store, () => clock)).resolves.toMatchObject({
+      due: 6,
+      recorded: 5,
+      left: 1,
+      errors: [],
+      failed: null,
+    });
+  });
+
   const failedRun = async () =>
     await checkPostedGifts(
       storeOf({

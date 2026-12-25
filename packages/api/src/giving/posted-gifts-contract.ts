@@ -59,10 +59,7 @@ export async function checkPostedGifts(
 ) {
   const deadline = now() + CHECK_BUDGET_MS;
 
-  const signal = () =>
-    AbortSignal.timeout(
-      Math.ceil(Math.min(CALL_DEADLINE_MS, deadline - now())),
-    );
+  const signal = () => AbortSignal.timeout(CALL_DEADLINE_MS);
 
   const listed = await store.due(ENTITIES_PER_RUN, signal());
   const parsed = dueSchema.safeParse(listed.data);
@@ -77,7 +74,7 @@ export async function checkPostedGifts(
   const errors: { legalEntityId: string; code: string }[] = [];
 
   for (const { legal_entity_id: legalEntityId } of due ?? []) {
-    if (now() >= deadline) {
+    if (deadline - now() < CALL_DEADLINE_MS) {
       break;
     }
 
