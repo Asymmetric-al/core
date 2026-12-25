@@ -30,6 +30,8 @@ type Life = {
   told: readonly string[];
   payment: Payment;
   settling: Settling;
+  amount?: number;
+  currency?: string;
 };
 
 const refund = {
@@ -57,6 +59,33 @@ const lives: Life[] = [
   },
 ];
 
+const stopping: Life[] = [
+  {
+    name: "a refund in another currency that failed",
+    kind: "refund",
+    told: ["pending", "succeeded", "failed"],
+    payment: "message",
+    settling: "at every point",
+    currency: "eur",
+  },
+  {
+    name: "a refund in another currency that succeeded after it failed",
+    kind: "refund",
+    told: ["pending", "failed", "succeeded"],
+    payment: "adoption",
+    settling: "at once",
+    currency: "eur",
+  },
+  {
+    name: "a dispute above the gift that was won",
+    kind: "dispute",
+    told: ["warning_needs_response", "needs_response", "won"],
+    payment: "message",
+    settling: "at every point",
+    amount: 12_000,
+  },
+];
+
 const steps = `
 create function pg_temp.drive(p_event uuid, p_kind text) returns void language plpgsql as $$
 declare job jsonb;
@@ -69,13 +98,13 @@ begin
   end if;
   reset role;
 end $$;
-create function pg_temp.deliver(p_tenant uuid, p_account text, p_pi text, p_kind text, p_told text, p_at integer) returns void language plpgsql as $$
+create function pg_temp.deliver(p_tenant uuid, p_account text, p_pi text, p_kind text, p_told text, p_at integer, p_amount integer, p_currency text) returns void language plpgsql as $$
 declare event uuid:=gen_random_uuid(); name text:='evt_'||replace(event::text,'-',''); type text; body jsonb;
 begin
   type:=case when p_kind='dispute' then 'charge.dispute.updated' when p_told='failed' then 'refund.failed' else 'refund.updated' end;
   body:=jsonb_build_object('id',name,'type',type,'account',p_account,'livemode',false,'created',1700000000+p_at,'data',jsonb_build_object('object',
     jsonb_build_object('object',p_kind,'id',case p_kind when 'dispute' then 'dp_order' else 're_order' end,'status',p_told,
-      'amount',2500,'currency','usd','payment_intent',p_pi,'livemode',false)));
+      'amount',p_amount,'currency',p_currency,'payment_intent',p_pi,'livemode',false)));
   insert into public.stripe_connect_events(id,tenant_id,stripe_event_id,event_type,livemode,provider_account_id,event_created_at,payload_sha256,raw_payload,received_at)
   values(event,p_tenant,name,type,false,p_account,to_timestamp(1700000000+p_at),encode(sha256(convert_to(body::text,'UTF8')),'hex'),body,clock_timestamp());
   perform set_config('app.current_tenant_id','',true);
@@ -150,7 +179,7 @@ const offers = z.array(
     id: z.string(),
     told: z.string(),
     generation: z.number(),
-    choice: z.unknown(),
+    choice: z.object({ seen: z.string(), as: z.string() }),
   }),
 );
 
@@ -199,6 +228,7 @@ async function explore(
       await existingDonor(db, A, { name: "Order Donor", email });
       const known = new Map<string, Ends>();
       let settled = 0;
+      let ended = 0;
       let paid = "";
 
       const json = async (sql: string) =>
@@ -244,13 +274,15 @@ async function explore(
         } else if (step === "adoption") {
           await kit.adopt(finance, A, paid, 10_000);
         } else {
-          await db.query("select pg_temp.deliver($1,$2,$3,$4,$5,$6)", [
+          await db.query("select pg_temp.deliver($1,$2,$3,$4,$5,$6,$7,$8)", [
             A.tenant,
             A.account,
             pi,
             life.kind,
             step,
             100 * (life.told.indexOf(step) + 1),
+            life.amount ?? 2500,
+            life.currency ?? "usd",
           ]);
 
           return;
@@ -282,6 +314,10 @@ async function explore(
 
           expect(answer.ok, answer.message).toBe(true);
           settled += 1;
+
+          if (message.choice.as === "no_money_moved") {
+            ended += 1;
+          }
         }
       }
 
@@ -369,12 +405,21 @@ async function explore(
         ...life.told,
       ]);
 
-      return { orders, settled };
+      return { orders, settled, ended };
     });
   } finally {
     await db.end();
   }
 }
+
+const stillListed = z.object({
+  listed: z.array(z.tuple([z.string(), z.string()])).nullable(),
+});
+
+const subsets = (told: readonly string[]) =>
+  Array.from({ length: 2 ** told.length }, (_, mask) =>
+    told.filter((_step, index) => Math.floor(mask / 2 ** index) % 2),
+  );
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -390,7 +435,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await setup.connect();
-      found = await organizations(setup, cases.length);
+      found = await organizations(setup, cases.length + stopping.length);
     });
 
     afterAll(() => endClean(setup));
@@ -421,6 +466,66 @@ describe.skipIf(!ADMIN_URL)(
         expect(wrong, JSON.stringify(wrong.slice(0, 2), null, 1)).toHaveLength(
           0,
         );
+      },
+      180_000,
+    );
+
+    it.concurrent.each(
+      stopping.map((life, place) => ({
+        life,
+        place: cases.length + place,
+        ...life,
+      })),
+    )(
+      "$name: Core ends as if only the messages still listed had come, in some order",
+      async ({ life, place }) => {
+        const organization = found[place];
+
+        if (!organization) {
+          throw new Error("No organization for this case");
+        }
+
+        const without = new Map<string, Ends>();
+
+        for (const told of subsets(life.told)) {
+          const { orders } = await explore(
+            organization,
+            { ...life, told },
+            "never",
+          );
+
+          without.set(told.join(","), orders);
+        }
+
+        const withIt = await explore(organization, life, life.settling);
+        const newest = life.told.at(-1) ?? "";
+        const isEnd = newest === "failed" || newest === "won";
+
+        expect(withIt.ended).toBeGreaterThan(0);
+
+        const all = [...withIt.orders].flatMap(([order, results]) =>
+          [...results].map((end) => {
+            const { listed } = stillListed.parse(JSON.parse(end));
+            const left = new Set((listed ?? []).map(([told]) => told));
+            const told = life.told.filter((step) => left.has(step));
+
+            const instead = [
+              ...(without.get(told.join(","))?.values() ?? []),
+            ].flatMap((others) => [...others]);
+
+            return { order, end, instead, left };
+          }),
+        );
+
+        const wrong = all.filter(
+          ({ end, instead, left }) =>
+            !instead.includes(end) || (!isEnd && !left.has(newest)),
+        );
+
+        expect(wrong, JSON.stringify(wrong.slice(0, 2), null, 1)).toHaveLength(
+          0,
+        );
+        expect(all.some(({ left }) => left.size === 0)).toBe(isEnd);
       },
       180_000,
     );
