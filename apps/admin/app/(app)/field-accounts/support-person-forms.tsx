@@ -213,7 +213,7 @@ function FormShell<Name extends string>({
         <Button
           type="submit"
           aria-disabled={save.isPending}
-          className="aria-disabled:cursor-default aria-disabled:opacity-50"
+          data-disabled={save.isPending ? "" : undefined}
         >
           {save.isPending ? "Saving…" : submitText}
         </Button>

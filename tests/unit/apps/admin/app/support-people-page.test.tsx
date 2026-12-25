@@ -613,11 +613,13 @@ describe("AL-1137: who takes part and who may look", () => {
     expect(again.textContent).toBe("Saving…");
     expect(again.getAttribute("aria-disabled")).toBe("true");
     expect(again.hasAttribute("disabled")).toBe(false);
+    expect(again.hasAttribute("data-disabled")).toBe(true);
     fireEvent.click(again);
     expect(sent).toHaveLength(1);
     reading.resolve(Response.json(peoplePage()));
     await panel.findByText("Confirm your identity to continue.");
     await waitFor(() => expect(again.textContent).toBe("Save"));
+    expect(again.hasAttribute("data-disabled")).toBe(false);
     expect(document.activeElement).toBe(password);
 
     fireEvent.change(password, { target: { value: "a phrase" } });
