@@ -1,4 +1,4 @@
--- Rollback of 20270357368000_al2671_donor_gift_not_dated.sql: puts
+-- Rollback of 20270357364354_al2671_donor_gift_not_dated.sql: puts
 -- public.donor_portal_gift_page back as it was before it.
 --
 -- Roll it back in either order with the application: each release works with
