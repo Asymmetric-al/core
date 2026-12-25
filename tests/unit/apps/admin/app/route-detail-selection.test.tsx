@@ -292,6 +292,8 @@ function renderRecords(selection: CrmSelection) {
   const records = {
     ...grid,
     hasIncompleteRows: false as const,
+    dataUpdatedAt: 0,
+    listKey: "list",
     isError: false,
     hasMore: false,
     isFetchingMore: false,

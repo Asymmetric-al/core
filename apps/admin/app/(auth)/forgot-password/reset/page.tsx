@@ -4,7 +4,7 @@ import { ResetPasswordScreen } from "@asym/ui/components/auth/ResetPasswordScree
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Choose a new password",
+  title: "Reset your password",
   description: "Finish resetting your Mission Control password.",
 };
 
