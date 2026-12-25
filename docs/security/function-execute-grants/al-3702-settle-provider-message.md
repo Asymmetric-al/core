@@ -1,0 +1,16 @@
+## AL-3702 a person settles a stopped refund or dispute message
+
+| Function                                                                                          | Security | EXECUTE grantees (exact)           |
+| ------------------------------------------------------------------------------------------------- | -------- | ---------------------------------- |
+| `private.decide_provider_message(tenant_guard.command_context, uuid, integer, text, text, jsonb)` | INVOKER  | `postgres` (owner), `tenant_guard` |
+| `private.payment_known_to_core(uuid, text, boolean, text)`                                        | INVOKER  | `postgres` (owner)                 |
+| `private.provider_message_stopped(public.stripe_connect_events)`                                  | INVOKER  | `postgres` (owner), `tenant_guard` |
+| `private.refund_message_cause(public.stripe_connect_events, uuid, jsonb)`                         | INVOKER  | `postgres` (owner)                 |
+| `private.stopped_provider_message(uuid, uuid)`                                                    | DEFINER  | `postgres` (owner), `tenant_guard` |
+| `private.stopped_provider_messages(uuid, timestamptz, uuid, integer)`                             | INVOKER  | `postgres` (owner), `tenant_guard` |
+
+Migration `20270357387000_al3702_settle_provider_message.sql` lets staff who hold `contributions.use_provider_actions` act on a refund or dispute message of the payment provider that Giving stopped on. The list of parked payments shows the message, and `tenant_guard.resolve_parked_provider_work` takes a decision on it: try it again, say that it is the refund the gift already shows, or end it without a change to the gift. `tenant_guard` gains `UPDATE (stripe_refund_ids)` on `public.donations`, for the second one only.
+
+`private.stopped_provider_message` runs as its owner because `tenant_guard` does not see gifts in the older format, and a payment of such a gift must not pass as one from outside Core. It refuses an organization other than the one the command entered. The list and the command both use its answer, so the command never accepts a decision the list would not offer. It answers what the message says, what Core holds of the same refund or dispute, and whether it may be ended. A message that says money left while Core does not hold it can't be ended.
+
+`tenant_guard.resolve_parked_provider_work`, `private.parked_work_page`, `private.reviewed_open_dispute_events`, `private.unposted_refund_cash` and `private.retry_identified_refunds` are replaced. Each keeps its signature, owner, grants and search path.
