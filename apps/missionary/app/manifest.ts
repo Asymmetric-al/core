@@ -5,9 +5,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: `${siteConfig.name} Missionary Dashboard`,
+    name: `${siteConfig.name} Missionary Workspace`,
     short_name: "Missionary",
-    description: "Missionary dashboard for managing your mission work",
+    description: "Missionary Workspace for managing your mission work",
     start_url: withAppBasePath("/"),
     scope: withAppBasePath("/"),
     display: "browser",
