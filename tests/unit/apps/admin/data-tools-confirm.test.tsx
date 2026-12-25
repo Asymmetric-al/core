@@ -370,13 +370,17 @@ describe("#2571 when the page behind a press changed", () => {
         }),
       );
 
-      return answer({ ...saved(8), started: false });
+      return answer({ ...saved(8), started: true });
     });
     await openReview(server);
     await press(button("Add 2 people"));
     await pass(1500);
 
     expect(screen.getByText(notice)).toBeDefined();
+    expect(
+      screen.getAllByText("This import is confirmed.").length,
+    ).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain("need a new check");
     expect(server.spoken).toContain("Waiting to start. 0 of 2 rows finished.");
     expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
   });

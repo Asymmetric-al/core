@@ -140,7 +140,7 @@ export function Results({ view }: { view: ImportAnswer }) {
   const isStopped = status.code === "stopped";
 
   const spoken = isStopped
-    ? `${status.label}.`
+    ? `${status.label}. ${notice ?? ""}`.trim()
     : `${status.label}. ${progress}.`;
 
   const announced = useRef("");

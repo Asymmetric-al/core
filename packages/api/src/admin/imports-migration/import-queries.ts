@@ -120,15 +120,36 @@ export type CheckView =
       readonly nextStep: string;
     };
 
-function noticeOf({ status, stopped }: ImportRecord): string | undefined {
+function nextStepOf(
+  code: OutcomeCode,
+  hasOwnWords: boolean,
+  mayPrepare: boolean,
+): string {
+  if (!mayPrepare) {
+    return NOT_STARTED_WORDS.askForNew;
+  }
+
+  if (code === "file_not_safe") {
+    return NOT_STARTED_WORDS.otherFile;
+  }
+
+  return hasOwnWords ? NOT_STARTED_WORDS.nextStep : OUTCOMES[code].nextStep;
+}
+
+function noticeOf(
+  { status, stopped }: ImportRecord,
+  mayPrepare: boolean,
+): string | undefined {
   if (stopped !== undefined) {
     const { reason, nextStep } = OUTCOMES[stopped];
 
     if (status === "stopped") {
-      const own: Partial<Record<OutcomeCode, string>> =
+      const words: Partial<Record<OutcomeCode, string>> =
         NOT_STARTED_WORDS.happened;
 
-      return `${own[stopped] ?? reason} ${NOT_STARTED_WORDS.nothingAdded} ${NOT_STARTED_WORDS.nextStep}`;
+      const own = words[stopped];
+
+      return `${own ?? reason} ${NOT_STARTED_WORDS.nothingAdded} ${nextStepOf(stopped, own !== undefined, mayPrepare)}`;
     }
 
     return `${reason} ${nextStep}`;
@@ -776,7 +797,7 @@ export function createImportQueries({
         notice:
           record.status === "waiting_to_start"
             ? `${await whyWaiting(caller, record, found.waits_for, found.time_zone)} ${IMPORT_WORDS.canLeave}`
-            : noticeOf(record),
+            : noticeOf(record, prepare.isHeld),
         prepared: prepare.isHeld
           ? {
               hasFile: record.file !== undefined,

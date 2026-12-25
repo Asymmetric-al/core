@@ -519,7 +519,7 @@ describe("#2571 an import that waits for its turn", () => {
 
     expect(screen.getByText(NOT_STARTED)).toBeDefined();
     expect(document.body.textContent).not.toContain("rows finished");
-    expect(spoken).toEqual(["Stopped."]);
+    expect(spoken).toEqual([`Stopped. ${NOT_STARTED}`]);
 
     const before = timesAsked("GET");
     await pass(30_000);

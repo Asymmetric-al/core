@@ -129,29 +129,30 @@ export const CHECK_STOPPED_WORDS = {
   },
 } as const;
 
+const CHECKED_AGAIN =
+  "It starts by itself if its check is less than a day old. Otherwise you need to start a new import.";
+
 export const WAITING_WORDS = {
-  kindOff:
-    "This kind of import is switched off for your ministry. This import starts by itself when it's switched on again.",
-  kindUnreadable:
-    "We can't check right now if this kind of import is switched on. This import starts by itself when we can.",
-  switchPause:
-    "Imports are paused while your ministry moves to Asym. This import starts by itself afterwards.",
+  kindOff: `This kind of import is switched off for your ministry. When it's switched on again, we check this import once more. ${CHECKED_AGAIN}`,
+  kindUnreadable: `We can't check right now if this kind of import is switched on. When we can, we check this import once more. ${CHECKED_AGAIN}`,
+  switchPause: `Imports are paused while your ministry moves to Asym. When imports go on again, we check this import once more. ${CHECKED_AGAIN}`,
   afterAnother: "Waiting to start, after another import.",
-  rightsUnreadable:
-    "We can't check right now if the person who confirmed this import still has permission. It starts by itself when we can.",
-  soon: "This import starts by itself in a few minutes.",
+  rightsUnreadable: `We can't check right now if the person who confirmed this import still has permission. When we can, we check this import once more. ${CHECKED_AGAIN}`,
+  soon: "This import starts by itself when its turn comes.",
 } as const;
 
 export const NOT_STARTED_WORDS = {
   happened: {
     authority_lost:
-      "The person who confirmed this import no longer has permission.",
+      "This import could no longer be started with the permission it was confirmed with.",
     changed_elsewhere: "The file or its columns changed after Confirm.",
     check_out_of_date:
       "The check of these rows was out of date when this import could start.",
   },
   nothingAdded: "Nothing was added.",
   nextStep: "Start a new import with your file.",
+  otherFile: "Start a new import with another file.",
+  askForNew: "Ask a person who prepares imports to start a new one.",
 } as const;
 
 export const REFUSAL_WORDS: Readonly<
