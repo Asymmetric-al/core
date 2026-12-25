@@ -856,6 +856,34 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     ]);
   });
 
+  it("keeps the problem summary mounted while rules load for a typed amount, and hides the tick prompt when loading fails or is blocked", async () => {
+    server.start = withNative;
+    const view = show();
+    await confirmButton(view);
+    choose(view, /yearly rate discounts/u, "A yearly rate");
+    fireEvent.click(await confirmButton(view));
+    const summary = await view.findByRole("alert");
+    fireEvent.change(view.getByLabelText("Percent a year"), {
+      target: { value: "4.25" },
+    });
+    expect(view.getByText("Loading the rules…")).toBeTruthy();
+    expect(view.getByRole("alert")).toBe(summary);
+    expect(view.getByRole("link", { name: /Tick the box/u })).toBeTruthy();
+    await view.findByText("The rules you’re confirming");
+    expect(view.getByRole("alert")).toBe(summary);
+
+    server.blocked = true;
+    choose(view, /show refunds/u, "On a line of their own");
+    await view.findByText(/Accounting works with one legal entity for now/u);
+    expect(view.queryAllByText(/Tick the box/u)).toEqual([]);
+
+    server.blocked = false;
+    server.readable = false;
+    choose(view, /disputes you lose/u, "On a line of their own");
+    await view.findByRole("button", { name: "Try again" });
+    expect(view.queryAllByText(/Tick the box/u)).toEqual([]);
+  });
+
   it("clears the acceptance when an answer about books kept in Asym changes", async () => {
     server.start = withNative;
     const view = show();

@@ -315,7 +315,10 @@ export function GiftRulesForm({
     {
       id: `${id}-accepted`,
       message:
-        shown && !accepted ? "Tick the box to confirm the rules." : undefined,
+        (shown !== null || (choices !== null && notLoaded === undefined)) &&
+        !accepted
+          ? "Tick the box to confirm the rules."
+          : undefined,
     },
   ];
 
