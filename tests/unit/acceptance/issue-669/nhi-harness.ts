@@ -42,7 +42,7 @@ export const forward = () => transactionBody(migrationText());
 
 export const backward = () => transactionBody(readFileSync(ROLLBACK, "utf-8"));
 
-const LIVE_AGENT = "20270357397000_al2311_live_agent.sql";
+const LIVE_AGENT = "20270357364365_al2311_live_agent.sql";
 
 export const liveAgentForward = () =>
   transactionBody(readFileSync(`supabase/migrations/${LIVE_AGENT}`, "utf-8"));

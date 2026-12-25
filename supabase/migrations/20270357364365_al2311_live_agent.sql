@@ -30,7 +30,7 @@
 -- Recovery. A second run stops at CREATE POLICY (42710) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regprocedure('tenant_guard.lock_live_agent(uuid,uuid,uuid,bigint,text)') IS NOT NULL;
--- Down: rollback_20270357397000_al2311_live_agent.sql.
+-- Down: rollback_20270357364365_al2311_live_agent.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

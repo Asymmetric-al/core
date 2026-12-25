@@ -251,4 +251,4 @@ It proves authority and not the credential. The caller must have proved the cred
 - `packages/auth/middleware.ts`
 - `packages/auth/principal/` (the resolver; `packages/api/src/principal/` re-exports it), `supabase/migrations/20261025120700_current_user_assignments_rpc.sql` and `supabase/migrations/20261117160000_membership_lifecycle_and_tenant_admin_flag.sql`
 - `packages/auth/capabilities/` and `supabase/migrations/20261117160100_assignment_capability_function.sql`
-- `packages/api/src/principal/service-account.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql` and `supabase/migrations/20270357397000_al2311_live_agent.sql`
+- `packages/api/src/principal/service-account.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql` and `supabase/migrations/20270357364365_al2311_live_agent.sql`

@@ -1,4 +1,4 @@
--- Rollback of 20270357397000_al2311_live_agent.sql. Operator use only; the migration runner
+-- Rollback of 20270357364365_al2311_live_agent.sql. Operator use only; the migration runner
 -- never applies it. Run it before the rollback of 20270357363150_al2310_service_accounts.sql,
 -- and only while no command calls tenant_guard.lock_live_agent. It changes no row, so it
 -- also runs while an agent exists.

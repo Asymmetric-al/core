@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-2311 (20270357397000): tenant_guard.lock_live_agent proves that an agent may use one right now. It is a postgres-owned SECURITY INVOKER function with an empty search path. It proves the owner through lock_live_assignment, takes the agent's row FOR SHARE and reads the agent's grant, so the guard gains SELECT on the two service account tables, and UPDATE of updated_at on authz.service_accounts because a row lock needs an update privilege on one column. Both tables are behind tenant_guard_isolation, and the guard writes to neither."
+    "AL-2311 (20270357364365): tenant_guard.lock_live_agent proves that an agent may use one right now. It is a postgres-owned SECURITY INVOKER function with an empty search path. It proves the owner through lock_live_assignment, takes the agent's row FOR SHARE and reads the agent's grant, so the guard gains SELECT on the two service account tables, and UPDATE of updated_at on authz.service_accounts because a row lock needs an update privilege on one column. Both tables are behind tenant_guard_isolation, and the guard writes to neither."
   ],
   "entries": [
     "tenant_guard.lock_live_agent(uuid,uuid,uuid,bigint,text) EXECUTE"
