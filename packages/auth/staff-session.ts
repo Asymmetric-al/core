@@ -41,8 +41,12 @@ export type ActiveStaffSession = {
 };
 
 export type StaffSessionState =
-  | { state: "expired" | "forbidden" | "unrestricted" | "unavailable" }
+  | { state: "expired"; reason?: "time_limit" }
+  | { state: "forbidden" | "unrestricted" | "unavailable" }
   | ActiveStaffSession;
+
+export const endedByTimeLimit = (session: StaffSessionState): boolean =>
+  session.state === "expired" && session.reason === "time_limit";
 
 export function isActivitySignal(request: Request, pathname: string): boolean {
   if (request.method !== "POST" || pathname !== STAFF_ACTIVITY_PATH) {
@@ -108,11 +112,13 @@ export async function readStaffSession(
       return { state: "unavailable" };
     }
 
-    if (
-      data.state === "expired" ||
-      data.state === "forbidden" ||
-      data.state === "unrestricted"
-    ) {
+    if (data.state === "expired") {
+      return "reason" in data && data.reason === "time_limit"
+        ? { state: "expired", reason: "time_limit" }
+        : { state: "expired" };
+    }
+
+    if (data.state === "forbidden" || data.state === "unrestricted") {
       return { state: data.state };
     }
 
@@ -242,7 +248,10 @@ export async function staffSessionRefusal(
   if (options.endSession) {
     const carried = request.cookies.getAll();
 
-    const marker = await sessionEndCookies(options.policy, "expired", carried);
+    const marker = endedByTimeLimit(decision)
+      ? await sessionEndCookies(options.policy, "expired", carried)
+      : [];
+
     const leavesThemToThePage = options.api && marker.length > 0;
 
     const writes = leavesThemToThePage

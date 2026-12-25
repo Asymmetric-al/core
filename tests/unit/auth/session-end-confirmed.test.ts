@@ -559,7 +559,8 @@ describe.each(SURFACES)(
     );
 
     it("still tells a staff page that Core's own time limit ended its session", async () => {
-      database.staffSession = () => Response.json({ state: "expired" });
+      database.staffSession = () =>
+        Response.json({ state: "expired", reason: "time_limit" });
       database.neverStaff = () => Response.json(false);
 
       const answer = await open(

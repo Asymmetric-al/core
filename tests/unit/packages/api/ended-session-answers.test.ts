@@ -14,8 +14,10 @@ import {
 import { z } from "zod";
 
 import { getAuthContext, scopeRefusedHeaders } from "@asym/auth/context";
+import { createAuthMiddleware } from "@asym/auth/middleware";
 
 import { createAuthRequests } from "../../auth/next-auth-request";
+import { POST as reportActivity } from "../../../../packages/api/src/auth/activity";
 import { GET as readAssignment } from "../../../../packages/api/src/auth/assignment";
 import { GET as readNotes } from "../../../../packages/api/src/admin/crm/notes";
 import { GET as readMemberCare } from "../../../../packages/api/src/admin/member-care/dashboard";
@@ -62,6 +64,8 @@ const ACTIVE = {
   session_id: "00000000-0000-4000-8000-0000000000f1",
 };
 
+const LIMIT_REACHED = { state: "expired", reason: "time_limit" };
+
 const PAGE_HEADERS = {
   host: "admin.asymmetric.al",
   "x-asym-role-class": "staff",
@@ -72,7 +76,7 @@ const PAGE_HEADERS = {
 const database = {
   person: PERSON,
   rows: [] as ReturnType<typeof row>[],
-  staffSession: { state: "expired" } as Record<string, string> | null,
+  staffSession: LIMIT_REACHED as Record<string, string> | null,
 };
 
 const checkSchema = z.strictObject({
@@ -109,6 +113,10 @@ async function answer(input: RequestInfo | URL, init?: RequestInit) {
       return database.staffSession
         ? Response.json(database.staffSession)
         : Response.json({ message: "down" }, { status: 500 });
+    }
+
+    case "/auth/v1/logout": {
+      return new Response(null, { status: 204 });
     }
 
     default: {
@@ -185,7 +193,7 @@ const scopeRefused = (reason: string) => ({
 beforeEach(() => {
   database.person = PERSON;
   database.rows = [];
-  database.staffSession = { state: "expired" };
+  database.staffSession = LIMIT_REACHED;
   asked.length = 0;
   vi.stubGlobal("fetch", answer);
 
@@ -269,6 +277,77 @@ describe.each(ROUTES)(
       await expect(toldBy(await ask(route))).resolves.toEqual(
         scopeRefused("not_owned_or_inactive"),
       );
+    });
+  },
+);
+
+const gate = createAuthMiddleware({
+  roleClass: "staff",
+  tenantAddress: true,
+  protectedRoutePrefixes: ["/"],
+  authRoutes: ["/login"],
+  webStudio: { readCookie: async () => ({ kind: "absent" }) },
+});
+
+const throughTheProxy = (path: string) =>
+  gate(
+    new NextRequest(`https://admin.asymmetric.al${path}`, {
+      headers: { ...PAGE_HEADERS, cookie: sessionCookie() },
+    }),
+  );
+
+function refusedByTheRoute(path: string, route: Route) {
+  return async (ended: Record<string, string>) => {
+    database.staffSession = ACTIVE;
+    const admitted = await throughTheProxy(path);
+    expect(admitted.headers.get("x-middleware-next")).toBe("1");
+    database.staffSession = ended;
+
+    return await ask(route);
+  };
+}
+
+describe.each([
+  [
+    "the activity report",
+    refusedByTheRoute("/api/auth/activity", reportActivity),
+  ],
+  ["the assignment read", refusedByTheRoute("/api/assignment", readAssignment)],
+  ["a CRM read", refusedByTheRoute("/api/admin/crm/notes", readNotes)],
+  [
+    "the proxy, once the provider has confirmed the session",
+    async (ended: Record<string, string>) => {
+      database.staffSession = ended;
+
+      return await throughTheProxy("/api/admin/crm/notes");
+    },
+  ],
+])(
+  "%s, when the staff session ends just before its own check (AL-2671, FR-193)",
+  (_name, refusedAfter) => {
+    const markersIn = (response: Response) =>
+      response.headers
+        .getSetCookie()
+        .filter((line) => line.includes("asym-session-end="));
+
+    it("keeps what was typed when Core's own time limit ended it", async () => {
+      const response = await refusedAfter(LIMIT_REACHED);
+
+      expect(response.status).toBe(401);
+      expect(markersIn(response)).toEqual([expect.stringMatching(MARKER)]);
+    });
+
+    it.each([
+      ["it was revoked", { state: "expired" }],
+      [
+        "the answer names another reason",
+        { state: "expired", reason: "revoked" },
+      ],
+    ])("keeps nothing when %s", async (_label, ended) => {
+      const response = await refusedAfter(ended);
+
+      expect(response.status).toBe(401);
+      expect(markersIn(response)).toEqual([]);
     });
   },
 );
