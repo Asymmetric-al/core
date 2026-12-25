@@ -21,7 +21,7 @@ This document defines the responsive design standards for the Asymmetric.al plat
 | 2xl  | 1536px+ | Large desktops                   |
 
 ```tsx
-import { BREAKPOINTS } from "@/lib/responsive";
+// packages/lib/responsive.ts, read through the hooks in @asym/lib/hooks/use-mobile
 // BREAKPOINTS = { sm: 640, md: 768, lg: 1024, xl: 1280, '2xl': 1536 }
 ```
 
@@ -31,11 +31,9 @@ The system uses CSS custom properties that automatically adjust at each breakpoi
 
 ```css
 /* Spacing automatically scales with breakpoint */
---gap-xs    /* 4px → 8px */
 --gap-sm    /* 8px → 12px */
 --gap-md    /* 12px → 20px */
 --gap-lg    /* 16px → 24px */
---gap-xl    /* 24px → 32px */
 
 /* Section and container spacing */
 --section-gap      /* 16px → 24px → 32px */
@@ -249,5 +247,5 @@ When implementing responsive designs:
 ## Files Reference
 
 - `src/app/globals.css` - CSS variables and utility classes
-- `src/lib/responsive.ts` - TypeScript constants and utilities
+- `packages/lib/responsive.ts` - Breakpoint widths and `getBreakpoint`
 - `src/hooks/use-mobile.ts` - React hooks for responsive behavior

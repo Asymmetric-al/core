@@ -1042,24 +1042,24 @@ describe("a Vitest case that every CI run skips is reported (AL-3618)", () => {
   const SUITE =
     "tests/unit/acceptance/issue-1/gifts.realstack.acceptance.test.ts";
 
-  const jobs = `${workflow("bun run test:acceptance")}  migrate:\n    steps:\n      - env:\n          GIFTS_DATABASE_URL: local\n        run: bun x vitest run tests/unit/acceptance/issue-[0-9]/*.realstack.acceptance.test.ts\n`;
+  const jobs = `${workflow("bun run test:acceptance")}  database:\n    steps:\n      - env:\n          GIFTS_DATABASE_URL: local\n        run: bun x vitest run tests/unit/acceptance/issue-[0-9]/*.realstack.acceptance.test.ts\n`;
 
   const harness = {
     "tests/unit/acceptance/issue-1/harness.ts":
-      'export const URL = process.env.GIFTS_DATABASE_URL ?? "";\nexport const IN_MIGRATE = process.env.GITHUB_JOB === "migrate";',
+      'export const URL = process.env.GIFTS_DATABASE_URL ?? "";\nexport const IN_DATABASE_JOB = process.env.GITHUB_JOB === "database";',
   };
 
   const suite = (body: string) => ({
     ...harness,
     ".github/workflows/ci.yml": jobs,
-    [SUITE]: `import { IN_MIGRATE, URL } from "./harness";\n${body}`,
+    [SUITE]: `import { IN_DATABASE_JOB, URL } from "./harness";\n${body}`,
   });
 
   it("leaves a database suite and its guard alone: the database job runs the one, and the other fails there when the database is missing", () => {
     expect(
       skipsOf(
         suite(
-          'test.runIf(IN_MIGRATE && !URL)("has its database", run);\ndescribe.skipIf(!URL)("gifts", () => {\n  it("saves", run);\n});',
+          'test.runIf(IN_DATABASE_JOB && !URL)("has its database", run);\ndescribe.skipIf(!URL)("gifts", () => {\n  it("saves", run);\n});',
         ),
       ),
     ).toEqual([]);

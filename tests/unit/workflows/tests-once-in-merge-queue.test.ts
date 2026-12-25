@@ -42,6 +42,7 @@ const LONG_TESTS = {
     "migrate-program-1",
     "migrate-program-2",
     "migrate-program-3",
+    "migrate-program-4",
     "smoke",
     "test-e2e-smoke",
     "test-e2e",

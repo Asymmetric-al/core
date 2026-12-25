@@ -51,6 +51,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
+import { useSessionReadFailure } from "./session-read-failure";
 import { listMissionaryTaskPartners } from "./task-api";
 import { createInitialTaskFormValues } from "./task-form-model";
 import { TaskPartnerSelect } from "./task-partner-select";
@@ -379,6 +380,7 @@ function DonorSelectorField({
   selectedPartner,
   form,
   loadingDonors,
+  donorsFailed,
   onDonorSearchOpenChange,
 }: {
   donorSearchOpen: boolean;
@@ -386,6 +388,7 @@ function DonorSelectorField({
   selectedPartner?: TaskPartner | null;
   form: MissionaryTaskFormApi;
   loadingDonors: boolean;
+  donorsFailed: boolean;
   onDonorSearchOpenChange: (open: boolean) => void;
 }) {
   return (
@@ -396,6 +399,7 @@ function DonorSelectorField({
           selectedPartner={selectedPartner}
           value={field.state.value}
           loading={loadingDonors}
+          failed={donorsFailed}
           onChange={field.handleChange}
           onBlur={field.handleBlur}
           open={donorSearchOpen}
@@ -515,7 +519,7 @@ export function TaskDialog({
   onOpenChange: controlledOnOpenChange,
   finalFocus,
 }: TaskDialogProps) {
-  const { profile } = useAuth();
+  const { profile, loading, readFailed } = useAuth();
 
   const [internalOpen, setInternalOpen] = React.useState(false);
   const isControlled = controlledOpen !== undefined;
@@ -540,17 +544,37 @@ export function TaskDialog({
 
   const [readForOpen, setReadForOpen] = React.useState(open);
 
+  const [donorSearchOpen, setDonorSearchOpen] = React.useState(false);
+
   if (readForOpen !== open) {
     setReadForOpen(open);
+    setDonorSearchOpen(false);
     forgetNewest();
 
     if (open) {
+      setDonors([]);
       setPartnersRead("pending");
     }
   }
 
-  const [donorSearchOpen, setDonorSearchOpen] = React.useState(false);
   const formRef = React.useRef<HTMLFormElement>(null);
+
+  const sessionRetryLanding = React.useCallback(
+    () =>
+      formRef.current?.querySelector<HTMLElement>(
+        '[aria-invalid="true"], button[type="submit"]:enabled',
+      ) ??
+      formRef.current?.querySelector("input") ??
+      null,
+    [],
+  );
+
+  const sessionFailure = useSessionReadFailure(
+    open && readFailed,
+    "your session",
+    sessionRetryLanding,
+  );
+
   const notSetUpRef = React.useRef(onNotSetUp);
   React.useEffect(() => {
     notSetUpRef.current = onNotSetUp;
@@ -582,6 +606,14 @@ export function TaskDialog({
     [task, defaultDonorId, initialStatus],
   );
 
+  const sessionReady = !loading && !readFailed && Boolean(profile?.id);
+  const canSave = open && sessionReady;
+
+  if (!sessionReady && (partnersRead !== "pending" || donors.length > 0)) {
+    setDonors([]);
+    setPartnersRead("pending");
+  }
+
   const form = useMissionaryTaskForm({
     task,
     defaultDonorId,
@@ -594,12 +626,14 @@ export function TaskDialog({
     onFoundSaved: setFoundSaved,
     onSaved: forgetNewest,
     attemptRef,
-    profileId: profile?.id,
+    canSave,
     setOpen,
   });
 
-  const wantsPartners =
-    open && Boolean(profile?.id) && partnersRead === "pending";
+  const wantsPartners = canSave && partnersRead === "pending";
+
+  const partnersBlocked =
+    partnersRead === "pending" && !loading && !sessionReady;
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -621,6 +655,7 @@ export function TaskDialog({
           }
 
           if (isWorkerRecordNotSetUpError(error) && notSetUpRef.current) {
+            setPartnersRead("failed");
             notSetUpRef.current();
 
             return;
@@ -710,6 +745,11 @@ export function TaskDialog({
           onSubmit={(event) => {
             event.preventDefault();
             event.stopPropagation();
+
+            if (!canSave) {
+              return;
+            }
+
             form.handleSubmit().catch(logTaskSubmitError);
           }}
         >
@@ -734,13 +774,16 @@ export function TaskDialog({
 
             <DonorSelectorField
               donorSearchOpen={donorSearchOpen}
-              donors={donors}
+              donors={
+                partnersRead === "failed" || partnersBlocked ? [] : donors
+              }
               selectedPartner={task?.donor}
               form={form}
-              loadingDonors={partnersRead === "pending"}
+              loadingDonors={partnersRead === "pending" && !partnersBlocked}
+              donorsFailed={partnersRead === "failed" || partnersBlocked}
               onDonorSearchOpenChange={setDonorSearchOpen}
             />
-            {partnersRead === "failed" ? (
+            {sessionReady && partnersRead === "failed" ? (
               <div className="flex flex-wrap items-center gap-2">
                 <p role="alert" className="text-sm text-destructive">
                   Couldn’t load your partners.
@@ -761,6 +804,16 @@ export function TaskDialog({
               cut={task?.description_cut === true}
             />
 
+            {sessionReady
+              ? null
+              : (sessionFailure ?? (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {loading
+                      ? "Checking your session…"
+                      : "Your tasks are unavailable in this account."}
+                  </p>
+                ))}
+
             {changedTo ? <ChangedMeanwhile onShowNewest={showNewest} /> : null}
 
             <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
@@ -776,7 +829,7 @@ export function TaskDialog({
               >
                 {({ canSubmit, isSubmitting }) => (
                   <TaskSaveButton
-                    canSubmit={canSubmit}
+                    canSubmit={canSave && canSubmit}
                     isSubmitting={isSubmitting}
                     isEditing={isEditing}
                     formRef={formRef}

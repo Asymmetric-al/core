@@ -866,8 +866,7 @@ export async function buildInventory() {
       "compiled-elsewhere": "In a program another gate compiles.",
       "negative-fixture": "In a program that is meant to fail.",
       evidence: "In a documentation evidence program no gate compiles.",
-      "lint-context":
-        "In the central typed lint context only: the native Codex setup tests.",
+      "lint-context": "In the central typed lint context only.",
       none: "In no program; `kind` names why.",
     },
     kinds: Object.fromEntries(
