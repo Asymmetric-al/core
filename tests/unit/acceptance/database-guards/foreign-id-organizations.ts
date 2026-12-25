@@ -712,6 +712,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       planned: "new",
       content: JSON.stringify({ ordinal: 1, disposition: "proposed" }),
     }),
+    "public.imports_migration_sweep_findings": ({ rows }) => ({
+      ...runEvidence,
+      run_id: rows.get("public.imports_migration_sweep_runs")?.id,
+      source: "imports",
+      artifact_class: "run_staging",
+      answer: "no_longer_due",
+    }),
+    "public.imports_migration_sweep_runs": () => ({
+      ...runEvidence,
+      sweep_cadence: "daily",
+      from_place: 1,
+      to_place: 1,
+    }),
     "public.imports_migration_switch_changes": ({ marker, operator }) => ({
       ...runEvidence,
       target: `${marker.toLowerCase()}_import`,

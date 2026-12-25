@@ -7,6 +7,7 @@ import { recoverStaleChunks } from "../chunk-recovery";
 import { WORKFLOW_CHUNK_EVENT } from "../events";
 import { inngest } from "../inngest/client";
 import { runDispatchRecoveryScan } from "../recovery";
+import { requestImportSweeps } from "../sweep-requests";
 
 function workflowClient(errorPrefix: string) {
   return requireWorkflowAdminClient(errorPrefix);
@@ -47,6 +48,7 @@ export function createDispatchRecoveryScan({
   scan = runDispatchRecoveryScan,
   sweep = sweepAgedPendingContributionRefunds,
   recoverChunks = recoverStaleChunks,
+  requestSweeps = requestImportSweeps,
 } = {}) {
   return inngest.createFunction(
     {
@@ -62,11 +64,16 @@ export function createDispatchRecoveryScan({
         try {
           const client = requireClient("workflow_recovery");
 
-          const [dispatch, chunks, refunds] = await Promise.all([
+          const [dispatch, chunks, refunds, sweeps] = await Promise.all([
             settleRecovery(client, scan),
             settleRecovery(client, recoverChunks),
             sweep({ supabaseAdmin: client }),
+            settleRecovery(client, requestSweeps),
           ]);
+
+          if (!sweeps.ok || sweeps.value.failed > 0) {
+            console.error("[imports-migration] sweep_request_failed");
+          }
 
           if (!dispatch.ok) {
             throw dispatch.error;

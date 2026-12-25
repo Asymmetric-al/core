@@ -67,6 +67,12 @@ export const OUTCOMES = {
     reason: "Some gates have no recorded evidence.",
     nextStep: "Record the evidence for each gate named here.",
   },
+  report_only_run_needed: {
+    status: 409,
+    reason:
+      "No finished report-only run covers this class with the present rules.",
+    nextStep: "Leave the class in report-only until a run has finished.",
+  },
   import_reversal_needed: {
     status: 409,
     reason: "Import reversal is switched off for this ministry.",

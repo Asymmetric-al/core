@@ -1,0 +1,296 @@
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+
+import * as pg from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
+import { z } from "zod";
+
+import { asService } from "../issue-2547/database-world";
+import { claimArgs, dataOf } from "../issue-2547/harness";
+import { stage, toReview, turnOn } from "../issue-2557/harness";
+import { peopleFile } from "../issue-2557/job-scenarios";
+import {
+  committedRows,
+  realWorld,
+  removeWorld,
+} from "../issue-2557/real-world";
+import type { RealWorld } from "../issue-2557/real-world";
+import {
+  age,
+  countOf,
+  finishedImport,
+  logOf,
+  requestSweeps,
+  T,
+} from "./sweep-world";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const REPORTS = T("sweep_class_reports");
+
+describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const other = new pg.Client({ connectionString: ADMIN_URL });
+  const worlds: RealWorld[] = [];
+  const counted: Record<string, number>[] = [];
+
+  beforeAll(async () => {
+    await Promise.all([db.connect(), other.connect()]);
+  });
+
+  beforeEach(async () => {
+    counted.push(await committedRows(db));
+  });
+
+  afterEach(async () => {
+    await other.query("rollback");
+
+    for (const world of worlds.splice(0)) {
+      await removeWorld(db, world);
+    }
+
+    const left = await committedRows(db);
+
+    if (!isDeepStrictEqual(left, counted.at(-1))) {
+      throw new Error(`Rows were left behind: ${JSON.stringify(left)}`);
+    }
+  });
+
+  afterAll(async () => {
+    await Promise.all([db.end(), other.end()]);
+  });
+
+  const setup = async () => {
+    const world = await realWorld(db, { commits: true });
+    worlds.push(world);
+    await turnOn(world);
+
+    return world;
+  };
+
+  const setting = async (world: RealWorld, target: string, state: string) =>
+    await db.query(
+      `insert into ${T("sweep_settings")} (environment, target, revision, old_state, new_state, reason_reference, operator_id)
+       select private.imports_environment(), $1::text, coalesce(max(revision), 0) + 1,
+              case when $2::text = 'deleting' then 'report_only' else 'running' end, $2::text, 'AL-2555/test', $3
+         from ${T("sweep_settings")} where target = $1::text`,
+      [target, state, world.operatorId],
+    );
+
+  const withReports = async (work: () => Promise<void>) => {
+    const { rows } = await db.query(
+      `insert into ${REPORTS} (environment, artifact_class, rule_version)
+       select private.imports_environment(), c, private.imports_deletion_rule_version()
+         from unnest(array['import_draft', 'run_staging']::public.imports_migration_retention_class[]) c
+       on conflict do nothing returning artifact_class`,
+    );
+
+    try {
+      await work();
+    } finally {
+      await db.query("begin");
+      await db.query(`alter table ${REPORTS} disable trigger user`);
+      await db.query(
+        `delete from ${REPORTS} where artifact_class::text = any ($1::text[])`,
+        [
+          z
+            .array(z.object({ artifact_class: z.string() }))
+            .parse(rows)
+            .map((row) => row.artifact_class),
+        ],
+      );
+
+      for (const name of ["no_mutate", "no_truncate"]) {
+        await db.query(
+          `alter table ${REPORTS} enable always trigger imports_migration_sweep_class_reports_${name}`,
+        );
+      }
+
+      await db.query("commit");
+    }
+  };
+
+  const sweepOf = async (world: RealWorld) => {
+    await requestSweeps(db, 1000);
+
+    const { rows } = await db.query(
+      "select id from public.workflow_dispatch_requests where tenant_id = $1 and subject_type = 'import_sweep'",
+      [world.A],
+    );
+
+    const request = z.object({ id: z.string() }).parse(rows[0]).id;
+
+    await db.query(
+      "delete from public.workflow_dispatch_requests where subject_type = 'import_sweep' and tenant_id <> $1",
+      [world.A],
+    );
+
+    const claim = {
+      ...claimArgs(world.A, request),
+      p_chunk_size: 50,
+    };
+
+    const { fencing_token: token } = z
+      .object({ fencing_token: z.number() })
+      .parse(dataOf(await asService(db, "claim_workflow_chunk", claim)));
+
+    const anchor = { p_dispatch_request_id: request, p_fencing_token: token };
+    await asService(db, "report_import_sweep_page", anchor);
+
+    return {
+      claim,
+      deletion: (artifactId: string) => ({
+        ...anchor,
+        p_source: "imports",
+        p_artifact_id: artifactId,
+        p_piece: 1000,
+      }),
+    };
+  };
+
+  const waits = async (pending: Promise<unknown>) =>
+    await Promise.race([
+      pending.then(() => "went through"),
+      new Promise((resolve) => {
+        setTimeout(resolve, 400, "waits");
+      }),
+    ]);
+
+  it("keeps a draft that is confirmed while the sweep comes for it", async () => {
+    await withReports(async () => {
+      const world = await setup();
+      const s = stage(world);
+      const { id } = await toReview(s, peopleFile(2), 1);
+      await age(db, id, 15);
+      await setting(world, "import_draft", "deleting");
+      await setting(world, "run_staging", "deleting");
+      const { deletion } = await sweepOf(world);
+
+      await other.query("begin");
+      await other.query(
+        `select from ${T("imports")} where id = $1 for update`,
+        [id],
+      );
+      await other.query(
+        `insert into ${T("import_steps")} (tenant_id, environment, import_id, revision, operation_id, step, actor_id, retention_class)
+         select tenant_id, environment, id, revision + 1, gen_random_uuid(), 'import_confirmed', created_by, 'run_evidence'
+           from ${T("imports")} where id = $1`,
+        [id],
+      );
+
+      const deleting = asService(
+        db,
+        "delete_import_sweep_artifact",
+        deletion(id),
+      );
+
+      await expect(waits(deleting)).resolves.toBe("waits");
+      await other.query("commit");
+      await expect(deleting).resolves.toMatchObject({
+        data: { outcome: "kept" },
+      });
+      await expect(countOf(db, T("imports"), "id = $1", [id])).resolves.toBe(1);
+      await expect(logOf(db, id)).resolves.toEqual([]);
+    });
+  });
+
+  it("refuses to confirm a draft that the sweep has deleted", async () => {
+    await withReports(async () => {
+      const world = await setup();
+      const s = stage(world);
+      const { id } = await toReview(s, peopleFile(2), 1);
+      await age(db, id, 15);
+      await setting(world, "import_draft", "deleting");
+      await setting(world, "run_staging", "deleting");
+      const { deletion } = await sweepOf(world);
+
+      await expect(
+        asService(db, "delete_import_sweep_artifact", deletion(id)),
+      ).resolves.toMatchObject({ data: { outcome: "deleted" } });
+      await expect(
+        s.commands.confirm(s.caller(), {
+          operationId: randomUUID(),
+          importId: id,
+          planRevision: 1,
+        }),
+      ).resolves.toMatchObject({ outcome: "refused" });
+      await expect(logOf(db, id)).resolves.toHaveLength(1);
+    });
+  });
+
+  it("lets a pause return only when no deletion is under way", async () => {
+    await withReports(async () => {
+      const world = await setup();
+      const { id } = await finishedImport(world);
+      await age(db, id, 31);
+      await setting(world, "run_staging", "deleting");
+      const { deletion } = await sweepOf(world);
+
+      await other.query("begin");
+      await other.query("set local role service_role");
+
+      const { rows } = await other.query(
+        "select public.delete_import_sweep_artifact($1, $2, $3, $4, 1) as answer",
+        Object.values(deletion(id)).slice(0, 4),
+      );
+
+      expect(rows).toMatchObject([{ answer: { outcome: "more" } }]);
+
+      const pausing = world.backend("operator", "change_imports_sweep", {
+        p_target: "sweep",
+        p_state: "paused",
+        p_reason: "AL-2555/test",
+        p_expected_revision: 0,
+      });
+
+      await expect(waits(pausing)).resolves.toBe("waits");
+      await other.query("commit");
+      await expect(pausing).resolves.toMatchObject({
+        data: { outcome: "changed" },
+      });
+      await expect(
+        asService(db, "delete_import_sweep_artifact", deletion(id)),
+      ).resolves.toMatchObject({ data: { outcome: "kept" } });
+      await expect(logOf(db, id)).resolves.toEqual([]);
+    });
+  });
+
+  it("gives two workers one sweep, and two scans one request", async () => {
+    const world = await setup();
+    await other.query("begin");
+    await requestSweeps(other, 1000);
+    const second = requestSweeps(db, 1000);
+    await expect(waits(second)).resolves.toBe("waits");
+    await other.query("rollback");
+    await second;
+    const { claim } = await sweepOf(world);
+
+    await expect(
+      countOf(
+        db,
+        "public.workflow_dispatch_requests",
+        "tenant_id = $1 and subject_type = 'import_sweep'",
+        [world.A],
+      ),
+    ).resolves.toBe(1);
+    await expect(
+      asService(other, "claim_workflow_chunk", claim),
+    ).resolves.toMatchObject({ data: { outcome: "not_acquired" } });
+  });
+
+  it("finds a code for a sweep that names no tenant", async () => {
+    await expect(
+      asService(db, "finish_import_sweep", {
+        p_dispatch_request_id: randomUUID(),
+        p_fencing_token: 1,
+      }),
+    ).resolves.toMatchObject({ data: { outcome: "unknown_anchor" } });
+  });
+});

@@ -1,0 +1,368 @@
+import { randomUUID } from "node:crypto";
+
+import type { Json } from "@asym/database/types";
+import { InngestTestEngine } from "@inngest/test";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { createRetentionSweepJob } from "../../../../packages/api/src/admin/imports-migration/retention-sweep-job";
+import { createDispatchRecoveryScan } from "../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
+import type { RequestWorkflowDispatchDeps } from "../../../../packages/api/src/workflows/ledger";
+import { requestImportSweeps } from "../../../../packages/api/src/workflows/sweep-requests";
+import {
+  CELL_VALUE,
+  databaseError,
+  recordedTelemetry,
+} from "../issue-2545/harness";
+
+const NOW = "2027-03-01T00:00:00+00:00";
+
+type Dispatcher = NonNullable<RequestWorkflowDispatchDeps["dispatcher"]>;
+
+const ledgerRow = (tenantId: string) => ({
+  id: randomUUID(),
+  tenant_id: tenantId,
+  product_area: "imports_migration",
+  workflow_name: "workflows/chunk.requested",
+  subject_type: "import_sweep",
+  subject_id: "daily:2027-03-01T00:00Z",
+  idempotency_key: "workflow-chunk/import_sweep/daily:2027-03-01T00:00Z/1/1",
+  schema_version: 1,
+  status: "pending",
+  dispatch_attempts: 0,
+  next_attempt_at: NOW,
+  last_error_code: null,
+  last_error_message: null,
+  event_ids: [],
+  context: { planRevision: 1, chunk: 1 },
+  dispatched_at: null,
+  dead_letter_at: null,
+  created_at: NOW,
+  updated_at: NOW,
+});
+
+const failing = () =>
+  Response.json(
+    { code: "XX000", message: CELL_VALUE, details: null, hint: null },
+    { status: 500 },
+  );
+
+function ledger(tenants: readonly string[]) {
+  const rows = tenants.map(ledgerRow);
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+
+    if (pathname.endsWith("/rpc/request_import_sweeps")) {
+      return Response.json(rows);
+    }
+
+    const { p_request_id: id, p_dispatched: dispatched } =
+      await parsePostgrestJsonBody(
+        init,
+        z.object({ p_request_id: z.string(), p_dispatched: z.boolean() }),
+      );
+
+    const row = rows.find((candidate) => candidate.id === id);
+
+    if (
+      row === undefined ||
+      !pathname.endsWith("/rpc/record_workflow_dispatch_outcome")
+    ) {
+      throw new Error("Unexpected request");
+    }
+
+    return Response.json({
+      outcome: "recorded",
+      tenant_id: row.tenant_id,
+      request: { ...row, status: dispatched ? "dispatched" : "failed" },
+    });
+  });
+
+  return { client, rows };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("#2555 the scan asks for the sweeps", () => {
+  it("sends one event for each ministry, and one that fails holds back no other", async () => {
+    const tenants = Array.from({ length: 12 }, () => randomUUID());
+    const { client } = ledger(tenants);
+    const [, refused] = tenants;
+
+    const dispatcher = vi.fn<Dispatcher>(async ({ envelope }) => {
+      await Promise.resolve();
+
+      if (envelope.tenantId === refused) {
+        throw new Error("no_answer");
+      }
+
+      return { dispatched: true, eventIds: [randomUUID()], error: null };
+    });
+
+    await expect(requestImportSweeps({ client, dispatcher })).resolves.toEqual({
+      requested: 12,
+      failed: 1,
+    });
+    expect(
+      dispatcher.mock.calls.map(([{ envelope }]) => envelope.tenantId).sort(),
+    ).toEqual([...tenants].sort());
+  });
+
+  it("puts identifiers only into the event", async () => {
+    const tenantId = randomUUID();
+    const { client, rows } = ledger([tenantId]);
+
+    const dispatcher = vi.fn<Dispatcher>(
+      async () =>
+        await Promise.resolve({
+          dispatched: true,
+          eventIds: [],
+          error: null,
+        }),
+    );
+
+    await requestImportSweeps({ client, dispatcher });
+
+    expect(dispatcher.mock.calls[0]?.[0].envelope).toEqual({
+      tenantId,
+      workflowName: "workflows/chunk.requested",
+      schemaVersion: 1,
+      subject: { type: "import_sweep", id: "daily:2027-03-01T00:00Z" },
+      dispatchRequestId: rows[0]?.id,
+      context: { planRevision: 1, chunk: 1 },
+    });
+  });
+
+  const counts = {
+    scanned: 0,
+    dispatched: 0,
+    failed: 0,
+    abandoned: 0,
+    skipped: 0,
+  };
+
+  const recovered = {
+    retried: 0,
+    scanned: 0,
+    dispatched: 0,
+    failed: 0,
+    deadLettered: 0,
+    skippedClaimed: 0,
+  };
+
+  const refunds = { scanned: 0, adopted: 0, failed: 0, outcomes: [] };
+
+  it.each([
+    [
+      "nothing",
+      async () => await Promise.resolve({ requested: 2, failed: 0 }),
+      0,
+    ],
+    [
+      "a code when an event was not sent",
+      async () => await Promise.resolve({ requested: 2, failed: 1 }),
+      1,
+    ],
+    [
+      "a code when the request fails",
+      async () => await Promise.reject(databaseError()),
+      1,
+    ],
+  ])(
+    "logs %s, and the other work of the scan is done",
+    async (_name, requestSweeps, logged) => {
+      const errors = vi.spyOn(console, "error").mockReturnValue();
+      const scan = vi.fn(async () => await Promise.resolve(recovered));
+      const recoverChunks = vi.fn(async () => await Promise.resolve(counts));
+      const sweep = vi.fn(async () => await Promise.resolve(refunds));
+
+      const { result } = await new InngestTestEngine({
+        function: createDispatchRecoveryScan({
+          requireClient: () => ledger([]).client,
+          scan,
+          recoverChunks,
+          sweep,
+          requestSweeps,
+        }),
+      }).execute();
+
+      expect(result).toEqual({ ...recovered, chunks: counts, refunds });
+      expect(scan).toHaveBeenCalledOnce();
+      expect(recoverChunks).toHaveBeenCalledOnce();
+      expect(sweep).toHaveBeenCalledOnce();
+      expect(
+        errors.mock.calls.filter(([line]) =>
+          String(line).startsWith("[imports-migration]"),
+        ),
+      ).toEqual(
+        Array.from({ length: logged }, () => [
+          "[imports-migration] sweep_request_failed",
+        ]),
+      );
+    },
+  );
+});
+
+describe("#2555 the sweep job", () => {
+  const tenantId = randomUUID();
+
+  const artifact = () => ({ source: "imports", artifact_id: randomUUID() });
+
+  const page = (artifacts: Json[], lastPage = true) => ({
+    outcome: "reported",
+    tenant_id: tenantId,
+    seen: 5,
+    due: 3,
+    kept: 1,
+    delete: artifacts,
+    last_page: lastPage,
+  });
+
+  const finished = {
+    outcome: "finished",
+    tenant_id: tenantId,
+    seen: 5,
+    due: 3,
+    kept: 1,
+    deleted: 2,
+  };
+
+  function sweeping(answer: (name: string, args: Json) => Json | Response) {
+    const calls: { name: string; args: Record<string, Json> }[] = [];
+    const telemetry = recordedTelemetry();
+    const renew = vi.fn(async () => await Promise.resolve(NOW));
+
+    const client = createFakeSupabaseClient(async (input, init) => {
+      const name = postgrestRequestUrl(input).pathname.split("/").at(-1) ?? "";
+
+      const args = await parsePostgrestJsonBody(
+        init,
+        z.record(z.string(), z.json()),
+      );
+
+      calls.push({ name, args });
+      const given = answer(name, args);
+
+      return given instanceof Response ? given : Response.json(given);
+    });
+
+    const run = async () =>
+      await createRetentionSweepJob(telemetry.ports).processChunk({
+        tenantId,
+        subject: { type: "import_sweep", id: "daily:2027-03-01T00:00Z" },
+        planRevision: 1,
+        chunk: 1,
+        dispatchRequestId: randomUUID(),
+        chunkSize: 50,
+        leaseSeconds: 300,
+        client,
+        offset: 0,
+        fencingToken: 7,
+        renew,
+      });
+
+    return { calls, telemetry, renew, run };
+  }
+
+  it("goes on with the next artifact when one fails, and says so with a code", async () => {
+    const [bad, good] = [artifact(), artifact()];
+
+    const { calls, telemetry, run } = sweeping((name, args) => {
+      if (name === "report_import_sweep_page") {
+        return page([bad, good]);
+      }
+
+      if (name === "finish_import_sweep") {
+        return finished;
+      }
+
+      return JSON.stringify(args).includes(bad.artifact_id)
+        ? failing()
+        : { outcome: "deleted", tenant_id: tenantId };
+    });
+
+    await expect(run()).resolves.toEqual({
+      result: { seen: 5, due: 3, kept: 1 },
+      hasNext: false,
+    });
+    expect(calls.map(({ name }) => name)).toEqual([
+      "report_import_sweep_page",
+      "delete_import_sweep_artifact",
+      "delete_import_sweep_artifact",
+      "finish_import_sweep",
+    ]);
+    expect(telemetry.ports.captureError).toHaveBeenCalledOnce();
+    expect(telemetry.written()).not.toContain(CELL_VALUE);
+  });
+
+  it("asks for pieces of a thousand rows until nothing is left, and keeps its lease", async () => {
+    const answers = ["more", "more", "deleted"];
+
+    const { calls, renew, run } = sweeping((name) => {
+      if (name === "report_import_sweep_page") {
+        return page([artifact()], false);
+      }
+
+      return { outcome: answers.shift() ?? "", tenant_id: tenantId };
+    });
+
+    await expect(run()).resolves.toMatchObject({ hasNext: true });
+
+    const pieces = calls.filter(
+      ({ name }) => name === "delete_import_sweep_artifact",
+    );
+
+    expect(pieces).toHaveLength(3);
+    expect(pieces.map(({ args }) => args.p_piece)).toEqual([1000, 1000, 1000]);
+    expect(pieces.map(({ args }) => args.p_fencing_token)).toEqual([7, 7, 7]);
+    expect(renew).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops without another deletion once its lease is lost", async () => {
+    const { calls, run, renew } = sweeping((name) =>
+      name === "report_import_sweep_page"
+        ? page([artifact(), artifact()])
+        : Response.json(
+            {
+              code: "55000",
+              message: "workflow_chunk_lease_lost",
+              details: null,
+              hint: null,
+            },
+            { status: 400 },
+          ),
+    );
+
+    renew.mockRejectedValue(new Error("lease_lost"));
+    await expect(run()).rejects.toThrow("lease_lost");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("refuses an answer that names another ministry", async () => {
+    const { calls, run } = sweeping(() => ({
+      ...page([artifact()]),
+      tenant_id: randomUUID(),
+    }));
+
+    await expect(run()).rejects.toThrow("unexpected_failure");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does nothing more when the run has ended", async () => {
+    const { calls, run } = sweeping(() => ({
+      outcome: "ended",
+      tenant_id: tenantId,
+    }));
+
+    await expect(run()).resolves.toEqual({ result: {}, hasNext: false });
+    expect(calls).toHaveLength(1);
+  });
+});

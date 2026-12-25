@@ -418,6 +418,14 @@ function rowView(
   };
 }
 
+function noticeOf(status: string, rowsAreDeleted: boolean): string | undefined {
+  if (status === "importing") {
+    return IMPORT_WORDS.canLeave;
+  }
+
+  return rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined;
+}
+
 export function createImportQueries({
   owners = LIVE_IMPORT_OWNERS,
   access,
@@ -621,7 +629,7 @@ export function createImportQueries({
               })),
         outcomes: { written: record.written, notWritten: record.notWritten },
         confirm: ready ? addPeople(plan.new) : undefined,
-        notice: status === "importing" ? IMPORT_WORDS.canLeave : undefined,
+        notice: noticeOf(status, confirmed && mapping === null),
         prepared: (await holds(subject, "imports.prepare"))
           ? {
               hasFile: record.file !== undefined,

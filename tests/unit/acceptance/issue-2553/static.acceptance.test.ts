@@ -289,6 +289,13 @@ function skipsTheCarrier(
   return skips || (isRegistered && !shows);
 }
 
+const ACTS_FOR_NOBODY = new Map([
+  [
+    `${DOMAIN}retention-sweep-job.ts`,
+    "The daily Retention sweep has no requester: the database asks for it and decides every deletion under its own lock (#2555).",
+  ],
+]);
+
 function carrierProblems(files: Sources): string[] {
   const { modules } = phase30Files(files);
 
@@ -296,8 +303,10 @@ function carrierProblems(files: Sources): string[] {
     targetsOf(files, REGISTER).filter((target) => modules.has(target)),
   );
 
-  return [...jobModules(files)].filter((file) =>
-    skipsTheCarrier(files, file, registered.has(file)),
+  return [...jobModules(files)].filter(
+    (file) =>
+      !ACTS_FOR_NOBODY.has(file) &&
+      skipsTheCarrier(files, file, registered.has(file)),
   );
 }
 
@@ -383,6 +392,17 @@ describe("#2553 job steps", () => {
 
   it("take their check and their step from the carrier", () => {
     expect(carrierProblems(sources)).toEqual([]);
+  });
+
+  it("are excused only while they exist and act for nobody", () => {
+    expect([...ACTS_FOR_NOBODY.keys()]).toEqual([
+      `${DOMAIN}retention-sweep-job.ts`,
+    ]);
+
+    for (const file of ACTS_FOR_NOBODY.keys()) {
+      expect(sources.get(file)).toBeDefined();
+      expect(sources.get(file)).not.toMatch(/acting|requested_?by|people/i);
+    }
   });
 
   const registered = (text: string): Sources =>
