@@ -1516,6 +1516,34 @@ describe("ContributionDetailSheet recurring agreement context", () => {
     );
   }
 
+  it.each(["UTC", "America/Los_Angeles", "Asia/Bangkok"])(
+    "shows the stored day of the next expected gift in %s",
+    (timeZone) => {
+      const view = render(
+        <LocaleFormatProvider
+          value={createLocaleFormatters({ locale: "en-US", timeZone }, true)}
+        >
+          <ContributionDetailSheet
+            contribution={firstContribution}
+            onClose={vi.fn<() => void>()}
+            recurring={{
+              isRecurring: true,
+              interval: "month",
+              pledgeId: "pledge-1",
+              agreement: {
+                ...linkedAgreement,
+                nextExpectedGiftAt: "2026-07-15T00:00:00+00:00",
+              },
+              providerRecurrenceWithoutAgreement: false,
+            }}
+          />
+        </LocaleFormatProvider>,
+      );
+
+      expect(view.getByText(/Next expected Jul 15, 2026/)).toBeTruthy();
+    },
+  );
+
   it("shows a monthly commitment by its own labels, currency and calendar dates", () => {
     const view = render(
       <ContributionDetailSheet
