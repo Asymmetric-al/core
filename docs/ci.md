@@ -109,13 +109,40 @@ that a push, a schedule or a manual start put on `develop` and that failed or
 could not start. It looks at each landing, and on an hourly timer that GitHub
 starts hours late or not at all in this repository. So a failure is reported at
 the first landing or timer start after the failed run ends, if that is within
-three days. It opens or reopens the issue and adds one comment that mentions
-the owner and lists those the bot has not listed there yet. Close the issue
-when `develop` is green. A listed run that someone reruns and that fails again
-is listed once more. GitHub also calls a run cancelled when a job reached its
-time limit, so the alert lists each cancelled run that had started a job, even
-one that a person stopped. It is silent about a run that a newer run replaced
-while it waited.
+three days. Close the issue when `develop` is green: the alert never closes it,
+because a rare failure needs a person to look. GitHub also calls a run
+cancelled when a job reached its time limit, so the alert lists each cancelled
+run that had started a job, even one that a person stopped. It is silent about
+a run that a newer run replaced while it waited.
+
+`scripts/ci/develop-alert.mjs` decides what a person hears (AL-3618):
+
+- **Something new** opens or reopens the issue and adds one comment that
+  mentions the owner. It names each failed run, its failed jobs and the failed
+  step in each. A failure is one step of one job of one workflow, and how it
+  ended: a step that was cancelled does not hide its first real failure. One
+  new failure is enough, also when an old one is in the same run; the comment
+  marks the old one "reported before".
+- **A repeat** notifies nobody. The run is counted in the comment that last
+  reported the failure, with a link to the run it counted last. A rerun that
+  fails in the same step is a repeat too.
+- **A failure is new again** when its step passed in a `develop` run that
+  started in between, when a person closed the issue since, or 24 hours after
+  the start of the run that was last reported for it. A skipped job or step is
+  not a pass.
+- **A gate is left out** when a job it judges failed in the same run. The
+  script knows a gate by its failed step, which reads `needs.<job>.result` in
+  the workflow file, so there is no list to keep. Write it in that form, in
+  the step's `run` or `env`: `tests/unit/workflows/develop-alert.test.ts` walks
+  every workflow and fails on a gate that the script would not recognise.
+- **Anything the script cannot read or tell counts as new.** A run whose jobs
+  GitHub does not return is listed by its name, commit and link alone, and so
+  is one that failed without a failed job.
+
+It compares jobs and steps, not tests: another browser test that fails in the
+same step counts as a repeat, for a day at most. What it remembers is in a
+hidden line of its own comments, so do not edit those comments by hand. A
+comment that lost the line only makes the next failure notify again.
 
 `ci.yml`, `local-supabase.yml` and `api-contract.yml` have no `develop` push
 trigger, rather than jobs that skip there, because GitHub counts a skipped job
@@ -871,7 +898,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 ### `test-e2e` (needs: `test-e2e-smoke`)
 
 - _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data, starts `apps/donor` on port 3005 and `apps/admin` on port 3030, points donor CMS reads at that admin server (`CMS_BASE_URL=http://127.0.0.1:3030`), enables deterministic test auth mode (`E2E_AUTH_BYPASS=true`, with `E2E_AUTH_TENANT_ID` set to the seed's demo organization; a missing or malformed value makes the demo login answer `503`) against the placeholder Supabase datasource (`example.supabase.co`, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`, no hosted secrets) for Playwright web servers, and sets `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` so Playwright reuses the already-started servers instead of trying to bind those ports again. It executes demo-auth preflight (`bun run test:e2e:auth-preflight`), then runs bounded production-release suites, among them the three below; the job's other steps run the tenant-address, request-scope, layout-stability and Web Studio tenant specs (`.github/workflows/ci-integration.yml` lists every step):
-  1. `bun run test:e2e:production-gate` (donor usability, donation, home, giving-history and Wallet layout, admin Support Hub smoke, shared dialog-dismissal/dialog-containment/popover-positioning/primitive-contrast and table-control accessibility coverage, missionary summary/dashboard/chart/loading geometry, the missionary workspace skip link, the retired public sample addresses and UI SDK controls)
+  1. `bun run test:e2e:production-gate` (donor usability, donation, home, giving-history and Wallet layout, admin Support Hub smoke, shared dialog-dismissal/dialog-containment/popover-positioning/primitive-contrast and table-control accessibility coverage, missionary dashboard/chart/loading geometry, the missionary workspace skip link, the retired public sample addresses and UI SDK controls)
   2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary`. Each check looks for the capture heading, which may be hidden on the missionary route, and verifies that the page loaded and its `[data-boneyard]` root has the overlay position style or bone markers. Neither check compares screenshots. AL-2676 removed the donor capture route, its script and the donor smoke step. AL-3337 removed the remaining donor snapshots and registry.
      The Missionary command also runs the standalone account-frame regressions.
   3. `bun run test:e2e:cms --project=chromium` (portable CMS/admin suite tagged `@cms`, excluding `@manual` and local-seed-only `@cms-local`; CI reuses the same donor/admin servers)
