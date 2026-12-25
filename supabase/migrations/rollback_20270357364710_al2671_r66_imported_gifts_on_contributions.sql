@@ -1,4 +1,4 @@
--- Rollback of 20270357364346_al2671_r66_imported_gifts_on_contributions.sql:
+-- Rollback of 20270357364710_al2671_r66_imported_gifts_on_contributions.sql:
 -- drops public.staff_gift_list and puts public.staff_giving_report_snapshot and
 -- tenant_guard.request_contribution_change back as they were before it.
 --

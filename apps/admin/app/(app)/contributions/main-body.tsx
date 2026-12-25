@@ -1662,6 +1662,7 @@ export function ContributionsMainBody({
   loadIssue = null,
   onSelectContribution,
   needsAttentionGroups = EMPTY_NEEDS_ATTENTION_GROUPS,
+  needsAttentionHasMore = false,
   needsAttentionFailed = false,
   onRetryNeedsAttention,
   onOpenContributionById,
@@ -1687,6 +1688,7 @@ export function ContributionsMainBody({
   loadIssue?: ContributionsLoadIssue | null;
   onSelectContribution: (c: Contribution) => void;
   needsAttentionGroups?: MissionControlNeedsAttentionGroup[];
+  needsAttentionHasMore?: boolean;
   /**
    * The needs-attention check failed while gifts loaded, so its empty groups
    * must not read as "nothing needs attention".
@@ -2010,6 +2012,7 @@ export function ContributionsMainBody({
 
       <ContributionNeedsAttentionPanel
         groups={needsAttentionGroups}
+        hasMore={needsAttentionHasMore}
         failed={needsAttentionFailed}
         onRetry={onRetryNeedsAttention}
         onOpenContribution={(contributionId) => {

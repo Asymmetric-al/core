@@ -24,6 +24,7 @@ import { useSupportAgents } from "../../../hooks/use-support-agents";
 import { useDeleteSupportSavedView } from "../../../hooks/use-support-mutations";
 import { useSupportSavedViews } from "../../../hooks/use-support-saved-views";
 import {
+  describeSavedViewDelete,
   describeSavedViewFilter,
   savedViewHref,
 } from "../../../lib/saved-view-links";
@@ -55,7 +56,7 @@ export function SavedViewsList() {
   const handleDelete = async (view: SupportSavedView) => {
     await confirm({
       title: `Delete the ${view.name} view?`,
-      description: "Anyone using its link will lose it.",
+      description: describeSavedViewDelete(view),
       confirmLabel: "Delete view",
       action: async () => {
         try {
