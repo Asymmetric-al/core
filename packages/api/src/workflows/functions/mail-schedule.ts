@@ -167,6 +167,8 @@ export async function processReceiptResend(
         status: error.status,
       });
 
+      await receiptRequestWork(client, ref, "receipt_preparation_failed");
+
       return "refused";
     }
 
