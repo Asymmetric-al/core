@@ -221,6 +221,7 @@ describe.skipIf(!ADMIN_URL)(
       async (column) =>
         await inTx(db, async () => {
           const { tenant } = await organization(db);
+          await db.query(queueAuditBackward());
           await db.query(
             `INSERT INTO public.audit_logs (tenant_id, action, resource_type, ${column})
              VALUES ($1, 'al2310.tried', 'task', gen_random_uuid())`,

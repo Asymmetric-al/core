@@ -317,8 +317,8 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      if (!first || !second || !revoke || !withdraw) {
-        throw new Error("two sessions and two commands are needed");
+      if (!first || !second) {
+        throw new Error("two sessions are needed");
       }
 
       await first.query("BEGIN");
