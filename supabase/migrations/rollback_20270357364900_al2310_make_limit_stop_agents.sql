@@ -24,10 +24,12 @@ DROP FUNCTION public.list_agents(UUID, BOOLEAN, TIMESTAMPTZ, UUID);
 DROP FUNCTION public.stop_agent(UUID, UUID, TEXT);
 DROP FUNCTION public.set_agent_rights(UUID, UUID, TEXT[], TIMESTAMPTZ, TIMESTAMPTZ);
 DROP FUNCTION public.make_agent(UUID, UUID, TEXT, TEXT[], TIMESTAMPTZ);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.list_agents(UUID, BOOLEAN, TIMESTAMPTZ, UUID);
 DROP FUNCTION tenant_guard.stop_agent(UUID, UUID, TEXT);
 DROP FUNCTION tenant_guard.set_agent_rights(UUID, UUID, TEXT[], TIMESTAMPTZ, TIMESTAMPTZ);
 DROP FUNCTION tenant_guard.make_agent(UUID, UUID, TEXT, TEXT[], TIMESTAMPTZ);
+RESET ROLE;
 DROP FUNCTION tenant_guard.lendable_agent_rights(UUID, TEXT[], TIMESTAMPTZ);
 DROP FUNCTION tenant_guard.agent_rights(UUID, UUID);
 
