@@ -45,6 +45,9 @@ const heldSchema = z.object({
 const HOUR_MS = 3_600_000;
 
 const JOB_COMMANDS = new Set([
+  "read_waiting_import",
+  "start_waiting_import",
+  "stop_import_job",
   "read_import_job",
   "read_import_chunk",
   "record_import_outcomes",
@@ -101,6 +104,7 @@ interface Row extends PlannedImport {
   readonly acting_profile_id: string | null;
   readonly acting_assignment_id: string | null;
   readonly importing_stopped: string | null;
+  readonly started_at: string | null;
 }
 
 interface Stored extends Reviewed {
@@ -124,7 +128,8 @@ export function memoryWorld(
   const imports = new Map<string, Stored>();
   const steps = new Map<string, string>();
   const confirmations = new Set<string>();
-  const active = new Set<string>();
+  const firstImporter = new Set<string>();
+  const turns: Stored[] = [];
 
   const people = new Map([
     [switches.A, person],
@@ -180,6 +185,109 @@ export function memoryWorld(
           known === key && status === "pending",
       )?.id ?? null
     );
+  };
+
+  const runningImport = (tenant: string) =>
+    [...imports.values()].find(
+      ({ row }) =>
+        row.tenant_id === tenant &&
+        row.status === "importing" &&
+        row.importing_stopped === null,
+    );
+
+  const isBusy = (tenant: string) =>
+    runningImport(tenant) !== undefined || firstImporter.has(tenant);
+
+  const oldestWaiting = (tenant: string) =>
+    turns.find(
+      ({ row }) =>
+        row.tenant_id === tenant && row.status === "waiting_to_start",
+    );
+
+  const waitsFor = ({ row }: Stored): Json => {
+    if (row.status !== "waiting_to_start") {
+      return null;
+    }
+
+    const running = runningImport(row.tenant_id)?.row;
+
+    if (running !== undefined) {
+      return {
+        job: "import",
+        kind: running.kind,
+        started_at: running.started_at,
+        started_by: "Grace Field",
+      };
+    }
+
+    const none = { kind: null, started_at: null, started_by: null };
+
+    if (firstImporter.has(row.tenant_id)) {
+      return { job: "first_importer", ...none };
+    }
+
+    return oldestWaiting(row.tenant_id)?.row.id === row.id
+      ? null
+      : { job: "older_import", ...none };
+  };
+
+  const requestNext = async (tenant: string): Promise<void> => {
+    const next = oldestWaiting(tenant)?.row;
+
+    if (next === undefined || runningImport(tenant) !== undefined) {
+      return;
+    }
+
+    const requests = await workflows.requests();
+
+    const isAsked = requests.some(
+      (each) =>
+        each.subject_id === next.id &&
+        each.subject_type === "import" &&
+        (["pending", "failed"].includes(each.status) ||
+          (each.status === "dispatched" && each.lease_expires_at !== null)),
+    );
+
+    if (isAsked) {
+      return;
+    }
+
+    const key = `workflow-chunk/import/${next.id}/${next.plan_revision}/1`;
+
+    const isKnown = requests.some(
+      ({ idempotency_key: known }) => known === key,
+    );
+
+    await workflows.create({
+      tenantId: tenant,
+      productArea: "imports-migration",
+      workflowName: "workflows/chunk.requested",
+      subject: { type: "import", id: next.id },
+      idempotencyKey: isKnown ? `${key}/${randomUUID()}` : key,
+      context: {
+        planRevision: next.plan_revision ?? 0,
+        chunk: 1,
+        actorId: next.acting_profile_id ?? "",
+      },
+    });
+  };
+
+  const stopImport = async (stored: Stored, code: string) => {
+    const { row } = stored;
+
+    if (
+      !["waiting_to_start", "importing"].includes(row.status) ||
+      row.importing_stopped !== null
+    ) {
+      return;
+    }
+
+    stored.row = {
+      ...row,
+      status: row.status === "waiting_to_start" ? "stopped" : row.status,
+      importing_stopped: code,
+    };
+    await requestNext(row.tenant_id);
   };
 
   const request = async (
@@ -347,7 +455,11 @@ export function memoryWorld(
       return { outcome: "nothing_to_add" };
     }
 
-    if (active.has(tenant)) {
+    const waits =
+      oldestWaiting(tenant) !== undefined ||
+      runningImport(tenant) !== undefined;
+
+    if ((waits && args.p_may_wait !== true) || firstImporter.has(tenant)) {
       return { outcome: "other_import_running" };
     }
 
@@ -355,12 +467,24 @@ export function memoryWorld(
 
     confirmations.add(operation);
     change(stored, operation, {
-      status: "importing",
+      status: waits ? "waiting_to_start" : "importing",
+      started_at: waits ? null : new Date().toISOString(),
       confirmed_at: new Date().toISOString(),
       confirmed_by: tenant,
       acting_profile_id: actorId,
       acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
     });
+    turns.push(stored);
+
+    if (waits) {
+      await requestNext(tenant);
+
+      return {
+        outcome: "recorded",
+        import: { ...stored.row },
+        request_id: null,
+      };
+    }
 
     const added = await workflows.create({
       tenantId: tenant,
@@ -405,7 +529,7 @@ export function memoryWorld(
     return false;
   };
 
-  const mayImport = (stored: Stored) => {
+  const mayImport = async (stored: Stored) => {
     if (
       stored.row.importing_stopped === null &&
       isProved(stored.row.acting_assignment_id)
@@ -413,11 +537,39 @@ export function memoryWorld(
       return true;
     }
 
-    if (stored.row.status === "importing") {
-      stored.row = { ...stored.row, importing_stopped: "authority_lost" };
-    }
+    await stopImport(stored, "authority_lost");
 
     return false;
+  };
+
+  const startWaiting = async (stored: Stored): Promise<string> => {
+    const { row } = stored;
+
+    if (row.status !== "waiting_to_start") {
+      return "started";
+    }
+
+    if (!(await isOn(row.tenant_id, row.kind))) {
+      return "not_switched_on";
+    }
+
+    if (Date.parse(row.plan_started_at ?? "") < Date.now() - 24 * HOUR_MS) {
+      await stopImport(stored, "check_out_of_date");
+
+      return "check_out_of_date";
+    }
+
+    if (isBusy(row.tenant_id)) {
+      return "other_import_running";
+    }
+
+    stored.row = {
+      ...row,
+      status: "importing",
+      started_at: new Date().toISOString(),
+    };
+
+    return "started";
   };
 
   const planWork = async (
@@ -561,8 +713,41 @@ export function memoryWorld(
 
     const { row, plans, outcomes } = stored;
 
+    if (name === "read_waiting_import") {
+      return {
+        data: {
+          outcome: "found",
+          tenant_id: tenant,
+          is_waiting: row.status === "waiting_to_start",
+        },
+      };
+    }
+
+    if (row.status === "stopped") {
+      return { data: { outcome: "replaced" } };
+    }
+
+    if (name === "start_waiting_import" || name === "stop_import_job") {
+      if (!(await mayImport(stored))) {
+        return AUTHORITY_LOST;
+      }
+
+      if (name === "stop_import_job") {
+        await stopImport(stored, text.parse(args.p_code));
+
+        return { data: { outcome: "stopped", tenant_id: tenant } };
+      }
+
+      return {
+        data: {
+          outcome: await startWaiting(stored),
+          tenant_id: tenant,
+        },
+      };
+    }
+
     if (name === "read_import_job") {
-      if (!mayImport(stored)) {
+      if (!(await mayImport(stored))) {
         return AUTHORITY_LOST;
       }
 
@@ -574,6 +759,15 @@ export function memoryWorld(
           acting_needs: [{ key: "imports.run" }],
           profile_id: "staff-import",
           profile_version: "1",
+          waiting:
+            row.status === "waiting_to_start"
+              ? {
+                  file_id: row.file_id,
+                  file_type: row.file_type,
+                  mapping_version: row.mapping_version,
+                  content: plans.get(row.plan_revision ?? 0)?.content ?? "",
+                }
+              : null,
         },
       };
     }
@@ -584,11 +778,14 @@ export function memoryWorld(
       return LEASE_LOST;
     }
 
-    if (call.context.actorId !== row.acting_profile_id) {
+    if (
+      call.context.actorId !== row.acting_profile_id ||
+      row.status === "waiting_to_start"
+    ) {
       return { data: { outcome: "replaced" } };
     }
 
-    const isLost = !mayImport(stored);
+    const isLost = !(await mayImport(stored));
 
     if (isLost && name === "read_import_chunk") {
       return AUTHORITY_LOST;
@@ -659,6 +856,10 @@ export function memoryWorld(
       importing_stopped: isFinished ? null : stored.row.importing_stopped,
     };
 
+    if (isFinished) {
+      await requestNext(tenant);
+    }
+
     if (isLost && !isFinished) {
       return AUTHORITY_LOST;
     }
@@ -726,6 +927,7 @@ export function memoryWorld(
         outcome: "found",
         import: { ...row },
         time_zone: "Asia/Bangkok",
+        waits_for: waitsFor(stored),
         check_opened: plans.has(row.checking_revision ?? 0),
         mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
       };
@@ -806,6 +1008,7 @@ export function memoryWorld(
           acting_profile_id: null,
           acting_assignment_id: null,
           importing_stopped: null,
+          started_at: null,
         },
         mappings: [],
         plans: new Map(),
@@ -950,7 +1153,10 @@ export function memoryWorld(
           ),
       ),
     startFirstImporter: async (tenant) => {
-      await Promise.resolve(active.add(tenant));
+      await Promise.resolve(firstImporter.add(tenant));
+    },
+    endFirstImporter: async (tenant) => {
+      await Promise.resolve(firstImporter.delete(tenant));
     },
     backend: async (caller, name, args) => {
       if (!name.includes("data_import")) {

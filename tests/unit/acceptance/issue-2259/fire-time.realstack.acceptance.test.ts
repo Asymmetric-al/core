@@ -705,6 +705,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
         p_import_id: asked.importId,
         p_plan_revision: asked.planRevision,
         p_expected_revision: asked.expectedRevision,
+        p_may_wait: true,
       });
 
       await db.query("commit");

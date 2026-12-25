@@ -459,6 +459,12 @@ export async function realWorld(
     startFirstImporter: async (tenant) => {
       await addBatch(db, staffOf(tenant));
     },
+    endFirstImporter: async (tenant) => {
+      await db.query(
+        "update private.import_batches set state = 'committed', phase = null, committed_at = now(), reverse_until = now() + interval '30 days' where tenant_id = $1",
+        [tenant],
+      );
+    },
     backend: async (caller, name, args) => {
       const turn = last.then(async () => await rpc(caller, name, args));
       last = turn;

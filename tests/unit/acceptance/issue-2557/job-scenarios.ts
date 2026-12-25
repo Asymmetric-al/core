@@ -105,7 +105,7 @@ const scanClient = (work: WorkflowWorld) =>
     },
   });
 
-const scan = async (
+export const scan = async (
   { work }: World,
   { dispatcher }: ReturnType<typeof outbox>,
 ) => await runDispatchRecoveryScan({ client: scanClient(work), dispatcher });
@@ -898,6 +898,7 @@ export function describeImportJob(
         "read_import_chunk",
         "read_import_job",
         "read_job_imports_switches",
+        "read_waiting_import",
         "record_import_outcomes",
       ]);
       expect(outside).not.toHaveBeenCalled();

@@ -169,6 +169,7 @@ export function describeConfirm(
       return await createImportRecords(client, subject.tenantId).confirm(
         press,
         press.planRevision,
+        true,
       );
     };
 

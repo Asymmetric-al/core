@@ -39,7 +39,7 @@ const ENDS =
 const LATEST =
   "This page now shows the latest version. Look at it before you go on.";
 
-const STARTED = "This import has started.";
+const STARTED = "This import is confirmed.";
 
 const REFRESH = "Refresh the page to see the latest version.";
 
@@ -163,7 +163,7 @@ describe("#2571 pressing Confirm", () => {
     expect(screen.queryByText(STARTED, { selector: "p" })).toBeNull();
   });
 
-  it("says that the import has started when the page can't be read again, and offers it once", async () => {
+  it("says that the import is confirmed when the page can't be read again, and offers it once", async () => {
     server.shows(ready());
     server.on("POST confirm", () => {
       server.on("GET", () => refuse("temporarily_unavailable"));

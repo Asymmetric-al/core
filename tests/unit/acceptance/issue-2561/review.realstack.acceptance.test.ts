@@ -251,6 +251,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       p_import_id: id,
       p_plan_revision: 1,
       p_expected_revision: revision,
+      p_may_wait: true,
     });
 
   const actingAs = (member: Member) => {

@@ -158,6 +158,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
 
     await expect(
       ask(made.member, "confirm_data_import", {
+        p_may_wait: true,
         p_operation_id: randomUUID(),
         p_import_id: made.id,
         p_plan_revision: 1,
@@ -270,7 +271,10 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
         },
       ],
       ["request_data_import_plan", edit],
-      ["confirm_data_import", { ...edit, p_plan_revision: 1 }],
+      [
+        "confirm_data_import",
+        { p_may_wait: true, ...edit, p_plan_revision: 1 },
+      ],
     ];
   };
 
@@ -779,6 +783,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
 
     const press = async () =>
       await ask(member, "confirm_data_import", {
+        p_may_wait: true,
         p_operation_id: randomUUID(),
         p_import_id: id,
         p_plan_revision: 1,
@@ -1101,6 +1106,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     ).resolves.toMatchObject({ outcome: "recorded" });
     await expect(
       ask(member, "confirm_data_import", {
+        p_may_wait: true,
         ...plan,
         p_operation_id: randomUUID(),
         p_expected_revision: 4,
@@ -1140,6 +1146,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
 
     await expect(
       callAs(db, member, "confirm_data_import", {
+        p_may_wait: true,
         ...press,
         p_tenant_id: member.tenant,
         p_operation_id: id,
@@ -1149,6 +1156,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     for (const revision of [null, 1]) {
       await expect(
         ask(mapped.member, "confirm_data_import", {
+          p_may_wait: true,
           p_operation_id: randomUUID(),
           p_import_id: mapped.importId,
           p_plan_revision: revision,
@@ -1159,12 +1167,17 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
 
     await expect(
       ask(member, "confirm_data_import", {
+        p_may_wait: true,
         ...press,
         p_operation_id: randomUUID(),
       }),
     ).resolves.toMatchObject({ outcome: "recorded" });
     await expect(
-      ask(member, "confirm_data_import", { ...press, p_operation_id: id }),
+      ask(member, "confirm_data_import", {
+        p_may_wait: true,
+        ...press,
+        p_operation_id: id,
+      }),
     ).resolves.toMatchObject({ outcome: "existing" });
   });
 
@@ -1260,6 +1273,7 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
     (presser: Member, id: string, revision: number): Start =>
     async (client) =>
       await callAs(client, presser, "confirm_data_import", {
+        p_may_wait: true,
         p_tenant_id: presser.tenant,
         p_operation_id: randomUUID(),
         p_import_id: id,

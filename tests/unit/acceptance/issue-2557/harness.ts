@@ -107,6 +107,7 @@ export interface World extends SwitchWorld {
   readonly agePlan: (importId: string, hours: number) => Promise<void>;
   readonly recorded: () => Promise<Json>;
   readonly startFirstImporter: (tenantId: string) => Promise<void>;
+  readonly endFirstImporter: (tenantId: string) => Promise<void>;
 }
 
 export async function* bodyOf(content: string | Uint8Array) {
