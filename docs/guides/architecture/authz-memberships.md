@@ -158,7 +158,7 @@ Payload's screens and REST calls cannot carry a tenant in their address, so Web 
 
 - `proves_assignment`: the writes were not decided when the person acted. The command stores the caller's assignment, and each part proves it again in the transaction that reads or writes. The entry names the functions that do so.
 - `decided_when_asked`: the writes were decided and stored when the person acted. The entry says why.
-- `system`: no person's authority is used.
+- `system`: no person's authority is used. The entry may say why.
 
 An action with parts of more than one kind has the strictest class.
 

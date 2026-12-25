@@ -1,4 +1,4 @@
-## AL-1080 what the payment provider says about payouts and balance movements
+## AL-1080 settlement evidence: what the payment provider says about payouts and balance movements
 
 | Function                                                         | Security | EXECUTE grantees (exact)               |
 | ---------------------------------------------------------------- | -------- | -------------------------------------- |
@@ -19,3 +19,5 @@
 | `tenant_guard.record_settlement_failure(uuid, uuid, uuid, text)` | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.record_settlement_page(uuid, uuid, uuid, jsonb)`   | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.start_settlement_read(uuid, uuid)`                 | DEFINER  | `tenant_guard` (owner), `service_role` |
+
+Migration `20270357391000_al1080_settlement_evidence.sql` adds these functions and replaces none. Only `service_role` can run a command, and each public command takes the organization from the stored account row, never from its caller. `settlement_due_work` lists the accounts to read. The three commands start a read, keep a page and record a failure.
