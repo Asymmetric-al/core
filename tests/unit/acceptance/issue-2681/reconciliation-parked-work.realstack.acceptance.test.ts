@@ -1099,7 +1099,7 @@ describe.skipIf(!ADMIN_URL)(
           tail({
             ticket: read.ticket,
             account: read.account,
-            payments: [paymentOf(unmatched)],
+            payments: [paymentOf(unmatched, { invoice_reference: null })],
             has_more: false,
             listed_at: Date.now() / 1000,
           }),
@@ -1223,6 +1223,7 @@ describe.skipIf(!ADMIN_URL)(
           ok: false,
           code: "55000",
           message: "Resolve the open payment operation first",
+          hint: "PARKED_OPERATION_OPEN",
         });
         await expect(ledgerOf(f.A.tenant)).resolves.toEqual(before);
 
@@ -1252,6 +1253,74 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(ledgerOf(f.A.tenant)).resolves.toEqual(held);
       }));
+
+    it.each(["sending", "retry_wait", "dead_letter"])(
+      "refuses to adopt an unmatched payment while an open payment operation is %s, and says why",
+      (status) =>
+        inTx(db, async () => {
+          const f = await postedFixture();
+          const accountRow = await accountRowOf(f.A.tenant);
+          const intake = await giftIntake(db, f.A);
+          const lost = paymentIntent();
+
+          const op = readRowId(
+            (await enqueue(db, f.A, intake.donationId)).rows[0],
+          );
+
+          const sent = await claim(db, op, 900);
+
+          if (status === "retry_wait") {
+            await report(db, op, Number(sent.attempt), {
+              result: "unknown",
+              retry_delay_seconds: 30,
+              error_code: "stripe_timeout",
+            });
+          }
+
+          if (status === "dead_letter") {
+            await guardUpdate(
+              db,
+              f.A.tenant,
+              "update public.donation_saga_outbox set status='dead_letter',lease_expires_at=null where id=$1",
+              [op],
+            );
+          }
+
+          await expect(
+            db.query(
+              "select status from public.donation_saga_outbox where id=$1",
+              [op],
+            ),
+          ).resolves.toMatchObject({ rows: [{ status }] });
+
+          await comparePayments(accountRow, {
+            payments: [paymentOf(lost, { invoice_reference: null })],
+            complete: true,
+            next_cursor: null,
+            listed_at: Date.now() / 1000,
+          });
+
+          const opened = readRow(
+            (await casesOf(f.A.tenant)).find(
+              (c) => c.payment_object_id === lost,
+            ),
+          );
+
+          expect(
+            readRow((await queue(f.admin)).find((i) => i.id === opened.id)),
+          ).not.toHaveProperty("evidenceStatus");
+          await expect(
+            resolve(f.admin, readRowId(opened), "adopt", undefined, [
+              { fund_id: f.A.fund, amount: 10_300 },
+            ]),
+          ).resolves.toMatchObject({
+            ok: false,
+            code: "55000",
+            message: "Resolve the open payment operation first",
+            hint: "PARKED_OPERATION_OPEN",
+          });
+        }),
+    );
 
     it("offers no snapshot adoption of a payment with no intake until the provider listing shows that it has no invoice", () =>
       inTx(db, async () => {
@@ -1287,7 +1356,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const before = await ledgerOf(f.A.tenant);
 
-        const refused = async (pi: string, message: string) => {
+        const refused = async (pi: string, message: string, hint: string) => {
           await expect(offered(pi)).resolves.not.toHaveProperty(
             "evidenceStatus",
           );
@@ -1298,6 +1367,7 @@ describe.skipIf(!ADMIN_URL)(
             ok: false,
             code: "55000",
             message,
+            hint,
           });
           await expect(ledgerOf(f.A.tenant)).resolves.toEqual(before);
         };
@@ -1305,8 +1375,8 @@ describe.skipIf(!ADMIN_URL)(
         const unknown =
           "The provider listing has not shown whether this payment has an invoice";
 
-        await refused(unstated, unknown);
-        await refused(renewal, unknown);
+        await refused(unstated, unknown, "PARKED_INVOICE_UNKNOWN");
+        await refused(renewal, unknown, "PARKED_INVOICE_UNKNOWN");
 
         await list(
           paymentOf(unstated, { invoice_reference: null }),
@@ -1314,7 +1384,11 @@ describe.skipIf(!ADMIN_URL)(
         );
         await list(paymentOf(renewal, { invoice_reference: "in_Renewal1" }));
         await list(paymentOf(renewal, { invoice_reference: null }));
-        await refused(renewal, "This payment belongs to an invoice");
+        await refused(
+          renewal,
+          "This payment belongs to an invoice",
+          "PARKED_PAYMENT_AWAITS_INVOICE",
+        );
 
         await expect(offered(unstated)).resolves.toMatchObject({
           evidenceStatus: "succeeded",
@@ -1362,6 +1436,7 @@ describe.skipIf(!ADMIN_URL)(
           ok: false,
           code: "55000",
           message: "Resolve the open payment operation first",
+          hint: "PARKED_OPERATION_OPEN",
         });
       }));
 

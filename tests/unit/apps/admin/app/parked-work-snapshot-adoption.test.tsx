@@ -195,3 +195,43 @@ test("an operation still needs its payment event before it offers adoption", asy
     }),
   ).toBeNull();
 });
+
+test("a payment that waits for its invoice closes the form, shows why and reloads the case with its actions still usable", async () => {
+  const message = "This payment belongs to an invoice.";
+  let reads = 0;
+  request.mockImplementation(async (_url, init) => {
+    if (init?.method === "POST") {
+      return Response.json(
+        { code: "PARKED_PAYMENT_AWAITS_INVOICE", error: message },
+        { status: 409 },
+      );
+    }
+
+    reads++;
+
+    return Response.json({
+      items: [{ ...snapshot, requiresLines: false }],
+      next: null,
+    });
+  });
+  const ui = show();
+  fireEvent.click(
+    await ui.findByRole("button", {
+      name: "Record verified payment as a gift",
+    }),
+  );
+  fireEvent.change(ui.getByLabelText("Decision reason"), {
+    target: { value: "Provider listing shows the collection" },
+  });
+  fireEvent.click(ui.getByRole("checkbox", { name: "Confirm this decision" }));
+  fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
+
+  await waitFor(() => expect(reads).toBe(2));
+  expect(ui.getByRole("status").textContent).toBe(message);
+  expect(ui.queryByLabelText("Decision reason")).toBeNull();
+
+  const dismiss = ui.getByRole("button", { name: "Dismiss case" });
+  expect(dismiss.hasAttribute("disabled")).toBe(false);
+  fireEvent.click(dismiss);
+  expect(ui.getByLabelText("Decision reason")).toBeTruthy();
+});

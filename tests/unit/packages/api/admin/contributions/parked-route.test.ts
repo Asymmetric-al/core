@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import {
@@ -217,7 +218,7 @@ describe("parked provider command routes", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("answers an adoption refused for a canceled payment or one that belongs to an invoice with its own 409, and any other 55000 with the generic one", async () => {
+  it("answers each named adoption refusal with its own 409, marks the ones that wait for an invoice, and gives any other 55000 the generic answer", async () => {
     const adopt = () =>
       parkedPOST(
         new NextRequest(endpoint, {
@@ -243,14 +244,33 @@ describe("parked provider command routes", () => {
         }),
       );
 
-    for (const [hint, error] of [
+    const refusal = z.object({
+      error: z.string(),
+      code: z.string().optional(),
+    });
+
+    for (const [hint, error, code] of [
       [
         "PARKED_PAYMENT_CANCELED",
         "The provider reported this payment as canceled, so nothing was posted. Check it, then dismiss the case with a reason.",
       ],
       [
         "PARKED_PAYMENT_AWAITS_INVOICE",
-        "This payment belongs to an invoice, so it cannot be recorded as a one-time gift. The gift is recorded when Core processes the invoice.",
+        "This payment belongs to an invoice, so it cannot be recorded as a one-time gift. Core records the gift when it processes the paid invoice. If the invoice is already paid in Stripe and no gift appears, resend its invoice.paid event from Stripe.",
+        "PARKED_PAYMENT_AWAITS_INVOICE",
+      ],
+      [
+        "PARKED_PAYMENT_MONTHLY_CUSTOMER",
+        "This customer has a monthly gift, so this payment may belong to one of its invoices and cannot be recorded as a one-time gift. Check the payment in Stripe. If an invoice was paid and no gift appears, resend its invoice.paid event from Stripe.",
+        "PARKED_PAYMENT_AWAITS_INVOICE",
+      ],
+      [
+        "PARKED_OPERATION_OPEN",
+        "A payment operation that is still open may own this payment. Resolve that operation first, then record this payment.",
+      ],
+      [
+        "PARKED_INVOICE_UNKNOWN",
+        "Core does not know yet whether this payment belongs to an invoice. Try again after the next comparison with Stripe.",
       ],
       [
         null,
@@ -269,7 +289,7 @@ describe("parked provider command routes", () => {
       const res = await adopt();
 
       expect(res.status).toBe(409);
-      await expect(res.json()).resolves.toMatchObject({ error });
+      expect(refusal.parse(await res.json())).toEqual({ error, code });
     }
   });
 });

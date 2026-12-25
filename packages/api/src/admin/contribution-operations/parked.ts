@@ -119,7 +119,35 @@ function response(
     ) {
       throw new ApiHttpError(
         409,
-        "This payment belongs to an invoice, so it cannot be recorded as a one-time gift. The gift is recorded when Core processes the invoice.",
+        "This payment belongs to an invoice, so it cannot be recorded as a one-time gift. Core records the gift when it processes the paid invoice. If the invoice is already paid in Stripe and no gift appears, resend its invoice.paid event from Stripe.",
+        undefined,
+        "PARKED_PAYMENT_AWAITS_INVOICE",
+      );
+    }
+
+    if (
+      error.code === "55000" &&
+      error.hint === "PARKED_PAYMENT_MONTHLY_CUSTOMER"
+    ) {
+      throw new ApiHttpError(
+        409,
+        "This customer has a monthly gift, so this payment may belong to one of its invoices and cannot be recorded as a one-time gift. Check the payment in Stripe. If an invoice was paid and no gift appears, resend its invoice.paid event from Stripe.",
+        undefined,
+        "PARKED_PAYMENT_AWAITS_INVOICE",
+      );
+    }
+
+    if (error.code === "55000" && error.hint === "PARKED_OPERATION_OPEN") {
+      throw new ApiHttpError(
+        409,
+        "A payment operation that is still open may own this payment. Resolve that operation first, then record this payment.",
+      );
+    }
+
+    if (error.code === "55000" && error.hint === "PARKED_INVOICE_UNKNOWN") {
+      throw new ApiHttpError(
+        409,
+        "Core does not know yet whether this payment belongs to an invoice. Try again after the next comparison with Stripe.",
       );
     }
 

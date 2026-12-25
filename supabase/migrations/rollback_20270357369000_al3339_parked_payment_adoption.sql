@@ -1,7 +1,8 @@
 -- Down for 20270357369000_al3339_parked_payment_adoption.sql. Restores the
 -- previous text of the patched functions, with the same owners and grants, and
 -- drops private.parked_case_snapshot_evidence, private.parked_snapshot_refusal,
--- private.payment_awaits_invoice and private.listed_payment_invoices.
+-- private.payment_of_monthly_customer, private.payment_awaits_invoice and
+-- private.listed_payment_invoices.
 -- Every case, decision, gift and event stays. The dropped rows are provider
 -- references that the next comparison lists again after a new apply.
 -- After this, staff can again adopt a monthly payment as a one-time gift, and
@@ -46,6 +47,11 @@ $new$   FROM (SELECT v.event_id,v.obj,v.source_id,v.binding_id FROM private.park
 $old$p_id IS NOT NULL AND p_event IS NOT NULL AND p_generation>=0$old$,
 $new$p_id IS NOT NULL AND (p_event IS NOT NULL OR p_kind='event_case') AND p_generation>=0$new$),
     ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure,
+$old$(ec.provenance='reconciliation' OR ec.kind='payment_contradiction') THEN$old$,
+$new$(ec.provenance='reconciliation' OR ec.kind='payment_contradiction'
+   OR (ec.kind='unmatched_payment' AND v_source IS NULL AND (private.payment_awaits_invoice(p_tenant_id,v_account,v_mode,ec.payment_object_id)
+     OR private.payment_of_monthly_customer(p_tenant_id,v_account,v_mode,ec.payment_object_id)))) THEN$new$),
+    ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure,
 $old$     RAISE EXCEPTION 'Evidence does not identify this case' USING ERRCODE='55000';
    END IF;
  END IF;
@@ -54,7 +60,10 @@ $old$     RAISE EXCEPTION 'Evidence does not identify this case' USING ERRCODE='
 $new$     RAISE EXCEPTION 'Evidence does not identify this case' USING ERRCODE='55000';
    END IF;
    v_refusal:=private.parked_snapshot_refusal(p_tenant_id,v_account,v_mode,v_source,pi);
-   IF v_refusal IS NOT NULL THEN RAISE EXCEPTION '%',v_refusal USING ERRCODE='55000'; END IF;
+   IF v_refusal IS NOT NULL THEN
+     RAISE EXCEPTION '%',CASE v_refusal WHEN 'PARKED_OPERATION_OPEN' THEN 'Resolve the open payment operation first'
+       ELSE 'The provider listing has not shown whether this payment has an invoice' END USING ERRCODE='55000', HINT=v_refusal;
+   END IF;
  END IF;
  IF v_proof IS NOT NULL THEN
    obj:=$new$),
@@ -66,6 +75,9 @@ $old$ v_target:=v_source;
  IF p_action IN ('retry','abandon') THEN$old$,
 $new$ IF p_kind='event_case' AND private.payment_awaits_invoice(p_tenant_id,v_account,v_mode,pi) THEN
    RAISE EXCEPTION 'This payment belongs to an invoice' USING ERRCODE='55000', HINT='PARKED_PAYMENT_AWAITS_INVOICE';
+ END IF;
+ IF p_kind='event_case' AND v_source IS NULL AND private.payment_of_monthly_customer(p_tenant_id,v_account,v_mode,pi) THEN
+   RAISE EXCEPTION 'This payment may belong to a monthly gift' USING ERRCODE='55000', HINT='PARKED_PAYMENT_MONTHLY_CUSTOMER';
  END IF;
  v_target:=v_source;
  IF p_action IN ('retry','abandon') THEN$new$)
@@ -88,6 +100,14 @@ DECLARE
 BEGIN
   FOR edit IN SELECT * FROM (VALUES
     ('private.parked_work_page(uuid,timestamptz,uuid,integer)'::regprocedure,
+$old$   'evidenceStatus',verified.obj->>'status',
+$old$,
+$new$   'canDismiss',CASE WHEN c.kind='unmatched_payment' AND c.provenance='event' AND c.donation_id IS NULL
+     AND (private.payment_awaits_invoice(p_tenant,coalesce(c.provider_account_ref,e.provider_account_id),coalesce(c.livemode,e.livemode),c.payment_object_id)
+       OR private.payment_of_monthly_customer(p_tenant,coalesce(c.provider_account_ref,e.provider_account_id),coalesce(c.livemode,e.livemode),c.payment_object_id)) THEN true END,
+   'evidenceStatus',verified.obj->>'status',
+$new$),
+    ('private.parked_work_page(uuid,timestamptz,uuid,integer)'::regprocedure,
 $old$  CROSS JOIN LATERAL (SELECT proof.obj) verified$old$,
 $new$  CROSS JOIN LATERAL (SELECT coalesce(proof.obj,CASE WHEN p.kind='event_case' AND c.provenance='reconciliation'
     THEN (SELECT s.obj FROM private.parked_case_snapshot_evidence(p_tenant,p.id) s) END) AS obj) verified$new$),
@@ -96,6 +116,7 @@ $old$  WHERE (i.case_event IS NULL OR s.id=i.case_event)
 $old$,
 $new$  WHERE (i.case_event IS NULL OR s.id=i.case_event)
     AND (p_kind<>'event_case' OR NOT private.payment_awaits_invoice(p_tenant,i.provider_account_ref,i.livemode,i.case_pi))
+    AND (p_kind<>'event_case' OR i.donation_id IS NOT NULL OR NOT private.payment_of_monthly_customer(p_tenant,i.provider_account_ref,i.livemode,i.case_pi))
 $new$),
     ('private.compare_bound_payment(uuid,uuid,text,uuid,uuid,jsonb,timestamptz)'::regprocedure,
 $old$      IF NOT v_found THEN
@@ -146,6 +167,7 @@ END $patch$;
 
 DROP FUNCTION private.parked_case_snapshot_evidence(uuid, uuid);
 DROP FUNCTION private.parked_snapshot_refusal(uuid, text, boolean, uuid, text);
+DROP FUNCTION private.payment_of_monthly_customer(uuid, text, boolean, text);
 DROP FUNCTION private.payment_awaits_invoice(uuid, text, boolean, text);
 DROP TABLE private.listed_payment_invoices;
 

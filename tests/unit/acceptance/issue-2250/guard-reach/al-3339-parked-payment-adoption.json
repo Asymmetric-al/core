@@ -1,11 +1,13 @@
 {
   "reasons": [
     "AL-3339 ISM-02: the entered tenant asks whether a payment on its own account belongs to an invoice before it reports, adopts or applies that payment.",
+    "AL-3339 ISM-02: the entered tenant asks whether a signed payment that names no invoice was made by one of its own monthly customers before staff adopt or dismiss it.",
     "AL-3339 ISM-02: the entered tenant reads which listed payment and binding an open case would be adopted from, and why such an adoption is refused."
   ],
   "entries": [
     "private.parked_case_snapshot_evidence(uuid,uuid) EXECUTE",
     "private.parked_snapshot_refusal(uuid,text,boolean,uuid,text) EXECUTE",
-    "private.payment_awaits_invoice(uuid,text,boolean,text) EXECUTE"
+    "private.payment_awaits_invoice(uuid,text,boolean,text) EXECUTE",
+    "private.payment_of_monthly_customer(uuid,text,boolean,text) EXECUTE"
   ]
 }

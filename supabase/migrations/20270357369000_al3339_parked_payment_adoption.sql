@@ -11,6 +11,13 @@
 -- awaited: Core has often not seen it yet. Only the reducer's own answer that
 -- the paid invoice is not a Core monthly gift releases the payment.
 --
+-- Stripe does not promise that reference on every invoice payment. So a signed
+-- payment that names no invoice, matches no intake and was made by a customer
+-- Core bills monthly is not adopted either (private.payment_of_monthly_customer).
+-- The payment reducer does not use that rule: it still opens a case for such a
+-- payment. Staff can dismiss an event's unmatched payment for both reasons;
+-- otherwise the case could be neither adopted nor closed.
+--
 -- A collected payment whose event never arrived can now be adopted on screen
 -- from the provider's listing, which the adoption command already accepted. The
 -- queue shows that evidence and the destination lookup accepts it only where the
@@ -91,10 +98,33 @@ $$;
 REVOKE ALL ON FUNCTION private.payment_awaits_invoice(uuid, text, boolean, text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.payment_awaits_invoice(uuid, text, boolean, text) TO tenant_guard;
 
--- Why a listed payment may not be adopted yet, or null. A listing carries no
--- metadata, so any payment operation that names the payment, or is open and has
--- not learned its own payment, may own a payment with no intake. An intake's own
--- open operation decides that intake.
+-- Whether a signed payment names no invoice but was made by a customer whose
+-- monthly gifts Core bills on that account. It may be a renewal, so staff may
+-- not record it as a one-time gift. An invoice that a listing named decides it
+-- instead.
+CREATE FUNCTION private.payment_of_monthly_customer(p_tenant uuid, p_account text, p_mode boolean, p_pi text)
+RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.stripe_connect_events e
+      JOIN public.recurring_cohorts k ON k.tenant_id = e.tenant_id AND k.provider_account_id = e.provider_account_id
+       AND k.livemode = e.livemode AND k.customer_id = e.raw_payload #>> '{data,object,customer}'
+     WHERE e.tenant_id = p_tenant AND e.provider_account_id = p_account AND e.livemode = p_mode
+       AND e.event_type = 'payment_intent.succeeded' AND e.raw_payload #>> '{data,object,id}' = p_pi
+       AND (e.raw_payload #>> '{data,object,payment_details,order_reference}' ~ '^in_[A-Za-z0-9]+$') IS NOT TRUE
+  ) AND NOT EXISTS (
+    SELECT 1 FROM private.listed_payment_invoices l
+      JOIN public.payment_provider_accounts a ON a.tenant_id = l.tenant_id AND a.id = l.account_id
+     WHERE l.tenant_id = p_tenant AND a.provider_account_id = p_account AND a.livemode = p_mode
+       AND l.payment_intent = p_pi AND l.invoice_id IS NOT NULL
+  )
+$$;
+REVOKE ALL ON FUNCTION private.payment_of_monthly_customer(uuid, text, boolean, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.payment_of_monthly_customer(uuid, text, boolean, text) TO tenant_guard;
+
+-- Why a listed payment may not be adopted yet, as the command's hint, or null. A
+-- listing carries no metadata, so any payment operation that names the payment,
+-- or is open and has not learned its own payment, may own a payment with no
+-- intake. An intake's own open operation decides that intake.
 CREATE FUNCTION private.parked_snapshot_refusal(p_tenant uuid, p_account text, p_mode boolean, p_source uuid, p_pi text)
 RETURNS text LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = '' AS $$
   SELECT CASE
@@ -109,13 +139,13 @@ RETURNS text LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_pat
                  OR (o.status IN ('queued', 'sending', 'retry_wait', 'parked', 'dead_letter')
                    AND coalesce(o.provider_object_id, d.stripe_payment_intent_id) IS NULL)
              END
-    ) THEN 'Resolve the open payment operation first'
+    ) THEN 'PARKED_OPERATION_OPEN'
     WHEN p_source IS NULL AND NOT EXISTS (
       SELECT 1 FROM private.listed_payment_invoices l
         JOIN public.payment_provider_accounts a ON a.tenant_id = l.tenant_id AND a.id = l.account_id
        WHERE l.tenant_id = p_tenant AND a.provider_account_id = p_account AND a.livemode = p_mode
          AND l.payment_intent = p_pi
-    ) THEN 'The provider listing has not shown whether this payment has an invoice'
+    ) THEN 'PARKED_INVOICE_UNKNOWN'
   END
 $$;
 REVOKE ALL ON FUNCTION private.parked_snapshot_refusal(uuid, text, boolean, uuid, text) FROM PUBLIC, anon, authenticated, service_role;
@@ -182,7 +212,8 @@ GRANT EXECUTE ON FUNCTION private.parked_case_snapshot_evidence(uuid,uuid) TO te
 -- payment: it gets the missing-effect case, after that case's hour, unless its
 -- invoice has claimed it or staff already have or dismissed a case for it.
 -- The queue and the destination lookup offer no adoption for such a case. The
--- queue shows a listed payment's status and collection, never an event id.
+-- queue shows a listed payment's status and collection, never an event id. It
+-- also says when staff can dismiss an event's payment that must not be adopted.
 DO $patch$
 DECLARE
   edit record;
@@ -232,11 +263,20 @@ $old$  WHERE (i.case_event IS NULL OR s.id=i.case_event)
 $old$,
 $new$  WHERE (i.case_event IS NULL OR s.id=i.case_event)
     AND (p_kind<>'event_case' OR NOT private.payment_awaits_invoice(p_tenant,i.provider_account_ref,i.livemode,i.case_pi))
+    AND (p_kind<>'event_case' OR i.donation_id IS NOT NULL OR NOT private.payment_of_monthly_customer(p_tenant,i.provider_account_ref,i.livemode,i.case_pi))
 $new$),
     ('private.parked_work_page(uuid,timestamptz,uuid,integer)'::regprocedure,
 $old$  CROSS JOIN LATERAL (SELECT proof.obj) verified$old$,
 $new$  CROSS JOIN LATERAL (SELECT coalesce(proof.obj,CASE WHEN p.kind='event_case' AND c.provenance='reconciliation'
-    THEN (SELECT s.obj FROM private.parked_case_snapshot_evidence(p_tenant,p.id) s) END) AS obj) verified$new$)
+    THEN (SELECT s.obj FROM private.parked_case_snapshot_evidence(p_tenant,p.id) s) END) AS obj) verified$new$),
+    ('private.parked_work_page(uuid,timestamptz,uuid,integer)'::regprocedure,
+$old$   'evidenceStatus',verified.obj->>'status',
+$old$,
+$new$   'canDismiss',CASE WHEN c.kind='unmatched_payment' AND c.provenance='event' AND c.donation_id IS NULL
+     AND (private.payment_awaits_invoice(p_tenant,coalesce(c.provider_account_ref,e.provider_account_id),coalesce(c.livemode,e.livemode),c.payment_object_id)
+       OR private.payment_of_monthly_customer(p_tenant,coalesce(c.provider_account_ref,e.provider_account_id),coalesce(c.livemode,e.livemode),c.payment_object_id)) THEN true END,
+   'evidenceStatus',verified.obj->>'status',
+$new$)
   ) AS edits(target, needle, replacement) LOOP
     body := pg_catalog.pg_get_functiondef(edit.target);
     IF length(body) - length(replace(body, edit.needle, '')) <> length(edit.needle) THEN
@@ -249,8 +289,9 @@ END $patch$;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
--- The adoption command refuses it, whichever evidence the caller names. A
--- payment event that omits a reference the listing stated goes the same way as
+-- The adoption command refuses an awaited payment, whichever evidence the caller
+-- names, and a signed payment of a monthly customer. It dismisses an event's
+-- unmatched payment only for those two reasons. A payment event that omits a reference the listing stated goes the same way as
 -- one that names it, so it opens no case of its own. An adoption from a listing
 -- also waits for whatever may still own the payment, and the destination lookup
 -- takes no event for exactly the cases the queue offers that way.
@@ -266,6 +307,9 @@ $old$ v_target:=v_source;
 $new$ IF p_kind='event_case' AND private.payment_awaits_invoice(p_tenant_id,v_account,v_mode,pi) THEN
    RAISE EXCEPTION 'This payment belongs to an invoice' USING ERRCODE='55000', HINT='PARKED_PAYMENT_AWAITS_INVOICE';
  END IF;
+ IF p_kind='event_case' AND v_source IS NULL AND private.payment_of_monthly_customer(p_tenant_id,v_account,v_mode,pi) THEN
+   RAISE EXCEPTION 'This payment may belong to a monthly gift' USING ERRCODE='55000', HINT='PARKED_PAYMENT_MONTHLY_CUSTOMER';
+ END IF;
  v_target:=v_source;
  IF p_action IN ('retry','abandon') THEN$new$),
     ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure,
@@ -280,10 +324,18 @@ $old$     RAISE EXCEPTION 'Evidence does not identify this case' USING ERRCODE='
 $new$     RAISE EXCEPTION 'Evidence does not identify this case' USING ERRCODE='55000';
    END IF;
    v_refusal:=private.parked_snapshot_refusal(p_tenant_id,v_account,v_mode,v_source,pi);
-   IF v_refusal IS NOT NULL THEN RAISE EXCEPTION '%',v_refusal USING ERRCODE='55000'; END IF;
+   IF v_refusal IS NOT NULL THEN
+     RAISE EXCEPTION '%',CASE v_refusal WHEN 'PARKED_OPERATION_OPEN' THEN 'Resolve the open payment operation first'
+       ELSE 'The provider listing has not shown whether this payment has an invoice' END USING ERRCODE='55000', HINT=v_refusal;
+   END IF;
  END IF;
  IF v_proof IS NOT NULL THEN
    obj:=$new$),
+    ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure,
+$old$(ec.provenance='reconciliation' OR ec.kind='payment_contradiction') THEN$old$,
+$new$(ec.provenance='reconciliation' OR ec.kind='payment_contradiction'
+   OR (ec.kind='unmatched_payment' AND v_source IS NULL AND (private.payment_awaits_invoice(p_tenant_id,v_account,v_mode,ec.payment_object_id)
+     OR private.payment_of_monthly_customer(p_tenant_id,v_account,v_mode,ec.payment_object_id)))) THEN$new$),
     ('tenant_guard.parked_allocation_destinations(uuid,text,uuid,integer,uuid,text,uuid[])'::regprocedure,
 $old$p_id IS NOT NULL AND p_event IS NOT NULL AND p_generation>=0$old$,
 $new$p_id IS NOT NULL AND (p_event IS NOT NULL OR p_kind='event_case') AND p_generation>=0$new$),
