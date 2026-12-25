@@ -546,6 +546,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       retention_class: "statement",
       ready_at: minutesFromNow(0),
     }),
+    "private.ministry_update_create_keys": ({ missionary }) => ({
+      author_user_id: missionary.user,
+      create_key: randomUUID(),
+    }),
     "private.import_batches": ({ side, marker, staff: actor }) => {
       const id = randomUUID();
 

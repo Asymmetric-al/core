@@ -632,6 +632,7 @@ export const CHANGES_SOMETHING = {
   create_field_support_assignment:
     "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",
+  create_ministry_update: "saves a new update",
   create_organization_fund: FUND,
   create_worker: "adds a worker",
   decide_accounting_donor_terms:

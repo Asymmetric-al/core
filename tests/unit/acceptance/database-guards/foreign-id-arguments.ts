@@ -328,6 +328,8 @@ const NEW_ROW_ID = new Map(
     "create_field_support_assignment.command_id":
       "private.field_support_assignments:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
+    "create_ministry_update.create_key":
+      "private.ministry_update_create_keys:create_key",
     "decide_accounting_donor_terms.command_id":
       "private.accounting_terms_decisions:command_id",
     "create_crm_note.request_id": "public.crm_command_logs:request_id",
@@ -587,6 +589,7 @@ const VALUES = new Map<string, Json>(
     "create_field_support_assignment.currency": "usd",
     "create_field_support_assignment.currency_version": 0,
     "create_giving_source_code.code": "sweep-code",
+    "create_ministry_update.visibility": "public",
     "create_organization_fund.name": "Sweep fund",
     "create_organization_fund.public_visibility": "listed",
     "create_organization_fund.restriction_class": "unrestricted",

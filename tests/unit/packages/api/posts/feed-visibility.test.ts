@@ -25,6 +25,7 @@ import {
 import { GET, POST } from "../../../../../packages/api/src/posts/index";
 import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
 import type { Json } from "@asym/database/types";
+import { z } from "zod";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-service-key");
@@ -35,6 +36,7 @@ interface FeedState {
   authorRows: Record<string, Json>[];
   sessionCalls: [string, ...unknown[]][];
   authorError: { message: string } | null;
+  createAnswer: Json;
 }
 
 const s: FeedState = {
@@ -42,6 +44,7 @@ const s: FeedState = {
   authorRows: [],
   sessionCalls: [],
   authorError: null,
+  createAnswer: "post-new",
 };
 
 const caller: Caller = {
@@ -143,8 +146,8 @@ const transport = callerTransport(caller, async (input, init) => {
         : Response.json(s.authorRows);
     }
 
-    case "save_ministry_update": {
-      return Response.json("post-new");
+    case "create_ministry_update": {
+      return Response.json(s.createAnswer);
     }
 
     default: {
@@ -168,6 +171,7 @@ beforeEach(() => {
   s.sessionRows = [];
   s.authorRows = [];
   s.authorError = null;
+  s.createAnswer = "post-new";
   caller.role = "donor";
 });
 
@@ -485,7 +489,7 @@ test("stores only supported legacy formatting and applies the same policy to row
   expect(response.status).toBe(201);
   expect(s.sessionCalls).toContainEqual([
     "rpc",
-    "save_ministry_update",
+    "create_ministry_update",
     expect.objectContaining({ p_content: expected }),
   ]);
 
@@ -494,4 +498,67 @@ test("stores only supported legacy formatting and applies the same policy to row
   await expect(feed.json()).resolves.toHaveProperty("posts", [
     expect.objectContaining({ content: expected }),
   ]);
+});
+
+describe("the key of a new update (AL-3339 ISM-06)", () => {
+  function create(headers: Record<string, string> = {}) {
+    caller.role = "missionary";
+
+    return POST(
+      new NextRequest("https://missionary.example.test/api/posts", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer feed-fixture",
+          "x-asym-role-class": caller.role,
+          ...headers,
+        },
+        body: JSON.stringify({ content: "<p>Rainy season</p>" }),
+      }),
+    );
+  }
+
+  const createKeys = () =>
+    s.sessionCalls
+      .filter(([, name]) => name === "create_ministry_update")
+      .map(
+        (call) =>
+          z.object({ p_create_key: z.string() }).parse(call[2]).p_create_key,
+      );
+
+  it("passes on the key the page names, the same for every try", async () => {
+    const key = "0B8F9E2A-5C1D-4E6F-8A7B-9C0D1E2F3A4B";
+    expect((await create({ "idempotency-key": key })).status).toBe(201);
+    expect((await create({ "idempotency-key": key })).status).toBe(201);
+    expect(createKeys()).toEqual([key.toLowerCase(), key.toLowerCase()]);
+  });
+
+  it("gives each request without a key its own", async () => {
+    expect((await create()).status).toBe(201);
+    expect((await create()).status).toBe(201);
+    const [first, second] = createKeys();
+    expect(z.uuid().safeParse(first).success).toBe(true);
+    expect(z.uuid().safeParse(second).success).toBe(true);
+    expect(second).not.toBe(first);
+  });
+
+  it.each(["retry-1", ""])(
+    "refuses (400) the key %j, which is not a UUID, before any command",
+    async (key) => {
+      const response = await create({ "idempotency-key": key });
+      expect(response.status).toBe(400);
+      expect(s.sessionCalls).toEqual([]);
+    },
+  );
+
+  it("answers 409 with the update's id when that update changed elsewhere", async () => {
+    s.createAnswer = { id: "post-7", changed: true };
+    const response = await create();
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error:
+        "This update changed while you were editing. Reload it before saving again.",
+      id: "post-7",
+    });
+  });
 });
