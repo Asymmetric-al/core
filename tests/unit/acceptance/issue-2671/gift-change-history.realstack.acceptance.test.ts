@@ -924,13 +924,35 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    const older =
+      (action: string, cents: number) =>
+      async (w: Awaited<ReturnType<typeof world>>) => {
+        await olderChange(w, action, cents);
+      };
+
+    const correctedTo =
+      (amountCents: number) => async (w: Awaited<ReturnType<typeof world>>) => {
+        await correct(
+          w.finance,
+          w.gift.id,
+          "amount_correction",
+          { amountCents },
+          "The bank showed another amount",
+        );
+      };
+
+    const refunded =
+      (cents: number) => async (w: Awaited<ReturnType<typeof world>>) => {
+        await provider(w.gift, "refund", providerId("re"), "succeeded", cents);
+      };
+
     it.each([
       {
         name: "raised to 150.00 for the whole gift, then lowered to 130.00 on its lines, and refunded 90.00",
         steps: [
-          { older: "amount_correction", cents: 5000 },
-          { correctedTo: 13_000 },
-          { refund: 9000 },
+          older("amount_correction", 5000),
+          correctedTo(13_000),
+          refunded(9000),
         ],
         shown: {
           left: 4000,
@@ -940,12 +962,12 @@ describe.skipIf(!ADMIN_URL)(
       },
       {
         name: "lowered to 80.00 for the whole gift and refunded 80.00",
-        steps: [{ older: "amount_correction", cents: -2000 }, { refund: 8000 }],
+        steps: [older("amount_correction", -2000), refunded(8000)],
         shown: { left: 0, refundState: "refunded", paymentStatus: "refunded" },
       },
       {
         name: "with two lines lowered to 80.00 for the whole gift and refunded 60.00",
-        steps: [{ older: "amount_correction", cents: -2000 }, { refund: 6000 }],
+        steps: [older("amount_correction", -2000), refunded(6000)],
         shown: {
           left: 2000,
           refundState: "partial_refund",
@@ -954,7 +976,7 @@ describe.skipIf(!ADMIN_URL)(
       },
       {
         name: "refunded 30.00 and then voided line by line, as a void is stored today",
-        steps: [{ refund: 3000 }, { voided: true }],
+        steps: [refunded(3000), voidOfToday],
         shown: {
           left: 0,
           refundState: "partial_refund",
@@ -963,7 +985,7 @@ describe.skipIf(!ADMIN_URL)(
       },
       {
         name: "refunded 30.00 and then voided, which is no correction of its amount",
-        steps: [{ refund: 3000 }, { older: "imported_void", cents: -7000 }],
+        steps: [refunded(3000), older("imported_void", -7000)],
         shown: {
           left: 0,
           refundState: "partial_refund",
@@ -977,27 +999,7 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world([6001, 3999]);
 
           for (const step of steps) {
-            if (step.voided) {
-              await voidOfToday(w);
-            } else if (step.older !== undefined) {
-              await olderChange(w, step.older, step.cents);
-            } else if (step.correctedTo === undefined) {
-              await provider(
-                w.gift,
-                "refund",
-                providerId("re"),
-                "succeeded",
-                step.refund,
-              );
-            } else {
-              await correct(
-                w.finance,
-                w.gift.id,
-                "amount_correction",
-                { amountCents: step.correctedTo },
-                "The bank showed another amount",
-              );
-            }
+            await step(w);
           }
 
           await expect(refundLabelOf(w)).resolves.toEqual(shown);
