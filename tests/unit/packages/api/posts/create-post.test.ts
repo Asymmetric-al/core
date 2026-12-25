@@ -28,6 +28,8 @@ const auth = {
   memberships: membershipsForRole("missionary", "tenant-1"),
 } satisfies AuthenticatedContext;
 
+const createKey = "0b8f9e2a-5c1d-4e6f-8a7b-9c0d1e2f3a4b";
+
 function sessionClient(
   refusal: { code: string; message: string; hint?: string } | null = null,
   readBack: "row" | "fails" = "row",
@@ -37,7 +39,10 @@ function sessionClient(
       name: string,
       args: unknown,
     ) => Promise<{
-      data: { id: string; revision: string } | string | null;
+      data:
+        | { id: string; revision?: string; changed?: boolean }
+        | string
+        | null;
       error: typeof refusal;
     }>
   >(async () =>
@@ -158,12 +163,13 @@ describe("postWriteSchema", () => {
 });
 
 describe("createMissionaryPost: the missionary submits through the own-ministry lane on their own token (AL-2680, WP7 pull request 1, invariant 1)", () => {
-  it("submits every attribute in one call to save_ministry_update and reads the update back on the same token", async () => {
+  it("submits every attribute and the create key in one call to create_ministry_update and reads the update back on the same token", async () => {
     const { client, rpc, reads } = sessionClient();
 
     const result = await createMissionaryPost({
       supabase: client,
       auth,
+      createKey,
       input: postWriteSchema.parse({
         title: "Clinic opens",
         content: doc("We opened."),
@@ -173,17 +179,15 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       }),
     });
 
-    expect(rpc).toHaveBeenCalledExactlyOnceWith("save_ministry_update", {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("create_ministry_update", {
       p_tenant_id: "tenant-1",
-      p_post_id: null,
+      p_create_key: createKey,
       p_title: "Clinic opens",
       p_content: doc("We opened."),
       p_media: [],
       p_visibility: "partners_only",
       p_post_type: "Milestone",
       p_publish: true,
-      p_expected_updated_at: null,
-      p_expected_draft: false,
     });
     expect(FEED_POST_SELECT).not.toContain("*");
     expect(reads).toEqual([
@@ -211,10 +215,11 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     await createMissionaryPost({
       supabase: client,
       auth,
+      createKey,
       input: postWriteSchema.parse({ content: doc("Later"), status: "draft" }),
     });
     expect(rpc).toHaveBeenCalledWith(
-      "save_ministry_update",
+      "create_ministry_update",
       expect.objectContaining({ p_publish: false, p_title: null }),
     );
   });
@@ -229,7 +234,12 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     });
 
     await expect(
-      createMissionaryPost({ supabase: refused.client, auth, input }),
+      createMissionaryPost({
+        supabase: refused.client,
+        auth,
+        createKey,
+        input,
+      }),
     ).resolves.toEqual({ ok: false, status: 403, error: "Forbidden" });
 
     const invalid = sessionClient({
@@ -238,7 +248,12 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     });
 
     await expect(
-      createMissionaryPost({ supabase: invalid.client, auth, input }),
+      createMissionaryPost({
+        supabase: invalid.client,
+        auth,
+        createKey,
+        input,
+      }),
     ).resolves.toEqual({ ok: false, status: 400, error: "Unknown visibility" });
   });
 
@@ -261,7 +276,12 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     };
 
     await expect(
-      createMissionaryPost({ supabase: unlinked.client, auth, input }),
+      createMissionaryPost({
+        supabase: unlinked.client,
+        auth,
+        createKey,
+        input,
+      }),
     ).resolves.toEqual(notSetUp);
 
     const unplaced = sessionClient({
@@ -271,7 +291,12 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     });
 
     await expect(
-      createMissionaryPost({ supabase: unplaced.client, auth, input }),
+      createMissionaryPost({
+        supabase: unplaced.client,
+        auth,
+        createKey,
+        input,
+      }),
     ).resolves.toEqual(notSetUp);
   });
 
@@ -282,6 +307,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     const result = await createMissionaryPost({
       supabase: client,
       auth,
+      createKey,
       input: postWriteSchema.parse({ content: doc("Hi") }),
     });
 
@@ -302,6 +328,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     const result = await createMissionaryPost({
       supabase: client,
       auth,
+      createKey,
       input: postWriteSchema.parse({ content: doc("Hi") }),
     });
 
@@ -322,6 +349,7 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
       createMissionaryPost({
         supabase: failed.client,
         auth,
+        createKey,
         input: postWriteSchema.parse({ content: doc("Hi") }),
       }),
     ).resolves.toEqual({
@@ -331,5 +359,29 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     });
     expect(log).toHaveBeenCalledWith(expect.any(String), expect.anything());
     log.mockRestore();
+  });
+
+  it("answers 409 with the update's id, and reads nothing back, when the key's update changed elsewhere (AL-3339 ISM-06)", async () => {
+    const { client, rpc, reads } = sessionClient();
+    rpc.mockResolvedValueOnce({
+      data: { id: "post-1", changed: true },
+      error: null,
+    });
+
+    await expect(
+      createMissionaryPost({
+        supabase: client,
+        auth,
+        createKey,
+        input: postWriteSchema.parse({ content: doc("Hi") }),
+      }),
+    ).resolves.toEqual({
+      ok: false,
+      status: 409,
+      error:
+        "This update changed while you were editing. Reload it before saving again.",
+      id: "post-1",
+    });
+    expect(reads).toEqual([]);
   });
 });

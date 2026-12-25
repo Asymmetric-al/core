@@ -119,6 +119,7 @@ const RELEASED = [
 ];
 
 const COMMANDS = new Set([
+  "create_ministry_update",
   "save_ministry_update",
   "withdraw_own_ministry_update",
   "add_partner",
@@ -424,7 +425,7 @@ beforeEach(() => {
         return query(null, COMMAND_NOT_SET_UP, true);
       }
 
-      if (fn === "save_ministry_update") {
+      if (fn === "save_ministry_update" || fn === "create_ministry_update") {
         return query(
           { id: ID, revision: "2026-11-11T12:00:01.000Z" },
           null,
