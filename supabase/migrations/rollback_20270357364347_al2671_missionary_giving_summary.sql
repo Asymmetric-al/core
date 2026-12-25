@@ -1,4 +1,4 @@
--- Down of 20270357366100_al2671_missionary_giving_summary.sql. Run it as the
+-- Down of 20270357364347_al2671_missionary_giving_summary.sql. Run it as the
 -- migrating postgres role, after the release that calls the reader is no longer
 -- serving. It removes one function and touches no row.
 
