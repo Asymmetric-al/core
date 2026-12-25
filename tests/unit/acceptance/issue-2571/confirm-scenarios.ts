@@ -172,7 +172,7 @@ export function describeConfirm(
       );
     };
 
-    const failAccess = (s: Stage, answered: number) => {
+    const failRead = (s: Stage, failing: number) => {
       const { access } = s.ports;
 
       if (access === undefined) {
@@ -185,7 +185,7 @@ export function describeConfirm(
       return vi.spyOn(access, "readAccess").mockImplementation(async (who) => {
         calls += 1;
 
-        if (calls > answered) {
+        if (calls === failing) {
           throw new Error("The access module did not answer");
         }
 
@@ -397,6 +397,22 @@ export function describeConfirm(
           import: { confirmed: false, check: { revision: 2 } },
         });
         await expect(world.outcomes(id)).resolves.toEqual([]);
+      });
+
+      it("hands out no job once the recovery scan has sent it", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+        const press = pressOf(id, record.revision);
+        const first = await started(s, id, press);
+        const { dispatchRequestId } = first.job ?? {};
+
+        expect(dispatchRequestId).toBeDefined();
+        await world.work.setRequest(`${dispatchRequestId}`, {
+          status: "dispatched",
+        });
+
+        await expect(
+          s.commands.confirm(s.caller(), press),
+        ).resolves.toMatchObject({ ...running, job: undefined });
       });
 
       it("gets the running import after People import was switched off", async () => {
@@ -629,7 +645,7 @@ export function describeConfirm(
         const { s, id } = await reviewed(["Fresh"]);
         await world.agePlan(id, 25);
         const before = await world.recorded();
-        const access = failAccess(s, 1);
+        const access = failRead(s, 2);
 
         await expect(pressConfirm(s, id)).resolves.toEqual(
           refused("temporarily_unavailable"),
@@ -689,10 +705,37 @@ export function describeConfirm(
       });
 
       it("says nothing when the new check found the same", async () => {
-        const { s, id, record } = await reviewed(["Fresh", "Held"]);
+        const kinds: readonly KindName[] = [
+          "Fresh",
+          "Refused",
+          "Mailbox",
+          "Filled",
+          "Same",
+          "Edited",
+          "Gone",
+          "Held",
+        ];
+
+        const { s, id, record } = await reviewed(
+          kinds.flatMap((kind, index) =>
+            Array.from({ length: index + 1 }, () => kind),
+          ),
+        );
+
+        const { groups } = await view(s, id);
+
+        expect(
+          groups
+            .map(({ rows }) => rows)
+            .toSorted((first, second) => first - second),
+        ).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+
         await checkRows(s, target(record));
 
-        expect((await view(s, id)).whatChanged).toBeUndefined();
+        await expect(view(s, id)).resolves.toMatchObject({
+          plan: { revision: 2 },
+          whatChanged: undefined,
+        });
       });
 
       it("compares with the plan that was replaced last, also after another file", async () => {
@@ -803,6 +846,57 @@ export function describeConfirm(
       });
     });
 
+    describe("a right to prepare that can't be read", () => {
+      const UNREAD = refused("temporarily_unavailable");
+
+      it("is not called missing beside a review that is ready", async () => {
+        const { s, id } = await reviewed(["Fresh"]);
+        const access = failRead(s, 3);
+
+        await expect(s.queries.readImport(s.caller(), id)).resolves.toEqual(
+          UNREAD,
+        );
+        expect(access).toHaveBeenCalledTimes(3);
+        access.mockRestore();
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: "Add 1 person",
+          prepared: { hasFile: true },
+        });
+      });
+
+      it("hides no row and refuses no search as if it were missing", async () => {
+        const { s, id } = await reviewed(["Fresh"]);
+        const wanted = { importId: id, planRevision: 1, group: "new" };
+
+        for (const search of [{}, { search: "Fresh" }]) {
+          const access = failRead(s, 2);
+
+          await expect(
+            s.queries.readRows(s.caller(), { ...wanted, ...search }),
+          ).resolves.toEqual(UNREAD);
+          access.mockRestore();
+        }
+
+        s.take("imports.prepare");
+        await expect(
+          s.queries.readRows(s.caller(), { ...wanted, search: "Fresh" }),
+        ).resolves.toEqual(refused("access_refused"));
+      });
+
+      it("offers no empty list of kinds as if none were switched on", async () => {
+        const s = stage(world);
+        const access = failRead(s, 1);
+
+        await expect(s.queries.offeredKinds(s.caller())).resolves.toEqual(
+          UNREAD,
+        );
+        access.mockRestore();
+        await expect(s.queries.offeredKinds(s.caller())).resolves.toEqual([
+          { kind: "people_import", label: "People import" },
+        ]);
+      });
+    });
+
     describe("who may confirm", () => {
       it("is said to be unchecked when the right to start can't be read, not to be missing", async () => {
         const { s, id } = await reviewed(["Fresh"]);
@@ -812,10 +906,11 @@ export function describeConfirm(
           confirmUnchecked: false,
         });
 
-        const access = failAccess(s, 1);
+        const access = failRead(s, 2);
         await expect(view(s, id)).resolves.toMatchObject({
           confirm: undefined,
           confirmUnchecked: true,
+          prepared: { hasFile: true },
         });
         access.mockRestore();
 

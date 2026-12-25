@@ -485,14 +485,22 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       },
     );
 
-    it.each(["decision", "check"])(
+    it.each([
+      ["decision", "Mailbox"],
+      ["check", "Mailbox"],
+      ["Confirm", "Fresh"],
+    ] as const)(
       "a person whose access ends before or after their %s: it is refused, or it was theirs",
-      async (kind) => {
-        const { world, s, id } = await reviewed(["Mailbox"]);
+      async (kind, row) => {
+        const { world, s, id } = await reviewed([row]);
         const { revision } = await readImport(s, id);
 
         const commandOf = (member: Member) =>
-          kind === "check" ? request(member, id, revision) : decide(member, id);
+          ({
+            decision: () => decide(member, id),
+            check: () => request(member, id, revision),
+            Confirm: () => confirm(member, id, revision),
+          })[kind]();
 
         const gone = await addMember(db, world.A, { admin: true });
         const before = await world.recorded();

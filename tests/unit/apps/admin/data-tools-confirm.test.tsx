@@ -3,19 +3,26 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import {
   answer,
   button,
   checking,
+  choiceIn,
   importWith,
   openReview,
+  pageOf,
   pass,
+  plainRow,
   PREPARED,
   press,
   readAgain,
   refuse,
   reviewServer,
   saved,
+  SEARCH,
+  waiting,
+  waitingRow,
 } from "./review-page-fixture";
 import type { ReviewServer } from "./review-page-fixture";
 
@@ -32,6 +39,8 @@ const ENDS =
 const LATEST =
   "This page now shows the latest version. Look at it before you go on.";
 
+const STARTED = "This import has started.";
+
 const REFRESH = "Refresh the page to see the latest version.";
 
 const reviewHeading = () =>
@@ -39,6 +48,12 @@ const reviewHeading = () =>
 
 const ready = (changes: Parameters<typeof importWith>[1] = {}) =>
   importWith({ new: 2 }, { confirm: "Add 2 people", ...changes });
+
+const STARTED_VIEW = {
+  confirmed: true,
+  confirm: null,
+  status: { code: "importing", label: "Importing" },
+} as const;
 
 let server: ReviewServer;
 
@@ -144,6 +159,36 @@ describe("#2571 pressing Confirm", () => {
     expect(
       screen.getByText("We can't refresh this import right now."),
     ).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+    expect(screen.queryByText(STARTED, { selector: "p" })).toBeNull();
+  });
+
+  it("says that the import has started when the page can't be read again, and offers it once", async () => {
+    server.shows(ready());
+    server.on("POST confirm", () => {
+      server.on("GET", () => refuse("temporarily_unavailable"));
+
+      return answer({ ...saved(8), started: true });
+    });
+    await openReview(server);
+    const confirm = button("Add 2 people");
+    confirm.focus();
+    await press(confirm);
+    await pass(10_000);
+
+    expect(screen.getByText(STARTED, { selector: "p" })).toBeDefined();
+    expect(server.spoken).toContain(STARTED);
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+    expect(
+      screen.queryByText("You don't have permission to start this import."),
+    ).toBeNull();
+    expect(document.activeElement).toBe(reviewHeading());
+
+    await press(button("Choose another file"));
+    await press(button(/Review and import/));
+
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+    expect(screen.getByText(STARTED, { selector: "p" })).toBeDefined();
   });
 
   it("offers no new check to a person who may only start imports", async () => {
@@ -198,6 +243,203 @@ describe("#2571 when the page behind a press changed", () => {
       expect(document.activeElement).toBe(reviewHeading());
     },
   );
+
+  it("keeps the answer to a press when a colleague has begun a new check", async () => {
+    server.shows(ready({ prepared: null }));
+    server.on("POST confirm", () => {
+      server.shows({ ...checking(true), revision: 8, prepared: null });
+
+      return refuse("changed_elsewhere");
+    });
+    await openReview(server);
+    await press(button("Add 2 people"));
+
+    expect(
+      screen.getByText("Someone in your ministry is preparing this import."),
+    ).toBeDefined();
+    expect(screen.getByText(LATEST)).toBeDefined();
+    expect(document.activeElement).toBe(reviewHeading());
+    expect(screen.queryByText("First confirm your columns.")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Steps" })).toBeNull();
+  });
+
+  it.each([
+    ["Try again", { confirm: null, confirmUnchecked: true }, { confirm: null }],
+    ["Choose another file", {}, { prepared: null }],
+  ] as const)(
+    "keeps the focus in the review when %s goes away",
+    async (name, before, after) => {
+      server.shows(ready(before));
+      await openReview(server);
+      const control = button(name);
+      control.focus();
+      server.shows(ready(after));
+
+      if (name === "Try again") {
+        fireEvent.click(control);
+        await pass();
+      } else {
+        await readAgain();
+      }
+
+      expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(document.activeElement).toBe(reviewHeading());
+    },
+  );
+
+  const refusedAndNotRead = async () => {
+    server.shows(ready());
+    server.on("POST confirm", () => {
+      server.on("GET", () => refuse("temporarily_unavailable"));
+
+      return refuse("changed_elsewhere");
+    });
+    await openReview(server);
+    await press(button("Add 2 people"));
+    await pass(10_000);
+  };
+
+  it("moves the focus to the step when the page could be read again", async () => {
+    await refusedAndNotRead();
+    server.shows(ready({ revision: 8 }));
+    await press(button("Try again"));
+
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(reviewHeading());
+  });
+
+  it("leaves the focus on Try again while the page can't be read", async () => {
+    await refusedAndNotRead();
+    await press(button("Try again"));
+    await pass(10_000);
+
+    expect(document.activeElement).toBe(button("Try again"));
+  });
+
+  it("takes no focus from a person who types elsewhere when the import starts", async () => {
+    const elsewhere = document.createElement("input");
+    document.body.append(elsewhere);
+
+    try {
+      server.shows(ready());
+      server.on("POST confirm", async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 2000);
+        });
+        server.shows(ready({ ...STARTED_VIEW, revision: 8 }));
+
+        return answer({ ...saved(8), started: true });
+      });
+      await openReview(server);
+      await press(button("Add 2 people"));
+      elsewhere.focus();
+      await pass(5000);
+
+      expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      elsewhere.remove();
+    }
+  });
+
+  it("moves the focus to the results when the import starts", async () => {
+    server.shows(ready());
+    server.on("POST confirm", () => {
+      server.shows(ready({ ...STARTED_VIEW, revision: 8 }));
+
+      return answer({ ...saved(8), started: true });
+    });
+    await openReview(server);
+    await press(button("Add 2 people"));
+
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+    expect(document.activeElement).toBe(reviewHeading());
+  });
+
+  it("takes no focus from a person who searches the rows when Confirm goes away", async () => {
+    server.shows(ready());
+    server.on("GET rows", () =>
+      answer(pageOf([plainRow(2, "new"), plainRow(3, "new")])),
+    );
+    await openReview(server, "?group=new");
+    const field = screen.getByRole("textbox", { name: SEARCH });
+    field.focus();
+    server.shows(ready({ confirm: null }));
+    await readAgain();
+
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("says nothing about a refused press on another step", async () => {
+    server.shows(ready());
+    server.on("POST confirm", () => {
+      server.shows(ready({ revision: 8 }));
+
+      return refuse("changed_elsewhere");
+    });
+    await openReview(server);
+    await press(button("Add 2 people"));
+
+    expect(screen.getByText(LATEST)).toBeDefined();
+    await press(button("Choose another file"));
+
+    expect(
+      screen.getByRole("heading", { name: "Choose your file" }),
+    ).toBeDefined();
+    expect(screen.queryByText(LATEST)).toBeNull();
+  });
+
+  describe("a decision that came too late", () => {
+    const openDecisions = async (rowsFail: boolean) => {
+      waiting(server, waitingRow(5), waitingRow(9));
+      server.on("POST decisions", () => {
+        server.shows(
+          importWith({ needs_decision: 2, new: 2 }, { revision: 8 }),
+        );
+
+        if (rowsFail) {
+          server.on("GET rows", () => refuse("temporarily_unavailable"));
+        }
+
+        return refuse("changed_elsewhere");
+      });
+      await openReview(server, "?group=needs_decision");
+      await press(choiceIn(5, "Leave out"));
+      await pass(20_000);
+    };
+
+    it("says that the rows are the latest ones", async () => {
+      await openDecisions(false);
+
+      expect(screen.getByText(LATEST)).toBeDefined();
+      expect(screen.queryByText(REFRESH)).toBeNull();
+    });
+
+    it("asks to refresh the page when the rows couldn't be read again", async () => {
+      await openDecisions(true);
+
+      expect(screen.getByText(REFRESH)).toBeDefined();
+      expect(screen.queryByText(LATEST)).toBeNull();
+    });
+
+    it("no longer shows the refusal of Confirm after a decision", async () => {
+      waiting(server, waitingRow(5), waitingRow(9));
+      server.shows(
+        importWith({ needs_decision: 2, new: 2 }, { confirm: "Add 2 people" }),
+      );
+      server.on("POST confirm", () => refuse("other_import_running"));
+      await openReview(server, "?group=needs_decision");
+      await press(button("Add 2 people"));
+      const { reason } = OUTCOMES.other_import_running;
+
+      expect(screen.getByText(reason)).toBeDefined();
+      await press(choiceIn(5, "Leave out"));
+
+      expect(server.askedFor("POST decisions")).toHaveLength(1);
+      expect(screen.queryByText(reason)).toBeNull();
+    });
+  });
 
   it("asks to refresh the page only when the import couldn't be read again", async () => {
     server.shows(ready());

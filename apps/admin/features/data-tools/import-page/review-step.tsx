@@ -127,6 +127,8 @@ export function ReviewStep({
   decisions,
   refresh,
   readImportAgain,
+  isRefreshed,
+  behind,
   outOfDate,
   onCheck,
   onReplace,
@@ -139,6 +141,8 @@ export function ReviewStep({
   decisions: Decisions;
   refresh: () => Promise<void>;
   readImportAgain: () => Promise<object>;
+  isRefreshed: boolean;
+  behind: boolean;
   outOfDate: boolean;
   onCheck: () => void;
   onReplace: () => void;
@@ -201,13 +205,13 @@ export function ReviewStep({
           readImportAgain={readImportAgain}
         />
       ) : null}
-      {view.accessEnds === null ? null : (
+      {view.accessEnds === null || behind ? null : (
         <p id={ends} className="text-sm">
           {view.accessEnds}
         </p>
       )}
       <div className="flex flex-wrap gap-3">
-        {view.confirm === null ? null : (
+        {view.confirm === null || behind ? null : (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -260,6 +264,7 @@ export function ReviewStep({
           decisions={decisions}
           refresh={refresh}
           readImportAgain={readImportAgain}
+          isRefreshed={isRefreshed}
         />
       )}
     </div>

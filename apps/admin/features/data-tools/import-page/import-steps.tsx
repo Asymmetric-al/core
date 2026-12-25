@@ -26,7 +26,7 @@ import { ColumnsStep } from "./columns-step";
 import { HeaderRow } from "./header-row";
 import { checkRows, importKey, importScope, refusalOf } from "./import-api";
 import { nextTurn, readInTurn } from "./import-turns";
-import { Notice, Problem, TryAgain } from "./parts";
+import { latestShown, Notice, Problem, TryAgain } from "./parts";
 import { askAgain, isWithdrawn, pollEvery } from "./polling";
 import { Results } from "./results";
 import { useReviewAddress } from "./review-address";
@@ -68,15 +68,15 @@ function furthestPlace(view: ImportAnswer): Place {
     return "results";
   }
 
-  if (plan !== null || checkOf(view) !== null) {
+  if (plan !== null || prepared === null || checkOf(view) !== null) {
     return "review";
   }
 
-  if (prepared?.mapping) {
+  if (prepared.mapping) {
     return "columns";
   }
 
-  return prepared?.file ? "row" : "choose";
+  return prepared.file ? "row" : "choose";
 }
 
 const toDo = (key: string, title: string): StepperStep => ({
@@ -177,13 +177,16 @@ function Section({
   heading,
   place,
   built,
+  chosen,
   children,
 }: {
   heading: RefObject<HTMLHeadingElement | null>;
   place: Place;
   built: string;
+  chosen: boolean;
   children: ReactNode;
 }) {
+  const section = useRef<HTMLElement>(null);
   const hasFocus = useRef(false);
 
   const shown = useRef<{ readonly place: Place; readonly built: string }>(null);
@@ -196,18 +199,27 @@ function Section({
       return;
     }
 
+    const at = document.activeElement;
+
+    const moved =
+      before.place !== place &&
+      (chosen ||
+        at === document.body ||
+        section.current?.contains(at) === true);
+
     const rebuilt =
       before.built !== built &&
       (place !== "review" || hasFocus.current) &&
-      document.activeElement === document.body;
+      at === document.body;
 
-    if (before.place !== place || rebuilt) {
+    if (moved || rebuilt) {
       heading.current?.focus();
     }
-  }, [built, heading, place]);
+  }, [built, chosen, heading, place]);
 
   return (
     <section
+      ref={section}
       className="flex flex-col gap-4"
       onFocusCapture={() => {
         hasFocus.current = true;
@@ -228,6 +240,11 @@ function Section({
   );
 }
 
+const isBehind = (
+  answer: StepAnswer | undefined,
+  { revision }: ImportAnswer,
+): boolean => answer !== undefined && revision < answer.revision;
+
 const startedCheck = (
   answer: StepAnswer | undefined,
 ): answer is ConfirmedAnswer =>
@@ -235,23 +252,40 @@ const startedCheck = (
 
 function waitsForNewCheck(
   answer: StepAnswer | undefined,
-  { plan, revision }: ImportAnswer,
+  view: ImportAnswer,
 ): boolean {
-  if (!startedCheck(answer) || revision > answer.revision) {
+  if (!startedCheck(answer) || view.revision > answer.revision) {
     return false;
   }
 
-  return plan === null || revision < answer.revision;
+  return view.plan === null || isBehind(answer, view);
 }
 
-function builtFrom(view: ImportAnswer, place: Place): string {
+function builtFrom(view: ImportAnswer, place: Place, behind: boolean): string {
   if (view.confirmed) {
     return place;
   }
 
   return place === "review"
-    ? `${view.plan?.revision}/${view.hidden}/${view.confirm !== null}`
+    ? JSON.stringify([
+        view.plan?.revision,
+        view.hidden,
+        view.confirm !== null && !behind,
+        view.confirmUnchecked,
+        view.prepared !== null,
+      ])
     : `${view.revision}`;
+}
+
+function useSayStarted(started: boolean) {
+  const announce = useStatusAnnouncer();
+
+  useEffect(() => {
+    if (started) {
+      announce("");
+      announce(STEP_WORDS.started);
+    }
+  }, [announce, started]);
 }
 
 function useNewPlan({ check, plan }: ImportAnswer, onReplaced: () => void) {
@@ -296,6 +330,7 @@ function useNewPlan({ check, plan }: ImportAnswer, onReplaced: () => void) {
 
 function OpenImport({
   view,
+  heading,
   isRefreshed,
   counted,
   hold,
@@ -304,6 +339,7 @@ function OpenImport({
   readImportAgain,
 }: {
   view: ImportAnswer;
+  heading: RefObject<HTMLHeadingElement | null>;
   isRefreshed: boolean;
   counted: boolean;
   hold: () => void;
@@ -330,27 +366,49 @@ function OpenImport({
     onOutOfDate: refresh,
   });
 
-  const heading = useRef<HTMLHeadingElement>(null);
   const address = useReviewAddress();
   const { replaced, checkedAgain } = useNewPlan(view, address.clear);
-  const decisions = useDecisions({ view, hold, refresh, countAgain });
 
-  const furthest = furthestPlace(view);
+  const decisions = useDecisions({
+    view,
+    hold,
+    refresh,
+    countAgain,
+    onDecide: () => {
+      if (change.isError) {
+        change.reset();
+      }
+    },
+  });
 
-  const place =
-    picked?.revision === view.revision && !view.confirmed
+  const { prepared, plan } = view;
+  const behind = isBehind(change.data, view);
+
+  const started =
+    behind &&
+    change.data !== undefined &&
+    "started" in change.data &&
+    change.data.started;
+
+  useSayStarted(started);
+
+  const chosen =
+    picked?.revision === view.revision && !view.confirmed && prepared !== null
       ? picked.place
-      : furthest;
+      : undefined;
+
+  const place = chosen ?? furthestPlace(view);
 
   const pick = (next: Place) => {
-    change.reset();
+    if (!behind) {
+      change.reset();
+    }
+
     decisions.leave();
     setPicked({ place: next, revision: view.revision });
   };
 
-  const { prepared, plan } = view;
-  const refusedWith = refusalOf(change.error)?.code;
-  const outOfDate = refusedWith === "check_out_of_date";
+  const outOfDate = refusalOf(change.error)?.code === "check_out_of_date";
 
   const step = {
     view,
@@ -379,27 +437,27 @@ function OpenImport({
 
   const check = checkOf(view);
 
-  const problemNextStep = () => {
-    if (outOfDate && prepared === null) {
-      return REVIEW_WORDS.askToCheck;
-    }
-
-    return refusedWith === "changed_elsewhere" && isRefreshed
-      ? PAGE_WORDS.showsLatest
-      : undefined;
-  };
+  const beingPrepared = prepared === null && plan === null;
 
   return (
     <>
-      <Stepper
-        aria-label={STEP_WORDS.steps}
-        steps={view.confirmed ? startedSteps(view) : preparingSteps(view)}
-        value={STEP_OF[place]}
-        onStepSelect={(key) => {
-          pick(placeOfStep(key, view));
-        }}
-      />
-      <Section heading={heading} place={place} built={builtFrom(view, place)}>
+      {beingPrepared ? null : (
+        <Stepper
+          aria-label={STEP_WORDS.steps}
+          steps={view.confirmed ? startedSteps(view) : preparingSteps(view)}
+          value={STEP_OF[place]}
+          onStepSelect={(key) => {
+            pick(placeOfStep(key, view));
+          }}
+        />
+      )}
+      <Section
+        heading={heading}
+        place={place}
+        built={builtFrom(view, place, behind)}
+        chosen={chosen !== undefined}
+      >
+        {beingPrepared ? <p>{PAGE_WORDS.beingPrepared}</p> : null}
         {place === "choose" && prepared !== null ? (
           <ChooseFile key={view.revision} {...step} />
         ) : null}
@@ -422,6 +480,9 @@ function OpenImport({
         {place === "review" && waitsForNewCheck(change.data, view) ? (
           <p className="text-sm font-medium">{REVIEW_WORDS.newCheck}</p>
         ) : null}
+        {place === "review" && started ? (
+          <p className="text-sm font-medium">{STEP_WORDS.started}</p>
+        ) : null}
         {place === "review" && check !== null ? (
           <CheckStatus
             check={check}
@@ -442,6 +503,8 @@ function OpenImport({
             decisions={decisions}
             refresh={refresh}
             readImportAgain={readImportAgain}
+            isRefreshed={isRefreshed}
+            behind={behind}
             outOfDate={outOfDate}
             onCheck={checkAgain}
             onReplace={replace}
@@ -451,7 +514,11 @@ function OpenImport({
         <Problem
           error={change.error}
           otherwise={changeProblem(change.error)}
-          nextStep={problemNextStep()}
+          nextStep={
+            outOfDate && prepared === null
+              ? REVIEW_WORDS.askToCheck
+              : latestShown(change.error, isRefreshed)
+          }
         />
       </Section>
     </>
@@ -466,6 +533,7 @@ export function ImportSteps({
   hidden: boolean;
 }) {
   const client = useQueryClient();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [needed, setNeeded] = useState(0);
 
   const found = useQuery({
@@ -498,6 +566,16 @@ export function ImportSteps({
     await client.invalidateQueries({ queryKey: importScope(importId) });
   };
 
+  const readAgain = async () => {
+    const asked = document.activeElement;
+    const { error } = await found.refetch();
+    const at = document.activeElement;
+
+    if (error === null && (at === asked || at === document.body)) {
+      heading.current?.focus();
+    }
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap gap-2">
@@ -509,27 +587,24 @@ export function ImportSteps({
           title={PAGE_WORDS.notRefreshed}
           nextStep={PAGE_WORDS.notRefreshedNote}
         >
-          <TryAgain query={found} />
+          <TryAgain query={{ refetch: readAgain }} />
         </Notice>
       )}
-      {view.prepared === null && view.plan === null ? (
-        <p>{PAGE_WORDS.beingPrepared}</p>
-      ) : (
-        <OpenImport
-          view={view}
-          isRefreshed={found.error === null}
-          counted={turn >= needed}
-          hold={() => {
-            setNeeded(Number.POSITIVE_INFINITY);
-          }}
-          refresh={refresh}
-          countAgain={async () => {
-            setNeeded(nextTurn());
-            await refresh();
-          }}
-          readImportAgain={found.refetch}
-        />
-      )}
+      <OpenImport
+        view={view}
+        heading={heading}
+        isRefreshed={found.error === null}
+        counted={turn >= needed}
+        hold={() => {
+          setNeeded(Number.POSITIVE_INFINITY);
+        }}
+        refresh={refresh}
+        countAgain={async () => {
+          setNeeded(nextTurn());
+          await refresh();
+        }}
+        readImportAgain={found.refetch}
+      />
     </div>
   );
 }

@@ -319,6 +319,10 @@ export function createImportHandlers({
     async kinds(asked: ImportRequest): Promise<NextResponse> {
       const kinds = await queries.offeredKinds(asked);
 
+      if ("outcome" in kinds) {
+        throw refusal(kinds.code);
+      }
+
       return answerWith({
         kinds: kinds.map(({ kind, label }) => ({ kind, label })),
       } satisfies KindsAnswer);

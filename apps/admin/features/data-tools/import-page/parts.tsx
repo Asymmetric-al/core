@@ -57,6 +57,14 @@ export function Problem({
   );
 }
 
+export const latestShown = (
+  error: Error | null,
+  isRefreshed: boolean,
+): string | undefined =>
+  isRefreshed && refusalOf(error)?.code === "changed_elsewhere"
+    ? PAGE_WORDS.showsLatest
+    : undefined;
+
 export function TryAgain({
   query,
 }: {

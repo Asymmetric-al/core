@@ -468,12 +468,6 @@ export function createImportQueries({
 }: ImportCommandPorts = {}) {
   const { decide } = createDataToolsAccess(access);
 
-  const holds = async (subject: AccessSubject, key: DataToolsKey) => {
-    const { allowed } = await decide(subject, { key });
-
-    return allowed;
-  };
-
   const refusedFor = async (
     subject: AccessSubject,
     key: DataToolsKey,
@@ -489,6 +483,19 @@ export function createImportQueries({
         ? "access_refused"
         : "temporarily_unavailable",
     );
+  };
+
+  const readRight = async (
+    subject: AccessSubject,
+    key: DataToolsKey,
+  ): Promise<
+    { readonly outcome: "read"; readonly isHeld: boolean } | Refused
+  > => {
+    const refused = await refusedFor(subject, key);
+
+    return refused?.code === "temporarily_unavailable"
+      ? refused
+      : { outcome: "read", isHeld: refused === undefined };
   };
 
   const fieldsFor = async (subject: AccessSubject) => {
@@ -592,8 +599,18 @@ export function createImportQueries({
     async offeredKinds({
       subject,
       client,
-    }: ImportCaller): Promise<readonly OfferedKind[]> {
-      if (owners === undefined || !(await holds(subject, "imports.prepare"))) {
+    }: ImportCaller): Promise<readonly OfferedKind[] | Refused> {
+      if (owners === undefined) {
+        return [];
+      }
+
+      const prepare = await readRight(subject, "imports.prepare");
+
+      if (prepare.outcome === "refused") {
+        return prepare;
+      }
+
+      if (!prepare.isHeld) {
         return [];
       }
 
@@ -647,6 +664,11 @@ export function createImportQueries({
         : undefined;
 
       const mayStart = mayRun?.allowed === true;
+      const prepare = await readRight(subject, "imports.prepare");
+
+      if (prepare.outcome === "refused") {
+        return prepare;
+      }
 
       return {
         outcome: "found",
@@ -676,7 +698,7 @@ export function createImportQueries({
         confirmUnchecked:
           mayRun?.allowed === false && mayRun.reason !== "not_held",
         notice: noticeOf(record),
-        prepared: (await holds(subject, "imports.prepare"))
+        prepared: prepare.isHeld
           ? {
               hasFile: record.file !== undefined,
               fileName: record.file?.name,
@@ -782,7 +804,13 @@ export function createImportQueries({
         return refuse("request_refused");
       }
 
-      const seesCells = await holds(subject, "imports.prepare");
+      const prepare = await readRight(subject, "imports.prepare");
+
+      if (prepare.outcome === "refused") {
+        return prepare;
+      }
+
+      const { isHeld: seesCells } = prepare;
       const { search, problem } = request.data;
 
       if (!seesCells && (search !== undefined || problem !== undefined)) {
