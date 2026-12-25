@@ -1027,6 +1027,64 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The production cases that need more than instant-nav's Mission Control
+  # build: a missionary build, the testing API or a Payload database (AL-3618).
+  # Never on develop's pull requests or pushes: it compiles two apps
+  # (openspec/changes/reduce-development-builds).
+  tenant-address-production:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/production') ||
+      (github.event_name == 'pull_request' &&
+        github.base_ref == 'production' &&
+        github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_SECRET: ci-payload-secret
+      SKIP_ENV_VALIDATION: "1"
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+    services:
+      postgres:
+        image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+          POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-migration-database
+      - name: Install Playwright Chromium
+        run: bash scripts/github/install-chromium.sh
+      - name: Tenant address and Web Studio specs on production builds
+        timeout-minutes: 20
+        run: bun run test:e2e:tenant-address:production
+      - name: Upload artifact on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-tenant-address-production-report
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   integration-gate:
     if: >-
       always() &&

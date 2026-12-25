@@ -73,6 +73,8 @@ const run = runSummary.extend({
 export const eveEngineeringMonitorsAnswerSchema = z.object({
   configs: z.array(config),
   findings: z.array(finding),
+  findingsOffset: z.number().int().nonnegative().optional(),
+  findingsTotal: z.number().int().nonnegative().optional(),
   recentRuns: z.array(run),
   requestId: z.string(),
 });

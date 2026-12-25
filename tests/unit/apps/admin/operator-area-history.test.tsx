@@ -25,8 +25,8 @@ const { OperatorAreaClient } =
   await import("../../../../apps/admin/app/(operator)/operator/operator-area-client");
 
 const VERIFIED = "Your session is verified with a second factor.";
-const HISTORY_TITLE = "Changes with no organization";
-const HISTORY_EMPTY = "No change has been recorded with no organization.";
+const HISTORY_TITLE = "Assistant changes for every organization";
+const HISTORY_EMPTY = "No changes have been recorded.";
 
 const HISTORY_REFUSED =
   "The database refused this history. Sign out and sign in again.";
@@ -199,6 +199,19 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
     await showAreaWithHistory();
     await expect(screen.findByText(HISTORY_EMPTY)).resolves.toBeTruthy();
     expect(screen.queryByText(HISTORY_REFUSED)).toBeNull();
+  });
+
+  it("UI-112: names the assistant changes that apply to every organization, and states an empty history without a double negative", async () => {
+    await showAreaWithHistory();
+    const region = await screen.findByRole("region", { name: HISTORY_TITLE });
+    const empty = await within(region).findByText(HISTORY_EMPTY);
+
+    expect(within(region).getByRole("heading", { level: 2 }).textContent).toBe(
+      HISTORY_TITLE,
+    );
+    expect(region.textContent).toContain("global kill switch");
+    expect(region.textContent).not.toMatch(/with no organization/i);
+    expect(empty.textContent).not.toMatch(/\bno\b.*\bno\b/i);
   });
 
   it("shows a refusal as refused, never as an empty history", async () => {

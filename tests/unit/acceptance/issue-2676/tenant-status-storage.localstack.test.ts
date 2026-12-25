@@ -31,7 +31,7 @@ const PNG = Buffer.from(
 );
 
 test.runIf(REQUIRED && !READY)(
-  "requires local Supabase stack values for the Storage status proof",
+  "requires local Supabase stack values for the Storage status proof (fails, never skips)",
   () => expect(READY).toBe(true),
 );
 

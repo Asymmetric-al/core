@@ -125,6 +125,7 @@ describe("pdf template store", () => {
 
       const { client } = createFakeSupabase([
         { data: [...legacyRows, valid] },
+        { data: [] },
         ...legacyRows.map((row) => ({ data: row })),
       ]);
 
@@ -152,7 +153,11 @@ describe("pdf template store", () => {
 
   it("lists tenant templates while excluding archived rows by default (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands on the caller's session)", async () => {
     const row = templateRow();
-    const { client, records } = createFakeSupabase([{ data: [row] }]);
+
+    const { client, records } = createFakeSupabase([
+      { data: [row] },
+      { data: [] },
+    ]);
 
     const result = await listPdfTemplates(client, "tenant_1");
 
