@@ -116,7 +116,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
       .map((by) => starter(by))
       .toSorted();
 
-    const given = ["cy Third", "Bo Second", "Ana First"];
+    const given = ["Cy Third", "bo Second", "Ana First"];
 
     for (const [index, id] of byId.entries()) {
       await db.query(
