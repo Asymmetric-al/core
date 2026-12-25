@@ -164,6 +164,35 @@ does not change it to pass, writes an independent one. A separate author,
 session, model family or person can strengthen a review of the expected
 side: where one is used, say so, and where none is, call it a self-check.
 
+## A test that every CI run skips
+
+A skipped test looks like a passed one, so `bun run verify:typescript-programs`
+(CI's `integrity` job) reports a test that no CI run ever runs. For each test it
+reads the conditions of its skips (`skip`, `fixme`, `skipIf`, `runIf`, a skip in
+the body or in a hook, a test added under an `if`) and the settings that each CI
+step which picks up the file has. When a skip holds in every one of those runs:
+
+- let a CI job run the test, if one can at a fair cost; or
+- put `@manual` in the title of the test or its group, and add an entry to
+  `tooling/quality/manual-tests.json` with the reason and how to run it:
+  `"<file> @manual"` when CI still runs the rest of the file, `"<file>"` when it
+  runs none of it.
+
+The local Supabase suites have a second check, on their own run's report:
+`scripts/github/run-local-stack-suites.mjs` fails when the stack skipped a test.
+A check that only runs when its setup is missing says "(fails, never skips)" in
+its title, and that runner accepts it.
+
+What the check cannot see:
+
+- a condition that is only known while the test runs: the project, the app under
+  test, a session, an answer from a server, the operating system;
+- a setting that a CI step or its scripts name but leave empty or give another
+  value, such as a secret that is not there;
+- a skip inside a helper function that the test calls;
+- a CI step whose own `if` never holds;
+- `it.todo`, which holds no test, and the oracles, whose own gate refuses skips.
+
 ## Acceptance tests assert behavior, not bytes
 
 An acceptance or regression test fails when behavior or a structural invariant
@@ -257,8 +286,11 @@ server bound to `127.0.0.1`) runs only on production builds:
 `bun run test:e2e:tenant-address:production [admin|missionary] [-- <playwright args>]`
 (`scripts/e2e/tenant-address-production.sh`). It builds each app against the
 Supabase stub and needs `PAYLOAD_DATABASE_URI` naming a Payload database on
-this machine, migrated with `bun run cms:migrate`. CI does not run it yet: it needs two
-extra production builds and a Payload database in a job of its own.
+this machine, migrated with `bun run cms:migrate`. The Mission Control run also
+takes the "stub only" case of `tests/e2e/cms-web-studio-tenant.spec.ts`. CI runs
+both apps after each merge to `develop`, in the job `tenant-address-production`,
+never on a pull request: run the command yourself, or start `ci-integration.yml`
+by hand on your branch, when you change one of these cases or what it guards.
 
 The runner sets `VERCEL_ENV=preview` for the build alone, where each app's
 `next.config.ts` needs it to compile the instant-navigation testing API in. It

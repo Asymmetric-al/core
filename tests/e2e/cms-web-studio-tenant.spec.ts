@@ -1462,7 +1462,7 @@ test("@cms stub only: the admin proxy refreshes an expired session on a Web Stud
 }) => {
   test.skip(
     !signsInThroughStub,
-    "Runs only through the Supabase stub (manual evidence): CI's bypass has no session to refresh.",
+    "Runs only through the Supabase stub: a development server under the bypass has no session to refresh.",
   );
   await signIn(page);
   await enter(page, DEMO);

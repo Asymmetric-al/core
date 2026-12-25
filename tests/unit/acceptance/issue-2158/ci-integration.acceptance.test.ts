@@ -42,6 +42,7 @@ const EXPECTED_RUNS_ON = {
   "test-e2e": "ubuntu-latest",
   "e2e-smoke-gate": "ubuntu-slim",
   "instant-nav": "ubuntu-latest",
+  "tenant-address-production": "ubuntu-latest",
   "integration-gate": "ubuntu-slim",
   "e2e-gate": "ubuntu-latest",
 } satisfies Record<string, RunsOnExpectation>;

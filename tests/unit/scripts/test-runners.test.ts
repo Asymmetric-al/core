@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   manualTestsFile,
+  skippedTestProblems,
   testRunnerProblems,
 } from "../../../scripts/verify/test-runners.mts";
 import {
@@ -17,24 +18,39 @@ const tracked = listProgramInputs().filter(
   (file) => !noProgramRules.some(({ prefix }) => file.startsWith(prefix)),
 );
 
-const readTracked = (file: string) =>
-  readFileSync(path.join(root, file), "utf-8");
+const readFiles = new Map<string, string>();
+
+function readTracked(file: string) {
+  const text =
+    readFiles.get(file) ?? readFileSync(path.join(root, file), "utf-8");
+
+  readFiles.set(file, text);
+
+  return text;
+}
 
 const reported = (problems: readonly string[]) =>
   problems.map((problem) => problem.slice(0, problem.indexOf(":")));
 
-function problemsOf(tree: Record<string, string>) {
-  const files = {
-    "package.json": JSON.stringify({ scripts: {} }),
-    [manualTestsFile]: "{}",
-    ...tree,
-  };
+type Check = typeof testRunnerProblems;
 
-  return testRunnerProblems(
-    Object.keys(files),
-    (file) => new Map(Object.entries(files)).get(file) ?? "",
+function check(problems: Check, tree: Record<string, string>) {
+  const files = new Map(
+    Object.entries({
+      "package.json": JSON.stringify({ scripts: {} }),
+      [manualTestsFile]: "{}",
+      ...tree,
+    }),
   );
+
+  return problems([...files.keys()], (file) => files.get(file) ?? "");
 }
+
+const problemsOf = (tree: Record<string, string>) =>
+  check(testRunnerProblems, tree);
+
+const skipsOf = (tree: Record<string, string>) =>
+  check(skippedTestProblems, tree);
 
 const workflow = (run: string, gate = "") =>
   `jobs:\n  browser:\n${gate}    steps:\n      - run: ${run}\n`;
@@ -307,5 +323,390 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
         ".github/workflows/ci.yml": workflow(`node cli.js test ${SPEC}`),
       }),
     ).toEqual([`${SPEC}: CI runs it, so take it off ${manualTestsFile}`]);
+  });
+});
+
+const skipped = (file: string, line: number, count: number, unset = "") =>
+  `${file}:${line}: every CI run skips ${count === 1 ? "a test" : `${count} tests`} here${unset && `, because no CI run that picks the file up sets ${unset}`}. Let a CI job run it, or put @manual in its title and say in ${manualTestsFile} how to run it`;
+
+const STEP = workflow(`node cli.js test ${SPEC}`);
+
+const withSpec = (spec: string, step = STEP) => ({
+  ".github/workflows/ci.yml": step,
+  [SPEC]: spec,
+});
+
+describe("a test that every CI run skips is reported (AL-3618)", () => {
+  it("holds for this repository", () => {
+    expect(skippedTestProblems(tracked, readTracked)).toEqual([]);
+  }, 240_000);
+
+  it.each([
+    [
+      "a case",
+      'test("pays", () => {\n  test.skip(process.env.PROOF !== "1", "opt-in");\n});',
+      skipped(SPEC, 2, 1, "PROOF"),
+    ],
+    [
+      "a group, and not the case beside it",
+      'test("opens", run);\ntest.describe("refunds", () => {\n  test.skip(!process.env.PROOF, "opt-in");\n  test("pays", run);\n  test("prints", run);\n});',
+      skipped(SPEC, 3, 2, "PROOF"),
+    ],
+    [
+      "a whole file, from a hook",
+      'const PROOF = process.env.PROOF ?? null;\nconst ready = PROOF !== null;\ntest.beforeEach(() => {\n  test.skip(!ready, "opt-in");\n});\ntest("pays", run);',
+      skipped(SPEC, 4, 1, "PROOF"),
+    ],
+    [
+      "a skip inside a condition",
+      'const { PROOF } = process.env;\ntest("pays", () => {\n  if (!PROOF) {\n    test.skip(true, "opt-in");\n  }\n});',
+      skipped(SPEC, 4, 1, "PROOF"),
+    ],
+    [
+      "a function that answers from a setting",
+      'function ready() {\n  return process.env.PROOF === "1";\n}\ntest.skip(!ready(), "opt-in");\ntest("pays", run);',
+      skipped(SPEC, 4, 1, "PROOF"),
+    ],
+    [
+      "a skip for CI itself",
+      'test("pays", () => {\n  test.skip(!!process.env.CI, "flaky");\n});',
+      skipped(SPEC, 2, 1),
+    ],
+    [
+      "a skip with no condition",
+      'test.skip("pays", run);',
+      skipped(SPEC, 1, 1),
+    ],
+    [
+      "a case marked to be fixed",
+      'test.fixme("pays", run);',
+      skipped(SPEC, 1, 1),
+    ],
+    [
+      "a case that only a setting adds",
+      'if (process.env.PROOF) {\n  test("pays", run);\n}',
+      skipped(SPEC, 1, 1, "PROOF"),
+    ],
+    [
+      "a list of settings that must all be there",
+      'const missing = ["PROOF"].filter((name) => !process.env[name]);\ntest.skip(missing.length > 0, "opt-in");\ntest("pays", run);',
+      skipped(SPEC, 2, 1, "PROOF"),
+    ],
+    [
+      "a group switched off",
+      'test.describe.skip("refunds", () => {\n  test("pays", run);\n});',
+      skipped(SPEC, 1, 1),
+    ],
+  ])("reports %s", (_label, spec, problem) => {
+    expect(skipsOf(withSpec(spec))).toEqual([problem]);
+  });
+
+  it.each([
+    [
+      "the Playwright project",
+      'test.beforeEach(() => {\n  test.skip(test.info().project.name !== "phone", "Phones only");\n});\ntest("pays", run);',
+    ],
+    [
+      "the app under test",
+      'test("pays", () => {\n  test.skip(surface() !== "admin", "Mission Control only");\n});',
+    ],
+    [
+      "an answer the running app gives",
+      'test("pays", async ({ request }) => {\n  const answer = await request.get("/ready");\n  test.skip(!answer.ok(), "Not ready");\n});',
+    ],
+    [
+      "a fixture Playwright passes in",
+      'test.skip(({ isMobile }) => isMobile, "Desktops only");\ntest("pays", run);',
+    ],
+    [
+      "a caught error",
+      'test("pays", () => {\n  try {\n    link();\n  } catch {\n    test.skip(true, "This user cannot link files");\n  }\n});',
+    ],
+    [
+      "a setting CI always has",
+      'test("pays", () => {\n  test.skip(!process.env.CI, "CI only");\n});',
+    ],
+  ])("leaves a skip that depends on %s alone", (_label, spec) => {
+    expect(skipsOf(withSpec(spec))).toEqual([]);
+  });
+
+  const optIn =
+    'import { ready } from "./helpers/proof";\ntest.skip(!ready, "opt-in");\ntest("pays", run);';
+
+  const proof = {
+    "tests/e2e/helpers/proof.ts": 'export { ready } from "./proof-settings";',
+    "tests/e2e/helpers/proof-settings.ts":
+      'export const ready = process.env.PROOF === "1";',
+  };
+
+  it("follows a condition into the helper that holds it", () => {
+    expect(skipsOf({ ...proof, ...withSpec(optIn) })).toEqual([
+      skipped(SPEC, 2, 1, "PROOF"),
+    ]);
+  });
+
+  it.each([
+    [
+      "its step",
+      {
+        ".github/workflows/ci.yml": `${STEP}        env:\n          PROOF: "1"\n`,
+      },
+    ],
+    [
+      "its job",
+      {
+        ".github/workflows/ci.yml": STEP.replace(
+          "    steps:",
+          '    env:\n      PROOF: "1"\n    steps:',
+        ),
+      },
+    ],
+    [
+      "its workflow",
+      { ".github/workflows/ci.yml": `env:\n  PROOF: "1"\n${STEP}` },
+    ],
+    [
+      "its command",
+      {
+        ".github/workflows/ci.yml": workflow(
+          `PROOF=1 node cli.js test ${SPEC}`,
+        ),
+      },
+    ],
+    [
+      "an earlier step of its job",
+      {
+        ".github/workflows/ci.yml": STEP.replace(
+          "    steps:\n",
+          '    steps:\n      - run: echo "PROOF=1" >> "$GITHUB_ENV"\n',
+        ),
+      },
+    ],
+    [
+      "the script it starts",
+      {
+        ".github/workflows/ci.yml": workflow("bash scripts/e2e/proof.sh"),
+        "scripts/e2e/proof.sh": `export PROOF=1\nnode cli.js test ${SPEC}\n`,
+      },
+    ],
+    [
+      "a module of the script it starts",
+      {
+        ".github/workflows/ci.yml": workflow("node scripts/e2e/proof.mjs"),
+        "scripts/e2e/proof.mjs": `import { env } from "./env.mjs";\nspawn(["${SPEC}"], { env });\n`,
+        "scripts/e2e/env.mjs": 'export const env = { PROOF: "1" };\n',
+      },
+    ],
+  ])(
+    "leaves a test alone when a CI run gets its setting from %s",
+    (_label, run) => {
+      expect(skipsOf({ ...proof, ...withSpec(optIn), ...run })).toEqual([]);
+    },
+  );
+
+  it.each([
+    [
+      "a script that only reads the setting",
+      "if (process.env.PROOF) report();",
+    ],
+    ["a comment that names it", "// PROOF=1 runs the opt-in cases"],
+  ])("does not count %s as setting it", (_label, line) => {
+    expect(
+      skipsOf({
+        ...proof,
+        ...withSpec(optIn, workflow("node scripts/e2e/proof.mjs")),
+        "scripts/e2e/proof.mjs": `${line}\nspawn(["${SPEC}"]);\n`,
+      }),
+    ).toEqual([skipped(SPEC, 2, 1, "PROOF")]);
+  });
+
+  it("does not count a setting that only another CI run of other tests has", () => {
+    const other = `  other:\n    steps:\n      - run: node cli.js test tests/e2e/refund.spec.ts\n        env:\n          PROOF: "1"\n`;
+
+    expect(
+      skipsOf({
+        ...proof,
+        ...withSpec(optIn, STEP + other),
+        "tests/e2e/refund.spec.ts": 'test("refunds", run);',
+      }),
+    ).toEqual([skipped(SPEC, 2, 1, "PROOF")]);
+    expect(
+      skipsOf({
+        ...proof,
+        ...withSpec(optIn, STEP + other.replace("refund", "checkout")),
+      }),
+    ).toEqual([]);
+  });
+
+  it("asks for the manual tag in the title of each such test, also in a listed file", () => {
+    const listed = {
+      [manualTestsFile]: JSON.stringify({
+        [SPEC]: "Run it by path when checkout changes",
+      }),
+    };
+
+    const marked =
+      'test.describe("@manual refunds", () => {\n  test.skip(!process.env.PROOF, "opt-in");\n  test("pays", run);\n});\ntest("opens", run);\n';
+
+    expect(skipsOf({ ...listed, ...withSpec(marked) })).toEqual([]);
+    expect(problemsOf({ ...listed, ...withSpec(marked) })).toEqual([]);
+    expect(problemsOf(withSpec(marked))).toEqual([PARTLY_RUN]);
+    expect(
+      skipsOf({
+        ...listed,
+        ...withSpec(`${marked}test.skip("prints", run);\n`),
+      }),
+    ).toEqual([skipped(SPEC, 6, 1)]);
+  });
+
+  it("lists only a file's tests with the manual tag, and still asks who runs the rest", () => {
+    const listed = {
+      [manualTestsFile]: JSON.stringify({
+        [`${SPEC} @manual`]: "Run it by path when checkout changes",
+      }),
+    };
+
+    const both = 'test("@manual pays", run);\ntest("opens", run);';
+    const leftOut = `node cli.js test ${SPEC} --grep-invert @manual`;
+
+    expect(problemsOf({ ...listed, ...withSpec(both) })).toEqual([]);
+    expect(
+      problemsOf({ ...listed, ...withSpec(both, workflow(leftOut)) }),
+    ).toEqual([]);
+    expect(
+      problemsOf({ ...listed, ...withSpec(both, workflow("true")) }),
+    ).toEqual([UNRUN]);
+    expect(
+      problemsOf({ ...listed, ...withSpec('test("opens", run);') }),
+    ).toEqual([
+      `${SPEC} @manual: ${manualTestsFile} lists it, but no such test exists`,
+    ]);
+    expect(problemsOf(listed)).toEqual([
+      `${SPEC} @manual: ${manualTestsFile} lists it, but no such test exists`,
+    ]);
+  });
+
+  it("reports a test that CI runs although its title has the manual tag", () => {
+    const runs = `${SPEC}: CI runs a test whose title says @manual. Take @manual off the title, or let CI's command leave it out`;
+
+    expect(skipsOf(withSpec('test("@manual pays", run);'))).toEqual([runs]);
+    expect(
+      skipsOf(
+        withSpec(
+          'test("@manual pays", run);',
+          workflow(`node cli.js test ${SPEC} --grep-invert @manual`),
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("a Vitest case that every CI run skips is reported (AL-3618)", () => {
+  const SUITE =
+    "tests/unit/acceptance/issue-1/gifts.realstack.acceptance.test.ts";
+
+  const jobs = `${workflow("bun run test:acceptance")}  migrate:\n    steps:\n      - env:\n          GIFTS_DATABASE_URL: local\n        run: bun x vitest run tests/unit/acceptance/issue-[0-9]/*.realstack.acceptance.test.ts\n`;
+
+  const harness = {
+    "tests/unit/acceptance/issue-1/harness.ts":
+      'export const URL = process.env.GIFTS_DATABASE_URL ?? "";\nexport const IN_MIGRATE = process.env.GITHUB_JOB === "migrate";',
+  };
+
+  const suite = (body: string) => ({
+    ...harness,
+    ".github/workflows/ci.yml": jobs,
+    [SUITE]: `import { IN_MIGRATE, URL } from "./harness";\n${body}`,
+  });
+
+  it("leaves a database suite and its guard alone: the database job runs the one, and the other fails there when the database is missing", () => {
+    expect(
+      skipsOf(
+        suite(
+          'test.runIf(IN_MIGRATE && !URL)("has its database", run);\ndescribe.skipIf(!URL)("gifts", () => {\n  it("saves", run);\n});',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a measurement that no job switches on",
+      'const MEASURE = process.env.MEASURE_GIFTS === "1" && !process.env.CI;\ndescribe.runIf(Boolean(URL) && MEASURE)("timing", () => {\n  it("is fast", run);\n});',
+      skipped(SUITE, 3, 1, "MEASURE_GIFTS"),
+    ],
+    [
+      "a table of cases behind another service",
+      'it.skipIf(![process.env.GIFTS_KEY].some(Boolean)).each([1, 2])("saves %s", run);',
+      skipped(SUITE, 2, 1, "GIFTS_KEY"),
+    ],
+    [
+      "a runner chosen by a setting",
+      'const live = process.env.GIFTS_KEY ? describe : describe.skip;\nlive("gifts", () => {\n  it("saves", run);\n});',
+      skipped(SUITE, 3, 1, "GIFTS_KEY"),
+    ],
+    [
+      "a case that skips itself",
+      'it("saves", (context) => {\n  if (!process.env.GIFTS_KEY) {\n    context.skip("no key");\n  }\n});',
+      skipped(SUITE, 4, 1, "GIFTS_KEY"),
+    ],
+  ])("reports %s", (_label, body, problem) => {
+    expect(skipsOf(suite(body))).toEqual([problem]);
+  });
+
+  it("knows what a suite gets on the local Supabase stack", () => {
+    const tree = {
+      ...harness,
+      ".github/workflows/ci.yml": `${workflow("bun run test:acceptance")}  stack:\n    steps:\n      - run: node scripts/github/run-local-stack-suites.mjs\n`,
+      "scripts/github/run-local-stack-suites.mjs":
+        'import { profiles } from "./profiles.mjs";\nexport const SUITE_GLOBS = ["**/*.localstack.test.ts"];\n',
+      "scripts/github/profiles.mjs":
+        'export const profiles = { gifts: ["GIFTS_KEY"] };\n',
+      [SUITE]: 'it.skipIf(!process.env.GIFTS_KEY)("saves", run);',
+    };
+
+    expect(skipsOf(tree)).toEqual([skipped(SUITE, 1, 1, "GIFTS_KEY")]);
+    expect(
+      skipsOf({
+        ...tree,
+        "tests/unit/acceptance/issue-1/local-stack.json": JSON.stringify({
+          files: { [path.basename(SUITE)]: "gifts" },
+        }),
+      }),
+    ).toEqual([]);
+  });
+
+  it("leaves a case alone that another test starts in a child run", () => {
+    const child = 'it.runIf(process.env.IN_CHILD === "1")("reports", run);';
+
+    expect(skipsOf(suite(child))).toEqual([skipped(SUITE, 2, 1, "IN_CHILD")]);
+    expect(
+      skipsOf({
+        ...suite(child),
+        "tests/unit/parent.test.ts": `spawn("${path.basename(SUITE)}", {\n  IN_CHILD: "1",\n});`,
+      }),
+    ).toEqual([]);
+    expect(
+      skipsOf({
+        ...suite(child),
+        "tests/unit/other.test.ts": 'spawn("other", {\n  IN_CHILD: "1",\n});',
+      }),
+    ).toEqual([skipped(SUITE, 2, 1, "IN_CHILD")]);
+  });
+
+  it("takes a listed file whose every case has the manual tag as one CI does not run", () => {
+    const tree = {
+      ...suite(
+        'describe.runIf(process.env.MEASURE === "1")("@manual timing", () => {\n  it("is fast", run);\n});',
+      ),
+      [manualTestsFile]: JSON.stringify({
+        [SUITE]: "Set MEASURE=1 and run it by path",
+      }),
+    };
+
+    expect(skipsOf(tree)).toEqual([]);
+    expect(problemsOf(tree)).toEqual([]);
+    expect(reported(problemsOf({ ...tree, [manualTestsFile]: "{}" }))).toEqual([
+      SUITE,
+    ]);
   });
 });

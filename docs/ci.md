@@ -15,7 +15,7 @@ on every push to `production`, and on the GitHub merge queue's
 | Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                                               | Target time                                          |
 | ----------------- | -------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request; ~13 min in the merge queue |
-| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`                                                                                      | ~5–25 min                                            |
+| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`; `tenant-address-production`                                                         | ~5–25 min                                            |
 
 The local operator MFA and auth-mail jobs exercise real authentication against local Supabase. Domain and session tests cover website-only admission and refusal of signed-in routes on organization names. CI cannot attest to the assigned domains, surface mappings, key presence or response headers of a hosted environment. The release operator records those checks against the actual release. See [Release 11 domain preflight and read-back](ops/release-job.md#release-11-domain-preflight-and-read-back).
 
@@ -351,7 +351,7 @@ production-targeting push always select full mode:
 12. `verify:migration-file-rules` (each migration newer than its cut-off that runs its own transaction carries the runbook's "Recovery." paragraph, and each bounds its lock waits with a `lock_timeout` of at most five seconds)
 13. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
 14. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
-15. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects. The [integrity job](#integrity) describes the checks and how to refresh the inventory.
+15. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects, and for a test that [every CI run skips](ai/rules/testing.md#a-test-that-every-ci-run-skips). The [integrity job](#integrity) describes the checks and how to refresh the inventory.
 16. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
 17. `verify:comments` (no new source comment text or additional copies of an existing comment in a file, and `tooling/eslint-config/comment-baseline.json` matches the tree)
 18. `verify:ui-suppressions` (the shadcn allowance for each file and rule cannot grow)
@@ -933,10 +933,17 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 - _Branch behavior:_ On `develop` it is a visible, non-required check: no gate needs it and it has no `continue-on-error`, so a failure shows red without blocking a merge. On `production`, `e2e-gate` requires it to succeed.
 - _Debug locally:_ Follow `instant-nav.rig.md`; `next dev` cannot produce a valid verdict for these guards.
 
+### `tenant-address-production`
+
+- _What it does:_ Applies the SQL and Payload migrations to a fresh Postgres container, then runs `bun run test:e2e:tenant-address:production`: it builds Mission Control and the missionary app in production mode against the Supabase stub, and runs their tenant-address specs and the one Web Studio case that needs the stub's session refresh, with `--retries=0`.
+- _Why it matters:_ The production blocks of these specs skip on the development servers of `test-e2e`. One of them proves that a link prefetched before a person's access is revoked shows no row of that organization.
+- _Branch behavior:_ Runs on pushes and manual dispatch only, never on a pull request or in the merge queue. No gate needs it and it has no `continue-on-error`, so a failure on `develop` blocks nothing but fails the run.
+- _Debug locally:_ See [the tenant-address specs on production builds](ai/rules/testing.md#the-tenant-address-specs-on-production-builds). On failure the job uploads `test-results/` (traces, screenshots, video) for 7 days.
+
 ### Service container images
 
-- Twelve jobs run one `postgres` service each: the five database jobs, `smoke`, `test-e2e-smoke`
-  and `test-e2e` here, `api-contract` (`api-contract.yml`), `local-supabase`
+- Thirteen jobs run one `postgres` service each: the five database jobs, `smoke`, `test-e2e-smoke`,
+  `test-e2e` and `tenant-address-production` here, `api-contract` (`api-contract.yml`), `local-supabase`
   (`local-supabase.yml`), `preview-database` (`qa-smoke-preview-deploy.yml`)
   and `release-database` (`release.yml`). Each pulls
   `ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24`,
@@ -1138,7 +1145,7 @@ The mail specs are divided by measured minutes, not by count. Give a new spec to
   even if a preceding suite fails, unless the job is cancelled. Missing stack values fail the proof.
 - Each job first reserves ports 54320-54329, where the stack listens. Without that, Linux can give one of them to an outgoing download, and the stack cannot start while that connection is open or lingers after it closes.
 - Each job uses the repository's pinned Supabase CLI and the same three-attempt stack start. The first job compares the seeded stack with plain Postgres before any suite writes. The mail jobs install Chromium and pass their file lists to `bun run test:e2e:auth-mail`.
-- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The operator MFA suite retains its own launcher.
+- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The run also fails when a file reports no passing test, or when the stack skipped a test whose title has neither `(fails, never skips)` nor `@manual`; it leaves out the `*.realstack.acceptance.test.ts` files, whose other tests run in the database jobs. The operator MFA suite retains its own launcher.
 - _Auth-mail case limit:_ Each case gets four minutes and one attempt. Across 20 green Local Supabase Stack runs sampled on 2 December 2026, including seven with #2927 merged, the longest passing case took about 108 seconds (Playwright displayed 1.8 minutes). Twice that duration rounds up to four minutes. The job summary names each failed case and gives the command to rerun it against a running local Supabase stack. If a healthy case times out twice in a week, use the new timings to raise the limit.
 - After setup, proofs run when the stack and PostgreSQL client succeeded and the job is still active. Browser journeys also require a successful Chromium install. The suite runner uses one Vitest worker and continues after a failed invocation, then returns failure if any suite failed. Each job keeps its failure logs and uploads its own artifact.
 - _Run it locally:_ `tests/e2e/README.md`, "Auth email round trips".

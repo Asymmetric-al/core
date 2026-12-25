@@ -108,14 +108,41 @@ async function runVitestBatch(files) {
     maxWorkers: 1,
   });
 
-  const passingFiles = context.state
-    .getTestModules()
-    .filter((module) => !module.children.allTests("passed").next().done)
-    .map((module) => path.resolve(module.moduleId));
+  const modules = context.state.getTestModules();
 
-  writeFileSync(3, passingFiles.join("\0"));
+  const report = {
+    passing: modules
+      .filter((module) => !module.children.allTests("passed").next().done)
+      .map((module) => path.resolve(module.moduleId)),
+    skipped: modules.flatMap((module) =>
+      [...module.children.allTests("skipped")].flatMap((testCase) =>
+        testCase.options.mode === "todo"
+          ? []
+          : [
+              {
+                file: path.resolve(module.moduleId),
+                title: testCase.fullName,
+              },
+            ],
+      ),
+    ),
+  };
+
+  writeFileSync(3, JSON.stringify(report));
   await context.exit();
 }
+
+const batchReport = z.object({
+  passing: z.array(z.string()),
+  skipped: z.array(z.object({ file: z.string(), title: z.string() })),
+});
+
+const MAY_BE_SKIPPED = /\(fails, never skips\)|@manual/;
+
+const readReport = (output) =>
+  output
+    ? batchReport.parse(JSON.parse(output.toString()))
+    : { passing: [], skipped: [] };
 
 export function runSuites(suites, run) {
   let failed = false;
@@ -155,18 +182,33 @@ export function runSuites(suites, run) {
       options,
     );
 
-    const passingFiles = new Set(
-      (result.output?.[3] ?? "").toString().split("\0"),
-    );
+    const { passing, skipped } = readReport(result.output?.[3]);
+    const broken = result.status !== 0 || Boolean(result.error);
 
     for (const file of files) {
-      if (!passingFiles.has(path.resolve(file))) {
+      if (!passing.includes(path.resolve(file))) {
         console.error(`No passing cases reported for ${file}`);
+        failed = true;
+      }
+
+      const unexplained =
+        broken || file.endsWith(".realstack.acceptance.test.ts")
+          ? []
+          : skipped.filter(
+              (testCase) =>
+                testCase.file === path.resolve(file) &&
+                !MAY_BE_SKIPPED.test(testCase.title),
+            );
+
+      for (const { title } of unexplained) {
+        console.error(
+          `${file}: the local stack run skipped "${title}". Let it run, put "(fails, never skips)" in the title of a check that runs only when its setup is missing, or put @manual in the title and say in tooling/quality/manual-tests.json how to run it`,
+        );
         failed = true;
       }
     }
 
-    if (result.status !== 0 || result.error) {
+    if (broken) {
       console.error(`Local stack verification failed: ${files.join(", ")}`);
       failed = true;
     }

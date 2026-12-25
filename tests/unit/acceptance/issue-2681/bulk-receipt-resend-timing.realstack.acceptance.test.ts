@@ -62,7 +62,7 @@ async function postedGift(db: Client, side: Side, finance: Staff) {
 }
 
 describe.runIf(Boolean(ADMIN_URL) && MEASURE)(
-  "AL-2681: one bulk receipt resend of 1,000 posted gifts, timed (runs only with AL2681_MEASURE_BULK_RESEND=1)",
+  "AL-2681: one bulk receipt resend of 1,000 posted gifts, timed (runs only with AL2681_MEASURE_BULK_RESEND=1) @manual",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
     let fx: Fixture | undefined;
