@@ -1,5 +1,6 @@
 import type { ExprValue } from "./github-expression";
 import { isObject, isString } from "./workflow-values";
+import { MAIL_GATE_NEEDS } from "./local-supabase-steps";
 import { SMOKE_GATE_NEEDS } from "./migrate-jobs";
 import {
   EVENT_SCENARIOS,
@@ -97,6 +98,12 @@ export const GATES = {
   "e2e-smoke-gate": {
     workflow: CII,
     gates: SMOKE_GATE_NEEDS,
+    skippedWithTests: true,
+    failsUnlessAllSucceed: true,
+  },
+  "local-supabase-auth-mail-b": {
+    workflow: LOCAL_SUPABASE,
+    gates: MAIL_GATE_NEEDS,
     skippedWithTests: true,
     failsUnlessAllSucceed: true,
   },

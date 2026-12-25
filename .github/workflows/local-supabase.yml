@@ -1,8 +1,10 @@
 name: Local Supabase Stack
 
-# The proof job and the two mail jobs each start a fresh Supabase stack.
+# The proof job and the three mail jobs each start a fresh Supabase stack.
 # The migration chain and seed run with the real image's roles and grants.
-# Every merge group runs all three (AL-2671) on the commit that lands. So a
+# local-supabase-auth-mail-b runs no test: it is the required check for
+# local-supabase-auth-mail-b-1 and local-supabase-auth-mail-b-2.
+# Every merge group runs them all (AL-2671) on the commit that lands. So a
 # same-repository pull request skips them (AL-3450) and the push to develop
 # does not start them again (AL-3537, docs/ci.md); develop-landed.yml
 # dispatches them for a commit the queue did not test. Each still reports on
@@ -306,6 +308,8 @@ jobs:
             test-results/public-release/
           retention-days: 7
 
+  # The mail jobs hold about equal test minutes. Give a new spec to the one with
+  # the shortest runs (docs/ci.md).
   local-supabase-auth-mail-a:
     if: >-
       github.event_name != 'pull_request' ||
@@ -355,7 +359,7 @@ jobs:
           path: test-results/auth-mail/
           retention-days: 7
 
-  local-supabase-auth-mail-b:
+  local-supabase-auth-mail-b-1:
     if: >-
       github.event_name != 'pull_request' ||
       github.base_ref == 'production' ||
@@ -386,16 +390,55 @@ jobs:
         run: >-
           bun run test:e2e:auth-mail
           tests/e2e/auth-accounting-doorway.spec.ts
-          tests/e2e/auth-approval-policy-settings.spec.ts
           tests/e2e/auth-bank-evidence.spec.ts
-          tests/e2e/auth-crm-reads.spec.ts
           tests/e2e/auth-field-accounts-doorway.spec.ts
+          tests/e2e/auth-session-cookie.spec.ts
+      - *auth-logs
+      - name: Upload artifact on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: local-supabase-auth-mail-b-1-results
+          path: test-results/auth-mail/
+          retention-days: 7
+
+  local-supabase-auth-mail-b-2:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - *reject-forks
+      - *reserve-ports
+      - *checkout
+      - *node
+      - *cli-pin
+      - *supabase-cli
+      - *bun
+      - *runtime
+      - *stage-canvas
+      - *dependencies
+      - *verify-canvas
+      - *start-stack
+      - *psql
+      - *chromium
+      - name: Run the auth email round trips
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          CI: "1"
+          PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
+        run: >-
+          bun run test:e2e:auth-mail
+          tests/e2e/auth-approval-policy-settings.spec.ts
+          tests/e2e/auth-crm-reads.spec.ts
           tests/e2e/auth-member-care.spec.ts
           tests/e2e/auth-members-invitations.spec.ts
           tests/e2e/auth-password-recovery.spec.ts
           tests/e2e/auth-resource-library.spec.ts
           tests/e2e/auth-sealed-care.spec.ts
-          tests/e2e/auth-session-cookie.spec.ts
           tests/e2e/auth-sites-settings.spec.ts
           tests/e2e/auth-starting-guide.spec.ts
           tests/e2e/auth-two-organizations.spec.ts
@@ -405,6 +448,31 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: local-supabase-auth-mail-b-results
+          name: local-supabase-auth-mail-b-2-results
           path: test-results/auth-mail/
           retention-days: 7
+
+  # The required check for the two jobs above (AL-3450). A skipped need never
+  # passes it.
+  local-supabase-auth-mail-b:
+    if: >-
+      always() &&
+      (github.event_name != 'pull_request' ||
+        github.base_ref == 'production' ||
+        github.event.pull_request.head.repo.full_name != github.repository)
+    needs: [local-supabase-auth-mail-b-1, local-supabase-auth-mail-b-2]
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless both mail jobs succeeded
+        run: |
+          echo "local-supabase-auth-mail-b-1: ${{ needs['local-supabase-auth-mail-b-1'].result }}"
+          echo "local-supabase-auth-mail-b-2: ${{ needs['local-supabase-auth-mail-b-2'].result }}"
+          if [ "${{ needs['local-supabase-auth-mail-b-1'].result }}" != "success" ]; then
+            echo "Root cause: local-supabase-auth-mail-b-1 (${{ needs['local-supabase-auth-mail-b-1'].result }})"
+            exit 1
+          fi
+          if [ "${{ needs['local-supabase-auth-mail-b-2'].result }}" != "success" ]; then
+            echo "Root cause: local-supabase-auth-mail-b-2 (${{ needs['local-supabase-auth-mail-b-2'].result }})"
+            exit 1
+          fi

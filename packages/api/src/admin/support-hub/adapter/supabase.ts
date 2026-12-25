@@ -45,7 +45,6 @@ import type {
   SupportConversationCounts,
   SupportConversationFilter,
   SupportHubAdapter,
-  ToggleAutomationRuleInput,
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
 } from "./types";
@@ -1805,22 +1804,6 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           .select()
           .single(),
         "support_automation_rules.upsert",
-      );
-
-      return toAutomationRule(row);
-    },
-    async toggle(input: ToggleAutomationRuleInput) {
-      const { scope, supabase } = tenantScope();
-
-      const row = await readSingle(
-        supabase
-          .from("support_automation_rules")
-          .update({ enabled: input.enabled, updated_at: nowIso() })
-          .eq("tenant_id", scope)
-          .eq("id", input.id)
-          .select()
-          .single(),
-        "support_automation_rules.update",
       );
 
       return toAutomationRule(row);
