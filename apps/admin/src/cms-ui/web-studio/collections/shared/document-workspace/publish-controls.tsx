@@ -111,7 +111,7 @@ export const EMPTY_GIVING_LIST_MESSAGE = describeEmptyGivingList("page");
 
 const LINKED_PAGES = new Intl.ListFormat("en", { type: "conjunction" });
 
-const PAGE_ADDRESS_RE = /^(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)+$/i;
+const PAGE_ADDRESS_RE = /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/i;
 
 function isReservedAddress(path: string): boolean {
   return (

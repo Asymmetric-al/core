@@ -478,6 +478,10 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         "This page links to /Login. No page can have that address, so visitors will see “Page not found” there. Change the link.",
       ],
       [
+        ["/about/team"],
+        "This page links to /about/team. No page can have that address, so visitors will see “Page not found” there. Change the link.",
+      ],
+      [
         ["/choose-organization/start", "/operator%20"],
         "This page links to /choose-organization/start and /operator%20. No page can have those addresses, so visitors will see “Page not found” there. Change the links.",
       ],
