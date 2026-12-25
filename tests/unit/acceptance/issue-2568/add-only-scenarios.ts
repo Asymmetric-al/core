@@ -1664,18 +1664,10 @@ export function describeAddOnly(
       it("a change since the check ends the row after a field that was refused for another reason", async () => {
         people.know("Ana");
 
-        s.crm.hooks.answer = ({ port }) => {
-          if (port === "fillInPerson") {
-            return {
-              outcome: "answered",
-              fields: [{ field: "phone", did: "value_not_accepted" }],
-            };
-          }
+        s.crm.hooks.answer = ({ port }) =>
+          port === "keepOptInEvidence" ? ANOTHER_REFUSAL : undefined;
 
-          return port === "keepOptInEvidence" ? ANOTHER_REFUSAL : undefined;
-        };
-
-        const id = await imported([
+        const { id } = await plan([
           {
             first_name: "Ana",
             phone: "555-0199",
@@ -1685,8 +1677,16 @@ export function describeAddOnly(
           },
         ]);
 
+        await run(id, world.work, {
+          ...s.owners,
+          fillInPerson: async () =>
+            await Promise.resolve({
+              outcome: "answered",
+              fields: [{ field: "phone", did: "value_not_accepted" }],
+            }),
+        });
+
         expect(s.crm.asked.map(({ port }) => port)).toEqual([
-          "fillInPerson",
           "keepOptInEvidence",
         ]);
         await expect(stored(id)).resolves.toEqual([
