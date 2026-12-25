@@ -72,6 +72,19 @@ function upTo(body: AsyncIterable<Uint8Array>, mostBytes: number) {
   };
 }
 
+async function keepOrLetGo<Kept>(
+  keep: () => Promise<Kept>,
+  letGo: () => Promise<void>,
+): Promise<Kept> {
+  try {
+    return await keep();
+  } catch (error) {
+    await Promise.allSettled([letGo()]);
+
+    throw error;
+  }
+}
+
 const uploadOf = ({ id, receivedBytes, state }: StoredFile) => ({
   id,
   receivedBytes,
@@ -196,12 +209,22 @@ export function createFileCommands(
       ) {
         const taken = upTo(body, Math.min(PART_BYTES, sizeBytes - from));
 
-        const { receivedBytes } = await custody.store({
-          ...held,
-          importId,
-          from,
-          body: taken.parts(),
-        });
+        const { receivedBytes } = await keepOrLetGo(
+          async () =>
+            await custody.store({
+              ...held,
+              importId,
+              from,
+              body: taken.parts(),
+            }),
+          async () => {
+            const kept = await files.recordPart(importId, uploadId, from, from);
+
+            if (kept.outcome === "refused" && ENDING.has(kept.code)) {
+              await giveUp(kept);
+            }
+          },
+        );
 
         if (taken.isTooMuch()) {
           return refuse("file_incomplete");
