@@ -139,6 +139,25 @@ await build({
         }
 
         if (
+          source === "@asym/lib/hooks/use-task-recovery" &&
+          workspaceFile?.endsWith(
+            "/missionary/app/_providers/missionary-layout-shell.tsx",
+          )
+        ) {
+          return fixturePath("donor-portal-stub.ts");
+        }
+
+        if (
+          source === "./resources-offered" &&
+          (workspaceFile?.endsWith("/missionary/components/app-sidebar.tsx") ||
+            workspaceFile?.endsWith(
+              "/missionary/components/navigation-search.tsx",
+            ))
+        ) {
+          return fixturePath("donor-portal-stub.ts");
+        }
+
+        if (
           source === "@asym/database/hooks" &&
           (workspaceFile?.endsWith(
             "/donor/components/donor-portal-header.tsx",

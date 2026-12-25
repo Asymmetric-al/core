@@ -128,7 +128,7 @@ export function supportPageLabel(pathname: string | null): string | undefined {
   )?.label;
 }
 
-function MobileTabSelect({ tabs, activeHref }: MobileTabSelectProps) {
+function MobileTabSelect({ tabs, activeHref, label }: MobileTabSelectProps) {
   const router = useRouter();
   const [navigating, startNavigation] = React.useTransition();
   const active = tabs.find((tab) => tab.href === activeHref) ?? tabs[0];
@@ -154,7 +154,7 @@ function MobileTabSelect({ tabs, activeHref }: MobileTabSelectProps) {
         onValueChange={handleChange}
         disabled={navigating}
       >
-        <SelectTrigger aria-label="Support section">
+        <SelectTrigger aria-label={label}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -242,7 +242,13 @@ export function SupportSubNav({ section }: SupportSubNavProps) {
               })}
             </nav>
           ) : null}
-          <MobileTabSelect tabs={tabs} activeHref={pathname} />
+          <MobileTabSelect
+            tabs={tabs}
+            activeHref={pathname}
+            label={
+              section === "reports" ? "Support report" : "Support settings page"
+            }
+          />
         </>
       ) : null}
     </div>
@@ -292,4 +298,5 @@ export function SupportSettingsSideNav() {
 interface MobileTabSelectProps {
   tabs: SubNavEntry[];
   activeHref: string;
+  label: string;
 }

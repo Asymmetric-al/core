@@ -4,10 +4,9 @@ import {
   registerClientSessionCleanup,
   registerSessionChangeCleanup,
 } from "@asym/auth/client-session";
+import { CLIPBOARD_RESET_COOKIE } from "@asym/auth/clipboard-reset";
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
 import { Suspense, useEffect, useRef } from "react";
-
-import { CLIPBOARD_RESET_COOKIE } from "../../../cms/clipboard-reset";
 
 export const PAYLOAD_CLIPBOARD_KEY = "_payloadClipboard";
 
