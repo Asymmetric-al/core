@@ -114,10 +114,17 @@ export async function runGovernedEveAction<Value>(input: {
     return { executed: false, reason: "governance_unavailable" };
   }
 
-  const evaluation = evaluateEveGovernance(snapshot, {
+  const domainEvaluation = evaluateEveGovernance(snapshot, {
     domain: input.domain,
     approvalGranted: input.approvalGranted,
   });
+
+  const evaluation = domainEvaluation.allowed
+    ? evaluateEveGovernance(snapshot, {
+        domain: "active_runs",
+        approvalGranted: input.approvalGranted,
+      })
+    : domainEvaluation;
 
   if (!evaluation.allowed) {
     await tryRecordBlockedDecision(input.store, {

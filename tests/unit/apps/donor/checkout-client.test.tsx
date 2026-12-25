@@ -3801,6 +3801,23 @@ describe("AL-2681 part C item 56: the fee choice end to end, from the hand-off l
     await expect(boxFor({ coverFees: "0" })).resolves.toBe("false");
     await expect(boxFor({ coverFees: "true" })).resolves.toBe("false");
   });
+
+  it("the fee choice names an estimated cost and never promises that the full gift arrives (ADR-0118, AL-2988)", async () => {
+    render(<CheckoutPageClient {...props()} />);
+
+    const box = await screen.findByRole("checkbox", {
+      name: /^Add the card fee/,
+    });
+
+    expect(
+      screen.getByRole("checkbox", { name: /estimated processing cost/ }),
+    ).toBe(box);
+    expect(
+      screen.queryAllByRole("checkbox", {
+        name: /\b(?:full|whole|entire|all|every)\b|100 ?%|\b(?:reach|arrive)/i,
+      }),
+    ).not.toContain(box);
+  });
 });
 
 describe("AL-2681 part C fix round 2: a page confirms a payment only when it holds the gift's claim and has stored the gift's record", () => {

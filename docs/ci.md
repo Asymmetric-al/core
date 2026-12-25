@@ -109,13 +109,40 @@ that a push, a schedule or a manual start put on `develop` and that failed or
 could not start. It looks at each landing, and on an hourly timer that GitHub
 starts hours late or not at all in this repository. So a failure is reported at
 the first landing or timer start after the failed run ends, if that is within
-three days. It opens or reopens the issue and adds one comment that mentions
-the owner and lists those the bot has not listed there yet. Close the issue
-when `develop` is green. A listed run that someone reruns and that fails again
-is listed once more. GitHub also calls a run cancelled when a job reached its
-time limit, so the alert lists each cancelled run that had started a job, even
-one that a person stopped. It is silent about a run that a newer run replaced
-while it waited.
+three days. Close the issue when `develop` is green: the alert never closes it,
+because a rare failure needs a person to look. GitHub also calls a run
+cancelled when a job reached its time limit, so the alert lists each cancelled
+run that had started a job, even one that a person stopped. It is silent about
+a run that a newer run replaced while it waited.
+
+`scripts/ci/develop-alert.mjs` decides what a person hears (AL-3618):
+
+- **Something new** opens or reopens the issue and adds one comment that
+  mentions the owner. It names each failed run, its failed jobs and the failed
+  step in each. A failure is one step of one job of one workflow, and how it
+  ended: a step that was cancelled does not hide its first real failure. One
+  new failure is enough, also when an old one is in the same run; the comment
+  marks the old one "reported before".
+- **A repeat** notifies nobody. The run is counted in the comment that last
+  reported the failure, with a link to the run it counted last. A rerun that
+  fails in the same step is a repeat too.
+- **A failure is new again** when its step passed in a `develop` run that
+  started in between, when a person closed the issue since, or 24 hours after
+  the start of the run that was last reported for it. A skipped job or step is
+  not a pass.
+- **A gate is left out** when a job it judges failed in the same run. The
+  script knows a gate by its failed step, which reads `needs.<job>.result` in
+  the workflow file, so there is no list to keep. Write it in that form, in
+  the step's `run` or `env`: `tests/unit/workflows/develop-alert.test.ts` walks
+  every workflow and fails on a gate that the script would not recognise.
+- **Anything the script cannot read or tell counts as new.** A run whose jobs
+  GitHub does not return is listed by its name, commit and link alone, and so
+  is one that failed without a failed job.
+
+It compares jobs and steps, not tests: another browser test that fails in the
+same step counts as a repeat, for a day at most. What it remembers is in a
+hidden line of its own comments, so do not edit those comments by hand. A
+comment that lost the line only makes the next failure notify again.
 
 `ci.yml`, `local-supabase.yml` and `api-contract.yml` have no `develop` push
 trigger, rather than jobs that skip there, because GitHub counts a skipped job
@@ -676,9 +703,8 @@ bun run openspec:validate
   workspace typechecks and `typecheck:programs` qualify. A Next workspace
   also runs `next typegen` first. The gate rejects `noCheck`.
   The unit matrix compiles the root programs and verifies one checked root
-  per active central test. The native Codex setup tests
-  (`tests/unit/scripts/factory-*.test.ts`) have typed lint only.
-  Capability-registry negative fixtures assert expected diagnostics.
+  per active central test. Capability-registry negative fixtures assert
+  expected diagnostics.
   For scopes outside the ordinary compiler gate, CI checks the exact paths
   so an addition, removal or rename needs review even at the same count.
   After an intentional change run `node scripts/verify/typescript-programs.mts --write`
@@ -867,7 +893,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 ### `test-e2e` (needs: `test-e2e-smoke`)
 
 - _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data, starts `apps/donor` on port 3005 and `apps/admin` on port 3030, points donor CMS reads at that admin server (`CMS_BASE_URL=http://127.0.0.1:3030`), enables deterministic test auth mode (`E2E_AUTH_BYPASS=true`, with `E2E_AUTH_TENANT_ID` set to the seed's demo organization; a missing or malformed value makes the demo login answer `503`) against the placeholder Supabase datasource (`example.supabase.co`, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`, no hosted secrets) for Playwright web servers, and sets `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` so Playwright reuses the already-started servers instead of trying to bind those ports again. It executes demo-auth preflight (`bun run test:e2e:auth-preflight`), then runs bounded production-release suites, among them the three below; the job's other steps run the tenant-address, request-scope, layout-stability and Web Studio tenant specs (`.github/workflows/ci-integration.yml` lists every step):
-  1. `bun run test:e2e:production-gate` (donor usability, donation, home, giving-history and Wallet layout, admin Support Hub smoke, shared dialog-dismissal/dialog-containment/popover-positioning/primitive-contrast and table-control accessibility coverage, missionary summary/dashboard/chart/loading geometry, the missionary workspace skip link, the retired public sample addresses and UI SDK controls)
+  1. `bun run test:e2e:production-gate` (donor usability, donation, home, giving-history and Wallet layout, admin Support Hub smoke, shared dialog-dismissal/dialog-containment/popover-positioning/primitive-contrast and table-control accessibility coverage, missionary dashboard/chart/loading geometry, the missionary workspace skip link, the retired public sample addresses and UI SDK controls)
   2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary`. Each check looks for the capture heading, which may be hidden on the missionary route, and verifies that the page loaded and its `[data-boneyard]` root has the overlay position style or bone markers. Neither check compares screenshots. AL-2676 removed the donor capture route, its script and the donor smoke step. AL-3337 removed the remaining donor snapshots and registry.
      The Missionary command also runs the standalone account-frame regressions.
   3. `bun run test:e2e:cms --project=chromium` (portable CMS/admin suite tagged `@cms`, excluding `@manual` and local-seed-only `@cms-local`; CI reuses the same donor/admin servers)
@@ -1038,6 +1064,11 @@ run cannot.
   is reported, not a closed one; the count is printed on every run. Each
   workspace's `results.json`, `summary.md` and log are uploaded as the
   `oracle-gaps-<sha>` artifact.
+  The job sets no `ORACLE_GAPS_CONTEXTS`, so the gate tries two fewer changes
+  at once than the runner has CPUs. Each change has ten seconds of clock time,
+  and more of them at once slow each other down: at three on a four-CPU
+  runner, slow runners cut changes short and reported them as `timeout`
+  (AL-3618).
 - `explore` runs weekly (Monday 06:23 UTC) and on manual dispatch:
   `bun run test:oracles --explore` draws fresh seeds and runs ten times the
   histories. Each property's seed is written to the job summary. To replay
@@ -1052,7 +1083,15 @@ history, an observation or a law that accepted text supports, and listed only
 when it cannot be closed; a listed gap that changed, whose code is gone, or
 whose file no oracle owns any more fails until the ledger is corrected. A failure the tool itself caused (an
 internal error, a timeout under load) is recorded on the issue that tracks
-the tool's reliability, not hidden by a retry.
+the tool's reliability, not hidden by a retry. The gate itself runs a change
+that used up its ten seconds once more, alone, and judges that second result
+against the ledger. A second timeout fails the job. A change the ledger lists
+as a `timeout` is not run again, and with more than ten timeouts none is. To
+count the tool's failures, search the job's console log (`gh run view <run id>
+--log`). The gate prints `ran out of time in the full run` once for each change
+it ran again, also in a run that passes, and `more than the 10 the gate runs
+again` once when it ran none again. The uploaded `gate.log` holds only the
+tool's own lines.
 
 The job becomes a required check only by an owner ruling, as `api-contract`
 did. The proposed condition is 30 consecutive completed runs on `develop`
@@ -1265,20 +1304,44 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   never unprotected):
   1. Put the push triggers for `develop` back first. Without the queue nothing
      else tests the commit that lands. Revert commit `e95d838060` (AL-3537)
-     through the queue, and delete the two files Git reports as conflicts,
-     `develop-landed.yml` and its test. That returns `develop` to the push
-     triggers of `ci.yml`, `local-supabase.yml` and `api-contract.yml`. Do not
-     revert the whole pull request: #3557 landed inside #3572, and that merge
-     also holds the alert for failed runs on `develop`. Do not continue until
-     the push of the revert to `develop` has started all three workflows.
+     through the queue. Git reports conflicts. Delete `develop-landed.yml` and
+     its test. In `local-supabase.yml` only the comment at the top conflicts:
+     keep today's text and correct what it says about the push to `develop`.
+     If another file conflicts by then, keep today's text and put back only
+     the push to `develop`. The revert returns `develop` to the push triggers
+     of `ci.yml`, `local-supabase.yml` and `api-contract.yml`. Do not revert
+     the whole pull request: #3557 landed inside #3572, and that merge also
+     holds the alert for failed runs on `develop`. Do not continue until the
+     push of the revert to `develop` has started all three workflows.
   2. Put the long tests back on pull requests. They run only in the queue, so
-     without it a pull request would merge on skipped checks. Revert the change
-     that moved them (AL-3450, pull request #3529) through the queue, then open
-     or update one pull request into `develop` and confirm that all eight
-     required checks ran and none was skipped. Do not continue until they did.
+     without it a pull request would merge on skipped checks. The change that
+     moved them (AL-3450, pull request #3529) no longer reverts cleanly, so
+     write a new one and land it through the queue:
+     - Every [long test](#where-the-long-tests-run) except `smoke`, which
+       follows `migrate`, has a group in its job-level `if:` that keeps it off
+       most pull requests:
+       `github.event_name != 'pull_request' || github.base_ref == 'production'`.
+       In most of these jobs the group goes on with
+       `|| github.event.pull_request.head.repo.full_name != github.repository`.
+       Remove the whole group, including that last part, in `ci.yml`,
+       `ci-integration.yml`, `local-supabase.yml` and `api-contract.yml`. Keep
+       the other conditions (`always()`, the `merge_group` one and the group
+       that compares the repository with `==`), and delete an `if:` that has
+       none left.
+     - Make `deferTestsToQueue` in `scripts/verify/ci-build-policy.mjs` return
+       `false`, so that `ci-gate` stops accepting skipped tests.
+     - Update the tests and documents that state the rule.
+       `git diff --name-only 4aac3ab883^1 4aac3ab883` lists the tests and some
+       of the documents. `git grep -il 'merge queue' -- '*.md'` finds the rest.
+       Leave dated records as they are.
+
+     Then open or update one pull request into `develop` and confirm that all
+     eight required checks ran and none was skipped. Do not continue until they
+     did.
+
   3. In the classic `develop` rule, tick **Require branches to be up to date
-     before merging**. Every pull request that ran before the revert must now
-     update, which runs its long tests.
+     before merging**. Every pull request that ran before step 2 landed must
+     now update, which runs its long tests.
   4. Empty the queue: remove each entry, or let it drain. GitHub's
      documentation does not say what happens to entries when the rule goes away.
   5. Disable the `develop merge queue` ruleset. The first readback above no

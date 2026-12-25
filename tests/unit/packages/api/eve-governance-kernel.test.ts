@@ -276,6 +276,89 @@ describe("Eve governance kernel", () => {
     },
   );
 
+  it.each(EVE_AUTONOMOUS_DOMAINS)(
+    "stops a %s effect of an already-started run once active runs are paused",
+    async (domain) => {
+      const store = createStore(enabledSnapshot);
+      const firstEffect = vi.fn(() => "first");
+      const secondEffect = vi.fn(() => "second");
+
+      await expect(
+        runGovernedEveAction({
+          action: "run.step.one",
+          domain,
+          store,
+          effect: firstEffect,
+        }),
+      ).resolves.toEqual({ executed: true, value: "first" });
+
+      vi.mocked(store.loadSnapshot).mockResolvedValue({
+        ...enabledSnapshot,
+        killSwitchState: {
+          ...createClearedEveKillSwitchState(),
+          active_runs: true,
+        },
+        stateVersion: 2,
+      });
+
+      await expect(
+        runGovernedEveAction({
+          action: "run.step.two",
+          domain,
+          store,
+          effect: secondEffect,
+        }),
+      ).resolves.toEqual({ executed: false, reason: "kill_switch_active" });
+
+      expect(secondEffect).not.toHaveBeenCalled();
+      expect(store.recordDecision).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: "run.step.two",
+          decision: "blocked",
+          reason: "kill_switch_active",
+          stateVersion: 2,
+          status: "skipped",
+        }),
+      );
+    },
+  );
+
+  it.each([
+    {
+      name: "its own switch under force approval",
+      switches: { github_actions: true, force_approval: true },
+      reason: "kill_switch_active",
+    },
+    {
+      name: "force approval while active runs are paused",
+      switches: { active_runs: true, force_approval: true },
+      reason: "approval_required",
+    },
+  ])(
+    "keeps the recorded reason of an action blocked by $name",
+    async ({ switches, reason }) => {
+      const store = createStore({
+        ...enabledSnapshot,
+        killSwitchState: { ...createClearedEveKillSwitchState(), ...switches },
+      });
+
+      const effect = vi.fn();
+
+      await expect(
+        runGovernedEveAction({
+          action: "github.review",
+          domain: "github_actions",
+          store,
+          effect,
+        }),
+      ).resolves.toEqual({ executed: false, reason });
+      expect(effect).not.toHaveBeenCalled();
+      expect(store.recordDecision).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ decision: "blocked", reason }),
+      );
+    },
+  );
+
   it("requires explicit approval while force-approval mode is engaged", () => {
     const snapshot = {
       ...enabledSnapshot,
