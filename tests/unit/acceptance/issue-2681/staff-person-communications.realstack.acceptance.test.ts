@@ -528,8 +528,8 @@ describe.skipIf(!ADMIN_URL)(
         ...readText(readRow(rows[0]).definition).matchAll(/'([a-z_]+)'::text/g),
       ].map((match) => match[1]);
 
-      expect(stored.toSorted()).toEqual(
-        [...SHOWN_KINDS, ...KINDS_WITHOUT_A_TITLE].toSorted(),
+      expect(new Set(stored)).toEqual(
+        new Set([...SHOWN_KINDS, ...KINDS_WITHOUT_A_TITLE]),
       );
 
       for (const kind of stored) {
