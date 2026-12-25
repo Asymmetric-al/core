@@ -203,6 +203,7 @@ export function givingKit(db: Client) {
       [side.tenant, giver, side.entity, side.fund, firstCents, count],
     );
 
+    await db.query("ANALYZE public.posted_gifts, public.posted_gift_lines");
     await db.query(`SET CONSTRAINTS ${BALANCE} IMMEDIATE`);
     await db.query(`SET CONSTRAINTS ${BALANCE} DEFERRED`);
 

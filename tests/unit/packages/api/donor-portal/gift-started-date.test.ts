@@ -114,6 +114,43 @@ describe("AL-2671 FR-77: a donor's gift that was never paid shows the day it was
     },
   );
 
+  it.each([
+    ["received", "Received"],
+    ["needs_review", "Received"],
+    ["ready_to_post", "Received"],
+    ["refunded", "Refunded"],
+    ["voided", "Reversed"],
+  ])(
+    "A-5: a paid gift (%s) that nobody has dated yet shows the day it was started (red: the intake day as its date)",
+    (staged, status) => {
+      expect(
+        giftOf({ staged_gift: { status: staged, gift_date: null } }),
+      ).toMatchObject({
+        status,
+        date: STARTED,
+        dateKind: "started",
+        statementYear: null,
+      });
+    },
+  );
+
+  it.each([
+    [
+      "dated by the organization",
+      { status: "needs_review", gift_date: "2026-12-21" },
+    ],
+    [
+      "posted before staged gifts were dated",
+      { status: "posted", gift_date: null },
+    ],
+    ["read from a database that does not say", { status: "needs_review" }],
+  ])("A-5: a paid gift %s keeps its own date", (_name, staged_gift) => {
+    const gift = giftOf({ staged_gift, gift_date: "2026-12-21" });
+
+    expect(gift.date).toBe("2026-12-21");
+    expect(gift).not.toHaveProperty("dateKind");
+  });
+
   it("a failed gift in the older format keeps the date it had", () => {
     const gift = giftOf({ status: "failed", intake_format: "legacy_header" });
 
