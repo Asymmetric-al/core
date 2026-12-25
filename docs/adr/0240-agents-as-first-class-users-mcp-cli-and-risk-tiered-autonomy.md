@@ -112,14 +112,17 @@ Rather than locking Core forever to draft-only AI or exposing unguarded autonomo
   ([ADR-0224](./0224-caller-token-server-lanes-and-sql-commands.md), amendment of
   the same day). Decided by the owner on 25 December 2026.
 - **What "domain qualification" means in section 2.** A capability qualifies for
-  agents when its entry in the command registry opens it to them. An entry that
-  says nothing about agents stays with people. The registry works this way since
-  pull request [#3841](https://github.com/Asymmetric-al/core/pull/3841). "Every
-  qualified domain command" in the platform-surfaces contract means the same.
+  agents when its entry in the command registry opens it to them. Every entry
+  must say whether agents may use it, and an entry without that decision does not
+  compile. The registry works this way since pull request
+  [#3841](https://github.com/Asymmetric-al/core/pull/3841). "Every qualified
+  domain command" in the platform-surfaces contract means the same.
 - **Donors and missionaries confirm where they work.** Sections 3 and 6 name
-  Mission Control, which they don't use. For them the donor portal and the
-  missionary workspace take its place, and staff cannot confirm for them. MCP
-  elicitation stays as those sections have it. Source: the
+  Mission Control, which they don't use, as the place to confirm what an agent
+  prepared. For that confirmation the donor portal and the missionary workspace
+  take its place, and staff cannot confirm for them. MCP elicitation stays as
+  those sections have it. Where their agents get a Tier 3 grant is not decided
+  here. Source: the
   [plan for the agent-native foundation, section 4.3](../plans/agent-native-nonprofit-foundation/implementation-plan.md).
 
 ## Related Decisions

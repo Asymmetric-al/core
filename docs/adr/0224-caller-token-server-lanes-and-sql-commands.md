@@ -121,15 +121,18 @@ Agents get system entries of their own, beside the entries for people and for
 workers:
 
 - **Only Core's server may call them.** They are executable only by the service
-  key and give the server no table. They are not part of the platform lane. The
-  one server module that calls them still needs its own reviewed row in
-  `docs/security/service-role-client-allowlist.json`, like the other callers of
-  system entries.
+  key and give the server no table. The one exception is what the wrapper needs
+  to find the organization: the ID, digest and organization columns of the stored
+  credential, in a schema the Data API does not serve. They are not part of the
+  platform lane. The one server module that calls them still needs its own
+  reviewed row in `docs/security/service-role-client-allowlist.json`, like the
+  other callers of system entries.
 - **The server passes what it received, not what it concluded.** That is the
   digest of the access token, and the domain the request came to. It never
   passes an organization, legal entity, owner, agent or right as a fact. The
-  domain is only compared: when it is not one of the credential's organization,
-  the answer is the same as for an unknown credential.
+  domain is only compared. Unless it is the address the credential was issued
+  for, and that address is still the organization's active home domain, the
+  answer is the same as for an unknown credential.
 - **The database proves who is asking, on every request.** As for workers, a
   wrapper derives the organization from the stored credential. The guard-owned
   function reads the credential again under its own policy, refuses if the two
@@ -154,7 +157,9 @@ workers:
   agents has an entry that names its right in its own text; no entry takes the
   name of a command or of a right from its caller.
 - **Reads go the same way,** with the limits on fields that the owner has. The
-  server reads no table for an agent with the service key.
+  server reads no table for an agent with the service key. Content in `cms` is
+  not opened to agents by this amendment: no system entry reaches it, so it needs
+  a decision of its own first.
 - **It is never fresh human proof and never a second person.** What ADR-0240
   keeps for people permanently always needs that person. Where its section 6
   lets a granted agent run a Tier 3 action, the fresh proof is the one given for
@@ -162,14 +167,20 @@ workers:
   or for anyone else, and where a rule needs two people, an agent and its owner
   count as one.
 - **Work that an agent leaves for later** stores the agent, its epoch and its
-  owner's assignment, never a credential. All of them, and the right, are proved
-  again before it writes.
+  owner's assignment, never a credential. Where its writes were not decided when
+  the agent asked, all of them, and the right, are proved again before it writes.
+  What a committed command already decided finishes as it does for a person
+  (decision 4), with one difference: a step that was not yet sent to a provider
+  proves the agent again first, because a kill switch stops execution immediately
+  (`platform-boundaries`). The answer of a provider that was called is always
+  recorded.
 - **The audit row names the agent, the credential's ID and the owner.** A refused
   attempt with a known credential is recorded too, in a way that survives the
   refusal.
 
 The lifetime of a credential, its rotation, its binding to the organization's
-address and the ways to end it follow ADR-0240. A refresh token opens no entry.
+address and the ways to end it follow ADR-0240. A refresh token opens no entry
+but the one that exchanges it for new tokens.
 When one that was already exchanged is used again, the whole grant ends
 ([RFC 9700, section 4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)).
 This is no privileged lane and no new database role: ADR-0225 and ADR-0238 keep
