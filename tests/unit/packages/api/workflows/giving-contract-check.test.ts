@@ -32,7 +32,11 @@ const passed = {
 
 const FAULT = "rows:lines_do_not_add_up";
 
+const RULE = "rule:posted_gifts.posted_gifts_amount_check";
+
 const broken = { ...passed, outcome: "fault_found", faults: [FAULT] };
+
+type Capture = NonNullable<Parameters<typeof runContractTick>[2]>;
 
 type Answer = Awaited<ReturnType<ContractStore["check"]>>;
 
@@ -75,7 +79,7 @@ describe("AL-695: Giving checks its posted gifts for accounting", () => {
     });
   });
 
-  it("asks for at most 50 entities, checks each, and reports counts", async () => {
+  it("asks for at most 500 entities, checks each, and reports counts", async () => {
     const store = storeOf({
       [ONE]: told(passed),
       [TWO]: told({ ...passed, recorded: false }),
@@ -91,9 +95,10 @@ describe("AL-695: Giving checks its posted gifts for accounting", () => {
       gifts: 6,
       faults: [],
       errors: [],
+      dueError: null,
       failed: null,
     });
-    expect(store.due).toHaveBeenCalledWith(50, expect.any(AbortSignal));
+    expect(store.due).toHaveBeenCalledWith(500, expect.any(AbortSignal));
     expect(store.check.mock.calls.map(([id]) => id)).toEqual([ONE, TWO, THREE]);
   });
 
@@ -159,12 +164,41 @@ describe("AL-695: Giving checks its posted gifts for accounting", () => {
     store.due.mockResolvedValueOnce(refused("42501"));
     await expect(checkPostedGifts(store)).resolves.toMatchObject({
       due: 0,
-      failed: "due_unavailable 42501",
+      dueError: "42501",
+      failed: "due_unavailable",
     });
     store.due.mockResolvedValueOnce(told([{ legal_entity_id: "x" }]));
     await expect(checkPostedGifts(store)).resolves.toMatchObject({
       due: 0,
-      failed: "due_unavailable answer_unknown",
+      dueError: "answer_unknown",
+      failed: "due_unavailable",
+    });
+  });
+
+  it("gives back only a database error code, and a fixed word for anything else", async () => {
+    const store = storeOf({
+      [ONE]: refused("", "Secret Name gave 5000"),
+      [TWO]: refused("PGRST202"),
+      [THREE]: refused("Secret Name"),
+    });
+
+    const result = await checkPostedGifts(store);
+    expect(result.errors).toEqual([
+      { legalEntityId: ONE, code: "no_answer" },
+      { legalEntityId: TWO, code: "api_refused" },
+      { legalEntityId: THREE, code: "api_refused" },
+    ]);
+    expect(JSON.stringify(result)).not.toMatch(/Secret|5000|PGRST/u);
+  });
+
+  it("doesn't pass on a fault that isn't the name of a rule", async () => {
+    const store = storeOf({
+      [ONE]: told({ ...broken, faults: ["Secret Name gave 5000"] }),
+    });
+
+    await expect(checkPostedGifts(store)).resolves.toMatchObject({
+      faults: [],
+      errors: [{ legalEntityId: ONE, code: "answer_unknown" }],
     });
   });
 
@@ -191,81 +225,183 @@ describe("AL-695: Giving checks its posted gifts for accounting", () => {
     });
   });
 
+  const failedRun = async () =>
+    await checkPostedGifts(
+      storeOf({
+        [ONE]: told({ ...broken, faults: [FAULT, RULE] }),
+        [TWO]: told(broken),
+        [THREE]: refused("57014"),
+      }),
+    );
+
+  const EVEN = 2 * HOUR + 17 * 60_000;
+  const ODD = EVEN + HOUR;
+  const anyId = /[0-9a-f]{8}-[0-9a-f]{4}/u;
+
   it("shows a failed run in Inngest only every other hour, and logs it each time", async () => {
-    const result = {
-      due: 1,
-      recorded: 0,
-      unchanged: 1,
-      busy: 0,
+    const capture = vi.fn<Capture>();
+    await expect(runContractTick(failedRun, EVEN, capture)).rejects.toThrow(
+      /^giving_contract_check faults 2, errors 1$/u,
+    );
+    await expect(
+      runContractTick(failedRun, ODD, capture),
+    ).resolves.toMatchObject({
+      faults: [{ legalEntityId: ONE }, { legalEntityId: TWO }],
+      errors: [{ legalEntityId: THREE, code: "57014" }],
+      failed: "faults 2, errors 1",
+    });
+
+    const logged = {
+      failed: "faults 2, errors 1",
+      due: 3,
       left: 0,
-      gifts: 3,
-      faults: [{ legalEntityId: ONE, broken: [FAULT] }],
-      errors: [],
-      failed: "faults 1, errors 0",
+      faults: 2,
+      errors: 1,
+      rules: [FAULT, RULE],
+      codes: ["57014"],
     };
 
-    const run = async () => result;
-    const at = 17 * 60_000;
-    await expect(runContractTick(run, 2 * HOUR + at)).rejects.toThrow(
-      "faults 1, errors 0",
-    );
-    await expect(runContractTick(run, 3 * HOUR + at)).resolves.toEqual(result);
     expect(vi.mocked(console.error).mock.calls).toEqual([
-      ["[giving-contract-check] run_failed", result],
-      ["[giving-contract-check] run_failed", result],
+      ["[giving-contract-check] run_failed", logged],
+      ["[giving-contract-check] run_failed", logged],
     ]);
   });
 
-  it("keeps the same rhythm when the run can't even start", async () => {
-    const run = async () => {
-      throw new TypeError("Secret Name gave 5000");
-    };
+  it("sends Sentry one message for each failed run, always the same title, with counts and rule names only", async () => {
+    const capture = vi.fn<Capture>();
+    await expect(
+      runContractTick(failedRun, EVEN, capture),
+    ).rejects.toBeInstanceOf(Error);
+    await runContractTick(failedRun, ODD, capture);
 
-    await expect(runContractTick(run, 2 * HOUR)).rejects.toThrow(
-      "giving_contract_check run_stopped TypeError",
+    const message = [
+      "Giving contract check failed",
+      "error",
+      { due: 3, left: 0, faults: 2, errors: 1, rules: [FAULT, RULE] },
+    ];
+
+    expect(capture.mock.calls).toEqual([message, message]);
+  });
+
+  it("puts no entity ID into the log, the message or the thrown error", async () => {
+    const capture = vi.fn<Capture>();
+
+    const thrown = await runContractTick(failedRun, EVEN, capture).catch(
+      String,
     );
-    await expect(runContractTick(run, 3 * HOUR)).resolves.toEqual({
-      failed: "run_stopped TypeError",
+
+    expect(thrown).toContain("faults 2");
+    expect(
+      JSON.stringify([
+        thrown,
+        capture.mock.calls,
+        vi.mocked(console.error).mock.calls,
+      ]),
+    ).not.toMatch(anyId);
+  });
+
+  it("sends nothing after a good run", async () => {
+    const capture = vi.fn<Capture>();
+    await runContractTick(
+      async () => await checkPostedGifts(storeOf({ [ONE]: told(passed) })),
+      EVEN,
+      capture,
+    );
+    expect(capture).not.toHaveBeenCalled();
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("goes on when Sentry can't be reached", async () => {
+    const capture = vi.fn<Capture>(() => {
+      throw new Error("Secret Name gave 5000");
     });
+
+    await expect(
+      runContractTick(failedRun, ODD, capture),
+    ).resolves.toMatchObject({ failed: "faults 2, errors 1" });
+    expect(vi.mocked(console.error).mock.calls).toContainEqual([
+      "[giving-contract-check] alarm_unavailable",
+    ]);
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
       "Secret",
     );
   });
 
-  it("calls only its two functions, as the service", async () => {
-    vi.resetModules();
-    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
-    const asked: [string, unknown][] = [];
+  it("keeps the same rhythm when the run can't even start", async () => {
+    const capture = vi.fn<Capture>();
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async (input, init) => {
-        const request = new Request(input, init);
-        const { pathname } = new URL(request.url);
-        expect(request.headers.get("authorization")).toBe(
-          "Bearer offline-admin",
-        );
-        asked.push([pathname, await request.json()]);
+    const run = async () => {
+      throw new TypeError("Secret Name gave 5000");
+    };
 
-        return Response.json(
-          pathname.endsWith("_due") ? [{ legal_entity_id: ONE }] : passed,
-        );
-      }),
+    await expect(runContractTick(run, EVEN, capture)).rejects.toThrow(
+      /^giving_contract_check run_stopped$/u,
+    );
+    await expect(runContractTick(run, ODD, capture)).resolves.toEqual({
+      failed: "run_stopped",
+    });
+    expect(capture).toHaveBeenCalledTimes(2);
+    expect(
+      JSON.stringify([capture.mock.calls, vi.mocked(console.error).mock.calls]),
+    ).not.toContain("Secret");
+  });
+
+  const DUE = "/rest/v1/rpc/posted_gifts_contract_due";
+  const CHECK = "/rest/v1/rpc/check_posted_gifts_contract";
+
+  const offline = () =>
+    Response.json(
+      { code: "57014", message: "Secret Name gave 5000" },
+      { status: 500 },
     );
 
-    const { givingContractCheck: configured } =
-      await import("../../../../../packages/api/src/workflows/functions/giving-contract-check");
+  const listed = () => Response.json([{ legal_entity_id: ONE }]);
 
-    const { result } = await new InngestTestEngine({
-      function: configured,
-    }).execute({ events: [{ name: "inngest/scheduled.timer", data: {} }] });
+  it.each<[string, () => Response, () => Response, string[]]>([
+    ["sound", listed, () => Response.json(passed), [DUE, CHECK]],
+    ["at fault", listed, () => Response.json(broken), [DUE, CHECK]],
+    ["not answered", listed, offline, [DUE, CHECK]],
+    ["not listed", offline, offline, [DUE]],
+  ])(
+    "calls only its two functions, as the service, when the entity is %s",
+    async (_, due, check, paths) => {
+      vi.resetModules();
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+      const asked: [string, unknown][] = [];
 
-    expect(result).toMatchObject({ due: 1, recorded: 1, failed: null });
-    expect(asked).toEqual([
-      ["/rest/v1/rpc/posted_gifts_contract_due", { p_limit: 50 }],
-      ["/rest/v1/rpc/check_posted_gifts_contract", { p_legal_entity_id: ONE }],
-    ]);
-  });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(async (input, init) => {
+          const request = new Request(input, init);
+          const { pathname } = new URL(request.url);
+          expect(request.headers.get("authorization")).toBe(
+            "Bearer offline-admin",
+          );
+          asked.push([pathname, await request.json()]);
+
+          return pathname === DUE ? due() : check();
+        }),
+      );
+
+      const { givingContractCheck: configured } =
+        await import("../../../../../packages/api/src/workflows/functions/giving-contract-check");
+
+      const { result } = await new InngestTestEngine({
+        function: configured,
+      }).execute({
+        events: [{ name: "inngest/scheduled.timer", data: {}, ts: ODD }],
+      });
+
+      expect(result).toMatchObject({ due: paths.length - 1 });
+      expect(JSON.stringify(result)).not.toContain("Secret");
+      expect(asked).toEqual(
+        paths.map((path) => [
+          path,
+          path === DUE ? { p_limit: 500 } : { p_legal_entity_id: ONE },
+        ]),
+      );
+    },
+  );
 
   it("is in the served function list", async () => {
     vi.resetModules();

@@ -1,3 +1,8 @@
+import {
+  captureMessage,
+  captureWithoutRequest,
+} from "@asym/lib/monitoring/sentry";
+
 import { checkPostedGifts } from "../../giving/posted-gifts-contract";
 import type { ContractRun } from "../../giving/posted-gifts-contract";
 import { requireWorkflowAdminClient } from "../admin-client";
@@ -22,19 +27,57 @@ async function runWithAdminClient() {
   });
 }
 
-async function finished(run: () => Promise<ContractRun>) {
+type FailedRun = ContractRun | { failed: string };
+
+async function finished(run: () => Promise<ContractRun>): Promise<FailedRun> {
   try {
     return await run();
-  } catch (error) {
-    return {
-      failed: `run_stopped ${error instanceof Error ? error.name : "unknown"}`,
-    };
+  } catch {
+    return { failed: "run_stopped" };
+  }
+}
+
+function reportFailedRun(result: FailedRun, capture: typeof captureMessage) {
+  const { failed } = result;
+
+  const counts =
+    "due" in result
+      ? {
+          due: result.due,
+          left: result.left,
+          faults: result.faults.length,
+          errors: result.errors.length,
+          rules: [...new Set(result.faults.flatMap(({ broken }) => broken))],
+        }
+      : {};
+
+  const codes =
+    "due" in result
+      ? new Set([
+          ...result.errors.map(({ code }) => code),
+          ...(result.dueError ? [result.dueError] : []),
+        ])
+      : [];
+
+  console.error("[giving-contract-check] run_failed", {
+    failed,
+    ...counts,
+    codes: [...codes],
+  });
+
+  try {
+    captureWithoutRequest(() => {
+      capture("Giving contract check failed", "error", counts);
+    });
+  } catch {
+    console.error("[giving-contract-check] alarm_unavailable");
   }
 }
 
 export async function runContractTick(
   run: () => Promise<ContractRun> = runWithAdminClient,
   at = Date.now(),
+  capture = captureMessage,
 ) {
   const result = await finished(run);
 
@@ -42,7 +85,7 @@ export async function runContractTick(
     return result;
   }
 
-  console.error("[giving-contract-check] run_failed", result);
+  reportFailedRun(result, capture);
 
   if (Math.floor(at / HOUR_MS) % 2 === 0) {
     throw new Error(`giving_contract_check ${result.failed}`);

@@ -15,13 +15,17 @@ export const CHECK_BUDGET_MS = 45_000;
 
 const CALL_DEADLINE_MS = 10_000;
 
-const ENTITIES_PER_RUN = 50;
+const ENTITIES_PER_RUN = 500;
 
 const LOCK_NOT_AVAILABLE = "55P03";
 
 const ENVIRONMENT_NOT_MARKED = "environment_not_marked";
 
 const ANSWER_UNKNOWN = "answer_unknown";
+
+const DATABASE_CODE = /^[0-9A-Z]{5}$/u;
+
+const RULE_NAME = /^(?:rule|rows):[a-z0-9_.]+$/u;
 
 const dueSchema = z
   .array(z.object({ legal_entity_id: z.uuid() }))
@@ -32,13 +36,22 @@ const answerSchema = z.discriminatedUnion("outcome", [
     outcome: z.enum(["ready", "fault_found", "withdrawn"]),
     recorded: z.boolean(),
     gifts: z.number().int().min(0),
-    faults: z.array(z.string()),
+    faults: z.array(z.string().regex(RULE_NAME)),
   }),
   z.object({ outcome: z.literal("unknown_anchor") }),
 ]);
 
-const codeOf = ({ code, message }: { code: string; message: string }) =>
-  message === ENVIRONMENT_NOT_MARKED ? message : code || "no_answer";
+function codeOf({ code, message }: { code: string; message: string }) {
+  if (message === ENVIRONMENT_NOT_MARKED) {
+    return ENVIRONMENT_NOT_MARKED;
+  }
+
+  if (DATABASE_CODE.test(code)) {
+    return code;
+  }
+
+  return code ? "api_refused" : "no_answer";
+}
 
 export async function checkPostedGifts(
   store: ContractStore,
@@ -102,6 +115,8 @@ export async function checkPostedGifts(
     }
   }
 
+  const listError = listed.error ? codeOf(listed.error) : ANSWER_UNKNOWN;
+
   const found =
     faults.length + errors.length > 0
       ? `faults ${faults.length}, errors ${errors.length}`
@@ -116,9 +131,8 @@ export async function checkPostedGifts(
     gifts,
     faults,
     errors,
-    failed: due
-      ? found
-      : `due_unavailable ${listed.error ? codeOf(listed.error) : ANSWER_UNKNOWN}`,
+    dueError: due ? null : listError,
+    failed: due ? found : "due_unavailable",
   };
 }
 

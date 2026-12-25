@@ -3833,30 +3833,51 @@ platform's oldest gifts first.
 ### When a Giving contract check fails (AL-695)
 
 `giving-contract-check` tells accounting, for each Legal Entity, that Giving's
-posted gifts can be used. It runs at minute 17 of every hour. A run fails when
-it found a fault or could not check an entity. Only the runs of every other
-hour may show as failed in Inngest, because Inngest can pause a function that
-fails 20 times in a row. In the other hour the run completes with the same
-reason in `failed`. Every bad run logs `[giving-contract-check] run_failed`
-with the Legal Entities in `faults` and `errors`. Neither names a gift, a
-person or an amount.
+posted gifts can be used. It runs at minute 17 of every hour. An entity with a
+sound record is looked at once a night, between 01:00 and 05:00 of its own time
+zone, or of UTC where it has none. A run fails when it found a fault or could
+not check an entity. Only the runs of every other hour may show as failed in
+Inngest, because Inngest can pause a function that fails 20 times in a row. In
+the other hour the run completes with the same reason in `failed`.
 
-- `faults` with `rule:<table>.<name>`: that column rule, constraint or trigger
-  is missing, not validated or switched off. This holds for every organization.
-  Find the migration or the manual change that took it away and put it back in
-  a new migration.
+Every failed run sends Sentry one message, `Giving contract check failed`, with
+counts and rule names. Where `SENTRY_DSN` is not set for the admin project,
+nothing is sent. Then only the log line `[giving-contract-check] run_failed` and
+Inngest show it. The log has counts, rule names and codes. The result of a
+completed run in Inngest also names the Legal Entities in `faults` and `errors`.
+None of them names a gift, a person or an amount.
+
+- `faults` with `rule:<table>.<name>`: that rule is missing, not validated,
+  switched off, or no longer the rule the check knows. This holds for every
+  organization. It can be a required column, a foreign key, a `CHECK`, a unique
+  constraint or index, a trigger, or the policy `tenant_guard_isolation` through
+  which the check reads the table. Find the migration or the manual change and
+  put the rule back in a new migration.
+- `faults` with `rule:private.<function>`: the text of a function behind one of
+  these triggers changed.
 - `faults` with `rows:<what>`: posted rows of that entity break the rule. No
   gift of the entity can be released until a migration repairs them.
 - `errors` with `environment_not_marked`: the database has no environment
   marker. Nothing is recorded until it has one.
+- `errors` with `no_answer`: the call was cut off after ten seconds, or the
+  database could not be reached.
+- `errors` with `answer_unknown` or `api_refused`: the answer was not one the
+  job knows, or the API refused the call. The application and the database are
+  probably not of the same release.
 - `errors` with another code: PostgreSQL's code for that call. `57014` is a
   check that ran out of time.
-- `failed` with `due_unavailable` or `run_stopped`: the run could not read which
-  entities are due, or could not start. Nothing was checked.
+- `failed` with `due_unavailable`: the run could not read which entities are
+  due, and nothing was checked. `dueError` has the code. `22023` means that a
+  Legal Entity has a `tax_time_zone` that PostgreSQL doesn't know. Correct it.
+- `failed` with `run_stopped`: the run could not start.
+
+A migration that changes on purpose a rule or one of the six functions the check
+knows must also replace `tenant_guard.check_posted_gifts_contract`. Otherwise the
+releases of every entity stop within a day. The tests that expect "ready" in
+`giving-declares-posted-gifts.realstack.acceptance.test.ts` are red until it does.
 
 Nobody has to press anything after the repair: an entity with a fault is
-checked again every hour and is ready after the first check that passes. If the
-schedule stops, entities stay ready until 35 days after their last check. This
+checked again every hour and is ready after the first check that passes. This
 read-only query shows the newest record of each entity:
 
 ```sql
@@ -3867,6 +3888,33 @@ SELECT DISTINCT ON (h.tenant_id, h.legal_entity_id)
  WHERE h.source_family = 'posted_contributions'
  ORDER BY h.tenant_id, h.legal_entity_id, h.revision DESC;
 ```
+
+A run that never starts sends nothing. Inngest shows when the schedule last ran.
+This read-only query names every active entity that the check has not reached.
+It answers with no row while the schedule works:
+
+```sql
+SELECT e.tenant_id, e.id AS legal_entity_id, h.proved_at, h.valid_until
+  FROM public.legal_entities AS e
+  JOIN public.tenants AS t
+    ON t.id = e.tenant_id
+  LEFT JOIN LATERAL (
+    SELECT c.is_enabled, c.proved_at, c.valid_until
+      FROM private.accounting_source_readiness_changes AS c
+     WHERE c.tenant_id = e.tenant_id
+       AND c.legal_entity_id = e.id
+       AND c.source_family = 'posted_contributions'
+     ORDER BY c.revision DESC
+     LIMIT 1
+  ) AS h ON true
+ WHERE t.status = 'active'
+   AND (h.proved_at IS NULL
+        OR (h.is_enabled AND h.proved_at < pg_catalog.now() - INTERVAL '9 days'));
+```
+
+Nine days, because a sound check writes nothing for seven days and then renews in
+the next night. An entity made in the last hours can still be in the list. If the
+schedule stops, entities stay ready until 35 days after their last check.
 
 ### When a money schedule run fails (AL-2671 FR-117)
 
