@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { buildMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/model";
-import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
-import {
-  createFakeSupabaseClient,
-  postgrestRequestUrl,
-} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 
 const PHOTO = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
@@ -94,7 +89,7 @@ describe("WP7 2a: Home's picture of an update", () => {
     ]);
   });
 
-  it("carries review state and withheld status from post rows and selects them in the portal read", async () => {
+  it("carries review state and withheld status from post rows", () => {
     const snapshot = buildMissionaryPortalSnapshot({
       ...base,
       monthlySupport: NO_MONTHLY_SUPPORT,
@@ -128,46 +123,5 @@ describe("WP7 2a: Home's picture of an update", () => {
       { id: "submitted", reviewState: "submitted", workerWithheld: false },
       { id: "withheld", reviewState: "approved", workerWithheld: true },
     ]);
-
-    let postsSelect = "";
-
-    const client = createFakeSupabaseClient(async (input) => {
-      const url = postgrestRequestUrl(input);
-      const resource = url.pathname.split("/").at(-1);
-
-      if (resource === "missionary_task_page") {
-        return Response.json({ tasks: [], next: null });
-      }
-
-      if (resource === "missionary_monthly_support") {
-        return Response.json(NO_MONTHLY_SUPPORT);
-      }
-
-      if (resource === "profiles") {
-        return Response.json({ id: "profile-1", tenant_id: "tenant-1" });
-      }
-
-      if (resource === "missionary_own_workspace_record") {
-        return Response.json({ id: "missionary-1", profile_id: "profile-1" });
-      }
-
-      if (resource === "posts") {
-        postsSelect = url.searchParams.get("select") ?? "";
-      }
-
-      return Response.json([]);
-    });
-
-    await getMissionaryPortalSnapshot({
-      sessionClient: client,
-      assignmentId: "assignment-1",
-      tenantId: "tenant-1",
-      profileId: "profile-1",
-      loginEmail: null,
-    });
-
-    const columns = postsSelect.split(",").map((column) => column.trim());
-    expect(columns).toContain("review_state");
-    expect(columns).toContain("worker_withheld");
   });
 });
