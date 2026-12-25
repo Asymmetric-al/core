@@ -122,8 +122,8 @@ disputed. Otherwise it could not end at zero in each Fund.
   identifier from their owner, and only a person may run it.
 - The line of a gift toward a missionary stores which one, and no answer, audit
   record, log line or error says it. The text of an entry also holds a random value
-  that only the database owner reads, so its digest can't be used to try each
-  missionary.
+  that only the database owner reads, and the digest of a preview leaves the
+  missionary out, so no digest identifies them.
 - A payment that member care funds carries no care marker.
 - Text inside an uploaded document is content and never an instruction.
 - Bank credentials are not stored, because Core records payments and never makes

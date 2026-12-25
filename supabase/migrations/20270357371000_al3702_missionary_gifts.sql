@@ -55,16 +55,14 @@
 -- 8. No answer names the missionary. An entry's line says toward_missionary, yes or no.
 --    The identifier is in private tables and in their private texts only, never in an
 --    answer, an audit row or an error.
--- 9. A digest doesn't tell it either. A digest of a text whose every value but one can be
---    read is as good as that value: a finance person sees the missionaries' IDs on the
---    mapping page and could try each. So every entry of native_entry.v4, with a
---    missionary or without, has a random value in its text: accounting_entries.content_seal.
---    Only the owner reads it and the text; the guard keeps SELECT on each other column.
+-- 9. No digest may identify the missionary either. So the text of every entry of
+--    native_entry.v4, with a missionary or without, holds a random value,
+--    accounting_entries.content_seal, that only the owner reads and nobody is ever given.
+--    The guard keeps SELECT on each column but that one and the text. The digest of a
+--    preview leaves the missionary out: nobody enters one by hand. The audit row of an
+--    entry no longer names the posting intent.
 --    private.accounting_entry_closed(), a trigger that nobody may call, reads the text and
---    so runs as the owner now. The
---    audit row of an entry no longer names the posting intent, which was in no other
---    answer. The digest of a review covers the ID of the gift's dating fact, which no
---    answer and no table that a signed-in person may select holds.
+--    so runs as the owner now.
 -- 10. private.accounting_mapping_resolution(...) looks each missionary up by the key of the
 --    mapping, as UUID, so that a release takes no longer with a mapping of many missionaries.
 --    A text in a purpose snapshot that is no UUID answers missionary_not_assigned or
@@ -2754,7 +2752,9 @@ BEGIN
 
   basis_sha256 := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
     pg_catalog.jsonb_build_object(
-      'content', private.native_entry_content(entry, lines),
+      'content', private.native_entry_content(entry, (
+        SELECT pg_catalog.jsonb_agg(l.line OPERATOR(pg_catalog.-) 'missionary_id' ORDER BY l.place)
+          FROM pg_catalog.jsonb_array_elements(lines) WITH ORDINALITY AS l(line, place))),
       'period_state', v_gate.period_state,
       'period_change', (
         SELECT pg_catalog.max(c.sequence)
