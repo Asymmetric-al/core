@@ -1,4 +1,4 @@
--- Rollback of 20270357365500_al2671_staff_session_end_reason.sql: the staff
+-- Rollback of 20270357364352_al2671_staff_session_end_reason.sql: the staff
 -- session check no longer says why a session expired.
 --
 -- Roll it back in either order with the application: each release works with

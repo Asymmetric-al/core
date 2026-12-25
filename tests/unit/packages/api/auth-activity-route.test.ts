@@ -301,7 +301,10 @@ describe.each([
   });
 
   it("leaves the browser's own session alone when a bearer beside it is refused", async () => {
-    h.bearer.mockResolvedValue({ data: { state: "expired" }, error: null });
+    h.bearer.mockResolvedValue({
+      data: { state: "expired", reason: "time_limit" },
+      error: null,
+    });
 
     const response = await handler(
       request(_method, {
