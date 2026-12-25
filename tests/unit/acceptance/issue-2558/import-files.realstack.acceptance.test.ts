@@ -361,19 +361,38 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("stores no upload without its class", async () => {
+    it("stores no upload without its class, and none that does not start empty", async () => {
       const { member, importId, world } = await opened();
 
-      const insert = async (retention: string | null) =>
+      const insert = async (
+        retention: string | null,
+        state = "receiving",
+        receivedBytes = 0,
+      ) =>
         await attempt(
-          `insert into ${UPLOADS} (tenant_id, environment, import_id, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class)
-         values ($1, 'preview', $2, $3, 1, $4, 'a.csv', 'csv', 1, 'staff-import', '2', $5)`,
-          [world.A, importId, randomUUID(), member.user, retention],
+          `insert into ${UPLOADS} (tenant_id, environment, import_id, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class, state, received_bytes)
+         values ($1, 'preview', $2, $3, 1, $4, $5, 'csv', 1, 'staff-import', '2', $6, $7, $8)`,
+          [
+            world.A,
+            importId,
+            randomUUID(),
+            member.user,
+            state === "receiving" ? "a.csv" : null,
+            retention,
+            state,
+            receivedBytes,
+          ],
         );
 
       await expect(insert(null)).resolves.toBe("23502");
       await expect(insert("import_file")).resolves.toBe("23514");
       await expect(insert("unfinished_upload")).resolves.toBe("");
+      await expect(insert("unfinished_upload", "cancelled")).resolves.toBe(
+        "23514",
+      );
+      await expect(insert("unfinished_upload", "receiving", 1)).resolves.toBe(
+        "23514",
+      );
     });
 
     it("moves a file forward only", async () => {
@@ -527,9 +546,12 @@ describe.skipIf(!ADMIN_URL)(
       const { world, member, importId } = await opened();
       const short = await startIn(ask, member, importId);
 
-      await expect(
-        ask(member, "finish_data_import_upload", { ...short, ...sealed }),
-      ).resolves.toMatchObject({ outcome: expect.stringMatching(/^23514/u) });
+      const early = await ask(member, "finish_data_import_upload", {
+        ...short,
+        ...sealed,
+      });
+
+      expect(early.outcome).toMatch(/^23514/u);
       await expect(importOf(importId)).resolves.toMatchObject({
         status: "draft",
         file_id: null,
@@ -929,7 +951,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("set constraints all immediate");
 
       const names = async () => {
-        const { rows } = await db.query(
+        const { rows } = await db.query<{ name: string }>(
           `select p.oid::regprocedure::text as name from pg_proc p where p.proname ~ 'import_(upload|file)|imports_migration_upload'
          union all select c.oid::regclass::text from pg_class c where c.relname like 'imports_migration_uploads%'
          union all select record_type || '.' || field_key || '.' || surface from public.field_policies where record_type = 'imports_migration_uploads'

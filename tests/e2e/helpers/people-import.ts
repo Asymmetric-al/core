@@ -7,9 +7,13 @@ import { z } from "zod";
 
 import { POST as sendColumns } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
+import { POST as confirmLetters } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/letters/route";
+import { POST as readFileAgain } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
 import {
+  DELETE as cancelUpload,
   GET as readFileStart,
-  POST as sendFile,
+  POST as startUpload,
+  PUT as sendPart,
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
 import { POST as sendHeaderRow } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
@@ -55,7 +59,11 @@ const ROUTES = {
   "POST imports": startImport,
   "GET import": readImport,
   "GET file": readFileStart,
-  "POST file": sendFile,
+  "POST file": startUpload,
+  "PUT file": sendPart,
+  "DELETE file": cancelUpload,
+  "POST file/read": readFileAgain,
+  "POST file/letters": confirmLetters,
   "POST header-row": sendHeaderRow,
   "POST columns": sendColumns,
   "POST plan": checkRows,
@@ -74,6 +82,10 @@ const routeName = z.enum([
   "GET import",
   "GET file",
   "POST file",
+  "PUT file",
+  "DELETE file",
+  "POST file/read",
+  "POST file/letters",
   "POST header-row",
   "POST columns",
   "POST plan",
@@ -163,8 +175,8 @@ function requestOf(incoming: IncomingMessage, base: string): NextRequest {
   const { method = "GET", url = "/" } = incoming;
   const address = new URL(url, base);
 
-  return method === "GET"
-    ? new NextRequest(address, { headers })
+  return method === "GET" || method === "DELETE"
+    ? new NextRequest(address, { method, headers })
     : new NextRequest(address, {
         method,
         headers,
@@ -189,9 +201,11 @@ export async function serveImports(
 
   const box = s.planBox;
   const waiting: (() => Promise<boolean>)[] = [];
-  const holding = { checks: false };
+  const holding = { checks: false, files: false };
   const asked: RouteName[] = [];
   const lost: RouteName[] = [];
+
+  const delays = new Map<RouteName, PromiseWithResolvers<undefined>[]>();
 
   const job = createPeopleImportJob({
     owners: s.owners,
@@ -226,6 +240,11 @@ export async function serveImports(
     return importAnswer.parse(await response.json()).name ?? "";
   };
 
+  const finishFiles = async () => {
+    await Promise.all(waiting.splice(0).map(async (task) => await task()));
+    await drain(s.world.work, s.fileJob, box);
+  };
+
   const finishChecks = async () => {
     await Promise.all(waiting.splice(0).map(async (task) => await task()));
     await drain(s.world.work, s.planJob, box);
@@ -234,15 +253,26 @@ export async function serveImports(
   const answer = async (incoming: IncomingMessage) => {
     const request = requestOf(incoming, baseURL);
     const { pathname } = request.nextUrl;
-    const [, id, step] = pathname.slice(API.length + 1).split("/");
+    const [, id, ...steps] = pathname.slice(API.length + 1).split("/");
     const [first = ""] = pathname.slice(API.length + 1).split("/");
 
     const name = routeName.parse(
-      `${request.method} ${step ?? (id === undefined ? first : "import")}`,
+      `${request.method} ${steps.join("/") || (id === undefined ? first : "import")}`,
     );
 
     asked.push(name);
+    const at = lost.indexOf(name);
+
+    if (at !== -1) {
+      lost.splice(at, 1);
+    }
+
+    await delays.get(name)?.shift()?.promise;
     const response = await ask(ROUTES[name], request);
+
+    if ((name === "PUT file" || name === "POST file/read") && !holding.files) {
+      await finishFiles();
+    }
 
     if (name === "POST plan" && !holding.checks) {
       await finishChecks();
@@ -259,10 +289,7 @@ export async function serveImports(
       });
     }
 
-    const at = lost.indexOf(name);
-
     if (at !== -1) {
-      lost.splice(at, 1);
       incoming.socket.destroy();
     }
 
@@ -313,6 +340,26 @@ export async function serveImports(
       holding.checks = true;
     },
     finishChecks,
+    holdFiles: () => {
+      holding.files = true;
+    },
+    finishFiles,
+    holdNext: (name: RouteName, later = 0) => {
+      const held = Promise.withResolvers<undefined>();
+
+      const before = Array.from({ length: later }, () => {
+        const passed = Promise.withResolvers<undefined>();
+        passed.resolve(undefined);
+
+        return passed;
+      });
+
+      delays.set(name, [...before, held]);
+
+      return () => {
+        held.resolve(undefined);
+      };
+    },
     checkAgain: async (importId: string) => {
       await checkAgain(s, target(await stored(s, importId)));
     },
@@ -362,7 +409,7 @@ export async function serveImports(
 
 export type ServedImports = Awaited<ReturnType<typeof serveImports>>;
 
-export const csv = (name: string, content: string) => ({
+export const csv = (name: string, content: string | Uint8Array) => ({
   name,
   mimeType: "text/csv",
   buffer: Buffer.from(content),

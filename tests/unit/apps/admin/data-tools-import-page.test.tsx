@@ -355,9 +355,7 @@ describe("#2557 the Columns step", () => {
 
     const started = asked.find(({ address }) => address === "POST file");
 
-    expect(JSON.parse(String(started?.body.sent))).toMatchObject({
-      expectedRevision: 4,
-    });
+    expect(started?.body.sent).toContain('"expectedRevision":4');
   });
 
   it("ties the error to each column without a choice", async () => {

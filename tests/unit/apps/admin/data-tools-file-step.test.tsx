@@ -182,7 +182,7 @@ beforeEach(() => {
     asked.push({
       address,
       from: from === null ? undefined : Number(from),
-      body: init?.body instanceof Blob ? "" : String(init?.body),
+      body: z.string().catch("").parse(init?.body),
     });
 
     const reply = next.get(address)?.shift();

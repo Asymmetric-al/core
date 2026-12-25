@@ -3,6 +3,7 @@ import { expect as baseExpect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { FILE } from "../unit/acceptance/issue-2557/harness";
+import { LETTERS_FILE, windows1252 } from "../unit/acceptance/issue-2558/files";
 import { fileOf, knownPeople } from "../unit/acceptance/issue-2561/people";
 import { openAs } from "./helpers/data-tools";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
@@ -149,6 +150,48 @@ async function checkEachWidth(page: Page, given: number) {
   await page.setViewportSize({ width: given, height: 800 });
 }
 
+async function picture(page: Page, name: string) {
+  const root = page.locator("html");
+  await page.mouse.move(0, 0);
+
+  const take = async (size: string) => {
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await root.evaluate((html, dark) => {
+        html.classList.toggle("dark", dark);
+      }, colorScheme === "dark");
+      await check(page);
+
+      const path = test.info().outputPath(`${name}-${size}-${colorScheme}.png`);
+      await page.screenshot({ path, fullPage: true });
+      await test.info().attach(name, { path, contentType: "image/png" });
+    }
+  };
+
+  for (const width of [1280, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await take(`${width}`);
+  }
+
+  await root.evaluate((html) => {
+    html.style.fontSize = "200%";
+  });
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await take(`${width}-large-text`);
+  }
+
+  await root.evaluate((html) => {
+    html.style.fontSize = "";
+    html.classList.remove("dark");
+  });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+const input = (page: Page) => page.locator('input[type="file"]');
+
 async function startImport(page: Page) {
   await page.goto(IMPORTS);
   await page.getByRole("link", { name: "New import" }).click();
@@ -159,7 +202,6 @@ async function startImport(page: Page) {
 
 async function giveFile(page: Page, name: string, content: string) {
   await page.locator('input[type="file"]').setInputFiles(csv(name, content));
-  await button(page, "Use this file").click();
   await expect(heading(page, "Which row names your columns?")).toBeVisible();
 }
 
@@ -215,7 +257,6 @@ for (const width of [1280, 320]) {
     const chooser = page.waitForEvent("filechooser");
     await page.keyboard.press("Enter");
     await (await chooser).setFiles(csv(FILE_NAME, FILE));
-    await press(page, button(page, "Use this file"));
 
     await expect(heading(page, "Which row names your columns?")).toBeFocused();
     await expect(page.getByText(FILE_NAME)).toBeVisible();
@@ -561,4 +602,128 @@ test("hides the values of the file, its name and the name of the import", async 
   }
 
   await check(page);
+});
+
+test("sends a large file in parts, over a lost connection, and gives it up on Cancel", async ({
+  page,
+}) => {
+  test.setTimeout(900_000);
+  const people = manyPeople(80_000);
+  await startImport(page);
+  await picture(page, "choose");
+
+  const passOn = imports().holdNext("PUT file", 1);
+  await input(page).setInputFiles(csv("people.csv", people));
+  await expect(page.getByText(/^1 MB of 2\.9 MB sent\./)).toBeVisible();
+  await expect(
+    page.getByRole("progressbar", { name: "Sending your file" }),
+  ).toHaveAttribute("aria-valuenow", "34");
+  await picture(page, "sending");
+  await press(page, button(page, "Cancel"));
+  await expect(button(page, "Choose a file")).toBeFocused();
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  passOn();
+  await expect.poll(() => imports().asked).toContain("DELETE file");
+
+  imports().asked.length = 0;
+  imports().loseAnswerTo("PUT file");
+  await input(page).setInputFiles(csv("people.csv", people));
+  await expect(heading(page, "Which row names your columns?")).toBeFocused();
+  expect(imports().asked.filter((name) => name === "PUT file")).toHaveLength(3);
+  expect(imports().asked.filter((name) => name === "POST file")).toHaveLength(
+    2,
+  );
+  await expect(
+    page.getByRole("region", { name: "What we found in your file" }),
+  ).toContainText("80,001");
+  await page.getByRole("radio", { name: "Row 1", exact: true }).click();
+  await expect(
+    page.getByText("80,000 rows to add below this row."),
+  ).toBeVisible();
+  expect(imports().failures).toEqual([]);
+});
+
+test("waits for the File safety check, and asks about the letters before the columns", async ({
+  page,
+}) => {
+  test.setTimeout(900_000);
+  imports().holdFiles();
+  imports().say("checking");
+  await startImport(page);
+  await input(page).setInputFiles(csv("Zoë.csv", windows1252(LETTERS_FILE)));
+  await expect(heading(page, "Your file")).toBeFocused();
+  await expect(
+    page.getByText("This file is waiting for the File safety check."),
+  ).toBeVisible();
+  await expect(step(page, "File")).toContainText("Checking file");
+  await expect(step(page, "Columns")).toContainText(
+    "First we need to read your file.",
+  );
+  await picture(page, "waiting");
+  await page.reload();
+  await expect(
+    page.getByText("This file is waiting for the File safety check."),
+  ).toBeVisible();
+
+  imports().say("clean");
+  await imports().finishFiles();
+  await expect(heading(page, "Do these letters look right?")).toBeVisible();
+  await expect(page.getByText("Müller", { exact: true })).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await picture(page, "letters");
+  await press(page, button(page, "Yes, they look right"));
+  await expect(heading(page, "Which row names your columns?")).toBeFocused();
+  await expect(page.getByRole("radio", { name: "Row 1" })).toBeVisible();
+  await picture(page, "read");
+  await chooseColumns(page);
+  expect(imports().failures).toEqual([]);
+});
+
+test("keeps a harmful file on the page with one next step, and takes another one", async ({
+  page,
+}) => {
+  test.setTimeout(900_000);
+  imports().say("infected");
+  await startImport(page);
+  await input(page).setInputFiles(csv("people.csv", FILE));
+  await expect(
+    page.getByText(
+      "The File safety check found something harmful in this file.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText("people.csv")).toBeVisible();
+  await expect(step(page, "File")).toContainText("Needs fixing");
+  await expect(step(page, "Columns")).toContainText("Not yet");
+  expect(imports().calls).not.toContain("read");
+  await picture(page, "infected");
+
+  imports().say("clean");
+  await press(page, button(page, "Choose another file"));
+  await expect(heading(page, "Choose your file")).toBeFocused();
+  await giveFile(page, "clean.csv", FILE);
+  await expect(page.getByText("clean.csv")).toBeVisible();
+  expect(imports().failures).toEqual([]);
+});
+
+test("asks what separates the values, and reads the file again with the answer", async ({
+  page,
+}) => {
+  test.setTimeout(900_000);
+  await startImport(page);
+  await input(page).setInputFiles(csv("names.csv", "Name\nAna\nBen"));
+  await expect(
+    page.getByText("We couldn't tell what separates the values in this file."),
+  ).toBeVisible();
+  await picture(page, "separator");
+  await tabTo(page, page.getByRole("radio", { name: "Comma" }));
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("region", { name: "First rows" })).toContainText(
+    "Ana",
+  );
+  await press(page, button(page, "Read the file with this separator"));
+  await expect(page.getByRole("radio", { name: "Row 1" })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "What we found in your file" }),
+  ).toContainText("Columns1");
+  expect(imports().failures).toEqual([]);
 });

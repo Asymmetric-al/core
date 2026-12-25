@@ -105,7 +105,7 @@ export function memoryCustody() {
     custody,
     files,
     calls,
-    say(verdict: CustodyVerdict["state"]) {
+    say: (verdict: CustodyVerdict["state"]) => {
       state = verdict;
     },
   };

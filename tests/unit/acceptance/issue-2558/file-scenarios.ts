@@ -25,6 +25,7 @@ import {
   stage,
   start,
   target,
+  toReview,
   turnOn,
   upload,
 } from "../issue-2557/harness";
@@ -294,7 +295,34 @@ export function describeFileStep(
           await expect(viewOf(s, draft.id)).resolves.toMatchObject({
             prepared: { file: undefined },
           });
+
+          for (const { bytes } of s.files.values()) {
+            expect(bytes.length).toBeLessThanOrEqual(
+              Math.min(PART_BYTES, Buffer.byteLength(content)),
+            );
+          }
         }
+      });
+
+      it.each([
+        ["over the limit", { sizeBytes: 3_000_000_000 }, "file_too_large"],
+        ["of another type", { fileType: "xlsx" }, "file_type_not_readable"],
+      ])("begins no upload for a file %s", async (_, changes, code) => {
+        const s = stage(world);
+        const draft = await start(s);
+        const before = await world.recorded();
+
+        await expect(
+          s.commands.startUpload(s.caller(), {
+            ...target(draft),
+            fileName: "people.csv",
+            fileType: "csv",
+            sizeBytes: 1,
+            ...changes,
+          }),
+        ).resolves.toEqual(refused(code));
+        await expect(world.recorded()).resolves.toEqual(before);
+        expect(s.calls).toEqual([]);
       });
 
       it.each([
@@ -581,6 +609,29 @@ export function describeFileStep(
           state: "refused",
         });
       });
+
+      it.each([
+        ["checking", "file_being_checked"],
+        ["infected", "file_infected"],
+        ["refused", "file_not_safe"],
+      ] as const)(
+        "opens a file that was read no more when its verdict is now %s",
+        async (verdict, code) => {
+          const s = stage(world);
+          const { import: record } = accepted(await upload(s, await start(s)));
+
+          s.say(verdict);
+          s.calls.length = 0;
+
+          await expect(confirmHeader(s, record, 1)).resolves.toEqual(
+            refused(code),
+          );
+          await expect(
+            s.queries.readFileStart(s.caller(), { importId: record.id }),
+          ).resolves.toEqual(refused(code));
+          expect(s.calls).not.toContain("read");
+        },
+      );
 
       it("records nothing it read from bytes that aren't the bytes of the file", async () => {
         const s = stage(world);
@@ -1000,6 +1051,36 @@ export function describeFileStep(
           outcome: "stopped",
         });
         expect(s.calls).not.toContain("read");
+      });
+
+      it("leaves the file of a confirmed import alone", async () => {
+        const s = stage(world);
+        const { id } = await toReview(s);
+
+        const running = saved(
+          await s.commands.confirm(s.caller(), {
+            operationId: randomUUID(),
+            importId: id,
+            planRevision: 1,
+          }),
+        );
+
+        const before = await fileOf(s, id);
+        const place = { importId: id, uploadId: running.file?.id ?? "" };
+
+        for (const answer of [
+          await sendFile(s, target(running), FILE),
+          await s.commands.readAgain(s.caller(), {
+            ...place,
+            operationId: randomUUID(),
+          }),
+          await s.commands.confirmLetters(s.caller(), place),
+          await s.commands.cancelUpload(s.caller(), place),
+        ]) {
+          expect(answer).toEqual(refused("changed_elsewhere"));
+        }
+
+        await expect(fileOf(s, id)).resolves.toEqual(before);
       });
 
       it("offers to read a file again when nobody reads it", async () => {
