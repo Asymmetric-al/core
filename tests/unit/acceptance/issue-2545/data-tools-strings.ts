@@ -5,6 +5,7 @@ import { DATA_TOOLS_WORDS } from "../../../../packages/api/src/admin/imports-mig
 import {
   addPeople,
   allValues,
+  ARRIVED_BEFORE_CANCEL,
   askForRows,
   CHANGE_WORDS,
   CHECK_STOPPED_WORDS,
@@ -44,6 +45,7 @@ import {
   rowsToFix,
   SENDING_STOPPED,
   sentOf,
+  SIGNED_OUT,
   sizeLimit,
   STATUS_WORDS,
   STEP_WORDS,
@@ -92,6 +94,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     CHANGE_WORDS,
     ENCODING_WORDS,
     SENDING_STOPPED,
+    SIGNED_OUT,
+    ARRIVED_BEFORE_CANCEL,
   ].flatMap((words) => Object.values(words).map((text) => ({ text }))),
   ...[
     PROBLEM_WORDS,

@@ -15,6 +15,11 @@ export const STATUS_WORDS: Readonly<Record<ImportStatus, string>> = {
   needs_attention: "Needs attention",
 };
 
+export const SIGNED_OUT = {
+  happened: "You're signed out.",
+  nextStep: "Sign in again.",
+} as const;
+
 export const IMPORT_WORDS = {
   sameName: "Same name",
   needsFixing: "Needs fixing",
@@ -195,6 +200,9 @@ export const FILE_WORDS = {
   arrived: "Your file has arrived.",
   notSent:
     "We lost the connection for too long. Continue when you're online again.",
+  sendAgain: "Send it again from the start",
+  notReadAnyMore: "We can't read this file any more. Choose it again.",
+  oneFile: "We take one file at a time. Only the first was taken.",
   notReadable:
     "We can't read this type of file. Choose a CSV, TSV or text file.",
   yourFile: "Your file",
@@ -208,6 +216,8 @@ export const FILE_WORDS = {
   separatorNote:
     "We read the whole file again when you choose another separator.",
   otherSeparator: "Read the file with this separator",
+  separatorWrong: "We can't read this file with this separator.",
+  separatorWrongNextStep: "Choose another separator.",
   firstRows: "First rows",
   comma: "Comma",
   semicolon: "Semicolon",
@@ -237,6 +247,11 @@ export const SENDING_STOPPED = {
   nextStep: "Look at what is here now before you choose a file again.",
 } as const;
 
+export const ARRIVED_BEFORE_CANCEL = {
+  happened: "Your file had already arrived when you stopped it.",
+  nextStep: "Choose another file if you don't want to use this one.",
+} as const;
+
 export const FILE_STATE_WORDS = {
   waiting: {
     happened: "This file is waiting for the File safety check.",
@@ -249,6 +264,14 @@ export const FILE_STATE_WORDS = {
   asleep: {
     happened: "We stopped before we had read your whole file.",
     nextStep: "Read the file again.",
+  },
+  notChecked: {
+    happened: "We stopped before the File safety check was finished.",
+    nextStep: "Read the file again.",
+  },
+  tooMuch: {
+    happened: "This file holds more than we can take at once.",
+    nextStep: "Choose another separator, or split the file into smaller files.",
   },
 } as const;
 
@@ -267,7 +290,7 @@ export const FILE_STOPPED_WORDS = {
   },
   not_switched_on: {
     happened: "People import was switched off while we read your file.",
-    nextStep: "Read the file again.",
+    nextStep: "Ask Asym about switching this on.",
   },
   unexpected_failure: {
     happened: "We couldn't read your file because of a problem on our side.",

@@ -1,7 +1,7 @@
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
-import { PART_BYTES } from "./import-answers";
+import { ENDS_THE_UPLOAD, PART_BYTES } from "./import-answers";
 import type {
   CommandResult,
   ImportCaller,
@@ -49,11 +49,7 @@ export type UploadResult =
     })
   | Refused;
 
-const ENDS_THE_UPLOAD: ReadonlySet<OutcomeCode> = new Set([
-  "changed_elsewhere",
-  "file_incomplete",
-  "file_too_large",
-]);
+const ENDING: ReadonlySet<OutcomeCode> = new Set(ENDS_THE_UPLOAD);
 
 function upTo(body: AsyncIterable<Uint8Array>, mostBytes: number) {
   let taken = 0;
@@ -231,7 +227,7 @@ export function createFileCommands(openImport: OpenImport) {
         };
       }
 
-      if (ENDS_THE_UPLOAD.has(finished.code)) {
+      if (ENDING.has(finished.code)) {
         const cancelled = await files.cancel(importId, uploadId);
 
         if (cancelled.outcome !== "refused") {

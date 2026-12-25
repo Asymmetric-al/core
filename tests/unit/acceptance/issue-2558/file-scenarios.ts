@@ -675,6 +675,7 @@ export function describeFileStep(
           id: sent.upload.id,
           state: "read",
           advice: undefined,
+          otherSeparator: false,
           readAgain: false,
           separator: ",",
           summary: {
@@ -835,6 +836,7 @@ export function describeFileStep(
           await expect(fileOf(s, draft.id)).resolves.toMatchObject({
             state: "separator_needed",
             readAgain: false,
+            otherSeparator: true,
             advice: {
               happened:
                 "We couldn't tell what separates the values in this file.",
@@ -908,16 +910,18 @@ export function describeFileStep(
           "A\u0000,B\nC,D",
           "We couldn't read the text in this file.",
           "Save the file again as CSV UTF-8.",
+          false,
         ],
         [
           "a row that is too large",
           `a,b\n${"x,".repeat(16_000)}\n${"y".repeat(90_000)},${`${"z".repeat(90_000)},`.repeat(12)}`,
           "This file holds more than we can take at once.",
-          "Split the file into smaller files.",
+          "Choose another separator, or split the file into smaller files.",
+          true,
         ],
       ])(
         "says what happened with %s, and makes no plan",
-        async (_, content, happened, nextStep) => {
+        async (_, content, happened, nextStep, otherSeparator) => {
           const s = stage(world);
           const sent = accepted(await upload(s, await start(s), content));
 
@@ -927,6 +931,7 @@ export function describeFileStep(
               file: {
                 state: "stopped",
                 readAgain: false,
+                otherSeparator,
                 summary: undefined,
                 advice: { happened, nextStep },
               },
@@ -1024,7 +1029,11 @@ export function describeFileStep(
         expect(s.calls).not.toContain("read");
         await expect(
           fileOf(s, accepted(sent).import.id),
-        ).resolves.toMatchObject({ state: "stopped", readAgain: true });
+        ).resolves.toMatchObject({
+          state: "stopped",
+          readAgain: true,
+          advice: { nextStep: "Ask Asym about switching this on." },
+        });
       });
 
       it("reads a delivered event once, and a failed read again", async () => {
@@ -1101,7 +1110,7 @@ export function describeFileStep(
           state: "stopped",
           readAgain: true,
           advice: {
-            happened: "We stopped before we had read your whole file.",
+            happened: "We stopped before the File safety check was finished.",
           },
         });
       });

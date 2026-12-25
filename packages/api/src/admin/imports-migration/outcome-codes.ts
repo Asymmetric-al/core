@@ -4,6 +4,7 @@ import { ApiHttpError } from "../../shared/api-http-error";
 import type { SafeOutcome } from "../../shared/api-http-error";
 import type { StaffRefusal } from "../../identity/staff-refusal-codes";
 import { isText } from "../../shared/json-coerce";
+import { SIGNED_OUT } from "./import-words";
 
 export interface Outcome {
   readonly status: number;
@@ -19,8 +20,8 @@ export const OUTCOMES = {
   },
   sign_in_needed: {
     status: 401,
-    reason: "You're signed out.",
-    nextStep: "Sign in again.",
+    reason: SIGNED_OUT.happened,
+    nextStep: SIGNED_OUT.nextStep,
   },
   access_refused: {
     status: 403,

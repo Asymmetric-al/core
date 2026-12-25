@@ -128,6 +128,7 @@ export interface FileView {
     | "infected";
   readonly advice: Advice | undefined;
   readonly readAgain: boolean;
+  readonly otherSeparator: boolean;
   readonly separator: StoredFile["separator"];
   readonly summary:
     | {
@@ -310,14 +311,16 @@ const outcomeAdvice = (code: OutcomeCode): Advice => ({
 function stateOf(
   { state, stopped, rowCount }: StoredFile,
   isReading: boolean,
-): Pick<FileView, "state" | "advice" | "readAgain"> {
+): Pick<FileView, "state" | "advice" | "readAgain" | "otherSeparator"> {
+  const nothing = { readAgain: false, otherSeparator: false };
+
   if (state === "infected" || state === "refused") {
     return {
+      ...nothing,
       state,
       advice: outcomeAdvice(
         state === "infected" ? "file_infected" : "file_not_safe",
       ),
-      readAgain: false,
     };
   }
 
@@ -326,6 +329,16 @@ function stateOf(
       state: stopped,
       advice: outcomeAdvice(stopped),
       readAgain: false,
+      otherSeparator: true,
+    };
+  }
+
+  if (stopped === "file_over_limits") {
+    return {
+      state: "stopped",
+      advice: FILE_STATE_WORDS.tooMuch,
+      readAgain: false,
+      otherSeparator: true,
     };
   }
 
@@ -333,6 +346,7 @@ function stateOf(
     const own: Partial<Record<OutcomeCode, Advice>> = FILE_STOPPED_WORDS;
 
     return {
+      ...nothing,
       state: "stopped",
       advice: own[stopped] ?? outcomeAdvice(stopped),
       readAgain: own[stopped] !== undefined,
@@ -340,20 +354,24 @@ function stateOf(
   }
 
   if (rowCount !== undefined) {
-    return { state: "read", advice: undefined, readAgain: false };
+    return { ...nothing, state: "read", advice: undefined };
   }
 
   if (!isReading) {
     return {
+      ...nothing,
       state: "stopped",
-      advice: FILE_STATE_WORDS.asleep,
+      advice:
+        state === "clean"
+          ? FILE_STATE_WORDS.asleep
+          : FILE_STATE_WORDS.notChecked,
       readAgain: true,
     };
   }
 
   const now = state === "clean" ? "reading" : "waiting";
 
-  return { state: now, advice: FILE_STATE_WORDS[now], readAgain: false };
+  return { ...nothing, state: now, advice: FILE_STATE_WORDS[now] };
 }
 
 function fileView(file: StoredFile, isReading: boolean): FileView {

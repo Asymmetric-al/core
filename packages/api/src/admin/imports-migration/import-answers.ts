@@ -4,6 +4,12 @@ export const PART_BYTES = 1_000_000;
 
 export const SEARCH_HEADER = "x-import-search";
 
+export const ENDS_THE_UPLOAD = [
+  "changed_elsewhere",
+  "file_incomplete",
+  "file_too_large",
+] as const;
+
 export const FILE_EXTENSIONS = [".csv", ".tsv", ".txt"] as const;
 
 const count = z.int().nonnegative();
@@ -89,6 +95,7 @@ const fileSchema = z.object({
   ]),
   advice: adviceSchema.nullable(),
   readAgain: z.boolean(),
+  otherSeparator: z.boolean(),
   separator: separatorSchema.nullable(),
   summary: z
     .object({
