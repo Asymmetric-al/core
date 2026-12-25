@@ -705,6 +705,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_import_id: id,
         p_expected_revision: revision,
         p_plan_revision: 1,
+        p_may_wait: true,
         p_after_row: 0,
         p_limit: 1000,
         p_kind: "people_import",

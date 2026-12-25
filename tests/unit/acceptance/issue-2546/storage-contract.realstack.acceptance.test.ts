@@ -43,6 +43,7 @@ const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
 const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
 const FIRE_TIME = "20270357364200_al2259_fire_time_assignment.sql";
 const CONFIRM = "20270357386000_al2571_confirm_what_was_seen.sql";
+const ONE_HEAVY_JOB = "20270357386100_al2571_one_heavy_job.sql";
 
 const CHECK_OF_NOW = {
   checking_revision: "1",
@@ -1403,6 +1404,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));
       await db.query(batch(`rollback_${CONFIRM}`));
       await db.query(batch(`rollback_${FIRE_TIME}`));
       await db.query(batch(`rollback_${HELD_ROWS}`));
@@ -1444,6 +1446,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(HELD_ROWS));
       await db.query(batch(FIRE_TIME));
       await db.query(batch(CONFIRM));
+      await db.query(batch(ONE_HEAVY_JOB));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);
@@ -1526,6 +1529,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
         const names = Object.keys(columns);
         const values = Object.values(columns);
 
+        await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));
         await db.query(
           `alter table public.${PHASE_30_TABLE_PREFIX}imports disable trigger user`,
         );
@@ -1541,9 +1545,40 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       },
     );
 
+    it.each([
+      ["waits", "waiting_to_start", null, null],
+      ["runs", "importing", "now()", null],
+      ["was stopped before it started", "stopped", null, "check_out_of_date"],
+    ] as const)(
+      "the rollback of the one heavy job is refused while an import %s",
+      async (_, status, startedAt, stopped) => {
+        await db.query(
+          `alter table public.${PHASE_30_TABLE_PREFIX}imports disable trigger user`,
+        );
+        await db.query(
+          `insert into public.${PHASE_30_TABLE_PREFIX}imports
+             (tenant_id, environment, id, kind, name, created_by, retention_class,
+              status, file_name, file_id, file_type, file_bytes, mapping_version, last_plan_revision,
+              plan_revision, plan_started_at, row_count, new_count, needs_fixing_count,
+              confirmed_by, confirmed_at, acting_profile_id, acting_needs, file_sha256, plan_sha256,
+              schema_version, profile_id, profile_version, mapped_fields, started_at, finished_at, importing_stopped)
+           values ($1, 'preview', gen_random_uuid(), 'people_import', 'People import', gen_random_uuid(), 'run_evidence',
+              $2, 'people.csv', gen_random_uuid(), 'csv', 1, 1, 1,
+              1, now(), 1, 1, 0,
+              gen_random_uuid(), now(), gen_random_uuid(), '["x"]', repeat('a', 64), repeat('b', 64),
+              1, 'people', '1', '[]', ${startedAt ?? "null"}, ${stopped === null ? "null" : "now()"}, $3)`,
+          [A, status, stopped],
+        );
+        await expect(
+          attempt("postgres", batch(`rollback_${ONE_HEAVY_JOB}`)),
+        ).resolves.toMatchObject({ code: "P0001" });
+      },
+    );
+
     it.each([null, "authority_lost"])(
       "the fire-time rollback refuses while an import is importing (stopped: %s)",
       async (stopped) => {
+        await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));
         await db.query(
           `alter table public.${PHASE_30_TABLE_PREFIX}imports disable trigger user`,
         );
