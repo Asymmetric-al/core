@@ -39,15 +39,16 @@ jobs:
       - name: Require a green merge queue result, or test the commit now
         run: |
           for attempt in 1 2 3 4 5; do
-            # GitHub can list a run some seconds after it finished, so a missing
-            # result is asked for again. An API error is not: it proves nothing.
+            # GitHub can list a run some seconds after it finished, and a read
+            # can fail, so a missing result is asked for again. A failed read
+            # proves nothing.
             [ "$attempt" = 1 ] || sleep 15
             passed=$(
               runs=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=merge_group&per_page=50" --jq '.workflow_runs[].id') || exit 1
               for run in $runs; do
                 gh api --paginate "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name' || exit 1
               done
-            ) || { missing=" $REQUIRED"; break; }
+            ) || passed=''
             missing=''
             for check in $REQUIRED; do grep -qxF "$check" <<< "$passed" || missing="$missing $check"; done
             [ -z "$missing" ] && exit 0

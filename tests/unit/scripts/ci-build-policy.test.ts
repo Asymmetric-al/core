@@ -21,6 +21,8 @@ import {
   validateCiGate,
 } from "../../../scripts/verify/ci-build-policy.mjs";
 import { NEXT_APPS } from "../../../scripts/verify/ci-build.mjs";
+import { needsCmsBrowserCheck } from "../../../scripts/verify/cms-browser-scope.mjs";
+import { needsDatabaseCheck } from "../../../scripts/verify/database-suites-for-change.mjs";
 import {
   EVENT_SCENARIOS,
   TEST_SCENARIOS,
@@ -209,6 +211,52 @@ describe("changed-file reading", () => {
           "docs/über.md",
         ].sort(),
       );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("names both ends of a move, so a file that leaves Web Studio or the migrations still asks for their check", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "changed-files-"));
+
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: root, stdio: "ignore" });
+
+    const moves = [
+      ["apps/admin/src/cms/a.ts", "apps/admin/lib/a.ts"],
+      ["supabase/migrations/20270101000000_a.sql", "docs/a.sql"],
+    ] as const;
+
+    try {
+      git("init", "-q", "-b", "develop");
+      git("config", "user.email", "test@example.invalid");
+      git("config", "user.name", "Test");
+      git("config", "commit.gpgsign", "false");
+      git("config", "diff.renames", "true");
+
+      for (const file of moves.flat()) {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      }
+
+      for (const [from] of moves) {
+        writeFileSync(path.join(root, from), `${from}\n`);
+      }
+
+      git("add", "-A");
+      git("commit", "-q", "-m", "base");
+      git("checkout", "-q", "-b", "feature");
+
+      for (const [from, to] of moves) {
+        git("mv", from, to);
+      }
+
+      git("commit", "-q", "-m", "move");
+
+      const changes = readCompilationChanges({ base: "develop", cwd: root });
+
+      expect(changes?.sort()).toEqual(moves.flat().sort());
+      expect(needsCmsBrowserCheck(changes)).toBe(true);
+      expect(needsDatabaseCheck(changes)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -323,8 +323,7 @@ production or explicit QA/manual integration checks", and its task 1.4 says
 clause for one case: a same-repository pull request into `develop` whose
 changes can affect the `instant()` guards gets one donor production build, in
 the non-required `instant-nav` job. Everything else in
-`reduce-development-builds` stays binding: develop pushes compile nothing
-(outside `instant-nav` since AL-3618, §12),
+`reduce-development-builds` stays binding: develop pushes compile nothing,
 routine develop pull requests compile only dependency and build inputs in the
 `build` job, `ci-gate` accepts a skipped build only after a successful
 no-build plan, and the required migration and smoke jobs keep running. This
@@ -595,18 +594,14 @@ merge, and `develop` stayed red until a repair landed.
   alone fails.
 - **The order stays.** The tenant step counts on the CMS step to have compiled
   Web Studio's views. The job starts no other browser step first, so the CMS
-  step meets cold servers; it has the retries that allow for that.
-- **`instant-nav` runs on each push to `develop`.** The pull request ran it on
-  its own base, and nothing ran it on the merged code until a release. It takes
-  about 5 runner minutes beside a browser chain of about 40, so the run takes
-  no longer. A waiting run may be replaced by a newer push, whose commit
-  contains the earlier one. This widens the exception of §7 to
-  `reduce-development-builds` from pull requests to pushes.
+  step meets cold servers; it has the retries that allow for that, and needed
+  none in the job's first run.
 - **`queue-proof` asks again.** On 23 December run 51410820523 failed although
   all four queue runs were green: GitHub answered with an empty list 13 seconds
   after the last one finished, and the three full workflows ran for nothing. A
-  missing result is now asked for up to five times over a minute. An API error
-  ends the check at once, as unproven.
+  missing result is now asked for up to five times over a minute. A failed read
+  counts as a missing result, because one API error on a green commit would
+  start the same three workflows. Five failed reads end as unproven.
 - **`windows-toolchain.yml` follows its imports.** Its paths left out
   `scripts/lib/**` and nine other files that the hooks, the checks and the
   configurations load. A test now walks those imports.

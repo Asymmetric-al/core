@@ -59,7 +59,7 @@ waits=$(grep -c '^sleep ' "$STUB/calls")
 page=$(jq --arg url "$url" --argjson all "$all" --argjson waits "$waits" '
   ($url | split("?")) as [$path, $query]
   | ($query | split("&") | map(split("=") | { (.[0]): .[1] }) | add) as $q
-  | if any(.down[]; . as $end | $path | endswith($end)) then
+  | if $waits < .backAfter and any(.down[]; . as $end | $path | endswith($end)) then
       error("HTTP 502")
     elif $path | endswith("/actions/runs") then
       { workflow_runs: [.runs[] | select((.shownAfter // 0) <= $waits and
@@ -130,7 +130,11 @@ function queueProof() {
 
 function prove(
   runs: Run[],
-  { down = [], refused = [] }: { down?: string[]; refused?: string[] } = {},
+  {
+    down = [],
+    backAfter = Number.MAX_SAFE_INTEGER,
+    refused = [],
+  }: { down?: string[]; backAfter?: number; refused?: string[] } = {},
 ) {
   const { job, step, script, env } = queueProof();
   const [shell, args] = runStepShellArgv(step, job);
@@ -143,7 +147,7 @@ function prove(
     chmodSync(path.join(stub, "sleep"), 0o755);
     writeFileSync(
       path.join(stub, "state.json"),
-      JSON.stringify({ runs, down, refused }),
+      JSON.stringify({ runs, down, backAfter, refused }),
     );
 
     const result = spawnSync(shell, [...args, "-c", script], {
@@ -335,14 +339,30 @@ describe("the queue proof reads the merge queue's own results", () => {
     ).toMatchObject(unproven(...REQUIRED));
   });
 
-  it.each([
+  describe.each([
     ["the list of runs", "/actions/runs"],
     ["the first run's jobs", "/actions/runs/1/jobs"],
     ["the last run's jobs", "/actions/runs/4/jobs"],
-  ])("fails and starts the full tests when GitHub cannot give %s", (_, end) => {
-    expect(prove(queueRuns(), { down: [end] })).toMatchObject(
-      unproven(...REQUIRED),
+  ])("when GitHub cannot give %s", (_, end) => {
+    it.each([1, 4])(
+      "asks again, and starts nothing, when it answers after %s waits",
+      (backAfter) => {
+        const { waits, ...result } = prove(queueRuns(), {
+          down: [end],
+          backAfter,
+        });
+
+        expect(result).toMatchObject({ status: 0, started: [], unproven: [] });
+        expect(waits).toHaveLength(backAfter);
+      },
     );
+
+    it("proves nothing and starts the full tests when every read fails", () => {
+      const { waits, ...result } = prove(queueRuns(), { down: [end] });
+
+      expect(result).toMatchObject(unproven(...REQUIRED));
+      expect(waits).toHaveLength(4);
+    });
   });
 
   it.each([1, 2, 4])(
@@ -366,13 +386,6 @@ describe("the queue proof reads the merge queue's own results", () => {
     expect(waits).toHaveLength(4);
     expect(total).toBeGreaterThanOrEqual(45);
     expect(total).toBeLessThanOrEqual(limit / 3);
-  });
-
-  it("does not take an answer it could not read as a late one", () => {
-    const runs = queueRuns();
-
-    expect(prove(runs, { down: ["/actions/runs"] }).waits).toEqual([]);
-    expect(prove(runs, { down: ["/actions/runs/1/jobs"] }).waits).toEqual([]);
   });
 
   it("still starts the other two when GitHub refuses one, and says which did not start", () => {

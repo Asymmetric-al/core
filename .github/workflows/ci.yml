@@ -464,15 +464,16 @@ jobs:
           PLAYWRIGHT_BASE_URL: "http://localhost:3005"
           PLAYWRIGHT_INCLUDE_ADMIN: "1"
         run: bun run test:e2e:web-studio-tenant
+      # Also when the job reaches its time limit, which GitHub reports as cancelled.
       - name: Show dev server logs on failure
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         run: |
           echo "--- donor dev log (tail) ---"
           tail -n 150 "${RUNNER_TEMP:-/tmp}/donor-dev.log" || true
           echo "--- admin dev log (tail) ---"
           tail -n 150 "${RUNNER_TEMP:-/tmp}/admin-dev.log" || true
       - name: Upload the report and server logs on failure
-        if: ${{ failure() }}
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: affected-cms-report

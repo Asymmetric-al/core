@@ -187,7 +187,8 @@ approved this on 2026-12-22 (AL-3537).
 
 A check on each push to `develop` SHALL pass only when every check `develop`
 requires succeeded in the merge queue on the pushed commit. When a result is
-missing it SHALL ask again a few times, a short wait apart, before it decides.
+missing or cannot be read it SHALL ask again a few times, a short wait apart,
+before it decides.
 Otherwise it SHALL fail and start the three workflows that the push leaves out
 on `develop`. The check SHALL NOT wait for, or be cancelled by, another push.
 
@@ -216,10 +217,16 @@ on `develop`. The check SHALL NOT wait for, or be cancelled by, another push.
   still running
 - **THEN** the check runs on it at once, and neither push loses its result
 
+#### Scenario: One read fails
+
+- **WHEN** GitHub does not answer the check once, and answers within a minute
+  that every required check succeeded
+- **THEN** the check passes and starts no other workflow
+
 #### Scenario: GitHub does not answer
 
-- **WHEN** the queue's results cannot be read
-- **THEN** the check fails at once and starts the three workflows on `develop`
+- **WHEN** the queue's results cannot be read in any of the tries
+- **THEN** the check fails and starts the three workflows on `develop`
 
 ### Requirement: A full browser failure on develop is not hidden
 

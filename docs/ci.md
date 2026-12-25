@@ -31,14 +31,14 @@ the commit that lands (AL-3450). The push to `develop` does not start
 `ci.yml`, `local-supabase.yml` or `api-contract.yml` on that commit again
 (AL-3537).
 
-| Event                                                      | Fast checks | Long tests                                                         |
-| ---------------------------------------------------------- | ----------- | ------------------------------------------------------------------ |
-| Same-repository pull request, any base except `production` | run         | skipped                                                            |
-| Merge queue (`merge_group`)                                | run         | run (`test-e2e` stays skipped)                                     |
-| Push to `develop`                                          | not run     | only `ci-integration.yml`, which adds `test-e2e` and `instant-nav` |
-| Push to `production`, manual dispatch                      | run         | run                                                                |
-| Pull request into `production`                             | run         | run                                                                |
-| Fork pull request                                          | run         | not deferred: required jobs fail at their first step               |
+| Event                                                      | Fast checks | Long tests                                           |
+| ---------------------------------------------------------- | ----------- | ---------------------------------------------------- |
+| Same-repository pull request, any base except `production` | run         | skipped                                              |
+| Merge queue (`merge_group`)                                | run         | run (`test-e2e` stays skipped)                       |
+| Push to `develop`                                          | not run     | only `ci-integration.yml`, which adds `test-e2e`     |
+| Push to `production`, manual dispatch                      | run         | run                                                  |
+| Pull request into `production`                             | run         | run                                                  |
+| Fork pull request                                          | run         | not deferred: required jobs fail at their first step |
 
 The fast checks are `format`, `integrity`, `lint`, `typecheck`, the build a
 change calls for and, only on the pull requests that leave the long tests to
@@ -83,11 +83,11 @@ required check.
   a report that is still waiting, never one that is running.
 - `queue-proof` reads the jobs of the merge queue's runs on the pushed commit.
   It passes when all eight required checks succeeded there. GitHub can list a
-  run some seconds after it finished, so when a check is missing it asks again,
-  up to four more times 15 seconds apart. If one is still missing, failed or
-  skipped, or if a read fails, it starts `ci.yml`, `local-supabase.yml` and
-  `api-contract.yml` on `develop` and fails. A failed read is not repeated: it
-  proves nothing.
+  run some seconds after it finished, and a read can fail, so when a check is
+  missing it asks again, up to four more times 15 seconds apart. A failed read
+  proves nothing. If a check is still missing, failed or skipped after the last
+  try, it starts `ci.yml`, `local-supabase.yml` and `api-contract.yml` on
+  `develop` and fails.
   `ci-integration.yml` has already started on the push. It waits for no other
   push, so every landed commit gets its own result.
 
@@ -137,7 +137,7 @@ Current workflow semantics:
 - `ci-gate` accepts `build: skipped` only after a successful plan explicitly requests no build and all correctness prerequisites pass. A failed/canceled requested build or failed plan still blocks merging.
 - `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner, with no `needs`. It is skipped only on a pull request that leaves the long tests to the merge queue; on every other event `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files. After the acceptance suite the same job runs `bun run test:oracles`, the laws of the behavior oracles with the repository's fixed seed, as a second unconditional step.
 - `test-unit` runs every non-acceptance unit test on each event that runs the long tests (fork PRs are excluded), as three matrix shards (`bun run test:unit --no-coverage --shard=<i>/3`) that start when `lint` and `typecheck` succeed. In the merge queue the first red shard cancels the others; on every other event each shard finishes. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
-- `instant-nav` compiles donor and Mission Control for every push to `develop` or `production`, production PRs and explicit manual integration QA. On same-repository PRs into `develop` it compiles donor only when the change can affect donor or the `instant()` guards, and Mission Control only when it can affect Mission Control, an app's proxy or the shared session code the staff idle limit spec guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. The required migration and smoke checks are long tests, so a same-repository pull request into `develop` leaves them to the merge queue.
+- `instant-nav` compiles donor and Mission Control for production PRs/pushes and explicit manual integration QA. On same-repository PRs into `develop` it compiles donor only when the change can affect donor or the `instant()` guards, and Mission Control only when it can affect Mission Control, an app's proxy or the shared session code the staff idle limit spec guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. The required migration and smoke checks are long tests, so a same-repository pull request into `develop` leaves them to the merge queue.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
 - `api-contract.yml` runs on all PR bases with no path filter and on `merge_group`. Its one job, `api-contract`, is a required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
@@ -777,10 +777,10 @@ workspace.
 - _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes a file in `CMS_BROWSER_INPUTS` (`scripts/verify/cms-browser-scope.mjs`): Web Studio and its Payload configuration, patches and migrations, the CMS code in `packages/`, the donor pages that show CMS content, the specs with their helpers and seeds, what starts the servers and the browser, and this job. `compilation-plan` decides, and asks for the job when it cannot read the change. The job is skipped everywhere else.
 - _Gate:_ `ci-gate` needs it. When the plan asked for it, or gave no clear answer, any result but `success` fails `ci-gate`, so the change cannot join the queue.
 - _Why it exists:_ The merge queue does not run `test-e2e`, so these specs ran only after a merge. Between 11 and 25 December 2026, 36 of about 43 red `CI Integration` runs on `develop` came from two pull requests that broke them, #3371 and #3731 (AL-3618). Both change files on the list.
-- _Share and time:_ 32 of the 200 merges up to 25 December 2026 change a file on the list, about one in six. On `develop` the first step takes 4 to 5 minutes and the second 12 to 15; the setup before them adds about 4. The limit is 45 minutes.
+- _Share and time:_ 32 of the 200 merges up to 25 December 2026 change a file on the list, about one in six. Its first run, on 25 December 2026, took 17 minutes: 2.5 for the setup, 3.5 for the first step and 11 for the second, and no test needed a retry. On `develop` the same two steps take 4 to 5 and 12 to 15 minutes. The limit is 45 minutes.
 - _What it does not cover:_ Code that Web Studio shares with the rest of Mission Control: `proxy.ts`, the tenant and session code in `packages/auth` and `packages/database`, `next.config.ts` and `bun.lock`. Listing the proxy, tenant and session files would run the job on 6 more of those 200 merges. The push to `develop` still runs both steps on every merge.
-- _Keeping it right:_ `tests/unit/scripts/cms-browser-scope.test.ts` fails when a `@cms` spec, or a test file it loads, is not on the list. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` fails when a step here differs from the step of the same name in `test-e2e`.
-- _On failure:_ It prints the end of both server logs and uploads `affected-cms-report` (the Playwright reports, `test-results/` and the logs), kept 7 days.
+- _Keeping it right:_ `tests/unit/scripts/cms-browser-scope.test.ts` fails when a `@cms` spec, or a test file it loads, is not on the list. No test checks the app and package files: when you add code outside the listed folders that only Web Studio or the CMS pages use, add it to the list. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` fails when a step here differs from the step of the same name in `test-e2e`.
+- _On failure:_ Also when the job is cancelled or reaches its limit, it prints the end of both server logs and uploads `affected-cms-report` (the Playwright reports, `test-results/` and the logs), kept 7 days.
 - _Debug locally:_ `bun run test:e2e:cms:local`, or the spec by path as in [Local checks before a handback](#local-checks-before-a-handback).
 
 ### `test-unit`
@@ -948,8 +948,8 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 ### `instant-nav`
 
 - _What it does:_ Builds donor in production mode with the Next.js testing API exposed (`VERCEL_ENV=preview`, `EXPOSE_TESTING_API=1`), starts it on port 3006 and runs the `instant()` navigation guards in `tests/e2e/instant-navigation.spec.ts` with `--retries=0`. See `instant-nav.rig.md`. On its own scope decision (below) it then runs `bun run test:e2e:staff-idle-limit:production`: it builds Mission Control in production mode against the Supabase stub (no testing API) and runs the staff idle limit spec, `tests/e2e/staff-idle-limit.spec.ts`, with `--retries=0` and its own 20-minute cap. The job's cap is 35 minutes.
-- _When it runs:_ Production PRs, pushes to `develop` and `production`, manual dispatch, and same-repository PRs into `develop`; never in the merge queue. On `develop` PRs a first step, `node scripts/verify/instant-navigation-scope.mjs`, makes two decisions from the change set and logs the reason for each. `run=` says whether the change can affect donor or the guards (donor, shared packages, tooling, vendored packages, root scripts, `tests/e2e/**`, Playwright configuration, root manifests, lockfile, Turbo and TypeScript configuration, or this workflow); if not, the donor build, server and guards are skipped. `idle=` says whether it can affect the staff idle limit spec (Mission Control, any app's `proxy.ts`, and the same shared inputs except the donor app; `packages/**` covers the reporter and its request reader in `packages/ui`, `packages/database/session-activity.ts`, `packages/auth/**` and `packages/api/src/auth/**`); if not, that step is skipped. The shared setup (canvas prebuild, Bun, dependencies, Chromium) is skipped only when both say no. So a PR that changes only a Mission Control screen builds Mission Control and runs the spec without the donor build and guards, and one that changes only a donor screen runs the guards without the spec. An unknown change set runs both. That step runs only on `develop` PRs, so production PRs, pushes and dispatch never depend on it. Only a `develop` PR for which it wrote exactly `run=false` or `idle=false` skips that half; when it wrote nothing both run, and when it fails the job fails.
-- _Branch behavior:_ On `develop` it is a visible, non-required check: no gate needs it and it has no `continue-on-error`, so a failure on a pull request shows red without blocking a merge. A failure on the push fails that `CI Integration` run, which `develop-alert.yml` reports. It runs beside the longer browser jobs, so the run takes no longer. On `production`, `e2e-gate` requires it to succeed.
+- _When it runs:_ Production PRs and pushes, manual dispatch, and same-repository PRs into `develop`. On `develop` PRs a first step, `node scripts/verify/instant-navigation-scope.mjs`, makes two decisions from the change set and logs the reason for each. `run=` says whether the change can affect donor or the guards (donor, shared packages, tooling, vendored packages, root scripts, `tests/e2e/**`, Playwright configuration, root manifests, lockfile, Turbo and TypeScript configuration, or this workflow); if not, the donor build, server and guards are skipped. `idle=` says whether it can affect the staff idle limit spec (Mission Control, any app's `proxy.ts`, and the same shared inputs except the donor app; `packages/**` covers the reporter and its request reader in `packages/ui`, `packages/database/session-activity.ts`, `packages/auth/**` and `packages/api/src/auth/**`); if not, that step is skipped. The shared setup (canvas prebuild, Bun, dependencies, Chromium) is skipped only when both say no. So a PR that changes only a Mission Control screen builds Mission Control and runs the spec without the donor build and guards, and one that changes only a donor screen runs the guards without the spec. An unknown change set runs both. That step runs only on `develop` PRs, so production PRs and pushes and dispatch never depend on it. Only a `develop` PR for which it wrote exactly `run=false` or `idle=false` skips that half; when it wrote nothing both run, and when it fails the job fails.
+- _Branch behavior:_ On `develop` it is a visible, non-required check: no gate needs it and it has no `continue-on-error`, so a failure shows red without blocking a merge. On `production`, `e2e-gate` requires it to succeed.
 - _Debug locally:_ Follow `instant-nav.rig.md`; `next dev` cannot produce a valid verdict for these guards.
 
 ### Service container images

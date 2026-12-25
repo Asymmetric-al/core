@@ -259,11 +259,10 @@
       and of the jobs with permissions (#2153, #2158, #2201, #2221).
 - [x] 16.2 Run the decision on the files of #3371 and #3731 (both ask for the
       job) and on the last 200 merges (32 ask), and record it in `design.md` §12.
-- [x] 16.3 Red first: `instant-nav` on a push to `develop`, a late list and an API
-      error in `queue-proof`, and the imports that `windows-toolchain.yml` must
-      start for.
+- [x] 16.3 Red first: a late list, one failed read and only failed reads in
+      `queue-proof`, and the imports that `windows-toolchain.yml` must start for.
 - [x] 16.4 Update `docs/ci.md`, `docs/ai/rules/testing.md` and
       `docs/ai/rules/general.md`.
 - [ ] 16.5 After the merge, confirm on GitHub that a pull request without a Web
-      Studio change skips `affected-cms`, that the queue skips it, that a push to
-      `develop` runs `instant-nav`, and record the job's median time.
+      Studio change skips `affected-cms`, that the queue skips it, and record the
+      job's median time.

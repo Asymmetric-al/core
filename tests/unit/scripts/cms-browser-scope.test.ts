@@ -31,6 +31,8 @@ describe("which pull requests run the Web Studio browser steps (AL-3618)", () =>
     "apps/admin/src/migrations/index.ts",
     "apps/admin/components/studio/use-back-guard.ts",
     "packages/api/src/cms/pages.ts",
+    "packages/api/src/donate/guest/giving-accepted.ts",
+    "packages/api/src/donate/public-organization-funds.ts",
     "packages/lib/cms/blocks.ts",
     "packages/auth/web-studio-proxy.ts",
     "packages/ui/components/public/page-body.tsx",

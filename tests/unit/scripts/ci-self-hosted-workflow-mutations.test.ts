@@ -245,8 +245,7 @@ function expectedHostedJobRuns(
     return (
       github.event_name === "workflow_dispatch" ||
       production ||
-      (github.event_name === "pull_request" && github.base_ref === "develop") ||
-      (github.event_name === "push" && github.ref === "refs/heads/develop")
+      (github.event_name === "pull_request" && github.base_ref === "develop")
     );
   }
 

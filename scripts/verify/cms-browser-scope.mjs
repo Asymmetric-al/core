@@ -17,6 +17,8 @@ export const CMS_BROWSER_INPUTS = Object.freeze([
   "apps/donor/components/cms/**",
   "apps/donor/lib/cms/**",
   "packages/api/src/cms/**",
+  "packages/api/src/donate/guest/giving-accepted.ts",
+  "packages/api/src/donate/public-organization-funds.ts",
   "packages/auth/web-studio*.ts",
   "packages/lib/cms/**",
   "packages/ui/components/public/**",

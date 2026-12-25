@@ -104,10 +104,9 @@ assigned by the program's gap check (issue #2711).
   both succeeded (`design.md` §11).
 - **Web Studio's browser tests before the queue (AL-3618).** A pull request that
   changes Web Studio runs the two browser suites that until now ran only after
-  a merge, and `ci-gate` requires them. `instant-nav` also runs on every push
-  to `develop`, `queue-proof` asks again when GitHub lists a run late, and
-  `windows-toolchain.yml` starts for every script its checks load
-  (`design.md` §12).
+  a merge, and `ci-gate` requires them. `queue-proof` asks again when GitHub
+  lists a run late, and `windows-toolchain.yml` starts for every script its
+  checks load (`design.md` §12).
 - **Accuracy fixes.** A misleading comment about where instant-navigation
   compliance is enforced is corrected; `docs/ci.md` and the contributor
   documents describe the new placement.

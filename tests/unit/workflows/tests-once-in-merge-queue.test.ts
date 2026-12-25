@@ -356,6 +356,20 @@ describe("a change to Web Studio runs its browser steps before it joins the queu
     expect(cms().steps.slice(0, setup.length)).toEqual(setup);
   });
 
+  it("runs every command that test-e2e runs before its seed", () => {
+    const setupCommands = ({ steps }: { steps: readonly WorkflowStep[] }) =>
+      steps
+        .slice(
+          0,
+          steps.findIndex((step) => step.name === "Apply demo seed"),
+        )
+        .flatMap((step) => step.run?.trim().split("\n") ?? []);
+
+    const expected = setupCommands(full());
+    expect(expected).toContain("bun run cms:migrate");
+    expect(setupCommands(cms())).toEqual(expect.arrayContaining(expected));
+  });
+
   it("runs the two steps, and the seeds and servers they need, exactly as test-e2e does", () => {
     const { steps } = cms();
     const first = steps.findIndex((step) => step.name === "Apply demo seed");
@@ -379,9 +393,10 @@ describe("a change to Web Studio runs its browser steps before it joins the queu
       expect(step).toEqual(named(full().steps, step.name ?? ""));
     }
 
-    expect(
-      steps.slice(last + 1).filter((step) => step.if !== `\${{ failure() }}`),
-    ).toEqual([]);
+    expect(steps.slice(last + 1).map((step) => step.if)).toEqual([
+      `\${{ failure() || cancelled() }}`,
+      `\${{ failure() || cancelled() }}`,
+    ]);
   });
 
   it("is red when either step fails, and still runs the other", () => {
