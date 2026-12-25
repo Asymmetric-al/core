@@ -180,10 +180,10 @@ function CountryChoice({ column, rules, needed, onChange }: RuleProps) {
       className="flex max-w-sm flex-col gap-2"
       data-waits={waitsForCountry(column, rules)}
     >
+      <FieldLabel htmlFor={id}>{RULE_WORDS.country}</FieldLabel>
       <SearchableSelect
         id={id}
-        label={RULE_WORDS.country}
-        labelClassName="text-sm font-medium"
+        aria-label={RULE_WORDS.country}
         searchLabel={RULE_WORDS.searchCountry}
         placeholder={RULE_WORDS.chooseCountry}
         items={COUNTRY_ITEMS}
