@@ -98,7 +98,7 @@ jobs:
         name: Reserve the stack's ports
         run: |
           sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
-          sudo ss -tK 'sport >= :54320 and sport <= :54329'
+          sudo ss -tKp 'sport >= :54320 and sport <= :54329'
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

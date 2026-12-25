@@ -269,7 +269,9 @@ test("reserves every high port of the stack, and closes a connection that alread
 
   const [first, last] = [Number(range?.[1]), Number(range?.[2])];
 
-  expect(closed).toBe(`sudo ss -tK 'sport >= :${first} and sport <= :${last}'`);
+  expect(closed).toBe(
+    `sudo ss -tKp 'sport >= :${first} and sport <= :${last}'`,
+  );
 
   expect(stackPorts.filter((port) => !(port >= first && port <= last))).toEqual(
     [],
