@@ -1066,7 +1066,6 @@ describe.skipIf(!ADMIN_URL)(
         ).pid;
 
         await c1.query("begin");
-        await c1.query("select private.hold_agent_work($1)", [i.tenant]);
         await c1.query(
           `select 1 from authz.memberships
             where tenant_id = $1
