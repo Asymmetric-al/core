@@ -218,13 +218,14 @@ describe("AL-2671: a save that did not load the latest text never replaces it (r
       describe("a media item, which keeps no versions", () => {
         const mediaRow = async (id: string) => {
           const { rows } = await s.admin.query(
-            "select alt, credit, updated_at as saved_at from cms.media where id = $1",
+            "select alt, credit, folder, updated_at as saved_at from cms.media where id = $1",
             [id],
           );
 
           return {
             alt: readColumn(rows[0], "alt"),
             credit: readColumn(rows[0], "credit"),
+            folder: readColumn(rows[0], "folder"),
             savedAt: iso(readColumn(rows[0], "saved_at")),
           };
         };
@@ -305,6 +306,7 @@ describe("AL-2671: a save that did not load the latest text never replaces it (r
           await expect(mediaRow(id)).resolves.toMatchObject({
             alt: "Alt",
             credit: "Ben",
+            folder: "Autumn",
           });
         });
       });
