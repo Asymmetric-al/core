@@ -459,6 +459,11 @@ export function createImportQueries({
     );
   };
 
+  const refusedOneImport = async (subject: AccessSubject) =>
+    (await holds(subject, "imports.prepare"))
+      ? undefined
+      : await refusedFor(subject, "imports.view");
+
   const fieldsFor = async (subject: AccessSubject) => {
     const catalog = await owners?.peopleFields(subject);
 
@@ -581,7 +586,7 @@ export function createImportQueries({
       { subject, client }: ImportCaller,
       importId: string,
     ): Promise<ImportView | Refused> {
-      const refused = await refusedFor(subject, "imports.view");
+      const refused = await refusedOneImport(subject);
 
       if (refused !== undefined) {
         return refused;
@@ -726,7 +731,7 @@ export function createImportQueries({
       given: Json,
     ): Promise<RowsView | Refused> {
       const { subject } = caller;
-      const refused = await refusedFor(subject, "imports.view");
+      const refused = await refusedOneImport(subject);
 
       if (refused !== undefined) {
         return refused;
@@ -771,7 +776,7 @@ export function createImportQueries({
       given: Json,
     ): Promise<OutcomeView | Refused> {
       const { subject, client } = caller;
-      const refused = await refusedFor(subject, "imports.view");
+      const refused = await refusedOneImport(subject);
 
       if (refused !== undefined) {
         return refused;
