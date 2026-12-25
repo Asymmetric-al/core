@@ -15,6 +15,7 @@ metadata:
 Core adaptation reviewed 2026-12-01. Read root and scoped `AGENTS.md` and the applicable rulebook before acting; current source, manifests, installed documentation, and the user's scope govern generic examples below.
 
 - Explicit-only aesthetic cleanup direction renamed from upstream `unslop` to `heydamir-unslop` to avoid colliding with Core's `p3-stack` `unslop` skill (CC-BY-4.0, attribution: Damir Sokolovsky). Preserve exact `base-maia`, Zinc semantic tokens, Base UI, and `@asym/ui` ownership in Core product apps; do not restyle product apps unasked.
+- Write every output under `.tmp/unslop/`, which git ignores, instead of the `unslop/`, `unslop-story/` and `unslop-story.mp4` paths below. Agents sharing a checkout each need their own subfolder.
 
 ### Workflow
 

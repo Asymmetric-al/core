@@ -31,7 +31,7 @@ const REQUIRED =
 const OPS_HOST = "ops.asymmetric.al";
 
 test.runIf(REQUIRED && !READY)(
-  "requires local Supabase stack values for the operator status route proof",
+  "requires local Supabase stack values for the operator status route proof (fails, never skips)",
   () => expect(READY).toBe(true),
 );
 

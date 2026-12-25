@@ -13141,6 +13141,36 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "checking_assignment_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "acting_assignment_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "importing_stopped": {
+        "type": "text",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_mapping_versions": {

@@ -139,6 +139,8 @@ function SaveLocationButton({
     formRef.current?.setAttribute("aria-busy", String(pending));
   }, [formRef, pending]);
 
+  // Stays enabled while fields are incomplete, so a press
+  // shows what is missing instead of doing nothing.
   return (
     <Button
       ref={saveRef}
@@ -371,6 +373,7 @@ export function LocationForm({
   isSaving: boolean;
   linkedEntities: ReturnType<typeof useLinkedEntities>["data"];
 }) {
+  const locationId = location?.id;
   const publishedId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -389,11 +392,11 @@ export function LocationForm({
           <SheetHeader>
             <SheetTitle>
               <span className="block pr-11">
-                {location?.id ? "Edit location" : "Add location"}
+                {locationId ? "Edit location" : "Add location"}
               </span>
             </SheetTitle>
             <SheetDescription>
-              {location?.id
+              {locationId
                 ? "Change the marker's details or move it by editing its coordinates."
                 : "Enter the coordinates in decimal degrees, or close this and use Place on map to drop a pin."}
             </SheetDescription>
@@ -472,7 +475,7 @@ export function LocationForm({
                     <FieldContent>
                       <FieldTitle>Published</FieldTitle>
                       <FieldDescription>
-                        Shown on the public map.
+                        No public page shows locations yet.
                       </FieldDescription>
                     </FieldContent>
                     <Switch
@@ -491,45 +494,35 @@ export function LocationForm({
 
             {/* The Mobilize sheet footer: Cancel left of the primary, and
                 below it when the footer stacks; Delete sits apart. */}
-            <SheetFooter className="flex-col-reverse px-0 pt-6 sm:flex-row sm:flex-wrap sm:justify-end">
-              {location?.id && onDelete ? (
-                <Button
-                  className="sm:mr-auto"
-                  onClick={() => {
-                    if (location.id) {
-                      onDelete(location.id);
-                    }
-                  }}
-                  type="button"
-                  variant="destructive"
-                >
-                  <Trash2 aria-hidden="true" /> Delete location
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-              >
-                Cancel
-              </Button>
-              <form.Subscribe
-                selector={(state) => ({
-                  isSubmitting: state.isSubmitting,
-                })}
-              >
-                {({ isSubmitting }) => (
-                  // Stays enabled while fields are incomplete, so a press
-                  // shows what is missing instead of doing nothing.
-                  <SaveLocationButton
-                    formRef={formRef}
-                    pending={isSaving || isSubmitting}
+            <form.Subscribe
+              selector={(state) => isSaving || state.isSubmitting}
+            >
+              {(pending) => (
+                <SheetFooter className="flex-col-reverse px-0 pt-6 sm:flex-row sm:flex-wrap sm:justify-end">
+                  {locationId && onDelete ? (
+                    <Button
+                      className="sm:mr-auto"
+                      disabled={pending}
+                      onClick={() => onDelete(locationId)}
+                      type="button"
+                      variant="destructive"
+                    >
+                      <Trash2 aria-hidden="true" /> Delete location
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => onOpenChange(false)}
                   >
-                    {location?.id ? "Save changes" : "Save location"}
+                    Cancel
+                  </Button>
+                  <SaveLocationButton formRef={formRef} pending={pending}>
+                    {locationId ? "Save changes" : "Save location"}
                   </SaveLocationButton>
-                )}
-              </form.Subscribe>
-            </SheetFooter>
+                </SheetFooter>
+              )}
+            </form.Subscribe>
           </form>
         </div>
       </SheetContent>

@@ -1,0 +1,98 @@
+export type DeferredAction =
+  | {
+      readonly name: string;
+      readonly class: "proves_assignment";
+      readonly functions: readonly string[];
+    }
+  | {
+      readonly name: string;
+      readonly class: "decided_when_asked";
+      readonly reason: string;
+    }
+  | { readonly name: string; readonly class: "system" };
+
+export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
+  {
+    name: "workflows/chunk.requested/import_plan",
+    class: "proves_assignment",
+    functions: [
+      "tenant_guard.read_import_plan_job",
+      "tenant_guard.read_import_plan_chunk",
+      "tenant_guard.open_import_plan",
+      "tenant_guard.stage_import_plan_rows",
+      "tenant_guard.record_import_plan_rows",
+      "tenant_guard.finish_import_plan",
+      "tenant_guard.stop_import_plan",
+    ],
+  },
+  {
+    name: "workflows/chunk.requested/import",
+    class: "proves_assignment",
+    functions: [
+      "tenant_guard.read_import_job",
+      "tenant_guard.read_import_chunk",
+      "tenant_guard.record_import_outcomes",
+    ],
+  },
+  {
+    name: "import-schedule",
+    class: "proves_assignment",
+    functions: [
+      "tenant_guard.claim_import_chunk",
+      "tenant_guard.stage_import_chunk",
+      "tenant_guard.apply_import_chunk",
+      "tenant_guard.reverse_import_chunk",
+    ],
+  },
+  {
+    name: "site-publish",
+    class: "proves_assignment",
+    functions: ["tenant_guard.fulfil_site_publish"],
+  },
+  {
+    name: "membership/invitation.requested",
+    class: "decided_when_asked",
+    reason:
+      "The invitation is written when the person asks. A trigger withdraws the open invitations of a person who stops being an administrator.",
+  },
+  {
+    name: "contributions/receipt-resend.requested",
+    class: "decided_when_asked",
+    reason:
+      "The facts, the file and the receiver of the receipt are fixed when the person asks. A request for a first receipt may name only the gift. Its receipt is sent only while it is still version 1.",
+  },
+  {
+    name: "mail-schedule",
+    class: "decided_when_asked",
+    reason:
+      "It sends receipts whose facts, file and receiver are already fixed.",
+  },
+  {
+    name: "money-schedule",
+    class: "decided_when_asked",
+    reason:
+      "Each money operation is decided and reserved before the provider is called.",
+  },
+  {
+    name: "email/inbound-email.process.requested",
+    class: "system",
+  },
+  { name: "workflows/smoke.requested", class: "system" },
+  { name: "workflow-dispatch-recovery-scan", class: "system" },
+  { name: "website-recheck", class: "system" },
+  { name: "receipt-file-schedule", class: "system" },
+  { name: "media-purge", class: "system" },
+  { name: "file-cleanup", class: "system" },
+  {
+    name: "packages/eve-runtime/agent/schedules/operator-notifications",
+    class: "system",
+  },
+  {
+    name: "packages/eve-runtime/agent/schedules/engineering-health",
+    class: "system",
+  },
+  {
+    name: "packages/eve-runtime/agent/schedules/launch-canary-watchdog",
+    class: "system",
+  },
+];

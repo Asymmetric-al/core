@@ -91,7 +91,11 @@ import {
   setTaxTimeZone,
   sha256,
 } from "./native-books-harness";
-import { POSTING_MIGRATION, sqlOf } from "./posted-gifts-harness";
+import {
+  OPENINGS_MIGRATION,
+  POSTING_MIGRATION,
+  sqlOf,
+} from "./posted-gifts-harness";
 
 const committed: CommittedFixtures = { tenants: [], users: [] };
 
@@ -1497,7 +1501,14 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
       await inBooks(db, async (books) => {
         const { org } = books;
         const command = randomUUID();
-        const entry = entryOf(books);
+
+        const entry = entryOf(books, {
+          lines: [
+            line(books.bank, books.general, "debit", 100),
+            line(books.bank, books.general, "credit", 100),
+          ],
+        });
+
         await expect(
           postFromSource(db, org, "opening", entry, org.finance, command),
         ).resolves.toMatchObject(APPLIED);
@@ -2236,6 +2247,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
     it("goes back only while the books hold no entry, and leaves them as they were", async () => {
       const down = sqlOf(`rollback_${NATIVE_MIGRATION}`);
       const postingUndone = sqlOf(`rollback_${POSTING_MIGRATION}`);
+      const openingsUndone = sqlOf(`rollback_${OPENINGS_MIGRATION}`);
 
       await inBooks(db, async (books) => {
         await db.query("SAVEPOINT empty");
@@ -2248,6 +2260,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
            DELETE FROM ${LINES};
            DELETE FROM ${ENTRIES};`,
         );
+        await db.query(openingsUndone);
         await db.query(postingUndone);
         await db.query(down);
 

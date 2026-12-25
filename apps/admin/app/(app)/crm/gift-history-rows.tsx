@@ -4,6 +4,7 @@ import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/c
 import {
   formatSharedContributionAmount,
   resolveSharedDesignationLabel,
+  SHARED_NO_RECEIPT_FROM_ASYM_LABEL,
   SHARED_REFUND_STATE_LABELS,
   sharedGiftDatePhrase,
   sharedGiftDateText,
@@ -22,6 +23,7 @@ import {
 import {
   ContributionDisputeState,
   ContributionStatusBadge,
+  RecordedOutsideAsymBadge,
 } from "../contributions/contribution-status";
 
 import type { OperationDefinition } from "@asym/api/admin/contribution-operations/catalog";
@@ -38,8 +40,6 @@ interface StatusSegment {
   text: string;
   tone: StatusTone;
 }
-
-const RECORDED_OUTSIDE_ASYM = "Recorded outside Asym";
 
 const RECEIPT_TONES = new Map<string, StatusTone>([
   ["sent", "ok"],
@@ -67,7 +67,9 @@ function giftStatusSegments(gift: CrmGiftHistoryRow): StatusSegment[] {
   const { shared } = gift;
 
   if (gift.recordedOutsideAsym) {
-    return [{ key: "receipt", text: "No receipt from Asym", tone: "ok" }];
+    return [
+      { key: "receipt", text: SHARED_NO_RECEIPT_FROM_ASYM_LABEL, tone: "ok" },
+    ];
   }
 
   if (shared.receiptDue) {
@@ -174,9 +176,7 @@ function GiftPaymentState({
         </Badge>
       ) : null}
       <ContributionDisputeState shared={shared} />
-      {gift.recordedOutsideAsym ? (
-        <Badge variant="secondary">{RECORDED_OUTSIDE_ASYM}</Badge>
-      ) : null}
+      <RecordedOutsideAsymBadge shown={gift.recordedOutsideAsym} />
     </span>
   );
 }

@@ -841,6 +841,11 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       .getByRole("radio", { name: "On a line of their own" })
       .click();
     await expect(rules.getByText(/Lost disputes: from/)).toBeVisible();
+    await expect(
+      rules
+        .getByRole("region", { name: "The rules you’re confirming" })
+        .getByText(/A dispute you lose goes on a line of its own/),
+    ).toBeVisible();
     await rules
       .getByLabel("Why are the rules changing?")
       .fill("Our accountant wants both on their own lines.");
@@ -1026,7 +1031,10 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       books.getByText("Not managed in Asym", { exact: true }),
     ).toBeVisible();
     await expect(books.getByText(/^Asym already holds/u)).toBeVisible();
-    await expect(books.getByRole("button")).toHaveCount(0);
+    await expect(books.getByRole("button")).toHaveCount(1);
+    await expect(
+      books.getByRole("button", { name: "Prepare opening balances" }),
+    ).toBeVisible();
     await capture(page, "books-refused");
   });
 

@@ -350,9 +350,10 @@ describe.skipIf(!ADMIN_URL)(
               const standIn = crmPersonRecordDocument(
                 {
                   ...tables,
-                  staff_posted_contribution_rows: z
-                    .array(jsonObjectSchema)
-                    .parse(real.posted_rows),
+                  staff_posted_contribution_rows: [
+                    real.posted_rows,
+                    real.imported_rows,
+                  ].flatMap((rows) => z.array(jsonObjectSchema).parse(rows)),
                 },
                 { p_donor_id: donor, p_limit: limit },
                 { seesGivers, seesDisputes: seesGivers },

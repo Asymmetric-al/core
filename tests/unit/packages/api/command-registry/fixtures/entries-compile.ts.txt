@@ -1,0 +1,24 @@
+import { z } from "zod";
+
+import { defineEntry } from "__API__/command-registry/entry";
+
+const words = {
+  name: "sample.record.read",
+  label: "Sample",
+  meaning: "Shows a sample.",
+  links: [],
+  notSameAs: [],
+  capability: "accounting.view",
+  roleClasses: ["staff"],
+  answer: z.object({ count: z.number() }),
+} as const;
+
+const input = z.strictObject({ legalEntityId: z.string(), month: z.string() });
+const closed = { open: false, because: "A person decides this." } as const;
+const open = { open: true, tier: 1 } as const;
+
+export const entries = [
+  defineEntry({ ...words, kind: "read", input, serverFills: ["legalEntityId"], agents: open }),
+  defineEntry({ ...words, kind: "read", input, serverFills: [], agents: closed }),
+  defineEntry({ ...words, kind: "command", input, serverFills: [], agents: closed }),
+];

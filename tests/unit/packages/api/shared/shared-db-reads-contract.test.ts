@@ -29,7 +29,6 @@ import {
 } from "../../../../../packages/api/src/shared/platform-operator";
 import {
   TENANT_MEMBER_PAGE_SIZE,
-  isTenantMemberProfile,
   listTenantMembers,
   parseTenantMemberRows,
   tenantMemberProfileIds,
@@ -144,7 +143,6 @@ import {
 import { findOwnDonor } from "../../../../../packages/api/src/shared/queries";
 import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
 import {
-  isTenantMemberProfile,
   listTenantMembers,
   parseTenantMemberRows,
   tenantMemberProfileIds,
@@ -183,7 +181,6 @@ export async function positiveControl(
     tenantAdmin: true,
   });
   const memberIds = await tenantMemberProfileIds(admin, "t1", ["p1"]);
-  const isMember = await isTenantMemberProfile(admin, "t1", "p1");
   const isOp = await confirmPlatformOperator({
     request,
     userId: "u1",
@@ -236,7 +233,6 @@ export async function positiveControl(
     staffHolds,
     members,
     memberIds,
-    isMember,
     isOp,
     typedLines,
     typedHolds,
@@ -1483,14 +1479,10 @@ export async function negPlatformOperatorRawJsonWithoutParsing(
       ]);
 
       await expect(
-        isTenantMemberProfile(client, "tenant-a", "p-donor"),
-      ).resolves.toBe(true);
-      await expect(
-        isTenantMemberProfile(client, "tenant-a", "p-other"),
-      ).resolves.toBe(false);
-      await expect(
-        isTenantMemberProfile(client, "tenant-a", "p-revoked"),
-      ).resolves.toBe(false);
+        listTenantMembers(client, "tenant-a", {
+          profileIds: ["p-donor", "p-other", "p-revoked"],
+        }),
+      ).resolves.toEqual([expect.objectContaining({ profileId: "p-donor" })]);
       await expect(
         tenantMemberProfileIds(
           client,

@@ -40,5 +40,6 @@ export type {
   ImportTextSeparator,
   ImportTextSource,
   ImportTextSummary,
+  ImportWorkbookBounds,
   PlanRevisions,
 } from "./types";

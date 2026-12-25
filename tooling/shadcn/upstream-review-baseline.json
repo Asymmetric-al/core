@@ -886,8 +886,8 @@
       "path": "components/shadcn/checkbox.tsx",
       "diffComponent": "checkbox",
       "owners": ["checkbox"],
-      "localSha256": "d575d422b9366cc7d45c50a56870eecb8708b2a7d5af5fa196f0d211e2377c2e",
-      "diffSha256": "7f9425ae0fae04fa164256e6aaa5670a69551fabf836c348ad12052d496f118b",
+      "localSha256": "c34ce5cc2ed8924c49da534a89cf995aee9e3ed189cfe55ca11c3293917abd96",
+      "diffSha256": "05e1ef1a74c6673a077941f52f94c1914c3eec4c41c39aff97088dbd12621d0a",
       "reason": "Preserve controlled Base UI checkbox state and Core indicator presentation; upstream changes sizes, border and icon styling. Core preserves functional className state callbacks through mergeBaseUIClassName. The mixed state now renders MinusIcon through the Base UI Indicator callback, retaining controlled/indeterminate semantics and functional className forwarding. The expandTouchTarget option enlarges the touch area without resizing the indicator.",
       "proofs": [
         "packages/ui/components/shadcn/checkbox.tsx",
@@ -1724,16 +1724,6 @@
       ]
     },
     {
-      "path": "components/shadcn/theme-toggle.tsx",
-      "localSha256": "5d9587ac03d93dc634f7e9c062b32633b16c3725bc79b36d13cbf443206a583f",
-      "reason": "Core-owned public re-export adapter for theme-toggle.tsx; it is not an installed official registry component and its implementation remains under shared primitive ownership.",
-      "proofs": [
-        "packages/ui/components/shadcn/theme-toggle.tsx",
-        "packages/ui/AGENTS.md",
-        "packages/ui/components/primitives/theme-toggle.tsx"
-      ]
-    },
-    {
       "path": "components/shadcn/toggle-variants.ts",
       "localSha256": "c5e60c16cb66291651ef5b8cff15cd0bf106c8d9a300a04dcb7aa5d3806cf5ff",
       "reason": "Typed public entrypoint or CVA helper for a mapped Core component. Preserve existing public imports, styles, native/ref/ARIA forwarding and implementation boundaries.",
@@ -1885,7 +1875,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "localSha256": "38bf93dced7586cd6c679fafde8b674e9ba89188f1a61bc554b923de3b299f43",
+      "localSha256": "1893088277b0f74f8a6a1a52b616c47bbdb78108918d0b46264fc5583f04f540",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/map.tsx",
@@ -1916,15 +1906,6 @@
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/tanstack-form.tsx",
-        "docs/ai/rules/frontend.md"
-      ]
-    },
-    {
-      "path": "packages/ui/components/primitives/theme-toggle.tsx",
-      "localSha256": "34fc5a35b6473b492b47ff7e92f4c7d8b8cbaf122b8c8045015e6e25b04ab01c",
-      "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
-      "proofs": [
-        "packages/ui/components/primitives/theme-toggle.tsx",
         "docs/ai/rules/frontend.md"
       ]
     },
@@ -2112,7 +2093,7 @@
     },
     {
       "path": "packages/ui/styles/globals.css",
-      "localSha256": "f31d02374da98aef95bdd3716f8ae86110a54c950157ecec9591492d8db5849e",
+      "localSha256": "bfd2a21b325bc8b1e55aaa7aedd8570ddc4e0a167aa90e5bd6d2fe7cd7b151a7",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": ["packages/ui/styles/globals.css", "docs/ai/rules/frontend.md"]
     }
@@ -2160,7 +2141,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "sha256": "38bf93dced7586cd6c679fafde8b674e9ba89188f1a61bc554b923de3b299f43"
+      "sha256": "1893088277b0f74f8a6a1a52b616c47bbdb78108918d0b46264fc5583f04f540"
     },
     {
       "path": "packages/ui/components/primitives/motion-preset.tsx",
@@ -2173,10 +2154,6 @@
     {
       "path": "packages/ui/components/primitives/tanstack-form.tsx",
       "sha256": "592cf1ff9d6a9ab9c1025c0450ac4573a42ca1186a99774d54feb1a5e152cc2a"
-    },
-    {
-      "path": "packages/ui/components/primitives/theme-toggle.tsx",
-      "sha256": "34fc5a35b6473b492b47ff7e92f4c7d8b8cbaf122b8c8045015e6e25b04ab01c"
     },
     {
       "path": "packages/ui/components/shadcn/RichTextEditor.tsx",
@@ -2240,7 +2217,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/checkbox.tsx",
-      "sha256": "d575d422b9366cc7d45c50a56870eecb8708b2a7d5af5fa196f0d211e2377c2e"
+      "sha256": "c34ce5cc2ed8924c49da534a89cf995aee9e3ed189cfe55ca11c3293917abd96"
     },
     {
       "path": "packages/ui/components/shadcn/collapsible.tsx",
@@ -2451,10 +2428,6 @@
       "sha256": "42a4a880e24326c97d1d2795d11ffb51ca934f368a01a5b4297f03612a8ad100"
     },
     {
-      "path": "packages/ui/components/shadcn/theme-toggle.tsx",
-      "sha256": "5d9587ac03d93dc634f7e9c062b32633b16c3725bc79b36d13cbf443206a583f"
-    },
-    {
       "path": "packages/ui/components/shadcn/toggle-component.tsx",
       "sha256": "036a1554f0f9b377be5efb46b7e8f347d4603480865430351cb51cc0a745a2f4"
     },
@@ -2500,7 +2473,7 @@
     },
     {
       "path": "packages/ui/styles/globals.css",
-      "sha256": "f31d02374da98aef95bdd3716f8ae86110a54c950157ecec9591492d8db5849e"
+      "sha256": "bfd2a21b325bc8b1e55aaa7aedd8570ddc4e0a167aa90e5bd6d2fe7cd7b151a7"
     },
     {
       "path": "tests/e2e/ui-sdk-pattern-conformance.spec.ts",

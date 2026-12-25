@@ -6,7 +6,10 @@ import type {
   LineBasedRefundApprovalBlock,
 } from "./action-availability";
 import type { ContributionProviderData } from "./answers";
-import { buildContributionDesignationSet } from "../contribution-shared/designation-set";
+import {
+  buildContributionDesignationSet,
+  namePostedDesignationLines,
+} from "../contribution-shared/designation-set";
 import type {
   DesignationAllocationInput,
   DesignationFundInput,
@@ -582,14 +585,7 @@ export function buildContributionDetail(
     missionaries: designationMissionaries,
   });
 
-  for (const [index, posted] of (input.postedLines ?? []).entries()) {
-    const line = designations.lines[index];
-
-    if (line) {
-      line.fundName = posted.fund_name ?? line.fundName;
-      line.missionaryName = posted.worker_public_name;
-    }
-  }
+  namePostedDesignationLines(designations, input.postedLines);
 
   const isLineBasedGift =
     input.isLineBasedGift ?? donation.intakeFormat === "line_based";

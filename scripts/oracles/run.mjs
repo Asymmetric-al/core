@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,6 +11,7 @@ import {
   ORACLE_DIRECTORY,
   oracleWorkspaces,
 } from "./lib/oracle-source.mjs";
+import { RAN_FILE_VARIABLE } from "./lib/ran-reporter.mjs";
 import { EXPLORE_RUNS_MULTIPLIER, REPOSITORY_SEED } from "./lib/seed.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
@@ -37,6 +40,9 @@ export function parseRunArguments(argv) {
   return {
     workspaces: own.filter((argument) => !argument.startsWith("-")),
     explore: own.includes("--explore"),
+    unread: own.filter(
+      (argument) => argument.startsWith("-") && argument !== "--explore",
+    ),
     passthrough: separator === -1 ? [] : argv.slice(separator + 1),
   };
 }
@@ -54,17 +60,34 @@ export function emptyWorkspaceProblem(workspace) {
     : null;
 }
 
-function runWorkspace(root, workspace, env, passthrough) {
+const RAN_REPORTER = fileURLToPath(
+  new URL("lib/ran-reporter.mjs", import.meta.url),
+);
+
+const reporterArguments = (passthrough) => [
+  ...(passthrough.some((argument) => argument.startsWith("--reporter"))
+    ? []
+    : ["--reporter=default"]),
+  `--reporter=${RAN_REPORTER}`,
+];
+
+const lawsRan = (ranFile) =>
+  existsSync(ranFile) ? Number(readFileSync(ranFile, "utf-8")) : 0;
+
+function runWorkspace(root, workspace, env, passthrough, ranFile) {
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
       [
         path.join(root, "node_modules/vitest/vitest.mjs"),
-        ...oracleVitestArguments(passthrough),
+        ...oracleVitestArguments([
+          ...(ranFile === null ? [] : reporterArguments(passthrough)),
+          ...passthrough,
+        ]),
       ],
       {
         cwd: path.join(root, workspace.dir),
-        env,
+        env: ranFile === null ? env : { ...env, [RAN_FILE_VARIABLE]: ranFile },
         shell: false,
         stdio: ["ignore", "inherit", "inherit"],
       },
@@ -82,7 +105,21 @@ export async function main(
     run = runWorkspace,
   } = {},
 ) {
-  const { workspaces: wanted, explore, passthrough } = parseRunArguments(argv);
+  const {
+    workspaces: wanted,
+    explore,
+    unread,
+    passthrough,
+  } = parseRunArguments(argv);
+
+  if (unread.length > 0) {
+    console.error(
+      `oracles: cannot read ${unread.join(" ")}; name a workspace before the Vitest arguments: bun run test:oracles <workspace> -- -t <property id>`,
+    );
+
+    return 1;
+  }
+
   const all = oracleWorkspaces(root).filter((workspace) => workspace.hasConfig);
   const unknown = wanted.filter((dir) => !all.some((one) => one.dir === dir));
 
@@ -107,9 +144,16 @@ export async function main(
       ? `oracles: exploring with random seeds and ${env.ORACLE_RUNS_MULTIPLIER} times the run budget; each property prints its seed`
       : `oracles: seed ${env.ORACLE_SEED}`,
   );
-  let status = 0;
 
-  for (const workspace of selected) {
+  const counts =
+    passthrough.length > 0
+      ? mkdtempSync(path.join(os.tmpdir(), "oracle-ran-"))
+      : null;
+
+  let status = 0;
+  let ran = 0;
+
+  for (const [index, workspace] of selected.entries()) {
     const problem = emptyWorkspaceProblem(workspace);
 
     if (problem !== null) {
@@ -119,11 +163,31 @@ export async function main(
     }
 
     console.log(`oracles: ${workspace.dir}`);
-    const code = await run(root, workspace, env, passthrough);
+    const ranFile = counts && path.join(counts, String(index));
+
+    const code = await run(root, workspace, env, passthrough, ranFile);
 
     if (code !== 0) {
       status = 1;
     }
+
+    if (ranFile !== null) {
+      ran += lawsRan(ranFile);
+    }
+  }
+
+  if (counts === null) {
+    return status;
+  }
+
+  rmSync(counts, { recursive: true, force: true });
+
+  if (status === 0 && ran === 0) {
+    console.error(
+      "oracles: FAIL no law ran with these arguments, so nothing was checked",
+    );
+
+    return 1;
   }
 
   return status;

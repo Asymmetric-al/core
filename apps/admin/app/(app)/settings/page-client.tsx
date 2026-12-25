@@ -143,7 +143,9 @@ function AdminSection({
               </ItemMedia>
               <ItemContent>
                 <ItemTitle>{item.title}</ItemTitle>
-                <ItemDescription>{item.description}</ItemDescription>
+                <ItemDescription className="line-clamp-none">
+                  {item.description}
+                </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <ChevronRight

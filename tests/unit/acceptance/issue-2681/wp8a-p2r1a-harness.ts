@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import type { Json } from "@asym/database/types";
 import type pg from "pg";
@@ -43,6 +43,14 @@ function transactionBody(file: string) {
     sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
     sql.lastIndexOf("\nCOMMIT;"),
   );
+}
+
+export async function unwindImportedGiftCorrections(db: pg.Client) {
+  const rollback = readdirSync("supabase/migrations").find((name) =>
+    /^rollback_\d+_al2671_r66_imported_gift_corrections\.sql$/.test(name),
+  );
+
+  await db.query(transactionBody(`supabase/migrations/${rollback}`));
 }
 
 export async function unwindGiftDateAtPayment(db: pg.Client) {

@@ -109,7 +109,10 @@ the finance screens must not claim more.
 lost dispute over what is left of each gift line, as it does a refund
 ([ADR-0235](../../../docs/adr/0235-payment-account-onboarding-binding-lifecycle-and-disputes.md)).
 The receivable uses the same shares, also when only part of the gift is
-disputed. Otherwise it could not end at zero in each Fund.
+disputed. Otherwise it could not end at zero in each Fund. No organization
+starts Native books before a person can settle a provider message that Core could
+not finish recording, with a reason and an audit row (task 6.2), because such a
+message about a gift from before the opening stops the opening.
 
 ## Security and privacy
 

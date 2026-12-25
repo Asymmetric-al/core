@@ -136,6 +136,7 @@ let requests: ReturnType<typeof supportQueries>;
 let agentsReply: ReturnType<typeof pendingSupportResponse>;
 let viewsReply: ReturnType<typeof pendingSupportResponse>;
 let detailReply: ReturnType<typeof pendingSupportResponse>;
+let listReply: ReturnType<typeof pendingSupportResponse> | null;
 let unexpected: string[];
 let listReads: number;
 let replyAttempts: number;
@@ -172,6 +173,10 @@ function answer(path: string, init: RequestInit) {
     switch (path) {
       case `${base}/conversations`: {
         listReads++;
+
+        if (listReply && listReads > 1) {
+          return listReply.promise;
+        }
 
         return fixture.isError && (listReads === 1 || fixture.refetchFails)
           ? Response.json({ error: "Network down" }, { status: 503 })
@@ -381,6 +386,7 @@ beforeEach(() => {
   agentsReply = pendingSupportResponse();
   viewsReply = pendingSupportResponse();
   detailReply = pendingSupportResponse();
+  listReply = null;
   replyAttempts = 0;
   listReads = 0;
   unexpected = [];
@@ -413,6 +419,7 @@ afterEach(async () => {
   agentsReply.resolve(Response.json({ agents: [] }));
   viewsReply.resolve(Response.json({ savedViews: [], access: access() }));
   detailReply.resolve(Response.json({ conversation: ROWS[1] }));
+  listReply?.resolve(Response.json({ conversations: ROWS }));
   await Promise.allSettled(
     requests.fetchSupport.mock.results.flatMap((result) =>
       result.type === "return" ? [result.value] : [],
@@ -1561,10 +1568,11 @@ describe("support inbox: self-removing buttons hand focus on", () => {
       fireEvent.click(tryAgain);
     });
     await waitFor(() => expect(listReads).toBeGreaterThan(1));
-    expect(screen.getByRole("button", { name: "Try again" })).toBe(tryAgain);
+    const again = await screen.findByRole("button", { name: "Try again" });
+    await waitFor(() => expect(focused()).toBe(again));
 
     // The agent clicks empty page space; a later refresh then succeeds.
-    tryAgain.blur();
+    again.blur();
     fixture.refetchFails = false;
     fixture.isError = false;
     await act(async () => {
@@ -1578,5 +1586,171 @@ describe("support inbox: self-removing buttons hand focus on", () => {
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(),
     );
     expect(focused()).toBe(document.body);
+  });
+});
+
+describe("support inbox: Try again across a slow retry", () => {
+  const LOAD_FAILED = "The inbox could not load";
+  const REFRESH_FAILED = "The inbox could not refresh";
+
+  function failureAlert(title: string) {
+    return screen.getByText(title).closest<HTMLElement>('[role="alert"]');
+  }
+
+  function retryButton(title: string) {
+    const alert = failureAlert(title);
+
+    assert.isNotNull(alert);
+
+    return within(alert).getByRole("button", { name: /^Try(ing)? again/ });
+  }
+
+  async function startSlowRetry(title: string) {
+    const tryAgain = await waitFor(() => retryButton(title));
+    tryAgain.focus();
+    listReply = pendingSupportResponse();
+    await act(async () => {
+      fireEvent.click(tryAgain);
+    });
+    await waitFor(() => expect(listReads).toBe(2));
+
+    return tryAgain;
+  }
+
+  async function settle(response: Response) {
+    await act(async () => {
+      listReply?.resolve(response);
+      await listReply?.promise;
+    });
+  }
+
+  const failure = () =>
+    Response.json({ error: "Network down" }, { status: 503 });
+
+  it("holds focus on Try again while a slow retry fails, and announces the failure again", async () => {
+    fixture.isError = true;
+    renderInbox();
+    const tryAgain = await startSlowRetry(LOAD_FAILED);
+    const firstAlert = failureAlert(LOAD_FAILED);
+
+    expect(failureAlert(LOAD_FAILED)).toBe(firstAlert);
+    expect(focused()).toBe(tryAgain);
+    expect(tryAgain.getAttribute("aria-disabled")).toBe("true");
+    expect(tryAgain.textContent).toBe("Trying again…");
+    expect(screen.queryByText("No conversations yet")).toBeNull();
+
+    fireEvent.click(tryAgain);
+    expect(listReads).toBe(2);
+
+    await settle(failure());
+
+    await waitFor(() => expect(failureAlert(LOAD_FAILED)).not.toBe(firstAlert));
+    const again = retryButton(LOAD_FAILED);
+    expect(again.textContent).toBe("Try again");
+    expect(again.getAttribute("aria-disabled")).not.toBe("true");
+    expect(focused()).toBe(again);
+    expect(screen.queryByText("No conversations yet")).toBeNull();
+  });
+
+  it("keeps the last list and focus on Try again when a slow refresh retry fails", async () => {
+    initial = { layout: "table" };
+    renderInbox();
+    fixture.isError = true;
+    fixture.refetchFails = true;
+    await act(async () => {
+      await requests.client.refetchQueries({
+        queryKey: keys.conversations,
+        exact: true,
+      });
+    });
+    listReads = 1;
+    const tryAgain = await startSlowRetry(REFRESH_FAILED);
+
+    expect(focused()).toBe(tryAgain);
+    expect(screen.getByText("Receipt question")).toBeTruthy();
+
+    await settle(failure());
+
+    await waitFor(() =>
+      expect(retryButton(REFRESH_FAILED).textContent).toBe("Try again"),
+    );
+    expect(focused()).toBe(retryButton(REFRESH_FAILED));
+    expect(screen.getByText("Receipt question")).toBeTruthy();
+  });
+
+  it("leaves focus the agent moved while a slow retry fails", async () => {
+    fixture.isError = true;
+    renderInbox();
+    await startSlowRetry(LOAD_FAILED);
+
+    const search = screen.getByRole("textbox", {
+      name: "Search conversations",
+    });
+
+    search.focus();
+
+    await settle(failure());
+
+    await waitFor(() =>
+      expect(retryButton(LOAD_FAILED).textContent).toBe("Try again"),
+    );
+    expect(focused()).toBe(search);
+  });
+
+  it("leaves focus the agent moved while a slow retry succeeds", async () => {
+    fixture.isError = true;
+    renderInbox();
+    await startSlowRetry(LOAD_FAILED);
+
+    const search = screen.getByRole("textbox", {
+      name: "Search conversations",
+    });
+
+    search.focus();
+
+    await settle(Response.json({ conversations: ROWS }));
+
+    await waitFor(() => expect(screen.queryByText(LOAD_FAILED)).toBeNull());
+    expect(focused()).toBe(search);
+  });
+
+  it("leaves focus on the page body if Try again was blurred before a slow retry fails", async () => {
+    fixture.isError = true;
+    renderInbox();
+    const tryAgain = await startSlowRetry(LOAD_FAILED);
+    const firstAlert = failureAlert(LOAD_FAILED);
+    tryAgain.blur();
+    expect(focused()).toBe(document.body);
+
+    await settle(failure());
+
+    await waitFor(() => expect(failureAlert(LOAD_FAILED)).not.toBe(firstAlert));
+    expect(retryButton(LOAD_FAILED).textContent).toBe("Try again");
+    expect(focused()).toBe(document.body);
+  });
+
+  it("leaves focus on the page body if Try again was blurred before a slow retry succeeds", async () => {
+    fixture.isError = true;
+    renderInbox();
+    const tryAgain = await startSlowRetry(LOAD_FAILED);
+    tryAgain.blur();
+    expect(focused()).toBe(document.body);
+
+    await settle(Response.json({ conversations: ROWS }));
+
+    await waitFor(() => expect(screen.queryByText(LOAD_FAILED)).toBeNull());
+    expect(focused()).toBe(document.body);
+  });
+
+  it("moves focus to the active view once a slow retry succeeds", async () => {
+    fixture.isError = true;
+    renderInbox();
+    const tryAgain = await startSlowRetry(LOAD_FAILED);
+    expect(focused()).toBe(tryAgain);
+
+    await settle(Response.json({ conversations: ROWS }));
+
+    await waitFor(() => expect(screen.queryByText(LOAD_FAILED)).toBeNull());
+    expect(focused()?.textContent).toMatch(/^All/);
   });
 });

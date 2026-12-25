@@ -29,7 +29,7 @@ import {
  * (`apps/admin/app/api/inngest/route.ts`) re-exports these handlers and stays
  * thin per docs/guides/architecture/data-access-boundary.md.
  */
-const functions = [
+export const functions = [
   workflowSmoke,
   websiteRecheck,
   dispatchRecoveryScan,

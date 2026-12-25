@@ -98,7 +98,7 @@ function judge(w: World, p: string, m: string, args: unknown[]) {
     return show(!!w.crashed);
   }
 
-  if (/board view/i.test(p)) {
+  if (p.includes("Conversation board")) {
     return show(w.layout === "board");
   }
 

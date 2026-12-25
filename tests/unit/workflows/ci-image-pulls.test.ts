@@ -365,6 +365,7 @@ describe("CI pulls its pinned images only from the organization's mirror (ruling
       "api-contract.yml api-contract",
       ...MIGRATION_JOBS.map((id) => `ci-integration.yml ${id}`).sort(),
       "ci-integration.yml smoke",
+      "ci-integration.yml tenant-address-production",
       "ci-integration.yml test-e2e",
       "ci-integration.yml test-e2e-smoke",
       "ci.yml affected-database",

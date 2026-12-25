@@ -127,7 +127,8 @@ function renderFlow(
       [
         "/api/admin/missionaries?limit=200&offset=0",
         "/api/admin/missionaries?limit=200&offset=200",
-        "/api/admin/funds?limit=200",
+        "/api/admin/funds?limit=200&offset=0",
+        "/api/admin/funds?limit=200&offset=200",
       ].includes(url)
     ) {
       return await directory(url);
@@ -328,6 +329,75 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       screen
         .getByRole("combobox", { name: "Missionary" })
         .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(
+      screen
+        .getByRole("button", { name: "Create draft" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    expect(create).not.toHaveBeenCalled();
+    client.clear();
+  });
+
+  it("chooses and submits a fund from a later directory page", async () => {
+    fixture.search = "template=project";
+
+    const { create, form, client } = renderFlow((url) =>
+      Response.json({
+        funds:
+          new URLSearchParams(url.split("?")[1]).get("offset") === "200"
+            ? [{ id: "f-201", name: "Water Wells" }]
+            : Array.from({ length: 200 }, (_, i) => ({
+                id: `f-${i}`,
+                name: `Fund ${i}`,
+              })),
+      }),
+    );
+
+    const fund = screen.getByRole("combobox", { name: "Fund" });
+    await waitFor(() => expect(fund.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(fund);
+    fireEvent.click(await screen.findByRole("option", { name: "Water Wells" }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Create draft" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    const call = create.mock.calls[0];
+    assert.isDefined(call);
+    expect(JSON.parse(z.string().parse(call[1]?.body))).toEqual({
+      starterKey: "project",
+      site: SITE,
+      fundId: "f-201",
+    });
+    client.clear();
+  });
+
+  it("blocks creation and says so when a later page of funds fails", async () => {
+    fixture.search = "template=project";
+
+    const { create, form, client } = renderFlow((url) =>
+      new URLSearchParams(url.split("?")[1]).get("offset") === "200"
+        ? Response.json({}, { status: 503 })
+        : Response.json({
+            funds: Array.from({ length: 200 }, (_, i) => ({ id: `f-${i}` })),
+          }),
+    );
+
+    await expect(
+      screen.findByText("Funds didn't load. Try again."),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "Fund" }).hasAttribute("disabled"),
     ).toBe(true);
     expect(
       screen

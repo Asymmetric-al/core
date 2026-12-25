@@ -439,7 +439,7 @@ const HOSTED_CI_JOBS = {
 } as const;
 
 describe("hosted-only CI routing", () => {
-  it("places all eleven heavy jobs on full hosted Ubuntu VMs", () => {
+  it("places all twelve heavy jobs on full hosted Ubuntu VMs", () => {
     let count = 0;
 
     for (const file of WORKFLOWS) {
@@ -454,7 +454,7 @@ describe("hosted-only CI routing", () => {
       }
     }
 
-    expect(count).toBe(11);
+    expect(count).toBe(12);
   });
 
   const stacked = EVENT_SCENARIOS.filter(
@@ -4135,6 +4135,7 @@ describe.each(PROGRAM_SHARDS)(
 describe("AL-2671: a fork-reachable job holds the workflow token only as the pinned service pull credentials", () => {
   const PASSWORD = `          password: \${{ github.token }}\n`;
   const USERNAME = `          username: \${{ github.actor }}\n`;
+  const SERVICE_JOB_COUNT = MIGRATION_JOBS.length + 4;
 
   const SECRET_FINDING =
     "job-level keys reference secrets in a fork-reachable job";
@@ -4159,7 +4160,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           PASSWORD,
           `          password: \${{ secrets.GHCR_TOKEN }}\n`,
-          MIGRATION_JOBS.length + 3,
+          SERVICE_JOB_COUNT,
         ),
     ],
     [
@@ -4169,7 +4170,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           USERNAME,
           `          username: \${{ secrets.GHCR_USER }}\n`,
-          MIGRATION_JOBS.length + 3,
+          SERVICE_JOB_COUNT,
         ),
     ],
     [
@@ -4179,7 +4180,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           PASSWORD,
           `${PASSWORD}          registry: \${{ github.token }}\n`,
-          MIGRATION_JOBS.length + 3,
+          SERVICE_JOB_COUNT,
         ),
     ],
     [
@@ -4189,7 +4190,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           "          POSTGRES_DB: asymmetrical_test\n",
           `          POSTGRES_DB: asymmetrical_test\n          GHCR_TOKEN: \${{ github.token }}\n`,
-          MIGRATION_JOBS.length + 3,
+          SERVICE_JOB_COUNT,
         ),
     ],
   ])("rejects %s", (_, edit) => {

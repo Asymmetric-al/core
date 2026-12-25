@@ -54,7 +54,11 @@ import {
 } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
 import { confirmNativePolicy, rowsOf } from "./native-books-harness";
-import { POSTING_MIGRATION, sqlOf } from "./posted-gifts-harness";
+import {
+  OPENINGS_MIGRATION,
+  POSTING_MIGRATION,
+  sqlOf,
+} from "./posted-gifts-harness";
 
 const MIGRATION = "20270357352695_al3702_expense_function.sql";
 
@@ -992,10 +996,13 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
     const down = sqlOf(`rollback_${MIGRATION}`);
     const postingAgain = sqlOf(POSTING_MIGRATION);
     const postingUndone = sqlOf(`rollback_${POSTING_MIGRATION}`);
+    const openingsAgain = sqlOf(OPENINGS_MIGRATION);
+    const openingsUndone = sqlOf(`rollback_${OPENINGS_MIGRATION}`);
 
     it("goes back and forward while the books hold no line", async () => {
       await inBooks(async () => {
         const now = await definitions();
+        await db.query(openingsUndone);
         await db.query(postingUndone);
         await db.query(down);
         const before = JSON.stringify(await definitions());
@@ -1005,6 +1012,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
         );
         await db.query(up);
         await db.query(postingAgain);
+        await db.query(openingsAgain);
         await expect(definitions()).resolves.toEqual(now);
       });
     });
@@ -1039,6 +1047,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
         });
       });
       await inBooks(async (books) => {
+        await db.query(openingsUndone);
         await db.query(postingUndone);
         await db.query(down);
         await posted(db, books.org, asBefore(books));

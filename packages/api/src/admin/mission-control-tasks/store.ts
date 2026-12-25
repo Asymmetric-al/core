@@ -154,7 +154,7 @@ async function listGiftsUnderReview(input: {
 
   let last: { id: string; updated_at: string } | undefined;
 
-  while (gifts.size < NEEDS_ATTENTION_LIMIT) {
+  while (gifts.size <= NEEDS_ATTENTION_LIMIT) {
     let query = input.sessionClient
       .from("staged_gifts")
       .select("id, donation_id, review_reason, created_at, updated_at")
@@ -242,12 +242,13 @@ export async function listContributionNeedsAttention(input: {
         "in",
         `(${[...RETIRED_NEEDS_ATTENTION_ISSUE_TYPES, WAITING_RECEIPT_ISSUE_TYPE].join(",")})`,
       )
+      .order("urgency", { ascending: true })
       .order("last_seen_at", { ascending: false })
-      .limit(NEEDS_ATTENTION_LIMIT),
+      .limit(NEEDS_ATTENTION_LIMIT + 1),
     openItems()
       .eq("issue_type", WAITING_RECEIPT_ISSUE_TYPE)
       .order("first_seen_at", { ascending: true })
-      .limit(NEEDS_ATTENTION_LIMIT),
+      .limit(NEEDS_ATTENTION_LIMIT + 1),
     listGiftsUnderReview(input),
   ]);
 
@@ -259,18 +260,27 @@ export async function listContributionNeedsAttention(input: {
     throw new Error(waitingReceipts.error.message);
   }
 
-  const items = [
-    ...mergeGiftsUnderReview(
-      withoutRetiredNeedsAttention(
-        (attention.data ?? []).map(mapNeedsAttentionRow),
-      ),
-      underReview,
+  const tasks = attention.data ?? [];
+  const receipts = waitingReceipts.data ?? [];
+
+  const merged = mergeGiftsUnderReview(
+    withoutRetiredNeedsAttention(
+      tasks.slice(0, NEEDS_ATTENTION_LIMIT).map(mapNeedsAttentionRow),
     ),
-    ...(waitingReceipts.data ?? []).map(mapNeedsAttentionRow),
+    underReview,
+  );
+
+  const items = [
+    ...merged.items,
+    ...receipts.slice(0, NEEDS_ATTENTION_LIMIT).map(mapNeedsAttentionRow),
   ];
 
   return {
     groups: buildNeedsAttentionGroups(items),
     items,
+    hasMore:
+      merged.hasMore ||
+      tasks.length > NEEDS_ATTENTION_LIMIT ||
+      receipts.length > NEEDS_ATTENTION_LIMIT,
   };
 }

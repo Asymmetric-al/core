@@ -106,6 +106,16 @@ export type CheckView =
       readonly nextStep: string;
     };
 
+function noticeOf({ status, stopped }: ImportRecord): string | undefined {
+  if (stopped !== undefined) {
+    const { reason, nextStep } = OUTCOMES[stopped];
+
+    return `${reason} ${nextStep}`;
+  }
+
+  return status === "importing" ? IMPORT_WORDS.canLeave : undefined;
+}
+
 export interface ImportView {
   readonly outcome: "found";
   readonly id: string;
@@ -621,7 +631,7 @@ export function createImportQueries({
               })),
         outcomes: { written: record.written, notWritten: record.notWritten },
         confirm: ready ? addPeople(plan.new) : undefined,
-        notice: status === "importing" ? IMPORT_WORDS.canLeave : undefined,
+        notice: noticeOf(record),
         prepared: (await holds(subject, "imports.prepare"))
           ? {
               hasFile: record.file !== undefined,

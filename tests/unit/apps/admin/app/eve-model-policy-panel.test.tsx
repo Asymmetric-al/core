@@ -241,3 +241,115 @@ describe("Eve emergency override form", () => {
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
   });
 });
+
+describe("Eve model-policy catalog window (ISM-49)", () => {
+  const listedVersions = () =>
+    screen.getAllByText(/^Policy v\d+$/).map(({ textContent }) => textContent);
+
+  it("keeps Roll back on an active policy older than the catalog window", async () => {
+    const olderActive: EveModelPolicyRecord = {
+      ...activePolicy,
+      id: "policy-active-old",
+      previousPolicyId: "policy-before",
+      version: 2,
+    };
+
+    const newerDrafts = Array.from(
+      { length: 30 },
+      (_, index): EveModelPolicyRecord => ({
+        ...activePolicy,
+        id: `policy-draft-${index}`,
+        evalStatus: "not_evaluated",
+        status: "draft",
+        version: 32 - index,
+      }),
+    );
+
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        response({ ...view, activePolicy: olderActive, policies: newerDrafts }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel();
+
+    await screen.findByText("Active policy v2 is eval-passed");
+
+    const rollBack = screen.getByRole("button", {
+      name: "Roll back: Policy v2",
+    });
+
+    expect(listedVersions()).toHaveLength(31);
+    expect(listedVersions().at(-1)).toBe("Policy v2");
+
+    fireEvent.click(rollBack);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm rollback" }),
+    );
+    await waitFor(() => {
+      const patch = fetchMock.mock.calls.find(
+        ([, init]) => init?.method === "PATCH",
+      );
+
+      expect(JSON.parse(z.string().parse(patch?.[1]?.body))).toEqual({
+        action: "rollback",
+        expectedActivePolicyId: "policy-active-old",
+      });
+    });
+  });
+
+  it("lists an active policy inside the window once, in its own place", async () => {
+    const newerDraft: EveModelPolicyRecord = {
+      ...activePolicy,
+      id: "policy-draft",
+      evalStatus: "not_evaluated",
+      status: "draft",
+      version: 3,
+    };
+
+    const active: EveModelPolicyRecord = {
+      ...activePolicy,
+      id: "policy-active",
+      previousPolicyId: "policy-retired",
+      version: 2,
+    };
+
+    const retired: EveModelPolicyRecord = {
+      ...activePolicy,
+      id: "policy-retired",
+      status: "retired",
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response({
+          ...view,
+          activePolicy: { ...active },
+          policies: [newerDraft, active, retired],
+        }),
+      ),
+    );
+    renderPanel();
+
+    await expect(
+      screen.findAllByRole("button", { name: "Roll back: Policy v2" }),
+    ).resolves.toHaveLength(1);
+    expect(listedVersions()).toEqual(["Policy v3", "Policy v2", "Policy v1"]);
+  });
+
+  it("keeps the empty message when no policy is active or drafted", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        response({ ...view, activePolicy: undefined, policies: [] }),
+      ),
+    );
+    renderPanel();
+
+    await expect(
+      screen.findByText("No model-policy versions have been drafted."),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Roll back/ })).toBeNull();
+  });
+});

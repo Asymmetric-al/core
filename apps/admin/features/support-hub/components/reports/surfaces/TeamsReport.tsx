@@ -2,7 +2,6 @@
 
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
-import { useSupportTeams } from "../../../hooks/use-support-agents";
 import { useSupportReport } from "../../../hooks/use-support-reports";
 import { useSupportReportRouteState } from "../../../lib/report-state";
 import { useReportStatus } from "../../../lib/report-status";
@@ -12,12 +11,27 @@ import { ReportFilters } from "../ReportFilters";
 import { ReportLoadError } from "../ReportLoadError";
 import { ReportTable } from "../ReportTable";
 
+import type { SupportReportSeries } from "../../../types";
+
+function teamDescription({ buckets }: SupportReportSeries) {
+  const count = buckets.filter((bucket) => bucket.key !== "none").length;
+
+  if (count === 0) {
+    return buckets.length > 0
+      ? "No conversations in this range are assigned to a team."
+      : undefined;
+  }
+
+  return count === 1
+    ? "1 team has conversations that started in this range."
+    : `${count.toLocaleString("en-US")} teams have conversations that started in this range.`;
+}
+
 export function TeamsReport() {
   const { request } = useSupportReportRouteState();
   const report = useSupportReport(request("team-mix"));
-  const teams = useSupportTeams();
   const series = report.data;
-  const { rootRef, ...reportStatus } = useReportStatus([report, teams]);
+  const { rootRef, ...reportStatus } = useReportStatus([report]);
 
   if (reportStatus.isError || reportStatus.isLoading) {
     return (
@@ -71,7 +85,7 @@ export function TeamsReport() {
       <ReportBarChart
         series={series}
         title="Conversations per team"
-        description={`${teams.data?.length ?? 0} teams, grouped by conversations in range.`}
+        description={teamDescription(series)}
       />
       <ReportTable
         series={series}

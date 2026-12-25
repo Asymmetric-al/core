@@ -151,26 +151,59 @@ describe("Shadscan shared runtime and framework conventions", () => {
   );
 
   it.each([
-    ["admin", AdminError],
-    ["donor", DonorError],
-    ["missionary", MissionaryError],
+    ["Mission Control", AdminError],
+    ["Give Hope", DonorError],
+    ["Missionary", MissionaryError],
   ] as const)(
-    "%s global error renders a named recovery action",
-    (_app, Boundary) => {
+    "%s global error describes the page failure and retries the failed request",
+    async (surface, Boundary) => {
+      const error = Object.assign(new Error("Fixture failure"), {
+        digest: "123456",
+      });
+
+      const retry = vi.fn<() => void>();
+      const boundary = <Boundary error={error} retry={retry} />;
+
       const document = new DOMParser().parseFromString(
-        renderToStaticMarkup(
-          <Boundary
-            error={new Error("Fixture failure")}
-            reset={() => undefined}
-          />,
-        ),
+        renderToString(boundary),
         "text/html",
       );
 
-      expect(document.querySelector("h1")?.textContent).toBeTruthy();
-      expect(document.querySelector("button")?.textContent).toContain(
-        "Try again",
+      expect(document.title).toContain(surface);
+      expect(document.body.textContent).not.toMatch(/return home/i);
+      expect(document.querySelector("h1")?.textContent).toMatch(
+        /page couldn’t load/i,
       );
+      expect(document.body.textContent).toContain("Reference: 123456");
+      expect(document.body.textContent).not.toContain(error.message);
+      const button = document.querySelector("button");
+      expect(button?.textContent).toContain("Try again");
+
+      using logged = vi.spyOn(console, "error").mockReturnValue(undefined);
+      const recoverable = vi.fn<(cause: unknown) => void>();
+
+      const root = await act(() =>
+        hydrateRoot(document, boundary, { onRecoverableError: recoverable }),
+      );
+
+      try {
+        expect(recoverable).not.toHaveBeenCalled();
+        expect(logged).toHaveBeenCalledExactlyOnceWith(error);
+        button?.click();
+        expect(retry).toHaveBeenCalledOnce();
+      } finally {
+        act(() => root.unmount());
+      }
+
+      const fallbackDocument = new DOMParser().parseFromString(
+        renderToString(<Boundary error={null} retry={retry} />),
+        "text/html",
+      );
+
+      expect(fallbackDocument.querySelector("h1")?.textContent).toMatch(
+        /page couldn’t load/i,
+      );
+      expect(fallbackDocument.body.textContent).not.toContain("Reference:");
     },
   );
 

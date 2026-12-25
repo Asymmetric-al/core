@@ -114,15 +114,24 @@ export const GET_RECORD = withNoStore(
 export const GET_LEGAL_ENTITIES = withNoStore(
   withOperation(
     async ({ auth, sessionClient, requestId }) => {
-      const { data, error } = await sessionClient
-        .from("legal_entities")
-        .select("id, name")
-        .eq("tenant_id", auth.tenantId)
-        .order("name", { ascending: true })
-        .order("id", { ascending: true });
+      let failed: RpcError | null = null;
 
-      if (error) {
-        return await workersFailure("entities", codeOf(error), requestId);
+      const data = await readAllPages(async (from, to) => {
+        const page = await sessionClient
+          .from("legal_entities")
+          .select("id, name")
+          .eq("tenant_id", auth.tenantId)
+          .order("name", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to);
+
+        failed = page.error;
+
+        return page;
+      }).catch(() => null);
+
+      if (data === null) {
+        return await workersFailure("entities", codeOf(failed), requestId);
       }
 
       const parsed = legalEntitySchema.array().safeParse(data);

@@ -508,6 +508,17 @@ function EveModelPolicyActiveAlert({
   );
 }
 
+function withOlderActivePolicyLast({
+  activePolicy,
+  policies,
+}: Pick<EveModelPolicyAdminView, "activePolicy" | "policies">) {
+  if (!activePolicy || policies.some(({ id }) => id === activePolicy.id)) {
+    return policies;
+  }
+
+  return [...policies, activePolicy];
+}
+
 function EveModelPolicyVersionList({
   activePolicyId,
   canManage,
@@ -1027,7 +1038,7 @@ function EveModelPolicyLoadedView({
             canManage={data.canManage}
             isPending={mutation.isPending}
             onMutate={(nextMutation) => mutation.mutate(nextMutation)}
-            policies={data.policies}
+            policies={withOlderActivePolicyLast(data)}
           />
         </CardContent>
       </Card>

@@ -1,10 +1,21 @@
+"use client";
+
+import { useRoutePathname } from "@asym/auth/tenant-navigation";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
 import { SupportWorkspaceShell } from "@/features/support-hub/components/workspace";
+import { supportPageLabel } from "@/features/support-hub/components/workspace/SupportSubNav";
 
 export default function SupportReportsLoading() {
+  const pathname = useRoutePathname();
+
+  const title =
+    pathname === "/support/reports/overview"
+      ? "Reports overview"
+      : (supportPageLabel(pathname) ?? "Support reports");
+
   return (
-    <SupportWorkspaceShell section="reports" title="Support reports">
+    <SupportWorkspaceShell section="reports" title={title}>
       <div role="status" aria-label="Loading report" className="space-y-4">
         <span className="sr-only">Loading report…</span>
         <Skeleton className="h-9 w-full" />

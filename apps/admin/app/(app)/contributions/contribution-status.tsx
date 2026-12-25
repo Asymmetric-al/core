@@ -1,6 +1,7 @@
 import {
   SHARED_GIFT_STATUS_LABELS,
   SHARED_RECEIPT_STATUS_LABELS,
+  SHARED_RECORDED_OUTSIDE_ASYM_LABEL,
   sharedDisputeLabel,
   sharedGiftDatePhrase,
   sharedGiftDateText,
@@ -108,6 +109,12 @@ export function ContributionDisputeState({
       />
       {label}
     </span>
+  ) : null;
+}
+
+export function RecordedOutsideAsymBadge({ shown }: { shown?: boolean }) {
+  return shown ? (
+    <Badge variant="secondary">{SHARED_RECORDED_OUTSIDE_ASYM_LABEL}</Badge>
   ) : null;
 }
 

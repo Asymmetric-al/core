@@ -8336,9 +8336,11 @@ export type Database = {
       };
       imports_migration_imports: {
         Row: {
+          acting_assignment_id: string | null;
           acting_needs: Json | null;
           acting_profile_id: string | null;
           checking_actor_id: string | null;
+          checking_assignment_id: string | null;
           checking_operation_id: string | null;
           checking_profile_id: string | null;
           checking_revision: number | null;
@@ -8358,6 +8360,7 @@ export type Database = {
           finished_at: string | null;
           held_count: number | null;
           id: string;
+          importing_stopped: string | null;
           kept_count: number | null;
           kind: string;
           last_plan_revision: number;
@@ -8386,9 +8389,11 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          acting_assignment_id?: string | null;
           acting_needs?: Json | null;
           acting_profile_id?: string | null;
           checking_actor_id?: string | null;
+          checking_assignment_id?: string | null;
           checking_operation_id?: string | null;
           checking_profile_id?: string | null;
           checking_revision?: number | null;
@@ -8408,6 +8413,7 @@ export type Database = {
           finished_at?: string | null;
           held_count?: number | null;
           id: string;
+          importing_stopped?: string | null;
           kept_count?: number | null;
           kind: string;
           last_plan_revision?: number;
@@ -8435,9 +8441,11 @@ export type Database = {
           written_count?: number;
         };
         Update: {
+          acting_assignment_id?: string | null;
           acting_needs?: Json | null;
           acting_profile_id?: string | null;
           checking_actor_id?: string | null;
+          checking_assignment_id?: string | null;
           checking_operation_id?: string | null;
           checking_profile_id?: string | null;
           checking_revision?: number | null;
@@ -8457,6 +8465,7 @@ export type Database = {
           finished_at?: string | null;
           held_count?: number | null;
           id?: string;
+          importing_stopped?: string | null;
           kept_count?: number | null;
           kind?: string;
           last_plan_revision?: number;
@@ -21190,6 +21199,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      keep_opening_file: {
+        Args: {
+          p_correlation_id: string | null;
+          p_file_id: string | null;
+          p_label: string | null;
+          p_legal_entity_id: string | null;
+          p_shows: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       lift_worker_restriction: {
         Args: {
           p_clear_do_not_publish: boolean | null;
@@ -22351,6 +22371,7 @@ export type Database = {
         Args: { p_ttl_seconds?: number | null };
         Returns: Json;
       };
+      open_opening_file: { Args: { p_file_id: string | null }; Returns: Json };
       open_protected_landing: {
         Args: {
           p_kind: string | null;
@@ -22420,6 +22441,10 @@ export type Database = {
         Returns: Json;
       };
       pending_bank_statement_file: {
+        Args: { p_file_id: string | null };
+        Returns: Json;
+      };
+      pending_opening_file: {
         Args: { p_file_id: string | null };
         Returns: Json;
       };
@@ -23149,6 +23174,14 @@ export type Database = {
         Args: { p_tenant_id: string };
         Returns: Json;
       };
+      read_opening_package: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_preparation: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_operator_domain_onboarding: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -23570,6 +23603,10 @@ export type Database = {
       recurring_event_types: {
         Args: Record<PropertyKey, never>;
         Returns: string[];
+      };
+      recurring_restart_terms: {
+        Args: { p_actor: Json | null; p_group: string | null };
+        Returns: Json;
       };
       redeem_account_claim: {
         Args: { p_tenant_id: string; p_token: string | null };
@@ -25204,6 +25241,14 @@ export type Database = {
           p_byte_size: number | null;
           p_mime_type: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      start_opening_file: {
+        Args: {
+          p_byte_size: number | null;
+          p_content_type: string | null;
+          p_file_name: string | null;
         };
         Returns: Json;
       };

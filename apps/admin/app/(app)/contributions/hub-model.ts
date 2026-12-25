@@ -9,6 +9,7 @@ import {
   sharedGiftMoneyBucket,
   sharedGiftStatus,
   SHARED_NO_FUND_LABEL,
+  SHARED_UNNAMED_WORKER_NAME,
 } from "@asym/api/admin/contribution-shared";
 
 import { isString } from "../_lib/route-guards";
@@ -74,6 +75,21 @@ export function contributionDesignation(contribution: Contribution) {
     label: resolveSharedDesignationLabel(summary),
     detail: goesToWorker ? SHARED_NO_FUND_LABEL : summary.missionaryName,
   };
+}
+
+export function contributionRecipient(
+  contribution: Contribution,
+): string | null {
+  const { fundName, lineCount, missionaryId, missionaryName } =
+    contribution.shared.designationSummary;
+
+  if (lineCount > 1) {
+    return fundName;
+  }
+
+  return missionaryId === null
+    ? missionaryName
+    : missionaryName || SHARED_UNNAMED_WORKER_NAME;
 }
 
 function searchableValues(contribution: Contribution): (string | null)[] {

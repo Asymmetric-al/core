@@ -28,9 +28,7 @@ export type {
   SetConversationPriorityInput,
   SetConversationStatusInput,
   SnoozeConversationInput,
-  SupportConversationCounts,
   SupportConversationFilter,
-  ToggleAutomationRuleInput,
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
 } from "./types";

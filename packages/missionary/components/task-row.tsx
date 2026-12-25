@@ -131,34 +131,34 @@ function getDueDateStatus(dueDate: string | null | undefined) {
 
   if (isPast(date) && !isToday(date)) {
     return {
-      label: "Overdue",
+      label: `Overdue · ${format(date, "MMM d")}`,
       color: "bg-destructive/10 text-destructive border-destructive/20",
     };
   }
 
   if (isToday(date)) {
     return {
-      label: "Due Today",
+      label: "Due today",
       color: "bg-warning/10 text-warning border-warning/20",
     };
   }
 
   if (isTomorrow(date)) {
     return {
-      label: "Tomorrow",
+      label: "Due tomorrow",
       color: "bg-info/10 text-info border-info/20",
     };
   }
 
   if (isThisWeek(date)) {
     return {
-      label: format(date, "EEEE"),
+      label: `Due ${format(date, "EEEE")}`,
       color: "bg-muted text-foreground border-border",
     };
   }
 
   return {
-    label: format(date, "MMM d"),
+    label: `Due ${format(date, "MMM d")}`,
     color: "bg-muted text-foreground border-border",
   };
 }
@@ -300,6 +300,7 @@ function TaskRowMeta({
       {task.reminder_date && !isCompleted && (
         <div className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-info/10 border border-info/20 text-info text-xs font-medium">
           <Bell className="size-3" />
+          <span className="sr-only">Reminder </span>
           {format(makeDisplayDate(task.reminder_date), "MMM d")}
         </div>
       )}

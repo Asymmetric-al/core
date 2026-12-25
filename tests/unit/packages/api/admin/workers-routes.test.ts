@@ -1943,14 +1943,18 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("W1 (fix round of 2869): the legal-entities read answers this organization's entities, id and name only, ordered by name, with no-store, to staff holding Restrict publication; a missionary is refused 403 and nothing is read (red: no read)", async () => {
     const from = vi.fn((table: string, query: [string, string][]) => {
-      if (table !== "legal_entities" || query.length !== 3) {
+      if (table !== "legal_entities" || query.length !== 5) {
         throw new Error("Unexpected legal entities query");
       }
 
-      return Response.json([
-        { id: "00000000-0000-4000-8000-0000000000e1", name: "Give Hope UK" },
-        { id: "00000000-0000-4000-8000-0000000000e2", name: "Give Hope US" },
-      ]);
+      const offset = Number(new URLSearchParams(query).get("offset"));
+
+      return Response.json(
+        [
+          { id: "00000000-0000-4000-8000-0000000000e1", name: "Give Hope UK" },
+          { id: "00000000-0000-4000-8000-0000000000e2", name: "Give Hope US" },
+        ].slice(offset),
+      );
     });
 
     sessionRead = async ({ pathname, searchParams }, request) => {
@@ -1974,11 +1978,18 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         { id: "00000000-0000-4000-8000-0000000000e2", name: "Give Hope US" },
       ],
     });
-    expect(from).toHaveBeenCalledExactlyOnceWith("legal_entities", [
-      ["select", "id,name"],
-      ["tenant_id", `eq.${TENANT}`],
-      ["order", "name.asc,id.asc"],
-    ]);
+    expect(from.mock.calls).toEqual(
+      ["0", "2"].map((offset) => [
+        "legal_entities",
+        [
+          ["select", "id,name"],
+          ["tenant_id", `eq.${TENANT}`],
+          ["order", "name.asc,id.asc"],
+          ["offset", offset],
+          ["limit", "500"],
+        ],
+      ]),
+    );
     from.mockClear();
     selectWorker("missionary");
 
@@ -1988,6 +1999,33 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
     expect(refused.status).toBe(403);
     expect(from).not.toHaveBeenCalled();
+  });
+
+  it("reports the database's own code when a later page of legal entities fails, and answers no partial list", async () => {
+    selectWorker("admin");
+    sessionRead = async ({ searchParams }) =>
+      searchParams.get("offset") === "1"
+        ? Response.json(
+            { code: "57014", message: `canceling ${SECRET}` },
+            { status: 400 },
+          )
+        : Response.json([
+            {
+              id: "00000000-0000-4000-8000-0000000000e1",
+              name: "Give Hope UK",
+            },
+          ]);
+
+    const response = await GET_LEGAL_ENTITIES(
+      get("/api/admin/workers/legal-entities"),
+    );
+
+    expect(response.status).toBe(500);
+    await expect(read(response)).resolves.toEqual({ error: FAILURE });
+    expect(h.captureError).toHaveBeenCalledOnce();
+    const reported = JSON.stringify(h.captureError.mock.calls);
+    expect(reported).toContain("57014");
+    expect(reported).not.toContain(SECRET);
   });
 
   it("checks each invite capability under its own name, so holding one cannot pass for the other", () => {

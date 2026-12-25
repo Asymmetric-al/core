@@ -6,7 +6,7 @@ import { assert, afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 import ts from "typescript";
 import { isString, isNumber } from "../helpers/workflow-values";
-import type { SpawnSyncOptionsWithStringEncoding } from "node:child_process";
+import { spawnFixture } from "./support/spawn-fixture";
 
 // Audit attempts, including unsuccessful or caught writes. This is test
 // instrumentation, not the execution sandbox required for independent review.
@@ -275,7 +275,7 @@ function fixture(consumption: "retained" | "mirror" = "retained") {
   );
 
   for (const role of roles) {
-    const identity = role[0].toUpperCase() + role.slice(1);
+    const identity = role.charAt(0).toUpperCase() + role.slice(1);
     pair(
       `.codex/agents/${role}.toml`,
       `model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\ndeveloper_instructions = "You are ${identity}. Your only role is the assigned task."\n`,
@@ -385,11 +385,7 @@ async function invoke(
 
   const { unavailable, parserFailure, ...optionsOverride } = overrides;
 
-  const execute = (
-    command: string,
-    args: string[],
-    options: SpawnSyncOptionsWithStringEncoding,
-  ) => {
+  const execute = spawnFixture((command, args, options) => {
     audit.processes.push([command, ...args].join(" "));
 
     if (command === unavailable) {
@@ -409,7 +405,7 @@ async function invoke(
       (command === "bun" &&
         args.length === 2 &&
         args[0] === "-e" &&
-        args[1].includes("Bun.YAML.parse"))
+        args[1]?.includes("Bun.YAML.parse"))
     ) {
       if (parserFailure?.command === command) {
         return { status: 1, stdout: "", stderr: parserFailure.stderr };
@@ -441,7 +437,7 @@ async function invoke(
     }
 
     return { status: 0, stdout: versions.get(command), stderr: "" };
-  };
+  });
 
   audit.activeHome = f.activeHome;
   vi.stubEnv("CODEX_HOME", f.activeHome);
@@ -852,7 +848,7 @@ test.each(
   "blocks a suffixed own-role identity for $role with $suffix",
   async ({ role, suffix }) => {
     const f = fixture("mirror");
-    const identity = role[0].toUpperCase() + role.slice(1);
+    const identity = role.charAt(0).toUpperCase() + role.slice(1);
     // Reviewed/consumed bytes match and settings are valid. Only the claimed
     // identity is wrong: a regex word boundary also matches '-' and '/'.
     f.pair(
@@ -881,7 +877,7 @@ test.each(
   "preserves exact own-role instructions for $role with a $delimiter delimiter",
   async ({ role, ending }) => {
     const f = fixture("mirror");
-    const identity = role[0].toUpperCase() + role.slice(1);
+    const identity = role.charAt(0).toUpperCase() + role.slice(1);
     const instructions = `You are ${identity}${ending}`;
     f.pair(
       `.codex/agents/${role}.toml`,

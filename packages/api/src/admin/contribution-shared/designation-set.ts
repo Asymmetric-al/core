@@ -4,6 +4,7 @@ import {
   SHARED_FEE_COVER_FUND_NAME,
 } from "./fund-display";
 
+import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
 import type {
   ContributionDesignationLine,
   ContributionDesignationSet,
@@ -266,6 +267,20 @@ export function buildContributionDesignationSet(
     reconcilesToGiftAmount,
     issues,
   };
+}
+
+export function namePostedDesignationLines(
+  set: ContributionDesignationSet,
+  postedLines: readonly LineBasedGiftLine[] | undefined,
+): void {
+  for (const [index, posted] of (postedLines ?? []).entries()) {
+    const line = set.lines[index];
+
+    if (line) {
+      line.fundName = posted.fund_name ?? line.fundName;
+      line.missionaryName = posted.worker_public_name;
+    }
+  }
 }
 
 /**

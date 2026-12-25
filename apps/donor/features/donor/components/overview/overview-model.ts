@@ -82,6 +82,15 @@ function continues(gift: DonorCommitmentRow) {
   return gift.status === "active" || gift.status === "past_due";
 }
 
+const ENDED = new Set<DonorCommitmentRow["status"]>([
+  "cancelled",
+  "not_started",
+]);
+
+export function hasLiveMonthlyGift(gifts: DonorCommitmentRow[] = []) {
+  return gifts.some((gift) => !ENDED.has(gift.status));
+}
+
 type CardFace = {
   brand: string | null;
   last4: string | null;

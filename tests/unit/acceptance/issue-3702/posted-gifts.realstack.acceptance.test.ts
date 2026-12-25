@@ -47,6 +47,7 @@ import {
   linesFor,
   postedFor,
   released,
+  OPENINGS_MIGRATION,
   sqlOf,
 } from "./posted-gifts-harness";
 
@@ -605,6 +606,8 @@ describe.skipIf(!ADMIN_URL)(
     describe("the migration", () => {
       const up = sqlOf(POSTING_MIGRATION);
       const down = sqlOf(`rollback_${POSTING_MIGRATION}`);
+      const openingsAgain = sqlOf(OPENINGS_MIGRATION);
+      const openingsUndone = sqlOf(`rollback_${OPENINGS_MIGRATION}`);
       const later = sqlOf(CORRECTION_MIGRATION);
       const laterUndone = sqlOf(`rollback_${CORRECTION_MIGRATION}`);
 
@@ -640,6 +643,7 @@ describe.skipIf(!ADMIN_URL)(
       it("goes back and forward while no release exists", () =>
         inTx(db, async () => {
           const now = await definitions();
+          await db.query(openingsUndone);
           await db.query(laterUndone);
           await db.query(down);
           const before = JSON.stringify(await definitions());
@@ -649,6 +653,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           await db.query(up);
           await db.query(later);
+          await db.query(openingsAgain);
           await expect(definitions()).resolves.toEqual(now);
           const org = await keptBooks(db);
           const gift = await giftIn(db, org, -1);
@@ -667,6 +672,7 @@ describe.skipIf(!ADMIN_URL)(
             code: "23514",
           });
           await db.query("ROLLBACK TO SAVEPOINT newest");
+          await db.query(openingsUndone);
           await db.query(laterUndone);
           await db.query(down);
           const earlier = await keptBooks(db);

@@ -22,9 +22,19 @@ function Guard() {
   return <FragmentHistory />;
 }
 
+let quietTurns = 0;
+
+window.addEventListener(
+  "popstate",
+  () => {
+    quietTurns = 0;
+  },
+  true,
+);
+
 const settle = () =>
   act(async () => {
-    for (let turn = 0; turn < 40; turn += 1) {
+    for (quietTurns = 0; quietTurns < 40; quietTurns += 1) {
       await new Promise((resolve) => {
         setTimeout(resolve, 5);
       });

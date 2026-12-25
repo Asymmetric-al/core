@@ -42,6 +42,7 @@ const EXPECTED_RUNS_ON = {
   "test-e2e": "ubuntu-latest",
   "e2e-smoke-gate": "ubuntu-slim",
   "instant-nav": "ubuntu-latest",
+  "tenant-address-production": "ubuntu-latest",
   "integration-gate": "ubuntu-slim",
   "e2e-gate": "ubuntu-latest",
 } satisfies Record<string, RunsOnExpectation>;
@@ -199,7 +200,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
   });
 
   describe("(e) hosted gates fail closed when heavy needs skipped on fork", () => {
-    it("e2e-smoke-gate runs whenever the long tests do and needs all five database jobs, smoke and browser smoke", () => {
+    it("e2e-smoke-gate runs whenever the long tests do and needs all six database jobs, smoke and browser smoke", () => {
       expect(
         isQueueGateExpression(ifExpression(jobFor("e2e-smoke-gate"))),
       ).toBe(true);

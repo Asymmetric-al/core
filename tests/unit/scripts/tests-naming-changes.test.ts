@@ -26,6 +26,7 @@ import {
   readWorkspaces,
   ROOT_VITEST_INCLUDE,
   searchFor,
+  BROWSER_SPEC_GUARDS,
   SOURCE_GUARDS,
   vitestCommand,
 } from "../../../scripts/verify/tests-naming-changes.mjs";
@@ -200,10 +201,47 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     ).toEqual([]);
   });
 
+  it("adds the tests that scan every browser spec when a file under tests/e2e changes, and only then", () => {
+    const testFiles = [...BROWSER_SPEC_GUARDS, ...SOURCE_GUARDS];
+
+    const search = (changed: string[]) =>
+      findTests({
+        changed,
+        tracked: TRACKED,
+        testFiles,
+        read: () => "scan();",
+      });
+
+    for (const file of [
+      "tests/e2e/a-new-journey.spec.ts",
+      "tests/e2e/helpers/a-new-helper.ts",
+    ]) {
+      expect(search([file]).files, file).toEqual([...BROWSER_SPEC_GUARDS]);
+    }
+
+    for (const file of ["docs/ci.md", "tests/e2e/README.md"]) {
+      expect(search([file]).files, file).toEqual([]);
+    }
+  });
+
+  it("lists the tests that failed in the merge queue on 24 and 25 December 2026 for a change they do not name (AL-3450)", () => {
+    expect(SOURCE_GUARDS).toEqual(
+      expect.arrayContaining([
+        "tests/unit/acceptance/issue-2303/frozen-tables.acceptance.test.ts",
+        "tests/unit/acceptance/issue-2676/money-embeds.realstack.acceptance.test.ts",
+        "tests/unit/eve-app-entry-points.test.ts",
+        "tests/unit/packages/api/shared/error-response-hygiene.test.ts",
+      ]),
+    );
+    expect(BROWSER_SPEC_GUARDS).toEqual([
+      "tests/unit/e2e/e2e-flake-guards.test.ts",
+    ]);
+  });
+
   it("names source guards that exist and that the root Vitest configuration runs", () => {
     expect(SOURCE_GUARDS.length).toBeGreaterThan(0);
 
-    for (const guard of SOURCE_GUARDS) {
+    for (const guard of [...SOURCE_GUARDS, ...BROWSER_SPEC_GUARDS]) {
       expect(existsSync(guard), guard).toBe(true);
       expect(inRootVitest(guard), guard).toBe(true);
     }

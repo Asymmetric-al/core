@@ -10,3 +10,11 @@ export function useTaskCounts() {
 export function usePendingFollowRequestCount() {
   return { data: 0 };
 }
+
+export function useTaskRecovery() {
+  return null;
+}
+
+export function useResourcesOffered() {
+  return false;
+}

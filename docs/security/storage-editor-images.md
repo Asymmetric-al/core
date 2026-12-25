@@ -140,13 +140,13 @@ kept if the migration runs again. `ALL` is revoked from `PUBLIC`, `anon`,
 
 ## Pre-deploy listing
 
-Only after the owner's go-ahead, the factory runs a read-only listing of
-`document-uploads` objects outside the layout, not one of the four types, or
+Only after the owner's go-ahead, the Samson workflow runs a read-only listing
+of `document-uploads` objects outside the layout, not one of the four types, or
 over 5242880 bytes; the bucket's current limits and policy list, flagging any
 policy on this bucket that is not in the migrations (that goes back for
 security sign-off before apply); and counts and row ids of care rows whose
-content embeds this bucket's URLs. The result goes in the factory handoff
-note, not the repository. Nothing is moved, deleted or rewritten.
+content embeds this bucket's URLs. The result goes in Samson's handoff note,
+not the repository. Nothing is moved, deleted or rewritten.
 
 ## Deploy
 
