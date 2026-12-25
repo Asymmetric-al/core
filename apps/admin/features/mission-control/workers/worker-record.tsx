@@ -41,6 +41,7 @@ const BACK_LABELS: Record<WorkerView, string> = {
   all: "Workers",
   unreviewed: "Unreviewed workers",
   alias: "Workers who need a different alias",
+  funds: "Funds that show a worker’s withheld name",
 };
 
 function BackToWorkers() {

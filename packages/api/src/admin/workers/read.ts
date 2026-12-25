@@ -11,7 +11,11 @@ import {
   workersFailure,
 } from "./contract";
 import type { RpcError } from "./contract";
-import { aliasWarningRowsSchema, legalEntitySchema } from "./envelopes";
+import {
+  aliasWarningRowsSchema,
+  fundNameRowsSchema,
+  legalEntitySchema,
+} from "./envelopes";
 import { readAllPages } from "../../shared/read-all-pages";
 import { withOperation } from "../../shared/with-operation";
 import { withNoStore } from "../sites/contract";
@@ -80,6 +84,47 @@ export const GET_ALIAS_WARNINGS = withNoStore(
         warnings: read.map((row) => ({
           assignmentId: row.assignment_id,
           sources: row.sources,
+        })),
+      });
+    },
+    { capability: WORKERS_CAPABILITY },
+  ),
+);
+
+export const GET_FUND_NAMES = withNoStore(
+  withOperation(
+    async ({ sessionClient, requestId }) => {
+      const client = rpcClient(sessionClient);
+      let failed: RpcError | null = null;
+
+      const read = await readAllPages(async (from, to) => {
+        const page = await client
+          .rpc("fund_names_to_review", {})
+          .order("fund_id")
+          .range(from, to);
+
+        failed = page.error;
+        const rows = fundNameRowsSchema.safeParse(page.data);
+
+        return rows.success
+          ? { data: rows.data, error: null }
+          : { data: null, error: { message: "fund_names_to_review page" } };
+      }).catch(() => null);
+
+      if (read === null) {
+        return await refusal("fundNames", failed ?? {}, requestId);
+      }
+
+      return NextResponse.json({
+        funds: read.map((row) => ({
+          id: row.fund_id,
+          name: row.fund_name,
+          code: row.fund_code,
+          visibility: row.public_visibility,
+          isActive: row.is_active,
+          inName: row.in_name,
+          inPublicNote: row.in_public_note,
+          assignmentIds: row.assignment_ids,
         })),
       });
     },

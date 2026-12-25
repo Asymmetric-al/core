@@ -803,6 +803,8 @@ const NOT_CALLED = {
     "lists the funds a correction can move a gift to, by stored name, for staff who request or apply corrections",
   "tenant_guard.reveal_worker_identity(uuid,uuid,text)":
     "returns a legal name on purpose, to staff holding safety.restrict_publication who give a reason, and records it",
+  "public.fund_names_to_review()":
+    "lists organization funds whose typed name or note holds a withheld name, on purpose, to staff holding safety.restrict_publication; issue-2671/fund-names.realstack covers it",
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
 } satisfies Record<string, string>;

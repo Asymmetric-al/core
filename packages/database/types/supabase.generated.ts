@@ -20792,6 +20792,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      fund_names_to_review: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          assignment_ids: string[];
+          fund_code: string;
+          fund_id: string;
+          fund_name: string;
+          in_name: boolean;
+          in_public_note: boolean;
+          is_active: boolean;
+          public_visibility: string;
+        }[];
+      };
       get_user_post_interactions: {
         Args: { p_post_ids: string[] | null; p_user_id: string | null };
         Returns: {
