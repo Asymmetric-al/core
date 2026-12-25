@@ -503,7 +503,7 @@ describe("workflow summary notification overrides", () => {
           async () =>
             Response.json([
               ...runs.map(([id, hour, runState]) => run(id, hour, runState)),
-              { ...run("other", 1, "processing"), subject_id: otherId },
+              { ...run("other", 2, "processing"), subject_id: otherId },
               run("first", 1, state),
             ]),
         ),
