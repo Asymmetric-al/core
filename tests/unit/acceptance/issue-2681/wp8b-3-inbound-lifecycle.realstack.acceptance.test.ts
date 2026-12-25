@@ -1035,7 +1035,7 @@ describe.skipIf(!ADMIN_URL)(
         await humanContext(db, await caller(db, owner, "staff")),
       );
 
-      const request = async () => {
+      const claim = async () => {
         const { data, error } = await session.rpc(
           "support_request_inbound_retry",
           {
@@ -1046,11 +1046,19 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(error).toBeNull();
-        const answer = readRow(data);
-        await db.query(
+
+        return readRow(data);
+      };
+
+      const release = (claimId: unknown) =>
+        db.query(
           "UPDATE public.workflow_work_claims SET status = 'released', released_at = now() WHERE id = $1",
-          [answer.claim_id],
+          [claimId],
         );
+
+      const request = async () => {
+        const answer = await claim();
+        await release(answer.claim_id);
 
         return answer;
       };
@@ -1075,7 +1083,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0],
         );
 
-      return { mail, request, requested, attachments };
+      return { mail, claim, release, request, requested, attachments };
     };
 
     const setDispatch = (id: string, state: string) =>
@@ -1149,34 +1157,67 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it(
-      "keeps a retry available when the scan stops between its two writes",
+      "ends the email on the next scan when a scan stops after its retry is dead",
       tracked(async () => {
         const { requested, attachments } = await attachmentRetries(active);
         const undelivered = await requested();
         await setDispatch(undelivered, "failed");
         await db.query(
-          `CREATE FUNCTION public.refuse_dead_letter() RETURNS trigger LANGUAGE plpgsql AS $$
+          `CREATE FUNCTION public.refuse_retry_end() RETURNS trigger LANGUAGE plpgsql AS $$
              BEGIN RAISE EXCEPTION 'connection lost'; END $$;
-           CREATE TRIGGER refuse_dead_letter BEFORE UPDATE ON public.workflow_dispatch_requests
-             FOR EACH ROW WHEN (NEW.status = 'dead_letter') EXECUTE FUNCTION public.refuse_dead_letter()`,
+           CREATE TRIGGER refuse_retry_end BEFORE UPDATE ON public.email_inbound_messages
+             FOR EACH ROW WHEN (NEW.attachment_retrieval_status = 'failed') EXECUTE FUNCTION public.refuse_retry_end()`,
         );
 
         try {
           await expect(scan()).rejects.toThrow("workflow_recovery_run_failed");
           expect(transportFailures.splice(0)).toHaveLength(1);
         } finally {
-          await db.query("DROP FUNCTION public.refuse_dead_letter() CASCADE");
+          await db.query("DROP FUNCTION public.refuse_retry_end() CASCADE");
         }
 
-        await expect(dispatchStatus(undelivered)).resolves.toBe("failed");
-        const next = await requested();
-        await scan();
         await expect(dispatchStatus(undelivered)).resolves.toBe("dead_letter");
         await expect(attachments()).resolves.toEqual({
           status: "retrying",
+          attempts: 1,
+        });
+        await scan();
+        await expect(attachments()).resolves.toEqual({
+          status: "failed",
           attempts: 2,
         });
-        await expect(dispatchStatus(next)).resolves.toBe("dispatched");
+        await expect(requested()).resolves.not.toBe(undelivered);
+      }),
+    );
+
+    it(
+      "waits for a staff handoff of an exhausted retry to finish before ending it",
+      tracked(async () => {
+        const { requested, claim, release, attachments } =
+          await attachmentRetries(active);
+
+        const undelivered = await requested();
+        await setDispatch(undelivered, "failed");
+        const handoff = await claim();
+        expect(handoff).toMatchObject({
+          status: "retry_dispatched",
+          reused: true,
+        });
+
+        await scan();
+        await expect(dispatchStatus(undelivered)).resolves.toBe("failed");
+        await expect(attachments()).resolves.toEqual({
+          status: "retrying",
+          attempts: 1,
+        });
+
+        await release(handoff.claim_id);
+        await scan();
+        await expect(dispatchStatus(undelivered)).resolves.toBe("dead_letter");
+        await expect(attachments()).resolves.toEqual({
+          status: "failed",
+          attempts: 2,
+        });
       }),
     );
 
@@ -1321,6 +1362,57 @@ describe.skipIf(!ADMIN_URL)(
             "DELETE FROM public.support_inbound_routes WHERE tenant_id = $1",
             [active],
           );
+        }
+      }),
+    );
+
+    it(
+      "shows a failed routing dispatch as completed in staff summaries when its own replay delivers the email but loses the reply",
+      tracked(async () => {
+        const { mail, router } = await routable(active);
+        await webhook(mail);
+        const original = requiredFixture(sent()[0]);
+        const first = requiredFixture(original.dispatchRequestId);
+        const { states } = await staffSummaries(mail.id);
+
+        const record = () =>
+          recordInboundProcessingFailure(
+            dispatchClient(client),
+            {
+              tenantId: active,
+              inboundEmailRowId: mail.id,
+              dispatchRequestId: first,
+            },
+            "inbound_routing_failed",
+          );
+
+        try {
+          await failRouting(original);
+          await record();
+          await expect(states()).resolves.toEqual({
+            [first]: ["failed", "inbound_routing_failed"],
+          });
+
+          wire.route.mockImplementationOnce(async (message) => {
+            await router.routeInboundToSupportHub(message);
+            throw new Error("inbound_route_reply_invalid");
+          });
+          expect((await work(original)).error).toMatchObject({
+            message: "inbound_routing_failed",
+          });
+          await record();
+
+          const marker = await db.query(
+            "SELECT routing_failure_dispatch_id AS id FROM public.email_inbound_messages WHERE id = $1",
+            [mail.id],
+          );
+
+          expect(marker.rows).toEqual([{ id: null }]);
+          await expect(states()).resolves.toEqual({
+            [first]: ["completed", null],
+          });
+        } finally {
+          await clearSupport(active);
         }
       }),
     );

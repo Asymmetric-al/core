@@ -185,6 +185,8 @@ export function dispatchTransport(
           query.limit(Number.parseInt(value, 10));
         } else if (value.startsWith("eq.")) {
           query.eq(field, value.slice(3));
+        } else if (value.startsWith("gt.")) {
+          query.gt(field, value.slice(3));
         } else if (value.startsWith("neq.")) {
           query.neq(field, value.slice(4));
         } else if (value.startsWith("lte.")) {

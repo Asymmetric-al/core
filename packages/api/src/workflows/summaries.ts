@@ -102,28 +102,28 @@ export function projectInboundRoutingFailure(
     lastErrorCode: "inbound_routing_failed",
   };
 
-  if (
+  const failedRouting =
     inbound.failedDispatches.get(summary.subjectId) ===
-    summary.dispatchRequestId
-  ) {
-    const state = UNFINISHED_STATES.has(summary.state)
-      ? inbound.outcomes.get(summary.subjectId)
-      : summary.state;
+      summary.dispatchRequestId ||
+    inbound.failedRuns.get(summary.dispatchRequestId) === summary.subjectId;
 
-    if (state !== "completed" && state !== "action_required") {
-      return failed;
-    }
-
-    const settledAt = inbound.settledAt[state].get(summary.subjectId);
-
-    return settledByLaterRun(summary, runs, settledAt)
-      ? failed
-      : { ...summary, state };
+  if (!failedRouting) {
+    return summary;
   }
 
-  return inbound.failedRuns.get(summary.dispatchRequestId) === summary.subjectId
+  const state = UNFINISHED_STATES.has(summary.state)
+    ? inbound.outcomes.get(summary.subjectId)
+    : summary.state;
+
+  if (state !== "completed" && state !== "action_required") {
+    return failed;
+  }
+
+  const settledAt = inbound.settledAt[state].get(summary.subjectId);
+
+  return settledByLaterRun(summary, runs, settledAt)
     ? failed
-    : summary;
+    : { ...summary, state };
 }
 
 const routingFailureAuditSchema = z.object({

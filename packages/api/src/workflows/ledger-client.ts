@@ -160,14 +160,22 @@ interface InboxScan {
   };
 }
 
+type RetryingEmail = ScanRows<
+  Messages,
+  "id" | "tenant_id" | "attachment_retrieval_attempts"
+>;
+
+interface RetryPage extends Query<RetryingEmail[]> {
+  gt: (column: "id", value: string) => RetryPage;
+}
+
 interface RetryScan {
   eq: (
     column: "attachment_retrieval_status",
     value: "retrying",
-  ) => Ordered<
-    ScanRows<Messages, "id" | "tenant_id" | "attachment_retrieval_attempts">,
-    "created_at" | "id"
-  >;
+  ) => {
+    order: (column: "id") => { limit: (count: number) => RetryPage };
+  };
 }
 
 interface SettingsScan {

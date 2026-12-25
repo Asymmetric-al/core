@@ -588,7 +588,7 @@
   "packages/api/src/workflows/inngest/client.ts": 1,
   "packages/api/src/workflows/ledger.ts": 7,
   "packages/api/src/workflows/notification-policy.ts": 8,
-  "packages/api/src/workflows/recovery.ts": 4,
+  "packages/api/src/workflows/recovery.ts": 2,
   "packages/api/src/workflows/serve.ts": 1,
   "packages/api/src/workflows/summaries.ts": 4,
   "packages/api/tests/unit/cms-public-boundary.test.ts": 6,

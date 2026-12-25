@@ -66,6 +66,10 @@ export type Request = {
   rival?: { refusals: number; parks: boolean; under?: Under[] };
 };
 
+export type RetryFault = "list" | "lookup" | "claim" | "end";
+
+export type RetryArrival = "exhausted" | "stranded" | "held" | "delivered";
+
 export type Scan = {
   rivalDeliveryTenant?: number;
   when: "current" | "due";
@@ -81,6 +85,8 @@ export type Scan = {
   messages?: number;
   deferred?: number;
   inboxFault?: InboxFault;
+  retries?: RetryArrival[];
+  retryFault?: RetryFault;
 };
 
 export type Command = Request | Scan;

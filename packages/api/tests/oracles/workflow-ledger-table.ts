@@ -37,6 +37,12 @@ export type InboxMessage = {
   initial_dispatch_request_id: string | null;
 };
 
+export type RetryingEmail = {
+  id: string;
+  tenant_id: string;
+  attachment_retrieval_attempts: number;
+};
+
 export type DeferredInbox = {
   id: string;
   tenant_id: string;
@@ -67,6 +73,7 @@ type AuxQuery<Row, Single> = Promise<Result<Row[]>> & {
     value: unknown,
   ) => AuxQuery<Row, Single>;
   lte: (field: string, value: unknown) => AuxQuery<Row, Single>;
+  gt: (field: string, value: unknown) => AuxQuery<Row, Single>;
   order: (field: string, options?: Fields) => AuxQuery<Row, Single>;
   limit: (count: number) => AuxQuery<Row, Single>;
   maybeSingle: () => Promise<Result<Single>>;
@@ -109,6 +116,11 @@ function auxQuery<Row, Single>(
       is: () => query,
       not: () => query,
       lte: () => query,
+      gt: (field: string, value: unknown) => {
+        eqFilters.set(`${field}>`, value);
+
+        return query;
+      },
       order: () => query,
       limit: (value: number) => {
         count = value;
@@ -185,6 +197,15 @@ const releaseArgs = z.object({
   p_status: z.enum(["released", "expired"]).optional(),
 });
 
+const retryEndArgs = z.strictObject({
+  p_expected_tenant_id: uuidText,
+  p_inbound_email_id: uuidText,
+  p_status: z.literal("failed"),
+  p_attempts: z.number().int(),
+  p_count: z.null(),
+  p_error: z.string().min(1),
+});
+
 const refusedArgument = (message: string): Result => ({
   data: null,
   error: { code: "22023", message },
@@ -197,6 +218,7 @@ export class WorkflowLedgerTable {
   readonly failedReleaseTenants = new Set<string>();
   readonly claimsTakenOver = new Set<string>();
   readonly claims = new Map<string, string>();
+  readonly staffClaims = new Set<string>();
   held: string | null = null;
   now = "";
   fault?: Operation;
@@ -209,8 +231,10 @@ export class WorkflowLedgerTable {
     args: Commands["mail_inbound_store"]["Args"],
   ) => PromiseLike<PostgrestSingleResponse<Json>>;
   readonly inbox: InboxMessage[] = [];
+  readonly retrying: RetryingEmail[] = [];
   readonly endedRetries: Fields[] = [];
   retryEndFails = false;
+  retryClaimFails = false;
   retryScanFault: "emails" | "dispatches" | null = null;
   private retryLookupFails = false;
   readonly deferredInboxes: DeferredInbox[] = [];
@@ -287,7 +311,11 @@ export class WorkflowLedgerTable {
           this.writes.push(structuredClone(patch));
         }
 
-        if (patch.status === "dead_letter" && this.omitDeadLetterCount) {
+        if (
+          patch.status === "dead_letter" &&
+          options?.count === "exact" &&
+          this.omitDeadLetterCount
+        ) {
           this.failureOperation = "deadLetter";
 
           return { data: null, error: null, count: null };
@@ -505,6 +533,31 @@ export class WorkflowLedgerTable {
 
     return structuredClone(row);
   }
+  receiveRetry(
+    email: RetryingEmail,
+    attempts: number,
+    dead: boolean,
+    due: string,
+  ) {
+    const row = this.candidate({
+      tenant_id: email.tenant_id,
+      idempotency_key: `inbound-email-retry/${email.id}/attachments/attempt-${email.attachment_retrieval_attempts}`,
+      product_area: "email",
+      workflow_name: INBOUND_EVENT,
+      subject_type: "email_inbound_message",
+      subject_id: email.id,
+      context: { retryKind: "attachments" },
+      dispatch_attempts: attempts,
+      status: dead ? "dead_letter" : "failed",
+      dead_letter_at: dead ? this.now : null,
+      next_attempt_at: due,
+    });
+
+    this.rows.push(row);
+    this.retrying.push(email);
+
+    return row;
+  }
   private recordOutcome(args: Fields): Result<Json> {
     only(Object.keys(args), outcomeArguments);
     const sent = outcomeArguments.filter((name) => args[name] !== undefined);
@@ -704,7 +757,18 @@ export class WorkflowLedgerTable {
 
       const subject = [tenant, subjectType, subjectId].join("/");
 
-      if (subject === this.held || this.claims.has(subject)) {
+      if (
+        this.retryClaimFails &&
+        subjectType === "inbound_email_attachments_retry"
+      ) {
+        return { data: null, error: { message: "scripted retry failure" } };
+      }
+
+      if (
+        subject === this.held ||
+        this.staffClaims.has(subject) ||
+        this.claims.has(subject)
+      ) {
         return { data: { acquired: false, tenant_id: tenant }, error: null };
       }
 
@@ -769,7 +833,22 @@ export class WorkflowLedgerTable {
       return { data: null, error: { message: "scripted retry failure" } };
     }
 
+    if (!retryEndArgs.safeParse(args).success) {
+      return refusedArgument("The attachment outcome is not valid.");
+    }
+
     this.endedRetries.push(args);
+
+    const ended = this.retrying.findIndex(
+      (email) =>
+        email.id === args.p_inbound_email_id &&
+        email.tenant_id === args.p_expected_tenant_id &&
+        email.attachment_retrieval_attempts + 1 === args.p_attempts,
+    );
+
+    if (ended !== -1) {
+      this.retrying.splice(ended, 1);
+    }
 
     return { data: { status: "failed", updated: true }, error: null };
   }
@@ -778,24 +857,22 @@ export class WorkflowLedgerTable {
       ? { data: null, error: { message: "scripted inbox failure" } }
       : null;
   }
-  private retryScan() {
+  private retryScan(count: number, afterId: unknown) {
+    const after = uuidText.optional().parse(afterId);
+
     if (this.retryScanFault === "emails") {
       return { data: null, error: { message: "scripted retry failure" } };
     }
 
-    this.retryLookupFails = this.retryScanFault === "dispatches";
+    this.retryLookupFails =
+      this.retryScanFault === "dispatches" && this.retrying.length > 0;
 
     return {
-      data: this.retryLookupFails
-        ? [
-            {
-              id: "99999999-9999-4999-8999-999999999999",
-              tenant_id: "99999999-9999-4999-8999-999999999999",
-              resend_email_id: "provider-1",
-              attachment_retrieval_attempts: 1,
-            },
-          ]
-        : [],
+      data: this.retrying
+        .filter((email) => after === undefined || email.id > after)
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
+        .slice(0, count)
+        .map((email) => ({ ...email, resend_email_id: "provider-1" })),
       error: null,
     };
   }
@@ -803,7 +880,7 @@ export class WorkflowLedgerTable {
     return auxQuery(
       (count, eqFilters) => {
         if (eqFilters.get("attachment_retrieval_status") === "retrying") {
-          return this.retryScan();
+          return this.retryScan(count, eqFilters.get("id>"));
         }
 
         return (

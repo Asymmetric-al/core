@@ -130,6 +130,8 @@ function readCalls(params: URLSearchParams): Call[] {
       calls.push(["limit", Number(value)]);
     } else if (value.startsWith("eq.")) {
       calls.push(["eq", field, value.slice(3)]);
+    } else if (value.startsWith("gt.")) {
+      calls.push(["gt", field, value.slice(3)]);
     } else if (value.startsWith("neq.") || value.startsWith("lte.")) {
       calls.push([value.slice(0, 3), field, value.slice(4)]);
     } else if (value.startsWith("in.(")) {
@@ -214,7 +216,9 @@ function createScanClientMock(options: ScanClientOptions) {
       if (searchParams.get("attachment_retrieval_status") === "eq.retrying") {
         return options.retryScanFails === "emails"
           ? Response.json({ message: "inbox unavailable" }, { status: 400 })
-          : Response.json(options.retryingEmails ?? []);
+          : Response.json(
+              searchParams.has("id") ? [] : (options.retryingEmails ?? []),
+            );
       }
 
       if (table === "email_inbound_messages" && options.inboxReadFails) {
