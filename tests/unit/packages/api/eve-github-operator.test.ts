@@ -38,14 +38,17 @@ function input(
   };
 }
 
-function governance(releaseEnabled = true): EveGovernanceSnapshot {
+function governance(
+  releaseEnabled = true,
+  activeRunsPaused = false,
+): EveGovernanceSnapshot {
   return {
     source: "persisted",
     releaseEnabled,
     emergencyOff: false,
     killSwitchState: {
       all_automation: false,
-      active_runs: false,
+      active_runs: activeRunsPaused,
       github_actions: false,
       production_writes: false,
       sandbox_networking: false,
@@ -416,4 +419,93 @@ describe("Eve GitHub operator control", () => {
     expect(consultPolicy).not.toHaveBeenCalled();
     expect(performOperation).not.toHaveBeenCalled();
   });
+
+  it("takes no policy or GitHub action once active runs are paused", async () => {
+    const consultPolicy = vi.fn(async () => ({
+      actionId: "engineering.github_operation.write",
+      decision: "allow" as const,
+      reason: "operational_policy_allowed" as const,
+      trustZone: "engineering" as const,
+      writeClass: "operational" as const,
+    }));
+
+    const performOperation = vi.fn(async () => ({ resourceId: "431" }));
+
+    const result = await executeEveGithubOperation(
+      input({
+        operation: "create_issue",
+        title: "Safe issue",
+        body: "Safe engineering issue body.",
+      }),
+      {
+        auditStore: { append: async () => undefined },
+        consultPolicy,
+        governanceStore: {
+          loadSnapshot: async () => governance(true, true),
+          recordDecision: async () => undefined,
+        },
+        performOperation,
+      },
+    );
+
+    expect(result).toMatchObject({
+      executed: false,
+      reason: "kill_switch_active",
+    });
+    expect(consultPolicy).not.toHaveBeenCalled();
+    expect(performOperation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["is stored", async () => undefined],
+    [
+      "cannot be stored",
+      async () => {
+        throw new Error("audit store unavailable");
+      },
+    ],
+  ])(
+    "returns a kernel refusal unchanged when its audit event %s",
+    async (_, write) => {
+      const append =
+        vi.fn<(record: EveAuditEventRecord) => Promise<void>>(write);
+
+      const result = await executeEveGithubOperation(
+        input({
+          operation: "create_issue",
+          title: "Safe issue",
+          body: "Safe engineering issue body.",
+        }),
+        {
+          auditStore: { append },
+          consultPolicy: vi.fn(async () => allow),
+          governanceStore: {
+            loadSnapshot: async () => governance(true, true),
+            recordDecision: async () => undefined,
+          },
+          performOperation: vi.fn(async () => ({ resourceId: "431" })),
+        },
+      );
+
+      expect(result).toEqual({
+        executed: false,
+        operation: "create_issue",
+        reason: "kill_switch_active",
+      });
+      expect(append.mock.calls).toMatchObject([
+        [
+          {
+            action: "github.operator.create_issue",
+            policyId: "eve-governance-kernel",
+            policyStatus: "blocked",
+            result: "blocked",
+            tenantId: identity.tenantId,
+          },
+        ],
+      ]);
+      expect(append.mock.calls[0]?.[0].decisionSummary).toContain(
+        "kill_switch_active",
+      );
+    },
+  );
 });

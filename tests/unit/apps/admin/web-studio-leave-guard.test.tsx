@@ -312,7 +312,7 @@ describe("FR-179: Back and Forward ask the same question", () => {
 
   afterEach(() => window.removeEventListener("popstate", hear));
 
-  async function traverse(steps: number) {
+  async function traverse(steps: number, settle = () => pass(300)) {
     window.history.go(steps);
 
     for (let turn = 0; turn < 8; turn += 1) {
@@ -321,7 +321,7 @@ describe("FR-179: Back and Forward ask the same question", () => {
       });
     }
 
-    await pass(300);
+    await settle();
   }
 
   async function openBetweenTwoPages(
@@ -579,4 +579,99 @@ describe("FR-179: Back and Forward ask the same question", () => {
       expect(heardByTheRouter.at(-1)).toBe(LIST);
     },
   );
+
+  it.each([
+    ["a menu", "navigation", "label"],
+    ["an image", "media", "alt"],
+  ] as const)(
+    "leaves one question open when Back follows a link on %s, and it answers for Back",
+    async (_name, collection, name) => {
+      await openBetweenTwoPages({ collection });
+      type(name, "One");
+      await pass(100);
+
+      await followLink();
+      expect(leaveButtons()).toHaveLength(1);
+
+      await traverse(-1);
+      expect(leaveButtons()).toHaveLength(1);
+
+      await answer("Stay on this page");
+      expect(leaveButtons()).toHaveLength(0);
+      expect(field(name).value).toBe("One");
+      expect(heardByTheRouter).toEqual([]);
+      expect(pushed()).toEqual([]);
+
+      await followLink();
+      await traverse(-1);
+      await answer("Leave anyway");
+      expect(leaveButtons()).toHaveLength(0);
+      expect(heardByTheRouter).toEqual([LIST]);
+      expect(pushed()).toEqual([]);
+    },
+  );
+
+  it("keeps the focus in the question that is left, though Payload hands it back to the link a moment after closing its own", async () => {
+    await openBetweenTwoPages({ collection: "navigation" });
+    type("label", "One");
+    await pass(100);
+    await followLink();
+
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => {
+      queueMicrotask(() => draw(performance.now()));
+
+      return 1;
+    });
+
+    for (const time of ["first", "second"]) {
+      if (time === "second") {
+        await answer("Stay on this page");
+        await followLink();
+      }
+
+      const closing = new MutationObserver(() => {
+        closing.disconnect();
+        setTimeout(() => screen.getByText("Another page").focus(), 0);
+      });
+
+      for (const payloadQuestion of document.querySelectorAll("dialog")) {
+        closing.observe(payloadQuestion, { attributeFilter: ["class"] });
+      }
+
+      await traverse(-1, async () => {
+        for (let waited = 0; waited < 300; waited += 5) {
+          await pass(5);
+        }
+      });
+      expect(
+        screen.getByRole("alertdialog").contains(document.activeElement),
+        time,
+      ).toBe(true);
+    }
+  });
+
+  it.each([
+    ["within 30 seconds", 29_000, false],
+    ["no longer after 30 seconds", 30_000, true],
+  ])(
+    "lets Next's load after an agreed Back go without the browser's own question %s",
+    async (_name, waited, isAsked) => {
+      await agreeToBack();
+      network.otherwise = failed(503);
+      await pass(waited);
+      navigate();
+      expect(asksBeforeUnload()).toBe(isAsked);
+    },
+  );
+
+  it("asks through the browser again once the last unsaved text was stored after an agreed Back", async () => {
+    await agreeToBack();
+    await pass(3000);
+    expect(network.saves).toHaveLength(1);
+
+    type("title", "Two");
+    await pass(100);
+    navigate();
+    expect(asksBeforeUnload()).toBe(true);
+  });
 });
