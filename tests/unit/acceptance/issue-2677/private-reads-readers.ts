@@ -639,6 +639,13 @@ export const CHANGES_SOMETHING = {
   delete_media_asset: UPLOAD,
   invite_worker: "invites a worker",
   issue_import_upload: UPLOAD,
+  start_data_import_upload: UPLOAD,
+  record_data_import_upload_part: UPLOAD,
+  finish_data_import_upload: UPLOAD,
+  cancel_data_import_upload: UPLOAD,
+  confirm_data_import_file_encoding:
+    "keeps a person's answer that the letters of an import's file are right",
+  request_data_import_file_read: "asks for an import's file to be read again",
   pause_recurring_gift: RECURRING,
   pin_organization_fund: FUND,
   platform_eve_retention_claim_artifact: REPLAY,

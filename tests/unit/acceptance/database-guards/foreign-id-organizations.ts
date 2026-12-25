@@ -712,6 +712,18 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       planned: "new",
       content: JSON.stringify({ ordinal: 1, disposition: "proposed" }),
     }),
+    "public.imports_migration_uploads": ({ rows }) => ({
+      ...importStaging(rows),
+      import_revision: 1,
+      state: "receiving",
+      file_name: "people.csv",
+      file_type: "csv",
+      file_bytes: 1,
+      received_bytes: 0,
+      profile_id: "staff-import",
+      profile_version: "2",
+      retention_class: "unfinished_upload",
+    }),
     "public.imports_migration_switch_changes": ({ marker, operator }) => ({
       ...runEvidence,
       target: `${marker.toLowerCase()}_import`,

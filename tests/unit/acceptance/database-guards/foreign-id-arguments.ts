@@ -116,6 +116,7 @@ const NAMED_ROW = new Map<string, string | null>(
     target_id: "public.eve_replay_artifacts",
     task_id: "public.missionary_tasks",
     template_id: "public.email_templates",
+    upload_id: "public.imports_migration_uploads",
     user_id: "public.profiles",
     view_id: "public.crm_table_named_views",
     worker_id: "public.missionaries",
@@ -356,6 +357,10 @@ const NEW_ROW_ID = new Map(
     "withdraw_workspace_resource.command_id":
       "public.workspace_resource_withdrawals:command_id",
     "start_data_import.operation_id": "public.imports_migration_imports:id",
+    "start_data_import_upload.operation_id":
+      "public.imports_migration_uploads:operation_id",
+    "request_data_import_file_read.operation_id":
+      "public.imports_migration_uploads:read_operation_id",
     "open_data_import_plan.operation_id":
       "public.imports_migration_plan_revisions:operation_id",
     "record_data_import_file.operation_id":
@@ -542,6 +547,8 @@ const VALUES = new Map<string, Json>(
     "confirm_bank_evidence.amount_minor": 5000,
     "confirm_bank_evidence.bank_date": "2026-02-15",
     "confirm_bank_evidence.direction": "money_in",
+    "finish_data_import_upload.file_sha256": "a".repeat(64),
+    "finish_data_import_upload.generation": "1",
     "import_bank_statement.accepts_changes": false,
     "import_bank_statement.file_byte_size": 1024,
     "import_bank_statement.left_out": [],
@@ -641,6 +648,9 @@ const VALUES = new Map<string, Json>(
     "record_data_import_columns.separator": ",",
     "record_data_import_columns.text_encoding": "windows-1252",
     "record_data_import_file.file_type": "csv",
+    "record_data_import_upload_part.from_byte": 0,
+    "record_data_import_upload_part.received_bytes": 1,
+    "request_data_import_file_read.separator": ",",
     "register_imports_source_namespace.installation": "sweep",
     "register_imports_source_namespace.mode": "live",
     "register_imports_source_namespace.source_system": "sweep_system",
@@ -688,6 +698,9 @@ const VALUES = new Map<string, Json>(
     "staff_worker_legacy_gifts.after_created_at": "2000-01-01",
     "staff_worker_legacy_gifts.since": "2000-01-01",
     "start_data_import.kind": "people_import",
+    "start_data_import_upload.file_type": "csv",
+    "start_data_import_upload.profile_id": "staff-import",
+    "start_data_import_upload.profile_version": "2",
     "submit_ministry_update.visibility": "public",
     "support_create_ticket.public_id": "SWEEP-1",
     "support_create_ticket.queue_id": "donor_care",

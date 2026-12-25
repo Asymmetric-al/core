@@ -455,7 +455,7 @@ export function describeFileStep(
         const sent = accepted(await upload(s, await start(s), ""));
 
         await expect(fileOf(s, sent.import.id)).resolves.toMatchObject({
-          state: "stopped",
+          state: "separator_needed",
           advice: { nextStep: "Choose what separates the values." },
         });
       });
@@ -782,7 +782,7 @@ export function describeFileStep(
 
           await readSentFile(s, sent);
           await expect(fileOf(s, draft.id)).resolves.toMatchObject({
-            state: "stopped",
+            state: "separator_needed",
             readAgain: false,
             advice: {
               happened:
