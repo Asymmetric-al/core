@@ -7,6 +7,10 @@ import {
   publishedSchemas,
 } from "../../../../../packages/api/src/command-registry";
 import { defineEntry } from "../../../../../packages/api/src/command-registry/entry";
+import {
+  GAPS,
+  REPORT,
+} from "../../../apps/admin/app/accounting-reports-fixture";
 import { CLOSING, LAST_MONTH, MONTHS, RECORDED } from "./accounting-answers";
 import { ANY_FIELD, serverKnownFields } from "./server-known-fields";
 
@@ -172,6 +176,19 @@ describe("AL-2898: the list of actions and reads", () => {
       );
     },
   );
+});
+
+describe("AL-2898: the answers the pages are tested with", () => {
+  it.each([
+    ["accounting.report.read", { state: "found", report: REPORT }],
+    ["accounting.report_gaps.read", { gaps: GAPS }],
+  ])("fit the published answer of %s", (name, answer) => {
+    const published = z.fromJSONSchema(
+      publishedSchemas(entryNamed(name)).answer,
+    );
+
+    expect(published.parse(answer)).toEqual(answer);
+  });
 });
 
 describe("AL-2898: the check for what the server knows", () => {
