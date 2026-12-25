@@ -252,7 +252,8 @@ describe("changed-file reading", () => {
 
       git("commit", "-q", "-m", "move");
 
-      const changes = readCompilationChanges({ base: "develop", cwd: root });
+      const options = { base: "develop", cwd: root };
+      const changes = readCompilationChanges(options);
 
       expect(changes?.sort()).toEqual(moves.flat().sort());
       expect(needsCmsBrowserCheck(changes)).toBe(true);
