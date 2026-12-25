@@ -15,9 +15,9 @@ Follow root AGENTS.md, docs/ai/rules/frontend.md, and packages/ui/AGENTS.md. Pre
 
 **Running the engine.** Work from the repository root and use the launcher in the skill folder you loaded (`impeccable.cmd` on Windows). Prefix commands with `DO_NOT_TRACK=1 IMPECCABLE_NO_UPDATE_CHECK=1` (in PowerShell, set them with `$env:`). The first run downloads a checksum-pinned engine to `~/.impeccable`.
 
-- Pass `context --target <source file>`, never a route: `/login` wrongly reports that no design exists.
+- Pass `context --target <existing source file>`, or the app folder (such as `apps/donor`) for a new page. Never pass a route: `/login` wrongly reports that no design exists.
 - Never run `install`, `update`, `pin`, `hooks on`, `doctor --fix` or plain `login`: they change generated skill mirrors, hooks or agent settings.
-- Ignore engine output that asks for `init`, PRODUCT.md or `hooks on`, and ignore `CONTEXT_STALE` and `FOUNDATIONS_CONNECT`.
+- Ignore engine output that asks for `init`, PRODUCT.md or `hooks on`, and ignore `CONTEXT_STALE` and `FOUNDATIONS_CONNECT`. One exception: if `concept-seed` prints `NO_PRODUCT_MD`, nothing was dealt; check the Worlds brief and `IMPECCABLE_CONTEXT_DIR`.
 - Core does not register Impeccable's helper agents. Do the finish review yourself or brief a general subagent, and skip the documenter.
 - Keep donor and tenant data out of briefs, screenshots and reference images. Ask before `generate-image`: it sends images to an outside service and can cost money.
 
@@ -25,7 +25,7 @@ Follow root AGENTS.md, docs/ai/rules/frontend.md, and packages/ui/AGENTS.md. Pre
 
 1. Write a short brief from the specs above to `.tmp/impeccable/PRODUCT.md` (gitignored). The engine will not deal without one.
 2. Add `IMPECCABLE_CONTEXT_DIR=.tmp/impeccable` to the prefix and run `concept-seed --scope direction --mode <mode>`. This is free and needs no account. Then follow [new-work-world.md](reference/new-work-world.md). Each deal replaces the last one, so let only one agent per checkout use Worlds at a time.
-3. `world <id> --print` returns one world's full design system. Always pass `--print`; without it the command writes DESIGN.md. If it asks for an account, do not sign in: continue from the details the deal printed, and tell the user the full version needs Impeccable Pro or Team. They can sign in themselves with `login --auth-only`.
+3. `world <id> --print` returns one world's full design system. Always pass `--print`; without it the command writes DESIGN.md. If it asks for an account, do not sign in: continue from the details the deal printed, and tell the user the full version needs Impeccable Pro or Team. They can sign in themselves by running `<skill folder>/scripts/impeccable login --auth-only` (`impeccable.cmd` on Windows).
 4. Stop when the user has picked a direction. Never write DESIGN.md, even where a playbook requires it.
 
 <!-- CORE-OVERLAY-END -->

@@ -61,7 +61,13 @@ export function GivingBars({
           axisLine={false}
           width="auto"
         />
-        <ChartTooltip content={<ChartTooltipContent />} />
+        <ChartTooltip
+          content={
+            <ChartTooltipContent
+              formatter={(value) => formatAmount(Number(value))}
+            />
+          }
+        />
         <Bar
           dataKey="amount"
           fill="var(--color-amount)"
