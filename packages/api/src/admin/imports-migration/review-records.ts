@@ -14,6 +14,7 @@ const matchSchema = z.object({
   reason_code: z.enum(MATCH_REASONS).catch("uncertain_match").nullable(),
   record_id: z.guid().nullable(),
   refused_choice: z.enum(ROW_CHOICES).nullable(),
+  address_from_service: z.boolean(),
 });
 
 const reviewRowSchema = matchSchema.extend({

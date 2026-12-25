@@ -5,9 +5,11 @@ import type {
   MatchedOutcome,
   RowOutcome,
 } from "./import-job-records";
-import { PERSON_REFUSALS } from "./import-owners";
+import { ADDITION_RESULTS, PERSON_REFUSALS } from "./import-owners";
 import type {
-  AdditionAnswer,
+  AdditionResult,
+  HouseholdAnswer,
+  HouseholdMember,
   ImportOwners,
   ImportWrite,
   PersonRefusal,
@@ -40,6 +42,12 @@ const additionAnswer = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("authority_lost") }),
 ]);
 
+const householdAnswer = z.discriminatedUnion("outcome", [
+  ...additionAnswer.options,
+  z.object({ outcome: z.literal("already_there") }),
+  z.object({ outcome: z.literal("kept") }),
+]);
+
 const fillInAnswer = z.discriminatedUnion("outcome", [
   z.object({
     outcome: z.literal("answered"),
@@ -47,7 +55,7 @@ const fillInAnswer = z.discriminatedUnion("outcome", [
       z.object({
         field: z.string(),
         did: z
-          .enum(["added", "kept", ...PERSON_REFUSALS])
+          .enum([...ADDITION_RESULTS, ...PERSON_REFUSALS])
           .catch("owner_refused"),
       }),
     ),
@@ -60,6 +68,21 @@ const isEqualSet = (first: readonly string[], second: readonly string[]) =>
   first.length === second.length &&
   new Set(first).size === new Set([...first, ...second]).size;
 
+const WROTE: ReadonlySet<AdditionResult> = new Set([
+  "added",
+  "added_not_current",
+  "added_not_main",
+]);
+
+const KEPT: ReadonlySet<AdditionResult> = new Set([
+  "added_not_current",
+  "added_not_main",
+  "kept",
+]);
+
+const isResult = (did: AdditionResult | PersonRefusal): did is AdditionResult =>
+  ADDITION_RESULTS.some((result) => result === did);
+
 function createProgress() {
   let wrote = false;
   let kept = false;
@@ -67,11 +90,9 @@ function createProgress() {
   let code: PersonRefusal | undefined;
 
   return {
-    added() {
-      wrote = true;
-    },
-    kept() {
-      kept = true;
+    did(result: AdditionResult) {
+      wrote ||= WROTE.has(result);
+      kept ||= KEPT.has(result);
     },
     refused(reason: PersonRefusal) {
       code ??= reason;
@@ -87,66 +108,73 @@ type Progress = ReturnType<typeof createProgress>;
 
 async function addEach(
   progress: Progress,
-  additions: readonly (() => Promise<AdditionAnswer>)[],
+  additions: readonly (() => Promise<HouseholdAnswer>)[],
 ): Promise<void> {
   for (const add of additions) {
     if (progress.now().isLost) {
       return;
     }
 
-    const answer = additionAnswer.parse(await add());
+    const answer = await add();
 
-    if (answer.outcome === "added") {
-      progress.added();
-    } else if (answer.outcome === "refused") {
+    if (answer.outcome === "refused") {
       progress.refused(answer.code);
-    } else {
+    } else if (answer.outcome === "authority_lost") {
       progress.lost();
+    } else {
+      progress.did(answer.outcome);
     }
   }
 }
 
 const restricting = (
-  owners: AdditionOwners,
+  owners: Pick<AdditionOwners, "restrictPerson">,
   write: ImportWrite,
   personId: string,
   { restrictions }: RowWrites,
 ) =>
   restrictions.map(
     (restriction) => async () =>
-      await owners.restrictPerson({
-        ...write,
-        identity: `${write.identity}/restriction/${restriction}`,
-        personId,
-        restriction,
-      }),
+      additionAnswer.parse(
+        await owners.restrictPerson({
+          ...write,
+          identity: `${write.identity}/restriction/${restriction}`,
+          personId,
+          restriction,
+        }),
+      ),
   );
 
 const evidenceAndHousehold = (
-  owners: AdditionOwners,
+  owners: Omit<AdditionOwners, "restrictPerson">,
   write: ImportWrite,
-  personId: string,
+  { personId, revision }: Pick<HouseholdMember, "personId" | "revision">,
   { optIns, household }: RowWrites,
 ) => [
   ...optIns.map(
     (given, index) => async () =>
-      await owners.keepOptInEvidence({
-        ...write,
-        identity: `${write.identity}/opt-in/${index + 1}`,
-        personId,
-        given,
-      }),
+      additionAnswer.parse(
+        await owners.keepOptInEvidence({
+          ...write,
+          identity: `${write.identity}/opt-in/${index + 1}`,
+          personId,
+          given,
+        }),
+      ),
   ),
   ...(household === undefined
     ? []
     : [
         async () =>
-          await owners.addToHousehold({
-            ...write,
-            identity: `${write.identity}/household`,
-            personId,
-            household,
-          }),
+          householdAnswer.parse(
+            await owners.addToHousehold({
+              ...write,
+              identity: `${write.identity}/household`,
+              personId,
+              revision,
+              household,
+            }),
+          ),
       ]),
 ];
 
@@ -157,7 +185,7 @@ const reasonOf = (progress: Progress): RowReason | undefined => {
 };
 
 export async function finishAddedRow(
-  owners: AdditionOwners,
+  owners: Omit<AdditionOwners, "restrictPerson">,
   write: ImportWrite,
   { use }: ImportChunkRows,
   { ordinal, effects, household_rows: householdRows }: ChunkRow,
@@ -166,10 +194,15 @@ export async function finishAddedRow(
   const progress = createProgress();
   const writes = ownPortWrites(use, { effects, householdRows });
 
-  await addEach(progress, [
-    ...restricting(owners, write, personId, writes),
-    ...evidenceAndHousehold(owners, write, personId, writes),
-  ]);
+  await addEach(
+    progress,
+    evidenceAndHousehold(
+      owners,
+      write,
+      { personId, revision: undefined },
+      writes,
+    ),
+  );
 
   return {
     outcome: {
@@ -185,13 +218,13 @@ function matchedOutcome(
   progress: Progress,
   planned: MatchedRow["planned"],
 ): MatchedOutcome {
-  const { wrote, kept, code } = progress.now();
+  const { wrote, kept } = progress.now();
 
   if (kept) {
     return "kept";
   }
 
-  if (code !== undefined && !wrote) {
+  if (!wrote) {
     return "not_filled_in";
   }
 
@@ -241,10 +274,8 @@ export async function fillInRow(
       }
 
       for (const { did } of answer.fields) {
-        if (did === "added") {
-          progress.added();
-        } else if (did === "kept") {
-          progress.kept();
+        if (isResult(did)) {
+          progress.did(did);
         } else {
           progress.refused(did);
         }
@@ -254,10 +285,16 @@ export async function fillInRow(
 
   await addEach(
     progress,
-    evidenceAndHousehold(owners, write, personId, writes),
+    evidenceAndHousehold(
+      owners,
+      write,
+      { personId, revision: row.record_revision },
+      writes,
+    ),
   );
 
   const { wrote, isLost } = progress.now();
+  const matched = matchedOutcome(progress, row.planned);
 
   return {
     outcome:
@@ -265,8 +302,10 @@ export async function fillInRow(
         ? undefined
         : {
             row: ordinal,
-            matched: matchedOutcome(progress, row.planned),
-            reasonCode: reasonOf(progress),
+            matched,
+            reasonCode:
+              reasonOf(progress) ??
+              (matched === "not_filled_in" ? "nothing_written" : undefined),
           },
     isLost,
   };

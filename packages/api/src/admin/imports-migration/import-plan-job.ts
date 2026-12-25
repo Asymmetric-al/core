@@ -9,6 +9,7 @@ import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import { columnUseOf, hasAddress, unclearFlags } from "./column-use";
+import type { ColumnUse } from "./column-use";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { holdRows } from "./hold-rule";
 import type { HoldOwners } from "./hold-rule";
@@ -44,6 +45,7 @@ import {
   recordOf,
 } from "./plan-groups";
 import type { GroupedRow } from "./plan-groups";
+import { changesToMake } from "./row-writes";
 import { storedPlan } from "./stored-plan";
 import { checkTarget, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
@@ -164,8 +166,20 @@ async function* keptAlive(
 const digestOf = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
-const contentKey = ({ effects }: ImportPlanRow) =>
-  digestOf(JSON.stringify(effects.map(({ field, value }) => [field, value])));
+const contentKey = ({ effects }: ImportPlanRow, use: ColumnUse) =>
+  digestOf(
+    JSON.stringify([
+      ...effects.map(({ field, value }) => [field, value]),
+      ...(hasAddress(use, effects)
+        ? [{ fromAddressService: use.fromAddressService }]
+        : []),
+    ]),
+  );
+
+const bringsServiceAddress = (
+  use: ColumnUse,
+  effects: Parameters<typeof hasAddress>[1],
+) => use.fromAddressService && hasAddress(use, effects);
 
 const inOrder = <Answer>(
   people: readonly { readonly row: number }[],
@@ -293,13 +307,27 @@ async function groupRows(
       };
     };
 
+    const toMake = (
+      { effects, household_rows: householdRows }: ChunkRow,
+      answer: ValidationAnswer | undefined,
+    ): ValidationAnswer | undefined =>
+      answer?.outcome === "accepted"
+        ? {
+            ...answer,
+            changes: changesToMake(
+              source.use,
+              { effects, householdRows },
+              answer.changes,
+            ),
+          }
+        : answer;
+
     const group = groupRow(match, {
       asNew: checked(asNew),
-      asMatch: checked(asMatch),
+      asMatch: toMake(staged, checked(asMatch)),
     });
 
-    return source.use.fromAddressService &&
-      hasAddress(source.use, staged.effects)
+    return bringsServiceAddress(source.use, staged.effects)
       ? decidedByPerson(group, "address_from_service")
       : group;
   };
@@ -399,7 +427,8 @@ async function stageFile(
 
     return {
       content,
-      contentKey: contentKey(content),
+      contentKey: contentKey(content, use),
+      fromAddressService: bringsServiceAddress(use, content.effects),
       sourceId: idIn(content, "source_id"),
       householdKey:
         householdId === undefined ? undefined : digestOf(householdId),

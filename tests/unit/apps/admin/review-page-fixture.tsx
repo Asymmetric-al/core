@@ -74,6 +74,7 @@ export const NO_OUTCOMES: ImportAnswer["outcomes"] = {
   filledIn: 0,
   notFilledIn: 0,
   kept: 0,
+  allKept: 0,
 };
 
 export const importWith = (

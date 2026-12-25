@@ -13,7 +13,7 @@ import type { ImportOwners } from "./import-owners";
 import { runImportsStep } from "./job-step";
 import { fillInRow, finishAddedRow } from "./row-writer";
 import type { FillInOwners, WrittenRow } from "./row-writer";
-import { personValues } from "./row-writes";
+import { ownPortWrites, personValues } from "./row-writes";
 import { checkTarget, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
@@ -132,6 +132,10 @@ export function createPeopleImportJob({
             identity: `import/${importId}/row/${ordinal}`,
             origin,
             values: personValues(chunk.use, effects),
+            restrictions: ownPortWrites(chunk.use, {
+              effects,
+              householdRows: row.household_rows,
+            }).restrictions,
           }),
         );
 

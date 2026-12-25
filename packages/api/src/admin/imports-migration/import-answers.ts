@@ -109,6 +109,7 @@ export const importAnswer = z.object({
     filledIn: count,
     notFilledIn: count,
     kept: count,
+    allKept: count,
   }),
   confirm: z.string().nullable(),
   notice: z.string().nullable(),
@@ -171,6 +172,7 @@ export const rowsAnswer = z.object({
         .nullable(),
       problems: z.array(adviceSchema.extend({ label: z.string() })),
       reason: adviceSchema.extend({ code: z.string() }).nullable(),
+      address: adviceSchema.optional(),
       notice: z.string().optional(),
       match: z
         .object({ record: z.string(), how: z.string().nullable() })
@@ -198,6 +200,7 @@ export const rowsAnswer = z.object({
       adviceSchema.extend({
         code: z.string(),
         rows: count,
+        address: z.string().optional(),
         choices: z.array(offeredSchema.extend({ rows: count })).nullable(),
       }),
     )

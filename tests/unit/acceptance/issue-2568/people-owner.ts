@@ -1,6 +1,7 @@
 import type {
   AdditionAnswer,
   FillInAnswer,
+  HouseholdAnswer,
   HouseholdMember,
   ImportedPerson,
   ImportOwners,
@@ -29,6 +30,7 @@ interface Person {
   readonly restrictions: Set<string>;
   readonly households: Set<string>;
   readonly evidence: PersonValue[];
+  readonly staffChangedIn: Map<string, number>;
 }
 
 export type Asked =
@@ -39,11 +41,26 @@ export type Asked =
 
 type Port = Asked["port"];
 
+type Refused = Exclude<AdditionAnswer, { outcome: "added" }>;
+
 interface Hooks {
   before?: ((asked: Asked) => void) | undefined;
   after?: ((asked: Asked) => void) | undefined;
-  answer?: ((asked: Asked) => AdditionAnswer | undefined) | undefined;
+  answer?: ((asked: Asked) => Refused | undefined) | undefined;
 }
+
+type Did = Extract<
+  FillInAnswer,
+  { outcome: "answered" }
+>["fields"][number]["did"];
+
+const setMain = ({ details }: Person, field: string) => {
+  for (const [index, detail] of details.entries()) {
+    if (detail.field === field && detail.isPrimary === true) {
+      details[index] = { ...detail, isPrimary: false };
+    }
+  }
+};
 
 const versionOf = (revision: string) => Number(revision.replace("r", ""));
 
@@ -51,8 +68,11 @@ export function createPeopleOwner() {
   const people = new Map<string, Person>();
   const asked: Asked[] = [];
   const outbox: string[] = [];
-  const answered = new Map<string, AdditionAnswer | FillInAnswer>();
   const emails = new Map<string, string>();
+
+  const filledIn = new Map<string, FillInAnswer>();
+  const added = new Map<string, AdditionAnswer>();
+  const grouped = new Map<string, HouseholdAnswer>();
 
   const hooks: Hooks = {};
 
@@ -70,6 +90,7 @@ export function createPeopleOwner() {
       restrictions: new Set(),
       households: new Set(),
       evidence: [],
+      staffChangedIn: new Map(),
     };
 
     people.set(id, person);
@@ -87,8 +108,18 @@ export function createPeopleOwner() {
     id: string,
     revision: string,
     addition: PersonAddition,
-  ): "added" | "email_taken" | "kept" => {
+  ): Did => {
     const person = personOf(id);
+
+    const staffChanged = (what: string) =>
+      (person.staffChangedIn.get(what) ?? 0) > versionOf(revision);
+
+    const has = (field: string, values: readonly string[]) =>
+      person.details.some(
+        (detail) =>
+          detail.field === field &&
+          detail.values.join("\n") === values.join("\n"),
+      );
 
     switch (addition.add) {
       case "empty_field": {
@@ -117,19 +148,37 @@ export function createPeopleOwner() {
           return "email_taken";
         }
 
+        if (has(addition.field, [value])) {
+          return "already_there";
+        }
+
+        const isPrimary =
+          addition.primary && !staffChanged(`main/${addition.field}`);
+
+        if (isPrimary) {
+          setMain(person, addition.field);
+        }
+
         person.details.push({
           field: addition.field,
           values: [value],
-          isPrimary: addition.primary,
+          isPrimary,
         });
 
-        return "added";
+        return addition.primary && !isPrimary ? "added_not_main" : "added";
       }
 
       case "address": {
         const { previousEndsOn: endsOn, parts, field } = addition;
+        const values = parts.map(({ value }) => value);
 
-        if (endsOn !== undefined) {
+        if (has(field, values)) {
+          return "already_there";
+        }
+
+        const staysCurrent = staffChanged(`current/${field}`);
+
+        if (endsOn !== undefined && !staysCurrent) {
           for (const [index, detail] of person.details.entries()) {
             if (detail.field === field && detail.endsOn === undefined) {
               person.details[index] = { ...detail, endsOn };
@@ -137,12 +186,19 @@ export function createPeopleOwner() {
           }
         }
 
-        person.details.push({ field, values: parts.map(({ value }) => value) });
+        person.details.push({ field, values });
 
-        return "added";
+        return endsOn !== undefined && staysCurrent
+          ? "added_not_current"
+          : "added";
       }
 
-      default: {
+      case "list":
+      case "tag": {
+        if (has(addition.field, [addition.value.value])) {
+          return "already_there";
+        }
+
         person.details.push({
           field: addition.field,
           values: [addition.value.value],
@@ -150,13 +206,18 @@ export function createPeopleOwner() {
 
         return "added";
       }
+
+      default: {
+        throw new Error("unexpected_failure");
+      }
     }
   };
 
-  const once = async <Answer extends AdditionAnswer | FillInAnswer>(
+  const once = async <Answer>(
+    answered: Map<string, Answer>,
     call: Asked,
     write: () => Answer,
-  ): Promise<Answer | AdditionAnswer> => {
+  ): Promise<Answer | Refused> => {
     asked.push(call);
     await Promise.resolve();
 
@@ -167,7 +228,7 @@ export function createPeopleOwner() {
     if (known !== undefined) {
       hooks.after?.(call);
 
-      return known as Answer;
+      return known;
     }
 
     hooks.before?.(call);
@@ -188,45 +249,71 @@ export function createPeopleOwner() {
 
   const ports: Pick<ImportOwners, Port> = {
     fillInPerson: async (request) => {
-      const answer = await once({ port: "fillInPerson", request }, () => {
-        const { record, additions } = request;
+      const answer = await once<FillInAnswer>(
+        filledIn,
+        { port: "fillInPerson", request },
+        () => {
+          const { record, additions } = request;
 
-        const fields = additions.map((addition) => ({
-          field: addition.field,
-          did: addOne(record.id, record.revision, addition),
-        }));
+          const fields = additions.map((addition) => ({
+            field: addition.field,
+            did: addOne(record.id, record.revision, addition),
+          }));
 
-        personOf(record.id).version += 1;
+          personOf(record.id).version += 1;
 
-        return { outcome: "answered" as const, fields };
-      });
-
-      if (answer.outcome === "added") {
-        throw new TypeError("This port answers for each field");
-      }
+          return { outcome: "answered" as const, fields };
+        },
+      );
 
       return answer;
     },
     restrictPerson: async (request) =>
-      await once({ port: "restrictPerson", request }, () => {
-        personOf(request.personId).restrictions.add(request.restriction);
+      await once<AdditionAnswer>(
+        added,
+        { port: "restrictPerson", request },
+        () => {
+          personOf(request.personId).restrictions.add(request.restriction);
 
-        return { outcome: "added" as const };
-      }),
+          return { outcome: "added" as const };
+        },
+      ),
     addToHousehold: async (request) =>
-      await once({ port: "addToHousehold", request }, () => {
-        personOf(request.personId).households.add(
-          JSON.stringify(request.household),
-        );
+      await once<HouseholdAnswer>(
+        grouped,
+        { port: "addToHousehold", request },
+        () => {
+          const { households, staffChangedIn } = personOf(request.personId);
+          const { revision, household } = request;
 
-        return { outcome: "added" as const };
-      }),
+          if (
+            revision !== undefined &&
+            (staffChangedIn.get("household") ?? 0) > versionOf(revision)
+          ) {
+            return { outcome: "kept" };
+          }
+
+          const named = JSON.stringify(household);
+
+          if (households.has(named)) {
+            return { outcome: "already_there" };
+          }
+
+          households.add(named);
+
+          return { outcome: "added" as const };
+        },
+      ),
     keepOptInEvidence: async (request) =>
-      await once({ port: "keepOptInEvidence", request }, () => {
-        personOf(request.personId).evidence.push(request.given);
+      await once<AdditionAnswer>(
+        added,
+        { port: "keepOptInEvidence", request },
+        () => {
+          personOf(request.personId).evidence.push(request.given);
 
-        return { outcome: "added" as const };
-      }),
+          return { outcome: "added" as const };
+        },
+      ),
   };
 
   return {
@@ -238,8 +325,12 @@ export function createPeopleOwner() {
     hooks,
     personOf,
     add: (id: string, person: ImportedPerson) => {
-      const { fields } = personOf(id);
+      const { fields, restrictions } = personOf(id);
       announce("addPerson", person);
+
+      for (const restriction of person.restrictions) {
+        restrictions.add(restriction);
+      }
 
       for (const { field, value } of person.values) {
         fields.set(field, { value, changedIn: 1 });
@@ -249,6 +340,31 @@ export function createPeopleOwner() {
       const person = personOf(id);
       person.version += 1;
       person.fields.set(field, { value, changedIn: person.version });
+    },
+    staffSets: (
+      id: string,
+      what: "current" | "household" | "main",
+      field: string,
+      value: string,
+    ) => {
+      const person = personOf(id);
+      person.version += 1;
+
+      if (what === "household") {
+        person.staffChangedIn.set(what, person.version);
+        person.households.clear();
+        person.households.add(value);
+
+        return;
+      }
+
+      person.staffChangedIn.set(`${what}/${field}`, person.version);
+      setMain(person, field);
+      person.details.push({
+        field,
+        values: [value],
+        isPrimary: what === "main",
+      });
     },
   };
 }

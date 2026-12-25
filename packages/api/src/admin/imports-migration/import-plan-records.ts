@@ -49,6 +49,7 @@ const rowsSchema = z.object({
     z.object({
       row,
       source_id: z.string().nullable(),
+      household_rows: count,
       effects: z.array(valueSchema.extend({ column: row })),
     }),
   ),
@@ -89,6 +90,7 @@ export interface FileRow {
   readonly content: ImportPlanRow;
   readonly sourceId: string | undefined;
   readonly contentKey: string;
+  readonly fromAddressService: boolean;
   readonly householdKey: string | undefined;
 }
 
@@ -228,11 +230,13 @@ export function openPlanChunk(
             ...held,
             p_first_position: firstPosition,
             p_rows: z.json().parse(
-              rows.map(({ content, sourceId, contentKey, householdKey }) => ({
-                content,
-                source_id: sourceId ?? null,
-                content_key: contentKey,
-                household_key: householdKey ?? null,
+              rows.map((staged) => ({
+                content: staged.fromAddressService
+                  ? { ...staged.content, address_from_service: true }
+                  : staged.content,
+                source_id: staged.sourceId ?? null,
+                content_key: staged.contentKey,
+                household_key: staged.householdKey ?? null,
               })),
             ),
           }),

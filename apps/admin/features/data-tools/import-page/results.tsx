@@ -140,8 +140,6 @@ export function Results({ view }: { view: ImportAnswer }) {
   const updates = plan?.updates ?? 0;
   const rows = (plan?.new ?? 0) + updates;
 
-  const kept = view.groups.find(({ group }) => group === "kept")?.rows ?? 0;
-
   const others = view.groups.filter(
     ({ group, rows: count }) =>
       count > 0 &&
@@ -190,7 +188,7 @@ export function Results({ view }: { view: ImportAnswer }) {
             : ([
                 [RESULT_WORDS.filledIn, outcomes.filledIn],
                 [RESULT_WORDS.notFilledIn, outcomes.notFilledIn, "attention"],
-                [GROUP_WORDS.kept, kept],
+                [GROUP_WORDS.kept, outcomes.allKept],
               ] as const)),
           [RESULT_WORDS.waiting, rows - finished],
         ]}
@@ -225,7 +223,7 @@ export function Results({ view }: { view: ImportAnswer }) {
             view={view}
             outcome="kept"
             title={GROUP_WORDS.kept}
-            count={kept}
+            count={outcomes.allKept}
           />
         </>
       )}

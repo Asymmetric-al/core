@@ -62,12 +62,17 @@ export const PERSON_REFUSALS = [
   "value_not_accepted",
   "person_exists",
   "email_taken",
+  "restriction_not_saved",
   "owner_refused",
 ] as const;
 
 export type PersonRefusal = (typeof PERSON_REFUSALS)[number];
 
-export const ROW_REASONS = [...PERSON_REFUSALS, "row_unfinished"] as const;
+export const ROW_REASONS = [
+  ...PERSON_REFUSALS,
+  "row_unfinished",
+  "nothing_written",
+] as const;
 
 export type RowReason = (typeof ROW_REASONS)[number];
 
@@ -83,6 +88,7 @@ export interface ImportWrite {
 
 export interface ImportedPerson extends ImportWrite {
   readonly values: readonly PersonValue[];
+  readonly restrictions: readonly string[];
 }
 
 export type PersonAnswer =
@@ -129,12 +135,22 @@ export interface PersonFilledIn extends ImportWrite {
   readonly additions: readonly PersonAddition[];
 }
 
+export const ADDITION_RESULTS = [
+  "added",
+  "added_not_main",
+  "added_not_current",
+  "already_there",
+  "kept",
+] as const;
+
+export type AdditionResult = (typeof ADDITION_RESULTS)[number];
+
 export type FillInAnswer =
   | {
       readonly outcome: "answered";
       readonly fields: readonly {
         readonly field: string;
-        readonly did: "added" | "kept" | PersonRefusal;
+        readonly did: AdditionResult | PersonRefusal;
       }[];
     }
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
@@ -160,6 +176,7 @@ export type HouseholdNamed =
   | { readonly secondPerson: string };
 
 export interface HouseholdMember extends AboutPerson {
+  readonly revision: string | undefined;
   readonly household: HouseholdNamed;
 }
 
@@ -167,6 +184,11 @@ export type AdditionAnswer =
   | { readonly outcome: "added" }
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
   | { readonly outcome: "authority_lost" };
+
+export type HouseholdAnswer =
+  | AdditionAnswer
+  | { readonly outcome: "already_there" }
+  | { readonly outcome: "kept" };
 
 export interface PersonToMatch {
   readonly row: number;
@@ -284,7 +306,9 @@ export interface ImportOwners {
   readonly restrictPerson: (
     person: PersonRestricted,
   ) => Promise<AdditionAnswer>;
-  readonly addToHousehold: (person: HouseholdMember) => Promise<AdditionAnswer>;
+  readonly addToHousehold: (
+    person: HouseholdMember,
+  ) => Promise<HouseholdAnswer>;
   readonly keepOptInEvidence: (
     evidence: OptInEvidence,
   ) => Promise<AdditionAnswer>;

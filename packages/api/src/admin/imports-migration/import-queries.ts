@@ -15,7 +15,12 @@ import type {
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
-import type { PeopleField, PeopleFieldKind } from "./import-owners";
+import type {
+  MatchReason,
+  PeopleField,
+  PeopleFieldKind,
+  RowReason,
+} from "./import-owners";
 import {
   createImportRecords,
   PROBLEM_CODES,
@@ -30,6 +35,7 @@ import type {
 } from "./import-records";
 import {
   ADDITION_WORDS,
+  alsoFromService,
   CHECK_STOPPED_WORDS,
   CHOICE_WORDS,
   choiceNotPossible,
@@ -148,6 +154,7 @@ export interface ImportView {
     readonly filledIn: number;
     readonly notFilledIn: number;
     readonly kept: number;
+    readonly allKept: number;
   };
   readonly confirm: string | undefined;
   readonly notice: string | undefined;
@@ -203,6 +210,9 @@ export interface RowView {
         readonly nextStep: string;
       }
     | undefined;
+  readonly address:
+    | { readonly happened: string; readonly nextStep: string }
+    | undefined;
   readonly notice: string | undefined;
   readonly match:
     | { readonly record: string; readonly how: string | undefined }
@@ -236,6 +246,7 @@ interface ReasonView {
   readonly happened: string;
   readonly nextStep: string;
   readonly rows: number;
+  readonly address: string | undefined;
   readonly choices:
     | readonly (Offered & { readonly rows: number })[]
     | undefined;
@@ -293,6 +304,11 @@ function checkOf(
   };
 }
 
+const keptRows = ({ plan, keptOutcomes }: ImportRecord): number =>
+  plan === undefined
+    ? 0
+    : plan.groups.kept - (plan.updates - plan.groups.fill_in) + keptOutcomes;
+
 const shownStatus = ({ status, plan }: ImportRecord): ImportRecord["status"] =>
   status === "ready_to_review" && plan === undefined ? "checking_file" : status;
 
@@ -331,6 +347,14 @@ const BESIDE: ReadonlySet<PeopleFieldKind> = new Set([
 ] as const);
 
 type KnownFields = ReadonlyMap<string, PeopleField>;
+
+const COUNTED_IN_HOUSEHOLD: ReadonlySet<ReviewGroup> = new Set([
+  "needs_decision",
+  "new",
+  "fill_in",
+  "no_change",
+  "kept",
+]);
 
 const isAlone = (
   { cells, household_rows: rows }: ReviewRow,
@@ -400,7 +424,7 @@ function changesOf(
     }
 
     if (known?.kind === "household_id" && isAlone(row, fields)) {
-      return { ...shown, result: now, note: ADDITION_WORDS.householdAlone };
+      return { ...shown, result: now, note: undefined };
     }
 
     return {
@@ -439,6 +463,9 @@ const notPossibleIn = (
         },
       ];
 
+const isOtherReason = (reason: MatchReason) =>
+  reason !== "address_from_service";
+
 function reasonsOf(
   records: readonly ReviewRecord[],
   mayDecide: boolean,
@@ -449,6 +476,10 @@ function reasonsOf(
     const count = (counted: readonly ReviewRecord[]) =>
       counted.reduce((sum, { rows }) => sum + rows, 0);
 
+    const alsoAddress = isOtherReason(code)
+      ? count(found.filter((record) => record.address_from_service))
+      : 0;
+
     return found.length === 0
       ? []
       : [
@@ -456,6 +487,8 @@ function reasonsOf(
             code,
             ...REASON_WORDS[code],
             rows: count(found),
+            address:
+              alsoAddress === 0 ? undefined : alsoFromService(alsoAddress),
             choices: mayDecide
               ? ROW_CHOICES.map((choice) => ({
                   ...offered(choice),
@@ -485,9 +518,14 @@ function rowView(
     (field === null ? undefined : fields.get(field)?.label) ??
     columnName(column);
 
-  const restricted = isRestricted(row, sights)
-    ? ADDITION_WORDS.doNotContact
-    : undefined;
+  const notices = [
+    ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
+    ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields)
+      ? [ADDITION_WORDS.householdAlone]
+      : []),
+  ];
+
+  const notice = notices.length === 0 ? undefined : notices.join(" ");
 
   return {
     row: row.row,
@@ -507,7 +545,11 @@ function rowView(
       : [],
     reason:
       reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
-    notice: row.group === "held" ? HELD_ROW_WORDS : restricted,
+    address:
+      reason !== null && isOtherReason(reason) && row.address_from_service
+        ? REASON_WORDS.address_from_service
+        : undefined,
+    notice: row.group === "held" ? HELD_ROW_WORDS : notice,
     match: matchOf(row, sights),
     changes: seesCells ? changesOf(row, sights, fields) : undefined,
     decision:
@@ -526,8 +568,14 @@ const LISTED_UNDER: Readonly<
   not_added: { group: "new", outcome: "not_added" },
   filled_in: { group: "fill_in", outcome: "filled_in" },
   not_filled_in: { outcome: "not_filled_in" },
-  kept: { group: "kept" },
+  kept: { group: "kept", outcome: "kept" },
 };
+
+const ABOUT_ADDING: ReadonlySet<RowReason> = new Set([
+  "owner_refused",
+  "person_exists",
+  "restriction_not_saved",
+]);
 
 function outcomeRow(
   row: ReviewRow,
@@ -538,8 +586,7 @@ function outcomeRow(
   const { outcome_code: code } = row;
 
   const isUnfinished =
-    outcome !== "not_added" &&
-    (code === "owner_refused" || code === "person_exists");
+    outcome !== "not_added" && code !== null && ABOUT_ADDING.has(code);
 
   const refusal = code === null ? null : REFUSAL_WORDS[code];
   const reason = isUnfinished ? NOT_WRITTEN_WORDS : refusal;
@@ -772,6 +819,7 @@ export function createImportQueries({
           filledIn: record.filledIn,
           notFilledIn: record.notFilledIn,
           kept: record.keptOutcomes,
+          allKept: keptRows(record),
         },
         confirm: ready ? startWords(plan.new, plan.updates) : undefined,
         notice: noticeOf(record),

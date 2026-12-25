@@ -6,6 +6,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import type {
   AboutPerson,
   HouseholdMember,
+  ImportedPerson,
   ImportOwners,
   OptInEvidence,
   PersonAddition,
@@ -114,7 +115,10 @@ describe("#2568 what an import can say to the owner of People", () => {
       Write | "given" | "personId"
     >();
     expectTypeOf<keyof HouseholdMember>().toEqualTypeOf<
-      Write | "household" | "personId"
+      Write | "household" | "personId" | "revision"
+    >();
+    expectTypeOf<keyof ImportedPerson>().toEqualTypeOf<
+      Write | "restrictions" | "values"
     >();
     expectTypeOf<
       keyof Extract<PersonAddition, { add: "empty_field" }>
@@ -205,7 +209,8 @@ describe("#2568 migration and CI", () => {
       ...sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gm),
     ].map(([, name]) => name);
 
-    expect(replaced.toSorted()).toEqual([...earlier.keys()].toSorted());
+    expect(replaced).toHaveLength(earlier.size);
+    expect(new Set(replaced)).toEqual(new Set(earlier.keys()));
 
     for (const [name, file] of earlier) {
       const before = functionIn(readMigration(file), name);

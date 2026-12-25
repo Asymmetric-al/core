@@ -43,6 +43,8 @@ const IMPORTS = "public.imports_migration_imports";
 const ROWS = "public.imports_migration_staged_rows";
 const OUTCOMES = "public.imports_migration_row_outcomes";
 
+const A_DAY: unknown = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/);
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "#2568: the migrate job supplies the admin database URL",
   () => {
@@ -199,7 +201,7 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
     await expect(read()).resolves.toMatchObject({
       data: {
         outcome: "found",
-        confirmed_on: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as string,
+        confirmed_on: A_DAY,
         rows: [
           { ordinal: 2, planned: "new", household_rows: 2 },
           {

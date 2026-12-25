@@ -48,6 +48,7 @@ const NO_OUTCOMES: ImportAnswer["outcomes"] = {
   filledIn: 0,
   notFilledIn: 0,
   kept: 0,
+  allKept: 0,
 };
 
 const DRAFT: ImportAnswer = {
@@ -503,6 +504,7 @@ describe("#2568 the results of an import that updates people", () => {
       filledIn: 1,
       notFilledIn: 1,
       kept: 1,
+      allKept: 7,
     },
     groups: [
       { group: "new", label: "New", rows: 1 },
@@ -521,7 +523,16 @@ describe("#2568 the results of an import that updates people", () => {
     expect(
       screen.getAllByText(RESULT_WORDS.notFilledIn).length,
     ).toBeGreaterThan(0);
-    expect(screen.getAllByText(GROUP_WORDS.kept).length).toBeGreaterThan(0);
+    expect(
+      screen
+        .getAllByText(GROUP_WORDS.kept)
+        .map(
+          (name) =>
+            name
+              .closest('[data-slot="metric-card"]')
+              ?.querySelector('[data-slot="card-title"]')?.textContent,
+        ),
+    ).toContain("7");
     expect(screen.queryByText(GROUP_WORDS.fill_in)).toBeNull();
   });
 
@@ -546,7 +557,7 @@ describe("#2568 the results of an import that updates people", () => {
     shows({
       ...done,
       status: { code: "importing", label: "Importing" },
-      outcomes: { ...done.outcomes, notFilledIn: 0, kept: 0 },
+      outcomes: { ...done.outcomes, notFilledIn: 0, kept: 0, allKept: 0 },
     });
     await open();
 

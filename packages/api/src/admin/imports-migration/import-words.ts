@@ -151,6 +151,11 @@ export const REFUSAL_WORDS: Readonly<
     happened: "This person is already in Asym.",
     nextStep: "Check their record in the People list.",
   },
+  restriction_not_saved: {
+    happened:
+      "We didn't add this person, because we couldn't save that they don't want to be contacted.",
+    nextStep: "Add them in the People list.",
+  },
   owner_refused: {
     happened: "This person couldn't be added.",
     nextStep: "Add them in the People list.",
@@ -161,6 +166,10 @@ export const REFUSAL_WORDS: Readonly<
   },
   row_unfinished: {
     happened: "We couldn't write everything in this row.",
+    nextStep: "Check this person in the People list.",
+  },
+  nothing_written: {
+    happened: "Nothing to fill in.",
     nextStep: "Check this person in the People list.",
   },
 };
@@ -355,6 +364,11 @@ export const rowsToFix = (count: number): string =>
 
 export const rowsToDecide = (count: number): string =>
   `${rowsIn(count)} ${count === 1 ? "needs" : "need"} your decision`;
+
+export const alsoFromService = (count: number): string =>
+  count === 1
+    ? "1 of these rows also has an address from a change-of-address service."
+    : `${whole(count)} of these rows also have an address from a change-of-address service.`;
 
 export const allValues = (count: number): string =>
   `Show all ${whole(count)} values`;

@@ -19,7 +19,10 @@
 --    record, the revision the plan saw and the planned changes, and what each column means.
 --    record_import_outcomes accepts only an outcome that fits the group of the row, and
 --    counts the moved rows in the transaction that records them.
--- 6. read_import_review_rows and read_import_review_records list a kept row under kept.
+-- 6. read_import_review_rows and read_import_review_records list a kept row under kept, and
+--    say which rows bring an address from a change-of-address service, also when they wait
+--    for another reason. Asked for the outcome kept, they also give the rows without a write.
+-- 7. read_import_plan_chunk says how many rows of the file share the household ID of a row.
 --
 -- Not here: the field condition itself. The owner of People checks it in the write (ADR-0012).
 --
@@ -783,6 +786,7 @@ BEGIN
                  'changes', page.changes,
                  'refused_choice', page.refused_choice,
                  'refused_fields', page.refused_fields,
+                 'address_from_service', coalesce((page.content ->> 'address_from_service')::boolean, false),
                  'decision', page.decision,
                  'decision_id', last.revision,
                  'decided_by_viewer', last.actor_id = v_ctx.actor_id,
@@ -824,7 +828,11 @@ BEGIN
                                        ELSE s.content -> 'effects' END, '[]'::jsonb)) AS c (cell)
                 WHERE pg_catalog.strpos(
                         pg_catalog.lower(c.cell ->> 'value'), pg_catalog.lower(p_search)) > 0))
-             AND (p_outcome IS NULL OR o.outcome = p_outcome)
+             AND (p_outcome IS NULL
+                  OR o.outcome = p_outcome
+                  OR (p_outcome = 'kept'
+                      AND s.planned = 'kept'
+                      AND NOT s.changes @> '[{"kept": false}]'::jsonb))
            ORDER BY s.row_number
            LIMIT least(greatest(p_limit, 1), 1000)
         ) AS page
@@ -893,17 +901,21 @@ BEGIN
                'record_id', r.record_id,
                'reason_code', r.reason_code,
                'refused_choice', r.refused_choice,
+               'address_from_service', r.address_from_service,
                'rows', r.found,
                'last_row', r.last_row)), '[]'::jsonb)
         FROM (
-          SELECT s.record_id, s.reason_code, s.refused_choice, pg_catalog.count(*) AS found,
-                 pg_catalog.max(s.row_number) AS last_row
+          SELECT s.record_id, s.reason_code, s.refused_choice, f.address_from_service,
+                 pg_catalog.count(*) AS found, pg_catalog.max(s.row_number) AS last_row
             FROM public.imports_migration_staged_rows AS s
             LEFT JOIN public.imports_migration_row_outcomes AS o
               ON o.tenant_id = s.tenant_id
              AND o.environment = s.environment
              AND o.import_id = s.import_id
              AND o.row_number = s.row_number
+           CROSS JOIN LATERAL (
+             SELECT coalesce((s.content ->> 'address_from_service')::boolean, false)
+           ) AS f (address_from_service)
            WHERE s.tenant_id = v_import.tenant_id
              AND s.environment = v_import.environment
              AND s.import_id = v_import.id
@@ -911,8 +923,12 @@ BEGIN
              AND (p_group IS NULL
                   OR (s.planned = ANY (v_planned)
                       AND CASE o.outcome WHEN 'kept' THEN 'kept' ELSE s.planned END = p_group))
-             AND (p_outcome IS NULL OR o.outcome = p_outcome)
-           GROUP BY s.record_id, s.reason_code, s.refused_choice
+             AND (p_outcome IS NULL
+                  OR o.outcome = p_outcome
+                  OR (p_outcome = 'kept'
+                      AND s.planned = 'kept'
+                      AND NOT s.changes @> '[{"kept": false}]'::jsonb))
+           GROUP BY s.record_id, s.reason_code, s.refused_choice, f.address_from_service
         ) AS r));
 END;
 $$;
@@ -990,7 +1006,16 @@ BEGIN
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
-                 'row', s.row_number, 'source_id', s.file_source_id, 'effects', s.content -> 'effects')
+                 'row', s.row_number, 'source_id', s.file_source_id, 'effects', s.content -> 'effects',
+                 'household_rows', CASE WHEN s.household_key IS NULL THEN 0 ELSE (
+                                     SELECT pg_catalog.count(*)
+                                       FROM public.imports_migration_staged_rows AS h
+                                      WHERE h.tenant_id = s.tenant_id
+                                        AND h.environment = s.environment
+                                        AND h.import_id = s.import_id
+                                        AND h.plan_revision = s.plan_revision
+                                        AND h.household_key = s.household_key
+                                        AND h.planned NOT IN ('needs_fixing', 'held', 'left_out')) END)
                ORDER BY s.position), '[]'::jsonb)
         FROM public.imports_migration_staged_rows AS s
        WHERE s.tenant_id = v_import.tenant_id

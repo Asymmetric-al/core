@@ -3,7 +3,10 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { REASON_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  alsoFromService,
+  REASON_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
   answer,
   button,
@@ -565,6 +568,48 @@ describe("#2561 a decision for one row", () => {
         .getAllByRole("button")
         .map(({ textContent }) => textContent),
     ).toEqual(["Add as a new person", "Leave out"]);
+  });
+
+  it("names the address from a change-of-address service beside another reason", async () => {
+    waiting(
+      server,
+      waitingRow(5, { address: REASON_WORDS.address_from_service }),
+      waitingRow(6),
+    );
+    server.on("GET rows", () =>
+      answer(
+        pageOf(
+          [
+            waitingRow(5, { address: REASON_WORDS.address_from_service }),
+            waitingRow(6),
+          ],
+          {
+            reasons: REASONS.map((reason, index) =>
+              index === 0
+                ? { ...reason, address: alsoFromService(12) }
+                : reason,
+            ),
+          },
+        ),
+      ),
+    );
+    await openReview(server, "?group=needs_decision");
+
+    const { happened } = REASON_WORDS.address_from_service;
+    const both = rowNamed(5).textContent;
+    expect(both).toContain(REASON_WORDS.email_in_use.happened);
+    expect(both).toContain(happened);
+    expect(both.indexOf(happened)).toBeLessThan(
+      both.indexOf("Add as a new person"),
+    );
+    expect(rowNamed(6).textContent).not.toContain(happened);
+
+    const said =
+      "12 of these rows also have an address from a change-of-address service.";
+
+    expect(screen.getAllByText(said)).toHaveLength(1);
+    await press(button("Add as a new person: 240 rows"));
+    expect(screen.getByRole("alertdialog").textContent).toContain(said);
   });
 
   it("sends the decision the page showed, then goes to the next row, and to the heading after the last", async () => {

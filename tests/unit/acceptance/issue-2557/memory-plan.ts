@@ -11,6 +11,7 @@ const whole = z.number().int();
 const contentSchema = z.looseObject({
   ordinal: whole,
   disposition: text,
+  address_from_service: z.boolean().default(false),
   effects: z.array(z.looseObject({ value: text })).default([]),
   cells: z.array(z.looseObject({ value: text })).default([]),
   problems: z
@@ -210,6 +211,18 @@ export const householdRows = (
         ),
       ).size;
 
+const rowsInHousehold = (
+  plan: Pick<Plan, "rows"> | undefined,
+  { household_key: key }: StagedRow,
+) =>
+  key === null
+    ? 0
+    : [...(plan?.rows.values() ?? [])].filter(
+        (other) =>
+          other.household_key === key &&
+          !["held", "left_out", "needs_fixing"].includes(other.planned),
+      ).length;
+
 export function countsOf({ rows }: Plan) {
   const count = (group: string) =>
     [...rows.values()].filter(({ planned }) => planned === group).length;
@@ -300,6 +313,20 @@ const groupOf = (
   { planned, content }: StagedRow,
 ) => (outcomes.get(content.ordinal)?.outcome === "kept" ? "kept" : planned);
 
+const endedAs = (
+  { outcomes }: Pick<Reviewed, "outcomes">,
+  staged: StagedRow,
+  { p_outcome: wanted }: Arguments,
+) => {
+  const ended = outcomes.get(staged.content.ordinal)?.outcome;
+
+  return (
+    wanted === null ||
+    ended === wanted ||
+    (wanted === "kept" && staged.planned === "kept" && !writesToMatch(staged))
+  );
+};
+
 const cellsOf = ({ planned, content }: StagedRow) =>
   planned === "needs_fixing" ? content.cells : content.effects;
 
@@ -338,8 +365,7 @@ export function rowsOf(
           staged.content.problems.some(
             ({ code }) => code === args.p_problem_code,
           )) &&
-        (args.p_outcome === null ||
-          outcomes.get(staged.content.ordinal)?.outcome === args.p_outcome) &&
+        endedAs(reviewed, staged, args) &&
         (search === undefined ||
           cellsOf(staged).some(({ value }) =>
             value.toLowerCase().includes(search),
@@ -370,6 +396,7 @@ export function rowsOf(
         changes: staged.changes,
         refused_choice: staged.refused_choice,
         refused_fields: staged.refused_fields,
+        address_from_service: staged.content.address_from_service,
         decision: staged.decision,
         decision_id: last?.revision ?? null,
         decided_by_viewer: last === undefined ? null : last.actor_id === viewer,
@@ -381,7 +408,7 @@ export function rowsOf(
 }
 
 export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
-  const { row, plans, outcomes } = reviewed;
+  const { row, plans } = reviewed;
 
   if (
     row.plan_revision === null ||
@@ -397,8 +424,7 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
       [null, groupOf(reviewed, staged)].includes(
         text.nullable().parse(args.p_group ?? null),
       ) &&
-      (args.p_outcome === null ||
-        outcomes.get(number)?.outcome === args.p_outcome)
+      endedAs(reviewed, staged, args)
     ) {
       const {
         record_id: id,
@@ -406,12 +432,14 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
         refused_choice: refusedChoice,
       } = staged;
 
-      const key = JSON.stringify([id, reason, refusedChoice]);
+      const { address_from_service: address } = staged.content;
+      const key = JSON.stringify([id, reason, refusedChoice, address]);
 
       records.set(key, {
         record_id: id,
         reason_code: reason,
         refused_choice: refusedChoice,
+        address_from_service: address,
         rows: (records.get(key)?.rows ?? 0) + 1,
         last_row: number,
       });
@@ -613,6 +641,7 @@ export function planChunk(
                         {
                           row: staged.content.ordinal,
                           source_id: staged.source_id,
+                          household_rows: rowsInHousehold(plan, staged),
                           effects: staged.content.effects,
                         },
                       ]

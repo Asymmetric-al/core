@@ -70,6 +70,7 @@ export function ReasonActions({
                 {rowsToDecide(reason.rows)}.
               </span>
             </p>
+            {reason.address === undefined ? null : <p>{reason.address}</p>}
             <div
               role="group"
               aria-label={reason.happened}
@@ -114,6 +115,9 @@ export function ReasonActions({
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {asked.reason.happened}{" "}
+                {asked.reason.address === undefined
+                  ? null
+                  : `${asked.reason.address} `}
                 {choiceForRows(asked.choice.label, asked.choice.rows)}.{" "}
                 {REVIEW_WORDS.changeLater}
               </AlertDialogDescription>

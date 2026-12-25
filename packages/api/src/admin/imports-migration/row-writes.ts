@@ -15,6 +15,13 @@ const OWN_PORT: ReadonlySet<PeopleFieldKind> = new Set([
   "opt_in_date",
 ]);
 
+const NO_CHANGE_ALONE: ReadonlySet<PeopleFieldKind> = new Set([
+  "makes_current",
+  "makes_primary",
+  "restriction",
+  "source_id",
+]);
+
 export interface RowToWrite {
   readonly effects: readonly PersonValue[];
   readonly householdRows: number;
@@ -91,12 +98,45 @@ const toWrite = (used: Used, changes: readonly FieldChange[] | undefined) => {
   return used.filter(({ field }) => wanted.has(field.key));
 };
 
+const restrictionsIn = (used: Used) =>
+  used.filter(
+    ({ field, value }) => field.kind === "restriction" && isYes(value.value),
+  );
+
+export function changesToMake(
+  use: ColumnUse,
+  row: RowToWrite,
+  changes: readonly FieldChange[],
+): readonly FieldChange[] {
+  const isAlone = householdOf(use, row) === "alone";
+
+  const apart = new Set(
+    use.fields.flatMap(({ key, kind }) =>
+      NO_CHANGE_ALONE.has(kind) || (isAlone && kind === "household_id")
+        ? [key]
+        : [],
+    ),
+  );
+
+  return [
+    ...restrictionsIn(usedValues(use, row.effects)).map(
+      ({ value: { field, value } }) => ({
+        field,
+        kept: false as const,
+        result: value,
+      }),
+    ),
+    ...changes.filter(({ field }) => !apart.has(field)),
+  ];
+}
+
 export function ownPortWrites(
   use: ColumnUse,
   row: RowToWrite,
   changes?: readonly FieldChange[],
 ): RowWrites {
-  const used = toWrite(usedValues(use, row.effects), changes);
+  const all = usedValues(use, row.effects);
+  const used = toWrite(all, changes);
 
   const household = used.some(
     ({ field: { kind } }) =>
@@ -106,9 +146,7 @@ export function ownPortWrites(
     : undefined;
 
   return {
-    restrictions: used.flatMap(({ field, value }) =>
-      field.kind === "restriction" && isYes(value.value) ? [field.key] : [],
-    ),
+    restrictions: restrictionsIn(all).map(({ field }) => field.key),
     optIns: used.flatMap(({ field, value }) =>
       field.kind === "opt_in_date" ? [value] : [],
     ),
@@ -131,7 +169,19 @@ export function personAdditions(
       ),
     );
 
-  const primary = flagged("makes_primary");
+  const main = flagged("makes_primary");
+
+  const primary = new Set(
+    [...main].map(
+      (detail) =>
+        all.find(
+          ({ field }) =>
+            (field.kind === "email" || field.kind === "phone") &&
+            detailOf(field) === detail,
+        )?.value,
+    ),
+  );
+
   const current = flagged("makes_current");
   const additions: PersonAddition[] = [];
   const addresses = new Set<string>();
@@ -146,7 +196,7 @@ export function personAdditions(
           add: "contact",
           field: key,
           value,
-          primary: primary.delete(detailOf(field)),
+          primary: primary.has(value),
         });
 
         break;
@@ -174,8 +224,18 @@ export function personAdditions(
         break;
       }
 
-      default: {
+      case "household_id":
+      case "household_person":
+      case "makes_current":
+      case "makes_primary":
+      case "opt_in_date":
+      case "restriction":
+      case "source_id": {
         break;
+      }
+
+      default: {
+        throw new Error("unexpected_failure");
       }
     }
   }
