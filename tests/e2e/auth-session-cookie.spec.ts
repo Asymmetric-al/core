@@ -1084,7 +1084,7 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
       await record.getByRole("cell").nth(1).click();
       await expect(field).toBeVisible();
       await expect(page).toHaveURL((url) => url.searchParams.has("donor"));
-      await field.pressSequentially(BODY);
+      await field.fill(BODY);
     };
 
     return { person, field, typeANote };
@@ -1121,7 +1121,11 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     const read = theRecordRead(page);
     await endTheSessionOnceTheRouteAdmits(person.userId, typeANote);
     const address = page.url();
-    expect((await read).status()).toBe(401);
+    const refused = await read;
+    expect(refused.status()).toBe(401);
+    expect((await refused.allHeaders())["set-cookie"]).toContain(
+      "asym-session-end=expired.",
+    );
     await expect(heldNotice(page)).toBeVisible();
     const readAgain = theRecordRead(page);
     await comeBackInANewTab(page, person);

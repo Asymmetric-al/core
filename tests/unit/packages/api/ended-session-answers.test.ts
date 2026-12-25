@@ -27,6 +27,7 @@ import {
 } from "../../../../packages/api/src/admin/crm/notes";
 import { GET as readMemberCare } from "../../../../packages/api/src/admin/member-care/dashboard";
 import { withSupportHubAccess } from "../../../../packages/api/src/admin/support-hub/route-helpers";
+import { listSupportLabels } from "../../../../packages/api/src/admin/support-hub/reads/registry";
 import { GET as readLabels } from "../../../../apps/admin/app/api/admin/support/labels/route";
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
@@ -592,6 +593,30 @@ test("asks nothing more about the session when a staff read succeeds", async () 
 
   expect(response.status).toBe(200);
   await expect(response.json()).resolves.toEqual({ labels: [] });
+  expect(asked).not.toContain(SESSION_CHECK);
+});
+
+test("leaves a finished answer alone when one of its reads was refused (AL-2671, FR-197)", async () => {
+  database.staffSession = ACTIVE;
+  database.rows = [row(CARE_ROW, TENANT)];
+  database.read = () => {
+    database.staffSession = LIMIT_REACHED;
+
+    return Response.json({ code: "42501" }, { status: 403 });
+  };
+
+  const response = await ask((request) =>
+    withSupportHubAccess(request, async () => {
+      await listSupportLabels().catch(() => null);
+
+      return Response.json({ finished: true });
+    }),
+  );
+
+  expect(asked).toContain("/rest/v1/support_labels");
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toEqual({ finished: true });
+  expect(response.headers.getSetCookie()).toEqual([]);
   expect(asked).not.toContain(SESSION_CHECK);
 });
 

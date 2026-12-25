@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
+import { useEffect, useState } from "react";
 import type { ComponentProps, ComponentType } from "react";
 
 import { UnsavedNote } from "@/features/mission-control/unsaved-note";
@@ -37,6 +38,13 @@ export function RecordDrawerHost({
     setTyped(kept);
     setKept(null);
   }
+
+  const hasTypedNote = Boolean(typed?.body.trim());
+
+  useEffect(
+    () => (hasTypedNote ? registerUnsavedWork(() => true) : undefined),
+    [hasTypedNote],
+  );
 
   const noteChanged = (donorId: string, body: string) => {
     setTyped((note) =>

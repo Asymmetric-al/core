@@ -1107,7 +1107,7 @@ describe("CRM records workspace", () => {
 
     async function openAndType(note = NOTE) {
       route.search = "donor=record-01";
-      seed(gridState({ rows: [makeRow(0)] }));
+      seed(gridState({ rows: [makeRow(0), makeRow(1)] }));
       renderWorkspace();
 
       const drawer = await screen.findByRole("dialog", {
@@ -1194,8 +1194,10 @@ describe("CRM records workspace", () => {
 
       expect(field.value).toBe(NOTE);
       expect(screen.queryByLabelText(KEPT)).toBeNull();
+      expect(hasUnsavedWork()).toBe(true);
 
       fireEvent.change(field, { target: { value: "" } });
+      expect(hasUnsavedWork()).toBe(false);
       fireEvent.click(
         within(drawer).getByRole("button", {
           name: "Close CRM record details",
@@ -1226,6 +1228,21 @@ describe("CRM records workspace", () => {
       });
 
       await waitFor(() => expect(screen.queryByLabelText(KEPT)).toBeNull());
+    });
+
+    it("opens another record's drawer without the words typed for the first", async () => {
+      await openAndType();
+
+      act(() => deliverSearchParams("donor=record-02"));
+
+      const drawer = await screen.findByRole("dialog", {
+        name: "Record person 02",
+      });
+
+      expect(
+        within(drawer).getByLabelText<HTMLTextAreaElement>("Add a note").value,
+      ).toBe("");
+      expect(screen.queryByLabelText(KEPT)).toBeNull();
     });
 
     it("shows no note when only spaces were typed", async () => {
