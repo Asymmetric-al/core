@@ -8430,7 +8430,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/split-gift-purposes.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 147,
+    "line": 164,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
