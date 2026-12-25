@@ -7,8 +7,9 @@
 --    function reads the review date to decide anything.
 -- 2. tenant_guard.sweep_answers, the one deletion guard, now answers held before every other reason.
 -- 3. public.imports_migration_storage_holds: each step of the hold on a stored file. The storage service
---    gets its own reference for each one, so removing an old one can't undo a newer one. A file counts as
---    covered only after the storage service has confirmed it.
+--    gets its own reference for each one, so removing an old one can't undo a newer one. A reference that was
+--    removed can never be applied again: the storage service has to keep to that. A file counts as covered only
+--    after the storage service has confirmed it. A file that two imports name is decided once.
 -- 4. The purge of the first importer (20270258010000) also stops under a hold on the ministry: its claim and
 --    its deletion read it where they read held.
 --
@@ -44,7 +45,7 @@ CREATE TABLE public.imports_migration_legal_holds (
   scope text NOT NULL CHECK (scope IN ('ministry', 'import')),
   import_id uuid,
   reason_code text NOT NULL CHECK (reason_code IN ('litigation', 'regulator', 'audit')),
-  review_on date NOT NULL CHECK (pg_catalog.isfinite(review_on)),
+  review_on date NOT NULL CHECK (review_on BETWEEN DATE '2000-01-01' AND DATE '9999-12-31'),
   placed_as text NOT NULL CHECK (placed_as IN ('member', 'asym_legal')),
   placed_by uuid NOT NULL,
   placed_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
@@ -355,8 +356,9 @@ REVOKE ALL ON FUNCTION tenant_guard.open_storage_hold(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.open_storage_hold(uuid, uuid) TO tenant_guard;
 
--- What a person may see of the holds: identifiers, scopes, reasons, classes with counts, and dates. A
--- released hold covers nothing, so its counts are empty.
+-- What a person may see of the holds: identifiers, scopes, reasons, classes with counts, and dates. A member
+-- who placed or released one is named by the ID of their sign-in, a person of Asym is not. A released hold
+-- covers nothing, so its counts are empty. A file that two imports name counts once.
 CREATE FUNCTION tenant_guard.describe_legal_holds(
   p_tenant_id uuid,
   p_only uuid
@@ -399,8 +401,8 @@ BEGIN
        GROUP BY s.hold_id
     ), files AS (
       SELECT s.hold_id,
-             pg_catalog.count(*) AS stored,
-             pg_catalog.count(*) FILTER (WHERE o.is_applied IS NOT TRUE) AS pending
+             pg_catalog.count(DISTINCT f.file_id) AS stored,
+             pg_catalog.count(DISTINCT f.file_id) FILTER (WHERE o.is_applied IS NOT TRUE) AS pending
         FROM tenant_guard.import_stored_files(p_tenant_id) AS f
        CROSS JOIN LATERAL tenant_guard.standing_legal_holds(p_tenant_id, 'imports', f.import_id) AS s (hold_id)
         LEFT JOIN LATERAL tenant_guard.open_storage_hold(p_tenant_id, f.file_id) AS o ON true
@@ -413,9 +415,12 @@ BEGIN
              'reason', h.reason_code,
              'review_on', h.review_on,
              'placed_as', h.placed_as,
+             'placed_by', CASE WHEN h.placed_as = 'member' THEN h.placed_by END,
              'placed_at', h.placed_at,
              'released', CASE WHEN r.hold_id IS NOT NULL THEN pg_catalog.jsonb_build_object(
-               'reason', r.reason_code, 'released_as', r.released_as, 'released_at', r.released_at) END,
+               'reason', r.reason_code, 'released_as', r.released_as,
+               'released_by', CASE WHEN r.released_as = 'member' THEN r.released_by END,
+               'released_at', r.released_at) END,
              'classes', coalesce(c.counts, '{}'::jsonb),
              'already_deleted', coalesce(d.deleted, 0),
              'partly_deleted', coalesce(d.partly_deleted, 0),
@@ -507,7 +512,12 @@ BEGIN
      WHERE i.tenant_id = p_tenant_id
        AND i.environment = v_environment
        AND i.id = p_import_id) THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'import_not_found');
+    RETURN pg_catalog.jsonb_build_object('outcome', CASE WHEN EXISTS (
+      SELECT FROM public.imports_migration_deletion_log AS d
+       WHERE d.tenant_id = p_tenant_id
+         AND d.environment = v_environment
+         AND d.artifact_id = p_import_id
+         AND d.artifact_retention_class = 'import_draft') THEN 'import_deleted' ELSE 'import_not_found' END);
   END IF;
 
   INSERT INTO public.imports_migration_legal_holds (
@@ -1390,8 +1400,10 @@ REVOKE ALL ON FUNCTION tenant_guard.list_import_legal_holds(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.list_import_legal_holds(uuid) TO authenticated;
 
--- What the storage service still has to do for one page of the ministry's files, decided now. A file that a
--- hold covers and the storage service has not confirmed comes back on every call.
+-- What the storage service still has to do for one page of the ministry's files, decided now. Two imports can
+-- name one file: it is decided once, and it is held while a hold covers any of them. A file that a hold covers
+-- and the storage service has not confirmed comes back on every call. A file in the deletion log gets no hold,
+-- but a hold that is being taken off is finished.
 CREATE FUNCTION tenant_guard.plan_import_storage_holds(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
@@ -1425,28 +1437,44 @@ BEGIN
   PERFORM tenant_guard.lock_legal_holds(p_tenant_id, true);
 
   FOR v_file IN
-    SELECT f.file_id, f.import_id,
-           tenant_guard.artifact_is_held(p_tenant_id, 'imports', f.import_id) AS is_held,
-           o.id AS open_id, o.is_applied
-      FROM (
-        SELECT s.file_id, s.import_id
-          FROM tenant_guard.import_stored_files(p_tenant_id) AS s
-        UNION
-        SELECT w.file_id, w.import_id
-          FROM public.imports_migration_storage_holds AS w
-         WHERE w.tenant_id = p_tenant_id
-           AND w.environment = v_environment
-           AND w.step = 'wanted'
-         ORDER BY 1, 2
-        OFFSET p_offset
-         LIMIT p_limit
-      ) AS f
-      LEFT JOIN LATERAL tenant_guard.open_storage_hold(p_tenant_id, f.file_id) AS o ON true
-     ORDER BY f.file_id, f.import_id
+    WITH named AS MATERIALIZED (
+      SELECT s.file_id, s.import_id
+        FROM tenant_guard.import_stored_files(p_tenant_id) AS s
+      UNION
+      SELECT w.file_id, w.import_id
+        FROM public.imports_migration_storage_holds AS w
+       WHERE w.tenant_id = p_tenant_id
+         AND w.environment = v_environment
+         AND w.step = 'wanted'
+    ), page AS (
+      SELECT DISTINCT n.file_id
+        FROM named AS n
+       ORDER BY n.file_id
+      OFFSET p_offset
+       LIMIT p_limit
+    ), decided AS (
+      SELECT n.file_id,
+             pg_catalog.bool_or(a.is_held) AS is_held,
+             (pg_catalog.array_agg(n.import_id ORDER BY a.is_held DESC, n.import_id))[1] AS import_id
+        FROM page AS p
+        JOIN named AS n ON n.file_id = p.file_id
+       CROSS JOIN LATERAL (
+         SELECT tenant_guard.artifact_is_held(p_tenant_id, 'imports', n.import_id) AS is_held) AS a
+       GROUP BY n.file_id
+    )
+    SELECT d.file_id, d.import_id, d.is_held, o.id AS open_id, o.is_applied,
+           EXISTS (
+             SELECT FROM public.imports_migration_deletion_log AS g
+              WHERE g.tenant_id = p_tenant_id
+                AND g.environment = v_environment
+                AND g.artifact_id = d.file_id) AS is_deleted
+      FROM decided AS d
+      LEFT JOIN LATERAL tenant_guard.open_storage_hold(p_tenant_id, d.file_id) AS o ON true
+     ORDER BY d.file_id
   LOOP
     v_seen := v_seen + 1;
 
-    IF v_file.is_held AND v_file.is_applied IS NOT TRUE THEN
+    IF v_file.is_held AND NOT v_file.is_deleted AND v_file.is_applied IS NOT TRUE THEN
       v_id := v_file.open_id;
 
       IF v_id IS NULL THEN
@@ -1476,7 +1504,6 @@ BEGIN
      WHERE r.tenant_id = p_tenant_id
        AND r.environment = v_environment
        AND r.file_id = v_file.file_id
-       AND r.import_id = v_file.import_id
        AND r.step = 'released'
        AND NOT EXISTS (
          SELECT FROM public.imports_migration_storage_holds AS d
@@ -1496,7 +1523,8 @@ REVOKE ALL ON FUNCTION tenant_guard.plan_import_storage_holds(uuid, uuid, bigint
 GRANT EXECUTE ON FUNCTION tenant_guard.plan_import_storage_holds(uuid, uuid, bigint, integer, integer) TO service_role;
 
 -- The storage service has confirmed a step. It answers released when the hold was given up in the meantime:
--- then the worker takes it off the file again.
+-- then the worker takes it off the file again. A removal is written only an hour after the release: a request
+-- to apply the hold that is still under way can arrive after the first removal, so the next sweep asks again.
 CREATE FUNCTION tenant_guard.record_import_storage_hold(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
@@ -1512,7 +1540,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_wanted public.imports_migration_storage_holds%ROWTYPE;
-  v_released boolean;
+  v_released_at timestamptz;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   PERFORM tenant_guard.hold_storage_hold_job(p_tenant_id, p_dispatch_request_id, p_fencing_token);
@@ -1526,27 +1554,30 @@ BEGIN
      AND w.id = p_storage_hold_id
      AND w.step = 'wanted';
 
-  v_released := EXISTS (
-    SELECT FROM public.imports_migration_storage_holds AS r
-     WHERE r.tenant_id = p_tenant_id
-       AND r.environment = v_wanted.environment
-       AND r.id = v_wanted.id
-       AND r.step = 'released');
+  SELECT r.recorded_at
+    INTO v_released_at
+    FROM public.imports_migration_storage_holds AS r
+   WHERE r.tenant_id = p_tenant_id
+     AND r.environment = v_wanted.environment
+     AND r.id = v_wanted.id
+     AND r.step = 'released';
 
-  IF v_wanted.id IS NULL OR (p_step = 'applied' OR (p_step = 'removed' AND v_released)) IS NOT TRUE THEN
+  IF v_wanted.id IS NULL OR (p_step = 'applied' OR (p_step = 'removed' AND v_released_at IS NOT NULL)) IS NOT TRUE THEN
     RAISE EXCEPTION 'imports: the step does not follow for this storage hold' USING ERRCODE = '22023';
   END IF;
 
-  INSERT INTO public.imports_migration_storage_holds (
-    tenant_id, environment, id, step, file_id, import_id, retention_class
-  )
-  VALUES (
-    p_tenant_id, v_wanted.environment, v_wanted.id, p_step, v_wanted.file_id, v_wanted.import_id, 'run_evidence'
-  )
-  ON CONFLICT (tenant_id, environment, id, step) DO NOTHING;
+  IF p_step = 'applied' OR v_released_at <= pg_catalog.clock_timestamp() - interval '1 hour' THEN
+    INSERT INTO public.imports_migration_storage_holds (
+      tenant_id, environment, id, step, file_id, import_id, retention_class
+    )
+    VALUES (
+      p_tenant_id, v_wanted.environment, v_wanted.id, p_step, v_wanted.file_id, v_wanted.import_id, 'run_evidence'
+    )
+    ON CONFLICT (tenant_id, environment, id, step) DO NOTHING;
+  END IF;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', CASE WHEN p_step = 'applied' AND v_released THEN 'released' ELSE 'recorded' END,
+    'outcome', CASE WHEN p_step = 'applied' AND v_released_at IS NOT NULL THEN 'released' ELSE 'recorded' END,
     'tenant_id', p_tenant_id);
 END;
 $$;

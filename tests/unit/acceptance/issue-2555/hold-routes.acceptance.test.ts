@@ -35,6 +35,7 @@ const row = {
   reason: "audit",
   review_on: "2027-09-01",
   placed_as: "member",
+  placed_by: userId,
   placed_at: "2027-04-01T09:00:00+00:00",
   released: null,
   classes: { run_staging: 2 },
@@ -51,6 +52,7 @@ const shown = {
   reason: "audit",
   reviewOn: "2027-09-01",
   placedAs: "member",
+  placedBy: userId,
   placedAt: "2027-04-01T09:00:00+00:00",
   released: null,
   classes: { run_staging: 2 },
@@ -210,6 +212,49 @@ describe("#2555 the Legal hold routes", () => {
     await expect(sent()).resolves.toEqual([]);
   });
 
+  it("names the member who placed and released a hold, and no person of Asym", async () => {
+    const at = "2027-05-01T09:00:00+00:00";
+
+    const released = (as: string, by: string | null) => ({
+      ...row,
+      placed_as: as,
+      placed_by: by,
+      released: {
+        reason: "matter_ended",
+        released_as: as,
+        released_by: by,
+        released_at: at,
+      },
+    });
+
+    const shownReleased = (as: string, by: string | null) => ({
+      ...shown,
+      placedAs: as,
+      placedBy: by,
+      released: {
+        reason: "matter_ended",
+        releasedAs: as,
+        releasedBy: by,
+        releasedAt: at,
+      },
+    });
+
+    answer = {
+      outcome: "found",
+      tenant_id: tenantId,
+      holds: [released("member", userId), released("asym_legal", null)],
+    };
+
+    const response = await ask(listHolds);
+
+    await expect(response.json()).resolves.toEqual({
+      holds: [
+        shownReleased("member", userId),
+        shownReleased("asym_legal", null),
+      ],
+    });
+  });
+
   it("sends no job when the database asked for none", async () => {
     answer = changed(null);
     await ask(placeHold, "", PLACING);
@@ -220,6 +265,7 @@ describe("#2555 the Legal hold routes", () => {
   it.each([
     ["review_date_passed", "review_date_passed"],
     ["import_not_found", "import_not_found"],
+    ["import_deleted", "import_already_deleted"],
     ["hold_not_found", "hold_not_found"],
     ["placed_by_others", "hold_placed_by_others"],
     ["changed_elsewhere", "changed_elsewhere"],
@@ -237,6 +283,29 @@ describe("#2555 the Legal hold routes", () => {
     await expect(
       refusedWith(await ask(placeHold, "", PLACING)),
     ).resolves.toEqual({ status: 500, code: "unexpected_failure" });
+    await expect(sent()).resolves.toEqual([]);
+  });
+
+  it("opens no record of a member for a person of Asym", async () => {
+    phase12 = dataToolsModule({ ownerGroups: {}, now: new Date() });
+    phase12.markAsym(PROFILE);
+    phase12.grant(PROFILE, "asym_legal_hold", { tenantId });
+    ports = { ...ports, access: phase12.ports };
+
+    for (const response of [
+      await ask(listHolds),
+      await ask(placeHold, "", PLACING),
+      await ask(releaseHold, `/${HOLD}/release`, {
+        operationId: randomUUID(),
+        reason: "replaced",
+      }),
+    ]) {
+      await expect(refusedWith(response)).resolves.toMatchObject({
+        code: "temporarily_unavailable",
+      });
+    }
+
+    expect(calls).toEqual([]);
     await expect(sent()).resolves.toEqual([]);
   });
 

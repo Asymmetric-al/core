@@ -561,6 +561,11 @@ describe("#2555 the job of a Legal hold", () => {
     action,
   });
 
+  const fileOf = ({ file_id: fileId }: ReturnType<typeof item>) => ({
+    tenantId,
+    fileId,
+  });
+
   const holding = (
     answer: Parameters<typeof chunkOf>[0],
     storage?: RetentionStorage,
@@ -596,7 +601,7 @@ describe("#2555 the job of a Legal hold", () => {
 
   it("records only what storage has confirmed, and goes on after a failure", async () => {
     const [lost, kept] = [item("apply"), item("apply")];
-    const double = storageDouble(lost.file_id, kept.file_id);
+    const double = storageDouble(fileOf(lost), fileOf(kept));
     const { isHeld } = double.storage;
 
     const { calls, renew, run } = holding(
@@ -622,7 +627,7 @@ describe("#2555 the job of a Legal hold", () => {
 
   it("takes a hold off again when the database says that it was released meanwhile", async () => {
     const work = item("apply");
-    const double = storageDouble(work.file_id);
+    const double = storageDouble(fileOf(work));
 
     const { calls, run } = holding((name, args) => {
       if (name === "plan_import_storage_holds") {
@@ -636,7 +641,7 @@ describe("#2555 the job of a Legal hold", () => {
 
     await run();
 
-    expect(double.held(work.file_id)).toBe(false);
+    expect(double.held(fileOf(work))).toBe(false);
     expect(calls.map(({ args }) => args.p_step)).toEqual([
       undefined,
       "applied",
@@ -647,13 +652,16 @@ describe("#2555 the job of a Legal hold", () => {
   it("goes on with the next file when a step can't be recorded, and says so with a code", async () => {
     const [bad, good] = [item("apply"), item("remove")];
 
-    const { calls, telemetry, run } = holding((name, args) => {
-      if (name === "plan_import_storage_holds") {
-        return planned([bad, good]);
-      }
+    const { calls, telemetry, run } = holding(
+      (name, args) => {
+        if (name === "plan_import_storage_holds") {
+          return planned([bad, good]);
+        }
 
-      return args.p_storage_hold_id === bad.id ? failing() : recorded;
-    }, storageDouble(bad.file_id, good.file_id).storage);
+        return args.p_storage_hold_id === bad.id ? failing() : recorded;
+      },
+      storageDouble(fileOf(bad), fileOf(good)).storage,
+    );
 
     await expect(run()).resolves.toMatchObject({ hasNext: false });
     expect(calls).toHaveLength(3);
@@ -684,7 +692,7 @@ describe("#2555 the job of a Legal hold", () => {
 
       const { telemetry, run } = holding(
         (name) => (name === call ? answer() : planned([work])),
-        storageDouble(work.file_id).storage,
+        storageDouble(fileOf(work)).storage,
       );
 
       await run().catch(() => null);
@@ -702,7 +710,7 @@ describe("#2555 the job of a Legal hold", () => {
 
   it("refuses a plan that names another ministry, before storage is asked", async () => {
     const work = item("apply");
-    const { storage } = storageDouble(work.file_id);
+    const { storage } = storageDouble(fileOf(work));
 
     const { run } = holding(
       () => ({ ...planned([work]), tenant_id: randomUUID() }),

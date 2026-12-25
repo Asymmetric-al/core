@@ -161,6 +161,7 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     await asService(db, "report_import_sweep_page", anchor);
 
     return {
+      anchor,
       claim,
       deletion: (artifactId: string) => ({
         ...anchor,
@@ -439,6 +440,85 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
       await db.query("commit");
     },
   );
+
+  const holdJob = async (world: RealWorld) => {
+    await db.query("begin");
+    const placed = await placeAs(db, world);
+    await db.query("commit");
+
+    const { request_id: request } = z
+      .object({ data: z.object({ request_id: z.string() }) })
+      .parse(placed).data;
+
+    const claimed = await asService(db, "claim_workflow_chunk", {
+      ...claimArgs(world.A, request),
+      p_chunk_size: 50,
+    });
+
+    const { fencing_token: token } = z
+      .object({ fencing_token: z.number() })
+      .parse(dataOf(claimed));
+
+    return {
+      p_dispatch_request_id: request,
+      p_fencing_token: token,
+      p_offset: 0,
+      p_limit: 50,
+    };
+  };
+
+  it("starts one hold on a file when two workers plan at once", async () => {
+    const world = await setup();
+    await finishedImport(world);
+    const planning = await holdJob(world);
+    const { anchor } = await sweepOf(world);
+
+    await other.query("begin");
+    await other.query("set local role service_role");
+    await other.query(
+      "select public.plan_import_storage_holds($1, $2, $3, $4)",
+      Object.values(planning),
+    );
+
+    const second = asService(db, "plan_import_storage_holds", {
+      ...planning,
+      ...anchor,
+    });
+
+    await expect(waits(second)).resolves.toBe("waits");
+    await other.query("commit");
+    await expect(second).resolves.toMatchObject({
+      data: { work: [{ action: "apply" }] },
+    });
+    await expect(
+      countOf(db, T("storage_holds"), "tenant_id = $1", [world.A]),
+    ).resolves.toBe(1);
+  });
+
+  it("takes no storage work from a worker with an old token or an ended lease", async () => {
+    const world = await setup();
+    await finishedImport(world);
+    const planning = await holdJob(world);
+
+    const plan = async (token = planning.p_fencing_token) =>
+      await asService(db, "plan_import_storage_holds", {
+        ...planning,
+        p_fencing_token: token,
+      });
+
+    await expect(plan(planning.p_fencing_token + 1)).resolves.toMatchObject({
+      code: "55000",
+    });
+    await expect(plan()).resolves.toMatchObject({
+      data: { outcome: "planned" },
+    });
+
+    await db.query(
+      "update public.workflow_chunk_leases set lease_expires_at = now() - interval '1 second' where dispatch_request_id = $1",
+      [planning.p_dispatch_request_id],
+    );
+    await expect(plan()).resolves.toMatchObject({ code: "55000" });
+  });
 
   it("lets the first importer claim no purge while a Legal hold is being placed", async () => {
     const world = await setup();

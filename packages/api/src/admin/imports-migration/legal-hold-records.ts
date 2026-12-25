@@ -30,11 +30,13 @@ const holdSchema = z
     reason: z.enum(HOLD_REASONS),
     review_on: z.iso.date(),
     placed_as: z.enum(HOLD_AUTHORITIES),
+    placed_by: z.guid().nullable(),
     placed_at: z.string(),
     released: z
       .object({
         reason: z.enum(RELEASE_REASONS),
         released_as: z.enum(HOLD_AUTHORITIES),
+        released_by: z.guid().nullable(),
         released_at: z.string(),
       })
       .nullable(),
@@ -51,6 +53,7 @@ const holdSchema = z
     reason: row.reason,
     reviewOn: row.review_on,
     placedAs: row.placed_as,
+    placedBy: row.placed_by,
     placedAt: row.placed_at,
     released:
       row.released === null
@@ -58,6 +61,7 @@ const holdSchema = z
         : {
             reason: row.released.reason,
             releasedAs: row.released.released_as,
+            releasedBy: row.released.released_by,
             releasedAt: row.released.released_at,
           },
     classes: row.classes,
@@ -84,6 +88,7 @@ const foundSchema = z.object({
 
 const REFUSALS = {
   import_not_found: "import_not_found",
+  import_deleted: "import_already_deleted",
   hold_not_found: "hold_not_found",
   placed_by_others: "hold_placed_by_others",
   review_date_passed: "review_date_passed",
@@ -93,6 +98,7 @@ const REFUSALS = {
 const refusedSchema = z.object({
   outcome: z.enum([
     "import_not_found",
+    "import_deleted",
     "hold_not_found",
     "placed_by_others",
     "review_date_passed",

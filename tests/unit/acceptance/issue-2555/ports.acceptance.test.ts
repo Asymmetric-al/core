@@ -15,7 +15,7 @@ import { storageDouble } from "./storage-double";
 
 const file: StoredFile = { tenantId: randomUUID(), fileId: randomUUID() };
 
-const double = () => storageDouble(file.fileId);
+const double = () => storageDouble(file);
 
 describe("#2555 a stored file", () => {
   it("counts as gone only after storage says that it is", async () => {
@@ -65,11 +65,11 @@ describe("#2555 the hold on a stored file", () => {
     await expect(settleStoredHold(storage, file, apply)).resolves.toBe(
       "confirmed",
     );
-    expect(holdsOf(file.fileId)).toEqual([holdId]);
+    expect(holdsOf(file)).toEqual([holdId]);
     await expect(settleStoredHold(storage, file, remove)).resolves.toBe(
       "confirmed",
     );
-    expect(holdsOf(file.fileId)).toEqual([]);
+    expect(holdsOf(file)).toEqual([]);
   });
 
   it.each([
@@ -95,6 +95,26 @@ describe("#2555 the hold on a stored file", () => {
     );
   });
 
+  it("belongs to one ministry, even if another one has a file with the same ID", async () => {
+    const { storage, held } = double();
+    const other = { ...file, tenantId: randomUUID() };
+    await settleStoredHold(storage, file, apply);
+
+    expect(held(file)).toBe(true);
+    expect(held(other)).toBe(false);
+  });
+
+  it("is never applied again under a reference that was removed", async () => {
+    const { storage, held } = double();
+    await settleStoredHold(storage, file, apply);
+    await settleStoredHold(storage, file, remove);
+
+    await expect(settleStoredHold(storage, file, apply)).resolves.toBe(
+      "not_confirmed",
+    );
+    expect(held(file)).toBe(false);
+  });
+
   it("stops every deletion on the side of storage while one reference is left", async () => {
     const { storage, stored, ownDeletions } = double();
     const second = randomUUID();
@@ -104,7 +124,7 @@ describe("#2555 the hold on a stored file", () => {
 
     for (const [name, deletion] of Object.entries(ownDeletions)) {
       expect(() => {
-        deletion(file.fileId);
+        deletion(file);
       }, name).toThrow("storage_file_is_held");
     }
 

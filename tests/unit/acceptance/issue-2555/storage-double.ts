@@ -5,9 +5,12 @@ import type {
   StoredFile,
 } from "../../../../packages/api/src/admin/imports-migration/retention-ports";
 
-export function storageDouble(...files: readonly string[]) {
-  const stored = new Set(files);
+const keyOf = ({ tenantId, fileId }: StoredFile) => `${tenantId}/${fileId}`;
+
+export function storageDouble(...files: readonly StoredFile[]) {
+  const stored = new Map(files.map((file) => [keyOf(file), file]));
   const holds = new Map<string, Set<string>>();
+  const removed = new Set<string>();
 
   const answers = {
     deletes: true,
@@ -17,18 +20,18 @@ export function storageDouble(...files: readonly string[]) {
     removesHolds: true,
   };
 
-  const held = (fileId: string) => (holds.get(fileId)?.size ?? 0) > 0;
+  const held = (file: StoredFile) => (holds.get(keyOf(file))?.size ?? 0) > 0;
 
-  const remove = (fileId: string) => {
-    if (held(fileId)) {
+  const remove = (file: StoredFile) => {
+    if (held(file)) {
       throw new Error("storage_file_is_held");
     }
 
-    stored.delete(fileId);
+    stored.delete(keyOf(file));
   };
 
   const storage = {
-    delete: vi.fn(async ({ fileId }: StoredFile) => {
+    delete: vi.fn(async (file: StoredFile) => {
       await Promise.resolve();
 
       if (answers.refuses) {
@@ -36,44 +39,48 @@ export function storageDouble(...files: readonly string[]) {
       }
 
       if (answers.deletes) {
-        remove(fileId);
+        remove(file);
       }
     }),
-    isGone: vi.fn(async ({ fileId }: StoredFile) => {
+    isGone: vi.fn(async (file: StoredFile) => {
       await Promise.resolve();
 
       if (answers.unreachable) {
         throw new Error("storage_unreachable");
       }
 
-      return !stored.has(fileId);
+      return !stored.has(keyOf(file));
     }),
-    applyHold: vi.fn(async ({ fileId }: StoredFile, holdId: string) => {
+    applyHold: vi.fn(async (file: StoredFile, holdId: string) => {
       await Promise.resolve();
 
       if (answers.refuses) {
         throw new Error("storage_refused");
       }
 
-      if (answers.appliesHolds) {
-        holds.set(fileId, new Set([...(holds.get(fileId) ?? []), holdId]));
+      if (answers.appliesHolds && !removed.has(holdId)) {
+        holds.set(
+          keyOf(file),
+          new Set([...(holds.get(keyOf(file)) ?? []), holdId]),
+        );
       }
     }),
-    removeHold: vi.fn(async ({ fileId }: StoredFile, holdId: string) => {
+    removeHold: vi.fn(async (file: StoredFile, holdId: string) => {
       await Promise.resolve();
 
       if (answers.removesHolds) {
-        holds.get(fileId)?.delete(holdId);
+        removed.add(holdId);
+        holds.get(keyOf(file))?.delete(holdId);
       }
     }),
-    isHeld: vi.fn(async ({ fileId }: StoredFile, holdId: string) => {
+    isHeld: vi.fn(async (file: StoredFile, holdId: string) => {
       await Promise.resolve();
 
       if (answers.unreachable) {
         throw new Error("storage_unreachable");
       }
 
-      return holds.get(fileId)?.has(holdId) === true;
+      return holds.get(keyOf(file))?.has(holdId) === true;
     }),
   } satisfies RetentionStorage;
 
@@ -82,13 +89,13 @@ export function storageDouble(...files: readonly string[]) {
     stored,
     answers,
     held,
-    holdsOf: (fileId: string) => [...(holds.get(fileId) ?? [])],
+    holdsOf: (file: StoredFile) => [...(holds.get(keyOf(file)) ?? [])],
     ownDeletions: {
       "its own deletion": remove,
       "its deletion of an unfinished upload after 24 hours": remove,
       "its deletion when a ministry closes": () => {
-        for (const fileId of stored) {
-          remove(fileId);
+        for (const file of stored.values()) {
+          remove(file);
         }
       },
     },

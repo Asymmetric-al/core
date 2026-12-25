@@ -85,11 +85,42 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
 
   const fileOf = async (importId: string) => {
     const { rows } = await db.query(
-      `select file_id from ${T("imports")} where id = $1`,
+      `select tenant_id as "tenantId", file_id as "fileId" from ${T("imports")} where id = $1`,
       [importId],
     );
 
-    return z.object({ file_id: z.string() }).parse(rows[0]).file_id;
+    return z
+      .object({ tenantId: z.string(), fileId: z.string() })
+      .parse(rows[0]);
+  };
+
+  const shareFile = async (from: string, to: string) => {
+    await editing(db, ["imports"], async () => {
+      await db.query(
+        `update ${T("imports")} set file_id = (select file_id from ${T("imports")} where id = $1) where id = $2`,
+        [from, to],
+      );
+    });
+  };
+
+  const releasedAnHourAgo = async () => {
+    await editing(db, ["storage_holds"], async () => {
+      await db.query(
+        `update ${T("storage_holds")} set recorded_at = recorded_at - interval '1 hour' where step = 'released'`,
+      );
+    });
+  };
+
+  const stepsOf = async (fileId: string) => {
+    const { rows } = await db.query(
+      `select step from ${T("storage_holds")} where file_id = $1 order by recorded_at, step`,
+      [fileId],
+    );
+
+    return z
+      .array(z.object({ step: z.string() }))
+      .parse(rows)
+      .map(({ step }) => step);
   };
 
   const refusal = async (sql: string, values: unknown[] = []) => {
@@ -325,6 +356,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
           reason: "audit",
           reviewOn: dayFromNow(30),
           placedAs: "member",
+          placedBy: world.staffOf(world.A).user,
           released: null,
         },
       });
@@ -371,6 +403,73 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       });
     });
 
+    it("counts the days where the ministry is, not in UTC", async () => {
+      const { world, holds } = await setup();
+      const isAhead = new Date().getUTCHours() >= 10;
+
+      await db.query(
+        "update public.tenants set default_timezone = $2 where id = $1",
+        [world.A, isAhead ? "Pacific/Kiritimati" : "Etc/GMT+12"],
+      );
+      const today = dayFromNow(isAhead ? 1 : -1);
+      const tomorrow = dayFromNow(isAhead ? 2 : 0);
+
+      await expect(holds.place({ reviewOn: today })).resolves.toMatchObject({
+        code: "review_date_passed",
+      });
+      await expect(holds.place({ reviewOn: tomorrow })).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+    });
+
+    it("takes an operation ID from the member who used it first only", async () => {
+      const { world, holds } = await setup();
+      const second = await addMember(db, world.A, { admin: true });
+      const operationId = randomUUID();
+      const reviewOn = dayFromNow(30);
+      await holds.place({ operationId, reason: "audit", reviewOn });
+      await expect(
+        callAs(db, second, "place_import_legal_hold", {
+          p_tenant_id: world.A,
+          p_operation_id: operationId,
+          p_scope: "ministry",
+          p_import_id: null,
+          p_reason: "audit",
+          p_review_on: reviewOn,
+        }),
+      ).resolves.toMatchObject({ code: "22023" });
+
+      const releaseId = randomUUID();
+      await holds.release(operationId, { operationId: releaseId });
+      await expect(
+        callAs(db, second, "release_import_legal_hold", {
+          p_tenant_id: world.A,
+          p_operation_id: releaseId,
+          p_hold_id: operationId,
+          p_reason: "matter_ended",
+        }),
+      ).resolves.toMatchObject({ data: { outcome: "changed_elsewhere" } });
+    });
+
+    it("says that an import was already deleted, to its own ministry only", async () => {
+      const { world, sweeps, holds } = await setup();
+      const draft = await toReview(stage(world), peopleFile(2), 1);
+      await age(db, draft.id, 15);
+      await sweeps.startDeleting("run_staging", "import_draft");
+      await sweeps.sweep();
+      await expect(logOf(db, draft.id)).resolves.toHaveLength(1);
+
+      await expect(holds.placeOn(draft.id)).resolves.toMatchObject({
+        code: "import_already_deleted",
+      });
+      await expect(holds.as(world.B).placeOn(draft.id)).resolves.toMatchObject({
+        code: "import_not_found",
+      });
+      await expect(holds.placeOn(randomUUID())).resolves.toMatchObject({
+        code: "import_not_found",
+      });
+    });
+
     it("refuses in the database what the command lets nobody send", async () => {
       const { world, holds } = await setup();
 
@@ -400,9 +499,13 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       await expect(call({ p_reason: "Ana Reyes" })).resolves.toMatchObject({
         code: "23514",
       });
-      await expect(call({ p_review_on: "infinity" })).resolves.toMatchObject({
-        code: "23514",
-      });
+
+      for (const day of ["infinity", "10000-01-01"]) {
+        await expect(call({ p_review_on: day }), day).resolves.toMatchObject({
+          code: "23514",
+        });
+      }
+
       await expect(holds.list()).resolves.toEqual([]);
     });
 
@@ -427,13 +530,19 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
     });
 
     it("releases once, for one reason", async () => {
-      const { holds } = await setup();
+      const { world, holds } = await setup();
       const { id } = holdOf(await holds.place());
       const operationId = randomUUID();
 
       await expect(holds.release(id, { operationId })).resolves.toMatchObject({
         outcome: "recorded",
-        hold: { released: { reason: "matter_ended", releasedAs: "member" } },
+        hold: {
+          released: {
+            reason: "matter_ended",
+            releasedAs: "member",
+            releasedBy: world.staffOf(world.A).user,
+          },
+        },
       });
       await expect(holds.release(id, { operationId })).resolves.toMatchObject({
         outcome: "existing",
@@ -453,7 +562,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
         ({ placedAs }) => placedAs === "asym_legal",
       );
 
-      expect(asyms).toMatchObject({ reason: "regulator", importId: id });
+      expect(asyms).toMatchObject({
+        reason: "regulator",
+        importId: id,
+        placedBy: null,
+      });
       await expect(holds.release(asyms?.id ?? "")).resolves.toMatchObject({
         code: "hold_placed_by_others",
       });
@@ -467,6 +580,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       await expect(staged(id), "Asym's hold still stands").resolves.toBe(3);
       await expect(holds.asym.release(asyms?.id ?? "")).resolves.toMatchObject({
         outcome: "recorded",
+        hold: { placed_by: null, released: { released_by: null } },
       });
     });
 
@@ -509,6 +623,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
         "partlyDeleted",
         "placedAs",
         "placedAt",
+        "placedBy",
         "reason",
         "released",
         "reviewOn",
@@ -525,12 +640,12 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
     it("is pending until storage confirms it, and then covers the file", async () => {
       const { world, holds, double } = await setup();
       const id = await due(world);
-      const fileId = await fileOf(id);
+      const file = await fileOf(id);
       const placed = await holds.place();
 
       expect(holdOf(placed)).toMatchObject({ files: 1, filesPending: 1 });
       await holds.work(placed);
-      expect(double.held(fileId)).toBe(true);
+      expect(double.held(file)).toBe(true);
       await expect(holds.list()).resolves.toMatchObject([
         { files: 1, filesPending: 0 },
       ]);
@@ -575,39 +690,39 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
     it("goes away with the last hold over the file only", async () => {
       const { world, holds, double } = await setup();
       const id = await due(world);
-      const fileId = await fileOf(id);
+      const file = await fileOf(id);
       const first = await holds.place();
       const second = await holds.placeOn(id);
       await holds.work(first);
       await holds.work(second);
-      expect(double.holdsOf(fileId)).toHaveLength(1);
+      expect(double.holdsOf(file)).toHaveLength(1);
 
       await holds.work(await holds.release(holdOf(first).id));
-      expect(double.held(fileId)).toBe(true);
+      expect(double.held(file)).toBe(true);
       await holds.work(await holds.release(holdOf(second).id));
-      expect(double.held(fileId)).toBe(false);
+      expect(double.held(file)).toBe(false);
     });
 
     it("gets a new reference after a release, so an old removal can't undo it", async () => {
       const { world, holds, double } = await setup();
-      const fileId = await fileOf(await due(world));
+      const file = await fileOf(await due(world));
       const first = await holds.place();
       await holds.work(first);
-      const [old] = double.holdsOf(fileId);
+      const [old] = double.holdsOf(file);
       double.answers.removesHolds = false;
       await holds.work(await holds.release(holdOf(first).id));
       await holds.work(await holds.place());
 
-      expect(double.holdsOf(fileId)).toHaveLength(2);
+      expect(double.holdsOf(file)).toHaveLength(2);
       double.answers.removesHolds = true;
       await holds.work(await holds.place());
-      expect(double.holdsOf(fileId)).toHaveLength(1);
-      expect(double.holdsOf(fileId)).not.toContain(old);
+      expect(double.holdsOf(file)).toHaveLength(1);
+      expect(double.holdsOf(file)).not.toContain(old);
     });
 
     it("is taken off again when the release came while storage was applying it", async () => {
       const { world, holds, double } = await setup();
-      const fileId = await fileOf(await due(world));
+      const file = await fileOf(await due(world));
       const placed = await holds.place();
       const { applyHold } = double.storage;
       let released: Awaited<ReturnType<typeof holds.release>> | undefined;
@@ -626,7 +741,115 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       });
       await holds.work(placed);
 
-      expect(double.held(fileId)).toBe(false);
+      expect(double.held(file)).toBe(false);
+      await expect(
+        countOf(db, T("storage_holds"), "step = 'removed'"),
+      ).resolves.toBe(0);
+    });
+
+    it("is asked away again until an hour after the release, and then no more", async () => {
+      const all = await setup();
+      const { world, holds, double } = all;
+      const file = await fileOf(await due(world));
+      const placed = await holds.place();
+      await holds.work(placed);
+      await holds.work(await holds.release(holdOf(placed).id));
+      expect(double.held(file)).toBe(false);
+      await expect(stepsOf(file.fileId)).resolves.toEqual([
+        "wanted",
+        "applied",
+        "released",
+      ]);
+
+      await releasedAnHourAgo();
+      await nextSweep(all);
+      expect(double.storage.removeHold).toHaveBeenCalledTimes(2);
+      await expect(
+        countOf(db, T("storage_holds"), "step = 'removed'"),
+      ).resolves.toBe(1);
+
+      await nextSweep(all);
+      expect(double.storage.removeHold).toHaveBeenCalledTimes(2);
+    });
+
+    it("stays on a file that two imports name while a hold covers one of them", async () => {
+      for (const isFirstHeld of [true, false]) {
+        const all = await setup();
+        const { world, holds, double } = all;
+
+        const [first = "", second = ""] = [
+          await due(world),
+          await due(world),
+        ].sort();
+
+        await shareFile(first, second);
+        const file = await fileOf(first);
+        await holds.work(await holds.placeOn(isFirstHeld ? first : second));
+
+        for (let day = 0; day < 4; day += 1) {
+          await nextSweep(all);
+          expect(double.held(file)).toBe(true);
+        }
+
+        await expect(stepsOf(file.fileId)).resolves.toEqual([
+          "wanted",
+          "applied",
+        ]);
+        expect(double.storage.applyHold).toHaveBeenCalledOnce();
+        await expect(holds.list()).resolves.toMatchObject([
+          { files: 1, filesPending: 0 },
+        ]);
+      }
+    });
+
+    it("counts a file that two imports name once, and takes one hold off it", async () => {
+      const { world, holds, double } = await setup();
+      const first = await due(world);
+      await shareFile(first, await due(world));
+      const file = await fileOf(first);
+      const placed = await holds.place();
+      expect(holdOf(placed)).toMatchObject({ files: 1, filesPending: 1 });
+      await holds.work(placed);
+      expect(double.holdsOf(file)).toHaveLength(1);
+      await expect(holds.list()).resolves.toMatchObject([
+        { files: 1, filesPending: 0 },
+      ]);
+
+      await holds.work(await holds.release(holdOf(placed).id));
+      expect(double.held(file)).toBe(false);
+      await expect(stepsOf(file.fileId)).resolves.toEqual([
+        "wanted",
+        "applied",
+        "released",
+      ]);
+    });
+
+    it("starts on no file that was deleted, and still comes off one", async () => {
+      const all = await setup();
+      const { world, holds, double } = all;
+      const file = await fileOf(await due(world));
+      const first = await holds.place();
+      await holds.work(first);
+      double.answers.removesHolds = false;
+      await holds.work(await holds.release(holdOf(first).id));
+      await db.query(
+        `insert into ${T("deletion_log")} (tenant_id, environment, artifact_id, artifact_retention_class, size_bytes, rule_version, deleted_at, verified_at, verification_result, retention_class)
+         values ($1, private.imports_environment(), $2, 'import_file', 1, 1, now(), now(), 'confirmed_absent', 'run_evidence')`,
+        [file.tenantId, file.fileId],
+      );
+
+      double.answers.removesHolds = true;
+      await releasedAnHourAgo();
+      const later = await holds.place();
+      expect(holdOf(later)).toMatchObject({ files: 0, filesPending: 0 });
+      await holds.work(later);
+      await nextSweep(all);
+
+      expect(double.storage.applyHold).toHaveBeenCalledOnce();
+      expect(double.held(file)).toBe(false);
+      await expect(
+        countOf(db, T("storage_holds"), "step = 'wanted'"),
+      ).resolves.toBe(1);
       await expect(
         countOf(db, T("storage_holds"), "step = 'removed'"),
       ).resolves.toBe(1);
@@ -679,6 +902,39 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
           p_step: "applied",
         }),
       ).resolves.toMatchObject({ code: "55000" });
+    });
+  });
+
+  describe("the sources that keep a file", () => {
+    const withoutTheirFiles = async () => {
+      const { rows } = await db.query(
+        `select s.source from tenant_guard.sweep_sources() s
+          where s.classes::text[] && array['final_export', 'superseded_export', 'unfinished_upload', 'import_file']
+            and strpos(pg_get_functiondef('tenant_guard.import_stored_files(uuid)'::regprocedure),
+                       'public.' || s.tables[cardinality(s.tables)] || ' ') = 0`,
+      );
+
+      return z
+        .array(z.object({ source: z.string() }))
+        .parse(rows)
+        .map(({ source }) => source);
+    };
+
+    const addSource = async (table: string) => {
+      await db.query(
+        `create or replace function tenant_guard.sweep_sources()
+         returns table (source text, place integer, cadence text, classes public.imports_migration_retention_class[], tables text[])
+         language sql immutable set search_path = ''
+         as $$ values ('uploads', 1, 'daily', array['unfinished_upload']::public.imports_migration_retention_class[], array['${table}']) $$`,
+      );
+    };
+
+    it("are all read when a hold looks for its files", async () => {
+      await expect(withoutTheirFiles()).resolves.toEqual([]);
+      await addSource("imports_migration_imports");
+      await expect(withoutTheirFiles()).resolves.toEqual([]);
+      await addSource("imports_migration_uploads");
+      await expect(withoutTheirFiles()).resolves.toEqual(["uploads"]);
     });
   });
 
@@ -816,6 +1072,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
            from unnest(array['anon', 'authenticated', 'service_role']) r (role)
            join pg_proc p on p.prosrc ~ 'legal_hold|storage_hold'
             and p.prosrc !~ 'import_batches'
+            and p.proname <> 'admin_workflow_run_summaries'
             and has_function_privilege(r.role, p.oid, 'execute')
           group by 1 order by 1`,
       );

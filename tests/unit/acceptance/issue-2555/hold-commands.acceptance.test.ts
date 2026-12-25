@@ -48,6 +48,7 @@ describe("#2555 who may place, release and list a Legal hold", () => {
     reason: "litigation",
     reviewOn: PLACING.reviewOn,
     placedAs: "member",
+    placedBy: null,
     placedAt: NOW.toISOString(),
     released: null,
     classes: {},
@@ -211,6 +212,30 @@ describe("#2555 who may place, release and list a Legal hold", () => {
     phase12.setState("present");
     phase12.breakAudit();
     await expect(askAll(person)).resolves.toEqual(unavailable);
+    expect(openRecords).not.toHaveBeenCalled();
+  });
+
+  it("decides who may before it reads what was asked", async () => {
+    const person = randomUUID();
+    phase12.grant(person, "imports.switch", { tenantId: A });
+
+    const commands = createLegalHoldCommands({
+      access: phase12.ports,
+      openRecords,
+    });
+
+    for (const [profileId, code] of [
+      [randomUUID(), "access_refused"],
+      [person, "request_refused"],
+    ] as const) {
+      const subject = accessSubject({ tenantId: A, profileId });
+
+      await expect(commands.place(subject, {})).resolves.toEqual(refused(code));
+      await expect(commands.release(subject, {})).resolves.toEqual(
+        refused(code),
+      );
+    }
+
     expect(openRecords).not.toHaveBeenCalled();
   });
 

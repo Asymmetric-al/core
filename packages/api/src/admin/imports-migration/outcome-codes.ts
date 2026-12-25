@@ -37,6 +37,11 @@ export const OUTCOMES = {
     reason: "We couldn't find this import.",
     nextStep: "Go back to the Imports list.",
   },
+  import_already_deleted: {
+    status: 409,
+    reason: "This import is already gone, so there is nothing left to hold.",
+    nextStep: "Go back to the Imports list.",
+  },
   hold_not_found: {
     status: 404,
     reason: "We couldn't find this legal hold.",
