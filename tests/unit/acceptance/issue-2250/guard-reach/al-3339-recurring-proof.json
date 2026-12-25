@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-3339 (20270357364357): the request, the issue and the redemption of a monthly gift proof ask the same question under their own locks: does this gift still await proof, and may this login prove it. private.recurring_proof_target is a postgres-owned SECURITY DEFINER function with an empty search path, because it reads the revision of the donor's address in private.donor_email_provenance, on which the guard holds nothing. Its checks of the login ask the postgres-owned definers over auth.users and authz.platform_operators, which the guard may not read either. It refuses any organization but the entered one and returns the donor, the mailbox and its revision only when every check holds."
+  ],
+  "entries": ["private.recurring_proof_target(uuid,uuid,uuid) EXECUTE"]
+}
