@@ -4,14 +4,26 @@ import { prepareSourceBinding } from "../../../../packages/api/src/admin/imports
 import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { ownerDoubles } from "../issue-2557/harness";
 import { boundSources, directory } from "./people";
-import { describePersonContract } from "./person-contract";
+import {
+  describePersonContract,
+  OTHER_SYSTEM,
+  SYSTEM,
+} from "./person-contract";
 
 describePersonContract("#2569 the double of the People owner", () => {
   const bindings = boundSources();
   const doubles = ownerDoubles(bindings.owners);
   const known = directory(doubles);
   const { id: namespaceId, namespace } = bindings.addNamespace(bindings.A);
-  const other = bindings.addNamespace(bindings.B);
+  const elsewhere = bindings.addNamespace(bindings.B);
+
+  const systems = new Map([
+    [SYSTEM, namespaceId],
+    [
+      OTHER_SYSTEM,
+      bindings.addNamespace(bindings.A, { sourceSystem: OTHER_SYSTEM }).id,
+    ],
+  ]);
 
   const memberOf = (tenantId: string) => ({
     tenantId: identifier(tenantId),
@@ -28,12 +40,20 @@ describePersonContract("#2569 the double of the People owner", () => {
     owner: doubles.owners,
     subject: memberOf(bindings.A),
     elsewhere: memberOf(bindings.B),
-    prepare: async ({ tenantId, personId: actorId }, sourceId, runId) => {
+    prepare: async (
+      { tenantId, personId: actorId },
+      sourceId,
+      runId,
+      sourceSystem = SYSTEM,
+    ) => {
       const prepared = await prepareSourceBinding(
         bindings,
         { tenantId, actorId, runId },
         {
-          namespaceId: tenantId === bindings.A ? namespaceId : other.id,
+          namespaceId:
+            tenantId === bindings.A
+              ? (systems.get(sourceSystem) ?? "")
+              : elsewhere.id,
           recordFamily: "person",
           sourceId,
           bindingRole: "person_1",
@@ -51,13 +71,25 @@ describePersonContract("#2569 the double of the People owner", () => {
       await Promise.resolve(
         bindings
           .saved()
-          .map(({ sourceId, bindingRole, target, actorId, runId }) => ({
-            sourceId,
-            bindingRole,
-            personId: target.id,
-            actorId,
-            runId,
-          })),
+          .map(
+            ({
+              namespace: { sourceSystem },
+              recordFamily,
+              sourceId,
+              bindingRole,
+              target,
+              actorId,
+              runId,
+            }) => ({
+              sourceSystem,
+              recordFamily,
+              sourceId,
+              bindingRole,
+              personId: target.id,
+              actorId,
+              runId,
+            }),
+          ),
       ),
     addKnown: async (firstName, email) =>
       await Promise.resolve(known.add(firstName, email)),
@@ -85,6 +117,9 @@ describePersonContract("#2569 the double of the People owner", () => {
     },
     breakNextBinding: () => {
       bindings.breakNextBinding();
+    },
+    breakNextPerson: () => {
+      doubles.breakNextPerson();
     },
     endAuthority: async () => {
       await Promise.resolve();

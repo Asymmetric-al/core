@@ -8885,6 +8885,7 @@ export type Database = {
           decision: string | null;
           environment: string;
           file_source_id: string | null;
+          fitted_record_ids: string[] | null;
           import_id: string;
           match_planned: string | null;
           matched_by: string | null;
@@ -8908,6 +8909,7 @@ export type Database = {
           decision?: string | null;
           environment: string;
           file_source_id?: string | null;
+          fitted_record_ids?: string[] | null;
           import_id: string;
           match_planned?: string | null;
           matched_by?: string | null;
@@ -8930,6 +8932,7 @@ export type Database = {
           decision?: string | null;
           environment?: string;
           file_source_id?: string | null;
+          fitted_record_ids?: string[] | null;
           import_id?: string;
           match_planned?: string | null;
           matched_by?: string | null;

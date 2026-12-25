@@ -101,6 +101,13 @@ export type ProvenanceResult =
 const sameTarget = (left: BindingTarget, right: BindingTarget) =>
   left.kind === right.kind && left.id === right.id;
 
+const sameNamespace = (left: SourceNamespace, right: SourceNamespace) =>
+  left.tenantId === right.tenantId &&
+  left.environment === right.environment &&
+  left.sourceSystem === right.sourceSystem &&
+  left.installation === right.installation &&
+  left.mode === right.mode;
+
 async function openSource<T extends z.output<typeof lookupSchema>>(
   ports: SourceBindingPorts,
   tenantId: string,
@@ -227,6 +234,83 @@ export async function lookUpSource(
         bindingRole,
         target: await owners.survivors.survivorOf(tenantId, target),
       })),
+    ),
+  };
+}
+
+const boundAmongSchema = lookupSchema.omit({ sourceId: true }).extend({
+  personIds: z.array(z.guid()),
+});
+
+export type BoundPeopleResult =
+  | { readonly outcome: "found"; readonly personIds: ReadonlySet<string> }
+  | Refused;
+
+export async function findBoundPeople(
+  ports: SourceBindingPorts,
+  { tenantId }: ViewerContext,
+  request: Json,
+): Promise<BoundPeopleResult> {
+  const { owners } = ports;
+
+  if (owners === undefined) {
+    return refuse("no_real_carrier");
+  }
+
+  const parsed = boundAmongSchema.safeParse(request);
+
+  if (!parsed.success) {
+    return refuse("request_refused");
+  }
+
+  const { namespaceId, recordFamily, personIds } = parsed.data;
+  const answer = await ports.namespaces(tenantId, namespaceId);
+
+  if (answer.outcome === "refused") {
+    return answer;
+  }
+
+  const { namespace } = answer;
+
+  if (namespace.tenantId !== tenantId) {
+    return refuse("unexpected_failure");
+  }
+
+  const records = await Promise.all(
+    personIds.map(async (id) => {
+      const person: BindingTarget = { kind: "person", id };
+
+      return {
+        id,
+        targets: [
+          person,
+          ...(await owners.survivors.mergedInto(tenantId, person)),
+        ],
+      };
+    }),
+  );
+
+  const bindings = await owners.bindingLookup.byTarget(
+    tenantId,
+    records.flatMap(({ targets }) => targets),
+  );
+
+  const own = bindings.filter(
+    (binding) =>
+      binding.recordFamily === recordFamily &&
+      sameNamespace(binding.namespace, namespace),
+  );
+
+  return {
+    outcome: "found",
+    personIds: new Set(
+      records
+        .filter(({ targets }) =>
+          own.some((binding) =>
+            targets.some((target) => sameTarget(target, binding.target)),
+          ),
+        )
+        .map(({ id }) => id),
     ),
   };
 }

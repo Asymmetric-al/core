@@ -3,9 +3,12 @@ import { z } from "zod";
 import type { AccessSubject } from "./data-tools-access";
 import { protectedAmong } from "./hold-rule";
 import type { HoldOwners } from "./hold-rule";
+import { FIRST_NAMES } from "./import-owners";
 import type {
+  FoundRecord,
   ImportOwners,
   MatchAnswer,
+  MatchReason,
   PersonFound,
   PersonToMatch,
   PlanQuestion,
@@ -31,6 +34,7 @@ export type MatchOwners = Pick<ImportOwners, "findPeople" | "revisionsOf"> &
 const recordSchema = z.object({
   id: z.guid(),
   revision: z.string().min(1),
+  firstName: z.enum(FIRST_NAMES),
 });
 
 const foundSchema = z.array(
@@ -38,7 +42,6 @@ const foundSchema = z.array(
     z.object({ found: z.literal("nobody") }),
     z.object({
       found: z.literal("one_person"),
-      firstName: z.enum(["agrees", "differs"]),
       record: recordSchema,
     }),
     z.object({
@@ -59,35 +62,63 @@ const REASON_OF = {
   shared_mailbox: "shared_mailbox",
 } as const;
 
+const versionOf = ({ id, revision }: RecordVersion): RecordVersion => ({
+  id,
+  revision,
+});
+
 const pick = (
   records: readonly RecordVersion[],
   guarded: ReadonlySet<string>,
 ): RecordVersion | undefined =>
   records.find(({ id }) => guarded.has(id)) ?? records[0];
 
+const agreeingFirst = (records: readonly FoundRecord[]) => [
+  ...records.filter(({ firstName }) => firstName === "agrees"),
+  ...records.filter(({ firstName }) => firstName === "differs"),
+];
+
+function uncertain(
+  reason: MatchReason,
+  records: readonly RecordVersion[],
+  guarded: ReadonlySet<string>,
+) {
+  const record = pick(records, guarded);
+
+  return {
+    match: "uncertain",
+    reason,
+    record: record && versionOf(record),
+    fitted: records.map(({ id }) => id),
+  } as const;
+}
+
 function byOwnerRule(
   found: PersonFound,
   guarded: ReadonlySet<string>,
+  boundPeople: ReadonlySet<string>,
 ): MatchAnswer {
   if (found.found === "nobody") {
     return { match: "none" };
   }
 
   if (found.found !== "one_person") {
-    return {
-      match: "uncertain",
-      reason: REASON_OF[found.found],
-      record: pick(found.records, guarded),
-    };
+    return uncertain(
+      REASON_OF[found.found],
+      agreeingFirst(found.records),
+      guarded,
+    );
   }
 
-  return found.firstName === "agrees"
-    ? { match: "matched", by: "owner_rule", record: found.record }
-    : {
-        match: "uncertain",
-        reason: "first_name_differs",
-        record: found.record,
-      };
+  const { record } = found;
+
+  if (record.firstName === "differs") {
+    return uncertain("first_name_differs", [record], guarded);
+  }
+
+  return boundPeople.has(record.id)
+    ? uncertain("uncertain_match", [record], guarded)
+    : { match: "matched", by: "owner_rule", record: versionOf(record) };
 }
 
 type Bound = Extract<LookupResult, { outcome: "bound" }>;
@@ -137,23 +168,23 @@ export function createImportMatcher({
     const answers = new Map<number, MatchAnswer>();
     const bound = new Map<number, readonly string[]>();
     const known = people.filter(({ sourceId }) => sourceId !== undefined);
+    const unbound = new Set<number>();
+    const opened = source && openSource(sources, source);
+
+    const viewer = {
+      tenantId: actingPerson.tenantId,
+      actorId: actingPerson.personId,
+    };
 
     if (known.length > 0) {
-      if (source === undefined) {
+      if (opened === undefined) {
         return { stopped: "source_not_named" };
       }
-
-      const { lookUp } = openSource(sources, source);
-
-      const viewer = {
-        tenantId: actingPerson.tenantId,
-        actorId: actingPerson.personId,
-      };
 
       const found = await Promise.all(
         known.map(async ({ row, sourceId = "" }) => ({
           row,
-          result: await lookUp(viewer, sourceId),
+          result: await opened.lookUp(viewer, sourceId),
         })),
       );
 
@@ -168,6 +199,10 @@ export function createImportMatcher({
 
         if (result.outcome === "bound") {
           bound.set(row, peopleIn(result));
+        }
+
+        if (result.outcome === "unbound") {
+          unbound.add(row);
         }
       }
     }
@@ -195,6 +230,27 @@ export function createImportMatcher({
       throw new Error("unexpected_failure");
     }
 
+    const withOwnId = others.flatMap(({ row }, index) => {
+      const person = found[index];
+
+      return unbound.has(row) &&
+        person?.found === "one_person" &&
+        person.record.firstName === "agrees"
+        ? [{ row, id: person.record.id }]
+        : [];
+    });
+
+    const elsewhere =
+      opened === undefined || withOwnId.length === 0
+        ? undefined
+        : await opened.boundPeople(viewer, [
+            ...new Set(withOwnId.map(({ id }) => id)),
+          ]);
+
+    if (elsewhere?.outcome === "refused") {
+      return { stopped: elsewhere.code };
+    }
+
     const candidates = [
       ...[...bound.values()].filter((ids) => ids.length > 1).flat(),
       ...found.flatMap((person) =>
@@ -208,13 +264,16 @@ export function createImportMatcher({
 
     for (const [row, ids] of bound) {
       const kept = ids.flatMap((id) => versions.get(id) ?? []);
-      const record = pick(kept, guarded);
+      const [record] = kept;
 
       answers.set(
         row,
         ids.length === 1 && record !== undefined
           ? { match: "matched", by: "source_id", record }
-          : { match: "uncertain", reason: "uncertain_match", record },
+          : {
+              ...uncertain("uncertain_match", kept, guarded),
+              by: "source_id",
+            },
       );
     }
 
@@ -222,7 +281,16 @@ export function createImportMatcher({
       const person = found[index];
 
       if (person !== undefined) {
-        answers.set(row, byOwnerRule(person, guarded));
+        answers.set(
+          row,
+          byOwnerRule(
+            person,
+            guarded,
+            unbound.has(row) && elsewhere !== undefined
+              ? elsewhere.personIds
+              : new Set(),
+          ),
+        );
       }
     }
 

@@ -26,7 +26,8 @@ export function sourceSystemOf(name: string): string | undefined {
   return SOURCE_SYSTEM.test(system) ? system : undefined;
 }
 
-const lettersOf = (system: string) => system.replaceAll("_", "");
+const lettersOf = (system: string) =>
+  system.replaceAll(/(?<=[a-z])_|_(?=[a-z])/g, "");
 
 export function sameSystem(
   sources: readonly KnownSource[],

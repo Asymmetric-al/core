@@ -1,5 +1,5 @@
 -- EXPAND-EXCEPTION: public.record_data_import_columns is dropped and created again in this transaction with one more argument that has a default, so the call of the running release still finds it. The tenant_guard function behind it has no other caller. The REVOKE statements clear the default grants of objects this file creates. issue=AL-2569
--- LOCK-REVIEWED: issue=AL-2569 public.imports_migration_imports and public.imports_migration_row_outcomes are empty: no kind of import is switched on for any organization and People import has no live owner. The keys and the added column scan no row.
+-- LOCK-REVIEWED: issue=AL-2569 public.imports_migration_imports, public.imports_migration_staged_rows and public.imports_migration_row_outcomes are empty: no kind of import is switched on for any organization and People import has no live owner. The keys, the check and the added columns scan no row.
 -- AL-2569 (P30-E12). Phase 30: what a People import needs to match by source ID and to file
 -- possible duplicates.
 --
@@ -13,13 +13,17 @@
 --    record_data_import_columns, which takes the source as one more argument.
 -- 4. The worker lane (service_role, through a public wrapper that takes the dispatch request and
 --    no organization): read_import_chunk_sources gives the source of a check or an import, and
---    to an import, for each row it adds in this chunk, the source ID and whether a member decided
---    to add the row as a separate person.
+--    to an import, for each row it adds in this chunk, the source ID and, when a member decided to
+--    add the row as a separate person, the records it fitted.
 --    read_import_unfiled_duplicates and record_import_duplicates serve the step after the rows.
 --    hold_import and hold_import_plan prove the request, the lease and the assignment for them.
 -- 5. The review lane (service_role only, anchored on the assignment of the person who asks):
 --    read_import_duplicates. It names records, so no client role may call it. The server shows a
 --    record only after its owner said that this person may see it.
+-- 6. public.imports_migration_staged_rows.fitted_record_ids: every record an uncertain row fitted
+--    at the check, as IDs. record_import_plan_rows (AL-2570) is replaced: it stores the list, and
+--    carries a decision to a new check only while the list is the same. Nothing changes the list
+--    after the check.
 --
 -- This file writes no Source Record Binding and no table of the owner of possible duplicates.
 -- A source ID is personal data: no function here writes one to a log or to an error.
@@ -27,7 +31,7 @@
 -- Lock order: as in AL-2259. The dispatch request, its lease, the organization, the assignment,
 -- the import.
 --
--- Locks of this file: ALTER TABLE takes ACCESS EXCLUSIVE on the imports, which hold no row, and
+-- Locks of this file: ALTER TABLE takes ACCESS EXCLUSIVE on the imports and the staged rows, which hold no row, and
 -- the foreign keys take SHARE ROW EXCLUSIVE on public.tenants, the source namespaces and the row
 -- outcomes until COMMIT. Each lock waits at most five seconds. The field policy insert takes ROW
 -- EXCLUSIVE.
@@ -35,8 +39,8 @@
 -- Recovery. A second run stops at ADD COLUMN source_namespace_id (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_row_duplicates') IS NOT NULL;
--- Down: rollback_20270357378000_al2569_matching.sql, only while no import names a source and
--- nothing was filed. After the first one, repair forward.
+-- Down: rollback_20270357378000_al2569_matching.sql, only while no import names a source, no
+-- uncertain row was checked and nothing was filed. After the first one, repair forward.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -90,12 +94,28 @@ CREATE TRIGGER imports_migration_row_duplicates_no_truncate
 ALTER TABLE public.imports_migration_row_duplicates
   ENABLE ALWAYS TRIGGER imports_migration_row_duplicates_no_truncate;
 
+ALTER TABLE public.imports_migration_staged_rows
+  ADD COLUMN fitted_record_ids uuid[],
+  ADD CONSTRAINT imports_migration_staged_rows_fitted_check
+    CHECK ((reason_code IS NULL) = (fitted_record_ids IS NULL)
+           AND pg_catalog.array_position(fitted_record_ids, NULL) IS NULL
+           AND (record_id IS NULL OR fitted_record_ids IS NULL OR record_id = ANY (fitted_record_ids)));
+
+CREATE TRIGGER imports_migration_staged_rows_fitted_no_mutate
+  BEFORE UPDATE ON public.imports_migration_staged_rows
+  FOR EACH ROW
+  WHEN (OLD.planned <> 'checking' AND NEW.fitted_record_ids IS DISTINCT FROM OLD.fitted_record_ids)
+  EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE public.imports_migration_staged_rows
+  ENABLE ALWAYS TRIGGER imports_migration_staged_rows_fitted_no_mutate;
+
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
 SELECT field.record_type, field.field_key, surfaces.surface, false, false, false,
        'internal'::public.field_sensitivity_category
   FROM (VALUES
     ('imports_migration_imports', 'source_namespace_id'),
+    ('imports_migration_staged_rows', 'fitted_record_ids'),
     ('imports_migration_row_duplicates', 'tenant_id'),
     ('imports_migration_row_duplicates', 'environment'),
     ('imports_migration_row_duplicates', 'import_id'),
@@ -342,6 +362,196 @@ REVOKE ALL ON FUNCTION tenant_guard.list_imports_source_namespaces(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.list_imports_source_namespaces(uuid) TO authenticated;
 
+CREATE OR REPLACE FUNCTION tenant_guard.record_import_plan_rows(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint,
+  p_rows jsonb
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+  v_found integer;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+
+  IF pg_catalog.jsonb_typeof(p_rows) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'imports: the rows are not a list' USING ERRCODE = '22023';
+  END IF;
+
+  IF EXISTS (
+    SELECT FROM pg_catalog.jsonb_to_recordset(p_rows)
+             AS g (planned text, held_record_id uuid, held_record_revision text)
+     WHERE pg_catalog.num_nonnulls(g.held_record_id, g.held_record_revision)
+           <> CASE g.planned WHEN 'held' THEN 2 ELSE 0 END) THEN
+    RAISE EXCEPTION 'imports: a held row, and no other row, names the record it is held for'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF EXISTS (
+    SELECT FROM pg_catalog.jsonb_to_recordset(p_rows)
+             AS g (reason_code text, record_id uuid, fitted_record_ids uuid[])
+     WHERE (g.reason_code IS NULL) <> (g.fitted_record_ids IS NULL)
+        OR pg_catalog.array_position(g.fitted_record_ids, NULL) IS NOT NULL
+        OR (g.record_id IS NOT NULL AND g.record_id <> ALL (g.fitted_record_ids))) THEN
+    RAISE EXCEPTION 'imports: an uncertain row, and no other row, names every record it fits'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_from := (v_lease.chunk_key::bigint - 2) * v_lease.chunk_size;
+
+  WITH given AS (
+    SELECT g.*,
+           CASE WHEN g.fitted_record_ids IS NOT NULL
+                THEN ARRAY(SELECT DISTINCT f.id FROM pg_catalog.unnest(g.fitted_record_ids) AS f (id) ORDER BY f.id)
+           END AS fitted
+      FROM pg_catalog.jsonb_to_recordset(p_rows) AS g (
+             row_number integer, planned text, reason_code text, record_id uuid, record_revision text,
+             fitted_record_ids uuid[], matched_by text, match_planned text, changes jsonb, refused_choice text,
+             refused_fields jsonb, problems jsonb)
+  ), asked AS (
+    SELECT g.row_number, s.content_key, g.reason_code, g.record_id, g.record_revision, g.fitted, g.refused_choice
+      FROM given AS g
+      JOIN public.imports_migration_staged_rows AS s
+        ON s.tenant_id = v_import.tenant_id
+     AND s.environment = v_import.environment
+     AND s.import_id = v_import.id
+       AND s.plan_revision = v_import.checking_revision
+       AND s.row_number = g.row_number
+     WHERE g.planned = 'needs_decision'
+  ), reviewed AS MATERIALIZED (
+    SELECT q.*, b.choice, b.rows_before, n.rows_now
+      FROM (SELECT DISTINCT a.content_key, a.reason_code, a.record_id, a.record_revision, a.fitted,
+                              a.refused_choice
+              FROM asked AS a) AS q
+     CROSS JOIN LATERAL (
+       SELECT pg_catalog.min(e.decision) AS choice,
+              pg_catalog.array_agg(e.row_number ORDER BY e.row_number) AS rows_before
+         FROM public.imports_migration_staged_rows AS e
+        WHERE e.tenant_id = v_import.tenant_id
+          AND e.environment = v_import.environment
+          AND e.import_id = v_import.id
+          AND e.plan_revision = v_import.reviewed_plan_revision
+          AND e.content_key = q.content_key
+          AND e.reason_code = q.reason_code
+          AND e.record_id IS NOT DISTINCT FROM q.record_id
+          AND e.record_revision IS NOT DISTINCT FROM q.record_revision
+          AND e.fitted_record_ids = q.fitted
+       HAVING pg_catalog.count(e.decision) = pg_catalog.count(*)
+          AND pg_catalog.min(e.decision) = pg_catalog.max(e.decision)
+     ) AS b
+     CROSS JOIN LATERAL (
+       SELECT pg_catalog.array_agg(w.row_number ORDER BY w.row_number) AS rows_now
+         FROM public.imports_migration_staged_rows AS w
+        WHERE w.tenant_id = v_import.tenant_id
+          AND w.environment = v_import.environment
+          AND w.import_id = v_import.id
+          AND w.plan_revision = v_import.checking_revision
+          AND w.content_key = q.content_key
+     ) AS n
+     WHERE b.choice IS DISTINCT FROM q.refused_choice
+       AND pg_catalog.cardinality(b.rows_before) >= pg_catalog.cardinality(n.rows_now)
+  ), carried AS (
+    SELECT a.row_number, r.choice, (
+             SELECT d.actor_id
+               FROM public.imports_migration_plan_decisions AS d
+              WHERE d.tenant_id = v_import.tenant_id
+                AND d.environment = v_import.environment
+                AND d.import_id = v_import.id
+                AND d.plan_revision = v_import.reviewed_plan_revision
+                AND d.row_number = r.rows_before[p.place]
+              ORDER BY d.revision DESC
+              LIMIT 1) AS actor_id
+      FROM reviewed AS r
+     CROSS JOIN LATERAL pg_catalog.unnest(r.rows_now) WITH ORDINALITY AS p (row_number, place)
+      JOIN asked AS a
+        ON a.row_number = p.row_number
+       AND a.reason_code = r.reason_code
+       AND a.record_id IS NOT DISTINCT FROM r.record_id
+       AND a.record_revision IS NOT DISTINCT FROM r.record_revision
+       AND a.fitted = r.fitted
+       AND a.refused_choice IS NOT DISTINCT FROM r.refused_choice
+  ), changed AS (
+    UPDATE public.imports_migration_staged_rows AS s
+       SET planned = CASE c.choice WHEN 'add_as_new' THEN 'new'
+                                   WHEN 'leave_out' THEN 'left_out'
+                                   WHEN 'use_match' THEN g.match_planned
+                                   ELSE g.planned END,
+           decision = c.choice,
+           reason_code = g.reason_code,
+           record_id = g.record_id,
+           record_revision = g.record_revision,
+           fitted_record_ids = g.fitted,
+           matched_by = g.matched_by,
+           match_planned = g.match_planned,
+           changes = g.changes,
+           refused_choice = g.refused_choice,
+           refused_fields = g.refused_fields,
+           content = CASE WHEN g.planned = 'needs_fixing'
+                          THEN s.content || pg_catalog.jsonb_build_object(
+                                 'disposition', 'needs_correction', 'effects', '[]'::jsonb,
+                                 'cells', s.content -> 'effects', 'problems', g.problems)
+                          ELSE s.content END
+      FROM given AS g
+      LEFT JOIN carried AS c ON c.row_number = g.row_number
+     WHERE s.tenant_id = v_import.tenant_id
+     AND s.environment = v_import.environment
+     AND s.import_id = v_import.id
+       AND s.plan_revision = v_import.checking_revision
+       AND s.row_number = g.row_number
+       AND s.position > v_from
+       AND s.position <= v_from + v_lease.chunk_size
+       AND s.planned = 'checking'
+    RETURNING s.row_number
+  ), kept AS (
+    INSERT INTO public.imports_migration_plan_decisions (
+      tenant_id, environment, import_id, plan_revision, row_number, revision, choice, reason_code,
+      actor_id, operation_id, carried_from, retention_class
+    )
+    SELECT v_import.tenant_id, v_import.environment, v_import.id, v_import.checking_revision, c.row_number,
+           v_import.revision, c.choice, g.reason_code, c.actor_id, v_import.checking_operation_id,
+           v_import.reviewed_plan_revision, 'run_staging'
+      FROM carried AS c
+      JOIN given AS g ON g.row_number = c.row_number
+      JOIN changed AS w ON w.row_number = c.row_number
+  )
+  SELECT pg_catalog.count(*) INTO v_found FROM changed;
+
+  IF v_found <> pg_catalog.jsonb_array_length(p_rows) THEN
+    RAISE EXCEPTION 'imports: a row is not in this chunk of the plan' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.imports_migration_held_rows (
+    tenant_id, environment, import_id, plan_revision, row_number, record_id, record_revision, state,
+    prepared_by, retention_class
+  )
+  SELECT v_import.tenant_id, v_import.environment, v_import.id, v_import.checking_revision, g.row_number,
+         g.held_record_id, g.held_record_revision, 'held', v_import.checking_profile_id, 'run_staging'
+    FROM pg_catalog.jsonb_to_recordset(p_rows)
+           AS g (row_number integer, planned text, held_record_id uuid, held_record_revision text)
+   WHERE g.planned = 'held';
+
+  RETURN pg_catalog.jsonb_build_object('outcome', 'recorded', 'tenant_id', v_import.tenant_id);
+END;
+$$;
+
 CREATE FUNCTION tenant_guard.read_import_chunk_sources(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
@@ -397,7 +607,7 @@ BEGIN
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
                  'row', s.row_number, 'source_id', s.file_source_id,
-                 'add_separately', s.decision IS NOT DISTINCT FROM 'add_as_new')
+                 'separate_from', CASE WHEN s.decision = 'add_as_new' THEN s.fitted_record_ids END)
                ORDER BY s.position), '[]'::jsonb)
         FROM public.imports_migration_staged_rows AS s
        WHERE v_kind = 'import'
@@ -456,26 +666,35 @@ BEGIN
            ORDER BY due.row_number), '[]'::jsonb)
     INTO v_found
     FROM (
-          SELECT s.row_number, o.added_record_id, s.record_id, s.reason_code
+          SELECT s.row_number, s.record_id, s.reason_code, (
+                   SELECT o.added_record_id
+                     FROM public.imports_migration_row_outcomes AS o
+                    WHERE o.tenant_id = s.tenant_id
+                      AND o.environment = s.environment
+                      AND o.import_id = s.import_id
+                      AND o.row_number = s.row_number
+                    LIMIT 1) AS added_record_id
             FROM public.imports_migration_staged_rows AS s
-            JOIN public.imports_migration_row_outcomes AS o
-              ON o.tenant_id = s.tenant_id
-             AND o.environment = s.environment
-             AND o.import_id = s.import_id
-             AND o.row_number = s.row_number
-             AND o.outcome = 'added'
            WHERE s.tenant_id = v_import.tenant_id
              AND s.environment = v_import.environment
              AND s.import_id = v_import.id
              AND s.plan_revision = v_import.plan_revision
              AND s.planned = 'new'
              AND s.reason_code IS NOT NULL
-             AND NOT EXISTS (
-               SELECT FROM public.imports_migration_row_duplicates AS d
-                WHERE d.tenant_id = s.tenant_id
-                  AND d.environment = s.environment
-                  AND d.import_id = s.import_id
-                  AND d.row_number = s.row_number)
+             AND (SELECT o.outcome
+                    FROM public.imports_migration_row_outcomes AS o
+                   WHERE o.tenant_id = s.tenant_id
+                     AND o.environment = s.environment
+                     AND o.import_id = s.import_id
+                     AND o.row_number = s.row_number
+                   LIMIT 1) = 'added'
+             AND (SELECT d.row_number
+                    FROM public.imports_migration_row_duplicates AS d
+                   WHERE d.tenant_id = s.tenant_id
+                     AND d.environment = s.environment
+                     AND d.import_id = s.import_id
+                     AND d.row_number = s.row_number
+                   LIMIT 1) IS NULL
            ORDER BY s.row_number
            LIMIT v_lease.chunk_size + 1
          ) AS due;
@@ -600,27 +819,42 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'tenant_id', v_import.tenant_id,
-    'waiting', EXISTS (
+    'plan_revision', v_import.plan_revision,
+    'waiting', v_import.confirmed_at IS NOT NULL AND EXISTS (
           SELECT
             FROM public.imports_migration_staged_rows AS s
-            JOIN public.imports_migration_row_outcomes AS o
-              ON o.tenant_id = s.tenant_id
-             AND o.environment = s.environment
-             AND o.import_id = s.import_id
-             AND o.row_number = s.row_number
-             AND o.outcome = 'added'
            WHERE s.tenant_id = v_import.tenant_id
              AND s.environment = v_import.environment
              AND s.import_id = v_import.id
              AND s.plan_revision = v_import.plan_revision
              AND s.planned = 'new'
              AND s.reason_code IS NOT NULL
-             AND NOT EXISTS (
-               SELECT FROM public.imports_migration_row_duplicates AS d
-                WHERE d.tenant_id = s.tenant_id
-                  AND d.environment = s.environment
-                  AND d.import_id = s.import_id
-                  AND d.row_number = s.row_number)),
+             AND (SELECT o.outcome
+                    FROM public.imports_migration_row_outcomes AS o
+                   WHERE o.tenant_id = s.tenant_id
+                     AND o.environment = s.environment
+                     AND o.import_id = s.import_id
+                     AND o.row_number = s.row_number
+                   LIMIT 1) = 'added'
+             AND (SELECT d.row_number
+                    FROM public.imports_migration_row_duplicates AS d
+                   WHERE d.tenant_id = s.tenant_id
+                     AND d.environment = s.environment
+                     AND d.import_id = s.import_id
+                     AND d.row_number = s.row_number
+                   LIMIT 1) IS NULL),
+    'fitted', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object('row', s.row_number, 'record_ids', s.fitted_record_ids)
+               ORDER BY s.row_number), '[]'::jsonb)
+        FROM pg_catalog.jsonb_array_elements_text(p_rows) AS wanted (value)
+        JOIN public.imports_migration_staged_rows AS s
+          ON s.tenant_id = v_import.tenant_id
+         AND s.environment = v_import.environment
+         AND s.import_id = v_import.id
+         AND s.plan_revision = v_import.plan_revision
+         AND s.row_number = wanted.value::integer
+       WHERE s.fitted_record_ids IS NOT NULL),
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(

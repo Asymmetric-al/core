@@ -309,7 +309,17 @@ export function memoryWorld(
         data: {
           outcome: "found",
           tenant_id: tenant,
+          plan_revision: stored.row.plan_revision,
           waiting: unfiledOf(stored).length > 0,
+          fitted: wanted.flatMap((number) => {
+            const ids = stored.plans
+              .get(stored.row.plan_revision ?? 0)
+              ?.rows.get(number)?.fitted_record_ids;
+
+            return ids === null || ids === undefined
+              ? []
+              : [{ row: number, record_ids: [...ids] }];
+          }),
           rows: [...stored.duplicates.values()].flatMap(
             ({ row_number: number, ...duplicate }) =>
               wanted.includes(number) && duplicate.duplicate_id !== null
@@ -675,14 +685,22 @@ export function memoryWorld(
       return sourcesOf(
         stored,
         inChunk.flatMap(
-          ({ content: { ordinal }, source_id: sourceId, decision }) =>
+          ({
+            content: { ordinal },
+            source_id: sourceId,
+            decision,
+            fitted_record_ids: fitted,
+          }) =>
             outcomes.has(ordinal)
               ? []
               : [
                   {
                     row: ordinal,
                     source_id: sourceId,
-                    add_separately: decision === "add_as_new",
+                    separate_from:
+                      decision === "add_as_new" && fitted !== null
+                        ? [...fitted]
+                        : null,
                   },
                 ],
         ),

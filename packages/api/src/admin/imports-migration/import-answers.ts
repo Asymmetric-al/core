@@ -224,6 +224,7 @@ export const rowsAnswer = z.object({
       match: z
         .object({ record: z.string(), how: z.string().nullable() })
         .nullable(),
+      fits: z.string().optional(),
       changes: z
         .array(
           z.object({

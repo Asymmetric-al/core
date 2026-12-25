@@ -566,6 +566,18 @@ describe("#2561 a decision for one row", () => {
     ).toEqual(["Add as a new person", "Leave out"]);
   });
 
+  it.each([false, true])(
+    "says how many people fit a row, and nothing about one person (values hidden: %s)",
+    async (hidden) => {
+      const fits = "2 people in Asym fit this row.";
+      waiting(server, waitingRow(5, { fits }), waitingRow(9));
+      await openReview(server, "?group=needs_decision", hidden);
+
+      expect(within(rowNamed(5)).getByText(fits)).toBeDefined();
+      expect(within(rowNamed(9)).queryByText(/fit this row/)).toBeNull();
+    },
+  );
+
   it("sends the decision the page showed, then goes to the next row, and to the heading after the last", async () => {
     waiting(server, waitingRow(5), waitingRow(9));
     await openReview(server, "?group=needs_decision");

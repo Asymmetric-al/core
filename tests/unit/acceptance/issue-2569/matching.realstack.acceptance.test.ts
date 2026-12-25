@@ -21,7 +21,15 @@ import { asService, asServiceWithin } from "../issue-2547/database-world";
 import { drain } from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
-import { stage, toColumns, toReview, turnOn } from "../issue-2557/harness";
+import {
+  readImport,
+  stage,
+  startCheck,
+  target,
+  toColumns,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
 import {
   codeOf,
   committedRows,
@@ -37,6 +45,7 @@ import { boundSources, COLUMNS, directory, FIELDS, fileOf } from "./people";
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const DUPLICATES = "public.imports_migration_row_duplicates";
 const IMPORTS = "public.imports_migration_imports";
+const STAGED = "public.imports_migration_staged_rows";
 const SOURCE = { name: "SiteStacker" };
 
 const FILE = fileOf(
@@ -397,7 +406,7 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
   });
 
   it("gives the source IDs and the decisions of a chunk to the import that holds it, and to nobody else", async () => {
-    const { world, addBoth, run, during } = await started();
+    const { world, addBoth, run, during, other } = await started();
     await addBoth();
     const answers: unknown[] = [];
 
@@ -417,13 +426,105 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
       {
         data: expect.objectContaining({
           rows: [
-            { row: 2, source_id: "D-1", add_separately: false },
-            { row: 3, source_id: "D-2", add_separately: true },
+            { row: 2, source_id: "D-1", separate_from: null },
+            { row: 3, source_id: "D-2", separate_from: [other] },
           ],
         }) as unknown,
       },
       expect.objectContaining({ code: "55000" }),
     ]);
+  });
+
+  it("keeps the people a row fitted as the check found them, whole or not at all", async () => {
+    const { s, review, other } = await started();
+    const second = randomUUID();
+
+    s.answers.find = ({ values }) =>
+      values.some(({ value }) => value === "ben@example.org")
+        ? {
+            found: "several_people",
+            records: [second, other, second].map((id) => ({
+              id,
+              revision: "r1",
+              firstName: "differs" as const,
+            })),
+          }
+        : { found: "nobody" };
+
+    const { id } = await review();
+
+    const { rows } = await db.query(
+      `select row_number, fitted_record_ids from ${STAGED} where import_id = $1 order by row_number`,
+      [id],
+    );
+
+    expect(rows).toEqual([
+      { row_number: 2, fitted_record_ids: null },
+      { row_number: 3, fitted_record_ids: [other, second].toSorted() },
+    ]);
+
+    const rewrite = `update ${STAGED} set decision = 'add_as_new', planned = 'new', fitted_record_ids = $2 where import_id = $1 and row_number = 3`;
+
+    await expect(
+      refusedWith(
+        async () => await db.query(rewrite, [id, [other, second].toSorted()]),
+      ),
+    ).resolves.toBe("accepted");
+    await expect(
+      refusedWith(async () => await db.query(rewrite, [id, [second]])),
+    ).resolves.not.toBe("accepted");
+  });
+
+  it.each([
+    ["nobody", {}],
+    ["an empty place", { fitted_record_ids: [null] }],
+    ["only somebody else", { fitted_record_ids: [randomUUID()] }],
+    ["people, but no reason", { reason_code: null, record_id: null }],
+  ])("stores no uncertain row that names %s", async (_, wrong: JsonObject) => {
+    const { world, s, during } = await started();
+    const record = randomUUID();
+    const answers: unknown[] = [];
+
+    const reviewed = await toColumns(s, FILE, 1);
+
+    await s.commands.confirmColumns(s.caller(), {
+      ...target(reviewed),
+      columns: COLUMNS,
+      source: SOURCE,
+    });
+
+    await startCheck(s, target(await readImport(s, reviewed.id)));
+
+    await drain(
+      during("record_import_plan_rows", async (args) => {
+        const row = {
+          row_number: 3,
+          planned: "needs_decision",
+          reason_code: "uncertain_match",
+          record_id: record,
+          record_revision: "r1",
+        };
+
+        answers.push(
+          await world.work.rpc("record_import_plan_rows", {
+            ...args,
+            p_rows: [
+              {
+                ...row,
+                ...("reason_code" in wrong && {
+                  fitted_record_ids: [record],
+                }),
+                ...wrong,
+              },
+            ],
+          }),
+        );
+      }),
+      s.planJob,
+      s.planBox,
+    );
+
+    expect(answers).toEqual([expect.objectContaining({ code: "22023" })]);
   });
 
   it("gives an import nothing about a row it does not add", async () => {
@@ -483,6 +584,7 @@ describe.skipIf(!ADMIN_URL)("#2569 taking the migration back", () => {
   beforeEach(async () => {
     await own.query(`begin;
       create table ${IMPORTS} (source_namespace_id uuid);
+      create table ${STAGED} (fitted_record_ids uuid[]);
       create table ${DUPLICATES} (duplicate_id uuid);`);
   });
 
@@ -519,7 +621,9 @@ describe.skipIf(!ADMIN_URL)("#2569 taking the migration back", () => {
   };
 
   it("may happen while no import names a source and nothing was filed", async () => {
-    await own.query(`insert into ${IMPORTS} values (null)`);
+    await own.query(
+      `insert into ${IMPORTS} values (null); insert into ${STAGED} values (null)`,
+    );
     await expect(refusal()).resolves.toBeNull();
   });
 
@@ -527,6 +631,10 @@ describe.skipIf(!ADMIN_URL)("#2569 taking the migration back", () => {
     [
       "an import names its source",
       `insert into ${IMPORTS} values (gen_random_uuid())`,
+    ],
+    [
+      "an uncertain row was checked",
+      `insert into ${STAGED} values (array[]::uuid[])`,
     ],
     ["an answer was recorded", `insert into ${DUPLICATES} values (null)`],
   ])("is refused once %s", async (_when, insert) => {

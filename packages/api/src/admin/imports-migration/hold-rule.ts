@@ -15,6 +15,8 @@ export type HoldOwners = Pick<
   "auditRestrictedMatches" | "deceasedAmong" | "sightOf" | "staffAmong"
 >;
 
+export type ProtectionOwners = Omit<HoldOwners, "auditRestrictedMatches">;
+
 export interface MatchedRow {
   readonly row: number;
   readonly record: RecordVersion;
@@ -44,7 +46,7 @@ const answerToEach = <Answer>(
 };
 
 async function readProtection(
-  owners: Omit<HoldOwners, "auditRestrictedMatches">,
+  owners: ProtectionOwners,
   actingPerson: AccessSubject,
   recordIds: readonly string[],
 ) {
@@ -72,7 +74,7 @@ async function readProtection(
 }
 
 export async function protectedAmong(
-  owners: Omit<HoldOwners, "auditRestrictedMatches">,
+  owners: ProtectionOwners,
   actingPerson: AccessSubject,
   recordIds: readonly string[],
 ): Promise<ReadonlySet<string>> {

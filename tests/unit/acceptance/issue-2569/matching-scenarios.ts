@@ -6,13 +6,16 @@ import { z } from "zod";
 
 import type { ImportOwners } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-migration/import-plan-job";
+import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { openImportReview } from "../../../../packages/api/src/identity/tenant-guard";
 import { recordedTelemetry } from "../issue-2545/harness";
-import { drain, outbox, recover } from "../issue-2547/harness";
+import { clientOf, drain, outbox, recover } from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
+  checkRows,
   readImport,
   saved,
   stage,
@@ -37,6 +40,10 @@ const CHUNK_ROWS = 100;
 const SOURCE = { name: "SiteStacker" };
 
 const NAMESPACE = z.object({ namespace: z.object({ id: z.string() }) });
+
+const REVIEW_ROWS = z.looseObject({
+  rows: z.array(z.record(z.string(), z.json())),
+});
 
 const OUTCOMES_SENT = z.array(z.record(z.string(), z.json()));
 
@@ -83,6 +90,32 @@ const failingOnce = (
     },
   };
 };
+
+const guards = [
+  [
+    "a member of staff",
+    (s: Stage, id: string) => {
+      s.answers.staff = (person) => person === id;
+    },
+  ],
+  [
+    "deceased",
+    (s: Stage, id: string) => {
+      s.answers.deceased = (person) => person === id;
+    },
+  ],
+  [
+    "hidden from the viewer",
+    (s: Stage, id: string) => {
+      const { sight } = s.answers;
+
+      s.answers.sight = (person, viewer) =>
+        person === id
+          ? { sight: "hidden" }
+          : (sight?.(person, viewer) ?? { sight: "hidden" });
+    },
+  ],
+] as const;
 
 export function describeMatching(
   title: string,
@@ -447,6 +480,12 @@ export function describeMatching(
         const another = await named("Site Stacker 2");
         expect(another.id).not.toBe(first.id);
 
+        const decimal = await named("Access 1.1");
+        await expect(named("Access 11")).resolves.not.toEqual(decimal);
+        await expect(named("access 1-1")).resolves.toEqual(decimal);
+        const spaced = await named("CRM 2 10");
+        await expect(named("CRM 21 0")).resolves.not.toEqual(spaced);
+
         for (const [system, name] of [
           ["card_index", "Card index"],
           ["cardindex", "CardIndex"],
@@ -586,6 +625,179 @@ export function describeMatching(
         ]);
       });
 
+      it("offers no new person for a source ID that is bound, and says which value is in the way", async () => {
+        const found = opened();
+        const { s, known } = found;
+        const { id } = await toSource(found);
+        const gone = randomUUID();
+        await boundTo(found, id, "D-1", known.add("One", "one@example.org"));
+        await boundTo(
+          found,
+          id,
+          "D-1",
+          known.add("Two", "two@example.org"),
+          "contact",
+        );
+        await boundTo(found, id, "D-2", gone);
+        s.answers.revision = (record) => (record === gone ? null : "r1");
+
+        const reviewed = await review(s, THREE);
+
+        await expect(
+          rowsIn(s, reviewed.id, { group: "needs_decision" }),
+        ).resolves.toMatchObject([
+          {
+            row: 2,
+            choices: [{ choice: "use_match" }, { choice: "leave_out" }],
+            notPossible: [
+              {
+                choice: "add_as_new",
+                happened: expect.stringMatching(/Donor ID/) as unknown,
+              },
+            ],
+          },
+        ]);
+        await expect(
+          rowsIn(s, reviewed.id, { group: "needs_fixing" }),
+        ).resolves.toMatchObject([
+          { row: 3, problems: [{ label: "Donor ID" }] },
+        ]);
+      });
+
+      it.each(["several people", "a Shared mailbox"])(
+        "shows the person with the same first name when a row fits %s, and how many fit",
+        async (where) => {
+          const { s, known } = opened();
+          known.add("Benedict", "ben@example.org");
+          const ben = known.add("Ben", "ben@example.org");
+
+          if (where === "a Shared mailbox") {
+            known.share("ben@example.org");
+          }
+
+          const { id } = await review(s, THREE);
+          const wanted = { group: "needs_decision" };
+
+          await expect(rowsIn(s, id, wanted)).resolves.toMatchObject([
+            {
+              row: 3,
+              match: { record: `Person ${ben}` },
+              fits: "2 people in Asym fit this row.",
+            },
+          ]);
+
+          await decide(s, id, 3, "add_as_new");
+
+          await expect(rowsIn(s, id, { group: "new" })).resolves.toMatchObject([
+            { row: 2, fits: undefined },
+            { row: 3, fits: "2 people in Asym fit this row." },
+            { row: 4, fits: undefined },
+          ]);
+        },
+      );
+
+      it("names no number when one person fits, or when the viewer may not see each of them", async () => {
+        const { s, known } = opened();
+        const other = known.add("Benedict", "ben@example.org");
+        known.add("Ben", "ben@example.org");
+        known.add("Cyrus", "cy@example.org");
+        const { id } = await review(s, THREE);
+        const { sight } = s.answers;
+
+        s.answers.sight = (person, viewer) =>
+          person === other
+            ? { sight: "hidden" }
+            : (sight?.(person, viewer) ?? { sight: "hidden" });
+
+        const rows = await rowsIn(s, id, { group: "needs_decision" });
+
+        expect(rows.map(({ row, fits }) => [row, fits])).toEqual([
+          [3, undefined],
+          [4, undefined],
+        ]);
+      });
+
+      it("asks a member when the person who matches has another ID of the same system", async () => {
+        const found = opened();
+        const { s, known } = found;
+        const ana = known.add("Ana", "ana@example.org");
+        const { id } = await toSource(found);
+        await boundTo(found, id, "D-9", ana);
+
+        const same = await review(s, THREE);
+
+        await expect(
+          rowsIn(s, same.id, { group: "needs_decision" }),
+        ).resolves.toMatchObject([
+          {
+            row: 2,
+            reason: { code: "uncertain_match" },
+            match: { record: `Person ${ana}` },
+          },
+        ]);
+
+        const other = await review(s, THREE, { name: "Another system" });
+
+        await expect(countsOf(s, other.id)).resolves.toMatchObject({
+          no_change: 1,
+          needs_decision: 0,
+        });
+
+        const plain = await review(
+          s,
+          fileOf("Ana,Reyes,ana@example.org,", "Ben,Okoro,ben@example.org,D-2"),
+        );
+
+        await expect(countsOf(s, plain.id)).resolves.toMatchObject({
+          no_change: 1,
+          needs_decision: 0,
+        });
+      });
+
+      it("knows the other ID of a person who took over a merged record", async () => {
+        const found = opened();
+        const { s, bindings, known } = found;
+        const ana = known.add("Ana", "ana@example.org");
+        const loser = randomUUID();
+        const { id } = await toSource(found);
+        await boundTo(found, id, "D-9", loser);
+        bindings.merge(
+          world.A,
+          { kind: "person", id: loser },
+          { kind: "person", id: ana },
+        );
+
+        const { id: checked } = await review(s, THREE);
+
+        await expect(countsOf(s, checked)).resolves.toMatchObject({
+          needs_decision: 1,
+          no_change: 0,
+        });
+      });
+
+      it.each(["the same people", "somebody else too"])(
+        "carries a decision to a new check only while the row fits %s",
+        async (who) => {
+          const { s, known } = opened();
+          known.add("Cy", "cy@example.org");
+          known.share("cy@example.org");
+          const first = await review(s, THREE);
+          await decide(s, first.id, 4, "add_as_new");
+
+          if (who === "somebody else too") {
+            known.add("Cy", "cy@example.org");
+          }
+
+          await checkRows(s, target(await readImport(s, first.id)));
+
+          await expect(countsOf(s, first.id)).resolves.toMatchObject(
+            who === "the same people"
+              ? { new: 3, needs_decision: 0 }
+              : { new: 2, needs_decision: 1 },
+          );
+        },
+      );
+
       it.each(["first", "second"])(
         "holds a row that fits several people when the %s one is protected",
         async (which) => {
@@ -607,32 +819,6 @@ export function describeMatching(
           });
         },
       );
-
-      const guards = [
-        [
-          "a member of staff",
-          (s: Stage, id: string) => {
-            s.answers.staff = (person) => person === id;
-          },
-        ],
-        [
-          "deceased",
-          (s: Stage, id: string) => {
-            s.answers.deceased = (person) => person === id;
-          },
-        ],
-        [
-          "hidden from the viewer",
-          (s: Stage, id: string) => {
-            const { sight } = s.answers;
-
-            s.answers.sight = (person, viewer) =>
-              person === id
-                ? { sight: "hidden" }
-                : (sight?.(person, viewer) ?? { sight: "hidden" });
-          },
-        ],
-      ] as const;
 
       it.each(
         guards.flatMap(([who, guard]) => [
@@ -1052,7 +1238,34 @@ export function describeMatching(
         ]);
       });
 
-      it("says which rows a member decided to add, and only those", async () => {
+      it("says beside whom a member decided to add a row, and only for that row", async () => {
+        const found = opened();
+        const { s, known } = found;
+
+        const fitting = [
+          known.add("Benedict", "ben@example.org"),
+          known.add("Ben", "ben@example.org"),
+        ];
+
+        const { id } = await review(s, THREE);
+        await decide(s, id, 3, "add_as_new");
+
+        await runImport(found, id);
+
+        expect(
+          s.asked.map(({ origin, separateFrom }) => [
+            origin.row,
+            separateFrom.toSorted(),
+          ]),
+        ).toEqual([
+          [2, []],
+          [3, fitting.toSorted()],
+          [4, []],
+        ]);
+        expect(peopleCount(s)).toBe(3);
+      });
+
+      it("adds nobody when somebody else fits a decided row by now", async () => {
         const found = opened();
         const { s, known } = found;
         known.add("Benedict", "ben@example.org");
@@ -1062,18 +1275,115 @@ export function describeMatching(
 
         await runImport(found, id);
 
-        expect(
-          s.asked.map(({ origin, addSeparately }) => [
-            origin.row,
-            addSeparately,
-          ]),
-        ).toEqual([
-          [2, false],
-          [3, true],
-          [4, false],
+        expect(peopleCount(s)).toBe(2);
+        await expect(results(s, id, "not_added")).resolves.toMatchObject([
+          { row: 3 },
         ]);
-        expect(peopleCount(s)).toBe(3);
+        expect(s.filed).toEqual([]);
       });
+
+      it("adds one person when two imports with the same decision run one after the other", async () => {
+        const found = opened();
+        const { s, known } = found;
+        known.add("Benedict", "ben@example.org");
+        const content = fileOf("Ben,Okoro,ben@example.org,");
+        const one = await review(s, content);
+        const two = await review(s, content);
+        await decide(s, one.id, 2, "add_as_new");
+        await decide(s, two.id, 2, "add_as_new");
+
+        await runImport(found, one.id);
+        await runImport(found, two.id);
+
+        expect(peopleCount(s)).toBe(1);
+        await expect(world.outcomes(two.id)).resolves.toMatchObject([
+          { row_number: 2, reason_code: "changed_since_check" },
+        ]);
+      });
+
+      it.each(
+        (["Benedict", "Bennet"] as const).flatMap((name) =>
+          guards.map(([who, guard]) => [name, who, guard] as const),
+        ),
+      )(
+        "adds nobody beside %s who is %s since the decision, and files nothing",
+        async (name, _who, guard) => {
+          const found = opened();
+          const { s, known } = found;
+
+          const fitting = new Map(
+            ["Benedict", "Bennet"].map((first) => [
+              first,
+              known.add(first, "ben@example.org"),
+            ]),
+          );
+
+          const { id } = await review(s, THREE);
+          await decide(s, id, 3, "add_as_new");
+          guard(s, fitting.get(name) ?? "");
+
+          await runImport(found, id);
+
+          expect(s.asked.map(({ origin }) => origin.row)).toEqual([2, 4]);
+          expect(s.filed).toEqual([]);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            { row_number: 2, outcome: "added" },
+            { row_number: 3, reason_code: "changed_since_check" },
+            { row_number: 4, outcome: "added" },
+          ]);
+        },
+      );
+
+      it("asks once for each chunk who is protected by now", async () => {
+        const found = opened();
+        const { s, known } = found;
+        known.add("Benedict", "ben@example.org");
+        known.add("Cyrus", "cy@example.org");
+        const { id } = await review(s, THREE);
+        await decide(s, id, 3, "add_as_new");
+        await decide(s, id, 4, "add_as_new");
+        const asked: number[] = [];
+
+        await runImport(found, id, {
+          owners: {
+            staffAmong: async (question) => {
+              asked.push(question.recordIds.length);
+
+              return await s.owners.staffAmong(question);
+            },
+          },
+        });
+
+        expect(asked).toEqual([2]);
+      });
+
+      it.each(["Smith", "Brown"])(
+        "adds two people of one file with one email and first name when their source IDs differ, the second one named %s",
+        async (lastName) => {
+          const found = opened();
+          const { s } = found;
+
+          const content = fileOf(
+            "John,Smith,office@example.org,1001",
+            `John,${lastName},office@example.org,1002`,
+          );
+
+          const { id } = await review(s, content);
+          await runImport(found, id);
+
+          expect(bindingsIn(found)).toEqual([
+            ["1001", "person", "person_1", personIn(s, id, 2)],
+            ["1002", "person", "person_1", personIn(s, id, 3)],
+          ]);
+          expect(peopleCount(s)).toBe(2);
+
+          const next = await review(s, content);
+          await expect(countsOf(s, next.id)).resolves.toMatchObject({
+            new: 0,
+            no_change: 2,
+          });
+        },
+      );
 
       it("binds and records the people added before the right was gone, and nobody after them", async () => {
         const found = opened();
@@ -1278,7 +1588,7 @@ export function describeMatching(
             "Ana,Reyes,ana@example.org,D-1",
             ...Array.from(
               { length: count },
-              () => "Ben,Okoro,ben@example.org,",
+              (_, index) => `Ben,Okoro,ben@example.org,B-${index}`,
             ),
           ),
         );
@@ -1297,6 +1607,10 @@ export function describeMatching(
 
         const personId = s.people.get(`${world.A}/import/${id}/row/3`);
 
+        expect(
+          found.bindings.saved().find(({ sourceId }) => sourceId === "B-0")
+            ?.target.id,
+        ).toBe(personId);
         expect(s.filed).toEqual([
           {
             actingPerson: {
@@ -1350,6 +1664,52 @@ export function describeMatching(
             path: `/duplicates/${duplicateId}`,
           });
         }
+      });
+
+      it("links an added row whatever else is said about its outcome", async () => {
+        const found = await undecided();
+        const { s, id } = found;
+        await runImport(found, id);
+
+        const queries = createImportQueries({
+          ...s.ports,
+          openReview: (person) => {
+            const records = openImportReview(person, clientOf(world.work));
+
+            return {
+              ...records,
+              readRows: async (asked) => {
+                const answered = await records.readRows(asked);
+
+                if (answered.error !== null) {
+                  return answered;
+                }
+
+                const page = REVIEW_ROWS.parse(answered.data);
+
+                return {
+                  ...answered,
+                  data: {
+                    ...page,
+                    rows: page.rows.map((row) => ({
+                      ...row,
+                      outcome_code: "owner_refused",
+                    })),
+                  },
+                };
+              },
+            };
+          },
+        });
+
+        await expect(
+          queries.readOutcomes(s.caller(), { importId: id, outcome: "added" }),
+        ).resolves.toMatchObject({
+          rows: [
+            { row: 2 },
+            { row: 3, duplicate: expect.any(Object) as unknown },
+          ],
+        });
       });
 
       it("says nothing about a duplicate the viewer may not see, and counts the same", async () => {

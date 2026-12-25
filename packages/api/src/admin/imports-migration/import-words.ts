@@ -581,5 +581,8 @@ export const choiceNotPossible = (fields: readonly string[]): string => {
     : `The values for ${inWords.format(fields)} can't be used for this choice.`;
 };
 
+export const peopleFit = (count: number): string =>
+  `${whole(count)} people in Asym fit this row.`;
+
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;

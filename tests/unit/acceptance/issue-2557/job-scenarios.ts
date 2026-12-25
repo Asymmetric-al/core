@@ -309,7 +309,7 @@ export function describeImportJob(
             .parse(values)
             .map(([field, value]) => ({ field, value })),
           binding: undefined,
-          addSeparately: false,
+          separateFrom: [],
         })),
       );
 

@@ -39,7 +39,8 @@ import type { ImportSources } from "./import-sources";
 import { runImportsStep } from "./job-step";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
-import { groupRow, isWrittenAsNew, recordOf } from "./plan-groups";
+import { groupRow, hasBoundId, isWrittenAsNew, recordOf } from "./plan-groups";
+import { sourceFields } from "./source-names";
 import type { KnownSource } from "./source-namespaces";
 import { storedPlan } from "./stored-plan";
 import { checkTarget, jobSwitchReader } from "./switch-state";
@@ -80,7 +81,9 @@ const matchAnswers = z.array(
     z.object({
       match: z.literal("uncertain"),
       reason: z.enum(MATCH_REASONS),
+      by: z.literal("source_id").optional(),
       record: recordSchema.optional(),
+      fitted: z.array(z.guid()).optional(),
     }),
     z.object({ match: z.literal("left_out") }),
   ]),
@@ -254,9 +257,13 @@ async function groupRows(
           ),
     );
 
+  const idFields = free.some(({ match }) => hasBoundId(match))
+    ? sourceFields(await owners.peopleFields(question.actingPerson))
+    : [];
+
   const asNew = await validated(
     free.flatMap(({ staged, match }) =>
-      isWrittenAsNew(match)
+      isWrittenAsNew(match) && !hasBoundId(match)
         ? [{ row: staged.row, values: valuesOf(staged) }]
         : [],
     ),
@@ -284,7 +291,9 @@ async function groupRows(
       group:
         heldFor === undefined
           ? groupRow(match, {
-              asNew: asNew.get(staged.row),
+              asNew: hasBoundId(match)
+                ? { outcome: "refused", fields: idFields }
+                : asNew.get(staged.row),
               asMatch: asMatch.get(staged.row),
             })
           : { planned: "held", heldFor },
@@ -353,11 +362,7 @@ async function stageFile(
     return { stopped: "check_out_of_date" };
   }
 
-  const sourceIdFields = new Set(
-    catalog.fields.flatMap(({ key, kind }) =>
-      kind === "source_id" ? [key] : [],
-    ),
-  );
+  const sourceIdFields = new Set(sourceFields(catalog));
 
   const fileRow = (content: ImportPlanRow): FileRow => ({
     content,

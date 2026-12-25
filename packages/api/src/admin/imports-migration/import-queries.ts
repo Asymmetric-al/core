@@ -41,6 +41,7 @@ import {
   KIND_WORDS,
   MATCHED_BY_WORDS,
   notOpenRows,
+  peopleFit,
   PROBLEM_WORDS,
   REASON_WORDS,
   REFUSAL_WORDS,
@@ -54,6 +55,7 @@ import {
   isListed,
   readDuplicateSights,
   readGroupSight,
+  readSights,
   reviewPages,
   seesMatch,
 } from "./record-sight";
@@ -212,6 +214,7 @@ export interface RowView {
   readonly match:
     | { readonly record: string; readonly how: string | undefined }
     | undefined;
+  readonly fits: string | undefined;
   readonly changes:
     | readonly {
         readonly label: string;
@@ -412,10 +415,12 @@ function rowView(
   sights: Sights,
   { seesCells, mayDecide }: { seesCells: boolean; mayDecide: boolean },
   labels: ReadonlyMap<string, string>,
+  fitting: ReadonlyMap<number, number>,
 ): RowView {
   const { decision, decision_id: decisionId } = row;
   const reason = seesMatch(row, sights) ? row.reason_code : null;
   const offers = reason !== null && mayDecide;
+  const people = reason === null ? 0 : (fitting.get(row.row) ?? 0);
 
   const labelOf = (field: string | null, column: number) =>
     (field === null ? undefined : labels.get(field)) ?? columnName(column);
@@ -440,6 +445,7 @@ function rowView(
       reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
     notice: row.group === "held" ? HELD_ROW_WORDS : undefined,
     match: matchOf(row, sights),
+    fits: people > 1 ? peopleFit(people) : undefined,
     changes: seesCells
       ? changesOf(row, sights, (field) => labels.get(field) ?? field)
       : undefined,
@@ -531,14 +537,60 @@ export function createImportQueries({
     return found.outcome === "refused" ? found : found.waiting;
   };
 
+  const fittingIn = async (
+    { subject, assignment }: ReviewCaller,
+    { importId, planRevision }: Pick<RowsWanted, "importId" | "planRevision">,
+    listed: readonly { readonly row: ReviewRow }[],
+  ): Promise<ReadonlyMap<number, number> | Refused> => {
+    const rows = listed.flatMap(({ row: { row, reason_code: reason } }) =>
+      reason === null ? [] : [row],
+    );
+
+    if (rows.length === 0) {
+      return new Map();
+    }
+
+    const found = await createReviewRecords(
+      openReview(assignment),
+      subject.tenantId,
+    ).readDuplicates(importId, rows);
+
+    if (found.outcome === "refused") {
+      return found;
+    }
+
+    if (found.plan_revision !== planRevision) {
+      return refuse("changed_elsewhere");
+    }
+
+    const several = found.fitted.filter(
+      ({ record_ids: ids }) => ids.length > 1,
+    );
+
+    const sights = await readSights(
+      owners,
+      subject,
+      several.flatMap(({ record_ids: ids }) =>
+        ids.map((id) => ({ record_id: id })),
+      ),
+    );
+
+    return new Map(
+      several.flatMap(({ row, record_ids: ids }) =>
+        ids.every((id) => seesMatch({ record_id: id }, sights))
+          ? [[row, ids.length] as const]
+          : [],
+      ),
+    );
+  };
+
   const duplicatesOf = async (
     { subject, assignment }: ReviewCaller,
     importId: string,
     listed: readonly { readonly row: ReviewRow }[],
   ): Promise<ReadonlyMap<number, DuplicateSight> | Refused> => {
-    const rows = listed.flatMap(
-      ({ row: { row, reason_code: reason, outcome_code: refusal } }) =>
-        reason !== null && refusal === null ? [row] : [],
+    const rows = listed.flatMap(({ row: { row, reason_code: reason } }) =>
+      reason === null ? [] : [row],
     );
 
     if (rows.length === 0) {
@@ -886,6 +938,12 @@ export function createImportQueries({
         return found;
       }
 
+      const fitting = await fittingIn(caller, request.data, found.listed);
+
+      if ("outcome" in fitting) {
+        return fitting;
+      }
+
       const fields = seesCells ? await fieldsFor(subject) : [];
       const labels = new Map(fields.map(({ key, label }) => [key, label]));
       const mayDecide = seesCells && !found.confirmed;
@@ -893,7 +951,7 @@ export function createImportQueries({
       return {
         outcome: "found",
         rows: found.listed.map(({ row, sights }) =>
-          rowView(row, sights, { seesCells, mayDecide }, labels),
+          rowView(row, sights, { seesCells, mayDecide }, labels, fitting),
         ),
         nextAfterRow: found.nextAfterRow,
         notOpen: found.notOpen,

@@ -1,11 +1,13 @@
 import type { BindingRole, NamespaceReader } from "./source-binding-ports";
 import { refuse } from "./source-binding-ports";
 import {
+  findBoundPeople,
   LIVE_OWNERS,
   lookUpSource,
   prepareSourceBinding,
 } from "./source-bindings";
 import type {
+  BoundPeopleResult,
   LookupResult,
   PrepareResult,
   RunContext,
@@ -19,6 +21,10 @@ interface SourceRow {
   readonly sourceId: string;
 }
 
+type PeopleToFind = Omit<SourceRow, "sourceId"> & {
+  readonly personIds: readonly string[];
+};
+
 interface RowToBind extends SourceRow {
   readonly bindingRole: BindingRole;
 }
@@ -29,6 +35,11 @@ export interface ImportSources {
     viewer: ViewerContext,
     row: SourceRow,
   ) => Promise<LookupResult>;
+  readonly boundPeople: (
+    namespaces: NamespaceReader,
+    viewer: ViewerContext,
+    people: PeopleToFind,
+  ) => Promise<BoundPeopleResult>;
   readonly prepare: (
     namespaces: NamespaceReader,
     run: RunContext,
@@ -40,6 +51,11 @@ export const LIVE_IMPORT_SOURCES: ImportSources = {
   lookUp: async (namespaces, viewer, row) =>
     await lookUpSource({ namespaces, owners: LIVE_OWNERS }, viewer, {
       ...row,
+    }),
+  boundPeople: async (namespaces, viewer, { personIds, ...source }) =>
+    await findBoundPeople({ namespaces, owners: LIVE_OWNERS }, viewer, {
+      ...source,
+      personIds: [...personIds],
     }),
   prepare: async (namespaces, run, row) =>
     await prepareSourceBinding({ namespaces, owners: LIVE_OWNERS }, run, {
@@ -66,6 +82,13 @@ export function openSource(
         ...PERSON_ROW,
         namespaceId: id,
         sourceId,
+      }),
+
+    boundPeople: async (viewer: ViewerContext, personIds: readonly string[]) =>
+      await sources.boundPeople(namespaces, viewer, {
+        ...PERSON_ROW,
+        namespaceId: id,
+        personIds,
       }),
 
     prepare: async (run: RunContext, sourceId: string) =>

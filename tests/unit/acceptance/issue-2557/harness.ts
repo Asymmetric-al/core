@@ -140,7 +140,7 @@ export async function* bodyOf(content: string | Uint8Array) {
 
 interface OwnerAnswers {
   next?: ((person: ImportedPerson) => PersonAnswer | undefined) | undefined;
-  matchesNow?: ((person: ImportedPerson) => boolean) | undefined;
+  matchesNow?: ((person: ImportedPerson) => readonly string[]) | undefined;
   match?: ((person: PersonToMatch) => MatchAnswer) | undefined;
   find?: ((person: PersonToFind) => PersonFound) | undefined;
   revision?: ((recordId: string) => string | null) | undefined;
@@ -172,6 +172,8 @@ export function ownerDoubles(bound?: OwnerPorts) {
   let catalogRevision = "catalog-1";
   const asked: ImportedPerson[] = [];
   const people = new Map<string, string>();
+  const cameFrom = new Map<string, ImportedPerson>();
+  const broken: boolean[] = [];
   const erased = new Set<string>();
   let writing: Promise<unknown> = Promise.resolve();
   const matched: PersonToMatch[] = [];
@@ -243,6 +245,22 @@ export function ownerDoubles(bound?: OwnerPorts) {
     ((await bound.tombstones.isErased(source)) ||
       (await bound.bindingLookup.bySource(source)).length > 0);
 
+  const isAnotherRow = (person: ImportedPerson, id: string) => {
+    const other = cameFrom.get(id);
+
+    return (
+      person.binding !== undefined &&
+      other?.binding !== undefined &&
+      other.origin.importId === person.origin.importId &&
+      other.binding.sourceId !== person.binding.sourceId
+    );
+  };
+
+  const isKnownNow = (person: ImportedPerson) =>
+    (answers.matchesNow?.(person) ?? []).some(
+      (id) => !person.separateFrom.includes(id) && !isAnotherRow(person, id),
+    );
+
   const writePerson = async (person: ImportedPerson): Promise<PersonAnswer> => {
     asked.push(person);
 
@@ -252,7 +270,7 @@ export function ownerDoubles(bound?: OwnerPorts) {
       return given;
     }
 
-    const { actingPerson, identity, binding, addSeparately } = person;
+    const { actingPerson, identity, binding } = person;
     const known = `${actingPerson.tenantId}/${identity}`;
     const before = people.get(known);
 
@@ -264,9 +282,13 @@ export function ownerDoubles(bound?: OwnerPorts) {
 
     if (
       (binding !== undefined && (await isTaken(binding))) ||
-      (!addSeparately && answers.matchesNow?.(person) === true)
+      isKnownNow(person)
     ) {
       return CHANGED;
+    }
+
+    if (broken.shift() === true) {
+      throw new Error("cannot write the person");
     }
 
     const personId = randomUUID();
@@ -283,6 +305,7 @@ export function ownerDoubles(bound?: OwnerPorts) {
     }
 
     people.set(known, personId);
+    cameFrom.set(personId, person);
 
     return { outcome: "added", personId };
   };
@@ -411,6 +434,9 @@ export function ownerDoubles(bound?: OwnerPorts) {
     living: () => [...people.values()].filter((id) => !erased.has(id)),
     erase(personId: string) {
       erased.add(personId);
+    },
+    breakNextPerson() {
+      broken.push(true);
     },
     say(verdict: CustodyVerdict["state"]) {
       state = verdict;

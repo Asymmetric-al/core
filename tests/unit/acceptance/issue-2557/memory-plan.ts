@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
@@ -54,6 +56,12 @@ const recordedSchema = z.array(
     reason_code: text.nullable(),
     record_id: text.nullable(),
     record_revision: text.nullable(),
+    fitted_record_ids: z
+      .array(text)
+      .nullish()
+      .transform((ids) =>
+        ids === null || ids === undefined ? null : [...new Set(ids)].toSorted(),
+      ),
     matched_by: text.nullable(),
     match_planned: text.nullable(),
     changes: z.array(z.json()).nullable(),
@@ -162,6 +170,7 @@ const NO_MATCH: Match = {
   reason_code: null,
   record_id: null,
   record_revision: null,
+  fitted_record_ids: null,
   matched_by: null,
   match_planned: null,
   changes: null,
@@ -401,7 +410,8 @@ function carriedChoice(
       earlier.content_key === staged.content_key &&
       earlier.reason_code === given.reason_code &&
       earlier.record_id === given.record_id &&
-      earlier.record_revision === given.record_revision,
+      earlier.record_revision === given.record_revision &&
+      isDeepStrictEqual(earlier.fitted_record_ids, given.fitted_record_ids),
   );
 
   const [first] = before;
@@ -452,6 +462,11 @@ function recordRows(
         [id, revision].some(
           (value) => (value !== null) !== (planned === "held"),
         ),
+    ) ||
+    given.some(
+      ({ reason_code: reason, record_id: id, fitted_record_ids: fitted }) =>
+        (reason !== null) !== (fitted !== null) ||
+        (id !== null && fitted !== null && !fitted.includes(id)),
     )
   ) {
     return false;

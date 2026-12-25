@@ -6,6 +6,8 @@ import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
+import { protectedAmong } from "./hold-rule";
+import type { ProtectionOwners } from "./hold-rule";
 import {
   duplicateAnswers,
   openImportChunk,
@@ -23,7 +25,7 @@ import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
 export interface PeopleImportJobPorts {
   readonly owners?:
-    | Pick<ImportOwners, "addPerson" | "fileDuplicates">
+    | (Pick<ImportOwners, "addPerson" | "fileDuplicates"> & ProtectionOwners)
     | undefined;
   readonly sources?: ImportSources;
   readonly access?: AccessPorts;
@@ -42,7 +44,8 @@ interface RowToAdd {
   readonly row: ChunkRows[number];
   readonly source: OpenSource | undefined;
   readonly sourceId: string | undefined;
-  readonly addSeparately: boolean;
+  readonly separateFrom: readonly string[];
+  readonly isProtected: boolean;
 }
 
 const identityOf = (importId: string, row: number) =>
@@ -130,8 +133,12 @@ export function createPeopleImportJob({
           throw new Error("people_import_not_ready");
         }
 
-        const { row, source, sourceId, addSeparately } = adding;
+        const { row, source, sourceId, separateFrom, isProtected } = adding;
         const { ordinal, effects } = row;
+
+        if (isProtected) {
+          return { row: ordinal, reasonCode: "changed_since_check" };
+        }
 
         const answer = personAnswer.parse(
           await owners.addPerson({
@@ -143,7 +150,7 @@ export function createPeopleImportJob({
               sourceId === undefined
                 ? undefined
                 : await bindingOf(facts, actingPerson, source, sourceId),
-            addSeparately,
+            separateFrom,
           }),
         );
 
@@ -192,13 +199,15 @@ export function createPeopleImportJob({
 
   const readSourcesOf = async (
     work: ActingWork,
-    facts: ReturnType<typeof factsOf>,
+    actingPerson: AccessSubject,
     records: ImportChunkRecords,
     rows: ChunkRows,
   ): Promise<readonly RowToAdd[] | "authority_lost"> => {
     if (rows.length === 0) {
       return [];
     }
+
+    const facts = factsOf(work, actingPerson);
 
     const found = await usable(
       work,
@@ -212,6 +221,20 @@ export function createPeopleImportJob({
     const source = found.source && openSource(sources, found.source);
     const known = new Map(found.rows.map((each) => [each.row, each]));
 
+    const guarded = await runImportsStep(
+      facts,
+      async () => {
+        if (owners === undefined) {
+          throw new Error("people_import_not_ready");
+        }
+
+        return await protectedAmong(owners, actingPerson, [
+          ...new Set(found.rows.flatMap((each) => each.separate_from ?? [])),
+        ]);
+      },
+      telemetry,
+    );
+
     return rows.map((row) => {
       const its = known.get(row.ordinal);
 
@@ -219,11 +242,14 @@ export function createPeopleImportJob({
         throw new Error("unexpected_failure");
       }
 
+      const separateFrom = its.separate_from ?? [];
+
       return {
         row,
         source,
         sourceId: its.source_id ?? undefined,
-        addSeparately: its.add_separately,
+        separateFrom,
+        isProtected: separateFrom.some((id) => guarded.has(id)),
       };
     });
   };
@@ -355,7 +381,7 @@ export function createPeopleImportJob({
         return lost;
       }
 
-      const rows = await readSourcesOf(work, facts, records, chunk.rows);
+      const rows = await readSourcesOf(work, actingPerson, records, chunk.rows);
 
       if (rows === "authority_lost") {
         return lost;

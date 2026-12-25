@@ -125,6 +125,7 @@ function storedRow({ staged, group }: RecordedRow): Json {
     reason_code: group.planned === "needs_decision" ? group.reason : null,
     record_id: record?.id ?? null,
     record_revision: record?.revision ?? null,
+    fitted_record_ids: "fitted" in group ? [...group.fitted] : null,
     matched_by: "by" in group ? group.by : null,
     match_planned: matched?.matchPlanned ?? null,
     changes: matched?.changes.map((change) => ({ ...change })) ?? null,

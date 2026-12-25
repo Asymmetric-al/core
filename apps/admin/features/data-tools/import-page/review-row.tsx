@@ -156,7 +156,7 @@ export function ReviewRowDetail({
   current: boolean;
   decisions: Decisions;
 }) {
-  const { cells, problems, reason, notice, match, changes } = row;
+  const { cells, problems, reason, notice, match, fits, changes } = row;
 
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
@@ -187,6 +187,7 @@ export function ReviewRowDetail({
             ) : (
               <InAsym match={match} />
             )}
+            {fits === undefined ? null : <p>{fits}</p>}
           </Side>
         )}
       </div>

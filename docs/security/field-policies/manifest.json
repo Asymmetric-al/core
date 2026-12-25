@@ -13729,6 +13729,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "fitted_record_ids": {
+        "type": "uuid[]",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_plan_decisions": {

@@ -54,7 +54,7 @@ export const sourcesSchema = z
       z.object({
         row,
         source_id: z.string().min(1).nullable(),
-        add_separately: z.boolean(),
+        separate_from: z.array(z.guid()).nullable(),
       }),
     ),
   })

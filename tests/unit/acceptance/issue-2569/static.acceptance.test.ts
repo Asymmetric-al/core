@@ -17,6 +17,7 @@ import {
 import { expectRealstackStep } from "../shared/realstack-step";
 
 const NAME = "20270357378000_al2569_matching.sql";
+const HELD = "20270357363180_al2570_held_rows.sql";
 const OVERRIDES = "20270357364400_al2559_column_overrides.sql";
 
 const readMigration = (name: string) =>
@@ -205,6 +206,22 @@ describe("#2569 migration and CI", () => {
     )) {
       expect(rollback, name).toContain(`DROP FUNCTION ${name}(`);
     }
+  });
+
+  it("replaces one function of the review, and the rollback restores it", () => {
+    const earlier = functionIn(readMigration(HELD), "record_import_plan_rows");
+    const replaced = functionIn(sql, "record_import_plan_rows");
+
+    expect(
+      [...sql.matchAll(/CREATE OR REPLACE FUNCTION \w+\.(\w+)/g)].map(
+        ([, name]) => name,
+      ),
+    ).toEqual(["record_import_plan_rows"]);
+    expect(replaced).toContain("a held row, and no other row");
+    expect(replaced).toContain("fitted_record_ids");
+    expect(earlier).toContain("a held row, and no other row");
+    expect(functionIn(rollback, "record_import_plan_rows")).toBe(earlier);
+    expect(rollback).toContain("DROP COLUMN fitted_record_ids;");
   });
 
   it("runs the real-database suite in the integration job", () => {

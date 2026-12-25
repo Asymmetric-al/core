@@ -6,6 +6,7 @@ import type {
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { ImportSources } from "../../../../packages/api/src/admin/imports-migration/import-sources";
 import {
+  findBoundPeople,
   lookUpSource,
   prepareSourceBinding,
 } from "../../../../packages/api/src/admin/imports-migration/source-bindings";
@@ -58,6 +59,11 @@ export function boundSources() {
   const sources: ImportSources = {
     lookUp: async (namespaces, viewer, row) =>
       await lookUpSource({ namespaces, owners }, viewer, { ...row }),
+    boundPeople: async (namespaces, viewer, { personIds, ...source }) =>
+      await findBoundPeople({ namespaces, owners }, viewer, {
+        ...source,
+        personIds: [...personIds],
+      }),
     prepare: async (namespaces, run, row) =>
       await prepareSourceBinding({ namespaces, owners }, run, { ...row }),
   };
@@ -128,13 +134,22 @@ export function directory(
   };
 
   s.answers.matchesNow = ({ actingPerson: { tenantId }, values }) =>
-    withEmail(values, tenantId).some(
-      ({ first }) => first === valueOf(values, "first_name"),
+    withEmail(values, tenantId).flatMap(({ id, first }) =>
+      first === valueOf(values, "first_name") ? [id] : [],
     );
 
   s.answers.find = ({ values }): PersonFound => {
     const found = withEmail(values);
-    const records = found.map(({ id }) => ({ id, revision: "r1" }));
+
+    const records = found.map(({ id, first }) => ({
+      id,
+      revision: "r1",
+      firstName:
+        first === valueOf(values, "first_name")
+          ? ("agrees" as const)
+          : ("differs" as const),
+    }));
+
     const [person] = found;
     const [record] = records;
 
@@ -150,10 +165,6 @@ export function directory(
       ? { found: "several_people", records }
       : {
           found: "one_person",
-          firstName:
-            person.first === valueOf(values, "first_name")
-              ? "agrees"
-              : "differs",
           record,
         };
   };

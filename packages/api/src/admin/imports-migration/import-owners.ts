@@ -54,7 +54,7 @@ export interface ImportedPerson {
   };
   readonly values: readonly PersonValue[];
   readonly binding: UntargetedBinding | undefined;
-  readonly addSeparately: boolean;
+  readonly separateFrom: readonly string[];
 }
 
 export type PersonAnswer =
@@ -72,6 +72,14 @@ export interface PersonValue {
 export interface RecordVersion {
   readonly id: string;
   readonly revision: string;
+}
+
+export const FIRST_NAMES = ["agrees", "differs"] as const;
+
+type FirstName = (typeof FIRST_NAMES)[number];
+
+export interface FoundRecord extends RecordVersion {
+  readonly firstName: FirstName;
 }
 
 export interface PersonToMatch {
@@ -99,7 +107,9 @@ export type MatchAnswer =
   | {
       readonly match: "uncertain";
       readonly reason: MatchReason;
+      readonly by?: "source_id" | undefined;
       readonly record?: RecordVersion | undefined;
+      readonly fitted?: readonly string[] | undefined;
     }
   | { readonly match: "left_out" };
 
@@ -109,12 +119,11 @@ export type PersonFound =
   | { readonly found: "nobody" }
   | {
       readonly found: "one_person";
-      readonly firstName: "agrees" | "differs";
-      readonly record: RecordVersion;
+      readonly record: FoundRecord;
     }
   | {
       readonly found: "several_people" | "shared_mailbox";
-      readonly records: readonly RecordVersion[];
+      readonly records: readonly FoundRecord[];
     };
 
 export interface PersonToValidate {

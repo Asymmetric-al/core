@@ -78,7 +78,11 @@ export type ReviewRecord = z.output<
 const duplicatesSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
+  plan_revision: z.int().positive().nullable(),
   waiting: z.boolean(),
+  fitted: z.array(
+    z.object({ row: z.int().positive(), record_ids: z.array(z.guid()) }),
+  ),
   rows: z.array(
     z.object({
       row: z.int().positive(),
