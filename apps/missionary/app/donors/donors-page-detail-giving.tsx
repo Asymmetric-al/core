@@ -62,12 +62,8 @@ const columns: ColumnDef<PartnerGiftRow>[] = [
   {
     accessorKey: "amount_cents",
     header: ({ column }) => (
-      <div className="text-right">
-        <DataTableColumnHeader
-          className="justify-end"
-          column={column}
-          title="Amount"
-        />
+      <div className="flex justify-end">
+        <DataTableColumnHeader column={column} title="Amount" />
       </div>
     ),
     cell: ({ row }) => (
