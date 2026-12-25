@@ -115,7 +115,7 @@ for app in "${apps[@]}"; do
   env "${base_var}=http://localhost:${port}" \
     node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test \
     -c "playwright.${app}.config.ts" "${specs[@]}" \
-    --project="${app}-boneyard" --retries=0 "$@" || status=1
+    --project="${app}-boneyard" --retries=0 --workers=1 "$@" || status=1
   kill -TERM -- "-$server" 2>/dev/null || true
 done
 exit "$status"

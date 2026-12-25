@@ -139,10 +139,15 @@ const batchReport = z.object({
 
 const MAY_BE_SKIPPED = /\(fails, never skips\)|@manual/;
 
-const readReport = (output) =>
-  output
-    ? batchReport.parse(JSON.parse(output.toString()))
-    : { passing: [], skipped: [] };
+function readReport(output) {
+  try {
+    const { passing, skipped } = batchReport.parse(JSON.parse(String(output)));
+
+    return { complete: true, passing, skipped };
+  } catch {
+    return { complete: false, passing: [], skipped: [] };
+  }
+}
 
 export function runSuites(suites, run) {
   let failed = false;
@@ -182,8 +187,8 @@ export function runSuites(suites, run) {
       options,
     );
 
-    const { passing, skipped } = readReport(result.output?.[3]);
-    const broken = result.status !== 0 || Boolean(result.error);
+    const { complete, passing, skipped } = readReport(result.output?.[3]);
+    const broken = !complete || result.status !== 0 || Boolean(result.error);
 
     for (const file of files) {
       if (!passing.includes(path.resolve(file))) {

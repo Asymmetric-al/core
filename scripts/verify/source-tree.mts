@@ -16,11 +16,83 @@ function namesIn(name: ts.BindingName): string[] {
       );
 }
 
+const READS = new Set([
+  "at",
+  "every",
+  "filter",
+  "find",
+  "flatMap",
+  "forEach",
+  "includes",
+  "indexOf",
+  "join",
+  "length",
+  "map",
+  "reduce",
+  "slice",
+  "some",
+]);
+
+const isWrapped = (node: ts.Node) =>
+  ts.isParenthesizedExpression(node) ||
+  ts.isAsExpression(node) ||
+  ts.isSatisfiesExpression(node) ||
+  ts.isNonNullExpression(node);
+
+const outermost = (node: ts.Node): ts.Node =>
+  isWrapped(node.parent) ? outermost(node.parent) : node;
+
+function isWritten(node: ts.Node) {
+  const { parent } = node;
+
+  return (
+    (ts.isBinaryExpression(parent) &&
+      parent.left === node &&
+      parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment) ||
+    ts.isPostfixUnaryExpression(parent) ||
+    (ts.isPrefixUnaryExpression(parent) &&
+      (parent.operator === ts.SyntaxKind.PlusPlusToken ||
+        parent.operator === ts.SyntaxKind.MinusMinusToken)) ||
+    ts.isDeleteExpression(parent)
+  );
+}
+
+const isOnlyAName = (name: ts.Identifier) =>
+  (ts.isPropertyAccessExpression(name.parent) ||
+    ts.isPropertyAssignment(name.parent) ||
+    ts.isVariableDeclaration(name.parent) ||
+    ts.isParameter(name.parent)) &&
+  name.parent.name === name;
+
+function isRead(name: ts.Identifier) {
+  const node = outermost(name);
+  const { parent } = node;
+
+  if (ts.isPropertyAccessExpression(parent)) {
+    return READS.has(parent.name.text) && !isWritten(outermost(parent));
+  }
+
+  if (ts.isElementAccessExpression(parent)) {
+    return !isWritten(outermost(parent));
+  }
+
+  return (
+    ts.isSpreadElement(parent) ||
+    ts.isReturnStatement(parent) ||
+    ts.isForOfStatement(parent) ||
+    ts.isImportSpecifier(parent) ||
+    ts.isExportSpecifier(parent) ||
+    ts.isTypeQueryNode(parent)
+  );
+}
+
 export class SourceTree {
   readonly #files: ReadonlySet<string>;
   readonly #read: ReadFile;
   readonly #modules = new Map<string, ts.SourceFile>();
   readonly #declared = new WeakMap<ts.Node, Map<string, ts.Node>>();
+  readonly #named = new WeakMap<ts.SourceFile, Map<string, ts.Identifier[]>>();
 
   constructor(files: ReadonlySet<string>, read: ReadFile) {
     this.#files = files;
@@ -132,11 +204,23 @@ export class SourceTree {
     return names;
   }
 
-  #exported(name: string, source: ts.SourceFile): ts.Node | undefined {
+  #exported(
+    name: string,
+    source: ts.SourceFile,
+    seen: Set<string>,
+  ): ts.Node | undefined {
+    const key = `${source.fileName} ${name}`;
+
+    if (seen.has(key)) {
+      return undefined;
+    }
+
+    seen.add(key);
+
     const local = this.#declarationsIn(source).get(name);
 
     if (local) {
-      return ts.isImportSpecifier(local) ? this.#followed(local) : local;
+      return ts.isImportSpecifier(local) ? this.#followed(local, seen) : local;
     }
 
     let declaration: ts.Node | undefined;
@@ -155,7 +239,7 @@ export class SourceTree {
 
         declaration =
           from && (element !== undefined || !clause)
-            ? this.#exported(original, from)
+            ? this.#exported(original, from, seen)
             : undefined;
       }
     }
@@ -163,7 +247,7 @@ export class SourceTree {
     return declaration;
   }
 
-  #followed(specifier: ts.ImportSpecifier) {
+  #followed(specifier: ts.ImportSpecifier, seen = new Set<string>()) {
     const source = this.#imported(
       specifier,
       specifier.parent.parent.parent.moduleSpecifier,
@@ -171,7 +255,11 @@ export class SourceTree {
 
     return (
       source &&
-      this.#exported((specifier.propertyName ?? specifier.name).text, source)
+      this.#exported(
+        (specifier.propertyName ?? specifier.name).text,
+        source,
+        seen,
+      )
     );
   }
 
@@ -187,5 +275,52 @@ export class SourceTree {
     }
 
     return found && ts.isImportSpecifier(found) ? this.#followed(found) : found;
+  }
+
+  #usesIn(source: ts.SourceFile, name: string) {
+    const earlier = this.#named.get(source);
+
+    if (earlier) {
+      return earlier.get(name) ?? [];
+    }
+
+    const uses = new Map<string, ts.Identifier[]>();
+
+    const visit = (node: ts.Node) => {
+      if (ts.isIdentifier(node) && !isOnlyAName(node)) {
+        const same = uses.get(node.text) ?? [];
+
+        same.push(node);
+        uses.set(node.text, same);
+      }
+
+      node.forEachChild(visit);
+    };
+
+    visit(source);
+    this.#named.set(source, uses);
+
+    return uses.get(name) ?? [];
+  }
+
+  #usesOf(name: ts.Identifier, declaration: ts.Declaration) {
+    const own = ts.getNameOfDeclaration(declaration);
+
+    return [
+      ...this.#usesIn(name.getSourceFile(), name.text),
+      ...(own && ts.isIdentifier(own)
+        ? this.#usesIn(own.getSourceFile(), own.text)
+        : []),
+    ].filter((use) => this.declarationOf(use) === declaration);
+  }
+
+  keepsItsItems(name: ts.Identifier, declaration: ts.Declaration) {
+    return this.#usesOf(name, declaration).every(isRead);
+  }
+
+  keepsItsValue(name: ts.Identifier, declaration: ts.Declaration) {
+    return !this.#usesOf(name, declaration).some((use) =>
+      isWritten(outermost(use)),
+    );
   }
 }

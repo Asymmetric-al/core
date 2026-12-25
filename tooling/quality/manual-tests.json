@@ -16,7 +16,7 @@
   "tests/e2e/donor-giving-history.spec.ts": "Giving history with a real demo donor sign-in: run it by path with --project=chromium-donor",
   "tests/e2e/donor-portal-touch.spec.ts": "Donor portal layout and tap targets on phones: run it by path when a donor portal screen changes, with ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1 and the placeholder Supabase URL",
   "tests/e2e/giving-page-preview.spec.ts": "Giving Page preview at each width: run it by path when the preview changes",
-  "tests/e2e/guest-giving.spec.ts @manual": "The eight Level 2 cases, which pay through the real Payment Element on Stripe test accounts: bun run proof:giving:stripe-test",
+  "tests/e2e/guest-giving.spec.ts @manual": "The eight Level 2 cases, which pay through the real Payment Element on Stripe test accounts: GIVING_STRIPE_TEST_PROOF=1 bun run proof:giving:stripe-test, beside a running local Supabase stack, with a Stripe test key pair in STRIPE_SECRET_KEY and NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY and three test connected accounts in GIVING_PROOF_ACCOUNT_A1, _A2 and _B1",
   "tests/e2e/mission-control-touch.spec.ts": "Mission Control layout and tap targets on phones: run it by path when those screens change",
   "tests/e2e/n2-on-addresses.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",
   "tests/e2e/n2-on-operations-sign-in.spec.ts": "Proof of organization names switched on: bun run test:e2e:n2-on",

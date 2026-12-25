@@ -223,6 +223,29 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     ).toEqual([]);
   });
 
+  it("takes a mark on every test of a file for no test of its own", () => {
+    const smoke = workflow(`node cli.js test ${SPEC} --grep @smoke`);
+
+    const marked = (mark: string) => ({
+      ".github/workflows/ci.yml": smoke,
+      [SPEC]: `${mark}\ntest("@smoke pays", run);`,
+    });
+
+    for (const mark of [
+      "test.slow();",
+      'test.slow(({ isMobile }) => isMobile, "Phones are slow");',
+      'test.slow(isPhone, "Phones are slow");',
+      'test.fail(({ isMobile }) => isMobile, "Broken on phones");',
+      'test.fail(isPhone, "Broken on phones");',
+    ]) {
+      expect(problemsOf(marked(mark)), mark).toEqual([]);
+    }
+
+    expect(problemsOf(marked('test.fail("refunds", run);'))).toEqual([
+      PARTLY_RUN,
+    ]);
+  });
+
   it("asks who runs the rest when a CI step picks only some tests of a file by their tag", () => {
     const tree = {
       ".github/workflows/ci.yml": workflow(
@@ -327,6 +350,24 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     ],
     ["the short form of that", `on: workflow_dispatch\n${workflow(RUN)}`],
     ["its list form", `on: [workflow_dispatch]\n${workflow(RUN)}`],
+    [
+      "a workflow whose only trigger describes its input with commas",
+      `on:\n  workflow_dispatch:\n    inputs:\n      proof:\n        description: "Run a proof, then inspect it, push"\n\n${workflow(RUN)}`,
+    ],
+    [
+      "a hand start that asks for one of two inputs",
+      workflow(
+        RUN,
+        "    if: github.event_name == 'workflow_dispatch' && (inputs.browser || inputs.all)\n",
+      ),
+    ],
+    [
+      "a hand start on either of two branches",
+      workflow(
+        RUN,
+        `    if: \${{ !(github.event_name != 'workflow_dispatch') && (github.ref_name == 'develop' || github.ref_name == 'production') }}\n`,
+      ),
+    ],
   ])("does not count %s, which nobody may ever start", (_label, file) => {
     expect(
       problemsOf({ ".github/workflows/ci.yml": file, [SPEC]: "" }),
@@ -351,6 +392,32 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     [
       "every event but one",
       workflow(RUN, "    if: github.event_name != 'merge_group'\n"),
+    ],
+    [
+      "every event but the hand start",
+      workflow(RUN, "    if: github.event_name != 'workflow_dispatch'\n"),
+    ],
+    [
+      "every event but the hand start, said the other way round,",
+      workflow(
+        RUN,
+        "    if: \"!(github.event_name == 'workflow_dispatch')\"\n",
+      ),
+    ],
+    [
+      "a label",
+      workflow(
+        RUN,
+        "    if: contains(github.event.pull_request.labels.*.name, 'browser') || github.event_name == 'workflow_dispatch'\n",
+      ),
+    ],
+    [
+      "a push in a list of triggers",
+      `on: [workflow_dispatch, push]\n${workflow(RUN)}`,
+    ],
+    [
+      "a push in a list of triggers on lines of its own",
+      `on:\n  - workflow_dispatch\n  - push\n\n${workflow(RUN)}`,
     ],
     [
       "a schedule beside the hand start",
@@ -454,8 +521,195 @@ describe("a test that every CI run skips is reported (AL-3618)", () => {
       'test.describe.skip("refunds", () => {\n  test("pays", run);\n});',
       skipped(SPEC, 1, 1),
     ],
+    [
+      "a case that a setting adds after other work",
+      'if (process.env.PROOF) {\n  const n = 1;\n  test("pays", run);\n}',
+      skipped(SPEC, 1, 1, "PROOF"),
+    ],
+    [
+      "a group that ends early without a setting",
+      'test.describe("refunds", () => {\n  if (!process.env.PROOF) {\n    return;\n  }\n  test("pays", run);\n});',
+      skipped(SPEC, 2, 1, "PROOF"),
+    ],
+    [
+      "a group that ends early in the other branch",
+      'test.describe("refunds", () => {\n  if (process.env.PROOF) {\n    prepare();\n  } else {\n    return;\n  }\n  test("pays", run);\n});',
+      skipped(SPEC, 2, 1, "PROOF"),
+    ],
+    [
+      "a skip after a way out that no CI run takes",
+      'test("pays", () => {\n  if (process.env.PROOF) {\n    for (const step of steps) {\n      return;\n    }\n  }\n  test.skip(true, "opt-in");\n});',
+      skipped(SPEC, 7, 1, "PROOF"),
+    ],
+    [
+      "a skip after a function that returns",
+      'test("pays", () => {\n  const total = () => {\n    return 1;\n  };\n  test.skip(true, "opt-in");\n});',
+      skipped(SPEC, 5, 1),
+    ],
+    [
+      "a list that the file only reads",
+      'const NAMES = ["PROOF"];\nconst missing = NAMES.filter((name) => !process.env[name]);\nfor (const name of missing) {\n  console.log(name, missing[0], [...missing]);\n}\ntest.skip(missing.length > 0, missing.join(", "));\ntest("pays", run);',
+      skipped(SPEC, 6, 1, "PROOF"),
+    ],
+    [
+      "a setting that may be null",
+      'const proof = (process.env.PROOF ?? null)?.trim();\ntest.skip(!proof, "opt-in");\ntest("pays", run);',
+      skipped(SPEC, 2, 1, "PROOF"),
+    ],
   ])("reports %s", (_label, spec, problem) => {
     expect(skipsOf(withSpec(spec))).toEqual([problem]);
+  });
+
+  it("reports a case whose runner another file chooses", () => {
+    expect(
+      skipsOf({
+        ...withSpec(
+          'import { live } from "./helpers/live";\nlive("pays", run);',
+        ),
+        "tests/e2e/helpers/live.ts":
+          "export const live = process.env.PROOF ? test : test.skip;",
+      }),
+    ).toEqual([skipped(SPEC, 2, 1, "PROOF")]);
+  });
+
+  it.each([
+    ["a loop", "for (const step of steps) {\n    if (step.done) return;\n  }"],
+    ["an endless loop", "while (true) {\n    if (done()) return;\n  }"],
+    [
+      "a nested condition",
+      "if (process.env.CI) {\n    if (done()) {\n      return;\n    }\n  }",
+    ],
+    [
+      "the other branch",
+      "if (!done()) {\n    prepare();\n  } else {\n    return;\n  }",
+    ],
+    [
+      "the other branch of a setting",
+      "if (process.env.PROOF) {\n    prepare();\n  } else {\n    return;\n  }",
+    ],
+    ["a try", "try {\n    link();\n    return;\n  } catch {}"],
+    [
+      "a catch",
+      "try {\n    link();\n  } catch (error) {\n    throw error;\n  }",
+    ],
+    [
+      "a switch",
+      'switch (surface()) {\n    case "admin":\n      return;\n    default:\n  }',
+    ],
+    ["a block of its own", "{\n    if (done()) return;\n  }"],
+  ])(
+    "leaves a skip alone that %s may leave the test before",
+    (_label, wayOut) => {
+      const rest = `${wayOut}\n  test.skip(true, "Nothing to do");`;
+
+      expect(skipsOf(withSpec(`test("pays", () => {\n  ${rest}\n});`))).toEqual(
+        [],
+      );
+      expect(
+        skipsOf(
+          withSpec(
+            `test.describe("refunds", () => {\n  test("opens", run);\n  ${rest}\n});`,
+          ),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it.each([
+    [
+      "a try whose error is caught",
+      "try {\n  link();\n  SKIP;\n} catch {\n  prepare();\n}",
+    ],
+    ["a loop that may not start", "for (const step of steps) {\n  SKIP;\n}"],
+    ["the right side of a condition", "isPhone() && SKIP;"],
+    ["one side of a choice", "isPhone() ? SKIP : prepare();"],
+    ["a switch", 'switch (surface()) {\n  case "admin":\n    SKIP;\n}'],
+  ])("leaves a skip in %s alone", (_label, code) => {
+    const statement = code.replace("SKIP", 'test.skip(true, "Not here")');
+
+    expect(
+      skipsOf(withSpec(`test("pays", () => {\n${statement}\n});`)),
+    ).toEqual([]);
+    expect(skipsOf(withSpec(`${statement}\ntest("pays", run);`))).toEqual([]);
+  });
+
+  it.each([
+    ["adds to", 'files.push("a");'],
+    ["adds to the front of", 'files.unshift("a");'],
+    ["splices", 'files.splice(0, 0, "a");'],
+    ["fills by index", 'files[0] = "a";'],
+    ["resizes", "files.length = 1;"],
+    ["passes to a function", "collect(directory, files);"],
+    ["gives another name", 'const same = files;\nsame.push("a");'],
+    ["adds to in a hook", 'test.beforeAll(() => {\n  files.push("a");\n});'],
+  ])("does not trust the first value of a list the file %s", (_label, line) => {
+    expect(
+      skipsOf(
+        withSpec(
+          `const files: string[] = [];\n${line}\ntest.skip(files.length === 0, "No files");\ntest("pays", run);`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      "adds to its own list",
+      'function ready() {\n  const values = [];\n  values.push("ready");\n  return values.length > 0;\n}',
+    ],
+    [
+      "gives its input another value",
+      "function ready(value = undefined) {\n  value = surface();\n  return value;\n}",
+    ],
+    [
+      "has an input with a value of its own",
+      'function ready(value = "yes") {\n  return Boolean(value);\n}',
+    ],
+    [
+      "takes any number of inputs",
+      "function ready(...values) {\n  return values.length === 1;\n}",
+    ],
+    [
+      "gets another body later",
+      "let ready = () => false;\nready = () => true;",
+    ],
+  ])("does not trust a helper that %s", (_label, helper) => {
+    expect(
+      skipsOf(
+        withSpec(
+          `${helper}\ntest.skip(!ready(undefined), "opt-in");\ntest("pays", run);`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("does not trust an imported list that the file adds to", () => {
+    const tree = (line: string) => ({
+      ...withSpec(
+        `import { files as found } from "./helpers/files";\n${line}\ntest.skip(found.length === 0, "No files");\ntest("pays", run);`,
+      ),
+      "tests/e2e/helpers/files.ts": "export const files: string[] = [];",
+    });
+
+    expect(skipsOf(tree('found.push("a");'))).toEqual([]);
+    expect(skipsOf(tree("console.log(found.length);"))).toEqual([
+      skipped(SPEC, 3, 1),
+    ]);
+  });
+
+  it.each([
+    'process.env.PROOF ??= "1";',
+    'process.env.PROOF ||= "1";',
+    'process.env["PROOF"] = "1";',
+    'vi.stubEnv("PROOF", "1");',
+  ])("leaves a test alone whose file sets its setting: %s", (line) => {
+    expect(
+      skipsOf(
+        withSpec(
+          `${line}\ntest.skip(!process.env.PROOF, "opt-in");\ntest("pays", run);`,
+        ),
+      ),
+    ).toEqual([]);
   });
 
   it.each([
@@ -500,6 +754,19 @@ describe("a test that every CI run skips is reported (AL-3618)", () => {
     expect(skipsOf({ ...proof, ...withSpec(optIn) })).toEqual([
       skipped(SPEC, 2, 1, "PROOF"),
     ]);
+  });
+
+  it("follows a condition past helpers that export from each other", () => {
+    expect(
+      skipsOf({
+        ...withSpec(optIn),
+        "tests/e2e/helpers/proof.ts": 'export * from "./proof-more";',
+        "tests/e2e/helpers/proof-more.ts":
+          'export * from "./proof";\nexport * from "./proof-settings";',
+        "tests/e2e/helpers/proof-settings.ts":
+          proof["tests/e2e/helpers/proof-settings.ts"],
+      }),
+    ).toEqual([skipped(SPEC, 2, 1, "PROOF")]);
   });
 
   it.each([
@@ -573,6 +840,18 @@ describe("a test that every CI run skips is reported (AL-3618)", () => {
         ...proof,
         ...withSpec(optIn, workflow("node scripts/e2e/proof.mjs")),
         "scripts/e2e/proof.mjs": `${line}\nspawn(["${SPEC}"]);\n`,
+      }),
+    ).toEqual([skipped(SPEC, 2, 1, "PROOF")]);
+  });
+
+  it("does not count a setting that only a later step of its job passes on", () => {
+    expect(
+      skipsOf({
+        ...proof,
+        ...withSpec(
+          optIn,
+          `${STEP}      - run: echo "PROOF=1" >> "$GITHUB_ENV"\n`,
+        ),
       }),
     ).toEqual([skipped(SPEC, 2, 1, "PROOF")]);
   });

@@ -20,6 +20,7 @@ type Group = {
 };
 
 const always: Condition = () => true;
+const maybe: Condition = () => undefined;
 
 const not =
   (condition: Condition): Condition =>
@@ -47,6 +48,8 @@ const all =
     return answer;
   };
 
+const any = (conditions: readonly Condition[]) => not(all(conditions.map(not)));
+
 const CASES = new Set(["test", "it"]);
 const SUITES = new Set(["describe", "suite"]);
 const HOOKS = new Set(["beforeEach", "beforeAll"]);
@@ -65,6 +68,8 @@ const MODIFIERS = new Set([
   "fail",
   "slow",
 ]);
+
+const MARKS = new Set(["fail", "slow"]);
 
 const isTitle = (node: ts.Expression | undefined) =>
   node !== undefined &&
@@ -85,13 +90,22 @@ function declares({ arguments: [first, second, ...rest] }: ts.CallExpression) {
   );
 }
 
-function leaves(node: ts.Statement): boolean {
-  if (ts.isBlock(node)) {
-    return node.statements.some(leaves);
-  }
+const isMark = (node: ts.CallExpression) =>
+  ts.isPropertyAccessExpression(node.expression) &&
+  MARKS.has(node.expression.name.text) &&
+  !declares(node);
 
-  return ts.isReturnStatement(node) || ts.isThrowStatement(node);
-}
+const mayLeave = (node: ts.Node): boolean =>
+  ts.isReturnStatement(node) ||
+  ts.isThrowStatement(node) ||
+  (!ts.isFunctionLike(node) && (node.forEachChild(mayLeave) ?? false));
+
+const mayNotRun = (node: ts.Node) =>
+  ts.isIterationStatement(node, false) ||
+  ts.isSwitchStatement(node) ||
+  ts.isBinaryExpression(node) ||
+  ts.isConditionalExpression(node) ||
+  (ts.isTryStatement(node) && node.catchClause !== undefined);
 
 const lineOf = (node: ts.Node) => {
   const source = node.getSourceFile();
@@ -105,11 +119,7 @@ const inner = ({ title, skips, own }: Group, added = ""): Group => ({
   own: [],
 });
 
-const only = (
-  node: ts.IfStatement,
-  group: Group,
-  applies: Condition,
-): Group => ({
+const only = (node: ts.Statement, group: Group, applies: Condition): Group => ({
   ...group,
   skips: [...group.skips, [{ line: lineOf(node), applies }]],
 });
@@ -134,6 +144,36 @@ class CaseReader {
   #holds(node: ts.Expression): Condition {
     return (setting) =>
       truth(new Evaluator(this.#tree, setting).evaluate(node, new Map()));
+  }
+
+  #leaves(node: ts.Statement): Condition {
+    if (ts.isReturnStatement(node) || ts.isThrowStatement(node)) {
+      return always;
+    }
+
+    if (ts.isBlock(node)) {
+      return any(
+        node.statements
+          .filter(mayLeave)
+          .map((statement) => this.#leaves(statement)),
+      );
+    }
+
+    if (!ts.isIfStatement(node)) {
+      return maybe;
+    }
+
+    const condition = this.#holds(node.expression);
+    const { thenStatement, elseStatement } = node;
+
+    return any([
+      ...(mayLeave(thenStatement)
+        ? [all([condition, this.#leaves(thenStatement)])]
+        : []),
+      ...(elseStatement && mayLeave(elseStatement)
+        ? [all([not(condition), this.#leaves(elseStatement)])]
+        : []),
+    ]);
   }
 
   #skipsWhen(argument: ts.Expression | undefined): Condition {
@@ -305,8 +345,8 @@ class CaseReader {
         for (const statement of node.statements) {
           visit(statement, here);
 
-          if (ts.isIfStatement(statement) && leaves(statement.thenStatement)) {
-            here = all([here, not(this.#holds(statement.expression))]);
+          if (mayLeave(statement)) {
+            here = all([here, not(this.#leaves(statement))]);
           }
         }
       } else if (ts.isIfStatement(node)) {
@@ -317,17 +357,9 @@ class CaseReader {
         if (node.elseStatement) {
           visit(node.elseStatement, all([reached, not(condition)]));
         }
-      } else if (ts.isTryStatement(node)) {
-        visit(node.tryBlock, reached);
       } else if (ts.isCallExpression(node) && this.#skipsItself(node)) {
         found.push(this.#skipAt(node, reached));
-      } else if (!(
-        ts.isFunctionLike(node) ||
-        ts.isIterationStatement(node, false) ||
-        ts.isSwitchStatement(node) ||
-        ts.isBinaryExpression(node) ||
-        ts.isConditionalExpression(node)
-      )) {
+      } else if (!(ts.isFunctionLike(node) || mayNotRun(node))) {
         node.forEachChild((child) => {
           visit(child, reached);
         });
@@ -346,7 +378,10 @@ class CaseReader {
   ): boolean {
     const callback = callbackOf(node);
 
-    if (node.arguments.length < 2 && !callback && !isTitle(node.arguments[0])) {
+    if (
+      isMark(node) ||
+      (node.arguments.length < 2 && !callback && !isTitle(node.arguments[0]))
+    ) {
       return false;
     }
 
@@ -399,8 +434,8 @@ class CaseReader {
       for (const statement of node.statements) {
         this.#visit(statement, here, still);
 
-        if (ts.isIfStatement(statement) && leaves(statement.thenStatement)) {
-          const left = this.#holds(statement.expression);
+        if (mayLeave(statement)) {
+          const left = this.#leaves(statement);
 
           here = only(statement, here, left);
           still = all([still, not(left)]);
@@ -437,8 +472,10 @@ class CaseReader {
         });
       }
     } else {
+      const there = mayNotRun(node) ? maybe : reached;
+
       node.forEachChild((child) => {
-        this.#visit(child, group, reached);
+        this.#visit(child, group, there);
       });
     }
   }

@@ -1,6 +1,6 @@
 import ts from "typescript";
 
-import type { SourceTree } from "./source-tree.mts";
+import { SourceTree } from "./source-tree.mts";
 
 export type Known = string | number | boolean | null | undefined;
 
@@ -17,6 +17,12 @@ export type ReadSetting = (name: string) => Value;
 export const UNKNOWN: Value = { kind: "unknown" };
 
 export const known = (value: Known): Value => ({ kind: "known", value });
+
+const isNothing = (value: Value) =>
+  value.kind === "known" && (value.value ?? null) === null;
+
+const isConstant = (declaration: ts.VariableDeclaration) =>
+  Boolean(declaration.parent.flags & ts.NodeFlags.Const);
 
 const LITERALS = new Map<ts.SyntaxKind, Known>([
   [ts.SyntaxKind.TrueKeyword, true],
@@ -88,31 +94,30 @@ export class Evaluator {
       return known(owner.items.length);
     }
 
-    return owner.kind === "known" && owner.value === undefined
-      ? known(undefined)
-      : UNKNOWN;
+    return isNothing(owner) ? known(undefined) : UNKNOWN;
   }
 
   #variable(
     declaration: ts.VariableDeclaration,
-    name: string,
+    use: ts.Identifier,
     bindings: Bindings,
   ) {
-    if (!(
-      declaration.initializer && declaration.parent.flags & ts.NodeFlags.Const
-    )) {
+    if (!(declaration.initializer && isConstant(declaration))) {
       return UNKNOWN;
     }
 
     const value = this.evaluate(declaration.initializer, bindings);
 
     if (ts.isIdentifier(declaration.name)) {
-      return value;
+      return value.kind !== "list" || this.#tree.keepsItsItems(use, declaration)
+        ? value
+        : UNKNOWN;
     }
 
     const element = ts.isObjectBindingPattern(declaration.name)
       ? declaration.name.elements.find(
-          (entry) => ts.isIdentifier(entry.name) && entry.name.text === name,
+          (entry) =>
+            ts.isIdentifier(entry.name) && entry.name.text === use.text,
         )
       : undefined;
 
@@ -141,10 +146,17 @@ export class Evaluator {
     const declaration = this.#tree.declarationOf(node);
 
     if (declaration && ts.isVariableDeclaration(declaration)) {
-      return this.#variable(declaration, node.text, bindings);
+      return this.#variable(declaration, node, bindings);
     }
 
-    return (declaration && bindings.get(declaration)) ?? UNKNOWN;
+    const value = declaration && bindings.get(declaration);
+
+    return value &&
+      ts.isParameter(declaration) &&
+      this.#tree.keepsItsValue(node, declaration) &&
+      (value.kind !== "list" || this.#tree.keepsItsItems(node, declaration))
+      ? value
+      : UNKNOWN;
   }
 
   #outcomeOf(statement: ts.Statement, bindings: Bindings): Value | undefined {
@@ -210,7 +222,12 @@ export class Evaluator {
     callback.parameters.forEach((parameter, index) => {
       const value = given[index];
 
-      if (value && ts.isIdentifier(parameter.name)) {
+      if (
+        value &&
+        ts.isIdentifier(parameter.name) &&
+        !parameter.initializer &&
+        !parameter.dotDotDotToken
+      ) {
         inside.set(parameter, value);
       }
     });
@@ -229,7 +246,7 @@ export class Evaluator {
     const [argument] = node.arguments;
 
     if (owner.kind === "known") {
-      if (owner.value === undefined) {
+      if (isNothing(owner)) {
         return known(undefined);
       }
 
@@ -316,13 +333,13 @@ export class Evaluator {
 
     const declaration = this.#tree.declarationOf(callee);
 
-    return this.answerOf(
-      declaration && ts.isVariableDeclaration(declaration)
-        ? declaration.initializer
-        : declaration,
-      given,
-      bindings,
-    );
+    if (!(declaration && ts.isVariableDeclaration(declaration))) {
+      return this.answerOf(declaration, given, bindings);
+    }
+
+    return isConstant(declaration)
+      ? this.answerOf(declaration.initializer, given, bindings)
+      : UNKNOWN;
   }
 
   #binary(node: ts.BinaryExpression, bindings: Bindings): Value {
@@ -351,9 +368,7 @@ export class Evaluator {
         return UNKNOWN;
       }
 
-      return left.kind === "known" && (left.value ?? null) === null
-        ? right()
-        : left;
+      return isNothing(left) ? right() : left;
     }
 
     const other = right();
@@ -451,4 +466,18 @@ export class Evaluator {
 
     return value;
   }
+}
+
+export function truthOf(expression: string): boolean | undefined {
+  const tree = new SourceTree(new Set(), () => expression);
+  const [first, ...others] = tree.parse("expression.ts").statements;
+
+  return first && ts.isExpressionStatement(first) && others.length === 0
+    ? truth(
+        new Evaluator(tree, () => UNKNOWN).evaluate(
+          first.expression,
+          new Map(),
+        ),
+      )
+    : undefined;
 }

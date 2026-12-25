@@ -190,6 +190,8 @@ What the check cannot see:
   test, a session, an answer from a server, the operating system;
 - a setting that a CI step or its scripts name but leave empty or give another
   value, such as a secret that is not there;
+- a skip that a loop, a `try`, a `switch` or an earlier way out of the test may
+  pass by, and one that hangs on a list the file changes or hands to a function;
 - a skip inside a helper function that the test calls;
 - a CI step whose own `if` never holds;
 - `it.todo`, which holds no test, and the oracles, whose own gate refuses skips.

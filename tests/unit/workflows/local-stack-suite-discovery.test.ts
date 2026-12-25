@@ -334,6 +334,49 @@ test.each([
   },
 );
 
+test.each(['{"passing":["/a', '{"passing":[]}', "null"])(
+  "fails a batch whose report was cut short and runs later suites: %s",
+  (cutShort) => {
+    const first = "first.postgrest.acceptance.test.ts";
+    const later = "later.postgrest.acceptance.test.ts";
+
+    const calls: string[] = [];
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const status = runSuites(
+        new Map([
+          [first, "identity"],
+          [later, "identity"],
+        ]),
+        (_exe: string, args: string[]) => {
+          const file = args.at(-1) ?? "";
+          calls.push(file);
+
+          return {
+            status: 0,
+            output: [
+              null,
+              null,
+              null,
+              file === first ? cutShort : batchReport([file]),
+            ],
+          };
+        },
+      );
+
+      expect(status).toBe(1);
+      expect(calls).toEqual([first, later]);
+      expect(error.mock.calls).toEqual([
+        [`No passing cases reported for ${first}`],
+        [`Local stack verification failed: ${first}`],
+      ]);
+    } finally {
+      error.mockRestore();
+    }
+  },
+);
+
 test("reports passing files and skipped cases from Vitest and preserves the child failure status", () => {
   const root = mkdtempSync(path.join(tmpdir(), "local-stack-batch-"));
 

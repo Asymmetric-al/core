@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 
 import type { ReadFile } from "./source-tree.mts";
-import { known, UNKNOWN } from "./static-values.mts";
+import { known, truthOf, UNKNOWN } from "./static-values.mts";
 import type { ReadSetting } from "./static-values.mts";
 import { testCaseReader } from "./test-cases.mts";
 import type { TestCase } from "./test-cases.mts";
@@ -65,13 +65,19 @@ const START_OF_A_STEP = /^(?= {6}- )/m;
 const JOB_THAT_MAY_NEVER_RUN =
   /^ {4}if: (?:>-?\n(?: {6,}.*\n)*? {6,})?(?:.*\bvars\.|(?:\$\{\{ *)?false\b)/m;
 
-const CONDITION_OF_A_JOB = /^ {4}if: (.*(?:\n {6,}.*)*)/m;
+const CONDITION_OF_A_JOB = /^ {4}if: (?:[|>]-?\n)?(.*(?:\n {6,}.*)*)/m;
 
-const STARTED_BY_HAND = /\bevent_name == 'workflow_dispatch'/;
+const QUOTED_CONDITION = /^(["']?)(?:\$\{\{)?(.*?)(?:\}\})?\1\s*$/s;
 
-const TRIGGERS = /^on:(.*(?:\n(?: .*)?)*)/m;
+const LABELS = /\.\*(?=\.)/g;
 
-const TRIGGER = /^(?: {2}| ?\[?|.*, *)(\w+)/gm;
+const STARTED_BY_HAND = /\bgithub\.event_name == 'workflow_dispatch'/g;
+
+const STARTED_OTHERWISE = /\bgithub\.event_name != 'workflow_dispatch'/g;
+
+const TRIGGERS = /^on:.*(?:\n(?: .*)?)*/m;
+
+const TRIGGER = /^ {2}(?:- )?(\w+)|(?<=^(?:on:| {2}\[)[^#\n]*)\b\w+/gm;
 
 const RUN_STEP = /^( *)(?:- )?run: *(?:[|>][-+]?\n((?:\1 .*\n| *\n)+)|(.+))/gm;
 
@@ -120,16 +126,13 @@ const SET_BY_THE_RUNNER =
   /^(?:GITHUB|RUNNER|NODE|VITEST)(?:_|$)|^(?:HOME|PATH)$/;
 
 const SETS_A_SETTING =
-  /\b[A-Z][A-Z0-9_]+(?=["'\]]*:)|(?<=\.)[A-Z][A-Z0-9_]+(?= = )/g;
+  /\b[A-Z][A-Z0-9_]+(?=["'\]]*:)|(?<=[."'])[A-Z][A-Z0-9_]+(?=["'\]]* (?:\?\?|\|\|)?= )|(?<=\bstubEnv\(\s*["'])[A-Z][A-Z0-9_]+/g;
 
 const NAMES_A_SETTING = /\bconst ([A-Z][A-Z0-9_]+) = "([A-Z][A-Z0-9_]+)"/g;
 
 const IMPORTED_FILE = /\b(?:from|import)\s*\(?\s*"(\.{1,2}\/[^"]+)"/g;
 
 const ACTION = /\buses: \.\/(\.github\/actions\/[\w-]+)/g;
-
-const MAY_SKIP =
-  /\.(?:skip|fixme)\b|\b(?:skipIf|runIf|skip)\(|@manual|\bif \([^{}]*\) \{\n\s*(?:test|it|describe)\b/;
 
 const scriptsSchema = z.object({ scripts: z.record(z.string(), z.string()) });
 
@@ -142,12 +145,16 @@ const found = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].map((match) => match[1] ?? match[0]);
 
 const startsOnlyByHand = (job: string) =>
-  CONDITION_OF_A_JOB.exec(job)?.[1]
-    ?.split("||")
-    .every((way) => STARTED_BY_HAND.test(way)) ?? false;
+  truthOf(
+    (CONDITION_OF_A_JOB.exec(job)?.[1] ?? "")
+      .replace(QUOTED_CONDITION, "$2")
+      .replaceAll(LABELS, "")
+      .replaceAll(STARTED_BY_HAND, "false")
+      .replaceAll(STARTED_OTHERWISE, "true"),
+  ) === false;
 
 function hasOnlyHandStarts(shared: string) {
-  const triggers = found(TRIGGERS.exec(shared)?.[1] ?? "", TRIGGER);
+  const triggers = found(TRIGGERS.exec(shared)?.[0] ?? "", TRIGGER);
 
   return (
     triggers.length > 0 &&
@@ -332,16 +339,17 @@ function ciCollectors(
       if (!JOB_THAT_MAY_NEVER_RUN.test(job) && !startsOnlyByHand(job)) {
         const [header = "", ...steps] = job.split(START_OF_A_STEP);
 
-        const inJob = [
-          ...settings.named(shared + header),
-          ...steps.flatMap(settings.passedOn),
-        ];
+        const inJob = new Set(settings.named(shared + header));
 
         for (const step of steps) {
           const given = new Set([...inJob, ...settings.named(step)]);
 
           for (const [source, , block, line] of step.matchAll(RUN_STEP)) {
             visit(source, block ?? line ?? "", given);
+          }
+
+          for (const name of settings.passedOn(step)) {
+            inJob.add(name);
           }
         }
       }
@@ -628,8 +636,7 @@ export function skippedTestProblems(files: readonly string[], read: ReadFile) {
     );
 
   return tests.flatMap((file) => {
-    const runs =
-      MAY_SKIP.test(read(file)) && !waitsForAService(file) ? runsOf(file) : [];
+    const runs = waitsForAService(file) ? [] : runsOf(file);
 
     if (runs.length === 0) {
       return [];
