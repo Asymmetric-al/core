@@ -62,6 +62,10 @@ async function callDirectory(
         calls.push(["ilike", key, filter.slice(6)]);
       }
 
+      if (key === "order") {
+        calls.push(["order", filter]);
+      }
+
       if (filter === "is.null") {
         calls.push(["is", key, null]);
       }
@@ -128,6 +132,15 @@ describe("admin fund directory", () => {
     );
 
     expect(calls).toContainEqual(["ilike", "name", String.raw`%100\%\_Fund%`]);
+  });
+
+  it("breaks ties between equal names by id, so offset pages neither repeat nor skip a fund (ISM-63)", async () => {
+    const { calls } = await callDirectory(
+      "http://admin.test/api/admin/funds?limit=200&offset=200",
+      { role: "admin", tenantId: "tenant-own" },
+    );
+
+    expect(calls).toContainEqual(["order", "name.asc,id.asc"]);
   });
 
   it("adds no name filter for an empty search", async () => {

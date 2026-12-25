@@ -96,6 +96,7 @@ import { ReferenceId } from "./reference-id";
 import {
   isNamedReferenceColumn,
   referenceColumnTitle,
+  unavailableNamesNotice,
   useReferenceLabels,
 } from "./reference-labels";
 import {
@@ -889,9 +890,8 @@ function CollectionGrid({
   };
 
   // Cells also name the missionary or fund behind a reference ID.
-  const referenceLabels = useReferenceLabels(
-    dataColumns.map((column) => column.accessor),
-  );
+  const { labels: referenceLabels, unavailable: unnamedReferences } =
+    useReferenceLabels(dataColumns.map((column) => column.accessor));
 
   // Payload's order when no column is chosen: the collection's default sort,
   // else newest first.
@@ -946,6 +946,10 @@ function CollectionGrid({
 
   const shownColumns = dataColumns.filter(
     (column) => !soleOptionColumns.has(column.accessor),
+  );
+
+  const unnamedColumns = shownColumns.filter(
+    (column) => column.active && unnamedReferences.includes(column.accessor),
   );
 
   // Reference columns keep Payload's text filter on the stored ID.
@@ -1311,6 +1315,15 @@ function CollectionGrid({
           )}
         </div>
       ) : null}
+      {unnamedColumns.map(({ accessor }) => (
+        <p
+          key={accessor}
+          role="status"
+          className="w-full basis-full text-sm text-muted-foreground"
+        >
+          {unavailableNamesNotice(accessor)}
+        </p>
+      ))}
     </>
   );
 

@@ -277,7 +277,7 @@
   "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/payload-list-grid.ts": 29,
   "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/payload-where-filters.ts": 27,
   "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/reference-id.tsx": 2,
-  "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/reference-labels.ts": 10,
+  "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/reference-labels.ts": 8,
   "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/relationship-filter-options.ts": 8,
   "apps/admin/src/cms-ui/web-studio/dashboard/WebStudioDashboardView.tsx": 1,
   "apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data.ts": 2,

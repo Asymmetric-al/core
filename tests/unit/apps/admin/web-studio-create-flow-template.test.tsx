@@ -127,7 +127,7 @@ function renderFlow(
       [
         "/api/admin/missionaries?limit=200&offset=0",
         "/api/admin/missionaries?limit=200&offset=200",
-        "/api/admin/funds?limit=200",
+        "/api/admin/funds?limit=200&offset=0",
       ].includes(url)
     ) {
       return await directory(url);

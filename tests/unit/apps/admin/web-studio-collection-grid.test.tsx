@@ -1955,7 +1955,7 @@ describe("NativeCollectionGrid", () => {
       expect(within(region).getByText("Grace Okafor")).toBeTruthy(),
     );
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "/api/admin/missionaries?limit=200",
+      "/api/admin/missionaries?limit=200&offset=0",
     );
     // The full ID stays one click away.
     expect(
@@ -1965,6 +1965,7 @@ describe("NativeCollectionGrid", () => {
     ).toBeTruthy();
     // An ID the viewer's list does not name keeps its short form.
     expect(within(region).getByText("5b0c2a52…0a02")).toBeTruthy();
+    expect(screen.queryByText(/names didn't load/)).toBeNull();
 
     // The cells show names, so the column is headed "Missionary", not
     // "Missionary ID". Payload sorts it by the stored ID, and that sort is
@@ -2188,6 +2189,67 @@ describe("NativeCollectionGrid", () => {
       expect(
         screen.queryByRole("menuitemradio", { name: "Missionary" }),
       ).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("says when a shown column's names didn't load, and stays quiet while that column is hidden (ISM-63)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("offset=0")
+          ? Response.json({
+              funds: Array.from({ length: 200 }, (_, i) => ({
+                id: `f-${i}`,
+                name: `Fund ${i}`,
+              })),
+            })
+          : new Response("down", { status: 503 }),
+      ),
+    );
+
+    try {
+      const view = setup({
+        docs: [{ id: 1, title: "Clean Water", fundId: "f-1" }],
+        totalDocs: 1,
+      });
+
+      const list = (
+        <NativeCollectionGrid
+          title="Project Pages"
+          useAsTitle="title"
+          hasDrafts={false}
+          listPath="/web-studio/collections/project-pages"
+          fields={[]}
+        />
+      );
+
+      const notice =
+        "Fund names didn't load, so this list shows IDs. Reload the page to try again.";
+
+      fixture.columns = [
+        column("title", "Title", "text", true),
+        column("fundId", "Fund ID", "text", true),
+      ];
+      view.rerender(list);
+      await expect(screen.findByText(notice)).resolves.toBeTruthy();
+      expect(screen.queryByText("Fund 1")).toBeNull();
+
+      fixture.columns = [
+        column("title", "Title", "text", true),
+        column("fundId", "Fund ID", "text", false),
+      ];
+      view.rerender(
+        <NativeCollectionGrid
+          title="Project Pages"
+          useAsTitle="title"
+          hasDrafts={false}
+          listPath="/web-studio/collections/project-pages"
+          fields={[]}
+        />,
+      );
+      expect(screen.queryByText(notice)).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
