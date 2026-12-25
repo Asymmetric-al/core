@@ -215,7 +215,7 @@ describe("authenticated mutation admission", () => {
     },
   );
 
-  it.each([
+  it.each<{ sent: string; headers: Record<string, string>; answer: number }>([
     {
       sent: "a declared length",
       headers: { "content-length": "5" },
@@ -248,6 +248,76 @@ describe("authenticated mutation admission", () => {
       expect(response.status).toBe(answer);
     },
   );
+
+  it.each<{
+    caller: string;
+    method: "GET" | "POST";
+    headers: Record<string, string>;
+    answer: number;
+  }>([
+    {
+      caller: "a write no page started, with a bearer token",
+      method: "POST",
+      headers: { "sec-fetch-site": "none", authorization: "Bearer example" },
+      answer: 200,
+    },
+    {
+      caller: "a write no page started, with a bearer token and a cookie",
+      method: "POST",
+      headers: {
+        "sec-fetch-site": "none",
+        authorization: "Bearer example",
+        cookie: "session=example",
+      },
+      answer: 403,
+    },
+    {
+      caller: "a write no page started, without a bearer token",
+      method: "POST",
+      headers: { "sec-fetch-site": "none" },
+      answer: 403,
+    },
+    {
+      caller: "a write from another site, with a bearer token",
+      method: "POST",
+      headers: {
+        "sec-fetch-site": "cross-site",
+        authorization: "Bearer example",
+      },
+      answer: 403,
+    },
+    {
+      caller: "a read typed into the address bar",
+      method: "GET",
+      headers: {
+        "sec-fetch-site": "none",
+        cookie: `__Host-sb-127-auth-token=${sessionCookie()}`,
+      },
+      answer: 200,
+    },
+    {
+      caller: "a read opened from another site",
+      method: "GET",
+      headers: {
+        "sec-fetch-site": "cross-site",
+        cookie: `__Host-sb-127-auth-token=${sessionCookie()}`,
+      },
+      answer: 200,
+    },
+  ])("answers $answer to $caller", async ({ method, headers, answer }) => {
+    ports.readAuth.mockResolvedValue(context({}));
+
+    const incoming = new NextRequest("https://admin.example.test/api/example", {
+      method,
+      headers,
+    });
+
+    const response = await withRequestStore(incoming, () =>
+      withOperation(ok, undefined, ports)(incoming),
+    );
+
+    expect(response.status).toBe(answer);
+  });
 
   it("takes the bytes of a file only where the route asks for them", async () => {
     ports.readAuth.mockResolvedValue(context({}));
