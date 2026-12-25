@@ -315,6 +315,7 @@ export function describeImportJob(
             .array(z.tuple([z.string(), z.string()]))
             .parse(values)
             .map(([field, value]) => ({ field, value })),
+          restrictions: [],
         })),
       );
 

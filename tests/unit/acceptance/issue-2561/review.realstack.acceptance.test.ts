@@ -859,6 +859,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
             record_id: recordIdOf("Mailbox2x"),
             reason_code: "shared_mailbox",
             refused_choice: null,
+            address_from_service: false,
             rows: 1,
             last_row: 2,
           },
