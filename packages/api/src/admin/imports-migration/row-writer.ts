@@ -88,6 +88,7 @@ function createProgress() {
   let wrote = false;
   let kept = false;
   let isLost = false;
+  let isChanged = false;
   let code: PersonRefusal | undefined;
 
   return {
@@ -97,11 +98,12 @@ function createProgress() {
     },
     refused(reason: PersonRefusal) {
       code ??= reason;
+      isChanged ||= reason === CHANGED;
     },
     lost() {
       isLost = true;
     },
-    now: () => ({ wrote, kept, isLost, code }),
+    now: () => ({ wrote, kept, isLost, isChanged, code }),
   };
 }
 
@@ -125,6 +127,19 @@ async function addEach(
     } else {
       progress.did(answer.outcome);
     }
+  }
+}
+
+async function addUntilChanged(
+  progress: Progress,
+  additions: readonly (() => Promise<HouseholdAnswer>)[],
+): Promise<void> {
+  for (const add of additions) {
+    if (progress.now().isChanged) {
+      return;
+    }
+
+    await addEach(progress, [add]);
   }
 }
 
@@ -206,7 +221,7 @@ export async function finishAddedRow(
   const progress = createProgress();
   const writes = ownPortWrites(use, { effects, householdRows });
 
-  await addEach(
+  await addUntilChanged(
     progress,
     evidenceAndHousehold(
       owners,
@@ -278,7 +293,7 @@ export async function fillInRow(
   const bindsAlone =
     bound.binding !== undefined && writes.restrictions.length === 0;
 
-  let isChanged = false;
+  let isRefused = false;
 
   if ((additions.length > 0 || bindsAlone) && !stops.isLost) {
     const answer = fillInAnswer.parse(
@@ -293,7 +308,7 @@ export async function fillInRow(
       progress.lost();
     } else if (answer.outcome === "refused") {
       progress.refused(answer.code);
-      isChanged = answer.code === CHANGED;
+      isRefused = true;
     } else {
       if (
         !isEqualSet(
@@ -318,10 +333,10 @@ export async function fillInRow(
     return { outcome: undefined, isLost: true };
   }
 
-  if (!isChanged) {
+  if (!isRefused) {
     const { binding: _binding, chosen: _chosen, ...write } = bound;
 
-    await addEach(
+    await addUntilChanged(
       progress,
       evidenceAndHousehold(
         owners,

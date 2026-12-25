@@ -1826,6 +1826,28 @@ export function describeMatching(
         expect(peopleCount(s)).toBe(2);
       });
 
+      it("records nothing when the owner answers one row too few, and files them all on the next try", async () => {
+        const found = await undecided(2);
+        const { s, id } = found;
+
+        await expect(
+          runImport(found, id, {
+            owners: {
+              fileDuplicates: async (question) => {
+                const answers = await s.owners.fileDuplicates(question);
+
+                return answers.slice(0, -1);
+              },
+            },
+          }),
+        ).rejects.toThrow("unexpected_failure");
+        await expect(world.duplicates(id)).resolves.toEqual([]);
+        await expect(view(s, id)).resolves.toMatchObject({ filing: true });
+
+        await again(found);
+        await expect(world.duplicates(id)).resolves.toHaveLength(2);
+      });
+
       it.each(["before", "after"] as const)(
         "files once when the answer is lost %s it was stored",
         async (when) => {

@@ -1591,10 +1591,9 @@ export function describeAddOnly(
       });
 
       it.each([
-        ["restrictPerson", { no_mail: "yes", opted_in: "2021-04-01" }],
-        ["fillInPerson", { phone: "555-0199", opted_in: "2021-04-01" }],
-        ["keepOptInEvidence", { opted_in: "2021-04-01" }],
-        ["addToHousehold", { household: "H1", second: "Bo" }],
+        ["restrictPerson", { no_mail: "yes" }],
+        ["fillInPerson", { phone: "555-0199" }],
+        ["keepOptInEvidence", {}],
       ] as const)(
         "an answer of %s we don't know reads as a change since the check, and nothing else is written",
         async (port, cells) => {
@@ -1603,7 +1602,15 @@ export function describeAddOnly(
           s.crm.hooks.answer = (asked) =>
             asked.port === port ? ANOTHER_REFUSAL : undefined;
 
-          const id = await imported([{ first_name: "Ana", ...cells }]);
+          const id = await imported([
+            {
+              first_name: "Ana",
+              opted_in: "2021-04-01",
+              household: "H1",
+              second: "Bo",
+              ...cells,
+            },
+          ]);
 
           expect(s.crm.asked.map((asked) => asked.port)).toEqual([port]);
           expect(s.crm.personOf(ana)).toMatchObject({
@@ -1618,9 +1625,111 @@ export function describeAddOnly(
         },
       );
 
-      it("an answer about one field we don't know reads as a change since the check", async () => {
+      it("an answer of addToHousehold we don't know reads as a change since the check", async () => {
         people.know("Ana");
-        const { id } = await plan([{ first_name: "Ana", phone: "555-0199" }]);
+
+        s.crm.hooks.answer = ({ port }) =>
+          port === "addToHousehold" ? ANOTHER_REFUSAL : undefined;
+
+        const id = await imported([
+          { first_name: "Ana", household: "H1", second: "Bo" },
+        ]);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", "changed_since_check"],
+        ]);
+      });
+
+      it("a new person whose opt-in evidence is refused as a change since the check gets no household", async () => {
+        s.crm.hooks.answer = ({ port }) =>
+          port === "keepOptInEvidence" ? ANOTHER_REFUSAL : undefined;
+
+        const id = await imported([
+          {
+            first_name: "New",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+        ]);
+
+        expect(s.crm.asked.map(({ port }) => port)).toEqual([
+          "keepOptInEvidence",
+        ]);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "added", "changed_since_check"],
+        ]);
+      });
+
+      it("a change since the check ends the row after a field that was refused for another reason", async () => {
+        people.know("Ana");
+
+        s.crm.hooks.answer = ({ port }) => {
+          if (port === "fillInPerson") {
+            return {
+              outcome: "answered",
+              fields: [{ field: "phone", did: "value_not_accepted" }],
+            };
+          }
+
+          return port === "keepOptInEvidence" ? ANOTHER_REFUSAL : undefined;
+        };
+
+        const id = await imported([
+          {
+            first_name: "Ana",
+            phone: "555-0199",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+        ]);
+
+        expect(s.crm.asked.map(({ port }) => port)).toEqual([
+          "fillInPerson",
+          "keepOptInEvidence",
+        ]);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", "value_not_accepted"],
+        ]);
+      });
+
+      it("a field that is kept doesn't hold back the rest of the row", async () => {
+        const ana = people.know("Ana");
+
+        const { id } = await plan([
+          {
+            first_name: "Ana",
+            employer: "Northside",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+        ]);
+
+        s.crm.edit(ana, "employer", "Staff entry");
+        await run(id);
+
+        expect(s.crm.asked.map(({ port }) => port)).toEqual([
+          "fillInPerson",
+          "keepOptInEvidence",
+          "addToHousehold",
+        ]);
+        await expect(stored(id)).resolves.toEqual([[2, "kept", null]]);
+      });
+
+      it("an answer about one field we don't know reads as a change since the check, and nothing follows it", async () => {
+        people.know("Ana");
+
+        const { id } = await plan([
+          {
+            first_name: "Ana",
+            phone: "555-0199",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+        ]);
 
         await run(id, world.work, {
           ...s.owners,
@@ -1630,6 +1739,8 @@ export function describeAddOnly(
               fields: [{ field: "phone", ...ANOTHER_ANSWER }],
             }),
         });
+
+        expect(s.crm.asked).toEqual([]);
 
         await expect(stored(id)).resolves.toEqual([
           [2, "not_filled_in", "changed_since_check"],

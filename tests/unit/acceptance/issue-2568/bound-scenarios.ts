@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { PERSON_REFUSALS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type {
   ImportOwners,
   PersonFound,
@@ -396,6 +397,34 @@ export function describeBound(
       );
     });
 
+    it.each(PERSON_REFUSALS)(
+      "nothing of a row is written when the owner refuses to fill it in: %s",
+      async (code) => {
+        people.know("Ana");
+
+        s.crm.hooks.answer = ({ port }) =>
+          port === "fillInPerson" ? { outcome: "refused", code } : undefined;
+
+        const { id } = await plan([
+          {
+            first_name: "Ana",
+            donor: "D-1",
+            phone: "555-0101",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+        ]);
+
+        await run(id);
+
+        expect(s.crm.asked.map(({ port }) => port)).toEqual(["fillInPerson"]);
+        nothingWritten("Ana");
+        expect(boundIds()).toEqual({});
+        await expect(stored(id)).resolves.toEqual([[2, "not_filled_in", code]]);
+      },
+    );
+
     describe("two IDs of one system for one person", () => {
       const TWICE: readonly Row[] = [
         { first_name: "Ana", donor: "D-1", phone: "555-0101" },
@@ -738,6 +767,38 @@ export function describeBound(
 
         const view = await s.queries.readImport(s.caller(), id);
         expect(view).toMatchObject({ filing: false });
+      });
+
+      it("files a possible duplicate for its own row, after one that waited only for its address", async () => {
+        const ana = people.know("Ana");
+        uncertain.add("Ana");
+
+        const { id } = await plan(
+          [
+            { first_name: "New", donor: "D-1", ...ADDRESS },
+            { first_name: "Ana", donor: "D-2" },
+          ],
+          true,
+        );
+
+        await decide(id, 2, "add_as_new");
+        await decide(id, 3, "add_as_new");
+        await run(id);
+
+        await expect(world.duplicates(id)).resolves.toEqual([
+          {
+            row_number: 2,
+            duplicate_id: null,
+            duplicate_kind: null,
+            other_record_id: null,
+          },
+          {
+            row_number: 3,
+            duplicate_id: expect.any(String) as unknown,
+            duplicate_kind: "possible_duplicate",
+            other_record_id: ana,
+          },
+        ]);
       });
     });
   });
