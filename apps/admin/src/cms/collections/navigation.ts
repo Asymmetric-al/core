@@ -11,7 +11,7 @@ import { refuse } from "../tenancy/refusal";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { JsonBodyValue } from "../../../lib/value-guards";
-import type { CollectionConfig, FieldHookArgs } from "payload";
+import type { CollectionConfig, FieldHookArgs, TypeWithID } from "payload";
 
 const navigationAdmin: NonNullable<CollectionConfig["admin"]> = {
   defaultColumns: ["label", "updatedAt"],
@@ -53,7 +53,7 @@ export const Navigation: CollectionConfig = tenantScoped(
         required: true,
         hooks: {
           beforeValidate: [
-            ({ req, value }: FieldHookArgs<object, JsonBodyValue>) => {
+            ({ req, value }: FieldHookArgs<TypeWithID, JsonBodyValue>) => {
               const refusals = incompleteLinkRefusals(value);
 
               if (refusals.length > 0) {
