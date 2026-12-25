@@ -10,19 +10,18 @@ export function useExpiryClock(
 ): number {
   const [checkedAt, setCheckedAt] = useState(0);
   const now = Math.max(readAt, checkedAt);
+  const nextEnd = Math.min(...ends.filter((end) => end > now));
 
   useEffect(() => {
-    const nextEnd = Math.min(...ends.filter((end) => end > now));
-
     const timer = Number.isFinite(nextEnd)
       ? window.setTimeout(
           () => setCheckedAt(Date.now()),
-          Math.min(nextEnd - Date.now(), LONGEST_TIMEOUT_MS),
+          Math.min(nextEnd - Math.max(now, Date.now()), LONGEST_TIMEOUT_MS),
         )
       : undefined;
 
     return () => window.clearTimeout(timer);
-  }, [ends, now]);
+  }, [nextEnd, now]);
 
   return now;
 }

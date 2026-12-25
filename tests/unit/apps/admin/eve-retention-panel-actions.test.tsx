@@ -586,3 +586,107 @@ test("an expiry further off than one browser timer can wait still turns the arti
   });
   expect(row.getByText("Expired")).toBeTruthy();
 });
+
+test("requesting a second artifact download does not show the first link on the second row while pending", async () => {
+  const secondId = "00000000-0000-4000-8000-0000000000a3";
+  const firstUrl = "https://storage.example.test/signed/first-replay";
+  const secondUrl = "https://storage.example.test/signed/second-replay";
+
+  let finishSecond: ((response: Response) => void) | undefined;
+
+  const pendingSecond = new Promise<Response>((resolve) => {
+    finishSecond = resolve;
+  });
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      expect(input).toBe("/api/admin/eve/retention");
+
+      if (init?.method === "POST") {
+        const body = requestBody(init.body);
+
+        if (body.artifactId === ARTIFACT_ID) {
+          return Promise.resolve(
+            Response.json(
+              {
+                result: { downloadUrl: firstUrl, expiresInSeconds: 60 },
+                requestId: "fixture-request",
+              },
+              { status: 200 },
+            ),
+          );
+        }
+
+        return pendingSecond;
+      }
+
+      const base = retentionView();
+
+      return Promise.resolve(
+        Response.json(
+          {
+            ...base,
+            artifacts: [
+              ...base.artifacts,
+              {
+                id: secondId,
+                category: "replay",
+                artifactKind: "replay",
+                redactedSummary: "Second replay artifact.",
+                status: "available",
+                expiresAt: "2099-06-01T00:00:00.000Z",
+                createdAt: "2026-12-02T00:00:00.000Z",
+              },
+            ],
+          },
+          { status: 200 },
+        ),
+      );
+    }),
+  );
+
+  const view = renderPanel();
+
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: "Get download link: Replay: Replay of the failed run.",
+    }),
+  );
+
+  const firstLink = await view.findByRole("link", {
+    name: "Download replay (link expires in 60 seconds)",
+  });
+
+  expect(firstLink.getAttribute("href")).toBe(firstUrl);
+
+  fireEvent.click(
+    view.getByRole("button", {
+      name: "Get download link: Replay: Second replay artifact.",
+    }),
+  );
+
+  await waitFor(() => expect(view.queryByRole("link")).toBeNull());
+  expect(
+    view.queryByText("Download link ready. It works for 60 seconds."),
+  ).toBeNull();
+
+  await act(async () => {
+    finishSecond?.(
+      Response.json(
+        {
+          result: { downloadUrl: secondUrl, expiresInSeconds: 60 },
+          requestId: "fixture-request",
+        },
+        { status: 200 },
+      ),
+    );
+    await pendingSecond;
+  });
+
+  const secondLink = await view.findByRole("link", {
+    name: "Download replay (link expires in 60 seconds)",
+  });
+
+  expect(secondLink.getAttribute("href")).toBe(secondUrl);
+});

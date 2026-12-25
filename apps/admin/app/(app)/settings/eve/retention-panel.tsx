@@ -153,7 +153,7 @@ function ArtifactDownload({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const linkRef = useRef<HTMLAnchorElement>(null);
   const mine = download.variables === artifact.id;
-  const link = mine ? download.data : undefined;
+  const link = mine && download.isSuccess ? download.data : undefined;
   const { reset } = download;
 
   useEffect(() => {
@@ -362,7 +362,7 @@ export function EveRetentionPanel() {
             </Button>
           </div>
           <p role="status" className="sr-only">
-            {download.data
+            {download.isSuccess
               ? `Download link ready. It works for ${download.data.expiresInSeconds} seconds.`
               : ""}
           </p>
