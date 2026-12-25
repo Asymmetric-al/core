@@ -147,6 +147,26 @@ describe.skipIf(!ADMIN_URL)("AL-2310: an agent ends with its owner", () => {
       );
     }));
 
+  it.each([
+    ["a live donor membership", "'donor', NULL, true, NULL"],
+    ["an ended membership of another team", "'staff', 'hr', false, now()"],
+  ])("says that the owner left when all they keep is %s", (_, kept) =>
+    inTx(db, async () => {
+      const { anna, ben, tenant } = await administrators(db);
+      const agent = await made(db, anna);
+      await role(db, null);
+      await db.query(
+        `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, revoked_at)
+         VALUES ($1, $2, ${kept})`,
+        [anna.user, tenant],
+      );
+      await endAssignment(db, ben, anna.assignment);
+      await expect(agentRow(db, agent.id)).resolves.toEqual(
+        stoppedBy("owner_left"),
+      );
+    }),
+  );
+
   it("ends when the owner stops being an administrator in the same team, and does not come back with the flag", () =>
     inTx(db, async () => {
       const { anna, ben } = await administrators(db);

@@ -38,7 +38,7 @@
 -- that committed, a second run stops at CREATE FUNCTION private.name_agent_for_audit (42723) and
 -- changes nothing. This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('private.name_agent_for_audit(uuid,uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270357364920_al2898_agent_queue_and_audit.sql.
+-- Down: rollback_20270357364649_al2898_agent_queue_and_audit.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -53,7 +53,7 @@ export const liveAgentBackward = () =>
     readFileSync(`supabase/migrations/rollback_${LIVE_AGENT}`, "utf-8"),
   );
 
-const LIMIT_STOP = "20270357364900_al2310_make_limit_stop_agents.sql";
+const LIMIT_STOP = "20270357364647_al2310_make_limit_stop_agents.sql";
 
 export const limitStopForward = () =>
   transactionBody(readFileSync(`supabase/migrations/${LIMIT_STOP}`, "utf-8"));
@@ -63,7 +63,7 @@ export const limitStopBackward = () =>
     readFileSync(`supabase/migrations/rollback_${LIMIT_STOP}`, "utf-8"),
   );
 
-const QUEUE_AUDIT = "20270357364920_al2898_agent_queue_and_audit.sql";
+const QUEUE_AUDIT = "20270357364649_al2898_agent_queue_and_audit.sql";
 
 export const queueAuditForward = () =>
   transactionBody(readFileSync(`supabase/migrations/${QUEUE_AUDIT}`, "utf-8"));
@@ -109,6 +109,7 @@ export type AccountValues = {
   stop_cause?: string | null;
   credential_epoch?: number;
   sender_constraint?: string | null;
+  updated_at?: string;
 };
 
 export type GrantValues = {

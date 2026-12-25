@@ -9,8 +9,9 @@
 --    and the queue below; its signature, owner and grants stay.
 -- 2. authz.service_accounts gets stopped_at and stop_cause. Stopping is final: a trigger
 --    refuses to switch an agent on again. Two live agents of one organization never share a
---    name, whatever the case of its letters. updated_at is the version set_agent_rights
---    compares, so it now moves with every change, also within one transaction.
+--    name, whatever its case, its spacing or characters in it that show nothing. updated_at
+--    is the version set_agent_rights compares, so it now moves with every change, also
+--    within one transaction.
 -- 3. Four commands, owned by tenant_guard, each with a wrapper in public:
 --    make_agent and set_agent_rights (people.manage_members, just proved again),
 --    stop_agent and list_agents (people.manage_members). The owner is always the person who
@@ -43,7 +44,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION (42723) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regprocedure('public.stop_agent(uuid,uuid,text)') IS NOT NULL;
--- Down: rollback_20270357364900_al2310_make_limit_stop_agents.sql, which refuses while an agent
+-- Down: rollback_20270357364647_al2310_make_limit_stop_agents.sql, which refuses while an agent
 -- exists.
 
 BEGIN;
@@ -101,7 +102,7 @@ COMMENT ON TABLE authz.service_account_capability_grants IS
   'The rights a service account was given (#669(c), AL-2310). It may use one only while its owner holds it too and authz.agent_capabilities() names it. Written as one whole set by tenant_guard.make_agent and set_agent_rights. A writer first locks the row of the account FOR UPDATE.';
 
 CREATE UNIQUE INDEX service_accounts_live_name_uq
-  ON authz.service_accounts (tenant_id, pg_catalog.lower(display_name))
+  ON authz.service_accounts (tenant_id, pg_catalog.lower(private.normalize_safety_text(display_name)))
   WHERE is_active;
 CREATE INDEX service_accounts_owner_idx
   ON authz.service_accounts (tenant_id, owner_membership_id, is_active);
@@ -400,13 +401,16 @@ BEGIN
     RAISE EXCEPTION 'The agent''s id is required' USING ERRCODE = '22004';
   END IF;
 
-  -- The audit log shows agents by name, so characters that hide or reorder text are refused.
+  -- The audit log shows agents by name, so a name must show something, and characters that
+  -- reorder or break text are refused. Joiners and variation selectors belong to real names:
+  -- they stay in the name, and normalize_safety_text leaves them out when two are compared.
   v_name := pg_catalog.normalize(
     pg_catalog.regexp_replace(COALESCE(p_name, ''), '^[[:space:]]+|[[:space:]]+$', '', 'g'),
     'NFC'
   );
   IF pg_catalog.char_length(v_name) NOT BETWEEN 1 AND 120
-     OR v_name ~ E'[\u0001-\u001F\u007F-\u009F\u200B\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]' THEN
+     OR private.normalize_safety_text(v_name) IS NULL
+     OR v_name ~ E'[\u0001-\u001F\u007F-\u009F\u061C\u200B\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]' THEN
     RAISE EXCEPTION 'Give the agent a name of 1 to 120 visible characters'
       USING ERRCODE = '22023', HINT = 'AGENT_NAME_INVALID';
   END IF;
@@ -442,7 +446,8 @@ BEGIN
         FROM authz.service_accounts AS agent
        WHERE agent.tenant_id = v_ctx.tenant_id
          AND agent.is_active
-         AND pg_catalog.lower(agent.display_name) = pg_catalog.lower(v_name)
+         AND pg_catalog.lower(private.normalize_safety_text(agent.display_name))
+             = pg_catalog.lower(private.normalize_safety_text(v_name))
     ) THEN
       RAISE EXCEPTION 'Another agent of this organization already has this name'
         USING ERRCODE = '23505', HINT = 'AGENT_NAME_TAKEN';
@@ -547,7 +552,7 @@ BEGIN
   END IF;
 
   IF v_agent.owner_membership_id <> v_ctx.assignment_id THEN
-    RAISE EXCEPTION 'Only the person who made this agent can change its rights'
+    RAISE EXCEPTION 'Only the person who made this agent, in the role they made it with, can change its rights'
       USING ERRCODE = '42501', HINT = 'AGENT_NOT_YOURS';
   END IF;
 
@@ -749,7 +754,7 @@ BEGIN
                'name', page.display_name,
                'is_active', page.is_active,
                'owner_membership_id', page.owner_membership_id,
-               'owner_name', private.profile_display_name(owner.user_id),
+               'owner_name', NULLIF(private.profile_display_name(owner.user_id), owner.user_id::TEXT),
                'is_own', page.owner_membership_id = v_ctx.assignment_id,
                'rights', given.rights,
                'expires_at', given.expires_at,

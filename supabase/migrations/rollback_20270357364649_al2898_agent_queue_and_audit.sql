@@ -1,4 +1,4 @@
--- Rollback of 20270357364920_al2898_agent_queue_and_audit.sql. Operator use only; the migration
+-- Rollback of 20270357364649_al2898_agent_queue_and_audit.sql. Operator use only; the migration
 -- runner never applies it. Run it before the rollback of 20270357364900, and only after
 -- everything that calls private.name_agent_for_audit is rolled back. It changes no row: what the
 -- audit log already says about agents stays.
