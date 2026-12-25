@@ -775,7 +775,7 @@ export function DonorHistoryView({
 
   const complete =
     !oldestLoaded ||
-    makeDisplayDate(oldestLoaded.date).getFullYear() < Number(yearFilter);
+    Number(oldestLoaded.olderGiftsCutDay?.slice(0, 4)) < Number(yearFilter);
 
   const statementYears = portalQuery.data?.summary?.statementYears;
 

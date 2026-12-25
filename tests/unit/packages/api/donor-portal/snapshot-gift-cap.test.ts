@@ -170,6 +170,38 @@ describe("donor portal snapshot gift list (D-18, AL-2678 WP5 rest: the fake answ
     expect(snapshot.donationsComplete).toBe(false);
   });
 
+  it("names the stored day the list was cut on, also when the oldest gift loaded shows the moment it was started", async () => {
+    const { client } = fakeAdmin([
+      ...gifts(249),
+      {
+        id: "g-cut",
+        amount: 1000,
+        currency: "usd",
+        status: "failed",
+        intake_format: "line_based",
+        gift_date: "2026-01-01",
+        created_at: "2025-12-31T17:30:00.000Z",
+      },
+      { ...gifts(1)[0], id: "g-left-out", gift_date: "2025-06-01" },
+    ]);
+
+    const snapshot = await getDonorPortalSnapshot({
+      sessionClient: client,
+      profileId: "p-1",
+      tenantId: "t-1",
+      loginEmail: null,
+    });
+
+    expect(snapshot.donations.at(-1)).toMatchObject({
+      id: "g-cut",
+      date: "2025-12-31T17:30:00.000Z",
+    });
+    expect(snapshot).toMatchObject({
+      donationsComplete: false,
+      donationsCutDay: "2026-01-01",
+    });
+  });
+
   it("says the list is complete when every gift fits", async () => {
     const { client } = fakeAdmin(gifts(250));
 
@@ -182,6 +214,7 @@ describe("donor portal snapshot gift list (D-18, AL-2678 WP5 rest: the fake answ
 
     expect(snapshot.donations).toHaveLength(250);
     expect(snapshot.donationsComplete).toBe(true);
+    expect(snapshot.donationsCutDay).toBeUndefined();
   });
 });
 

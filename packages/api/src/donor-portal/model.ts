@@ -167,6 +167,7 @@ export type DonorPortalSnapshot = {
    * can miss older gifts. Absent means the list is complete.
    */
   donationsComplete?: boolean;
+  donationsCutDay?: string;
   recurringGifts: DonorPortalRecurringGift[];
   /**
    * False when only the newest recurring gifts were loaded, so a total over
