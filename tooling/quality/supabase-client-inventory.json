@@ -3394,7 +3394,7 @@
   {
     "file": "packages/api/src/workflows/functions/mail-schedule.ts",
     "scope": "production",
-    "line": 192,
+    "line": 194,
     "column": 11,
     "kind": "call",
     "name": "mailScheduleClient",
@@ -7716,7 +7716,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1109,
+    "line": 1116,
     "column": 32,
     "kind": "call",
     "name": "caller",
@@ -7725,7 +7725,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1159,
+    "line": 1166,
     "column": 34,
     "kind": "call",
     "name": "caller",
@@ -7734,7 +7734,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1165,
+    "line": 1172,
     "column": 13,
     "kind": "call",
     "name": "caller",
@@ -7743,7 +7743,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1280,
+    "line": 1287,
     "column": 40,
     "kind": "call",
     "name": "caller",
@@ -7752,7 +7752,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1351,
+    "line": 1358,
     "column": 32,
     "kind": "call",
     "name": "caller",
@@ -7761,7 +7761,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1391,
+    "line": 1398,
     "column": 13,
     "kind": "call",
     "name": "caller",
@@ -7770,7 +7770,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1398,
+    "line": 1405,
     "column": 34,
     "kind": "call",
     "name": "caller",
@@ -7779,7 +7779,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1412,
+    "line": 1419,
     "column": 29,
     "kind": "call",
     "name": "caller",
@@ -7788,7 +7788,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1456,
+    "line": 1463,
     "column": 13,
     "kind": "call",
     "name": "caller",
@@ -7797,7 +7797,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1469,
+    "line": 1476,
     "column": 53,
     "kind": "call",
     "name": "caller",
@@ -7806,7 +7806,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1574,
+    "line": 1581,
     "column": 38,
     "kind": "call",
     "name": "caller",
@@ -7815,7 +7815,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1627,
+    "line": 1634,
     "column": 17,
     "kind": "call",
     "name": "caller",
@@ -7824,7 +7824,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1633,
+    "line": 1640,
     "column": 17,
     "kind": "call",
     "name": "caller",
@@ -7833,7 +7833,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1667,
+    "line": 1674,
     "column": 15,
     "kind": "call",
     "name": "caller",
@@ -7842,7 +7842,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1752,
+    "line": 1759,
     "column": 36,
     "kind": "call",
     "name": "caller",
@@ -7851,7 +7851,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1852,
+    "line": 1859,
     "column": 52,
     "kind": "call",
     "name": "caller",
@@ -7860,7 +7860,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review-scenarios.ts",
     "scope": "test",
-    "line": 1858,
+    "line": 1865,
     "column": 36,
     "kind": "call",
     "name": "caller",
@@ -9924,7 +9924,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1257,
+    "line": 1261,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -9933,7 +9933,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1965,
+    "line": 2036,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -9942,7 +9942,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2010,
+    "line": 2081,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -9951,7 +9951,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2120,
+    "line": 2191,
     "column": 17,
     "kind": "call",
     "name": "receiptClient",
@@ -11477,10 +11477,10 @@
     "database": "generated"
   },
   {
-    "file": "tests/unit/acceptance/issue-2685/al2671-unconfirmed-monthly-requests.realstack.acceptance.test.ts",
+    "file": "tests/unit/acceptance/issue-2685/monthly-requests-harness.ts",
     "scope": "test",
-    "line": 101,
-    "column": 29,
+    "line": 38,
+    "column": 25,
     "kind": "factory",
     "name": "createClient",
     "database": "generated",
@@ -23578,7 +23578,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 411,
+    "line": 422,
     "column": 22,
     "kind": "call",
     "name": "world",
@@ -23587,7 +23587,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 434,
+    "line": 445,
     "column": 22,
     "kind": "call",
     "name": "world",
@@ -23596,7 +23596,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 444,
+    "line": 455,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -23605,7 +23605,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 465,
+    "line": 476,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -23614,7 +23614,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 502,
+    "line": 513,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -23623,7 +23623,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 515,
+    "line": 526,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -23632,7 +23632,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 550,
+    "line": 561,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -23641,7 +23641,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 627,
+    "line": 638,
     "column": 22,
     "kind": "call",
     "name": "world",
@@ -23650,7 +23650,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 779,
+    "line": 791,
     "column": 22,
     "kind": "call",
     "name": "world",

@@ -3856,7 +3856,9 @@ an item in Needs Attention. Two kinds open none: any request except a stop on a
 disconnected account, which has its own task, and a request that no longer
 matters, for example because the gift has ended. The task closes when the request
 is sent again, confirmed or replaced by a newer one, when the gift ends, or when
-the invoice it is about is settled. After an outage, list every one that has not
+the invoice it is about is settled. Staff can also close it on the Tasks page with
+what they found at Stripe. That changes neither the request nor the gift, so the
+list below still shows the request. After an outage, list every one that has not
 been sent again, with the time the outage began as `outage_start`:
 
 ```sql
