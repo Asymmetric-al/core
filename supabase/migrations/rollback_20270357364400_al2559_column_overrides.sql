@@ -1,4 +1,4 @@
--- Rollback of 20270357379500_al2559_column_overrides.sql.
+-- Rollback of 20270357364400_al2559_column_overrides.sql.
 -- Roll the application back first. It restores the earlier function. Reasons that are
 -- already stored stay as they are, with their author and time.
 

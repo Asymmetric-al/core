@@ -13,7 +13,7 @@
 --
 -- Recovery. This file runs again unchanged. It has committed when this read-only check is true:
 --   SELECT pg_get_functiondef('tenant_guard.record_data_import_columns(uuid, uuid, uuid, integer, integer, text, text, jsonb, boolean)'::regprocedure) LIKE '%override_reason_is_not_usable%';
--- Down: rollback_20270357379500_al2559_column_overrides.sql, after the application is rolled back.
+-- Down: rollback_20270357364400_al2559_column_overrides.sql, after the application is rolled back.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

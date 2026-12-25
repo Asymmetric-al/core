@@ -11,7 +11,7 @@ import {
 import { expectRealstackStep } from "../shared/realstack-step";
 import { ownRules } from "./own-rules";
 
-const NAME = "20270357379500_al2559_column_overrides.sql";
+const NAME = "20270357364400_al2559_column_overrides.sql";
 const ORIGINAL = "20270357313500_al2557_import_records.sql";
 const SHARED = "packages/lib/import/";
 const CELLS = `${SHARED}cells/`;

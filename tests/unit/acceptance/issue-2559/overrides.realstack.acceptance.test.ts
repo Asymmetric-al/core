@@ -39,7 +39,7 @@ import {
 } from "./harness";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const NAME = "20270357379500_al2559_column_overrides.sql";
+const NAME = "20270357364400_al2559_column_overrides.sql";
 const REASON = "These are order numbers";
 const DOUBTFUL = FILE.replace("A-2", CARD);
 
