@@ -19,7 +19,7 @@ import {
 
 import type { CallerName } from "../issue-2677/private-reads-fixture";
 
-const NAME = "20270357364500_al3702_audit_log_readers.sql";
+const NAME = "20270357364760_al3702_audit_log_readers.sql";
 
 const POLICY = "authz staff tenant select audit_logs";
 
