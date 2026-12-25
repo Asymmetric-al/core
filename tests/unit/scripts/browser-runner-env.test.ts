@@ -329,7 +329,7 @@ if (port !== -1) {
       );
       writeFileSync(
         at("node_modules/@playwright/test/cli.js"),
-        `import("node:fs").then(({ writeFileSync }) => writeFileSync(${JSON.stringify(at("records"))} + "/specs-" + process.pid + ".json", JSON.stringify(process.env)));\n`,
+        `import("node:fs").then(({ writeFileSync }) => writeFileSync(${JSON.stringify(at("records"))} + "/specs-" + process.pid + ".json", JSON.stringify({ ...process.env, SPEC_ARGUMENTS: process.argv.slice(2).join(" ") })));\n`,
       );
 
       for (const [file, port] of [
@@ -466,6 +466,7 @@ createServer((request, response) => response.end("ready")).listen(Number(process
         expect(plantedNames(specs?.env ?? {})).not.toContain(
           "SUPABASE_SERVICE_ROLE_KEY",
         );
+        expect(specs?.env.SPEC_ARGUMENTS?.split(" ")).toContain("--workers=1");
       },
       60_000,
     );
