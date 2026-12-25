@@ -205,9 +205,8 @@ describe.skipIf(!ADMIN_URL)(
           attempt(db, TRY_TO_RECORD, [south.tenant]),
         ).resolves.toMatchObject({
           code: "42501",
-          message: expect.stringContaining(
-            "new row violates row-level security policy",
-          ),
+          message:
+            'new row violates row-level security policy for table "audit_logs"',
         });
         await expect(auditOf(north.tenant, agent)).resolves.toMatchObject({
           ok: true,
