@@ -397,25 +397,31 @@ describe("#2087 the cost of a hostile file", () => {
       ],
     });
 
-    let reading = true;
-    let turns = 0;
+    const groups = readWorkbookInParts(
+      { sourceRef: "ref", sourceDigest: "digest", bytes },
+      { sheet: 1, headerRow: 1 },
+      profileWith(),
+    );
+
+    const turns: boolean[] = [];
+    let turn = true;
 
     const other = () => {
-      turns += 1;
-
-      if (reading) {
-        setImmediate(other);
-      }
+      turn = true;
     };
 
-    setImmediate(other);
+    for await (const group of groups) {
+      expect(group.ok).toBe(true);
 
-    const code = await codeOf(bytes);
+      if (group.ok && group.value.kind === "rows") {
+        turns.push(turn);
+        turn = false;
+        setImmediate(other);
+      }
+    }
 
-    reading = false;
-
-    expect(code).toBe("read");
-    expect(turns).toBeGreaterThan(rows);
+    expect(turns.length).toBeGreaterThan(rows / 2);
+    expect(turns).not.toContain(false);
   });
 
   it("takes the limit on all text before it makes the text", async () => {
@@ -442,15 +448,20 @@ describe("#2087 the cost of a hostile file", () => {
   });
 
   it("counts a calculated cell without a formula of its own towards the row", async () => {
+    const others = 20;
+    const last = String.fromCodePoint(65 + others);
+
     const bytes = oneCell(
-      '<c r="A2"><f t="array" ref="A2:C2">X</f><v>1</v></c><c r="B2"/><c r="C2"/>',
+      `<c r="A2"><f t="array" ref="A2:${last}2">X</f><v>1</v></c>${"<c/>".repeat(others)}`,
     );
 
+    const whole = "=X1".length + others;
+
     await expect(
-      codeOf(bytes, profileWith({}, { maxRowBytes: 6 })),
+      codeOf(bytes, profileWith({}, { maxRowBytes: whole })),
     ).resolves.toBe("read");
     await expect(
-      codeOf(bytes, profileWith({}, { maxRowBytes: 5 })),
+      codeOf(bytes, profileWith({}, { maxRowBytes: whole - 1 })),
     ).resolves.toBe("row_exceeded");
   });
 

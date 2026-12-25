@@ -113,6 +113,26 @@ describe("#2087 workbooks as other programs write them", () => {
     );
   });
 
+  it.each([
+    ["", "read"],
+    [' TargetMode="Internal"', "read"],
+    [' TargetMode="External"', "workbook_damaged"],
+  ])(
+    "judges a sheet's link by its mode, not by a part of the same name:%s",
+    async (mode, code) => {
+      await expect(
+        codeOf(
+          workbook({
+            sheets: [{ rows: simpleRows }],
+            replaced: {
+              "xl/_rels/workbook.xml.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="s1" Type="${OFFICE}/worksheet" Target="worksheets/sheet1.xml"${mode}/></Relationships>`,
+            },
+          }),
+        ),
+      ).resolves.toBe(code);
+    },
+  );
+
   it.each(["worksheet", "styles", "sharedStrings"])(
     "refuses a link outside the archive that it follows: %s",
     async (kind) => {
