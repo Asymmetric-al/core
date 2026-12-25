@@ -121,7 +121,7 @@ describe.skipIf(!ADMIN_URL)(
       as(roleOf(name), callers[name], sql);
 
     const idsOf = (actions: readonly string[]) =>
-      actions.map((action) => rowIds.get(action)).toSorted();
+      actions.map((action) => readText(rowIds.get(action))).toSorted();
 
     const seeded = () =>
       [...rowIds.values()].map((rowId) => `'${rowId}'`).join(", ");
