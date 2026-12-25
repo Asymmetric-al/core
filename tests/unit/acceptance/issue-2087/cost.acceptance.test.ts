@@ -5,7 +5,9 @@ import { readWorkbookInParts } from "@asym/lib/import/xlsx";
 import {
   codeOf,
   firstRowsOf,
+  MAIN,
   membersOf,
+  OFFICE,
   oneCell,
   profileWith,
   row,
@@ -94,16 +96,16 @@ describe("#2087 the cost of a hostile file", () => {
     row(index + 2, text(`A${index + 2}`, " ")),
   ).join("");
 
-  it("drops a row of blanks before it is widened, and keeps the numbers of the others", async () => {
+  it("drops a row of blanks and keeps the numbers of the others", async () => {
     const bytes = withSheet({
       rows: `${row(1, wide)}${blanks}${row(600, text("A600", "x"))}`,
     });
 
-    const profile = profileWith({}, { maxFilledSlots: 20 });
+    const profile = profileWith({}, { maxFilledSlots: 8 });
     const rows = await rowsOf(bytes, profile);
 
-    expect(rows.map(({ ordinal, cells }) => [ordinal, cells.length])).toEqual([
-      [600, 10],
+    expect(rows.map(({ ordinal, cells }) => [ordinal, cells])).toEqual([
+      [600, ["x"]],
     ]);
     await expect(firstRowsOf(bytes, profile)).resolves.toMatchObject({
       ok: true,
@@ -111,16 +113,16 @@ describe("#2087 the cost of a hostile file", () => {
     });
   });
 
-  it("limits the cells that it adds so that a row is as wide as the header", async () => {
+  it("limits the empty cells that it adds before the last cell of a row", async () => {
     const bytes = withSheet({
       rows: `${row(1, wide)}${row(2, text("A2", "x"))}${row(3, text("C3", "x"))}`,
     });
 
     await expect(
-      codeOf(bytes, profileWith({}, { maxFilledSlots: 26 })),
+      codeOf(bytes, profileWith({}, { maxFilledSlots: 10 })),
     ).resolves.toBe("read");
     await expect(
-      codeOf(bytes, profileWith({}, { maxFilledSlots: 25 })),
+      codeOf(bytes, profileWith({}, { maxFilledSlots: 9 })),
     ).resolves.toBe("slots_exceeded");
   });
 
@@ -287,6 +289,171 @@ describe("#2087 the cost of a hostile file", () => {
     ).resolves.toEqual({ ok: false, code: "text_exceeded" });
   });
 
+  it("looks for a sheet's link among its own attributes, not among all prefixes", async () => {
+    const count = 2000;
+
+    const prefixes = Array.from(
+      { length: 50 },
+      (_none, index) => ` xmlns:p${index}="u"`,
+    ).join("");
+
+    const bytes = workbook({
+      relations: `<Relationship Id="chart" Type="${OFFICE}/chartsheet" Target="c.xml"/>`,
+      replaced: {
+        "xl/workbook.xml": `<workbook xmlns="${MAIN}" xmlns:r="${OFFICE}"${prefixes}><sheets>${'<sheet name="" r:id="chart"/>'.repeat(count)}</sheets></workbook>`,
+      },
+    });
+
+    const steps = vi.spyOn(Object.getPrototypeOf(new Map().entries()), "next");
+    const sheets = await sheetsOf(bytes);
+    const { length: taken } = steps.mock.calls;
+
+    steps.mockRestore();
+
+    expect(sheets.ok).toBe(true);
+    expect(taken).toBeLessThan(count * 5);
+  });
+
+  it("limits the length of an attribute's name and of a namespace", async () => {
+    const profile = profileWith({}, { maxNameLength: 300 });
+
+    const holding = (attribute: string) =>
+      withSheet({ rows: simpleRows, after: `<a ${attribute}/>` });
+
+    const long = (length: number) => "a".repeat(length);
+
+    for (const [fits, exceeds] of [
+      [`${long(300)}="x"`, `${long(301)}="x"`],
+      [`xmlns:${long(294)}="u"`, `xmlns:${long(295)}="u"`],
+      [`xmlns:q="${long(300)}"`, `xmlns:q="${long(301)}"`],
+    ] as const) {
+      await expect(codeOf(holding(fits), profile)).resolves.toBe("read");
+      await expect(codeOf(holding(exceeds), profile)).resolves.toBe(
+        "xml_unsafe",
+      );
+    }
+  });
+
+  it("limits all attributes of one element together", async () => {
+    const holding = (length: number) =>
+      withSheet({
+        rows: simpleRows,
+        after: `<a b="${"x".repeat(length)}" c="${"x".repeat(398)}"/>`,
+      });
+
+    const profile = profileWith({ maxCellBytes: 100 });
+
+    await expect(codeOf(holding(400), profile)).resolves.toBe("read");
+    await expect(codeOf(holding(401), profile)).resolves.toBe("xml_unsafe");
+  });
+
+  it("walks the fields of a local header once, however many entries name it", async () => {
+    const entries = 4096;
+    const field = Buffer.from([0x75, 0x70, 6, 0, 1, 0, 0, 0, 0, 0x61]);
+
+    const bytes = zip([
+      {
+        path: "a",
+        content: "",
+        localExtra: Buffer.concat(Array.from({ length: 200 }, () => field)),
+      },
+    ]);
+
+    const end = Buffer.from(bytes.subarray(-22));
+    const start = end.readUInt32LE(16);
+    const entry = bytes.subarray(start, -22);
+
+    end.writeUInt16LE(entries, 8);
+    end.writeUInt16LE(entries, 10);
+    end.writeUInt32LE(entry.length * entries, 12);
+
+    const shared = Buffer.concat([
+      bytes.subarray(0, start),
+      ...Array.from({ length: entries }, () => entry),
+      end,
+    ]);
+
+    const reads = vi.spyOn(Buffer.prototype, "readUInt16LE");
+    const code = await codeOf(shared);
+    const { length: taken } = reads.mock.calls;
+
+    reads.mockRestore();
+
+    expect(code).toBe("archive_unsafe");
+    expect(taken).toBeLessThan(entries * 30);
+  });
+
+  it("gives other work a turn after each group of rows", async () => {
+    const rows = 60;
+
+    const bytes = workbook({
+      strings: `<si><t>${"x".repeat(32_768)}</t></si>`,
+      sheets: [
+        {
+          rows:
+            row(1, text("A1", "H")) +
+            `<row>${'<c t="s"><v>0</v></c>'.repeat(8)}</row>`.repeat(rows),
+        },
+      ],
+    });
+
+    let reading = true;
+    let turns = 0;
+
+    const other = () => {
+      turns += 1;
+
+      if (reading) {
+        setImmediate(other);
+      }
+    };
+
+    setImmediate(other);
+
+    const code = await codeOf(bytes);
+
+    reading = false;
+
+    expect(code).toBe("read");
+    expect(turns).toBeGreaterThan(rows);
+  });
+
+  it("takes the limit on all text before it makes the text", async () => {
+    const size = 5000;
+
+    const bytes = workbook({
+      strings: `<si><t>${"x".repeat(size)}</t></si>`,
+      sheets: [
+        { rows: `${row(1, text("A1", "H"))}<row><c t="s"><v>0</v></c></row>` },
+      ],
+    });
+
+    const made = vi.spyOn(Buffer.prototype, "toString");
+    const code = await codeOf(bytes, profileWith({}, { maxTextBytes: size }));
+
+    const lengths = made.mock.contexts.map((buffer) =>
+      Buffer.isBuffer(buffer) ? buffer.length : 0,
+    );
+
+    made.mockRestore();
+
+    expect(code).toBe("text_exceeded");
+    expect(lengths).not.toContain(size);
+  });
+
+  it("counts a calculated cell without a formula of its own towards the row", async () => {
+    const bytes = oneCell(
+      '<c r="A2"><f t="array" ref="A2:C2">X</f><v>1</v></c><c r="B2"/><c r="C2"/>',
+    );
+
+    await expect(
+      codeOf(bytes, profileWith({}, { maxRowBytes: 6 })),
+    ).resolves.toBe("read");
+    await expect(
+      codeOf(bytes, profileWith({}, { maxRowBytes: 5 })),
+    ).resolves.toBe("row_exceeded");
+  });
+
   it("limits the length of a content type and of a path", async () => {
     const profile = profileWith({}, { maxNameLength: 300 });
 
@@ -302,6 +469,29 @@ describe("#2087 the cost of a hostile file", () => {
 
     const stored = (length: number) =>
       workbook({ added: [{ path: "a".repeat(length), content: "x" }] });
+
+    const related =
+      (attribute: "Id" | "Type" | "Target") => (length: number) => {
+        const values = { Id: "q", Type: "q", Target: "q" };
+
+        values[attribute] = "a".repeat(length);
+
+        return workbook({
+          relations: `<Relationship Id="${values.Id}" Type="${values.Type}" Target="${values.Target}"/>`,
+        });
+      };
+
+    for (const attribute of ["Id", "Type", "Target"] as const) {
+      const make = related(attribute);
+
+      await expect(sheetsOf(make(300), profile)).resolves.toMatchObject({
+        ok: true,
+      });
+      await expect(sheetsOf(make(301), profile)).resolves.toEqual({
+        ok: false,
+        code: "xml_unsafe",
+      });
+    }
 
     for (const make of [typed, stored]) {
       await expect(sheetsOf(make(300), profile)).resolves.toMatchObject({

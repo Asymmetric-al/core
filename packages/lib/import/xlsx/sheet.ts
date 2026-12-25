@@ -1,7 +1,7 @@
 import { isBlank } from "../text/records";
 import type { Budget, SheetBudgets, WorkbookBounds } from "./bounds";
 import { readDate } from "./dates";
-import { changesDigits, PLAIN_STYLE } from "./formats";
+import { changesDigits, PLAIN_STYLE, shorterText } from "./formats";
 import {
   createAreas,
   LAST_COLUMN,
@@ -13,7 +13,7 @@ import type { Areas } from "./references";
 import { WorkbookStopError } from "./stop";
 import { MAIN_NAMESPACE } from "./tables";
 import type { CellStyles, MergedCells, SharedStrings } from "./tables";
-import { createTextReader } from "./text";
+import { createTextReader, detached } from "./text";
 import type { ImportWorkbookMark, ImportWorkbookRow } from "./types";
 import { parseXml } from "./xml";
 import type { XmlAttributes } from "./xml";
@@ -54,16 +54,11 @@ const BOOLEANS = new Map([
   ["false", "FALSE"],
 ]);
 
-const SHORTEST_SHARED_SLICE = 13;
-
 const SPREAD_FORMULAS = new Set(["array", "dataTable"]);
 
 const NO_MARKS: readonly ImportWorkbookMark[] = [];
 
 const textOnly = (text: string): CellValue => ({ text, shared: null });
-
-const detached = (text: string) =>
-  text.length < SHORTEST_SHARED_SLICE ? text : Buffer.from(text).toString();
 
 function damaged(): never {
   throw new WorkbookStopError("workbook_damaged");
@@ -114,7 +109,7 @@ function createCellReader(
 
   const readValue = (): CellValue => {
     if (type === "inlineStr") {
-      return saved.started() ? damaged() : textOnly(detached(inline.take()));
+      return textOnly(detached((inline.started() ? inline : saved).take()));
     }
 
     if (inline.started()) {
@@ -129,19 +124,38 @@ function createCellReader(
     stored: string,
   ): Pick<FoundCell, "text" | "marks"> => {
     if (style.date === "none") {
+      const short = shorterText(stored);
+
+      if (short === null && !changesDigits(style, stored)) {
+        return { text: stored, marks: NO_MARKS };
+      }
+
       return {
         text: stored,
-        marks: changesDigits(style, stored)
-          ? [{ kind: "digits", column }]
-          : NO_MARKS,
+        marks: [
+          ...(changesDigits(style, stored)
+            ? [{ kind: "digits" as const, column }]
+            : []),
+          ...(short === null
+            ? []
+            : [{ kind: "precision" as const, column, short }]),
+        ],
       };
     }
 
-    const date = style.date === "day" ? readDate(stored, from1904) : null;
+    const date = style.date === "clock" ? null : readDate(stored, from1904);
 
     return {
       text: date ?? stored,
-      marks: [{ kind: "date", column, stored, read: date !== null }],
+      marks: [
+        {
+          kind: "date",
+          column,
+          stored,
+          read: date !== null,
+          partial: style.date !== "day",
+        },
+      ],
     };
   };
 
@@ -174,7 +188,7 @@ function createCellReader(
         column,
         text,
         shared,
-        formula: formula.started() ? formula.take() : null,
+        formula: formula.started() ? detached(formula.take()) : null,
         missing: text === "" && type !== "str",
         marks: type === "e" ? [{ kind: "error", column }] : NO_MARKS,
         ...(type === "n" && text !== "" && readNumber(column, text)),
@@ -407,14 +421,13 @@ function shownMarks(
       saved: missing ? "missing" : failed,
       value,
     },
-    ...marks.filter(({ kind }) => kind === "digits"),
+    ...marks.filter(({ kind }) => kind !== "error"),
   ];
 }
 
 export function completeRow(
   { ordinal, cells: found }: FoundRow,
   strings: SharedStrings,
-  width: number,
   filledSlots: Budget,
 ): ImportWorkbookRow | null {
   const values = found.map(({ text, shared }) =>
@@ -428,7 +441,7 @@ export function completeRow(
     return null;
   }
 
-  const length = Math.max(width, found.at(-1)?.column ?? 0);
+  const length = found.at(-1)?.column ?? 0;
 
   filledSlots.take(length - found.length);
 

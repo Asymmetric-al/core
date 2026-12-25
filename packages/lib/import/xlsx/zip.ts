@@ -57,6 +57,8 @@ interface LocatedMember extends ZipMember {
   readonly end: number;
   readonly sizes: Buffer;
   readonly sizesFollow: boolean;
+  readonly name: Buffer;
+  readonly localExtra: Buffer;
 }
 
 export const foldPath = (path: string) => path.normalize("NFC").toLowerCase();
@@ -94,7 +96,10 @@ function checkExtraFields(extra: Buffer, name: Buffer): void {
     const kind = extra.readUInt16LE(at);
     const next = at + 4 + extra.readUInt16LE(at + 2);
 
-    if (kind === LARGE_FILE_FIELD) {
+    if (
+      kind === LARGE_FILE_FIELD &&
+      extra.subarray(at + 4, next).some((byte) => byte !== 0)
+    ) {
       throw new WorkbookStopError("archive_unsupported");
     }
 
@@ -183,8 +188,6 @@ function locate(
     throw new WorkbookStopError("archive_unsupported");
   }
 
-  checkExtraFields(bytes.subarray(nameEnd, dataStart), name);
-
   return {
     path,
     deflated: method === DEFLATED,
@@ -195,6 +198,8 @@ function locate(
     end,
     sizes,
     sizesFollow,
+    name,
+    localExtra: bytes.subarray(nameEnd, dataStart),
   };
 }
 
@@ -254,6 +259,8 @@ function checkLayout(
     if (next < member.end) {
       throw new WorkbookStopError("archive_unsafe");
     }
+
+    checkExtraFields(member.localExtra, member.name);
 
     const gap = bytes.subarray(member.end, next);
 

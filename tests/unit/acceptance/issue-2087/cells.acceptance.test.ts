@@ -31,6 +31,11 @@ const STRINGS =
 const STYLES =
   '<numFmts count="4"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/><numFmt numFmtId="165" formatCode="[Red]0.00&quot; days&quot;"/><numFmt numFmtId="166" formatCode="[h]:mm"/><numFmt numFmtId="167" formatCode="General"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="167"/><xf numFmtId="22"/></cellXfs>';
 
+const date = (stored: string, reading: string | null, partial = false) => ({
+  value: reading ?? stored,
+  marks: [{ kind: "date", column: 1, stored, read: reading !== null, partial }],
+});
+
 describe("#2087 A8 what a cell means", () => {
   it.each([
     ["an inline string", text("A2", "  +44 0123  "), "  +44 0123  "],
@@ -46,6 +51,7 @@ describe("#2087 A8 what a cell means", () => {
       'a\nb,"c";d',
     ],
     ["a carriage return", text("A2", "a_x000D_b"), "a\rb"],
+    ["an escape in small letters", text("A2", "a_x000d_b"), "a\rb"],
     ["an escaped escape", text("A2", "_x005F_x0041_"), "_x0041_"],
     ["half characters that make one", text("A2", "_xD83D__xDE00_"), "😀"],
     [
@@ -114,11 +120,6 @@ describe("#2087 A8 what a cell means", () => {
   const dated = (style: number, value: string) =>
     `<c r="A2" s="${style}"><v>${value}</v></c>`;
 
-  const date = (stored: string, reading: string | null) => ({
-    value: reading ?? stored,
-    marks: [{ kind: "date", column: 1, stored, read: reading !== null }],
-  });
-
   it.each([
     [1, "45322", "2024-01-31"],
     [2, "45322", "2024-01-31"],
@@ -138,7 +139,7 @@ describe("#2087 A8 what a cell means", () => {
     async (style, value, reading) => {
       await expect(
         cellOf(dated(style, value), { styles: STYLES }),
-      ).resolves.toEqual(date(value, reading));
+      ).resolves.toEqual(date(value, reading, style === 4));
     },
   );
 
@@ -158,6 +159,142 @@ describe("#2087 A8 what a cell means", () => {
     },
   );
 
+  it.each([
+    ["true", "2028-02-01"],
+    ["false", "2024-01-31"],
+  ])("reads the word date1904=%s", async (value, reading) => {
+    await expect(
+      cellOf(dated(1, "45322"), {
+        styles: STYLES,
+        properties: `<workbookPr date1904="${value}"/>`,
+      }),
+    ).resolves.toEqual(date("45322", reading));
+  });
+
+  it("rounds a time to the second", async () => {
+    await expect(
+      cellOf(dated(6, "45322.7499999999"), { styles: STYLES }),
+    ).resolves.toEqual(date("45322.7499999999", "2024-01-31T18:00:00"));
+  });
+
+  it("takes the workbook's own code over the built-in one of the same number", async () => {
+    const styles = (id: number, code: string) =>
+      `<numFmts><numFmt numFmtId="${id}" formatCode="${code}"/></numFmts><cellXfs><xf numFmtId="${id}"/></cellXfs>`;
+
+    await expect(
+      cellOf(dated(0, "45322"), { styles: styles(14, "0.00") }),
+    ).resolves.toEqual(plain("45322"));
+    await expect(
+      cellOf(dated(0, "45322"), { styles: styles(4, "yyyy-mm-dd") }),
+    ).resolves.toEqual(date("45322", "2024-01-31"));
+  });
+
+  it("gives a cell without a style the first one", async () => {
+    await expect(
+      cellOf('<c r="A2"><v>45322</v></c>', {
+        styles: '<cellXfs><xf numFmtId="14"/><xf numFmtId="0"/></cellXfs>',
+      }),
+    ).resolves.toEqual(date("45322", "2024-01-31"));
+  });
+
+  const shownAs = async (format: string, value = "45322") => {
+    const code = format.replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+
+    const styles = format.startsWith("id ")
+      ? `<cellXfs><xf numFmtId="${format.slice(3)}"/></cellXfs>`
+      : `<numFmts><numFmt numFmtId="200" formatCode="${code}"/></numFmts><cellXfs><xf numFmtId="200"/></cellXfs>`;
+
+    return await cellOf(dated(0, value), { styles });
+  };
+
+  it.each([
+    "id 14",
+    "id 15",
+    "id 22",
+    "id 30",
+    "id 31",
+    "id 71",
+    "id 72",
+    "id 77",
+    "id 81",
+    "m/d/yyyy;@",
+    '[=0]"";m/d/yyyy',
+    "[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy",
+    "d/m/yy h:mm AM/PM",
+    'ggge"年"m"月"d"日"',
+    "yyyy-mm-dd hh:mm:ss",
+    "h:mm d/m/yy",
+  ])("gives a date that %s shows whole", async (format) => {
+    await expect(shownAs(format)).resolves.toEqual(date("45322", "2024-01-31"));
+  });
+
+  it.each([
+    "id 16",
+    "id 17",
+    "id 27",
+    "id 29",
+    "id 34",
+    "id 36",
+    "id 50",
+    "id 58",
+    "id 73",
+    "id 74",
+    "d-mmm",
+    "mmm-yy",
+    "yyyy",
+    "mmmm",
+    "dddd",
+    "dddd, mmmm yyyy",
+    "yyyy-dd hh:mm:ss",
+    "m/d/yyyy;m/d",
+  ])("says that %s leaves a part of the date out", async (format) => {
+    await expect(shownAs(format)).resolves.toEqual(
+      date("45322", "2024-01-31", true),
+    );
+  });
+
+  it.each(["id 18", "id 45", "id 75", "id 80", "h:mm", "[mm]:ss", "mm:ss.0"])(
+    "does not read %s as a date",
+    async (format) => {
+      await expect(shownAs(format, "0.75")).resolves.toEqual(
+        date("0.75", null, true),
+      );
+    },
+  );
+
+  const shorter = (value: string, short: string) => ({
+    value,
+    marks: [{ kind: "precision", column: 1, short }],
+  });
+
+  it.each([
+    ["19.989999999999998", "19.99"],
+    ["4.0999999999999996", "4.1"],
+    ["-1101.5999999999999", "-1101.6"],
+    ["0.28999999999999998", "0.29"],
+    ["1.0999999999999999E-2", "0.011"],
+    ["2.9999999999999999E-7", "3e-7"],
+  ])("gives %s as it is, with %s beside it", async (value, short) => {
+    await expect(cellOf(`<c r="A2"><v>${value}</v></c>`)).resolves.toEqual(
+      shorter(value, short),
+    );
+  });
+
+  it.each([
+    "19.99",
+    "0.333333333333333",
+    "0.33333333333333331",
+    "1234567890123456",
+    "12345678901234567890.10",
+    "1000000000000000000",
+    "19.9900000000000000",
+    "0.000000000000000000123",
+  ])("offers no shorter text for %s", async (value) => {
+    await expect(cellOf(`<c r="A2"><v>${value}</v></c>`)).resolves.toEqual(
+      plain(value),
+    );
+  });
+
   it.each([0, 3, 5])("marks no date for style %i", async (style) => {
     await expect(
       cellOf(dated(style, "45322"), { styles: STYLES }),
@@ -176,10 +313,7 @@ describe("#2087 A8 what a cell means", () => {
     ["a number that is none", '<c r="A2"><v>12a</v></c>'],
     ["a boolean that is none", '<c r="A2" t="b"><v>2</v></c>'],
     ["two values", '<c r="A2"><v>1</v><v>2</v></c>'],
-    [
-      "a value beside an inline string",
-      '<c r="A2" t="inlineStr"><is><t>a</t></is><v>2</v></c>',
-    ],
+    ["a space around a number", '<c r="A2"><v>2 </v></c>'],
     ["an inline string of another type", '<c r="A2"><is><t>a</t></is></c>'],
     ["an element inside a value", '<c r="A2"><v>1<x>9</x>3</v></c>'],
     [
@@ -229,6 +363,12 @@ describe("#2087 A7 formulas", () => {
       '<c r="A2" t="e"><f>SUM(B2:C2)</f><v>#REF!</v></c>',
       "#REF!",
       "error",
+    ],
+    [
+      "a saved text without characters",
+      '<c r="A2" t="str"><f>SUM(B2:C2)</f><v></v></c>',
+      "",
+      "value",
     ],
     ["no saved value", '<c r="A2"><f>SUM(B2:C2)</f></c>', "", "missing"],
     [
@@ -292,6 +432,13 @@ describe("#2087 A7 formulas", () => {
             cells: ["4", "=", "="],
             marks: [
               calculated(2, "2024-01-31"),
+              {
+                kind: "date",
+                column: 2,
+                stored: "45322",
+                read: true,
+                partial: false,
+              },
               calculated(3, "#N/A", "error"),
             ],
           },
@@ -339,6 +486,7 @@ describe("#2087 A7 formulas", () => {
 
   it.each([
     ["starts above its formula", "A1:A3"],
+    ["ends below the last row", "A2:A1048577"],
     ["does not hold its formula", "B2:B3"],
     ["is no area", "x"],
     ["is not stated", ""],
@@ -416,7 +564,22 @@ describe("#2087 A7 formulas", () => {
       cellOf('<c r="A2" s="1"><f>TODAY()</f><v>45322</v></c>', {
         styles: STYLES,
       }),
-    ).resolves.toEqual(formula("value", "2024-01-31", "TODAY()"));
+    ).resolves.toEqual({
+      value: "=TODAY()",
+      marks: [
+        calculated(1, "2024-01-31"),
+        ...date("45322", "2024-01-31").marks,
+      ],
+    });
+  });
+
+  it("says that a calculated time is one that it does not read", async () => {
+    await expect(
+      cellOf('<c r="A2" s="4"><f>B2-A2</f><v>0.75</v></c>', { styles: STYLES }),
+    ).resolves.toEqual({
+      value: "=B2-A2",
+      marks: [calculated(1, "0.75"), ...date("0.75", null, true).marks],
+    });
   });
 });
 
@@ -449,6 +612,9 @@ describe("#2087 digits that a person sees otherwise", () => {
     ["0%", "0.5"],
     ["0.00%", "0.5"],
     ["# ?/?", "0.5"],
+    ["# ?/2", "0.5"],
+    ["# ??/16", "0.5"],
+    ["0\\,00", "500"],
     ["id 9", "0.07"],
     ["id 10", "0.5"],
     ["id 12", "0.5"],
@@ -467,6 +633,7 @@ describe("#2087 digits that a person sees otherwise", () => {
     ['"$"#,##0.00', "1234.5"],
     ["[$€-407] #,##0.00;[Red]-[$€-407] #,##0.00", "-1234.5"],
     ["#\\ ##0.00", "1234.5"],
+    ["[>=10000000]##\\,##\\,##\\,##0;[>=100000]##\\,##\\,##0;##,##0", "500"],
     ['_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)', "1234.5"],
     ['0" kg"', "5"],
     ["0.00E+00", "12345"],
@@ -496,8 +663,8 @@ describe("#2087 rows and columns", () => {
     );
 
     expect(rows).toEqual([
-      { ordinal: 5, cells: ["", "b", "", ""], malformedColumns: [], marks: [] },
-      { ordinal: 9, cells: ["", "", "c", ""], malformedColumns: [], marks: [] },
+      { ordinal: 5, cells: ["", "b"], malformedColumns: [], marks: [] },
+      { ordinal: 9, cells: ["", "", "c"], malformedColumns: [], marks: [] },
     ]);
   });
 
@@ -519,7 +686,7 @@ describe("#2087 rows and columns", () => {
 
     await expect(read(bytes, profile, { headerRow: 4 })).resolves.toMatchObject(
       {
-        rows: [{ ordinal: 5, cells: ["Ada", ""] }],
+        rows: [{ ordinal: 5, cells: ["Ada"] }],
         text: {
           parserVersion: "xlsx-1",
           format: "xlsx",
@@ -597,9 +764,9 @@ describe("#2087 rows and columns", () => {
     );
 
     expect(rows.map(({ cells }) => cells)).toEqual([
-      ["A", "B", "C", ""],
-      ["", "B", "", ""],
-      ["", "B", "", ""],
+      ["A", "B", "C"],
+      ["", "B"],
+      ["", "B"],
       ["A", "B", "C", "D"],
     ]);
   });
@@ -617,6 +784,30 @@ describe("#2087 rows and columns", () => {
         }),
       ),
     ).resolves.toBe("workbook_damaged");
+  });
+
+  it("finds merged cells when every mention lies across two chunks", async () => {
+    const chunk = 524_288;
+    let xml = `<worksheet xmlns="${MAIN}"><sheetData>${row(1, text("A1", "H"))}${row(2, text("A2", "x"), text("B2", "hidden"))}</sheetData>`;
+
+    for (const [index, tag] of [
+      "<mergeCells>",
+      '<mergeCell ref="A2:B2"/>',
+      "</mergeCells>",
+    ].entries()) {
+      const start = chunk * (index + 1) - 5 - (tag.startsWith("</") ? 1 : 0);
+
+      const comments = "<!--x-->".repeat(Math.floor((start - xml.length) / 8));
+
+      xml += comments;
+      xml += " ".repeat(start - xml.length) + tag;
+    }
+
+    const [found] = await rowsOf(
+      workbook({ sheets: [{ xml: `${xml}</worksheet>` }] }),
+    );
+
+    expect(found?.cells).toEqual(["x"]);
   });
 
   it("finds merged cells wherever the word lies in the sheet", async () => {

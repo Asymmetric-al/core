@@ -191,6 +191,31 @@ describe("#2087 A6 limits, at the limit and one above", () => {
         },
         12_800,
       ],
+      [
+        {
+          relations: Array.from(
+            { length: 100 },
+            (_none, index) =>
+              `<Relationship Id="x${index}" Type="t" Target="a"/>`,
+          ).join(""),
+        },
+        12_800,
+      ],
+      [
+        {
+          styles: `<numFmts>${Array.from({ length: 100 }, (_none, index) => `<numFmt numFmtId="${index + 200}" formatCode="0"/>`).join("")}</numFmts>`,
+        },
+        12_800,
+      ],
+      [
+        {
+          sheets: [
+            { rows: simpleRows },
+            ...Array.from({ length: 100 }, () => ({ kind: "chartsheet" })),
+          ],
+        },
+        40_000,
+      ],
     ];
 
     for (const [fixture, least] of cases) {
@@ -344,7 +369,7 @@ describe("#2087 A4 safe XML", () => {
     ]) {
       for (const bytes of [Buffer.from(xml), Buffer.from(xml).swap16()]) {
         await expect(read(sheet(bytes))).resolves.toMatchObject({
-          rows: [{ cells: ["Ada", ""] }],
+          rows: [{ cells: ["Ada"] }],
         });
       }
     }

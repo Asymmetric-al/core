@@ -71,6 +71,24 @@ describe("#2087 S1 the module", () => {
     ["const more = await import(name);", "loads code at run time"],
     [`const more = await import(\`node:\${name}\`);`, "loads code at run time"],
     ['const place = import.meta.resolve("x");', "uses import.meta"],
+    [
+      "declare const fetch: (place: string) => void;",
+      "declares what it does not import",
+    ],
+    ["declare var process: unknown;", "declares what it does not import"],
+    [
+      "declare global { var fetch: unknown }",
+      "declares what it does not import",
+    ],
+    [
+      ["// @", 'ts-ignore\nawait fetch("https://example.org");'].join(""),
+      "silences the type check",
+    ],
+    [
+      ["// @", 'ts-expect-error\nawait fetch("https://example.org");'].join(""),
+      "silences the type check",
+    ],
+    [["/* @", "ts-nocheck */"].join(""), "silences the type check"],
   ])("refuses %s", (line, problem) => {
     expect(readerProblems(withLine(INDEX, line))).toContain(
       `${INDEX}: ${problem}`,

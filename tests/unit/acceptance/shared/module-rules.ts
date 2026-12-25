@@ -143,6 +143,10 @@ function hiddenCodeProblems(
       problems.push("loads code at run time");
     }
 
+    if (node.kind === ts.SyntaxKind.DeclareKeyword) {
+      problems.push("declares what it does not import");
+    }
+
     if (
       ts.isMetaProperty(node) &&
       node.keywordToken === ts.SyntaxKind.ImportKeyword
@@ -155,6 +159,10 @@ function hiddenCodeProblems(
 
   if (refusesHiddenCode === true) {
     visit(tree);
+
+    if (tree.text.includes("@ts-")) {
+      problems.push("silences the type check");
+    }
   }
 
   return problems;

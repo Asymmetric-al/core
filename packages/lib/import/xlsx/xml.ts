@@ -8,7 +8,7 @@ import { createDecoder } from "../text/encoding";
 import type { ImportTextEncoding } from "../text/types";
 import type { WorkbookBounds } from "./bounds";
 import { WorkbookStopError } from "./stop";
-import { longestRawText } from "./text";
+import { detached, longestRawText } from "./text";
 import { contentOf } from "./zip";
 import type { ZipMember } from "./zip";
 
@@ -21,6 +21,7 @@ export interface XmlNode {
   readonly text?: (piece: string) => void;
   readonly close?: () => void;
   readonly children?: Readonly<Record<string, XmlNode>>;
+  readonly fallback?: XmlNode;
 }
 
 interface XmlSchema {
@@ -31,6 +32,9 @@ interface XmlSchema {
 type HiddenPrefixes = ReadonlyMap<string, string | undefined>;
 
 const NAMESPACE_ATTRIBUTE = /^xmlns(?::|$)/u;
+
+const COMPATIBILITY =
+  "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 const STRICT = "http://purl.oclc.org/ooxml/";
 
@@ -52,7 +56,10 @@ function namesEncoding(declared: string, encoding: ImportTextEncoding) {
   );
 }
 
-function createPrefixes(maxPrefixes: number) {
+function createPrefixes({
+  maxXmlPrefixes,
+  maxNameLength,
+}: ImportWorkbookBounds) {
   const known = new Map([["", ""]]);
   const scopes: (HiddenPrefixes | null)[] = [];
 
@@ -69,14 +76,18 @@ function createPrefixes(maxPrefixes: number) {
 
       for (const [name, namespace] of Object.entries(attributes)) {
         if (NAMESPACE_ATTRIBUTE.test(name)) {
-          const prefix = name.slice(6);
+          const prefix = detached(name.slice(6));
+
+          if (namespace.length > maxNameLength) {
+            throw new WorkbookStopError("xml_unsafe");
+          }
 
           hidden.set(prefix, known.get(prefix));
-          known.set(prefix, namespace);
+          known.set(prefix, detached(namespace));
         }
       }
 
-      if (known.size > maxPrefixes) {
+      if (known.size > maxXmlPrefixes) {
         throw new WorkbookStopError("xml_unsafe");
       }
 
@@ -94,15 +105,23 @@ function createPrefixes(maxPrefixes: number) {
   };
 }
 
-function createWalker(
-  schema: XmlSchema,
-  { maxXmlDepth, maxXmlPrefixes }: ImportWorkbookBounds,
-) {
+function createWalker(schema: XmlSchema, bounds: ImportWorkbookBounds) {
   const nodes: (XmlNode | undefined)[] = [];
-  const prefixes = createPrefixes(maxXmlPrefixes);
+  const prefixes = createPrefixes(bounds);
 
   const childOf = (uri: string, local: string): XmlNode | undefined => {
-    const siblings = nodes.length === 0 ? schema.root : nodes.at(-1)?.children;
+    const parent = nodes.at(-1);
+    const siblings = nodes.length === 0 ? schema.root : parent?.children;
+
+    if (uri === COMPATIBILITY) {
+      if (local === "Fallback") {
+        return parent?.fallback;
+      }
+
+      return local === "AlternateContent" && parent !== undefined
+        ? { fallback: { children: parent.children ?? {} } }
+        : undefined;
+    }
 
     return siblings !== undefined &&
       uri === schema.namespace &&
@@ -114,7 +133,7 @@ function createWalker(
   return {
     current: () => nodes.at(-1),
     open(name: string, attributes: XmlAttributes, declares: boolean) {
-      if (nodes.length === maxXmlDepth) {
+      if (nodes.length === bounds.maxXmlDepth) {
         throw new WorkbookStopError("xml_unsafe");
       }
 
@@ -144,13 +163,15 @@ function createWalker(
       node?.open?.(
         attributes,
         (namespace, local) =>
-          [...prefixes.known].flatMap(([prefix, known]) => {
-            const value = attributes[`${prefix}:${local}`];
+          Object.entries(attributes).find(([attribute]) => {
+            const at = attribute.indexOf(":");
 
-            return prefix === "" || known !== namespace || value === undefined
-              ? []
-              : [value];
-          })[0],
+            return (
+              at > 0 &&
+              attribute.slice(at + 1) === local &&
+              prefixes.known.get(attribute.slice(0, at)) === namespace
+            );
+          })?.[1],
       );
     },
     close() {
@@ -172,6 +193,7 @@ function createParser(schema: XmlSchema, bounds: WorkbookBounds) {
   const longest = longestRawText(bounds);
   let encoding: ImportTextEncoding = "utf-8";
   let attributes = 0;
+  let attributesLength = 0;
   let quiet = 0;
   let declares = false;
 
@@ -200,20 +222,27 @@ function createParser(schema: XmlSchema, bounds: WorkbookBounds) {
   parser.on("opentagstart", () => {
     heard();
     attributes = 0;
+    attributesLength = 0;
     declares = false;
   });
-  parser.on("attribute", ({ name }) => {
+  parser.on("attribute", ({ name, value }) => {
     heard();
     declares ||= NAMESPACE_ATTRIBUTE.test(name);
     attributes += 1;
+    attributesLength += name.length + value.length;
 
-    if (attributes > bounds.workbook.maxXmlAttributes) {
+    if (
+      name.length > bounds.workbook.maxNameLength ||
+      attributes > bounds.workbook.maxXmlAttributes ||
+      attributesLength > longest
+    ) {
       throw new WorkbookStopError("xml_unsafe");
     }
   });
-  parser.on("opentag", ({ name, attributes: found }) => {
+  parser.on("opentag", (tag) => {
     heard();
-    walker.open(name, found, declares);
+    walker.open(tag.name, tag.attributes, declares);
+    tag.attributes = {};
   });
   parser.on("closetag", () => {
     heard();

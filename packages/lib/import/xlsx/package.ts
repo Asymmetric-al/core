@@ -3,7 +3,7 @@ import type { Budget, WorkbookBounds } from "./bounds";
 import { holdFile } from "./file";
 import { WorkbookStopError } from "./stop";
 import { MAIN_NAMESPACE } from "./tables";
-import { unescapeText } from "./text";
+import { detached, unescapeText } from "./text";
 import type {
   ImportWorkbookBytes,
   ImportWorkbookContents,
@@ -22,6 +22,11 @@ const STRICT_RELATION = "http://purl.oclc.org/ooxml/";
 const WORKBOOK_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 
+const BINARY_TYPE = /sheet\.binary\.macroEnabled\.main$/iu;
+const MACRO_TYPE = /ms-excel\.[a-z]+\.macroEnabled\.main\+xml$/iu;
+const MACRO_PART = /macrosheet|vbaProject/iu;
+const MACRO_FILE = /(?:^|\/)vbaProject\.bin$/iu;
+
 const ENTRY_BYTES = 128;
 
 const ZIP_START = Buffer.from("PK\u0003\u0004");
@@ -29,20 +34,28 @@ const COMPOUND_START = Buffer.from("D0CF11E0A1B11AE1", "hex");
 
 const IGNORED = [
   ["active_x", /activeX|controlproperties/iu],
+  ["charts", /drawingml\.chart\+xml$|chartex\+xml$/iu],
   ["connections", /\.connections\+xml$/iu],
   [
     "embedded_objects",
-    /oleObject|officedocument\.package|^application\/vnd\.openxmlformats-officedocument\.[a-z]+\.(?:sheet|document|presentation)$/iu,
+    /oleObject|officedocument\.package|macroEnabled\.12$|^application\/vnd\.openxmlformats-officedocument\.[a-z]+\.(?:sheet|document|presentation)$/iu,
   ],
   ["external_links", /\.externalLink\+xml$/iu],
-  ["pictures", /^image\/|drawing/iu],
+  ["notes", /comments\+xml$/iu],
+  ["pictures", /^image\//iu],
   ["pivot_tables", /pivot/iu],
   ["query_tables", /queryTable/iu],
 ] as const;
 
 interface Relation {
   readonly type: string;
-  readonly target: string | null;
+  readonly target: string;
+  readonly external: boolean;
+}
+
+interface Relations {
+  readonly source: string;
+  readonly byId: ReadonlyMap<string, Relation>;
 }
 
 export interface OpenSheet extends ImportWorkbookSheet {
@@ -101,7 +114,7 @@ async function readTypes(
         damaged();
       }
 
-      known.set(folded, type);
+      known.set(detached(folded), detached(type));
     };
 
   await readXml(
@@ -120,17 +133,14 @@ async function readTypes(
     bounds,
   );
 
-  return {
-    all: [...defaults.values(), ...overrides.values()],
-    typeOf: (path: string) => {
-      const folded = foldPath(path);
+  return (path: string) => {
+    const folded = foldPath(path);
 
-      return (
-        overrides.get(folded) ??
-        defaults.get(folded.slice(folded.lastIndexOf(".") + 1)) ??
-        ""
-      );
-    },
+    return (
+      overrides.get(folded) ??
+      defaults.get(folded.slice(folded.lastIndexOf(".") + 1)) ??
+      ""
+    );
   };
 }
 
@@ -155,7 +165,7 @@ async function readRelations(
   source: string,
   bounds: WorkbookBounds,
   budget: Budget,
-): Promise<ReadonlyMap<string, Relation>> {
+): Promise<Relations> {
   const folder = source.slice(0, source.lastIndexOf("/") + 1);
 
   const member = archive.find(
@@ -201,10 +211,10 @@ async function readRelations(
                   throw new WorkbookStopError("workbook_strict");
                 }
 
-                relations.set(id, {
-                  type,
-                  target:
-                    mode === "External" ? null : resolveTarget(source, target),
+                relations.set(detached(id), {
+                  type: detached(type),
+                  target: detached(target),
+                  external: mode === "External",
                 });
               },
             },
@@ -215,33 +225,47 @@ async function readRelations(
     bounds,
   );
 
-  return relations;
+  return { source, byId: relations };
 }
 
-function onlyTarget(
-  relations: ReadonlyMap<string, Relation>,
-  kind: string,
-): string | undefined {
-  const found = [...relations.values()].filter(
+const targetOf = (
+  { source }: Relations,
+  { target, external }: Relation,
+): string => (external ? damaged() : resolveTarget(source, target));
+
+function onlyTarget(relations: Relations, kind: string): string | undefined {
+  const found = [...relations.byId.values()].filter(
     ({ type }) => type === `${OFFICE_RELATION}/${kind}`,
   );
 
   const [first] = found;
 
-  return found.length > 1 || first?.target === null ? damaged() : first?.target;
+  if (found.length > 1) {
+    damaged();
+  }
+
+  return first && targetOf(relations, first);
 }
 
 function refuseOtherFormats(
   { members }: ZipArchive,
   types: readonly string[],
 ): void {
-  if (types.some((type) => /sheet\.binary/iu.test(type))) {
+  if (types.some((type) => BINARY_TYPE.test(type))) {
     throw new WorkbookStopError("workbook_binary");
   }
 
+  if (types.some((type) => MACRO_TYPE.test(type))) {
+    throw new WorkbookStopError("workbook_macros");
+  }
+
+  if (!types.includes(WORKBOOK_TYPE)) {
+    throw new WorkbookStopError("not_a_workbook");
+  }
+
   if (
-    types.some((type) => /macro|vbaProject/iu.test(type)) ||
-    members.some(({ path }) => /(?:^|\/)vbaProject\.bin$/iu.test(path))
+    types.some((type) => MACRO_PART.test(type)) ||
+    members.some(({ path }) => MACRO_FILE.test(path))
   ) {
     throw new WorkbookStopError("workbook_macros");
   }
@@ -273,8 +297,8 @@ async function readSheets(
   const used = new Set<ZipMember>();
   let from1904 = false;
 
-  const memberOf = ({ target }: Relation): ZipMember => {
-    const found = target === null ? undefined : archive.find(target);
+  const memberOf = (relation: Relation): ZipMember => {
+    const found = archive.find(targetOf(relations, relation));
 
     if (found === undefined || used.has(found)) {
       return damaged();
@@ -301,7 +325,7 @@ async function readSheets(
               children: {
                 sheet: {
                   open: ({ name, state }, qualified) => {
-                    const relation = relations.get(
+                    const relation = relations.byId.get(
                       qualified(OFFICE_RELATION, "id") ?? "",
                     );
 
@@ -316,7 +340,7 @@ async function readSheets(
 
                     sheets.push({
                       ordinal: sheets.length + 1,
-                      name: unescapeText(name),
+                      name: detached(unescapeText(name)),
                       visibility: visibilityOf(state),
                       selectable,
                       member: selectable ? memberOf(relation) : null,
@@ -364,15 +388,11 @@ export async function openWorkbook(
 
   const archive = await openArchive(bytes, bounds.workbook);
   const budget = createBudget(bounds.workbook.maxHeldBytes, "tables_exceeded");
-  const types = await readTypes(archive, bounds, budget);
+  const typeOf = await readTypes(archive, bounds, budget);
 
-  refuseOtherFormats(archive, types.all);
+  const found = archive.members.map(({ path }) => typeOf(path));
 
-  const found = archive.members.map(({ path }) => types.typeOf(path));
-
-  if (!found.includes(WORKBOOK_TYPE)) {
-    throw new WorkbookStopError("not_a_workbook");
-  }
+  refuseOtherFormats(archive, found);
 
   const path = onlyTarget(
     await readRelations(archive, "", bounds, budget),
@@ -384,7 +404,7 @@ export async function openWorkbook(
   if (
     path === undefined ||
     member === undefined ||
-    types.typeOf(path) !== WORKBOOK_TYPE
+    typeOf(path) !== WORKBOOK_TYPE
   ) {
     return damaged();
   }

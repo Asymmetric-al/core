@@ -59,6 +59,7 @@ describe("#2087 A1 what a file is", () => {
       workbook({
         types:
           '<Override PartName="/xl/other.xml" ContentType="application/vnd.ms-excel.sheet.macroEnabled.main+xml"/>',
+        added: [{ path: "xl/other.xml", content: "x" }],
       }),
       "workbook_macros",
     ],
@@ -67,6 +68,7 @@ describe("#2087 A1 what a file is", () => {
       workbook({
         types:
           '<Override PartName="/xl/macrosheets/sheet1.xml" ContentType="application/vnd.ms-excel.macrosheet+xml"/>',
+        added: [{ path: "xl/macrosheets/sheet1.xml", content: "x" }],
       }),
       "workbook_macros",
     ],
@@ -80,6 +82,7 @@ describe("#2087 A1 what a file is", () => {
       workbook({
         types:
           '<Override PartName="/xl/workbook.bin" ContentType="application/vnd.ms-excel.sheet.binary.macroEnabled.main"/>',
+        added: [{ path: "xl/workbook.bin", content: "x" }],
       }),
       "workbook_binary",
     ],
@@ -223,7 +226,7 @@ describe("#2087 A2 what an archive really holds", () => {
     ).resolves.toBe("file_too_large");
   });
 
-  const largeField = Buffer.from("0100080000000000000000", "hex");
+  const largeField = Buffer.from("0100080001000000000000", "hex");
 
   const lied: [string, Lies, string][] = [
     [
@@ -340,6 +343,16 @@ describe("#2087 A2 what an archive really holds", () => {
 
   it.each(lied)("refuses %s", async (_name, lies, code) => {
     await expect(codeOf(workbook(good, lies, 1))).resolves.toBe(code);
+  });
+
+  it("refuses a ZIP64 field in a member with a long descriptor", async () => {
+    const members = membersOf(good).map((member, index) =>
+      index === 1 ? { ...member, descriptor: "signed" as const } : member,
+    );
+
+    await expect(
+      codeOf(zip(members, { localExtra: largeField, gap: Buffer.alloc(8) }, 1)),
+    ).resolves.toBe("archive_unsupported");
   });
 
   it("refuses the record that points to a ZIP64 directory", async () => {

@@ -51,9 +51,11 @@ export interface ImportWorkbookSheet {
 
 export type ImportWorkbookIgnored =
   | "active_x"
+  | "charts"
   | "connections"
   | "embedded_objects"
   | "external_links"
+  | "notes"
   | "pictures"
   | "pivot_tables"
   | "query_tables";
@@ -73,10 +75,16 @@ export type ImportWorkbookMark =
   | { readonly kind: "error"; readonly column: number }
   | { readonly kind: "digits"; readonly column: number }
   | {
+      readonly kind: "precision";
+      readonly column: number;
+      readonly short: string;
+    }
+  | {
       readonly kind: "date";
       readonly column: number;
       readonly stored: string;
       readonly read: boolean;
+      readonly partial: boolean;
     };
 
 export interface ImportWorkbookRow extends ImportTextRow {

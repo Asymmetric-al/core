@@ -200,10 +200,19 @@ async function mentionsMerges(member: ZipMember): Promise<boolean> {
     Buffer.from(MERGE_WORD, "utf16le").subarray(0, -1),
   ];
 
+  const longest = Math.max(...words.map(({ length }) => length)) - 1;
+  let before = Buffer.alloc(0);
+
   for await (const chunk of contentOf(member)) {
-    if (words.some((word) => chunk.includes(word))) {
+    const places = [Buffer.concat([before, chunk.subarray(0, longest)]), chunk];
+
+    if (words.some((word) => places.some((bytes) => bytes.includes(word)))) {
       return true;
     }
+
+    before = Buffer.concat([before, chunk.subarray(-longest)]).subarray(
+      -longest,
+    );
   }
 
   return false;

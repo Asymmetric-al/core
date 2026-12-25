@@ -92,13 +92,12 @@ export async function readWorkbookSheets(
 
 async function* completeRows(
   { member, merged, tables }: Awaited<ReturnType<typeof openSheet>>,
-  { headerRow, groupBytes }: { headerRow: number; groupBytes: number },
+  groupBytes: number,
   bounds: WorkbookBounds,
   budgets: SheetBudgets,
 ): AsyncGenerator<readonly ImportWorkbookRow[], void> {
   let rows: ImportWorkbookRow[] = [];
   let bytes = 0;
-  let width = 0;
 
   for await (const block of sheetRows(
     member,
@@ -110,20 +109,11 @@ async function* completeRows(
     for (const found of block) {
       budgets.text.take(found.bytes);
 
-      const row = completeRow(
-        found,
-        tables.strings,
-        width,
-        budgets.filledSlots,
-      );
+      const row = completeRow(found, tables.strings, budgets.filledSlots);
 
       bytes += found.bytes;
 
       if (row !== null) {
-        if (row.ordinal === headerRow) {
-          width = row.cells.length;
-        }
-
         rows.push(row);
         bytes += row.cells.length * SLOT_BYTES;
       }
@@ -155,7 +145,7 @@ export async function readFirstWorkbookRows(
 
     for await (const group of completeRows(
       opened,
-      { headerRow: 0, groupBytes: 1 },
+      1,
       bounds,
       createSheetBudgets(bounds),
     )) {
@@ -217,12 +207,7 @@ async function* readGroups(
   const collector = createRowCollector<ImportWorkbookRow>(headerRow, target);
   let formulaCells = 0;
 
-  for await (const rows of completeRows(
-    opened,
-    { headerRow, groupBytes: GROUP_BYTES },
-    bounds,
-    budgets,
-  )) {
+  for await (const rows of completeRows(opened, GROUP_BYTES, bounds, budgets)) {
     formulaCells += countFormulas(rows);
 
     const group = collector.read(

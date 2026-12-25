@@ -5,6 +5,7 @@ export interface Member {
   readonly content: string | Uint8Array;
   readonly stored?: boolean;
   readonly descriptor?: "signed" | "plain";
+  readonly localExtra?: Buffer;
 }
 
 type Field = readonly [offset: number, size: 2 | 4, value: number];
@@ -43,7 +44,7 @@ export function zip(
     const content = Buffer.from(member.content);
     const data = member.stored === true ? content : deflateRawSync(content);
     const packed = Buffer.concat([data, lie.packedTail ?? Buffer.alloc(0)]);
-    const localExtra = lie.localExtra ?? Buffer.alloc(0);
+    const localExtra = lie.localExtra ?? member.localExtra ?? Buffer.alloc(0);
     const directoryExtra = lie.directoryExtra ?? Buffer.alloc(0);
     const follows = member.descriptor !== undefined;
 
