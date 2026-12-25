@@ -80,8 +80,10 @@ function runWorkspace(root, workspace, env, passthrough, ranFile) {
       process.execPath,
       [
         path.join(root, "node_modules/vitest/vitest.mjs"),
-        ...oracleVitestArguments(passthrough),
-        ...(ranFile === null ? [] : reporterArguments(passthrough)),
+        ...oracleVitestArguments([
+          ...(ranFile === null ? [] : reporterArguments(passthrough)),
+          ...passthrough,
+        ]),
       ],
       {
         cwd: path.join(root, workspace.dir),

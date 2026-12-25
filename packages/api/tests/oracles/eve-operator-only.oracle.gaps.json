@@ -10,7 +10,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a thrown value that is not an object (a string, a number, null or undefined) takes this branch, and this change decides whether the wrapper rethrows that value or answers 500; no history of the law throws one, since every refusal and fault in the law's histories is an Error or a response.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown primitive (%s) with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:return-undefined:return false ;",
@@ -21,7 +21,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a thrown value that is not an object takes this branch, and no history of the law throws one; its one caller tests the result for truthiness, so undefined acts as false there.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown primitive (%s) with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:bool-flip:return false ;",
@@ -32,7 +32,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a thrown value that is not an object (a string, a number, null or undefined) takes this branch, and this change decides whether the wrapper rethrows that value or answers 500; no history of the law throws one, since every refusal and fault in the law's histories is an Error or a response.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown primitive (%s) with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:if-false:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",

@@ -241,10 +241,10 @@ ${ending};
         "run",
         "--config",
         "vitest.oracle.config.mjs",
-        "--bail",
-        "1",
         "--reporter=default",
         `--reporter=${path.join(repositoryRoot, "scripts/oracles/lib/ran-reporter.mjs")}`,
+        "--bail",
+        "1",
       ]);
     },
   );
@@ -314,6 +314,7 @@ process.exit(failed);
     [["--test-name-pattern", "misspelled"], 1],
     [["--t=misspelled"], 1],
     [["-t", "exact", "--reporter=json", "--outputFile=own.json"], 0],
+    [["-t", "exact", "--", "ignored"], 0],
   ])(
     "reads the end of a real Vitest run with %j as %i",
     async (filter, answer) => {
@@ -336,7 +337,7 @@ process.exit(failed);
       );
 
       await expect(
-        main(["packages/a", "--", ...filter, "--no-fsModuleCache"], {
+        main(["packages/a", "--", "--no-fsModuleCache", ...filter], {
           root,
           env: { ...process.env },
         }),
