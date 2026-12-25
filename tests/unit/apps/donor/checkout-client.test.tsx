@@ -3791,12 +3791,18 @@ describe("AL-2681 part C item 56: the fee choice end to end, from the hand-off l
   it("the fee choice names an estimated cost and never promises that the full gift arrives (ADR-0118, AL-2988)", async () => {
     render(<CheckoutPageClient {...props()} />);
 
-    const { textContent } = await screen.findByText(/^Add the card fee/);
+    const box = await screen.findByRole("checkbox", {
+      name: /^Add the card fee/,
+    });
 
-    expect(textContent).toMatch(/estimated processing cost/);
-    expect(textContent).not.toMatch(
-      /\b(?:full|whole|entire|all|every)\b|100 ?%|\b(?:reach|arrive)/i,
-    );
+    expect(
+      screen.getByRole("checkbox", { name: /estimated processing cost/ }),
+    ).toBe(box);
+    expect(
+      screen.queryAllByRole("checkbox", {
+        name: /\b(?:full|whole|entire|all|every)\b|100 ?%|\b(?:reach|arrive)/i,
+      }),
+    ).not.toContain(box);
   });
 });
 
