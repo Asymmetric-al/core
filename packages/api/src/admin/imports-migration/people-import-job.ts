@@ -192,10 +192,10 @@ export function createPeopleImportJob({
     return refusedFor(code);
   };
 
-  const startWaiting = async (
+  const whyNotStarted = async (
     checked: Checked,
     ports: NonNullable<typeof owners>,
-  ): Promise<Boundary> => {
+  ): Promise<Boundary | undefined> => {
     const [ref, client] = checked;
 
     const code = await step(checked, async () => {
@@ -224,7 +224,7 @@ export function createPeopleImportJob({
     );
 
     if (answer === "started") {
-      return { proceed: true };
+      return undefined;
     }
 
     if (answer === "not_switched_on" || answer === "other_import_running") {
@@ -279,7 +279,7 @@ export function createPeopleImportJob({
       }
 
       return boundary.proceed && isWaiting
-        ? await startWaiting(checked, owners)
+        ? ((await whyNotStarted(checked, owners)) ?? boundary)
         : boundary;
     },
 
