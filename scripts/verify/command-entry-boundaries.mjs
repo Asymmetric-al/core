@@ -536,6 +536,10 @@ const reviewedRecurringDonorDigests = Object.freeze({
     "8d4a81e68327c09228557613cdf14657b5a00ba41be9b5b1a6af2d1f2152031b",
   "tenant_guard.prepare_recurring_pm_setup(p_tenant uuid, p_group uuid, p_rev integer)":
     "3b1e2b3ed9b2e19336203f85079b2757423913135d127c70153561b70dd08631",
+  "tenant_guard.redeem_recurring_proof(p_tenant_id uuid, p_token text, p_selector text, p_landing_digest bytea)":
+    "22ed3477d59a0a1861c55fa748c0781dc6de6641fc5d659deeb0d5d270b74f17",
+  "tenant_guard.request_recurring_proof(p_tenant uuid, p_group uuid)":
+    "26fd626a3b8e514d09e03408c5296f0275306a738eca4b6cb9432993e18bd33b",
   "tenant_guard.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)":
     "2532ef3c333d13655a4b20981c4fb1063665fc1a138d336b3fb0164f2ce544c2",
   "tenant_guard.skip_recurring_gift(p_tenant uuid, p_group uuid, p_date date, p_rev integer, p_key text)":
