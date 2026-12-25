@@ -632,7 +632,7 @@ describe.skipIf(!ADMIN_URL)(
         revision: 2,
       });
       await expect(rowOf(late.p_upload_id)).resolves.toMatchObject({
-        state: "receiving",
+        state: "cancelled",
       });
       await expect(
         ask(member, "start_data_import_upload", startArgs(importId)),
@@ -945,6 +945,85 @@ describe.skipIf(!ADMIN_URL)(
         row_count: before.row_count,
         header_reads: null,
       });
+    });
+
+    it.each(["is confirmed", "takes another file"])(
+      "forgets the name of a file that somebody stopped sending when the import %s",
+      async (change) => {
+        const { world, member } = await opened();
+        const s = stage(world);
+        const record = await toReview(s);
+        const colleague = await addMember(db, world.A, { admin: true });
+
+        const left = await startIn(ask, colleague, record.id, {
+          p_expected_revision: record.revision,
+          p_file_name: "Gift list of John Smith.csv",
+        });
+
+        const parts = partArgs(left, 0, 4);
+        await ask(colleague, "record_data_import_upload_part", parts);
+        const before = await rowOf(left.p_upload_id);
+        expect(before).toMatchObject({ state: "receiving" });
+
+        await expect(
+          change === "is confirmed"
+            ? ask(member, "confirm_data_import", {
+                p_operation_id: randomUUID(),
+                p_import_id: record.id,
+                p_plan_revision: 1,
+              })
+            : finishedIn(ask, member, record.id, {
+                p_expected_revision: record.revision,
+              }).then(({ finished }) => finished),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+
+        await expect(rowOf(left.p_upload_id)).resolves.toEqual({
+          ...before,
+          state: "cancelled",
+          file_name: null,
+        });
+        await expect(
+          ask(
+            colleague,
+            "record_data_import_upload_part",
+            partArgs(left, 4, 10),
+          ),
+        ).resolves.toEqual({ outcome: "changed_elsewhere" });
+      },
+    );
+
+    it("tells everything about an upload except what was found below each row", async () => {
+      const { member, importId } = await opened();
+
+      const { upload } = await ask(
+        member,
+        "start_data_import_upload",
+        startArgs(importId),
+      );
+
+      const { header_reads: found, ...told } = await rowOf(upload?.id);
+
+      expect(found).toBeNull();
+      expect(Object.keys(upload ?? {}).toSorted()).toEqual(
+        Object.keys(told).toSorted(),
+      );
+    });
+
+    it("takes no operation again whose import was deleted", async () => {
+      const { member, importId } = await opened();
+      const args = startArgs(importId);
+      const first = await ask(member, "start_data_import_upload", args);
+
+      await db.query(`update ${UPLOADS} set import_id = null where id = $1`, [
+        first.upload?.id,
+      ]);
+
+      await expect(
+        ask(member, "start_data_import_upload", {
+          ...args,
+          p_import_id: await newImport(ask, member),
+        }),
+      ).resolves.toEqual({ outcome: "22023 operation_id_is_used" });
     });
 
     it("keeps which bytes custody holds when a draft is swept, and nothing of what they say", async () => {
@@ -1669,7 +1748,7 @@ describe.skipIf(!ADMIN_URL)("#2558 two at the same moment", () => {
     await expect(finishAlone(second, two)).resolves.toEqual({
       outcome: "changed_elsewhere",
     });
-    await expect(stateOf(two.p_upload_id)).resolves.toBe("receiving");
+    await expect(stateOf(two.p_upload_id)).resolves.toBe("cancelled");
   });
 
   it("stores no verdict for a file that was just replaced", async () => {

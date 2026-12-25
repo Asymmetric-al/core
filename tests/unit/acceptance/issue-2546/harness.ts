@@ -188,6 +188,9 @@ select jsonb_build_object(
     'triggers', coalesce((select jsonb_agg(jsonb_build_object(
         'function', n.nspname || '.' || f.proname, 'type', g.tgtype,
         'always', g.tgenabled = 'A', 'narrowed', g.tgattr::text <> '' or g.tgqual is not null,
+        'moved', g.tgattr::text = '' and pg_get_triggerdef(g.oid) like format(
+          '%% FOR EACH ROW WHEN ((old.%1$I IS DISTINCT FROM new.%1$I)) EXECUTE FUNCTION %%',
+          split_part(encode(g.tgargs, 'escape'), '\\000', 1)),
         'args', to_jsonb(string_to_array(encode(g.tgargs, 'escape'), '\\000'))))
       from pg_trigger g join pg_proc f on f.oid = g.tgfoid
       join pg_namespace n on n.oid = f.pronamespace
@@ -247,6 +250,7 @@ const tableSchema = z.object({
       type: z.number(),
       always: z.boolean(),
       narrowed: z.boolean(),
+      moved: z.boolean(),
       args: z.array(z.string()),
     }),
   ),
@@ -403,7 +407,7 @@ function stateGuardProblems(table: Table, declared?: string): string[] {
     if (
       guard.type !== TRIGGER.afterUpdateRow ||
       !guard.always ||
-      guard.narrowed
+      (guard.narrowed && !guard.moved)
     ) {
       problems.push(`the guard on ${name} does not run after every update`);
     }

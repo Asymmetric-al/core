@@ -78,6 +78,15 @@ const stateGuard = (name: string, rule = STATE_RULE) => `
     for each row execute function ${STATE_GUARD}('status', '${rule}');
   alter table ${table(name)} enable always trigger state_guard;`;
 
+const guardedOnly = (name: string, when: string, event = "update") => `
+  drop trigger state_guard on ${table(name)};
+  create trigger state_guard after ${event} on ${table(name)}
+    for each row when (${when})
+    execute function ${STATE_GUARD}('status', '${STATE_RULE}');
+  alter table ${table(name)} enable always trigger state_guard;`;
+
+const MOVED = "old.status is distinct from new.status";
+
 const tenantTable = (name: string, extra = "") => `
   create table ${table(name)} (
     tenant_id uuid not null references public.tenants (id) on delete restrict,
@@ -578,6 +587,16 @@ const BROKEN: readonly (readonly [string, string, string])[] = [
     `alter table ${table("fx_guard_off")} disable trigger state_guard;`,
     "the guard on status does not run after every update",
   ],
+  ...[
+    ["guard_other_column", "old.parent_id is distinct from new.parent_id"],
+    ["guard_less", `${MOVED} and new.status <> 'done'`],
+    ["guard_one_value", "new.status = 'done'"],
+    ["guard_of_column", MOVED, "update of parent_id"],
+  ].map(([name = "", when = "", event]): [string, string, string] => [
+    name,
+    guardedOnly(`fx_${name}`, when, event),
+    "the guard on status does not run after every update",
+  ]),
   [
     "guard_differs",
     `alter table ${table("fx_guard_differs")} add constraint wider check (status <> 'held');`,
@@ -599,6 +618,7 @@ const HIDDEN = `${PHASE_30_TABLE_PREFIX}fx_hidden`;
 
 const FIXTURES = [
   tenantTable("fx_good"),
+  tenantTable("fx_moved", guardedOnly("fx_moved", MOVED)),
   tenantTable(
     "fx_child",
     `alter table ${table("fx_child")} add foreign key (tenant_id, environment, parent_id) references ${table("fx_good")} (tenant_id, environment, id);`,
@@ -779,7 +799,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       ).toEqual([]);
     }, 120_000);
 
-    it.each(["fx_good", "fx_child", "fx_global"])(
+    it.each(["fx_good", "fx_moved", "fx_child", "fx_global"])(
       "%s passes every check",
       (name) => {
         expect(problemsOf(`${PHASE_30_TABLE_PREFIX}${name}`)).toBe("");

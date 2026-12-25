@@ -14,7 +14,10 @@
 -- for each row that may name them, and header_reads keeps one answer for each such row. A row
 -- without an answer was not judged; that never means that nothing was found. Only
 -- read_data_import_header gives an answer out, one row at a time, because the page asks for the
--- file again and again.
+-- file again and again. The answers of a very wide file take tens of megabytes. Every other
+-- answer names its columns, so that nothing unpacks them. public.finish_import_file_read sets
+-- its own statement_timeout, which PostgREST applies to the request in place of the 8 s it has
+-- otherwise.
 --
 -- The bytes of a file never change. A new file is a new row with a new ID. A part is taken only
 -- while the session receives. When it ends, the size, the digest and the generation are fixed,
@@ -30,7 +33,8 @@
 -- The row outlives its import. It is the only place that says which bytes custody still holds,
 -- so the sweep of a draft (AL-2555) empties import_id and deletes no upload. The guard then takes
 -- away what came out of the file. A trigger of the import does the same when the import takes
--- another file and when it is confirmed.
+-- another file and when it is confirmed. An upload that was still being sent then ends too, and
+-- its name goes.
 --
 -- A finished upload becomes the file of the import through tenant_guard.record_data_import_file,
 -- in the same transaction as the request that has the file read. That function decides whether
@@ -200,7 +204,9 @@ ALTER TABLE public.imports_migration_uploads
   ENABLE ALWAYS TRIGGER imports_migration_uploads_guard;
 CREATE TRIGGER imports_migration_uploads_forward_only
   AFTER UPDATE ON public.imports_migration_uploads
-  FOR EACH ROW EXECUTE FUNCTION private.imports_migration_forward_only(
+  FOR EACH ROW
+  WHEN (OLD.state IS DISTINCT FROM NEW.state)
+  EXECUTE FUNCTION private.imports_migration_forward_only(
     'state',
     '{"states": ["receiving", "cancelled", "waiting", "clean", "refused", "infected"], "forward": ["receiving>cancelled", "receiving>waiting", "waiting>clean", "waiting>refused", "waiting>infected"], "terminal": ["cancelled", "clean", "refused", "infected"]}');
 ALTER TABLE public.imports_migration_uploads
@@ -221,12 +227,14 @@ AS $$
 BEGIN
   UPDATE public.imports_migration_uploads AS u
      SET samples = NULL,
-         header_reads = NULL
+         header_reads = NULL,
+         state = CASE u.state WHEN 'receiving' THEN 'cancelled' ELSE u.state END,
+         file_name = CASE u.state WHEN 'receiving' THEN NULL ELSE u.file_name END
    WHERE u.tenant_id = NEW.tenant_id
      AND u.environment = NEW.environment
      AND u.import_id = NEW.id
      AND (NEW.confirmed_at IS NOT NULL OR u.id IS DISTINCT FROM NEW.file_id)
-     AND pg_catalog.num_nonnulls(u.samples, u.header_reads) > 0;
+     AND (u.state = 'receiving' OR pg_catalog.num_nonnulls(u.samples, u.header_reads) > 0);
 
   RETURN NULL;
 END;
@@ -265,6 +273,39 @@ SELECT 'imports_migration_uploads', field_key, surface, false, false, false,
   ]) AS field (field_key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
+
+-- What a caller may know about an upload. The findings below each row that may name the columns
+-- can take many megabytes, so they are left out here and read by one function only.
+CREATE FUNCTION tenant_guard.describe_import_upload(
+  p_tenant_id uuid,
+  p_upload_id uuid
+)
+RETURNS jsonb
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.to_jsonb(described)
+    FROM (
+    SELECT u.tenant_id, u.environment, u.id, u.import_id, u.operation_id,
+           u.import_revision, u.started_by, u.started_at, u.state, u.file_name,
+           u.file_type, u.file_bytes, u.received_bytes, u.profile_id, u.profile_version,
+           u.file_sha256, u.generation, u.finished_at, u.read_revision, u.read_operation_id,
+           u.read_for, u.read_actor_id, u.read_assignment_id, u.read_stopped, u.separator,
+           u.text_encoding, u.encoding_confirmed, u.row_count, u.column_ends, u.samples,
+           u.retention_class
+      FROM public.imports_migration_uploads AS u
+     WHERE u.tenant_id = p_tenant_id
+       AND u.environment = private.imports_environment()
+       AND u.id = p_upload_id
+  ) AS described;
+$$;
+
+ALTER FUNCTION tenant_guard.describe_import_upload(uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.describe_import_upload(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.describe_import_upload(uuid, uuid) TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.hold_import_upload(
   p_tenant_id uuid,
@@ -329,6 +370,9 @@ BEGIN
       outcome := 'not_found';
       RETURN;
     END IF;
+
+    -- A returned row unpacks every value in it, and no caller needs the findings.
+    upload.header_reads := NULL;
   END IF;
 
   outcome := 'held';
@@ -438,6 +482,9 @@ BEGIN
      AND u.id = v_request.subject_id::uuid
      FOR UPDATE OF u;
 
+  -- A returned row unpacks every value in it, and no caller needs the findings.
+  upload.header_reads := NULL;
+
   outcome := CASE
     WHEN (v_import.file_id = upload.id
           AND v_import.confirmed_at IS NULL
@@ -511,13 +558,13 @@ BEGIN
      AND u.operation_id = p_operation_id;
 
   IF FOUND THEN
-    IF v_upload.import_id <> v_import.id OR v_upload.started_by <> v_ctx.actor_id
+    IF v_upload.import_id IS DISTINCT FROM v_import.id OR v_upload.started_by <> v_ctx.actor_id
        OR (v_upload.file_type, v_upload.file_bytes) IS DISTINCT FROM (p_file_type, p_file_bytes) THEN
       RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
     END IF;
 
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'upload', pg_catalog.to_jsonb(v_upload) - 'header_reads');
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id));
   END IF;
 
   IF v_import.revision IS DISTINCT FROM p_expected_revision
@@ -536,7 +583,7 @@ BEGIN
   RETURNING * INTO v_upload;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', pg_catalog.to_jsonb(v_upload) - 'header_reads');
+    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id));
 END;
 $$;
 
@@ -591,7 +638,7 @@ BEGIN
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', pg_catalog.to_jsonb(v_upload) - 'header_reads');
+    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id));
 END;
 $$;
 
@@ -651,7 +698,7 @@ BEGIN
        AND r.status = 'pending';
 
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'upload', pg_catalog.to_jsonb(v_upload) - 'header_reads',
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id),
       'request_id', v_request_id);
   END IF;
 
@@ -696,7 +743,7 @@ BEGIN
   RETURNING id INTO v_request_id;
 
   RETURN v_saved || pg_catalog.jsonb_build_object(
-    'upload', pg_catalog.to_jsonb(v_upload) - 'header_reads', 'request_id', v_request_id);
+    'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id), 'request_id', v_request_id);
 END;
 $$;
 
@@ -746,7 +793,7 @@ BEGIN
   RETURNING u.* INTO v_upload;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', pg_catalog.to_jsonb(v_upload) - 'header_reads');
+    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id));
 END;
 $$;
 
@@ -793,7 +840,7 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'tenant_id', v_import.tenant_id,
-    'file', CASE WHEN FOUND THEN pg_catalog.to_jsonb(v_upload) - 'header_reads' END,
+    'file', tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id),
     'reading', EXISTS (
       SELECT FROM public.workflow_dispatch_requests AS r
        WHERE r.tenant_id = v_upload.tenant_id
@@ -906,7 +953,7 @@ BEGIN
        AND r.status = 'pending';
 
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'upload', pg_catalog.to_jsonb(v_upload) - 'header_reads',
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id),
       'request_id', v_request_id);
   END IF;
 
@@ -965,7 +1012,7 @@ BEGIN
   RETURNING id INTO v_request_id;
 
   RETURN v_saved || pg_catalog.jsonb_build_object(
-    'upload', pg_catalog.to_jsonb(v_upload) - 'header_reads', 'request_id', v_request_id);
+    'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id), 'request_id', v_request_id);
 END;
 $$;
 
@@ -1018,7 +1065,7 @@ BEGIN
   RETURNING u.* INTO v_upload;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', pg_catalog.to_jsonb(v_upload) - 'header_reads');
+    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id));
 END;
 $$;
 
@@ -1068,7 +1115,7 @@ BEGIN
     'outcome', CASE WHEN v_upload.id IS NULL THEN 'not_found' ELSE 'found' END,
     'tenant_id', p_tenant_id,
     'acting_profile_id', v_upload.read_for,
-    'file', pg_catalog.to_jsonb(v_upload) - 'header_reads');
+    'file', tenant_guard.describe_import_upload(p_tenant_id, v_upload.id));
 END;
 $$;
 
@@ -1456,6 +1503,7 @@ LANGUAGE plpgsql
 VOLATILE
 SECURITY INVOKER
 SET search_path = ''
+SET statement_timeout = '60s'
 AS $$
 DECLARE
   v_tenant uuid;

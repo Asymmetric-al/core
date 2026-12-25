@@ -44,6 +44,7 @@ DROP FUNCTION tenant_guard.stop_import_file_read(uuid, uuid, text);
 RESET ROLE;
 DROP FUNCTION tenant_guard.hold_import_file(uuid, uuid, bigint, boolean);
 DROP FUNCTION tenant_guard.hold_import_upload(uuid, uuid, uuid, uuid);
+DROP FUNCTION tenant_guard.describe_import_upload(uuid, uuid);
 DROP TRIGGER imports_migration_imports_forget_file_content ON public.imports_migration_imports;
 DROP FUNCTION private.forget_imports_migration_file_content();
 DROP TABLE public.imports_migration_uploads;

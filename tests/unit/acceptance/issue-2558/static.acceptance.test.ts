@@ -77,6 +77,18 @@ describe("#2558 migration and CI", () => {
     expect(sql).not.toMatch(/CREATE OR REPLACE|DROP FUNCTION/);
   });
 
+  it("compares the states of an upload only when its state changes, and gives a wide file time to be stored", () => {
+    const sql = readFileSync(`supabase/migrations/${NAME}`, "utf-8");
+
+    expect(sql).toMatch(
+      /CREATE TRIGGER imports_migration_uploads_forward_only\s+AFTER UPDATE ON public\.imports_migration_uploads\s+FOR EACH ROW\s+WHEN \(OLD\.state IS DISTINCT FROM NEW\.state\)/u,
+    );
+    expect(sql).toMatch(
+      /CREATE FUNCTION public\.finish_import_file_read\([^$]+SET statement_timeout = '60s'\s+AS \$\$/u,
+    );
+    expect(sql).not.toMatch(/to_jsonb\(v?_?upload/u);
+  });
+
   it("runs the real-database suites in the integration job", () => {
     expect.hasAssertions();
     expectRealstackStep("Verify tenant isolation (real stack)", [

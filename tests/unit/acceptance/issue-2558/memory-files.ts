@@ -213,7 +213,15 @@ export function memoryFiles(
 
     for (const other of files) {
       if (other.import_id === file.import_id) {
-        Object.assign(other, { samples: null, header_reads: null });
+        Object.assign(other, {
+          samples: null,
+          header_reads: null,
+          ...(other !== file &&
+            other.state === "receiving" && {
+              state: "cancelled",
+              file_name: null,
+            }),
+        });
       }
     }
 

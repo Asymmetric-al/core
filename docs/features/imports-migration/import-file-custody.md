@@ -51,6 +51,9 @@ that ministry.
   name an import, and nothing that came out of the file is left in them: no name,
   no example and no column heading. An upload that was still being sent is ended,
   and its page says that the import can't be found.
+- When an import takes another file or is confirmed, an upload that somebody left
+  unfinished is ended too, and its name is removed. The row stays, because custody
+  may still hold the parts that arrived.
 - Before Confirm, each step asks custody for the verdict. A file that custody no
   longer has is `refused`, and the page says that it didn't pass the safety check
   and asks for another file.
