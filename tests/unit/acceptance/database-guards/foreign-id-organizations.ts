@@ -1953,9 +1953,14 @@ async function seedOrganization(
   );
   await db.query(
     `INSERT INTO public.funds
-       (tenant_id, legal_entity_id, name, fund_kind, public_visibility)
-     VALUES ($1, $2, $3, 'organization', 'hidden')`,
-    [side.tenant, side.entity, `${marker} Withheld wells`],
+       (tenant_id, legal_entity_id, name, fund_code, fund_kind, public_visibility)
+     VALUES ($1, $2, $3, $4, 'organization', 'hidden')`,
+    [
+      side.tenant,
+      side.entity,
+      `${marker} Withheld wells`,
+      `${marker.toLowerCase()}-withheld`,
+    ],
   );
 
   const refusedRows = new Map<string, string>();
