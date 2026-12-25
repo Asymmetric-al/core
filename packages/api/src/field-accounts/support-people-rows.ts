@@ -15,7 +15,7 @@ export const supportPeopleRow = z
     outcome: z.literal("found"),
     people: z.array(
       z.object({
-        person_id: z.string(),
+        subject_id: z.string(),
         worker_id: z.string().nullable(),
         name: z.string(),
         associations: z.array(
@@ -36,7 +36,7 @@ export const supportPeopleRow = z
   })
   .transform((row) => ({
     people: row.people.map((person) => ({
-      personId: person.person_id,
+      personId: person.subject_id,
       workerId: person.worker_id,
       name: person.name,
       associations: person.associations.map((association) => ({

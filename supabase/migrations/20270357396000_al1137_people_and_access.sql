@@ -107,7 +107,7 @@ CREATE TRIGGER import_person_touch_party_id
 COMMENT ON TABLE private.field_support_participants IS
   'That one Party is associated with one Support Assignment, from starts_at on. It gives no access, responsibility, notice or money (AL-1137).';
 
-CREATE INDEX field_support_participants_person_idx
+CREATE INDEX field_support_participants_support_party_idx
   ON private.field_support_participants (tenant_id, support_assignment_id, party_id);
 CREATE INDEX field_support_participants_party_idx
   ON private.field_support_participants (tenant_id, party_id);
@@ -397,7 +397,7 @@ BEGIN
   END IF;
 
   WITH fact AS (
-    SELECT p.party_id AS person_id, p.party_id, p.recorded_at AS since
+    SELECT p.party_id AS subject_id, p.party_id, p.recorded_at AS since
       FROM private.field_support_participants AS p
      WHERE p.tenant_id = v_ctx.tenant_id
        AND p.support_assignment_id = p_support_id
@@ -415,25 +415,25 @@ BEGIN
        AND g.withdrawn_at IS NULL
   ),
   person AS (
-    SELECT f.person_id, f.party_id, pg_catalog.min(f.since) AS since
+    SELECT f.subject_id, f.party_id, pg_catalog.min(f.since) AS since
       FROM fact AS f
-     GROUP BY f.person_id, f.party_id
+     GROUP BY f.subject_id, f.party_id
   ),
   page AS (
     SELECT person.*
       FROM person
      WHERE p_before IS NULL
-        OR (person.since, person.person_id) < (
-          SELECT b.since, b.person_id FROM person AS b WHERE b.person_id = p_before
+        OR (person.since, person.subject_id) < (
+          SELECT b.since, b.subject_id FROM person AS b WHERE b.subject_id = p_before
         )
-     ORDER BY person.since DESC, person.person_id DESC
+     ORDER BY person.since DESC, person.subject_id DESC
      LIMIT 51
   )
-  SELECT (SELECT person.since FROM person WHERE person.person_id = p_before),
+  SELECT (SELECT person.since FROM person WHERE person.subject_id = p_before),
          COALESCE(
            pg_catalog.jsonb_agg(
              pg_catalog.jsonb_build_object(
-               'person_id', page.person_id,
+               'subject_id', page.subject_id,
                'worker_id', worker.id,
                'name', CASE
                  WHEN pa.security_level IN ('standard', 'sensitive')
@@ -480,10 +480,10 @@ BEGIN
                   WHERE g.tenant_id = v_ctx.tenant_id
                     AND g.support_assignment_id = p_support_id
                     AND g.withdrawn_at IS NULL
-                    AND COALESCE(al.party_id, g.membership_id) = page.person_id
+                    AND COALESCE(al.party_id, g.membership_id) = page.subject_id
                )
              )
-             ORDER BY page.since DESC, page.person_id DESC
+             ORDER BY page.since DESC, page.subject_id DESC
            ),
            '[]'::JSONB
          )
