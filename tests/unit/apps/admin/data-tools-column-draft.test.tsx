@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
+
 import {
   act,
   cleanup,
@@ -410,6 +412,17 @@ describe("#2559 unsaved choices on the Columns step", () => {
 });
 
 describe("#2559 Hide values while somebody chooses", () => {
+  it("finds the same steps on the page after the switch", () => {
+    const source = readFileSync(
+      "apps/admin/app/(app)/granted/data-tools/imports/[importId]/page.tsx",
+      "utf-8",
+    );
+
+    expect(source.match(/<ImportSteps[^>]*>/)?.[0]).toBe(
+      "<ImportSteps importId={found.id} hidden={hidden} />",
+    );
+  });
+
   it("shows no value for even one request, and gives the choices back", async () => {
     const { hide } = await open(importAt(3));
     await edit();
