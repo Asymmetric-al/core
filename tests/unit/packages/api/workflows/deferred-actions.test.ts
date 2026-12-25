@@ -111,7 +111,7 @@ describe("the list of deferred actions", () => {
     ...functions.flatMap(actionsOfFunction),
     ...eventNames.flatMap(actionsOfEvent),
     ...readdirSync(EVE_SCHEDULES).map(
-      (file) => `eve/${path.basename(file, ".ts")}`,
+      (file) => `${EVE_SCHEDULES}/${path.basename(file, ".ts")}`,
     ),
     "site-publish",
   ];

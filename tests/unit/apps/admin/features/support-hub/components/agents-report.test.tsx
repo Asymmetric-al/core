@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -50,7 +56,7 @@ const conversation: SupportConversation = {
   updatedAt: "2026-04-15T08:00:00.000Z",
 };
 
-function mountReport() {
+function mountReport(extra = "") {
   const { client, wrapper, fetchSupport } = supportQueries();
   onTestFinished(() => expect(fetchSupport).not.toHaveBeenCalled());
 
@@ -83,12 +89,19 @@ function mountReport() {
   client.setQueryData(keys.businessHours, []);
   client.setQueryData(keys.teams, []);
 
-  return render(
-    <NuqsTestingAdapter searchParams="?from=2026-04-01&to=2026-04-30">
+  const updated = vi.fn<(next: { searchParams: URLSearchParams }) => void>();
+  render(
+    <NuqsTestingAdapter
+      searchParams={`?from=2026-04-01&to=2026-04-30${extra}`}
+      onUrlUpdate={updated}
+      hasMemory
+    >
       <AgentsReport />
     </NuqsTestingAdapter>,
     { wrapper },
   );
+
+  return updated;
 }
 
 beforeEach(() => {
@@ -118,6 +131,21 @@ afterEach(() => {
 });
 
 describe("Agents report", () => {
+  it("clears a hidden agent scope without losing the linked date range", async () => {
+    const updated = mountReport("&scopeKind=agent&scopeId=agent-1");
+
+    const chart = screen.getByRole("figure", {
+      name: "Conversations per agent",
+    });
+
+    expect(chart.textContent).toContain("Alex Moore: 2");
+    expect(screen.getByText("4 conversations have no agent yet")).toBeTruthy();
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce());
+    expect(updated.mock.calls[0]?.[0].searchParams.toString()).toBe(
+      "from=2026-04-01&to=2026-04-30",
+    );
+  });
+
   it("offers only the filters the agent mix applies: no Group by, no Business hours", () => {
     // The agent mix counts conversations in the window per agent: it has no
     // periods to group and no message times to clip to business hours.

@@ -3,7 +3,7 @@ import type {
   DateFormat,
   FoundRows,
   IdentifierHeader,
-  NameAbove,
+  RefusedColumn,
 } from "@asym/lib/import/cells";
 
 import type {
@@ -11,7 +11,12 @@ import type {
   MatchReason,
   PersonRefusal,
 } from "./import-owners";
-import type { ImportKind, ImportStatus, ProblemCode } from "./import-records";
+import type {
+  ImportKind,
+  ImportStatus,
+  Problem,
+  ProblemCode,
+} from "./import-records";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 
 export const KIND_WORDS: Readonly<Record<ImportKind, string>> = {
@@ -31,8 +36,16 @@ export const IMPORT_WORDS = {
   sameName: "Same name",
   needsFixing: "Needs fixing",
   canLeave: "You can leave this page.",
+  rowsDeleted: "The rows of this import are no longer stored. The counts stay.",
   added: "Added",
 } as const;
+
+const movedNextStep = (step: string) =>
+  `${step}, or put text that holds a separator in quotation marks.`;
+
+const MOVED_NEXT_STEP = movedNextStep(
+  "Take the protected column out of your file",
+);
 
 export const PROBLEM_WORDS: Readonly<
   Record<ProblemCode, { readonly happened: string; readonly nextStep: string }>
@@ -57,10 +70,19 @@ export const PROBLEM_WORDS: Readonly<
     happened: "The day of this date depends on its time zone.",
     nextStep: "Write only the date in your file.",
   },
-  shifted_row: {
-    happened: "This row has more or fewer values than the other rows.",
+  decimal_id: {
+    happened:
+      "A spreadsheet program saved these IDs as decimal numbers, like 1001.0.",
     nextStep:
-      "Take the protected column out of your file and choose the file again.",
+      "Format this column as text in the original file before you save it.",
+  },
+  shifted_row: {
+    happened: "This row has more or fewer cells than the row of names.",
+    nextStep: MOVED_NEXT_STEP,
+  },
+  number_for_word: {
+    happened: "A number stands where words should be.",
+    nextStep: MOVED_NEXT_STEP,
   },
   malformed_quote: {
     happened: "A quotation mark in this row is out of place.",
@@ -80,6 +102,11 @@ export const PROBLEM_WORDS: Readonly<
   },
   scientific_id: {
     happened: "A spreadsheet program shortened this ID, like 1.23E+05.",
+    nextStep:
+      "Format this column as text in the original file before you save it.",
+  },
+  scientific_number: {
+    happened: "A spreadsheet program shortened this number, like 1.23E+05.",
     nextStep:
       "Format this column as text in the original file before you save it.",
   },
@@ -233,7 +260,7 @@ export const FILE_WORDS = {
   hiddenName: "File name hidden",
   checking: "We're checking your file. This page will show it soon.",
   nameRow: "Which row names your columns?",
-  nameRowNote: "Rows above it are left out.",
+  nameRowNote: "Rows above it are left out. Long numbers are hidden here.",
   chooseRow: "Choose the row that names your columns.",
   separator: "What separates the values?",
   separatorUnknown: "We couldn't tell what separates the values in this file.",
@@ -243,7 +270,6 @@ export const FILE_WORDS = {
   takeRow: "Use this row",
   noRows: "This file has no rows to add.",
   noRowsNextStep: "Choose another file.",
-  notShown: "Not shown",
   idsToRepair: "IDs that need fixing",
 } as const;
 
@@ -380,6 +406,7 @@ const IDENTIFIER_WORDS: Readonly<Record<IdentifierHeader, string>> = {
 
 export const REPAIR_WORDS = {
   scientific: PROBLEM_WORDS.scientific_id.nextStep,
+  decimal: PROBLEM_WORDS.decimal_id.nextStep,
   lostZeros: PROBLEM_WORDS.lost_zeros.nextStep,
 } as const;
 
@@ -414,6 +441,9 @@ const whole = (count: number) => count.toLocaleString("en-US");
 
 export const fieldUse = (field: string): string => `Use as ${field}`;
 
+const cellsIn = (count: number) =>
+  `${whole(count)} ${count === 1 ? "cell" : "cells"}`;
+
 const inWords = new Intl.ListFormat("en-US");
 
 const namedRows = ({ count, rows }: FoundRows): string => {
@@ -428,10 +458,84 @@ export interface Advice {
   readonly nextStep: string;
 }
 
-export const refusedColumn = (identifier: IdentifierHeader): Advice => ({
-  happened: `This column's name says it holds ${IDENTIFIER_WORDS[identifier]}.`,
-  nextStep: "Leave it out: Asym never takes these.",
-});
+const REFUSED_WORDS: Readonly<
+  Record<RefusedColumn["because"], (numbers: string) => Advice>
+> = {
+  name: (numbers) => ({
+    happened: `This column's name says it holds ${numbers}.`,
+    nextStep: "Leave it out: Asym never takes these.",
+  }),
+  above: (numbers) => ({
+    happened: `A row above says that this column holds ${numbers}.`,
+    nextStep:
+      "Choose that row if it names your columns, or take it out of your file.",
+  }),
+  around: (numbers) => ({
+    happened: `Names near this column say that it holds ${numbers}.`,
+    nextStep:
+      "If it holds something else, give the column another name in your file.",
+  }),
+};
+
+export const refusedColumn = ({ kind, because }: RefusedColumn): Advice =>
+  REFUSED_WORDS[because](IDENTIFIER_WORDS[kind]);
+
+export interface ProtectedColumn {
+  readonly name: string;
+  readonly because: RefusedColumn["because"];
+}
+
+function clearProtected(columns: readonly ProtectedColumn[]): string {
+  const taken = columns.flatMap(({ name, because }) =>
+    because === "name" ? [name] : [],
+  );
+
+  const renamed = columns.flatMap(({ name, because }) => {
+    if (because === "name") {
+      return [];
+    }
+
+    return because === "above" ? [`the heading above ${name}`] : [name];
+  });
+
+  if (taken.length === 0) {
+    return `Rename ${inWords.format(renamed)} in your file`;
+  }
+
+  const takeOut = `Take ${inWords.format(taken)} out of your file`;
+
+  return renamed.length === 0
+    ? takeOut
+    : `${takeOut} and rename ${inWords.format(renamed)}`;
+}
+
+export const isMovedRow = ({ code }: Pick<Problem, "code">): boolean =>
+  code === "shifted_row" || code === "number_for_word";
+
+export const problemWords = (
+  problem: Pick<Problem, "cells" | "code">,
+  label: string,
+  protectedColumns: readonly ProtectedColumn[] = [],
+): Advice => {
+  const { code, cells } = problem;
+  const { happened, nextStep: general } = PROBLEM_WORDS[code];
+
+  const nextStep =
+    isMovedRow(problem) && protectedColumns.length > 0
+      ? movedNextStep(clearProtected(protectedColumns))
+      : general;
+
+  if (cells !== undefined) {
+    return {
+      happened: `This row has ${cellsIn(cells.found)} and the row of names has ${whole(cells.named)}.`,
+      nextStep,
+    };
+  }
+
+  return code === "number_for_word"
+    ? { happened: `A number stands where ${label} should be.`, nextStep }
+    : { happened, nextStep };
+};
 
 const doubtfulNumbers = (kinds: ColumnDoubt["kinds"]): string => {
   if (kinds.length > 1) {
@@ -441,26 +545,21 @@ const doubtfulNumbers = (kinds: ColumnDoubt["kinds"]): string => {
   return kinds.includes("ssn") ? "Social Security" : "card";
 };
 
-const namedAbove = ({ identifier, name }: NameAbove): string =>
-  name === null
-    ? `A row above says this column holds ${IDENTIFIER_WORDS[identifier]}.`
-    : `A row above calls this column "${name}".`;
-
 const doubtfulValues = ({ kinds, ...found }: ColumnDoubt): string =>
   found.count === 1
     ? `${namedRows(found)} holds a value that looks like a ${doubtfulNumbers(kinds)} number.`
     : `${namedRows(found)} hold values that look like ${doubtfulNumbers(kinds)} numbers.`;
 
 export const doubtfulColumn = (doubt: ColumnDoubt): Advice => ({
-  happened: [
-    ...(doubt.above === undefined ? [] : [namedAbove(doubt.above)]),
-    ...(doubt.count === 0 ? [] : [doubtfulValues(doubt)]),
-  ].join(" "),
+  happened: doubtfulValues(doubt),
   nextStep: "Leave this column out unless you know it's something else.",
 });
 
 export const shortenedIds = (found: FoundRows): string =>
   `${namedRows(found)} ${found.count === 1 ? "holds an ID" : "hold IDs"} that a spreadsheet program shortened, like 1.23E+05.`;
+
+export const decimalIds = (found: FoundRows): string =>
+  `${namedRows(found)} ${found.count === 1 ? "holds an ID" : "hold IDs"} saved with decimals, like 1001.0.`;
 
 export const idsWithoutZeros = ({
   length,

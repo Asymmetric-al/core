@@ -2238,7 +2238,11 @@ describe.skipIf(!ADMIN_URL)(
             "bank_statement_imported",
             "bank_statement_withdrawn",
           ]);
-          const text = JSON.stringify(audits);
+
+          const text = JSON.stringify(audits).replaceAll(
+            /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g,
+            "an id",
+          );
 
           for (const secret of [
             "ANNA",

@@ -2,7 +2,6 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PASSWORD_RECOVERY_PATHS } from "../../../packages/auth/password-recovery";
-import { SIGN_UP_CONFIRMATION_CALLBACK_PATH } from "../../../packages/auth/sign-up-confirmation";
 import { withTenantAddress } from "../../../packages/auth/tenant-address";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
@@ -88,7 +87,7 @@ const ACCOUNT_PATHS = [
   PASSWORD_RECOVERY_PATHS.request,
   PASSWORD_RECOVERY_PATHS.callback,
   PASSWORD_RECOVERY_PATHS.reset,
-  SIGN_UP_CONFIRMATION_CALLBACK_PATH,
+  "/auth/callback",
 ];
 
 function request(path: string) {

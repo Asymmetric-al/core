@@ -200,7 +200,8 @@ describe("the repository's Bun after supabase/setup-cli (AL-2671, release 7)", (
       expect.arrayContaining([
         "local-supabase.yml local-supabase",
         "local-supabase.yml local-supabase-auth-mail-a",
-        "local-supabase.yml local-supabase-auth-mail-b",
+        "local-supabase.yml local-supabase-auth-mail-b-1",
+        "local-supabase.yml local-supabase-auth-mail-b-2",
         "qa-smoke-preview-deploy.yml preview-database",
         "release.yml database",
       ]),

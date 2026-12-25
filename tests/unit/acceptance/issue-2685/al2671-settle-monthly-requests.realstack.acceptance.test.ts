@@ -28,6 +28,7 @@ import {
   giftDueIn,
   HELD,
   lastOp,
+  look,
   pausedGift,
   pauseOp,
   prepareSubscriptionEvent,
@@ -57,6 +58,7 @@ import {
   donorStops,
   endAttempts,
   failedPayment,
+  listAttention,
   NOT_PERFORMED,
   readAttention,
   staffStops,
@@ -66,6 +68,9 @@ import {
 
 const MIGRATION =
   "supabase/migrations/20270357364050_al2671_settle_monthly_requests.sql";
+
+const ASK_AGAIN =
+  "supabase/migrations/20270357364340_al2671_follow_ups_ask_again.sql";
 
 const CLOSE_SQL = "SELECT public.close_monthly_follow_up($1,$2,$3,$4,$5) AS r";
 
@@ -436,6 +441,35 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
+    it("lists an older, more urgent follow-up ahead of a hundred newer ones, and says when more are open", () =>
+      inTx(db, async () => {
+        const { who } = await parkedStop();
+        const { id } = await openItem(who);
+
+        const add = async (count: number) => {
+          await db.query(
+            `INSERT INTO public.mission_control_attention_items
+               (tenant_id, dedupe_key, issue_type, urgency, summary, first_seen_at, last_seen_at)
+             SELECT $1, gen_random_uuid()::text, 'statement_failed', 'normal', 'Statement failed',
+                    clock_timestamp(), clock_timestamp()
+               FROM generate_series(1, $2)`,
+            [who.tenant, count],
+          );
+        };
+
+        await add(99);
+        const full = await listAttention(db, who);
+        expect(full.items).toHaveLength(100);
+        expect(full.hasMore).toBe(false);
+
+        await add(1);
+        const more = await listAttention(db, who);
+        expect(more.items).toHaveLength(100);
+        expect(more.hasMore).toBe(true);
+        expect(more.groups[0]).toMatchObject({ urgency: "high", count: 1 });
+        expect(more.items.map((item) => item.id)).toContain(id);
+      }));
+
     describe("settling what staff found at the provider", () => {
       it.each<
         [
@@ -802,7 +836,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("dismissing", () => {
-      it("keeps the reason and the request, and stays dismissed when the same stop fails again", () =>
+      it("keeps the reason and the request, and stays dismissed when the same attempt is reported again", () =>
         inTx(db, async () => {
           const { gift, who, op } = await parkedStop();
           const item = await openItem(who);
@@ -828,8 +862,14 @@ describe.skipIf(!ADMIN_URL)(
             },
           ]);
 
-          await staffStops(db, who, gift, 2);
-          await endAttempts(db, op, UNKNOWN);
+          const { attempts } = readRow(
+            requiredFixture((await money(gift)).requests[0]),
+          );
+
+          await expect(
+            report(db, op, readInteger(attempts), UNKNOWN),
+          ).resolves.toMatchObject({ outcome: "lease_lost" });
+          await invoiceEvent(db, gift, "paid", invoiceFor(gift, gift.next));
           await expect(readAttention(db, who)).resolves.toEqual([]);
         }));
 
@@ -865,6 +905,305 @@ describe.skipIf(!ADMIN_URL)(
               details: { issue_type: "recurring_reconciliation" },
             },
           ]);
+        }));
+    });
+
+    describe("a request that is sent again after its follow-up was dismissed", () => {
+      const ENDINGS: [
+        string,
+        (stop: { gift: Gift; op: string }) => Promise<void>,
+      ][] = [
+        [
+          "gets no answer",
+          async ({ op }) => {
+            await endAttempts(db, op, UNKNOWN);
+          },
+        ],
+        [
+          "is not made",
+          async ({ op }) => {
+            await endAttempts(db, op, NOT_PERFORMED);
+          },
+        ],
+        [
+          "is refused",
+          async ({ op }) => {
+            await endAttempts(db, op, {
+              result: "refused",
+              errorCode: "declined",
+            });
+          },
+        ],
+        [
+          "is never sent, because the account was disconnected",
+          async ({ gift }) => {
+            await disconnect(gift);
+          },
+        ],
+      ];
+
+      const disconnect = (gift: Gift) =>
+        rowsOf(
+          db,
+          "UPDATE public.payment_account_bindings SET status='disconnected', disconnected_at=now() WHERE id=$1",
+          [gift.side.binding],
+        );
+
+      async function dismissedStop() {
+        const stop = await parkedStop();
+        const read = await openItem(stop.who);
+        outcomeOf(await close(db, stop.who, read, "dismissed"));
+
+        return { ...stop, read };
+      }
+
+      it.each(ENDINGS)("opens it again when a stop %s", (_ending, end) =>
+        inTx(db, async () => {
+          const { gift, who, op, read } = await dismissedStop();
+          await staffStops(db, who, gift, 2);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+          await end({ gift, op });
+
+          const again = await openItem(who);
+          expect(again).toMatchObject({
+            id: read.id,
+            taskId: read.taskId,
+            answers: ["in_place", "dismissed"],
+          });
+          expect(Date.parse(again.lastSeenAt)).toBeGreaterThan(
+            Date.parse(read.lastSeenAt),
+          );
+          await expect(stored(gift)).resolves.toEqual({
+            item: "open",
+            resolved: false,
+            dismissed: false,
+            task: "open",
+            completed: false,
+            reason: null,
+          });
+
+          await expect(
+            close(db, who, read, "dismissed"),
+          ).resolves.toMatchObject(NOT_CURRENT);
+          outcomeOf(await close(db, who, again, "dismissed", "Seen again"));
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+          await expect(audits(gift)).resolves.toMatchObject([
+            { details: { reason: WHY } },
+            { details: { reason: "Seen again" } },
+          ]);
+        }),
+      );
+
+      it("opens it again when the donor sends the stop again", () =>
+        inTx(db, async () => {
+          const { gift, who, op, read } = await dismissedStop();
+          await expect(donorStops(db, gift, 2)).resolves.toBe(op);
+          await endAttempts(db, op, UNKNOWN);
+          await expect(openItem(who)).resolves.toMatchObject({ id: read.id });
+        }));
+
+      it("takes no late report of the attempt before for the end of the new one", () =>
+        inTx(db, async () => {
+          const { gift, who, op } = await dismissedStop();
+          await staffStops(db, who, gift, 2);
+          const claimed = await claim(db, op);
+          const attempt = readInteger(claimed.attempt);
+
+          await expect(
+            report(db, op, attempt - 1, UNKNOWN),
+          ).resolves.toMatchObject({ outcome: "lease_lost" });
+          await expect(report(db, op, attempt, UNKNOWN)).resolves.toMatchObject(
+            { outcome: "retry_wait" },
+          );
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+        }));
+
+      it("keeps a follow-up that was silenced for good", () =>
+        inTx(db, async () => {
+          const { gift, who, op } = await parkedStop();
+          await rowsOf(
+            db,
+            "UPDATE public.mission_control_attention_items SET status='suppressed', suppressed_at=now() WHERE tenant_id=$1",
+            [gift.side.tenant],
+          );
+          await staffStops(db, who, gift, 2);
+          await endAttempts(db, op, UNKNOWN);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+        }));
+
+      it("gives a change that is asked for again its own follow-up", () =>
+        inTx(db, async () => {
+          const gift = await skippableGift(db);
+          const who = await finance(gift);
+          await endAttempts(db, await changeAmount(db, gift, 0), NOT_PERFORMED);
+          const first = await openItem(who);
+          outcomeOf(await close(db, who, first, "dismissed"));
+
+          const op = await changeAmount(db, gift, 0, 2);
+          await endAttempts(db, op, NOT_PERFORMED);
+          expect((await openItem(who)).id).not.toBe(first.id);
+        }));
+
+      it("tells of a restart that the donor asks for again, not of the one Core asks for each day", () =>
+        inTx(db, async () => {
+          const { gift, op: held } = await blockedResume();
+          const who = await finance(gift);
+          const first = await openItem(who);
+          outcomeOf(await close(db, who, first, "dismissed"));
+
+          const refused = {
+            result: "refused",
+            errorCode: "card_missing",
+          } as const;
+
+          await look(db, held);
+          const daily = await lastOp(db, gift, "resume_collection");
+          await answerHold(db, gift, daily, refused);
+          await look(db, held);
+          await answerHold(db, gift, daily, refused);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+
+          await answerHold(db, gift, await resumeOp(db, gift), refused);
+          const again = await openItem(who);
+          expect(again.id).not.toBe(first.id);
+
+          outcomeOf(await close(db, who, again, "dismissed"));
+          await look(db, held);
+          await answerHold(db, gift, daily, refused);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+        }));
+
+      it("tells of a restart that the donor asks for again and that gets no answer", () =>
+        inTx(db, async () => {
+          const { gift, op: held } = await blockedResume();
+          const who = await finance(gift);
+          const first = await openItem(who);
+          outcomeOf(await close(db, who, first, "dismissed"));
+
+          await endAttempts(db, await resumeOp(db, gift), UNKNOWN);
+          await look(db, held);
+          await expect(openItem(who)).resolves.not.toMatchObject({
+            id: first.id,
+          });
+        }));
+
+      it("opens it for a stop that had ended again before the migration, and for no other", () =>
+        inTx(db, async () => {
+          const { who: quiet } = await dismissedStop();
+          await db.query(
+            migrationBody(ASK_AGAIN.replace("/2027", "/rollback_2027")),
+          );
+          const { gift, who, op, read } = await dismissedStop();
+          await staffStops(db, who, gift, 2);
+          await endAttempts(db, op, UNKNOWN);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+
+          await db.query(migrationBody(ASK_AGAIN));
+          await expect(openItem(who)).resolves.toMatchObject({ id: read.id });
+          await expect(readAttention(db, quiet)).resolves.toEqual([]);
+        }));
+    });
+
+    describe("a different report while the follow-up is open", () => {
+      const DRAFTS = { behavior: "keep_as_draft", resumesAt: null } as const;
+
+      const VOID = {
+        behavior: "void",
+        resumesAt: Math.floor(Date.now() / 1000) + 90 * 86_400,
+      } as const;
+
+      async function seen(gift: Gift, now: typeof DRAFTS | typeof VOID) {
+        await rowsOf(
+          db,
+          "SELECT private.queue_recurring_check($1,$2,clock_timestamp())",
+          [gift.side.tenant, gift.cohort],
+        );
+        await answerHold(
+          db,
+          gift,
+          await lastOp(db, gift, "check_collection"),
+          shown(gift, now),
+        );
+      }
+
+      const texts = async (gift: Gift) =>
+        (
+          await rowsOf(
+            db,
+            "SELECT description FROM public.mission_control_tasks WHERE tenant_id=$1 ORDER BY description",
+            [gift.side.tenant],
+          )
+        ).map((row) => readText(readRow(row).description));
+
+      it("asks again about a gift that was changed a second time outside Core", () =>
+        inTx(db, async () => {
+          const gift = await changedCollection();
+          const who = await finance(gift);
+          const read = await openItem(who);
+
+          await seen(gift, DRAFTS);
+          await expect(openItem(who)).resolves.toEqual(read);
+
+          await seen(gift, VOID);
+          const current = await openItem(who);
+          expect(current).toEqual({ ...read, lastSeenAt: current.lastSeenAt });
+          expect(Date.parse(current.lastSeenAt)).toBeGreaterThan(
+            Date.parse(read.lastSeenAt),
+          );
+          const newest = await texts(gift);
+          expect(newest).toHaveLength(1);
+          expect(newest[0]).toContain("collection paused (void, until ");
+
+          await expect(
+            close(db, who, read, "dismissed"),
+          ).resolves.toMatchObject(NOT_CURRENT);
+          await seen(gift, VOID);
+          await expect(openItem(who)).resolves.toEqual(current);
+          outcomeOf(await close(db, who, current, "dismissed"));
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+
+          await seen(gift, VOID);
+          expect((await openItem(who)).id).not.toBe(read.id);
+        }));
+
+      it("asks again about a gift that is still paused for another reason", () =>
+        inTx(db, async () => {
+          const { gift, op } = await blockedResume();
+          const read = await openItem(await finance(gift));
+
+          const says = async (reason: string) => {
+            await rowsOf(
+              db,
+              "SELECT private.recurring_resume_task($1,$2,$3,$4)",
+              [gift.side.tenant, gift.group, op, reason],
+            );
+
+            return await openItem(await finance(gift));
+          };
+
+          await expect(says("collection_changed")).resolves.toEqual(read);
+          const renewed = await says("card_missing");
+          expect(renewed.id).toBe(read.id);
+          expect(renewed.lastSeenAt).not.toBe(read.lastSeenAt);
+        }));
+
+      it("gives each conflicting status its own follow-up, so an answer about one leaves the other", () =>
+        inTx(db, async () => {
+          const gift = await skippableGift(db);
+          const who = await finance(gift);
+          const at = Math.floor(Date.now() / 1000) + 5;
+          await subscriptionEvent(db, gift, null, { at });
+          await subscriptionEvent(db, gift, null, { at, status: "past_due" });
+          const read = await openItem(who);
+
+          await subscriptionEvent(db, gift, null, { at, status: "paused" });
+          const both = await texts(gift);
+          expect(both).toHaveLength(2);
+          expect(both[0]).toContain("the new report says past_due");
+          expect(both[1]).toContain("the new report says paused");
+
+          outcomeOf(await close(db, who, read, "dismissed"));
+          expect((await openItem(who)).id).not.toBe(read.id);
         }));
     });
 
@@ -1124,6 +1463,52 @@ describe.skipIf(!ADMIN_URL)(
         expect(result.followed).toMatchObject({
           outcome: "already_stopping",
           op_id: op,
+        });
+      });
+
+      const otherReport = (client: Client, gift: Gift) =>
+        rowsOf(
+          client,
+          `SELECT private.recurring_group_task($1, $2, 'recurring_collection_changed', 'collection',
+                    'The collection of a monthly gift was changed outside Core', 'A second change', true)`,
+          [gift.side.tenant, gift.group],
+        );
+
+      const changedGift = () =>
+        committed(async () => {
+          const gift = await changedCollection();
+          const who = await finance(gift);
+
+          return { gift, who, item: await openItem(who) };
+        });
+
+      it("records nothing for an answer that waited while another change was reported", async () => {
+        const { gift, who, item } = await changedGift();
+
+        const result = await race(
+          (client) => otherReport(client, gift),
+          (client) => close(client, who, item, "dismissed"),
+        );
+
+        expect(result.waited).toBe(true);
+        expect(result.followed).toMatchObject(NOT_CURRENT);
+        await inTx(db, async () => {
+          await expect(openItem(who)).resolves.toMatchObject({ id: item.id });
+          await expect(audits(gift)).resolves.toEqual([]);
+        });
+      });
+
+      it("opens a new follow-up for a change that was reported while the last one was closed", async () => {
+        const { gift, who, item } = await changedGift();
+
+        const result = await race(
+          (client) => close(client, who, item, "dismissed"),
+          (client) => otherReport(client, gift),
+        );
+
+        expect(result.waited).toBe(true);
+        await inTx(db, async () => {
+          expect((await openItem(who)).id).not.toBe(item.id);
         });
       });
 

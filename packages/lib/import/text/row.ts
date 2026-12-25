@@ -20,13 +20,17 @@ export interface MappedColumn {
 
 export interface StagedColumns {
   readonly width: number;
-  readonly rowWidth: number;
   readonly mapped: ReadonlyMap<number, MappedColumn>;
-  readonly withheld: ReadonlySet<number>;
+  readonly protectedColumns: ReadonlySet<number>;
+  readonly mayBeProtected: (cell: string) => boolean;
   readonly required: readonly string[];
 }
 
 const DIGIT_KINDS = new Set(["phone", "postal_code"]);
+
+const NUMBER_KINDS = new Set([...DIGIT_KINDS, "source_id"]);
+
+const WORD_KINDS = new Set(["email", "text", "yes_no"]);
 
 const PHONE_BREAK = /[^\p{Nd}\s().+\-\u2010-\u2015]+|[\r\n]+|(?=\+)/u;
 
@@ -115,9 +119,11 @@ function missing(
 
 function shownCells(
   { cells, malformedColumns }: ImportTextRow,
-  { width, mapped, withheld }: StagedColumns,
+  { width, mapped, protectedColumns, mayBeProtected }: StagedColumns,
 ): ImportPlanCell[] {
-  if (malformedColumns.length > 0 && withheld.size > 0) {
+  const isProtected = protectedColumns.size > 0;
+
+  if (malformedColumns.length > 0 && isProtected) {
     return [];
   }
 
@@ -126,12 +132,62 @@ function shownCells(
     const target = mapped.get(column);
 
     return (target?.isBlank ?? isBlank)(value) ||
-      withheld.has(column) ||
+      protectedColumns.has(column) ||
+      (isProtected &&
+        !NUMBER_KINDS.has(target?.field.kind ?? "") &&
+        mayBeProtected(value)) ||
       (column > width && holdsIdentifier(value) !== undefined)
       ? []
       : [{ field: target?.field.key ?? null, column, value }];
   });
 }
+
+function movedRow(
+  { cells }: ImportTextRow,
+  { width, mapped, protectedColumns, mayBeProtected }: StagedColumns,
+): ImportPlanProblem | undefined {
+  if (protectedColumns.size === 0) {
+    return undefined;
+  }
+
+  if (cells.length !== width) {
+    return {
+      code: "shifted_row",
+      column: Math.min(...protectedColumns),
+      field: null,
+      value: "",
+      cells: { found: cells.length, named: width },
+    };
+  }
+
+  const landed = [...mapped].find(([column, { field, isBlank: isEmpty }]) => {
+    const cell = cells[column - 1] ?? "";
+
+    return WORD_KINDS.has(field.kind) && !isEmpty(cell) && mayBeProtected(cell);
+  });
+
+  return (
+    landed && {
+      code: "number_for_word",
+      column: landed[0],
+      field: landed[1].field.key,
+      value: "",
+    }
+  );
+}
+
+const heldFor = (
+  { ordinal }: ImportTextRow,
+  problem: ImportPlanProblem,
+  cells: readonly ImportPlanCell[],
+): ImportPlanRow => ({
+  ordinal,
+  disposition: "needs_correction",
+  effects: [],
+  problems: [problem],
+  warnings: [],
+  cells,
+});
 
 function totals([first, ...rest]: readonly ImportPlanCell[]):
   | ImportPlanProblem
@@ -225,24 +281,11 @@ export function planStagedRow(
   row: ImportTextRow,
   columns: StagedColumns,
 ): ImportPlanRow {
-  const { width, rowWidth, mapped, required, withheld } = columns;
+  const { width, mapped, required } = columns;
+  const moved = movedRow(row, columns);
 
-  if (withheld.size > 0 && row.cells.length !== rowWidth) {
-    return {
-      ordinal: row.ordinal,
-      disposition: "needs_correction",
-      effects: [],
-      problems: [
-        {
-          code: "shifted_row",
-          column: Math.min(...withheld),
-          field: null,
-          value: "",
-        },
-      ],
-      warnings: [],
-      cells: [],
-    };
+  if (moved !== undefined) {
+    return heldFor(row, moved, []);
   }
 
   const planned = planRow(row, width, mapped, required);
@@ -250,14 +293,7 @@ export function planStagedRow(
   const total = totals(cells);
 
   if (total !== undefined) {
-    return {
-      ordinal: row.ordinal,
-      disposition: "needs_correction",
-      effects: [],
-      problems: [total],
-      warnings: [],
-      cells,
-    };
+    return heldFor(row, total, cells);
   }
 
   if (planned.disposition === "proposed") {

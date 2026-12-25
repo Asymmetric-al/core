@@ -35,14 +35,16 @@ interface SupportTicketDetailPageProps {
 function SupportTicketStatusPage({
   title,
   description,
+  actions,
   children,
 }: {
   title: string;
   description: string;
-  children: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
 }) {
   return (
-    <PageShell title={title} description={description}>
+    <PageShell title={title} description={description} actions={actions}>
       <SupportSubNav section="tickets" />
       {children}
     </PageShell>
@@ -53,25 +55,14 @@ function SupportTicketNotFoundPage({ id }: { id: string }) {
   return (
     <SupportTicketStatusPage
       title="Support ticket not found"
-      description="The requested support ticket could not be found."
-    >
-      <Card className="rounded-3xl">
-        <CardHeader>
-          <CardTitle>Missing ticket</CardTitle>
-          <CardDescription>
-            Ticket {id} does not exist in the current Support Hub data set.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ButtonLink
-            variant="outline"
-            render={
-              <Link href={supportHubRoutes.tickets}>Back to tickets</Link>
-            }
-          />
-        </CardContent>
-      </Card>
-    </SupportTicketStatusPage>
+      description={`No ticket ${id} was found in this organization.`}
+      actions={
+        <ButtonLink
+          variant="outline"
+          render={<Link href={supportHubRoutes.tickets}>Back to tickets</Link>}
+        />
+      }
+    />
   );
 }
 

@@ -157,7 +157,6 @@ type StubLog = {
 
 declare global {
   interface Window {
-    turnstile?: { reset: (widget?: string) => void };
     __resets?: number;
     __issuedTokens?: string[];
     __stripeStubPlan?: JsonObject;

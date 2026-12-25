@@ -3,13 +3,11 @@ import {
   createBlankTest,
   createCellReading,
   createColumnsReader,
-  createRowWidths,
-  inDoubtFor,
-  isWithheld,
-  refusedHeader,
+  createNumberTest,
+  doubtOf,
   rulesInUse,
 } from "../cells";
-import type { ColumnFindings, ColumnRules } from "../cells";
+import type { ColumnFindings, ColumnWait, IdentifierHeader } from "../cells";
 import { resolveProfile } from "./profile";
 import { IMPORT_TEXT_PARSER_VERSION } from "./reader";
 import { planRow, planStagedRow } from "./row";
@@ -22,6 +20,7 @@ import type {
   ImportPlanMapping,
   ImportPlanReview,
   ImportPlanRow,
+  ImportProtectedColumns,
   ImportStagedPlan,
   ImportStagedPlanReview,
   ImportText,
@@ -137,32 +136,34 @@ function columnFindings({ columns }: ImportPlanMapping) {
 }
 
 function stagedColumns(
-  { columns }: Pick<ImportText, "columns">,
+  text: Pick<ImportText, "columns">,
   { columns: decisions }: ImportPlanMapping,
   mapped: ReadonlyMap<number, MappedColumn>,
   foundIn: (column: number) => ColumnFindings,
-): Pick<StagedColumns, "mapped" | "withheld"> | null {
+): Omit<StagedColumns, "required" | "width"> | ColumnWait {
   const staged = new Map<number, MappedColumn>();
-  const withheld = new Set<number>();
+  const protectedColumns = new Map<number, IdentifierHeader | undefined>();
 
-  const rulesOf = new Map<number, ColumnRules | undefined>(
+  const decided = new Map(
     decisions.map(({ column, rules }) => [column, rules]),
   );
 
-  for (const { ordinal, header, above } of columns) {
+  for (const { ordinal, refused } of text.columns) {
     const target = mapped.get(ordinal);
-    const rules = target && rulesOf.get(ordinal);
-    const found = inDoubtFor(foundIn(ordinal), above);
+    const isRefused = refused !== undefined;
+    const found = foundIn(ordinal);
+    const rules = target === undefined ? undefined : decided.get(ordinal);
 
-    if (isWithheld(header, found, rules)) {
-      withheld.add(ordinal);
+    if (isRefused || doubtOf(found, rules) !== undefined) {
+      protectedColumns.set(ordinal, refused?.kind);
     }
 
     if (target !== undefined) {
       const { kind } = target.field;
+      const wait = columnWait({ isRefused, kind, found, rules });
 
-      if (columnWait({ header, kind, found, rules }) !== undefined) {
-        return null;
+      if (wait !== undefined) {
+        return wait;
       }
 
       staged.set(ordinal, {
@@ -172,7 +173,11 @@ function stagedColumns(
     }
   }
 
-  return { mapped: staged, withheld };
+  return {
+    mapped: staged,
+    protectedColumns: new Set(protectedColumns.keys()),
+    mayBeProtected: createNumberTest(new Set(protectedColumns.values())),
+  };
 }
 
 const inOrder = (fields: readonly string[]) => [...new Set(fields)].sort();
@@ -249,10 +254,9 @@ async function* stagedRows(
 export async function planInParts(
   read: ReadGroups,
   { mapping, requiredFields, revisions }: ImportStagedPlanReview,
-): Promise<ImportTextResult<ImportPlanInParts>> {
+): Promise<ImportTextResult<ImportPlanInParts> | ImportProtectedColumns> {
   const longest = new Map<number, number>();
   const findings = columnFindings(mapping);
-  const widths = createRowWidths();
   let text: ImportTextSummary | undefined;
 
   for await (const group of read()) {
@@ -263,7 +267,6 @@ export async function planInParts(
     if (group.value.kind === "rows") {
       addLongest(longest, group.value.rows);
       findings.add(group.value.rows);
-      widths.add(group.value.rows);
     } else {
       ({ text } = group.value);
     }
@@ -287,20 +290,24 @@ export async function planInParts(
 
   const staged =
     mapped === null
-      ? null
+      ? "unresolved"
       : stagedColumns(summary, inputs.mapping, mapped, findings.found);
 
-  const found = new Set(
-    [...(staged?.mapped.values() ?? [])].map(({ field }) => field.key),
-  );
+  if (staged === "refused" || staged === "doubtful") {
+    return { ok: false, code: "columns_unresolved", isProtected: true };
+  }
 
-  if (staged === null || !required.every((key) => found.has(key))) {
+  if (!(staged instanceof Object)) {
     return { ok: false, code: "columns_unresolved" };
   }
 
-  const refused = summary.columns.flatMap(({ ordinal, header }) =>
-    refusedHeader(header) === undefined ? [] : [ordinal],
+  const found = new Set(
+    [...staged.mapped.values()].map(({ field }) => field.key),
   );
+
+  if (!required.every((key) => found.has(key))) {
+    return { ok: false, code: "columns_unresolved" };
+  }
 
   return {
     ok: true,
@@ -317,7 +324,6 @@ export async function planInParts(
         stagedRows(read, summary, {
           ...staged,
           width: summary.columns.length,
-          rowWidth: widths.expected(summary.columns.length, refused),
           required,
         }),
     },

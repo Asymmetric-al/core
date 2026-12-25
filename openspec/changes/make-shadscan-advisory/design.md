@@ -19,9 +19,8 @@ that shapes the approach:
   `tooling/shadscan/findings.json`: on 2026-11-18, 129 entries carrying SHA256
   proof hashes for 142 files. The checks live in
   `scripts/verify/shadscan-policy.mjs`.
-- The policy protects four applications, because the scanner discovers every
-  Next.js workspace as one: `apps/admin`, `apps/donor`, `apps/missionary` and
-  the private operator Console `apps/factory-console` (added 2026-11-12).
+- The policy protects three applications, because the scanner discovers every
+  Next.js workspace as one: `apps/admin`, `apps/donor` and `apps/missionary`.
 - On Windows the audit loads `scripts/verify/shadscan-glob.mjs` as a Node
   module hook, which normalizes the scanner's glob paths. It has its own test,
   `shadscan-glob.test.ts`.
@@ -122,7 +121,7 @@ inside the CI step's 10-minute limit. Exit codes:
 - **Non-zero** only when no valid report exists. That covers a spawn failure,
   a timeout, invalid JSON, a schema mismatch or a version mismatch.
 
-The summary still lists every expected application: the four the policy
+The summary still lists every expected application: the three the policy
 protects today. An application the scanner did not discover is shown as
 "not discovered", not silently omitted. For each application it reports the
 overall score, every category score and the IDs of failing rules. The
@@ -279,22 +278,17 @@ section imposes no present behavior.
 `shadscan-report` runs inside the `CI` workflow run. When its scan or
 publication fails, that run's GitHub Actions check suite concludes `failure`,
 although every required check passed. Branch protection reads required
-checks only, so the merge itself is unaffected. On 2026-11-18 the two
-automations that might read a suite's conclusion were checked:
-
-- **Factory readiness** (`scripts/archon-factory/pack/.shared/readiness.mjs`)
-  evaluates only the checks that branch protection or rulesets mark
-  required (`requiredChecksFromRules`). `shadscan-report` is not required,
-  so a red report job never holds a factory merge.
-- **Eve strict auto-merge** starts on a completed check suite only when its
-  conclusion is `success` (`authorizeEveGithubCheckSuite` in
-  `packages/eve-runtime/src/github/authorize-trigger.ts`, called from
-  `packages/eve-runtime/agent/channels/github.ts`). A red report job would
-  therefore suppress that automatic start for an `eve/issue-*` pull request
-  into `develop`. The feature is documented as inert while its master release
-  switch is off (`docs/guides/operations/eve-strict-auto-merge.md`). A
-  maintainer mention can still request an evaluation, and its merge policy
-  reads required checks only (`packages/api/src/eve/strict-auto-merge/policy.ts`).
+checks only, so the merge itself is unaffected. One automation reads a
+suite's conclusion, as checked on 2026-11-18: Eve strict auto-merge starts on
+a completed check suite only when its conclusion is `success`
+(`authorizeEveGithubCheckSuite` in
+`packages/eve-runtime/src/github/authorize-trigger.ts`, called from
+`packages/eve-runtime/agent/channels/github.ts`). A red report job would
+therefore suppress that automatic start for an `eve/issue-*` pull request into
+`develop`. The feature is documented as inert while its master release switch
+is off (`docs/guides/operations/eve-strict-auto-merge.md`). A maintainer
+mention can still request an evaluation, and its merge policy reads required
+checks only (`packages/api/src/eve/strict-auto-merge/policy.ts`).
 
 The red status stays, as task 2.4 specifies. It fires only when no evidence
 exists: a failed setup, installation or audit, never a score or a finding.

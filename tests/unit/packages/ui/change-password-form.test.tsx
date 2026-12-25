@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -256,5 +257,59 @@ describe("ChangePasswordForm", () => {
         screen.getByRole("button", { name: "Change password" }),
       ),
     );
+  });
+});
+
+describe("ISM-06: the change of password form while a save is in flight", () => {
+  const holdAnswer = () => {
+    let finish: (value: Response) => void = () => undefined;
+    passwordRoute.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+
+    return (value: Response) => finish(value);
+  };
+
+  const formOf = () => screen.getByRole("form", { name: "Change password" });
+
+  const changed = () => screen.findByText("Your password has been changed.");
+
+  it("writes the password once when two submits reach the form before React re-renders", async () => {
+    const finish = holdAnswer();
+    render(<ChangePasswordForm />);
+    fillChange();
+    const form = formOf();
+
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+
+    finish(Response.json({ ok: true }));
+    await changed();
+    expect(passwordRoute).toHaveBeenCalledOnce();
+  });
+
+  it("writes the password once for two ordinary submits, and lets a later change through once the first has settled", async () => {
+    const finish = holdAnswer();
+    render(<ChangePasswordForm />);
+    fillChange();
+    const form = formOf();
+
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    finish(Response.json({ ok: true }));
+    await changed();
+    expect(passwordRoute).toHaveBeenCalledOnce();
+
+    passwordRoute.mockResolvedValueOnce(Response.json({ ok: true }));
+    fillChange("a new long phrase");
+    fill("New password", "another long phrase");
+    fill("Confirm new password", "another long phrase");
+    submit();
+    await waitFor(() => expect(passwordRoute).toHaveBeenCalledTimes(2));
   });
 });

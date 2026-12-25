@@ -600,20 +600,40 @@ describe("#2559 a refused column on the Columns step", () => {
     const happened =
       "This column's name says it holds Social Security numbers.";
 
+    const nextStep = "Leave it out: Asym never takes these.";
+
     await open(
       importWith([
         field(1, "SSN", "text", {
           proposed: null,
           kind: undefined,
           blankTokens: undefined,
-          refused: { happened, nextStep: "Leave it out." },
+          refused: { happened, nextStep },
         }),
       ]),
     );
 
     expect(screen.getByText(happened)).toBeDefined();
+    expect(screen.getByText(nextStep)).toBeDefined();
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.queryByText(/^No field in Asym/)).toBeNull();
+  });
+
+  it("is listed also when it holds nothing, unlike other empty columns", async () => {
+    const empty = { empty: true, proposed: null };
+
+    await open(
+      importWith([
+        field(1, "SSN", "text", {
+          ...empty,
+          refused: { happened: "It is refused.", nextStep: "Leave it out." },
+        }),
+        field(2, "Fax", "text", empty),
+      ]),
+    );
+
+    expect(screen.getByText("SSN")).toBeDefined();
+    expect(screen.queryByText("Fax")).toBeNull();
   });
 });
 

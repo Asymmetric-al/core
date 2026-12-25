@@ -309,6 +309,41 @@ function SupportInboxBody({
   const stepFromRef = React.useRef<HTMLElement | null>(null);
   const viewFocusRef = React.useRef(false);
   const retryFocusRef = React.useRef(false);
+  const tryAgainButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  const tryAgainHadFocusRef = React.useRef(false);
+  const retryingRef = React.useRef(false);
+
+  const retrySettleTimerRef = React.useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
+
+  const [retryState, setRetryState] = React.useState<
+    "idle" | "pending" | "settling"
+  >("idle");
+
+  const [failedRetries, setFailedRetries] = React.useState(0);
+
+  const tryAgainRef = React.useCallback(
+    (node: HTMLButtonElement | null): (() => void) | undefined => {
+      tryAgainButtonRef.current = node;
+
+      if (!node) {
+        return undefined;
+      }
+
+      return () => {
+        tryAgainHadFocusRef.current =
+          document.activeElement === node ||
+          node.contains(document.activeElement);
+
+        if (tryAgainButtonRef.current === node) {
+          tryAgainButtonRef.current = null;
+        }
+      };
+    },
+    [],
+  );
+
   // Where the open conversation sat when e or s moved it.
   const leavingRef = React.useRef<ListPlace | null>(null);
   // Where the phone sheet's conversation sits in the list, as last found.
@@ -371,27 +406,62 @@ function SupportInboxBody({
   const isLoading = conversations.isLoading || filteredConversations.isLoading;
   const isError = conversations.isError || filteredConversations.isError;
 
+  const retrying =
+    retryState === "pending" || (retryState === "settling" && isError);
+
   const contentState = inboxContentState({
-    isError,
+    isError: isError || retryState === "pending",
     isLoading,
     total: conversations.data.length,
     matching: filteredConversations.data.length,
   });
 
-  const settleRetry = async () => {
-    const results = await Promise.allSettled([
-      conversations.refetch(),
-      filteredConversations.refetch(),
-    ]);
+  const clearRetryTimer = React.useCallback(() => {
+    if (retrySettleTimerRef.current !== null) {
+      clearTimeout(retrySettleTimerRef.current);
+      retrySettleTimerRef.current = null;
+    }
+  }, []);
 
-    // Still failing: Try again stays, so a later recovery must not move focus.
-    if (results.some(refetchFailed)) {
-      retryFocusRef.current = false;
+  React.useEffect(() => clearRetryTimer, [clearRetryTimer]);
+
+  const settleRetry = async () => {
+    let failed = true;
+
+    try {
+      const results = await Promise.allSettled([conversations.refetch()]);
+      failed = results.some(refetchFailed);
+    } finally {
+      // Still failing: Try again stays, so a later recovery must not move focus.
+      if (failed) {
+        retryFocusRef.current = false;
+        retryingRef.current = false;
+        setRetryState("idle");
+        setFailedRetries((count) => count + 1);
+      } else {
+        setRetryState("settling");
+        clearRetryTimer();
+        retrySettleTimerRef.current = setTimeout(() => {
+          retrySettleTimerRef.current = null;
+          retryingRef.current = false;
+          setRetryState((current) =>
+            current === "settling" ? "idle" : current,
+          );
+        }, 0);
+      }
     }
   };
 
   const retry = () => {
+    if (retryingRef.current) {
+      return;
+    }
+
+    clearRetryTimer();
+    retryingRef.current = true;
     retryFocusRef.current = true;
+    tryAgainHadFocusRef.current = false;
+    setRetryState("pending");
     settleRetry().catch(globalThis.reportError);
   };
 
@@ -678,17 +748,49 @@ function SupportInboxBody({
   }, [state.view]);
 
   React.useLayoutEffect(() => {
-    if (isError || !retryFocusRef.current) {
+    if (isError || retryState === "pending") {
+      return;
+    }
+
+    if (retryState === "settling") {
+      retryingRef.current = false;
+    }
+
+    if (!retryFocusRef.current) {
       return;
     }
 
     retryFocusRef.current = false;
 
     // Try again went with the alert; focus the agent moved stays where it is.
-    if (document.activeElement === document.body) {
+    if (
+      tryAgainHadFocusRef.current &&
+      document.activeElement === document.body
+    ) {
       focusViewControl(viewSwitcherRef.current);
     }
-  }, [isError]);
+
+    tryAgainHadFocusRef.current = false;
+  }, [isError, retryState]);
+
+  const shownFailures = React.useRef(failedRetries);
+
+  React.useLayoutEffect(() => {
+    if (shownFailures.current === failedRetries) {
+      return;
+    }
+
+    shownFailures.current = failedRetries;
+
+    if (
+      tryAgainHadFocusRef.current &&
+      document.activeElement === document.body
+    ) {
+      tryAgainButtonRef.current?.focus();
+    }
+
+    tryAgainHadFocusRef.current = false;
+  }, [failedRetries]);
 
   useInboxShortcuts({
     containerRef: inboxRef,
@@ -815,8 +917,9 @@ function SupportInboxBody({
             onShowMine={handleShowMine}
           />
 
-          {isError ? (
+          {isError || contentState === "error" ? (
             <Alert
+              key={failedRetries}
               variant={contentState === "error" ? "destructive" : "warning"}
             >
               <AlertCircle aria-hidden="true" />
@@ -829,8 +932,15 @@ function SupportInboxBody({
                 {contentState === "error"
                   ? "Try again to load conversations. No conversations were changed."
                   : "Showing the last loaded list. Try again to load the latest conversations. No conversations were changed."}
-                <Button type="button" variant="outline" onClick={retry}>
-                  Try again
+                <Button
+                  ref={tryAgainRef}
+                  type="button"
+                  variant="outline"
+                  onClick={retry}
+                  disabled={retrying}
+                  focusableWhenDisabled
+                >
+                  {retrying ? "Trying again…" : "Try again"}
                 </Button>
               </AlertDescription>
             </Alert>

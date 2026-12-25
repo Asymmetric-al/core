@@ -45,7 +45,7 @@ const PRODUCT_WORKSPACES = [
   { workspace: "packages/auth", file: "packages/auth/constants.ts" },
   {
     workspace: "packages/missionary",
-    file: "packages/missionary/components/index.ts",
+    file: "packages/missionary/components/money-units.ts",
   },
 ] as const;
 

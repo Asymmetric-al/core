@@ -81,13 +81,23 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     name: "email/inbound-email.process.requested",
     class: "system",
   },
+  { name: "workflows/chunk.requested/import_sweep", class: "system" },
   { name: "workflows/smoke.requested", class: "system" },
   { name: "workflow-dispatch-recovery-scan", class: "system" },
   { name: "website-recheck", class: "system" },
   { name: "receipt-file-schedule", class: "system" },
   { name: "media-purge", class: "system" },
   { name: "file-cleanup", class: "system" },
-  { name: "eve/operator-notifications", class: "system" },
-  { name: "eve/engineering-health", class: "system" },
-  { name: "eve/launch-canary-watchdog", class: "system" },
+  {
+    name: "packages/eve-runtime/agent/schedules/operator-notifications",
+    class: "system",
+  },
+  {
+    name: "packages/eve-runtime/agent/schedules/engineering-health",
+    class: "system",
+  },
+  {
+    name: "packages/eve-runtime/agent/schedules/launch-canary-watchdog",
+    class: "system",
+  },
 ];

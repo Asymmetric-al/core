@@ -78,7 +78,9 @@ export function LegalPageShell({
 
           <Separator className="bg-border/80" />
 
-          <div className="mx-auto w-full max-w-4xl">{children}</div>
+          <div className="mx-auto w-full max-w-4xl wrap-anywhere">
+            {children}
+          </div>
         </div>
       </div>
     </div>

@@ -160,15 +160,7 @@ type ShownMapping = NonNullable<
 >;
 
 function shownColumn(
-  {
-    header,
-    doubt,
-    doubtWithoutValues,
-    dates,
-    blankTokens,
-    rules,
-    ...column
-  }: ColumnView,
+  { header, dates, blankTokens, rules, ...column }: ColumnView,
   hidden: boolean,
 ): ShownMapping["columns"][number] {
   const override = rules?.override;
@@ -176,7 +168,6 @@ function shownColumn(
   return {
     ...column,
     header: hidden && column.proposed === null ? "" : header,
-    doubt: hidden ? doubtWithoutValues : doubt,
     dates: dates && {
       ...dates,
       choices: dates.choices.map((choice) =>
@@ -472,15 +463,19 @@ export function createImportHandlers({
         throw refusal("search_hidden");
       }
 
-      const page = await queries.readRows(asked, {
-        ...Object.fromEntries([
-          ...searchParams,
-          ...(search === null ? [] : [["search", search] as const]),
-        ]),
-        importId,
-        planRevision: Number(searchParams.get("planRevision")),
-        afterRow: afterRowOf(asked.request),
-      });
+      const page = await queries.readRows(
+        asked,
+        {
+          ...Object.fromEntries([
+            ...searchParams,
+            ...(search === null ? [] : [["search", search] as const]),
+          ]),
+          importId,
+          planRevision: Number(searchParams.get("planRevision")),
+          afterRow: afterRowOf(asked.request),
+        },
+        { hidden },
+      );
 
       requireAccepted(page);
 

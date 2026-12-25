@@ -75,7 +75,7 @@ section 6 the second, section 7 the third.
 ## 9. Upgrade to 0.0.9 (#3587)
 
 - [x] 9.1 Move both pins and the lockfile, the router skill and its provenance, the lint preset, the replay line and the gap gate (design D17); verify with the three oracle commands, `bunx vitest run tests/unit/docs` and `bun run lint:residual`.
-- [x] 9.2 Compare every judged change of the gap check before and after by its key; verify that each change the gate judged is still judged, with its outcome. Measured on GitHub at `a1254a2a21`: the same 1,168 changes in `packages/api` and 137 in `packages/auth`, with 552 and 131 noticed by a law before and after. The 24 that D17 names have a new outcome and stay open.
+- [x] 9.2 Compare every judged change of the gap check before and after by its key; verify that each change the gate judged is still judged, with its outcome. Measured on GitHub at `a1254a2a21`: the same 1,168 changes in `packages/api` and 137 in `packages/auth`, with 552 and 131 noticed by a law before and after. Of the 1,168, the gate judges 1,050; the other 118 are in code no law covers. The 24 that D17 names have a new outcome and stay open.
 
 ## Follow-up (not in this change)
 

@@ -7,6 +7,26 @@ async function navigateToPolicyIfNeeded(policies: Locator, label: string) {
   }
 }
 
+for (const path of ["/privacy", "/terms", "/cookies"]) {
+  test(`${path} fits a narrow screen with text enlarged to 200%`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto(path);
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { level: 2 }).first()).toBeVisible();
+
+    const overflow = await main.evaluate(async (element) => {
+      document.documentElement.style.fontSize = "200%";
+      await document.fonts.ready;
+
+      return element.scrollWidth - element.clientWidth;
+    });
+
+    expect(overflow).toBe(0);
+  });
+}
+
 test("policy navigation keeps the current document and its heading in view", async ({
   page,
 }) => {

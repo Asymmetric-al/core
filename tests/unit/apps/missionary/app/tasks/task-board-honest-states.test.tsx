@@ -204,7 +204,7 @@ test("tells the user about deferred tasks the board does not show", async () => 
   // Deferred work is left out of the overdue count, so its row does not
   // carry an Overdue badge either (the Overdue filter tab aside).
   expect(
-    screen.queryByText("Overdue", { selector: ":not(dt, [role='tab'])" }),
+    screen.queryByText(/^Overdue/, { selector: ":not(dt, [role='tab'])" }),
   ).toBeNull();
   expect(
     screen.getByText("Overdue", { selector: "dt" }).nextElementSibling

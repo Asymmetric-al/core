@@ -8,6 +8,7 @@ import { createContext, useContext } from "react";
 import { installWebStudioDocumentFetch } from "./web-studio-document-fetch";
 import { WebStudioLeaveQuestion } from "./web-studio-leave-question";
 import { WebStudioRefusalDialog } from "./web-studio-refusal-dialog";
+import { WebStudioSavedTexts } from "./web-studio-saved-texts";
 import { WebStudioStaleDocumentNotice } from "./web-studio-stale-document-notice";
 import { installWebStudioLeaveGuard } from "../../../cms/web-studio-document-load";
 
@@ -68,7 +69,9 @@ export function WebStudioDocument({
           data-web-studio-assignment={scope.assignmentId}
           data-web-studio-generation={scope.generation}
         />
-        <WebStudioLeaveQuestion>{children}</WebStudioLeaveQuestion>
+        <WebStudioLeaveQuestion>
+          <WebStudioSavedTexts>{children}</WebStudioSavedTexts>
+        </WebStudioLeaveQuestion>
         <WebStudioRefusalDialog />
         <WebStudioStaleDocumentNotice />
       </WebStudioOrganizationContext.Provider>

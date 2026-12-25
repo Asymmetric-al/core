@@ -4,7 +4,7 @@ type OpenDefectWrite = DesignedWrite & { finding: string };
 
 type GhostDifference = {
   argument: string;
-  answer: string;
+  answer: string | string[];
   reason: string;
 };
 
@@ -115,14 +115,6 @@ const takenDecisionId = takenRowId(
 );
 
 export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
-  ...inBothSchemas("append_eve_audit_event_for_session", [
-    {
-      argument: "p_event",
-      answer: 'answered 1 {"id": "<new>", "action": "sweep.checked"',
-      reason:
-        "FR-127: stores another organization's run ID in the caller's own audit row, and a foreign key refuses an ID that no run has",
-    },
-  ]),
   ...inBothSchemas("apply_eve_budget_emergency_override", [
     {
       argument: "p_override_id",
@@ -152,10 +144,12 @@ export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
   ...inBothSchemas("record_eve_governance_decision_for_session", [
     {
       argument: "p_record",
-      answer:
+      answer: [
+        "refused 42501 eve_run_summary_identity_reused",
         'refused 42501 new row violates row-level security policy (using expression) for table "eve_run_summaries"',
+      ],
       reason:
-        "FR-126: only row security stops a run ID that another organization uses",
+        "The ID sent for a new run is already in use: Postgres 17.11 lets the command itself say that, 17.12 lets row security say it first, and neither says anything else about the row",
     },
   ]),
   ...inBothSchemas("request_eve_policy_approval_for_session", [takenAuditId]),
@@ -242,6 +236,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.activate_eve_launch_manifest(uuid, uuid, text, uuid, bigint, text)",
       "platform.activate_eve_model_policy(uuid, uuid, uuid, uuid)",
       "platform.apply_eve_model_budget_override(uuid, uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamp with time zone, text, uuid)",
+      "platform.change_imports_sweep(text, text, text, integer)",
       "platform.change_imports_switch(uuid, text, boolean, integer, jsonb, boolean)",
       "platform.close_eve_launch_canary(uuid, uuid, text, jsonb, text)",
       "platform.create_eve_model_policy_draft(uuid, jsonb, text, uuid)",
@@ -261,6 +256,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.eve_retention_list_expired_records(integer)",
       "platform.eve_retention_release_artifact(uuid, timestamp with time zone)",
       "platform.grant_eve_launch_permission(uuid, uuid, text, boolean, text)",
+      "platform.imports_sweep_settings()",
       "platform.imports_switches(uuid)",
       "platform.issue_admin_invitation(uuid, text, text, text)",
       "platform.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",
@@ -283,10 +279,12 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "platform.tenant_operators(uuid)",
       "platform.touch_operator_domain_verification_check(uuid, uuid)",
       "public.activate_eve_launch_manifest(uuid, text, uuid, bigint, text)",
+      "public.change_imports_sweep(text, text, text, integer)",
       "public.change_imports_switch(uuid, text, boolean, integer, jsonb, boolean)",
       "public.close_eve_launch_canary(uuid, text, jsonb, text)",
       "public.designate_first_home(uuid, text, text)",
       "public.grant_eve_launch_permission(uuid, text, boolean, text)",
+      "public.imports_sweep_settings()",
       "public.imports_switches(uuid)",
       "public.issue_admin_invitation(uuid, text, text, text)",
       "public.issue_operator_handoff(uuid, uuid, text, text, uuid, text, bytea, bytea, bytea)",

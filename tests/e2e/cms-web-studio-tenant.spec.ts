@@ -17,7 +17,11 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
-import { bodyFromPageCopy, trackOpenDocument } from "./helpers/received-bodies";
+import {
+  bodyFromPageCopy,
+  copyFetchBodies,
+  trackOpenDocument,
+} from "./helpers/received-bodies";
 import { organizationLabel, TENANTS } from "./helpers/tenant-address";
 import {
   addExpiredStubSession,
@@ -43,7 +47,7 @@ import {
   E2E_AUTH_COOKIE_NAMES,
 } from "../../packages/auth/e2e-auth";
 
-import type { PageCopy, ReceivedBody } from "./helpers/received-bodies";
+import type { ReceivedBody } from "./helpers/received-bodies";
 
 /**
  * Web Studio under its tenant cookie (plan 5.2, "One stated exception: Web
@@ -73,8 +77,6 @@ import type { PageCopy, ReceivedBody } from "./helpers/received-bodies";
 declare global {
   interface Window {
     __asymDocumentMark?: true;
-    __asymReceived?: PageCopy[];
-    __asymAwaiting?: number;
   }
 }
 
@@ -606,78 +608,6 @@ async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
 }
 
 const BODY_READ_LIMIT = 30_000;
-
-function copyFetchBodies() {
-  if (window.__asymReceived) {
-    return;
-  }
-
-  window.__asymReceived = [];
-  window.__asymAwaiting = 0;
-  const original = window.fetch.bind(window);
-  window.fetch = async (input, init) => {
-    const counted = !new Headers(
-      init?.headers ?? (input instanceof Request ? input.headers : undefined),
-    ).has("next-action");
-
-    if (counted) {
-      window.__asymAwaiting = (window.__asymAwaiting ?? 0) + 1;
-    }
-
-    let response: Response;
-
-    try {
-      response = await original(input, init);
-    } finally {
-      if (counted) {
-        window.__asymAwaiting = (window.__asymAwaiting ?? 1) - 1;
-      }
-    }
-
-    const copy: PageCopy = {
-      method: (
-        init?.method ?? (input instanceof Request ? input.method : "GET")
-      ).toUpperCase(),
-      url: response.url,
-      status: response.status,
-      text: "",
-      done: false,
-    };
-
-    window.__asymReceived?.push(copy);
-    const reader = response.clone().body?.getReader();
-
-    if (!reader) {
-      copy.done = true;
-
-      return response;
-    }
-
-    const decoder = new TextDecoder();
-
-    const drain = async () => {
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-
-          if (done) {
-            break;
-          }
-
-          copy.text += decoder.decode(value, { stream: true });
-        }
-      } catch (error: unknown) {
-        copy.error = error instanceof Error ? error.message : String(error);
-      } finally {
-        copy.done = true;
-      }
-    };
-
-    drain().catch(() => undefined);
-
-    return response;
-  };
-}
 
 async function readBody(
   response: PlaywrightResponse,

@@ -60,7 +60,7 @@ export interface DonorAvatarTargetOrigins {
   storageOrigin: string;
 }
 
-export interface LegacyDonorAvatarBackfillSummary {
+interface LegacyDonorAvatarBackfillSummary {
   scanned: number;
   migrated: number;
   skippedAlreadyCustody: number;

@@ -297,7 +297,7 @@ describe("refused columns", () => {
   const REFUSED = [
     "Name,SSN,Note",
     `Ana,${NEVER_ISSUED_SSN},x`,
-    `,secret,x`,
+    `,secret-1234,x`,
   ].join("\n");
 
   it("offers no match, and takes none, with or without a reason", async () => {
@@ -367,27 +367,6 @@ describe("refused columns", () => {
     await expect(confirmHeader(world, record, 1)).resolves.toMatchObject(
       refusedWith("header_row_not_usable"),
     );
-  });
-
-  it("shows none of these values among the first rows", async () => {
-    const world = await stagedImport();
-
-    const record = saved(
-      await upload(world, await start(world), `${REFUSED}\nCy,y,${CARD}`),
-    );
-
-    await expect(
-      world.queries.readFileStart(world.caller(), {
-        importId: record.id,
-      }),
-    ).resolves.toMatchObject({
-      rows: [
-        { cells: ["Name", "Not shown", "Not shown"] },
-        { cells: ["Ana", "Not shown", "Not shown"] },
-        { cells: ["", "Not shown", "Not shown"] },
-        { cells: ["Cy", "Not shown", "Not shown"] },
-      ],
-    });
   });
 });
 

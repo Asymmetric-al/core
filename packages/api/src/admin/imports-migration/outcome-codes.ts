@@ -67,6 +67,12 @@ export const OUTCOMES = {
     reason: "Some gates have no recorded evidence.",
     nextStep: "Record the evidence for each gate named here.",
   },
+  report_only_run_needed: {
+    status: 409,
+    reason:
+      "No finished report-only sweep covers this class with the present rules.",
+    nextStep: "Leave the class in report-only until a sweep has finished.",
+  },
   import_reversal_needed: {
     status: 409,
     reason: "Import reversal is switched off for this ministry.",
@@ -153,6 +159,16 @@ export const OUTCOMES = {
     reason: "This row can't be used for the column names.",
     nextStep: "Choose the row that names your columns.",
   },
+  header_row_names_one_column: {
+    status: 422,
+    reason: "This row names only one column.",
+    nextStep: "Choose the row that names your columns.",
+  },
+  files_read_in_another_way: {
+    status: 409,
+    reason: "Asym reads files in another way now.",
+    nextStep: "Choose the row that names your columns again.",
+  },
   columns_not_confirmed: {
     status: 409,
     reason: "Some columns aren't confirmed yet.",
@@ -175,7 +191,7 @@ export const OUTCOMES = {
   },
   column_refused: {
     status: 409,
-    reason: "Asym never takes a column with this name.",
+    reason: "Asym never takes a column like this.",
     nextStep: "Leave this column out.",
   },
   column_doubtful: {

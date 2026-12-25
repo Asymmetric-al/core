@@ -6,8 +6,8 @@ import type { AddressPrefixEnds } from "./tenant-address";
 
 export const OPERATOR_AREA_ROOT = "/operator";
 export const OPERATOR_API_ROOT = "/api/operator";
-export const EVE_API_ROOT = "/api/admin/eve";
-export const EVE_PAGE_ROOT = "/settings/eve";
+const EVE_API_ROOT = "/api/admin/eve";
+const EVE_PAGE_ROOT = "/settings/eve";
 
 const ROOTS = [
   OPERATOR_AREA_ROOT,

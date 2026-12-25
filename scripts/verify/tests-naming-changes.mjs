@@ -22,6 +22,8 @@ export const MANIFEST_GUARDS = [
 ];
 
 export const SOURCE_GUARDS = [
+  "tests/unit/acceptance/issue-2303/frozen-tables.acceptance.test.ts",
+  "tests/unit/acceptance/issue-2676/money-embeds.realstack.acceptance.test.ts",
   "tests/unit/apps/client-graph-server-only.test.ts",
   "tests/unit/apps/donor/checkout-designations.test.ts",
   "tests/unit/apps/react-doctor-config-contracts.test.ts",
@@ -29,12 +31,17 @@ export const SOURCE_GUARDS = [
   "tests/unit/apps/staff-handlers-mounted-on-staff-surface.test.ts",
   "tests/unit/auth/no-browser-session-reader.test.ts",
   "tests/unit/auth/staff-activity-senders.test.ts",
+  "tests/unit/eve-app-entry-points.test.ts",
+  "tests/unit/packages/api/shared/error-response-hygiene.test.ts",
   "tests/unit/packages/database/session-cookie.test.ts",
   "tests/unit/packages/ui/base-ui-menu-item-handlers.test.ts",
   "tests/unit/packages/ui/base-ui-trigger-render-nesting.test.ts",
 ];
 
+export const BROWSER_SPEC_GUARDS = ["tests/unit/e2e/e2e-flake-guards.test.ts"];
+
 const PRODUCT_SOURCE = /^(?:apps|packages)\/.+\.[cm]?[jt]sx?$/;
+const BROWSER_SPEC_SOURCE = /^tests\/e2e\/.+\.ts$/;
 const MANIFESTS = new Set(["package.json", "bun.lock", "turbo.json"]);
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const ORACLE_FILE = /^(.+)\/tests\/oracles\/(?:.+\/)?[^/]+\.oracle\.ts$/;
@@ -542,11 +549,18 @@ export function findTests({
     }
   }
 
-  if (changed.some((file) => PRODUCT_SOURCE.test(file) && !isTestFile(file))) {
-    for (const guard of SOURCE_GUARDS) {
-      if (known.has(guard)) {
-        files.add(guard);
-      }
+  const scans = [
+    ...(changed.some((file) => PRODUCT_SOURCE.test(file) && !isTestFile(file))
+      ? SOURCE_GUARDS
+      : []),
+    ...(changed.some((file) => BROWSER_SPEC_SOURCE.test(file))
+      ? BROWSER_SPEC_GUARDS
+      : []),
+  ];
+
+  for (const guard of scans) {
+    if (known.has(guard)) {
+      files.add(guard);
     }
   }
 

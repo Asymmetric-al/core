@@ -41,6 +41,16 @@ const KNOWN = new Set([
   "delete",
 ]);
 
+const DELETES_ONLY_STAGING: ReadonlyMap<string, readonly string[]> = new Map([
+  [`${DOMAIN}import-words.ts`, ["rowsDeleted"]],
+  [`${DOMAIN}retention-ports.ts`, ["deleteStoredFile"]],
+  [`${DOMAIN}retention-sweep-job.ts`, ["deleteArtifact", "deletePiece"]],
+  [
+    `${DOMAIN}retention-sweep-records.ts`,
+    ["deleted", "deletePiece", "delete_import_sweep_artifact"],
+  ],
+]);
+
 function commandsIn(file: string, text: string): readonly string[] {
   const found: string[] = [];
 
@@ -83,7 +93,10 @@ function commandsIn(file: string, text: string): readonly string[] {
 
 const refusedIn = (file: string, text: string) =>
   commandsIn(file, text).filter(
-    (name) => REFUSED.test(name) && !KNOWN.has(name),
+    (name) =>
+      REFUSED.test(name) &&
+      !KNOWN.has(name) &&
+      DELETES_ONLY_STAGING.get(file)?.includes(name) !== true,
   );
 
 const callersOf = (name: string) =>

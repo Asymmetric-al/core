@@ -11,6 +11,7 @@ import {
 } from "@asym/lib/import/text";
 import type {
   ImportPlanRow,
+  ImportProtectedColumns,
   ImportTargetProfile,
   ImportTextResult,
 } from "@asym/lib/import/text";
@@ -27,6 +28,7 @@ const TARGET: ImportTargetProfile = {
     { key: "born", cardinality: "single", kind: "date" },
     { key: "phone", cardinality: "multiple", kind: "phone" },
     { key: "postal", cardinality: "single", kind: "postal_code" },
+    { key: "mail", cardinality: "single", kind: "email" },
     { key: "note", cardinality: "multiple", kind: "text" },
   ],
 };
@@ -67,10 +69,11 @@ async function planOf(
   columns: Columns,
   requiredFields: readonly string[] = [],
 ): Promise<
-  ImportTextResult<{
-    readonly rows: readonly ImportPlanRow[];
-    readonly plan: Parameters<typeof assertPlanCurrent>[0];
-  }>
+  | ImportProtectedColumns
+  | ImportTextResult<{
+      readonly rows: readonly ImportPlanRow[];
+      readonly plan: Parameters<typeof assertPlanCurrent>[0];
+    }>
 > {
   const planned = await planInParts(
     () =>
@@ -117,6 +120,12 @@ const problemsIn = (rows: readonly ImportPlanRow[]) =>
   rows.map(({ problems }) => problems.map(({ code }) => code));
 
 const WAITS = { ok: false, code: "columns_unresolved" };
+
+const PROTECTED = {
+  ok: false,
+  code: "columns_unresolved",
+  isProtected: true,
+};
 
 describe("cells stay the text of the file", () => {
   it("plans IDs, long numbers, ZIP+4 codes and phone numbers unchanged", async () => {
@@ -336,10 +345,12 @@ describe("refused and doubtful columns", () => {
       ["secret", "x"],
     ]);
 
-    await expect(planOf(content, [["note"], [null]])).resolves.toEqual(WAITS);
+    await expect(planOf(content, [["note"], [null]])).resolves.toEqual(
+      PROTECTED,
+    );
     await expect(
       planOf(content, [["note", { override: OVERRIDE }], [null]]),
-    ).resolves.toEqual(WAITS);
+    ).resolves.toEqual(PROTECTED);
     await expect(planOf(content, [[null], ["note"]])).resolves.toMatchObject({
       ok: true,
     });
@@ -349,7 +360,7 @@ describe("refused and doubtful columns", () => {
     for (const value of [CARD, NEVER_ISSUED_SSN]) {
       const content = fileOf([["Reference"], ["A1"], [value]]);
 
-      await expect(planOf(content, [["note"]])).resolves.toEqual(WAITS);
+      await expect(planOf(content, [["note"]])).resolves.toEqual(PROTECTED);
       await expect(planOf(content, [[null]])).resolves.toMatchObject({
         ok: true,
       });
@@ -380,9 +391,9 @@ describe("refused and doubtful columns", () => {
     const rows = await rowsOf(
       [
         "Id,SSN,Reference,Note",
-        `,secret-1,${CARD},fine`,
-        `1,secret-2,x,fine,${NEVER_ISSUED_SSN}`,
-        '2,"secret"-3,x,fine',
+        `,secret-1234,${CARD},fine`,
+        `1,secret-1234,x,fine,${NEVER_ISSUED_SSN}`,
+        '2,"secret"-1234,x,fine',
       ].join("\n"),
       [["id"], [null], [null], ["note"]],
       ["id"],
@@ -427,56 +438,243 @@ describe("refused and doubtful columns", () => {
   });
 });
 
-describe("a row that may be shifted", () => {
+describe("rule 2: rows of a file with a protected column", () => {
   const NAMES = "Name,SSN,City";
-  const COLUMNS: Columns = [["note"], [null], ["postal"]];
+  const COLUMNS: Columns = [["note"], [null], ["note"]];
 
-  const planned = async (rows: readonly string[], names = NAMES) =>
-    await rowsOf([names, ...rows].join("\n"), COLUMNS);
+  const planned = async (
+    rows: readonly string[],
+    names = NAMES,
+    columns = COLUMNS,
+  ) => await rowsOf([names, ...rows].join("\n"), columns);
 
-  const SHIFTED = [{ code: "shifted_row", column: 2, field: null, value: "" }];
+  const codesIn = (rows: readonly ImportPlanRow[]) =>
+    rows.map(({ problems: [first] }) => first?.code ?? null);
+
+  const MOVED = {
+    disposition: "needs_correction",
+    effects: [],
+    warnings: [],
+    cells: [],
+  };
 
   it.each([
-    ["a comma in a name", ["Ann,x1,Rome", "Smith, Ann,123456789,"], [1]],
-    ["a comma in the only name", ["Smith, Ann,123456789,"], [0]],
+    [
+      "a comma in a name",
+      ["Ann,123456789,Rome", "Smith, Ann,123456789,Rome"],
+      [null, "shifted_row"],
+    ],
     [
       "a line break in a name",
-      ["Smith", "123456789,Rome", "Ann,1,Rome"],
-      [0, 1],
+      ["Smith", "123456789,Rome", "Ann,1234,Rome"],
+      ["shifted_row", "shifted_row", null],
     ],
     [
-      "a comma in every name",
-      ["Smith, Ann,123456789,", "Doe, Jo,223456789,"],
-      [0, 1],
+      "a missing separator",
+      ["Ann,123456789", "Bo,223456789,Oslo"],
+      ["shifted_row", null],
     ],
-    ["a missing separator", ["Ann,123456789", "Bo,223456789,Oslo"], [0]],
-  ])("needs fixing and shows nothing: %s", async (_, rows, shifted) => {
-    const found = await planned(rows);
+    [
+      "a comma more in every row",
+      ["Ann,123456789,Rome,", "Bo,,Oslo,"],
+      ["shifted_row", "shifted_row"],
+    ],
+    [
+      "an IBAN after a comma in a name",
+      ["Kim, Na,NL91ABNA0417164300", "Smith, Ann,DE89370400440532013000"],
+      ["number_for_word", "number_for_word"],
+      "Name,IBAN,City",
+    ],
+    [
+      "a comma in a name and one cell less",
+      ["Smith, N.,123456789", "Kim, Na,123456789", "Bo,,Oslo"],
+      ["number_for_word", "number_for_word", null],
+    ],
+  ])(
+    "needs fixing and shows nothing: %s",
+    async (_, rows, codes, names = NAMES) => {
+      const found = await planned(rows, names);
 
-    const stopped = found.filter(
-      ({ disposition }) => disposition !== "proposed",
-    );
+      expect(codesIn(found)).toEqual(codes);
 
-    expect(stopped).toEqual(
-      shifted.map((index) => ({
-        ordinal: index + 2,
-        disposition: "needs_correction",
-        effects: [],
-        problems: SHIFTED,
-        warnings: [],
-        cells: [],
-      })),
-    );
+      for (const row of found.filter(({ problems }) => problems.length > 0)) {
+        expect(row).toMatchObject(MOVED);
+        expect(row.problems).toHaveLength(1);
+        expect(row.problems[0]?.value).toBe("");
+      }
 
-    expect(JSON.stringify(found)).not.toContain("23456789");
+      expect(JSON.stringify(found)).not.toMatch(
+        /23456789|0417164300|05320130/u,
+      );
+    },
+  );
+
+  it("says how many cells the row has, and where the number stands", async () => {
+    const [short, moved] = await planned(["Ann,1", "Smith, N.,123456789"]);
+
+    expect(short?.problems).toEqual([
+      {
+        code: "shifted_row",
+        column: 2,
+        field: null,
+        value: "",
+        cells: { found: 2, named: 3 },
+      },
+    ]);
+    expect(moved?.problems).toEqual([
+      { code: "number_for_word", column: 3, field: "note", value: "" },
+    ]);
   });
 
-  it("leaves a file usable whose rows all end with a separator", async () => {
-    const found = await planned(["Ann,123456789,Rome,", "Bo,,Oslo,"]);
+  it("takes any words in the protected column", async () => {
+    const rows = await planned(
+      ["on file", "n/a", "Ann", "+44 20 7946 0018", "25/12/1999"].map(
+        (cell) => `Someone,${cell},Rome`,
+      ),
+    );
 
-    expect(found.map(({ disposition }) => disposition)).toEqual([
+    expect(codesIn(rows)).toEqual([null, null, null, null, null]);
+  });
+
+  it.each([
+    ["12345", true],
+    ["123 456", true],
+    ["(12) 34-5", true],
+    ["٣٣٣٣٣", true],
+    ["20190403", true],
+    ["1234", false],
+    ["Room 12345", false],
+    ["GB33 2020 1555", false],
+    ["2019-04-03", false],
+    ["25/12/1999", false],
+    ["05/2003", false],
+  ])("finds that %s stands where words should: %s", async (cell, isMoved) => {
+    expect(codesIn(await planned([`Ann,,${cell}`]))).toEqual([
+      isMoved ? "number_for_word" : null,
+    ]);
+    expect(codesIn(await planned([`Ann,,${cell}`], "Name,Shoe,City"))).toEqual([
+      null,
+    ]);
+  });
+
+  it.each([
+    ["Passport", "AB7654321", true],
+    ["Passport", "C1234567", true],
+    ["Passport", "CFGHJK1T2", true],
+    ["Passport", "Christine", false],
+    ["Passport", "Apt 4", false],
+    ["Passport", "ABC765432", false],
+    ["Passport", "123", false],
+    ["CVV", "123", true],
+    ["CVV", "12", false],
+    ["CVV", "AB7654321", false],
+    ["SSN", "123", false],
+    ["SSN", "AB7654321", false],
+    ["IBAN", "NL91ABNA0417164300", true],
+    ["IBAN", "GB29 NWBK 6016 1331 9268 19", true],
+    ["IBAN", "de89-3704-0044-0532-0130-00", true],
+    ["IBAN", "NL91ABNA041716", false],
+    ["IBAN", "In20 days time", false],
+    ["SSN", "NL91ABNA0417164300", false],
+  ])(
+    "beside %s, takes %s for a number that moved: %s",
+    async (name, cell, isMoved) => {
+      const file = `Name,Address,${name},City,Other\nBen,12 Main St, Apt 4,`;
+      const columns: Columns = [["note"], [null], [null], ["note"], [null]];
+
+      const [moved] = await planned([], `${file}${cell},x`, columns);
+      const [held] = await rowsOf(`${file},${cell}`, columns, ["note"]);
+
+      expect(moved?.problems.map(({ code }) => code)).toEqual(
+        isMoved ? ["number_for_word"] : [],
+      );
+      expect(held?.disposition).toBe("proposed");
+
+      const [other] = await rowsOf(
+        `Id,Name,${name},Other\n,Ben,x,${cell}`,
+        [["id"], ["note"], [null], [null]],
+        ["id"],
+      );
+
+      expect(other?.cells?.map(({ value }) => value)).toEqual(
+        isMoved ? ["Ben"] : ["Ben", cell],
+      );
+    },
+  );
+
+  it("asks this of a field for email too", async () => {
+    const [moved, right] = await planned(
+      ["Smith, Ann,123456789", "Bo,x,bo@example.org"],
+      "Name,SSN,Email",
+      [["note"], [null], ["mail"]],
+    );
+
+    expect(codesIn([moved, right].flatMap((row) => row ?? []))).toEqual([
+      "number_for_word",
+      null,
+    ]);
+  });
+
+  it("holds nothing for blank last columns beside the name of a bank", async () => {
+    const rows = await planned(
+      ["Ana,12345,First,,", "Ben,ok,First"],
+      "Name,Reference,Bank name,,",
+      [["note"], ["note"], ["note"], [null], [null]],
+    );
+
+    expect(rows.map(({ disposition }) => disposition)).toEqual([
       "proposed",
       "proposed",
+    ]);
+  });
+
+  it("asks this of fields for words only", async () => {
+    const rows = await planned(
+      ["12345,x,555 010 0199,94105"],
+      "Id,SSN,Phone,Zip",
+      [["id"], [null], ["phone", { country: "US" }], ["postal"]],
+    );
+
+    expect(codesIn(rows)).toEqual([null]);
+  });
+
+  it("shows no such number of a row that needs fixing for another reason", async () => {
+    const content = [
+      "Id,SSN,Other,Shoe,Born,Zip",
+      `,1,123456789,Red 12345,123 456 78,94105`,
+      `,1,1234,x,25/12/1999,94105`,
+    ].join("\n");
+
+    const rowsWith = async (text: string) =>
+      await rowsOf(
+        text,
+        [
+          ["id"],
+          [null],
+          [null],
+          [null],
+          ["born", { dateFormat: "day_first" }],
+          ["postal"],
+        ],
+        ["id"],
+      );
+
+    const cellsIn = (rows: readonly ImportPlanRow[]) =>
+      rows.map(({ cells }) => cells?.map(({ value }) => value));
+
+    const rows = await rowsWith(content);
+
+    expect(cellsIn(rows)).toEqual([
+      ["Red 12345", "94105"],
+      ["1234", "x", "25/12/1999", "94105"],
+    ]);
+    expect(JSON.stringify(rows)).not.toMatch(/123456789|123 456/u);
+    expect(cellsIn(await rowsWith(content.replace("SSN", "Hat")))[0]).toEqual([
+      "1",
+      "123456789",
+      "Red 12345",
+      "123 456 78",
+      "94105",
     ]);
   });
 
@@ -486,72 +684,78 @@ describe("a row that may be shifted", () => {
     const reasoned = await rowsOf(content, [
       ["note"],
       ["note", { override: OVERRIDE }],
-      ["postal"],
+      ["note"],
     ]);
 
-    expect(problemsIn(await rowsOf(content, COLUMNS))).toEqual([
-      [],
-      ["shifted_row"],
+    expect(codesIn(await rowsOf(content, COLUMNS))).toEqual([
+      null,
+      "shifted_row",
     ]);
-    expect(problemsIn(reasoned)).toEqual([[], []]);
+    expect(codesIn(reasoned)).toEqual([null, null]);
   });
 
   it("changes nothing for a file without such a column", async () => {
     const found = await planned(
-      ["Ann,x,Rome", "Bo,x", "Smith, Ann,x,"],
+      ["Ann,x,12345", "Bo,x", "Smith, Ann,x,"],
       "Name,Shoe,City",
     );
 
-    expect(problemsIn(found)).toEqual([[], [], []]);
+    expect(codesIn(found)).toEqual([null, null, null]);
   });
 });
 
-describe("a refused name above the row of names", () => {
-  const CONTENT = ["Name,SSN", "Who,Reference", "Ann,123456789", ",1"].join(
-    "\n",
-  );
+describe("refused by the headings around it", () => {
+  it.each([
+    ["in the same row", "Routing #,Account No\n1,12345678"],
+    ["with a blank heading", "Passport,\n1,12345678"],
+  ])("has no field, also with a reason: %s", async (_, content) => {
+    for (const rules of [undefined, { override: OVERRIDE }]) {
+      await expect(planOf(content, [[null], ["note", rules]])).resolves.toEqual(
+        PROTECTED,
+      );
+    }
 
-  const planAt = async (rules?: ColumnRules, field: string | null = "note") => {
-    const asked = await planInParts(
-      () =>
-        readTextInParts(
-          { sourceRef: "r", sourceDigest: "d", parts: parts(CONTENT) },
-          { ...comma, headerRow: 2 },
-          TARGET,
-        ),
-      {
-        mapping: mappingOf([["id"], [field, rules]]),
-        requiredFields: ["id"],
-        revisions: { catalog: "c", policy: "p" },
-      },
+    await expect(planOf(content, [[null], [null]])).resolves.toMatchObject({
+      ok: true,
+    });
+  });
+});
+
+describe("numbers that a spreadsheet program changed", () => {
+  it("need fixing in a phone and a postal code", async () => {
+    const rows = await rowsOf(
+      fileOf([
+        ["Phone", "Zip", "Note"],
+        ["1.55501E+10", "9.4105E+4", "1.5E+3"],
+        ["+1 555 010 0199", "94105.0", "7.0"],
+      ]),
+      [["phone", { country: "US" }], ["postal"], ["note"]],
     );
 
-    if (!asked.ok) {
-      return asked;
-    }
-
-    const groups: unknown[] = [];
-
-    for await (const group of asked.value.rows()) {
-      groups.push(group);
-    }
-
-    return groups;
-  };
-
-  it("holds the column until somebody gives a reason", async () => {
-    await expect(planAt()).resolves.toEqual(WAITS);
-    await expect(planAt({ override: OVERRIDE })).resolves.toMatchObject([
-      { ok: true, value: [{ disposition: "proposed" }, {}] },
+    expect(problemsIn(rows)).toEqual([
+      ["scientific_number", "scientific_number"],
+      [],
     ]);
   });
 
-  it("keeps the values of a column that is left out away", async () => {
-    const rows = await planAt(undefined, null);
+  it.each([
+    [["1001.0", "1002.0"], ["decimal_id"]],
+    [["1001.0", "", "1002.00"], ["decimal_id"]],
+    [["1001.0", "1001.1", "1002.0"], []],
+    [["1001.0", "1001"], []],
+    [["1001.0", "A-1"], []],
+  ])(
+    "need fixing in the IDs %j only when all end in .0: %j",
+    async (ids, codes) => {
+      const rows = await rowsOf(
+        fileOf([["Id", "Note"], ...ids.map((id) => [id, "x"])]),
+        [["id"], ["note"]],
+      );
 
-    expect(JSON.stringify(rows)).toContain("missing_value");
-    expect(JSON.stringify(rows)).not.toMatch(/123456789|"1"/u);
-  });
+      expect(problemsIn(rows)[0]).toEqual(codes);
+      expect(problemsIn(rows).at(-1)).toEqual(codes);
+    },
+  );
 });
 
 describe("a time with a zone", () => {

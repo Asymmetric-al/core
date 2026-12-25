@@ -86,6 +86,11 @@ const signedInRecurringGiftForWorkerArgsSchema = z.object({
   p_req: z.json(),
 });
 
+const restartTermsArgsSchema = z.object({
+  p_actor: z.json(),
+  p_group: z.string(),
+});
+
 const checkoutShownTermsArgsSchema = z.object({
   p_host: z.string(),
   p_source_site: z.string().nullable(),
@@ -157,6 +162,13 @@ async function runGuestIntakeRpc(
       return await client.rpc(
         "signed_in_recurring_gift_for_worker",
         signedInRecurringGiftForWorkerArgsSchema.parse(args),
+      );
+    }
+
+    case "recurring_restart_terms": {
+      return await client.rpc(
+        "recurring_restart_terms",
+        restartTermsArgsSchema.parse(args),
       );
     }
 

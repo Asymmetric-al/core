@@ -3,7 +3,6 @@ import {
   createColumnReader,
   dateProposal,
   holdsIdentifier,
-  refusedHeader,
 } from "@asym/lib/import/cells";
 import type { ColumnWait } from "@asym/lib/import/cells";
 
@@ -31,12 +30,12 @@ export const findingsOf = ({ found }: Pick<ImportColumn, "found">) =>
   found ?? NOTHING_FOUND;
 
 function usedRules(
-  { found, header, rules: stored }: ImportColumn,
+  { found, refused, rules: stored }: ImportColumn,
   kind: string,
   { dateFormat, country, blankTokens, override }: GivenRules,
 ): SentRules | undefined {
   const isDoubtful =
-    findingsOf({ found }).doubt !== null && refusedHeader(header) === undefined;
+    findingsOf({ found }).doubt !== null && refused === undefined;
 
   const reason =
     override !== undefined && "kept" in override
@@ -91,7 +90,7 @@ function decidedColumn(
   const rules = usedRules(column, kind, given);
 
   const wait = columnWait({
-    header: column.header,
+    isRefused: column.refused !== undefined,
     kind,
     found,
     rules: rules && {
@@ -151,7 +150,7 @@ export function decidedColumns(
 
     const { field } = choice ?? { field: null };
 
-    if (field !== null && refusedHeader(column.header) !== undefined) {
+    if (field !== null && column.refused !== undefined) {
       return { code: "column_refused" };
     }
 

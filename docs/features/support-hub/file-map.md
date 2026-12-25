@@ -56,12 +56,11 @@ Each handler is a thin re-export per
 Mirrors `apps/admin/features/mission-control/care/` structure.
 
 ```
-+ apps/admin/features/support-hub/index.ts
 + apps/admin/features/support-hub/types.ts
 + apps/admin/features/support-hub/constants.ts
 + apps/admin/features/support-hub/utils.ts
 
-+ apps/admin/features/support-hub/hooks/use-support-inbox-state.ts
++ apps/admin/features/support-hub/lib/route-state.ts  # useSupportInboxState
 + apps/admin/features/support-hub/hooks/use-support-conversation.ts
 + apps/admin/features/support-hub/hooks/use-support-mutations.ts
 
@@ -140,7 +139,7 @@ Notes:
 + packages/api/src/admin/support-hub/mutations/saved-views.ts
 
 + packages/api/src/admin/support-hub/inbound-router.ts
-+ packages/api/src/admin/support-hub/audit.ts
++ supabase/migrations/20270135010000_wp4b_pr2_support_hub.sql  # most of the database commands that write audit rows
 ~ packages/api/src/email/webhooks/resend.ts
 ```
 
@@ -195,7 +194,6 @@ The Support Hub talks to Resend exclusively through existing exports:
 + supabase/migrations/<ts>_support_hub_foundation.sql
 + supabase/migrations/rollback_<ts>_support_hub_foundation.sql
 ~ supabase/seed.sql                  # optional: seed default labels per demo tenant
-~ supabase/schema.sql                # regenerated after migration
 ```
 
 Migration scope:
@@ -239,9 +237,8 @@ assign, label, change status, snooze, resolve.
 ```
 + docs/guides/features/support-hub.md
 ~ packages/lib/mission-control/tiles.ts          # if tile copy/quick-actions change
-~ packages/lib/mission-control/nav.ts            # if nav copy changes
 ~ packages/config/tiles.ts                       # mirror of above
-~ packages/config/navigation.ts                  # mirror of above
+~ packages/config/navigation.ts                  # if nav copy changes
 ~ docs/ai/working-set.md                         # add a Support Hub entry per implementation pass
 ```
 

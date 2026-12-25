@@ -384,7 +384,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("keeps a dismissal when the same stop fails again", () =>
+    it("opens a dismissed follow-up again when the stop is sent again and fails", () =>
       inTx(db, async () => {
         const { gift, finance, op } = await parkedStop();
         await rowsOf(
@@ -393,8 +393,9 @@ describe.skipIf(!ADMIN_URL)(
           [gift.side.tenant],
         );
         await staffStops(finance, gift, 2);
-        await endAttempts(op, UNKNOWN);
         await expect(read(finance)).resolves.toEqual([]);
+        await endAttempts(op, UNKNOWN);
+        await expect(read(finance)).resolves.toHaveLength(1);
         await expect(tasks(gift)).resolves.toHaveLength(1);
       }));
 

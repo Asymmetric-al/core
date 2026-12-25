@@ -3,7 +3,12 @@ import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
-import { idReport, mappingView, overridesView } from "./column-views";
+import {
+  idReport,
+  mappingView,
+  overridesView,
+  protectedIn,
+} from "./column-views";
 import type { IdReportView, MappingView, OverrideView } from "./column-views";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessSubject } from "./data-tools-access";
@@ -37,16 +42,18 @@ import {
   GROUP_WORDS,
   HELD_ROW_WORDS,
   IMPORT_WORDS,
+  isMovedRow,
   KEPT_WORDS,
   KIND_WORDS,
   MATCHED_BY_WORDS,
   notOpenRows,
   peopleFit,
-  PROBLEM_WORDS,
+  problemWords,
   REASON_WORDS,
   REFUSAL_WORDS,
   STATUS_WORDS,
 } from "./import-words";
+import type { ProtectedColumn } from "./import-words";
 import { OUTCOMES } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
@@ -116,14 +123,21 @@ export type CheckView =
       readonly nextStep: string;
     };
 
-function noticeOf({ status, stopped }: ImportRecord): string | undefined {
+function noticeOf(
+  { status, stopped }: ImportRecord,
+  rowsAreDeleted: boolean,
+): string | undefined {
   if (stopped !== undefined) {
     const { reason, nextStep } = OUTCOMES[stopped];
 
     return `${reason} ${nextStep}`;
   }
 
-  return status === "importing" ? IMPORT_WORDS.canLeave : undefined;
+  if (status === "importing") {
+    return IMPORT_WORDS.canLeave;
+  }
+
+  return rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined;
 }
 
 interface SourcesView {
@@ -415,6 +429,7 @@ function rowView(
   sights: Sights,
   { seesCells, mayDecide }: { seesCells: boolean; mayDecide: boolean },
   labels: ReadonlyMap<string, string>,
+  protectedColumns: readonly ProtectedColumn[],
   fitting: ReadonlyMap<number, number>,
 ): RowView {
   const { decision, decision_id: decisionId } = row;
@@ -436,10 +451,11 @@ function rowView(
         }))
       : undefined,
     problems: seesCells
-      ? row.problems.map(({ code, field, column }) => ({
-          label: labelOf(field, column),
-          ...PROBLEM_WORDS[code],
-        }))
+      ? row.problems.map((problem) => {
+          const label = labelOf(problem.field, problem.column);
+
+          return { label, ...problemWords(problem, label, protectedColumns) };
+        })
       : [],
     reason:
       reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
@@ -819,7 +835,9 @@ export function createImportQueries({
               })),
         outcomes: { written: record.written, notWritten: record.notWritten },
         confirm: ready ? addPeople(plan.new) : undefined,
-        notice: filing ? FILING_WORDS : noticeOf(record),
+        notice: filing
+          ? FILING_WORDS
+          : noticeOf(record, confirmed && mapping === null),
         filing,
         overrides:
           mapping === null
@@ -898,10 +916,10 @@ export function createImportQueries({
         label: IMPORT_WORDS.needsFixing,
         rows: found.rows.map(({ ordinal, problems }) => ({
           row: ordinal,
-          problems: problems.map(({ code, column, field }) => ({
-            column,
-            field,
-            ...PROBLEM_WORDS[code],
+          problems: problems.map((problem) => ({
+            column: problem.column,
+            field: problem.field,
+            ...problemWords(problem, columnName(problem.column)),
           })),
         })),
         nextAfterRow: nextAfter(found.rows),
@@ -911,8 +929,9 @@ export function createImportQueries({
     async readRows(
       caller: ReviewCaller,
       given: Json,
+      { hidden = false }: { readonly hidden?: boolean } = {},
     ): Promise<RowsView | Refused> {
-      const { subject } = caller;
+      const { subject, client } = caller;
       const refused = await refusedFor(subject, "imports.view");
 
       if (refused !== undefined) {
@@ -938,6 +957,25 @@ export function createImportQueries({
         return found;
       }
 
+      const holdsMovedRows =
+        seesCells &&
+        found.listed.some(({ row }) => row.problems.some(isMovedRow));
+
+      const read = holdsMovedRows
+        ? await createImportRecords(client, subject.tenantId).read(
+            request.data.importId,
+          )
+        : undefined;
+
+      if (read?.outcome === "refused") {
+        return read;
+      }
+
+      const mapping = read?.mapping ?? null;
+
+      const protectedColumns =
+        mapping === null ? [] : protectedIn(mapping, hidden);
+
       const fitting = await fittingIn(caller, request.data, found.listed);
 
       if ("outcome" in fitting) {
@@ -951,7 +989,14 @@ export function createImportQueries({
       return {
         outcome: "found",
         rows: found.listed.map(({ row, sights }) =>
-          rowView(row, sights, { seesCells, mayDecide }, labels, fitting),
+          rowView(
+            row,
+            sights,
+            { seesCells, mayDecide },
+            labels,
+            protectedColumns,
+            fitting,
+          ),
         ),
         nextAfterRow: found.nextAfterRow,
         notOpen: found.notOpen,

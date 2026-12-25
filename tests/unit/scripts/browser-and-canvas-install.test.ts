@@ -82,7 +82,8 @@ const installerJobs = [
   ["ci-integration", "instant-nav", true],
   ["local-supabase", "local-supabase", true],
   ["local-supabase", "local-supabase-auth-mail-a", true],
-  ["local-supabase", "local-supabase-auth-mail-b", true],
+  ["local-supabase", "local-supabase-auth-mail-b-1", true],
+  ["local-supabase", "local-supabase-auth-mail-b-2", true],
 ] as const;
 
 function directInstallerJobs(directory: string) {

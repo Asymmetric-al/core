@@ -573,6 +573,47 @@ export function describeMatching(
         expect(other).not.toBe(bound);
       });
 
+      it("asks about no value of a refused column, and about no row whose cells moved", async () => {
+        const bindings = boundSources();
+        const lookedUp: string[] = [];
+
+        const { s, known } = opened({
+          ...bindings,
+          sources: {
+            ...bindings.sources,
+            lookUp: async (namespaces, viewer, row) => {
+              lookedUp.push(row.sourceId);
+
+              return await bindings.sources.lookUp(namespaces, viewer, row);
+            },
+          },
+        });
+
+        known.add("Ben", "ben@example.org");
+
+        const content = [
+          "First name,Last Name,Email,Donor ID,IBAN",
+          "Ana,Reyes,ana@example.org,D-1,NL91ABNA0417164300",
+          "Ben,Okoro, Jr,ben@example.org,D-2,GB29NWBK60161331926819",
+          "Cy,DE89370400440532013000,cy@example.org,D-3,",
+        ].join("\n");
+
+        const { id } = await toReview(
+          s,
+          content,
+          1,
+          [...COLUMNS, { column: 5, field: null }],
+          SOURCE,
+        );
+
+        expect(lookedUp).toEqual(["D-1"]);
+        expect(s.searched.map(({ row }) => row)).toEqual([2]);
+        expect(JSON.stringify(s.searched)).not.toMatch(/ABNA|NWBK|DE89/u);
+        await expect(
+          rowsIn(s, id, { group: "needs_fixing" }),
+        ).resolves.toMatchObject([{ row: 3 }, { row: 4 }]);
+      });
+
       it("matches by email only when the first name agrees", async () => {
         const { s, known } = opened();
         const agreeing = known.add("Ana", "ana@example.org");

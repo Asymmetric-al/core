@@ -5,6 +5,33 @@ import {
   toApiErrorResponse,
 } from "@asym/api/admin/support-hub";
 
+const MESSAGE_READS_IN_FLIGHT = 20;
+
+async function listMessagesInGroups(conversationIds: readonly string[]) {
+  const messages: Awaited<ReturnType<typeof listSupportConversationMessages>> =
+    [];
+
+  for (
+    let start = 0;
+    start < conversationIds.length;
+    start += MESSAGE_READS_IN_FLIGHT
+  ) {
+    const group = await Promise.all(
+      conversationIds
+        .slice(start, start + MESSAGE_READS_IN_FLIGHT)
+        .map((id) => listSupportConversationMessages(id)),
+    );
+
+    for (const threadMessages of group) {
+      for (const message of threadMessages) {
+        messages.push(message);
+      }
+    }
+  }
+
+  return messages;
+}
+
 /**
  * Phase 7 report endpoint — returns the raw conversations + messages the
  * Phase 6 aggregator (`apps/admin/features/support-hub/lib/report-aggregations.ts`)
@@ -22,13 +49,9 @@ export async function GET(request: Request) {
 
       const messages = conversationId
         ? await listSupportConversationMessages(conversationId)
-        : (
-            await Promise.all(
-              conversations.map((conversation) =>
-                listSupportConversationMessages(conversation.id),
-              ),
-            )
-          ).flat();
+        : await listMessagesInGroups(
+            conversations.map((conversation) => conversation.id),
+          );
 
       return Response.json({ conversations, messages });
     } catch (error) {
