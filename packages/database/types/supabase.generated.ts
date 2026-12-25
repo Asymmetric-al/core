@@ -21587,12 +21587,12 @@ export type Database = {
           isSetofReturn: true;
         };
       };
-      missionary_monthly_support: {
-        Args: { p_donor_ids?: string[] | null };
-        Returns: Json;
-      };
       missionary_giving_summary: {
         Args: { p_month: string | null; p_since: string | null };
+        Returns: Json;
+      };
+      missionary_monthly_support: {
+        Args: { p_donor_ids?: string[] | null };
         Returns: Json;
       };
       missionary_named_partners: {
