@@ -723,6 +723,22 @@ describe("AL-1055: the funds of the missionaries", () => {
     expect(view.getByText("No missionary has that name.")).toBeTruthy();
   });
 
+  it("finds a missionary with or without the accents in the name", async () => {
+    answers.mapping = found({
+      ...first,
+      missionaries: [{ ...ada, name: "Ana Quiñones" }, ben],
+    });
+    const view = await section();
+
+    for (const typed of ["quinones", "Quiñones"]) {
+      fireEvent.change(view.getByRole("searchbox"), {
+        target: { value: typed },
+      });
+      expect(view.getByText("Showing 1 of 1")).toBeTruthy();
+      expect(listed(view)).toHaveLength(1);
+    }
+  });
+
   it("shows a long list a part at a time", async () => {
     answers.mapping = found({
       ...first,
