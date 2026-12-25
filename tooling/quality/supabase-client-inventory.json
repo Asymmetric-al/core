@@ -10358,7 +10358,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 888,
+    "line": 893,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10367,7 +10367,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 963,
+    "line": 968,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10376,7 +10376,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1031,
+    "line": 1036,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10385,7 +10385,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1149,
+    "line": 1154,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10394,7 +10394,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1236,
+    "line": 1241,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10403,7 +10403,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1261,
+    "line": 1266,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10412,7 +10412,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1555,
+    "line": 1560,
     "column": 11,
     "kind": "call",
     "name": "dispatchClient",
@@ -10421,7 +10421,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1615,
+    "line": 1620,
     "column": 11,
     "kind": "call",
     "name": "dispatchClient",
@@ -10430,7 +10430,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1652,
+    "line": 1657,
     "column": 42,
     "kind": "call",
     "name": "dispatchClient",
@@ -10439,7 +10439,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1879,
+    "line": 1884,
     "column": 11,
     "kind": "call",
     "name": "dispatchClient",
@@ -10448,7 +10448,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1893,
+    "line": 1898,
     "column": 11,
     "kind": "call",
     "name": "dispatchClient",
@@ -10457,7 +10457,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1931,
+    "line": 1936,
     "column": 19,
     "kind": "call",
     "name": "dispatchClient",
@@ -10466,7 +10466,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1999,
+    "line": 2004,
     "column": 19,
     "kind": "call",
     "name": "dispatchClient",
