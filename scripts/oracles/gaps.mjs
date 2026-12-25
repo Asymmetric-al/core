@@ -32,6 +32,7 @@ const COMPARED_FIELDS = ["operator", "original", "replacement"];
 const WORK_LIMIT_LAW = "bounded work";
 const WORK_BUDGET_OUTCOME = "work-budget";
 const TIMEOUT_OUTCOME = "timeout";
+const TIMEOUT_RERUN_LIMIT = 10;
 
 const folded = (text) => String(text).replaceAll(/\s+/g, " ").trim();
 
@@ -78,15 +79,18 @@ export function unsettledCuts(report) {
     .map((result) => result.id);
 }
 
-const loopedAlone = (run, id) =>
+const soundAlone = (run) =>
   run !== undefined &&
   run.exitCode === 0 &&
   DONE_COMPLETED.test(run.doneLine ?? "") &&
   run.report?.provisional !== true &&
   (run.report?.nondeterministic ?? []).length === 0 &&
+  Array.isArray(run.report?.results);
+
+const loopedAlone = (run, id) =>
+  soundAlone(run) &&
   cutsCounted(run.report, "budget") === 0 &&
   cutsCounted(run.report, "spin") > 0 &&
-  Array.isArray(run.report?.results) &&
   run.report.results.some(
     (result) => result.id === id && stoppedByToolAlone(result),
   );
@@ -113,6 +117,79 @@ function resultsWithBudgetCuts(report, spun) {
       ? { ...result, outcome: WORK_BUDGET_OUTCOME }
       : result,
   );
+}
+
+const ranOutOfTime = (result) => asDetected(result).outcome === TIMEOUT_OUTCOME;
+
+function secondResult(run, first) {
+  const results = soundAlone(run) ? resultsWithBudgetCuts(run.report, []) : [];
+
+  return results.find(
+    (result) =>
+      result.id === first.id &&
+      result.key === first.key &&
+      asDetected(result).outcome !== "uncovered",
+  );
+}
+
+function timeoutNote({ id }, second) {
+  if (second === undefined) {
+    return `${id} ran out of time in the full run, and its own run gave no result to judge`;
+  }
+
+  if (ranOutOfTime(second)) {
+    return `${id} ran out of time in the full run, and again when run alone`;
+  }
+
+  return `${id} ran out of time in the full run; run again alone it was ${observedOutcome(asDetected(second))} after ${(second.seconds ?? 0).toFixed(1)} s, and the gate judges that`;
+}
+
+export async function settleTimeouts(report, ledger, runAlone) {
+  const listedTimeouts = new Set(
+    ledger
+      .filter((entry) => entry.outcome === TIMEOUT_OUTCOME)
+      .map((entry) => entry.key),
+  );
+
+  const late = (report?.results ?? []).filter(
+    (result) =>
+      ranOutOfTime(result) &&
+      result.probeGuard !== true &&
+      !listedTimeouts.has(result.key),
+  );
+
+  if (late.length > TIMEOUT_RERUN_LIMIT) {
+    return {
+      report,
+      notes: [
+        `${late.length} changes ran out of time, more than the ${TIMEOUT_RERUN_LIMIT} the gate runs again; the machine, the tool or a law is too slow, so none was run again`,
+      ],
+    };
+  }
+
+  const replacements = new Map();
+  const notes = [];
+
+  for (const first of late) {
+    const second = secondResult(await runAlone(first.id), first);
+    notes.push(timeoutNote(first, second));
+
+    if (second !== undefined) {
+      replacements.set(first.id, second);
+    }
+  }
+
+  return replacements.size === 0
+    ? { report, notes }
+    : {
+        report: {
+          ...report,
+          results: report.results.map(
+            (result) => replacements.get(result.id) ?? result,
+          ),
+        },
+        notes,
+      };
 }
 
 function baselineProblems(report, expected) {
@@ -448,17 +525,25 @@ async function gateWorkspace(root, workspace, only) {
     );
   }
 
-  const spun = exploratory
-    ? []
-    : await settleCuts(report, async (id) => {
-        const alone = mkdtempSync(path.join(tmpdir(), "core-oracle-gaps-"));
+  const runAlone = async (id) => {
+    const alone = mkdtempSync(path.join(tmpdir(), "core-oracle-gaps-"));
 
-        return { ...(await gapRun(alone, [id])), report: readReport(alone) };
-      });
+    return { ...(await gapRun(alone, [id])), report: readReport(alone) };
+  };
+
+  const spun = exploratory ? [] : await settleCuts(report, runAlone);
+
+  const settled = exploratory
+    ? { report, notes: [] }
+    : await settleTimeouts(report, ledger.gaps, runAlone);
+
+  for (const note of settled.notes) {
+    console.log(`oracle gaps ${workspace.dir}: ${note}`);
+  }
 
   const verdict = judgeGapRun({
     ...run,
-    report,
+    report: settled.report,
     expected: plan,
     ledger: ledger.gaps,
     exploratory,
