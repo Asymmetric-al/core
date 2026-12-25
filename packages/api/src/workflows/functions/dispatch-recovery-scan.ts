@@ -7,6 +7,10 @@ import { recoverStaleChunks } from "../chunk-recovery";
 import { WORKFLOW_CHUNK_EVENT } from "../events";
 import { inngest } from "../inngest/client";
 import { runDispatchRecoveryScan } from "../recovery";
+import {
+  reportWaitingImportFailure,
+  requestWaitingImports,
+} from "../waiting-imports";
 
 function workflowClient(errorPrefix: string) {
   return requireWorkflowAdminClient(errorPrefix);
@@ -47,6 +51,8 @@ export function createDispatchRecoveryScan({
   scan = runDispatchRecoveryScan,
   sweep = sweepAgedPendingContributionRefunds,
   recoverChunks = recoverStaleChunks,
+  requestWaiting = requestWaitingImports,
+  reportWaitingFailure = reportWaitingImportFailure,
 } = {}) {
   return inngest.createFunction(
     {
@@ -62,11 +68,16 @@ export function createDispatchRecoveryScan({
         try {
           const client = requireClient("workflow_recovery");
 
-          const [dispatch, chunks, refunds] = await Promise.all([
+          const [dispatch, chunks, refunds, waiting] = await Promise.all([
             settleRecovery(client, scan),
             settleRecovery(client, recoverChunks),
             sweep({ supabaseAdmin: client }),
+            settleRecovery(client, requestWaiting),
           ]);
+
+          if (!waiting.ok || waiting.value.failed > 0) {
+            reportWaitingFailure();
+          }
 
           if (!dispatch.ok) {
             throw dispatch.error;
