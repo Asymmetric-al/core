@@ -231,3 +231,7 @@
 - [x] 14.7 Red first: leave `schema-fingerprint.realstack`, which took 12 of
       the longest run's 24 minutes, to the merge queue, so a change that edits
       it stays clear of the job's 30-minute limit.
+- [x] 14.8 Red first: from 24 to 25 December 2026 twelve changes broke the
+      queue themselves, and none had run the failing test on its pull request.
+      Add the seven tests that scan the source, the browser specs or the schema
+      and that would have stopped seven of the twelve.

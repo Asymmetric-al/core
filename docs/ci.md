@@ -287,7 +287,9 @@ on standard error the count for each changed file. A file is named:
 
 A changed JavaScript or TypeScript source file under `apps/` or `packages/`
 also prints the tests in `SOURCE_GUARDS`, which scan all of that source and so
-name no single file. Add a new test of that kind to the list.
+name no single file. A changed TypeScript file under `tests/e2e` prints those
+in `BROWSER_SPEC_GUARDS`, which scan every browser spec. Add a new test of
+either kind to its list.
 
 `--run` passes the files of the root Vitest configuration to Vitest, started
 as `node` with Vitest's own entry file and no shell, so a path with a space
@@ -743,7 +745,7 @@ workspace.
 
 ### `affected-tests`
 
-- _What it checks:_ Runs `node scripts/verify/tests-naming-changes.mjs --base origin/<base branch> --run`: the tests the pull request changed, every root Vitest file and oracle file that names a file it changed, and the tests that scan all app and package source (`SOURCE_GUARDS` in the script) when it changes such a source file. It is the search in [Local checks before a handback](#local-checks-before-a-handback).
+- _What it checks:_ Runs `node scripts/verify/tests-naming-changes.mjs --base origin/<base branch> --run`: the tests the pull request changed, every root Vitest file and oracle file that names a file it changed, and the tests that scan all app and package source (`SOURCE_GUARDS` in the script) when it changes such a source file, or every browser spec (`BROWSER_SPEC_GUARDS`) when it changes one. It is the search in [Local checks before a handback](#local-checks-before-a-handback).
 - _When it runs:_ Only on a same-repository pull request that leaves the long tests to the merge queue. Everywhere else the whole suites run and this job is skipped.
 - _Gate:_ `ci-gate` needs it. On those pull requests any result but `success` fails `ci-gate`, so the change cannot join the queue.
 - _Why it exists:_ On 22 and 23 December 2026 several changes entered the queue with a failing unit test that named a file they had changed, or that scans the source. Each removed itself from the queue about 10 to 15 minutes later and restarted the changes behind it (AL-3450).

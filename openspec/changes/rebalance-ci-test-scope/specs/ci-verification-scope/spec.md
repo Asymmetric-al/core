@@ -71,7 +71,8 @@ stands for on the commit that lands, and a failure there SHALL stop the merge. T
 
 A pull request that defers the long tests SHALL run the tests it changed,
 every root unit test and oracle file that names a file it changed, and, when it
-changes app or package source, the tests that scan all of that source.
+changes app or package source or a browser spec, the tests that scan all of
+them.
 `ci-gate` SHALL fail unless they succeeded. The search SHALL be the one authors
 run locally. The merge queue SHALL still run every test.
 
