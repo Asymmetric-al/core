@@ -1118,6 +1118,56 @@ describe("NativeCollectionGrid", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps the link or heading a person is pressing while the organization names load", async () => {
+    const names = Promise.withResolvers<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => names.promise),
+    );
+
+    try {
+      setup({
+        fields: [
+          { name: "title", type: "text", label: "Title" },
+          {
+            name: "tenant",
+            type: "relationship",
+            relationTo: "tenants",
+            label: "Tenant",
+          },
+        ],
+        query: {
+          sort: "title",
+          page: 1,
+          limit: 10,
+          where: { or: [{ and: [{ tenant: { equals: "2" } }] }] },
+        },
+      });
+
+      const pressed = screen.getByRole("link", { name: "Year-End Giving" });
+      const heading = screen.getByRole("button", { name: "Slug" });
+
+      names.resolve(
+        Response.json({
+          docs: [
+            { id: 1, name: "First Tenant" },
+            { id: 2, name: "Second Tenant" },
+          ],
+        }),
+      );
+
+      const panel = screen.getByRole("group", { name: "Filter pages" });
+      await waitFor(() => expect(panel.textContent).toContain("Second Tenant"));
+
+      expect(screen.getByRole("link", { name: "Year-End Giving" })).toBe(
+        pressed,
+      );
+      expect(screen.getByRole("button", { name: "Slug" })).toBe(heading);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("acts on documents selected in the grouped tables with the same bulk bar", () => {
     // Payload's grouped tables select through the same SelectionProvider.
     fixture.selected = new Map([[2, true]]);

@@ -42,7 +42,15 @@ import {
   useTableColumns,
 } from "@payloadcms/ui";
 import { FileSearch, ListFilter, Plus, SearchX, Trash2 } from "lucide-react";
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 import {
@@ -355,6 +363,20 @@ function referenceSortTitle(
     : undefined;
 }
 
+type GridColumnDef = DataGridColumnDef<GridRow>;
+
+type GridHeadingProps = Parameters<
+  Extract<GridColumnDef["header"], (...args: never[]) => ReactNode>
+>[0];
+
+type GridCellProps = Parameters<
+  Extract<GridColumnDef["cell"], (...args: never[]) => ReactNode>
+>[0];
+
+function GridHeading({ column }: GridHeadingProps) {
+  return <DataGridColumnHeader column={column} />;
+}
+
 function useGridColumns({
   columns,
   hasDrafts,
@@ -374,16 +396,8 @@ function useGridColumns({
     (column) => column.accessor === primaryAccessor,
   );
 
-  const primary: DataGridColumnDef<GridRow> = {
-    id: primaryAccessor,
-    accessorFn: (row) => row.doc[primaryAccessor],
-    header: ({ column }) => (
-      <DataGridColumnHeader
-        column={column}
-        title={columnLabel(primaryColumn?.field, primaryAccessor)}
-      />
-    ),
-    cell: ({ row }) => (
+  const PrimaryCell = useCallback(
+    ({ row }: GridCellProps) => (
       <DataGridRowPrimary
         render={
           <Link
@@ -400,6 +414,14 @@ function useGridColumns({
         </span>
       </DataGridRowPrimary>
     ),
+    [listPath, useAsTitle],
+  );
+
+  const primary: DataGridColumnDef<GridRow> = {
+    id: primaryAccessor,
+    accessorFn: (row) => row.doc[primaryAccessor],
+    header: GridHeading,
+    cell: PrimaryCell,
     enableHiding: false,
     enableSorting: primaryColumn ? isSortableField(primaryColumn.field) : true,
     size: PRIMARY_COLUMN_SIZE,
@@ -413,9 +435,7 @@ function useGridColumns({
         {
           id: "_status",
           accessorFn: (row) => row.id,
-          header: ({ column }) => (
-            <DataGridColumnHeader column={column} title="Status" />
-          ),
+          header: GridHeading,
           cell: ({ row }) => <PagePublicationBadge id={row.original.id} />,
           enableHiding: false,
           enableSorting: false,
@@ -442,18 +462,18 @@ function useGridColumns({
         {
           id: payloadColumn.accessor,
           accessorFn: (row) => row.doc[payloadColumn.accessor],
-          header: ({ column }) => (
-            <DataGridColumnHeader
-              column={column}
-              // Payload sorts a named reference column by the stored ID, which
-              // does not follow the names shown, so an active sort says so.
-              title={
-                named && column.getIsSorted() !== false
-                  ? `${label} (by ID)`
-                  : label
-              }
-            />
-          ),
+          // Payload sorts a named reference column by the stored ID, which
+          // does not follow the names shown, so an active sort says so.
+          header: named
+            ? ({ column }) => (
+                <DataGridColumnHeader
+                  column={column}
+                  title={
+                    column.getIsSorted() === false ? label : `${label} (by ID)`
+                  }
+                />
+              )
+            : GridHeading,
           cell: ({ row }) => (
             <PayloadCell
               column={payloadColumn}
