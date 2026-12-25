@@ -1057,7 +1057,7 @@
   {
     "file": "packages/api/src/auth/callback.ts",
     "scope": "production",
-    "line": 186,
+    "line": 178,
     "column": 28,
     "kind": "call",
     "name": "createClient",
@@ -1202,7 +1202,7 @@
   {
     "file": "packages/api/src/auth/password-recovery.ts",
     "scope": "production",
-    "line": 41,
+    "line": 27,
     "column": 28,
     "kind": "call",
     "name": "createClient",
