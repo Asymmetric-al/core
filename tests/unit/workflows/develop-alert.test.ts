@@ -82,7 +82,8 @@ case "$method $route" in
   "POST issues")
     change '.issues = [{ number: ${NEW_ISSUE}, state: "open", creator: "github-actions[bot]", comments: [] } + $fields] + .issues'
     answer='{"number":${NEW_ISSUE}}' ;;
-  "POST issues/"*"/comments") change '(.issues[] | select(.number == $number) | .comments) += [{ author: "github-actions[bot]", body: $fields.body, created_at: (now | todate) }]' ;;
+  "POST issues/"*"/comments") change '(now | todate) as $at | (.issues[] | select(.number == $number)) |= (
+    .comments += [{ author: "github-actions[bot]", body: $fields.body, created_at: $at }] | .events += [{ event: "mentioned", created_at: $at }])' ;;
   "PATCH issues/comments/"*) change '(.issues[] | select(.number == ($number / 1000 | floor)) | .comments[$number % 1000]) += $fields' ;;
   "PATCH issues/"*) change '(.issues[] | select(.number == $number)) += $fields' ;;
   *) echo "not modelled: $method $url" >&2; exit 1 ;;
@@ -998,6 +999,9 @@ describe("a failure that keeps coming back notifies once (AL-3618)", () => {
     expect(
       commentsAfter([first], [third, first], [third, second, first]),
     ).toEqual([said([named(1, CMS)], [more(CMS, "2 more times", 2)])]);
+    expect(commentsAfter([second], [second, first])).toEqual([
+      said([named(2, CMS)], [more(CMS, "1 more time", 1)]),
+    ]);
   });
 
   it("ignores a pass in another workflow", () => {
