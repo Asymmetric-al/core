@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
@@ -355,6 +355,28 @@ export function describeConfirm(
           await checkEnds(s, answer);
         }
 
+        await expect(pressConfirm(s, id)).resolves.toMatchObject({
+          started: true,
+        });
+      });
+
+      it("is made again when the stored file has another digest", async () => {
+        const { s, id } = await reviewed(["Fresh"]);
+        const { custody } = s.owners;
+
+        vi.spyOn(custody, "verdict").mockResolvedValueOnce({
+          state: "clean",
+          sizeBytes: Buffer.byteLength(fileOf(["Fresh"])),
+          digest: "b".repeat(64),
+        });
+        const answer = await started(s, id);
+
+        expect(answer).toMatchObject({
+          started: false,
+          import: { confirmed: false, plan: undefined, check: { revision: 2 } },
+        });
+        await expect(world.outcomes(id)).resolves.toEqual([]);
+        await checkEnds(s, answer);
         await expect(pressConfirm(s, id)).resolves.toMatchObject({
           started: true,
         });
