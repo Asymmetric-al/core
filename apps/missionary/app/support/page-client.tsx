@@ -18,7 +18,7 @@ import {
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useId } from "react";
+import { useEffect, useId } from "react";
 
 import { ReadProblem } from "../resources/resource-states";
 
@@ -28,6 +28,24 @@ import type {
   OwnSupportAccount,
   OwnSupportAccounts,
 } from "@asym/api/field-accounts/own-answer";
+
+const TITLE = "Support account";
+const TAB_TITLE = `${TITLE} | Missionary Dashboard`;
+
+function TabTitle() {
+  useEffect(() => {
+    const before = document.title;
+    document.title = TAB_TITLE;
+
+    return () => {
+      if (document.title === TAB_TITLE) {
+        document.title = before;
+      }
+    };
+  }, []);
+
+  return null;
+}
 
 function NotFound() {
   return (
@@ -100,12 +118,17 @@ export default function SupportPage() {
     <div className="mx-auto flex max-w-6xl flex-col gap-6 pb-20">
       {own.data ? (
         <PageHeader
-          title="Support account"
+          title={TITLE}
           description="Your organization’s own record of the support it sets aside for your ministry. It isn’t a bank account."
         />
       ) : null}
       <ReadProblem load={own} />
-      {own.data ? <Accounts {...own.data} /> : null}
+      {own.data ? (
+        <>
+          <TabTitle />
+          <Accounts {...own.data} />
+        </>
+      ) : null}
       {own.isPending ? (
         <div role="status">
           <span className="sr-only">Loading this page</span>

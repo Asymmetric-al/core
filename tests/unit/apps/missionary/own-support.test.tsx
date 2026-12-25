@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
+
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
@@ -10,11 +12,14 @@ import { AppShell } from "../../../../apps/missionary/components/app-shell";
 import {
   QueryClient,
   QueryClientProvider,
+  focusManager,
 } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import type { OwnSupportAccountsAnswer } from "@asym/api/field-accounts/own-answer";
 
 const ROUTE = "/api/missionary/support";
+const TITLE = "Missionary Dashboard";
+const PAGE = "apps/missionary/app/support/page.tsx";
 const NOT_STARTED = "Your support account hasn’t started yet";
 
 const PROHIBITED =
@@ -55,7 +60,10 @@ const router = {
 beforeEach(() => {
   own = () => Response.json(FOUND);
   asked = [];
-  client = new QueryClient();
+  client = new QueryClient({
+    defaultOptions: { queries: { refetchOnWindowFocus: false } },
+  });
+  document.title = TITLE;
   vi.stubGlobal("innerWidth", 1440);
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
@@ -76,6 +84,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
   client.clear();
   vi.unstubAllGlobals();
 });
@@ -108,6 +117,30 @@ describe("AL-1137: a missionary's own support account", () => {
     expect(view.getByRole("link", entry).getAttribute("href")).toBe("/support");
     expect(asked.filter((route) => route === ROUTE)).toHaveLength(1);
     expect(view.container.textContent).not.toMatch(PROHIBITED);
+    expect(document.title).toBe("Support account | Missionary Dashboard");
+    view.unmount();
+    expect(document.title).toBe(TITLE);
+  });
+
+  it("asks again on return to the tab, for the page and for the menu entry", async () => {
+    own = none;
+    const view = show();
+    await view.findByText("Page not found");
+
+    const comeBack = () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    };
+
+    own = () => Response.json(FOUND);
+    comeBack();
+    await expect(view.findByRole("link", entry)).resolves.toBeTruthy();
+    expect(view.getByText(NOT_STARTED)).toBeTruthy();
+    own = none;
+    comeBack();
+    await waitFor(() => expect(view.queryByText(NOT_STARTED)).toBeNull());
+    expect(view.queryByRole("link", entry)).toBeNull();
+    expect(document.title).toBe(TITLE);
   });
 
   it("shows each of several accounts", async () => {
@@ -140,6 +173,8 @@ describe("AL-1137: a missionary's own support account", () => {
     expect(view.getByRole("link", { name: "Return home" })).toBeTruthy();
     expect(view.queryByRole("link", entry)).toBeNull();
     expect(view.container.textContent).not.toMatch(/support/iu);
+    expect(document.title).toBe(TITLE);
+    expect(readFileSync(PAGE, "utf-8")).not.toMatch(/metadata|title/iu);
   });
 
   it("never says not found, and adds no menu entry, when it can’t tell", async () => {

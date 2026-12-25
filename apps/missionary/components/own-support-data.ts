@@ -17,6 +17,7 @@ export function useOwnSupport({ enabled }: { enabled: boolean }) {
     enabled,
     retry: false,
     staleTime: 0,
+    refetchOnWindowFocus: true,
   });
 }
 
