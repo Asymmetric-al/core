@@ -134,7 +134,7 @@ export const openingReviewRow = z
     gifts_before: z.array(
       z
         .object({
-          fund_id: z.string(),
+          fund_id: z.string().nullable(),
           fund_name: z.string().nullable(),
           gifts: z.number(),
           amount: z.number(),

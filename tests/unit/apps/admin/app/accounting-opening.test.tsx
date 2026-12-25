@@ -1003,6 +1003,7 @@ describe("AL-3702: what an opening still misses", () => {
           gifts: 1,
           amount: 500,
         },
+        { fundId: null, fundName: null, gifts: 2, amount: 4000 },
       ],
     };
     const view = await opening();
@@ -1018,6 +1019,7 @@ describe("AL-3702: what an opening still misses", () => {
     ).toEqual([
       "Wells3 gifts, $450.00",
       "A fund without a name here1 gift, $5.00",
+      "Given directly to workers2 gifts, $40.00",
     ]);
     expect(
       view.getByText(/Asym doesn’t add these gifts for you/u),
@@ -1888,7 +1890,7 @@ describe("AL-3702: what the page says about an opening", () => {
     expect(view.getByText(LETTER)).toBeTruthy();
   });
 
-  it("says that the share of a fund that serves one worker can't open, without the fund", async () => {
+  it("says that money for individual workers can't open, without the fund or the worker", async () => {
     keep(COMPLETE);
     world.review = {
       findings: [
@@ -1911,13 +1913,13 @@ describe("AL-3702: what the page says about an opening", () => {
     const view = await opening();
     expect(
       view.getByRole("link", {
-        name: "Gift of November 3, 2025. $30.00 of an open dispute belongs to a fund that serves one worker. Asym can’t keep books for such a fund yet, so these books can’t open with it.",
+        name: "Gift of November 3, 2025. $30.00 of an open dispute is money for individual workers. Asym can’t keep books for such money yet, so these books can’t open with it.",
       }),
     ).toBeTruthy();
     expect(view.getByText("Wells: $45.00, all on your lines")).toBeTruthy();
     expect(
       view.getByText(
-        "Funds that serve one worker: $30.00, which these books can’t hold yet",
+        "For individual workers: $30.00, which these books can’t hold yet",
       ),
     ).toBeTruthy();
   });

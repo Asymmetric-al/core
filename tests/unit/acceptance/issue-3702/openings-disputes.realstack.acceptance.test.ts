@@ -2,6 +2,7 @@ import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { openingReviewRow } from "../../../../packages/api/src/admin/accounting/opening-rows";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { readInteger, readRow } from "../issue-2681/postgres-result";
 import {
@@ -9,6 +10,7 @@ import {
   IN_MIGRATE_JOB,
   inTx,
   role,
+  worker,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 import { addFund } from "./chart-of-accounts-harness";
@@ -491,8 +493,8 @@ describe.skipIf(!ADMIN_URL)(
           [6000, 4000],
         );
 
-        const worker = await workerFund(db, org);
-        await giftMovedTo(db, org.admin, gift, worker);
+        const ownFund = await workerFund(db, org);
+        await giftMovedTo(db, org.admin, gift, ownFund);
 
         const lines = [
           ...simple(org.fund),
@@ -522,11 +524,11 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(
           JSON.stringify([shown.findings, shown.open_disputes]),
-        ).not.toContain(worker);
+        ).not.toContain(ownFund);
         expect(JSON.stringify(shown)).not.toContain("Worker of the north");
         await expect(
           disputesOf(org, [
-            carried(DISPUTED, worker, 3000, { gift_id: gift }),
+            carried(DISPUTED, ownFund, 3000, { gift_id: gift }),
             carried(DISPUTED, second, 2000, { gift_id: gift }),
           ]),
         ).resolves.toEqual([
@@ -535,6 +537,149 @@ describe.skipIf(!ADMIN_URL)(
             amount: 3000,
             reference: stage.donation,
           },
+        ]);
+      });
+    });
+
+    it("can't open with the share of a gift given directly to a missionary, says so without naming anyone, and still asks for the other Fund's share", async () => {
+      await inTx(db, async () => {
+        const org = await ready();
+
+        const missionary = await worker(
+          db,
+          org,
+          "standard",
+          "Sam of the hills",
+        );
+
+        const { stage, gift } = await giving.posted(org, GIVEN, [
+          { amount: 6000, fund: org.fund },
+          { amount: 4000, missionary },
+        ]);
+
+        await giving.dispute(org, stage, disputed(5000));
+
+        const stopped = {
+          reason: "fund_of_one_worker",
+          amount: 2000,
+          reference: stage.donation,
+        };
+
+        const naming = async (cents: number) =>
+          await disputesOf(org, [
+            carried(DISPUTED, org.fund, cents, { gift_id: gift }),
+          ]);
+
+        await expect(naming(3000)).resolves.toEqual([stopped]);
+
+        for (const [cents, amount] of [
+          [2999, 1],
+          [5000, -2000],
+        ] as const) {
+          const found = await naming(cents);
+          expect(found).toHaveLength(2);
+          expect(found).toEqual(
+            expect.arrayContaining([
+              stopped,
+              missing(stage.donation, amount, org.fund),
+            ]),
+          );
+        }
+
+        const lines = [
+          ...simple(org.fund),
+          ...holding(org.fund, 3000, { gift_id: gift }),
+        ];
+
+        await expect(
+          save(db, org, lines, { attested: true }),
+        ).resolves.toMatchObject({ data: INCOMPLETE });
+        const shown = await packageAt(db, org, await saved(db, org, lines));
+        expect(shown.findings).toEqual([stopped]);
+        expect(shown.open_disputes).toMatchObject([
+          {
+            beyond: 0,
+            parts: [
+              {
+                fund_id: org.fund,
+                of_one_worker: false,
+                amount: 3000,
+                carried: 3000,
+              },
+              {
+                fund_id: null,
+                fund_name: null,
+                of_one_worker: true,
+                amount: 2000,
+                carried: 0,
+              },
+            ],
+          },
+        ]);
+        expect(JSON.stringify(shown)).not.toContain(missionary);
+        expect(JSON.stringify(shown)).not.toContain("Sam of the hills");
+      });
+    });
+
+    it("can't open with a dispute of a gift that went to missionaries alone, by Fund and directly", async () => {
+      await inTx(db, async () => {
+        const org = await ready();
+
+        const missionary = await worker(db, org, "standard");
+
+        const { stage, gift } = await giving.posted(org, GIVEN, [
+          { amount: 6000, fund: org.fund },
+          { amount: 4000, missionary },
+        ]);
+
+        await giftMovedTo(db, org.admin, gift, await workerFund(db, org));
+        await giving.dispute(org, stage, disputed(5000));
+
+        const stopped = {
+          reason: "fund_of_one_worker",
+          amount: 5000,
+          reference: stage.donation,
+        };
+
+        await expect(findingsOf(db, org, simple(org.fund))).resolves.toEqual([
+          stopped,
+        ]);
+        await expect(
+          disputesOf(org, [
+            carried(DISPUTED, org.fund, 5000, { gift_id: gift }),
+          ]),
+        ).resolves.toEqual(
+          expect.arrayContaining([
+            stopped,
+            missing(stage.donation, -5000, org.fund),
+          ]),
+        );
+      });
+    });
+
+    it("lets the page read earlier gifts given directly to a missionary, as money without a Fund", async () => {
+      await inTx(db, async () => {
+        const org = await ready();
+
+        const missionary = await worker(db, org, "standard");
+        await giving.posted(org, GIVEN, [
+          { amount: 6000, fund: org.fund },
+          { amount: 4000, missionary },
+        ]);
+
+        const shown = openingReviewRow.parse(
+          await packageAt(db, org, await saved(db, org, simple(org.fund))),
+        );
+
+        expect(
+          shown.giftsBefore.map(({ fundId, gifts, amount }) => [
+            fundId,
+            gifts,
+            amount,
+          ]),
+        ).toEqual([
+          [org.fund, 1, 6000],
+          [null, 1, 4000],
         ]);
       });
     });

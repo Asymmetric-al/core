@@ -185,6 +185,8 @@ export function OpeningLook({ review, nameOf }: LookProps) {
   );
 }
 
+const WITHOUT_FUND = "Given directly to workers";
+
 export function GiftsBefore({ review, nameOf }: LookProps) {
   const headingId = useId();
 
@@ -210,10 +212,12 @@ export function GiftsBefore({ review, nameOf }: LookProps) {
       >
         {review.giftsBefore.map(({ fundId, gifts, amount }) => (
           <li
-            key={fundId}
+            key={fundId ?? WITHOUT_FUND}
             className="flex flex-wrap justify-between gap-x-4 py-2"
           >
-            <span className="min-w-0 wrap-anywhere">{nameOf(fundId)}</span>
+            <span className="min-w-0 wrap-anywhere">
+              {fundId === null ? WITHOUT_FUND : nameOf(fundId)}
+            </span>
             <span className="tabular-nums">
               {counted(gifts, "gift")}, {inDollars(amount)}
             </span>

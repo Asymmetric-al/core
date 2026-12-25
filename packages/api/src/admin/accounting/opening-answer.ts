@@ -113,7 +113,7 @@ export const openingReviewSchema = z.object({
   ),
   giftsBefore: z.array(
     z.object({
-      fundId: z.string(),
+      fundId: z.string().nullable(),
       fundName: z.string().nullable(),
       gifts: cents,
       amount: cents,

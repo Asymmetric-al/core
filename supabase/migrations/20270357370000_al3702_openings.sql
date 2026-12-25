@@ -55,7 +55,8 @@
 --    before the opening, by private.split_by_weight, summed by the line's present Fund.
 --    Too much is as wrong as too little. What the provider took over what was left belongs to no
 --    line: it is shown and stops nothing. A gift that isn't posted has no Funds yet, so
---    its total counts. The share of a Fund that serves one worker can't be carried.
+--    its total counts. The share of a Fund that serves one worker, or of a
+--    line given directly to a missionary, can't be carried yet (fund_of_one_worker).
 -- 11. Where an organization wants two persons, everyone who saved a version of a package
 --    is the first one, not only the last. The version before it can hold the same lines.
 --    Giving a package up doesn't change who wrote its numbers: whoever brought a line
@@ -1073,7 +1074,9 @@ AS $$
      WHERE l.account_role = 'processor_dispute_receivable' AND l.balance <> 0
   ), part AS (
     -- Giving shares a lost dispute over what is left of each line of the gift.
-    SELECT d.donation_id, s.fund_id, s.cents AS share, 0::BIGINT AS carried
+    -- A line given directly to a missionary has no Fund.
+    SELECT d.donation_id, s.fund_id, s.fund_id IS NULL AS no_fund, s.cents AS share,
+           0::BIGINT AS carried
       FROM dispute AS d
       JOIN kept AS k ON k.posted_gift_id = d.posted_gift_id
      CROSS JOIN LATERAL ROWS FROM (
@@ -1081,14 +1084,14 @@ AS $$
        pg_catalog.unnest(private.split_by_weight(LEAST(d.amount, k.total), k.weights))
      ) AS s(fund_id, cents)
     UNION ALL
-    SELECT d.donation_id, NULL, d.amount, 0
+    SELECT d.donation_id, NULL, FALSE, d.amount, 0
       FROM dispute AS d
      WHERE d.posted_gift_id IS NULL
     UNION ALL
     -- A gift that isn't posted has no address a line could give, so a person's own words
     -- name it when they hold the reference shown to them.
     SELECT d.donation_id, CASE WHEN d.posted_gift_id IS NOT NULL THEN l.fund_id END,
-           0, l.balance
+           FALSE, 0, l.balance
       FROM dispute AS d
       JOIN line AS l
         ON l.gift_id IN (d.posted_gift_id, d.donation_id)
@@ -1104,7 +1107,7 @@ AS $$
       LEFT JOIN kept AS k ON k.posted_gift_id = d.posted_gift_id
       LEFT JOIN (
         SELECT p.donation_id, CASE WHEN f.id IS NULL THEN p.fund_id END AS fund_id,
-               f.id IS NOT NULL AS of_one_worker,
+               p.no_fund OR f.id IS NOT NULL AS of_one_worker,
                pg_catalog.sum(p.share)::BIGINT AS share,
                pg_catalog.sum(p.carried)::BIGINT AS carried
           FROM part AS p
@@ -1113,7 +1116,7 @@ AS $$
          GROUP BY 1, 2, 3
       ) AS w ON w.donation_id = d.donation_id
   )
-  -- No line may name a Fund that serves one worker, so its share always misses.
+  -- No line may name a Fund that serves one worker, so the share of a worker always misses.
   SELECT s.posted_gift_id, s.donation_id, s.gift_date, s.amount, s.beyond, s.fund_id,
          COALESCE(s.of_one_worker, FALSE), COALESCE(s.share, 0), COALESCE(s.carried, 0),
          CASE WHEN s.of_one_worker THEN s.share ELSE COALESCE(s.share - s.carried, 0) END
@@ -1126,7 +1129,7 @@ REVOKE ALL ON FUNCTION private.native_package_disputes(UUID, UUID, JSONB)
 GRANT EXECUTE ON FUNCTION private.native_package_disputes(UUID, UUID, JSONB) TO tenant_guard;
 
 COMMENT ON FUNCTION private.native_package_disputes(UUID, UUID, JSONB) IS
-  'What an opening package has to carry of each gift with an open dispute, by Fund: the share as Giving would share the loss, what the lines carry, and what misses (below zero when it is too much). beyond is what the provider took over what was left of the gift; it belongs to no line. No Fund: the gift is not posted, or the Fund serves one worker (AL-3702).';
+  'What an opening package has to carry of each gift with an open dispute, by Fund: the share as Giving would share the loss, what the lines carry, and what misses (below zero when it is too much). beyond is what the provider took over what was left of the gift; it belongs to no line. No Fund: the gift is not posted, or the share is for one worker, by a Fund or given directly (AL-3702).';
 
 CREATE FUNCTION private.native_package_findings(
   p_tenant_id UUID,

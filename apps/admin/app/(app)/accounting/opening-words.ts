@@ -116,7 +116,7 @@ export function findingWords(
   }
 
   if (reason === "fund_of_one_worker" && amount !== null) {
-    return `${inDollars(amount)} of an open dispute belongs to a fund that serves one worker. Asym can’t keep books for such a fund yet, so these books can’t open with it.`;
+    return `${inDollars(amount)} of an open dispute is money for individual workers. Asym can’t keep books for such money yet, so these books can’t open with it.`;
   }
 
   if (reason === "dispute_not_carried" && amount !== null) {
@@ -169,7 +169,7 @@ export function disputePartName(
   fundNameOf: (fundId: string) => string,
 ) {
   if (ofOneWorker) {
-    return "Funds that serve one worker";
+    return "For individual workers";
   }
 
   return fundId === null ? "Any funds, together" : fundNameOf(fundId);

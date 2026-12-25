@@ -20,7 +20,7 @@ import {
   role,
   storeEvent,
 } from "../issue-2681/wp8a-rest2a-harness";
-import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
+import type { GiftLine, Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { addFund } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
 import {
@@ -427,7 +427,7 @@ export function givingKit(db: Client) {
   async function given(
     org: Books,
     at: string,
-    lines = [{ amount: 10_000, fund: org.fund }],
+    lines: GiftLine[] = [{ amount: 10_000, fund: org.fund }],
   ) {
     now = at;
     const stage = await kit.stage(org, org.admin, { lines });
@@ -438,11 +438,7 @@ export function givingKit(db: Client) {
 
   type Stage = Awaited<ReturnType<typeof given>>;
 
-  async function postedAt(
-    org: Books,
-    at: string,
-    lines?: { amount: number; fund: string }[],
-  ) {
+  async function postedAt(org: Books, at: string, lines?: GiftLine[]) {
     const stage = await given(org, at, lines);
 
     return { stage, gift: (await kit.approve(stage)).posted_gift_id };
