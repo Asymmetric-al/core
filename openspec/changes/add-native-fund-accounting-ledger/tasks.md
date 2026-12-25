@@ -160,7 +160,10 @@ and 6.1.
       date. Prove that gift history imported after the opening gets no release and is
       booked no second time. Let a person settle a refund or dispute message that
       Giving will never work off, with a reason and an audit row: until then an
-      opening waits for it, and nobody can end that wait by hand.
+      opening waits for it, and nobody can end that wait by hand. Decide before any
+      books can start what happens to a gift, a refund or a dispute that Giving is
+      writing at the moment of the approval: Giving takes no lock that the approval
+      could wait for, so the approval doesn't see it.
 - [ ] 6.3 Add manual and reversing entries, with a preview. Book a gift in kind once,
       by an entry that names it. Record a promise as a journal entry with a
       workpaper. Add the two entries that move a posted gift's amount: from its
