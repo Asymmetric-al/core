@@ -1,4 +1,4 @@
--- Rollback of 20270357365417_al2555_legal_hold.sql.
+-- Rollback of 20270357365530_al2555_legal_hold.sql.
 -- It refuses while a hold, a step of a storage hold or the answer held is recorded: without the tables a
 -- sweep would delete what somebody asked to keep. Roll back the application first, so that nothing calls
 -- the commands and the worker entries of the hold.
