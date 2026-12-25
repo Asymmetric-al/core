@@ -1,3 +1,4 @@
+-- LOCK-REVIEWED: issue=AL-3702 The DO block replaces functions, one of which now also reads public.donations. The block itself reads and locks no table.
 -- AL-3702. A person settles a refund or dispute message of the payment provider that
 -- Giving could not record.
 --
