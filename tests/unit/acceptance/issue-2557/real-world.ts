@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import type { Client } from "pg";
 import { z } from "zod";
 
-import { databaseWorld, LEDGER, TABLE } from "../issue-2547/database-world";
+import {
+  asServiceWithin,
+  databaseWorld,
+  LEDGER,
+  TABLE,
+} from "../issue-2547/database-world";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
 import {
@@ -18,6 +23,7 @@ export const RECORDS = [
   "mapping_versions",
   "plan_revisions",
   "staged_rows",
+  "plan_decisions",
   "row_outcomes",
 ].map((name) => `public.imports_migration_${name}`);
 
@@ -31,6 +37,11 @@ export interface Member {
   readonly tenant: string;
   readonly assignment?: string;
 }
+
+export const assignmentOf = ({ user, assignment = "" }: Member) => ({
+  assignmentId: assignment,
+  userId: user,
+});
 
 const idSchema = z.object({ id: z.string() });
 
@@ -253,6 +264,7 @@ export async function realWorld(
     return answer;
   };
 
+  const { world: work } = databaseWorld(db, A, B);
   let last: Promise<unknown> = Promise.resolve();
 
   return {
@@ -260,7 +272,12 @@ export async function realWorld(
     B,
     operatorId,
     requests: new Map(),
-    work: databaseWorld(db, A, B).world,
+    work: commits
+      ? work
+      : {
+          ...work,
+          rpc: async (name, args) => await asServiceWithin(db, name, args),
+        },
     outcomes: async (importId) => {
       const { rows } = await db.query(
         `select row_number, outcome, reason_code, added_record_id
@@ -273,6 +290,9 @@ export async function realWorld(
     },
     staffOf,
     personOf: (tenant) => people.get(staffOf(tenant).user) ?? "",
+    assignmentOf: (tenant) => assignmentOf(staffOf(tenant)),
+    addColleague: async (tenant) =>
+      assignmentOf(await addMember(db, tenant, { admin: true })),
     trail: async () => {
       const { rows } = await db.query(
         `select tenant_id, target, revision, was_on, is_on, operator_id, monitor_id, checked_gates

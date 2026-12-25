@@ -20,9 +20,22 @@ export interface FileKindRule {
   };
 }
 
-export const FILE_KINDS = {} as const satisfies Readonly<
-  Record<string, FileKindRule>
->;
+export const FILE_KINDS = {
+  bank_statement: {
+    bucket: "private-files",
+    addBy: ["accounting.manage_setup"],
+    readBy: ["accounting.manage_setup"],
+    holdBy: [],
+    retentionClass: "bank_statement_evidence",
+    maxBytes: 15 * 1024 * 1024,
+    contentTypes: ["text/csv"],
+    commands: {
+      start: "start_bank_statement_file",
+      pending: "pending_bank_statement_file",
+      open: "open_bank_statement_file",
+    },
+  },
+} as const satisfies Readonly<Record<string, FileKindRule>>;
 
 export type FileKind = keyof typeof FILE_KINDS;
 

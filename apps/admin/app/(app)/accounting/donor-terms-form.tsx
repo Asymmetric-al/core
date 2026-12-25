@@ -32,8 +32,8 @@ const optionsOf = (question: Question) =>
 const focusFirst = (title: HTMLElement | null) => title?.focus();
 
 function WhatItDoes({ draft }: { draft: Draft }) {
-  const waits =
-    draft.supportCondition === "conditional" || draft.heldAs === "agent";
+  const held = draft.heldAs === "agent";
+  const conditional = draft.supportCondition === "conditional" && !held;
 
   return (
     <div className="flex flex-col gap-2 text-sm">
@@ -52,10 +52,16 @@ function WhatItDoes({ draft }: { draft: Draft }) {
           You can decide again later. Gifts you already released stay as they
           are.
         </li>
-        {waits ? (
+        {conditional ? (
           <li>
-            Asym can’t record conditional gifts or money you hold for someone
-            else yet, so these gifts keep waiting.
+            Your books show these gifts as money you owe, not as income, until
+            the condition is met. Asym can’t record yet that it was met.
+          </li>
+        ) : null}
+        {held ? (
+          <li>
+            Your books show this money as money you owe to someone else, never
+            as income.
           </li>
         ) : null}
       </ul>

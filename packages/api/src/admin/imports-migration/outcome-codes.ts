@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ApiHttpError } from "../../shared/api-http-error";
+import type { SafeOutcome } from "../../shared/api-http-error";
 import type { StaffRefusal } from "../../identity/staff-refusal-codes";
 import { isText } from "../../shared/json-coerce";
 
@@ -172,6 +173,16 @@ export const OUTCOMES = {
     reason: "Some rows need fixing before this can start.",
     nextStep: "Correct those rows in your file.",
   },
+  rows_need_decision: {
+    status: 409,
+    reason: "Some rows still need your decision.",
+    nextStep: "Decide each of those rows.",
+  },
+  search_hidden: {
+    status: 409,
+    reason: "You can't search while values are hidden.",
+    nextStep: "Switch Hide values off to search.",
+  },
   nothing_to_add: {
     status: 409,
     reason: "This file has no rows to add.",
@@ -210,7 +221,10 @@ export const FRESH_PROOF_REQUIRED =
 
 const FRESH_PROOF_HEADERS = { "x-asym-fresh-proof": "required" };
 
-export function refusal(code: OutcomeCode): ApiHttpError {
+export function refusal(
+  code: OutcomeCode,
+  present?: SafeOutcome["present"],
+): ApiHttpError {
   const { status, reason, nextStep } = OUTCOMES[code];
 
   return new ApiHttpError(
@@ -218,7 +232,7 @@ export function refusal(code: OutcomeCode): ApiHttpError {
     reason,
     code === "identity_check_needed" ? FRESH_PROOF_HEADERS : undefined,
     undefined,
-    { safeOutcome: { code, nextStep } },
+    { safeOutcome: { code, nextStep, present } },
   );
 }
 

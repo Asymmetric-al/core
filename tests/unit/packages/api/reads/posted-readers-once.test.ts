@@ -52,6 +52,7 @@ const unexpected = vi.fn<typeof fetch>(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 
   for (const handler of handlers.splice(0)) {
@@ -997,6 +998,9 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
   });
 
   it("donor portal snapshot counts posted gifts once at effective non-fee-cover cents, includes imported posted gifts, and excludes in-review line-based gifts from totals", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
+
     const { client } = createFakeClient(
       {
         profiles: [{ id: "prof-1", user_id: "user-1", display_name: "Ada" }],
@@ -1849,6 +1853,9 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
   });
 
   it("R7: a gift with a covered fee shows the donor's charged amount before and after posting across history, lifetime and YTD while the missionary's total counts designated lines only", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00.000Z"));
+
     const giftId = "don-r7-fee";
     const postedGiftId = "pg-r7-fee";
     const profileId = "prof-r7";
