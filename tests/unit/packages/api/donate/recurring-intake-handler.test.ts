@@ -491,3 +491,70 @@ test("keeps a monthly website request separate from the one-time body", async ()
   expect((await t.submit({}, "give.example.org", true)).status).toBe(200);
   expect(t.rpc.mock.calls[1]?.[0]).toBe("begin_recurring_gift");
 });
+
+test("carries the stopped gift with the new one, and never for a guest", async () => {
+  const t = testCheckout();
+  const restart = { groupId: randomUUID(), known: [randomUUID()] };
+
+  const response = await t.submit(
+    { mode: "signed_in", surface: "donor_account", restart },
+    "give.asymmetric.al",
+  );
+
+  expect(response.status).toBe(200);
+  expect(t.rpc.mock.calls[1]).toMatchObject([
+    "signed_in_recurring_gift_for_fund",
+    {
+      p_req: {
+        contact: {
+          restart: { group_id: restart.groupId, known: restart.known },
+        },
+      },
+    },
+  ]);
+
+  const guest = testCheckout();
+  const refused = await guest.submit({ restart });
+
+  expect(refused.status).toBe(400);
+  expect(guest.rpc).not.toHaveBeenCalled();
+});
+
+test("names no stopped gift for an ordinary monthly gift", async () => {
+  const t = testCheckout();
+  await t.submit(
+    { mode: "signed_in", surface: "donor_account" },
+    "give.asymmetric.al",
+  );
+
+  expect(JSON.stringify(t.rpc.mock.calls)).not.toContain("restart");
+});
+
+test.each([
+  { code: "P0002", message: "restart_unavailable", status: 404 },
+  { code: "55000", message: "restart_not_ready", status: 409 },
+  { code: "55000", message: "restart_exists", status: 409 },
+])(
+  "answers $message without sending anything to the provider",
+  async ({ code, message, status }) => {
+    const t = testCheckout();
+    t.rpc
+      .mockReset()
+      .mockResolvedValueOnce({ data: { admitted: true }, error: null })
+      .mockResolvedValueOnce({ data: null, error: { code, message } });
+
+    const response = await t.submit(
+      {
+        mode: "signed_in",
+        surface: "donor_account",
+        restart: { groupId: randomUUID(), known: [] },
+      },
+      "give.asymmetric.al",
+    );
+
+    expect(response.status).toBe(status);
+    await expect(response.json()).resolves.toEqual({ error: message });
+    expect(t.sendOperation).not.toHaveBeenCalled();
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);

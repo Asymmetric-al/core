@@ -70,7 +70,7 @@ export function LabelsReport() {
       <ReportBarChart
         series={series.data}
         title="Conversations per label"
-        description="Donor-care label mix in the selected window."
+        description="Conversations created in this range count toward each label they carry."
       />
       <ReportTable
         series={series.data}

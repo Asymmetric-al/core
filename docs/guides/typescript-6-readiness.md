@@ -137,10 +137,8 @@ program that matches its imports and execution environment.
   Base UI browser program includes all its TypeScript fixtures and specs.
   Its specific Missionary aliases take precedence over the UI wildcard.
 - `tests/tsconfig.json` supplies the shared strict settings, editor context
-  and typed lint for tests without a nearer config. The native
-  Codex setup tests (`tests/unit/scripts/factory-*.test.ts`) stay in that
-  context only. The capability-registry negative fixtures
-  have their own expected-diagnostic tests.
+  and typed lint for tests without a nearer config. The capability-registry
+  negative fixtures have their own expected-diagnostic tests.
 
 The [ownership test](../../tests/unit/scripts/typescript-programs.test.ts)
 checks for unowned or multiply owned roots. [Typed lint controls](../../tests/unit/scripts/typescript-lint-programs.test.ts)
