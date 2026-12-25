@@ -114,6 +114,7 @@ export type {
   ContributionNotificationMode,
   ContributionNotificationSetting,
   ParkedProviderResolution,
+  KnownRefundOfMessage,
   ParkedMessageSettlement,
   ParkedProviderMessage,
   ParkedProviderWorkItem,

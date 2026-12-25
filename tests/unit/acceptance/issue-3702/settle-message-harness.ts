@@ -37,6 +37,14 @@ export type Staff = Awaited<ReturnType<typeof staff>>;
 
 export type MessageGift = { A: Side; pi: string; id: string };
 
+const knownRefunds = z.array(
+  z.looseObject({
+    amount: z.number().optional(),
+    on: z.string().optional(),
+    state: z.string(),
+  }),
+);
+
 const item = z.object({
   id: z.string(),
   kind: z.string(),
@@ -45,6 +53,14 @@ const item = z.object({
     cause: z.string(),
     seen: z.string(),
     settle: z.string().optional(),
+    countedRefunds: knownRefunds.optional(),
+    otherRefunds: knownRefunds.optional(),
+    returnedBy: z
+      .looseObject({
+        amount: z.number().optional(),
+        failedAt: z.string().optional(),
+      })
+      .optional(),
   }),
 });
 

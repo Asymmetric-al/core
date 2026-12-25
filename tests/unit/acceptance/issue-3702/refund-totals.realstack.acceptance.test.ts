@@ -1,5 +1,6 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import {
   ADMIN_URL,
@@ -14,6 +15,8 @@ import { readRow, readStagedGift } from "../issue-2681/postgres-result";
 import { answerOf, reference, settleKit } from "./settle-message-harness";
 
 const AT = 1_700_000_000;
+const OTHER_MESSAGES = 20_000;
+const FULL_READS_BEFORE_THIS_SLICE = 2;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -40,13 +43,25 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
     id: string,
     status: string,
     second: number,
-    { amount = 4000, charge = f.charge, type = "refund.updated" } = {},
+    {
+      amount = 4000,
+      charge = f.charge,
+      made = second,
+      type = "refund.updated",
+    } = {},
   ) =>
     await kit.deliver(
       f,
       type,
-      { object: "refund", id, status, amount, charge },
+      { object: "refund", id, status, amount, charge, created: AT + made },
       { created: AT + second },
+    );
+
+  const at = (second: number) => (AT + second) * 1000;
+
+  const hideAmounts = () =>
+    db.query(
+      "update public.field_policies set visible=false where surface='mission_control' and record_type='donations' and field_key='amount'",
     );
 
   const total = async (
@@ -86,7 +101,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
       ),
     );
 
-  const post = async (f: Gift) =>
+  const postGift = async (f: Gift) =>
     await kit.post(readStagedGift(await giftOf(db, f.id)).id);
 
   const open = async (f: Gift) =>
@@ -132,7 +147,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
         await expect(open(f)).resolves.toBe(0);
         await expect(kit.items(f.finance)).resolves.toEqual([]);
         await allowPosting(f);
-        await expect(post(f)).resolves.toMatchObject({ outcome: "posted" });
+        await expect(postGift(f)).resolves.toMatchObject({ outcome: "posted" });
         await expect(kit.money(f)).resolves.toMatchObject({ refunded: 4000 });
       }),
   );
@@ -146,7 +161,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
       expect(seen.message.cause).toBe("total_incomplete");
       expect(seen.message.settle).toBeUndefined();
       await allowPosting(f);
-      await expect(post(f)).resolves.toMatchObject({ outcome: "waiting" });
+      await expect(postGift(f)).resolves.toMatchObject({ outcome: "waiting" });
       await refund(f, reference("re"), "succeeded", 1);
       await ended(id, "explained");
       await expect(open(f)).resolves.toBe(0);
@@ -252,6 +267,140 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
 
         expect(sent.outcome).toBe("waiting_for_evidence");
       }
+    }));
+
+  it.each(permutations(["created", "updated", "total"]))(
+    "needs nobody when a refund is called paid in the second after its total: %s, %s, %s",
+    (...order) =>
+      inTx(db, async () => {
+        const f = await charged();
+        const id = reference("re");
+
+        for (const step of order) {
+          await (step === "total"
+            ? total(f, 4000, 1)
+            : refund(f, id, "succeeded", 2, {
+                made: 1,
+                type: `refund.${step}`,
+              }));
+        }
+
+        await expect(open(f)).resolves.toBe(0);
+        await expect(kit.items(f.finance)).resolves.toEqual([]);
+      }),
+  );
+
+  it.each([
+    ["made after the total", 2, 2],
+    ["called paid two seconds after it", 1, 3],
+  ])("doesn't count a refund %s", (_, made, paid) =>
+    inTx(db, async () => {
+      const f = await charged();
+      await refund(f, reference("re"), "succeeded", paid, { made });
+
+      expect((await total(f, 4000, 1)).outcome).toBe("waiting_for_evidence");
+    }),
+  );
+
+  it("keeps the higher total open when an unknown refund stands beside one called paid a second later", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      await total(f, 4000, 1);
+      await refund(f, reference("re"), "succeeded", 2, { made: 1 });
+      const both = await stop(await total(f, 8000, 1));
+      const { message } = await kit.stopped(f.finance, both);
+
+      expect(message.cause).toBe("total_incomplete");
+      await expect(open(f)).resolves.toBe(1);
+    }));
+
+  it("ends a total that stopped earlier with a refund message that changes nothing", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      const id = reference("re");
+      await refund(f, id, "succeeded", 1, { type: "refund.created" });
+      await refund(f, id, "succeeded", 1);
+      const earlier = await total(f, 4000, 1);
+      await ended(earlier.id, "explained");
+      await db.query(
+        `update public.stripe_connect_events set processing_status='deferred',processed_at=null,
+          processing_outcome=processing_outcome||'{"outcome":"needs_review","reason":"attempts_exhausted"}' where id=$1`,
+        [earlier.id],
+      );
+      await expect(open(f)).resolves.toBe(1);
+      await refund(f, id, "succeeded", 1, { type: "charge.refund.updated" });
+      await ended(earlier.id, "explained");
+      await expect(open(f)).resolves.toBe(0);
+    }));
+
+  it("doesn't end or offer a total in another currency", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      await refund(f, reference("re"), "succeeded", 1);
+
+      const sent = await kit.deliver(
+        f,
+        "charge.refunded",
+        {
+          object: "charge",
+          id: f.charge,
+          amount: 10_000,
+          amount_refunded: 4000,
+          currency: "eur",
+        },
+        { created: AT + 1 },
+      );
+
+      const { message } = await kit.stopped(f.finance, await stop(sent));
+
+      expect(message.settle).toBeUndefined();
+    }));
+
+  it("adds no full read of the messages, for a refund message and for the list", () =>
+    inTx(db, async () => {
+      const f = await charged({ post: true });
+      const failed = reference("re");
+      await refund(f, failed, "succeeded", 1, { amount: 500 });
+      await refund(f, failed, "failed", 5, { amount: 500 });
+      const totals: string[] = [];
+
+      for (const second of [1, 2, 3]) {
+        totals.push(await stop(await total(f, 8000, second)));
+      }
+
+      await db.query(
+        `insert into public.stripe_connect_events(id,tenant_id,stripe_event_id,event_type,livemode,provider_account_id,event_created_at,payload_sha256,raw_payload,received_at,processing_status,processed_at)
+         select gen_random_uuid(),$1,'evt_other'||n,case n%20 when 0 then 'refund.updated' when 1 then 'charge.refunded' else 'payment_intent.succeeded' end,false,$2,
+           to_timestamp($3::int-n),repeat('0',64),jsonb_build_object('data',jsonb_build_object('object',jsonb_build_object('id','x_'||n,'payment_intent','pi_other'||n))),
+           clock_timestamp(),'processed',clock_timestamp()
+         from generate_series(1,$4::int) n`,
+        [f.A.tenant, f.A.account, AT, OTHER_MESSAGES],
+      );
+      await db.query("analyze public.stripe_connect_events");
+      await db.query("set local enable_seqscan=off");
+
+      const read = async () =>
+        z.coerce
+          .number()
+          .parse(
+            readRow(
+              (
+                await db.query(
+                  "select seq_tup_read+idx_tup_fetch n from pg_stat_xact_user_tables where relid='public.stripe_connect_events'::regclass",
+                )
+              ).rows[0],
+            ).n,
+          );
+
+      const before = await read();
+      await refund(f, reference("re"), "succeeded", 1);
+      const refunded = await read();
+
+      expect(refunded - before).toBeLessThan(
+        (FULL_READS_BEFORE_THIS_SLICE + 1) * OTHER_MESSAGES,
+      );
+      await expect(kit.items(f.finance)).resolves.toHaveLength(totals.length);
+      expect((await read()) - refunded).toBeLessThan(1500);
     }));
 
   it("isn't covered by a higher total that nothing explains", () =>
@@ -375,6 +524,137 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
           await expect(open(f)).resolves.toBe(0);
         }),
     );
+
+    it.each([
+      ["the later one first", false, [5, 2]],
+      ["the later one first", true, [5, 2]],
+      ["the earlier one first", false, [2, 5]],
+      ["the earlier one first", true, [2, 5]],
+    ] as const)(
+      "counts from the earliest of two failure messages, %s (posted gift: %s)",
+      (_, post, told) =>
+        inTx(db, async () => {
+          const f = await charged({ post });
+          const id = reference("re");
+          await refund(f, id, "succeeded", 1);
+          const { id: sent } = await total(f, 4000, 3);
+          await ended(sent, "explained");
+
+          for (const second of told) {
+            await refund(f, id, "failed", second, { made: 1 });
+          }
+
+          const { message } = await kit.stopped(f.finance, sent);
+
+          expect(message).toMatchObject({
+            cause: "total_incomplete",
+            returnedBy: { amount: 4000 },
+          });
+          expect(Date.parse(message.returnedBy?.failedAt ?? "")).toBe(at(2));
+          await expect(open(f)).resolves.toBe(1);
+        }),
+    );
+
+    it("also puts back a total of the very second of the failure", () =>
+      inTx(db, async () => {
+        const { f, id, sent } = await hidden(false);
+        await refund(f, id, "failed", 3);
+        const { message } = await kit.stopped(f.finance, sent);
+
+        expect(message.returnedBy?.amount).toBe(4000);
+        expect(Date.parse(message.returnedBy?.failedAt ?? "")).toBe(at(3));
+      }));
+
+    it("comes back to the list after one new try that finds nothing", () =>
+      inTx(db, async () => {
+        const { f, id, sent } = await hidden(false);
+        await refund(f, id, "failed", 2);
+        answerOf(
+          await kit.retry(f.finance, await kit.stopped(f.finance, sent)),
+        );
+
+        expect((await kit.run(sent)).outcome).toBe("needs_review");
+        const { message } = await kit.stopped(f.finance, sent);
+
+        expect(message.returnedBy?.amount).toBe(4000);
+      }));
+
+    it("hides the amount of the refund that failed when the organization hides amounts", () =>
+      inTx(db, async () => {
+        const { f, id, sent } = await hidden(false);
+        await refund(f, id, "failed", 2);
+        await hideAmounts();
+        const { message } = await kit.stopped(f.finance, sent);
+
+        expect(message.returnedBy).toBeDefined();
+        expect(message.returnedBy).not.toHaveProperty("amount");
+        expect(Date.parse(message.returnedBy?.failedAt ?? "")).toBe(at(2));
+      }));
+
+    it("lists a total also when no message tells the day of the failure", () =>
+      inTx(db, async () => {
+        const { f, id, sent } = await hidden(false);
+        await db.query(
+          "update private.gift_refunds set state='failed',last_event_id=null where refund_id=$1",
+          [id],
+        );
+        const { message } = await kit.stopped(f.finance, sent);
+
+        expect(message.returnedBy).toEqual({ amount: 4000 });
+      }));
+
+    it("leaves a settled total alone that its own full list explained", () =>
+      inTx(db, async () => {
+        const f = await charged();
+        const paid = reference("re");
+        const underway = reference("re");
+        await refund(f, paid, "succeeded", 1);
+        await refund(f, underway, "pending", 1, { amount: 1000 });
+
+        const member = (id: string, status: string, amount: number) => ({
+          object: "refund",
+          id,
+          status,
+          amount,
+          currency: "usd",
+          payment_intent: f.pi,
+        });
+
+        const sent = await stop(
+          await kit.deliver(
+            f,
+            "charge.refunded",
+            {
+              object: "charge",
+              id: f.charge,
+              amount: 10_000,
+              amount_refunded: 4000,
+              refunds: {
+                has_more: false,
+                data: [
+                  member(paid, "succeeded", 4000),
+                  member(underway, "pending", 1000),
+                ],
+              },
+            },
+            { created: AT + 3 },
+          ),
+        );
+
+        await refund(f, underway, "succeeded", 5, { amount: 1000 });
+        answerOf(
+          await kit.settle(
+            f.finance,
+            await kit.stopped(f.finance, sent),
+            "already_recorded",
+          ),
+        );
+        await refund(f, paid, "failed", 2);
+        await expect(kit.event(sent)).resolves.toMatchObject({
+          status: "ignored",
+          outcome: { settled_as: "already_recorded" },
+        });
+      }));
 
     it("looks back once, and leaves alone what a person settled after a look at the provider", () =>
       inTx(db, async () => {
@@ -525,6 +805,50 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
       }),
     );
 
+    it("also names the refunds of the payment that it doesn't count", () =>
+      inTx(db, async () => {
+        const { f, sent } = await stoppedAt(4000, 9, [
+          [1000, "failed", 2],
+          [4000, "failed", 4],
+        ]);
+
+        const before = await kit.stopped(f.finance, sent);
+        await refund(f, reference("re"), "succeeded", 20, { amount: 3000 });
+        await refund(f, reference("re"), "pending", 21, {
+          amount: 500,
+          charge: reference("ch"),
+        });
+        const { message } = await kit.stopped(f.finance, sent);
+
+        const days = (all: { on?: string }[] | undefined) =>
+          all?.map(({ on }) => Date.parse(on ?? ""));
+
+        expect(message).toMatchObject({
+          settle: "refunds_fit",
+          countedRefunds: [{ amount: 4000, state: "failed" }],
+          otherRefunds: [
+            { amount: 1000, state: "failed" },
+            { amount: 3000, state: "confirmed" },
+            { amount: 500, state: "pending" },
+          ],
+        });
+        expect(days(message.countedRefunds)).toEqual([at(4)]);
+        expect(days(message.otherRefunds)).toEqual([at(2), at(20), at(21)]);
+        await expect(kit.settle(f.finance, before)).resolves.toMatchObject({
+          ok: false,
+          hint: "PARKED_GENERATION_CHANGED",
+        });
+        await hideAmounts();
+        const hidden = await kit.stopped(f.finance, sent);
+
+        expect(days(hidden.message.otherRefunds)).toEqual([
+          at(2),
+          at(20),
+          at(21),
+        ]);
+        expect(JSON.stringify(hidden.message)).not.toContain('"amount"');
+      }));
+
     it("is never ended by Giving, also on a new try", () =>
       inTx(db, async () => {
         const { f, sent } = await stoppedAt(4000, 9, [[4000, "failed", 1]]);
@@ -572,9 +896,7 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
     it("names the days and not the amounts when the organization hides the amount", () =>
       inTx(db, async () => {
         const { f, sent } = await stoppedAt(4000, 9, [[4000, "failed", 1]]);
-        await db.query(
-          "update public.field_policies set visible=false where surface='mission_control' and record_type='donations' and field_key='amount'",
-        );
+        await hideAmounts();
         const { message } = await kit.stopped(f.finance, sent);
 
         expect(message.countedRefunds).toMatchObject([{ state: "failed" }]);

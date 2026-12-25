@@ -1,4 +1,7 @@
-import type { ParkedProviderMessage } from "@asym/database/types";
+import type {
+  KnownRefundOfMessage,
+  ParkedProviderMessage,
+} from "@asym/database/types";
 
 import { parkedMoney } from "./parked-money";
 
@@ -52,7 +55,7 @@ const causes = new Map<string, string>([
   ["refund_in_flight", "Core is still making a refund on this gift."],
   [
     "total_incomplete",
-    "The refunds Core holds for this payment don't add up to this total.",
+    "The refunds Core holds that were paid back by then don't add up to this total.",
   ],
   [
     "settled_otherwise",
@@ -79,7 +82,7 @@ const steps = new Map<string, string>([
   ["refund_in_flight", "Wait until that refund is done, then try again."],
   [
     "total_incomplete",
-    `Check which refund is missing on the gift. Once Core holds it, try again. If none is missing, support has to look at it.`,
+    `Check which refund is missing on the gift. Once Core holds it, this ends by itself or can be settled here. If none is missing, support has to look at it.`,
   ],
 ]);
 
@@ -126,7 +129,7 @@ const nouns: Record<ParkedProviderMessage["what"], string> = {
 const refundStates = new Map([
   ["confirmed", "paid back"],
   ["pending", "on its way"],
-  ["failed", "failed"],
+  ["failed", "failed or canceled"],
 ]);
 
 const disputeStates = new Map([
@@ -144,7 +147,9 @@ function held(message: ParkedProviderMessage): string {
   const { core } = message;
 
   if (!core) {
-    return "Core holds nothing of it.";
+    return message.what === "refund_total"
+      ? "None of the refunds Core recorded for this payment counts as paid back."
+      : "Core holds nothing of it.";
   }
 
   const amount = parkedMoney(core.amount, core.currency);
@@ -166,11 +171,13 @@ function held(message: ParkedProviderMessage): string {
   }
 
   if (message.what === "refund_total" && core.state === "failed") {
-    return `Core holds these refunds. One of them failed after this message.${amount ? ` Still paid back: ${amount}.` : ""}`;
+    return `Core holds these refunds. One of them failed or was canceled after this message.${amount ? ` Still paid back today: ${amount}.` : ""}`;
   }
 
   if (message.what === "refund_total") {
-    return `Core holds as paid back for this payment${sum}.`;
+    return amount
+      ? `Core holds as paid back for this payment today: ${amount}.`
+      : "Core holds refunds of this payment as paid back today.";
   }
 
   const [noun, states] =
@@ -185,30 +192,48 @@ function held(message: ParkedProviderMessage): string {
 
 type DayWords = (at: string) => string;
 
-function fittingRefunds(message: ParkedProviderMessage, day: DayWords) {
-  const named = (message.countedRefunds ?? []).map((one) => {
-    const amount = parkedMoney(one.amount, message.currency);
+function namedRefunds(
+  refunds: KnownRefundOfMessage[],
+  currency: string | undefined,
+  day: DayWords,
+) {
+  const named = refunds.map((one) => {
+    const amount = parkedMoney(one.amount, currency);
     const state = refundStates.get(one.state) ?? "in a state Core can't name";
 
-    return `${amount ? `of ${amount} ` : ""}on ${day(one.on)} (${state})`;
+    return `${amount ? `of ${amount} ` : ""}${one.on ? `on ${day(one.on)} ` : ""}(${state})`;
   });
 
   const list = [named.slice(0, -1).join(", "), named.at(-1)]
     .filter(Boolean)
     .join(" and ");
 
-  return `This total fits the ${named.length === 1 ? "refund" : "refunds"} ${list}. Check in Stripe that this payment has no other refund, then settle it. Nothing changes on the gift.`;
+  return `${named.length === 1 ? "refund" : "refunds"} ${list}`;
+}
+
+function fittingRefunds(message: ParkedProviderMessage, day: DayWords) {
+  const { countedRefunds = [], otherRefunds = [], currency } = message;
+  const fits = `This total fits the ${namedRefunds(countedRefunds, currency, day)}.`;
+
+  const others =
+    otherRefunds.length > 0
+      ? ` Core also knows the ${namedRefunds(otherRefunds, currency, day)}, which this total doesn't count.`
+      : "";
+
+  return `${fits}${others} Check in Stripe that this payment has no refund besides the ones named here, then settle it. Nothing changes on the gift. If Stripe shows another one, don't settle it.`;
 }
 
 function causeOf(message: ParkedProviderMessage, day: DayWords) {
+  const cause = causes.get(message.cause) ?? UNKNOWN_CAUSE;
+
   if (message.returnedBy && message.cause === "total_incomplete") {
     const { amount, failedAt } = message.returnedBy;
     const money = parkedMoney(amount, message.currency);
 
-    return `A refund ${money ? `of ${money} ` : ""}failed on ${day(failedAt)}. This total no longer fits what Core holds.`;
+    return `A refund ${money ? `of ${money} ` : ""}failed or was canceled${failedAt ? ` on ${day(failedAt)}` : ""}. ${cause}`;
   }
 
-  return causes.get(message.cause) ?? UNKNOWN_CAUSE;
+  return cause;
 }
 
 function nextStep(message: ParkedProviderMessage, day: DayWords): string {

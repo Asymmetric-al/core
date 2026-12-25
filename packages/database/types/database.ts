@@ -512,9 +512,9 @@ export type ParkedMessageSettlement =
   | "no_money_moved"
   | "superseded";
 
-export interface CountedRefundOfMessage {
+export interface KnownRefundOfMessage {
   amount?: MoneyCents;
-  on: string;
+  on?: string;
   state: string;
 }
 
@@ -547,8 +547,9 @@ export interface ParkedProviderMessage {
   giftAmount?: MoneyCents;
   giftCurrency?: string;
   giftLowered?: boolean;
-  countedRefunds?: CountedRefundOfMessage[];
-  returnedBy?: { amount?: MoneyCents; failedAt: string };
+  countedRefunds?: KnownRefundOfMessage[];
+  otherRefunds?: KnownRefundOfMessage[];
+  returnedBy?: { amount?: MoneyCents; failedAt?: string };
   contributionId?: string;
   seen: string;
 }

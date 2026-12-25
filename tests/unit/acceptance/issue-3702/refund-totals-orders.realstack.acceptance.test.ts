@@ -21,7 +21,13 @@ const SEED = 3702;
 const SAMPLED_WORLDS = 24;
 const SAMPLED_ORDERS = 4;
 
-type Refund = { amount: number; made: number; paid?: number; failed?: number };
+type Refund = {
+  amount: number;
+  made: number;
+  paid?: number;
+  failed?: number;
+  failedAgain?: number;
+};
 
 type Reading = { falls: boolean; onFailure: boolean; fromMade: boolean };
 
@@ -61,11 +67,12 @@ function totalsOf(refunds: Refund[], reading: Reading): Step[] {
 }
 
 const refundsOf = (refunds: Refund[]): Step[] =>
-  refunds.flatMap(({ made, paid, failed }, index) => {
+  refunds.flatMap(({ made, paid, failed, failedAgain }, index) => {
     const told: [string, number | undefined][] = [
       ["pending", paid === made ? undefined : made],
       ["succeeded", paid],
       ["failed", failed],
+      ["failed", failedAgain],
     ];
 
     return told.flatMap(([status, second]): Step[] =>
@@ -109,13 +116,21 @@ function sampled() {
   const pickRefund = (): Refund => {
     const made = 1 + pick(2);
     const paid = made + pick(2);
-    const failed = pick(3);
+    const amount = pick(2) === 0 ? 4000 : 3000;
+    const later = pick(3);
+
+    if (later === 0) {
+      return { amount, made, paid };
+    }
+
+    const failed = paid + later - 1;
 
     return {
-      amount: pick(2) === 0 ? 4000 : 3000,
+      amount,
       made,
       paid,
-      failed: failed === 0 ? undefined : paid + failed - 1,
+      failed,
+      failedAgain: pick(2) === 0 ? undefined : failed + 1,
     };
   };
 
@@ -264,12 +279,19 @@ describe.skipIf(!ADMIN_URL)("refunds and their totals in any order", () => {
     return result;
   }
 
+  const straddling: Refund = { amount: 4000, made: 1, paid: 2 };
+
   const ordinary: [string, Refund[]][] = [
     ["one refund", [paidAt(4000, 1)]],
     ["two refunds", [paidAt(4000, 1), paidAt(3000, 2)]],
     ["two equal refunds", [paidAt(4000, 1), paidAt(4000, 2)]],
     ["two refunds of one second", [paidAt(4000, 1), paidAt(3000, 1)]],
     ["two equal refunds of one second", [paidAt(4000, 1), paidAt(4000, 1)]],
+    ["a refund told one second after its total", [straddling]],
+    [
+      "two refunds, one told one second after its total",
+      [straddling, paidAt(3000, 1)],
+    ],
   ];
 
   it.each(ordinary)(
@@ -279,7 +301,7 @@ describe.skipIf(!ADMIN_URL)("refunds and their totals in any order", () => {
         const f = await charged();
         const stage = readStagedGift(await giftOf(db, f.id)).id;
         const ids = refunds.map(() => reference("re"));
-        const reading = { falls: true, onFailure: true, fromMade: false };
+        const reading = { falls: true, onFailure: true, fromMade: true };
         const steps = [...refundsOf(refunds), ...totalsOf(refunds, reading)];
         const wrong: unknown[] = [];
 

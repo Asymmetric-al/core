@@ -342,47 +342,62 @@ test("says that a refund of a total failed later, before a person settles the to
   const text = (await show().findByRole("listitem")).textContent ?? "";
 
   expect(text).toContain(
-    "Core holds these refunds. One of them failed after this message. Still paid back: $0.00.",
+    "Core holds these refunds. One of them failed or was canceled after this message. Still paid back today: $0.00.",
   );
   expect(text).not.toContain("Core holds nothing of it");
 });
 
-const withAmount = (known: JsonObject, amount: number | undefined) =>
-  amount === undefined ? known : { ...known, amount };
+const withAmount = (told: JsonObject, amount: number | undefined) =>
+  amount === undefined ? told : { ...told, amount };
 
 const failedOn = (day: string, amount?: number) =>
   withAmount({ failedAt: `2026-03-${day}T12:00:00Z` }, amount);
 
-const counted = (day: string, state: string, amount?: number) =>
+const known = (day: string, state: string, amount?: number) =>
   withAmount({ on: `2026-03-${day}T12:00:00Z`, state }, amount);
+
+const only =
+  "I checked in Stripe that this payment has no refund besides the ones named here";
 
 test.each([
   [
-    [counted("03", "failed", 4000)],
-    "This total fits the refund of $40.00 on March 3, 2026 (failed). Check in Stripe that this payment has no other refund, then settle it.",
+    { countedRefunds: [known("03", "failed", 4000)] },
+    "This total fits the refund of $40.00 on March 3, 2026 (failed or canceled). Check in Stripe that this payment has no refund besides the ones named here, then settle it. Nothing changes on the gift. If Stripe shows another one, don't settle it.",
   ],
   [
-    [
-      counted("03", "confirmed", 1000),
-      counted("04", "failed", 4000),
-      counted("05", "pending", 500),
-    ],
-    "This total fits the refunds of $10.00 on March 3, 2026 (paid back), of $40.00 on March 4, 2026 (failed) and of $5.00 on March 5, 2026 (on its way).",
+    {
+      countedRefunds: [
+        known("03", "confirmed", 1000),
+        known("04", "failed", 4000),
+        known("05", "pending", 500),
+      ],
+    },
+    "This total fits the refunds of $10.00 on March 3, 2026 (paid back), of $40.00 on March 4, 2026 (failed or canceled) and of $5.00 on March 5, 2026 (on its way). Check in Stripe",
   ],
   [
-    [counted("03", "failed")],
-    "This total fits the refund on March 3, 2026 (failed). Check in Stripe",
+    {
+      countedRefunds: [known("03", "failed", 4000)],
+      otherRefunds: [known("06", "confirmed", 2500)],
+    },
+    "This total fits the refund of $40.00 on March 3, 2026 (failed or canceled). Core also knows the refund of $25.00 on March 6, 2026 (paid back), which this total doesn't count. Check in Stripe",
+  ],
+  [
+    {
+      countedRefunds: [known("03", "failed")],
+      otherRefunds: [known("06", "confirmed"), known("07", "failed")],
+    },
+    "This total fits the refund on March 3, 2026 (failed or canceled). Core also knows the refunds on March 6, 2026 (paid back) and on March 7, 2026 (failed or canceled), which this total doesn't count. Check in Stripe",
   ],
 ])(
   "settles a total that some of the known refunds fit only after a look at Stripe",
-  async (countedRefunds, sentence) => {
+  async (refunds, sentence) => {
     const sent = answer(
       [
         row({
           what: "refund_total",
           cause: "total_incomplete",
           settle: "refunds_fit",
-          countedRefunds,
+          ...refunds,
         }),
       ],
       () => Response.json({ outcome: "abandoned", replayed: false }),
@@ -396,13 +411,17 @@ test.each([
     fireEvent.click(
       ui.getByRole("button", { name: "Settle without a change" }),
     );
-    expect(
-      ui.getByRole("checkbox", {
-        name: "I checked in Stripe that this payment has no other refund",
-      }),
-    ).toBeTruthy();
-    fireEvent.click(ui.getByRole("button", { name: "Cancel" }));
-    await decide(ui, "Settle without a change");
+    fireEvent.change(ui.getByLabelText("Decision reason"), {
+      target: { value: "Checked with the provider" },
+    });
+    const save = ui.getByRole("button", { name: "Save decision" });
+
+    expect(save).toHaveProperty("disabled", true);
+    fireEvent.click(save);
+    expect(sent).toEqual([]);
+    fireEvent.click(ui.getByRole("checkbox", { name: only }));
+    expect(save).toHaveProperty("disabled", false);
+    fireEvent.click(save);
     await ui.findByText("Message settled. No gift was changed.");
     expect(sent).toMatchObject([
       { action: "abandon", message: { seen, as: "refunds_fit" } },
@@ -410,14 +429,21 @@ test.each([
   },
 );
 
+const NOT_ENOUGH =
+  "The refunds Core holds that were paid back by then don't add up to this total.";
+
 test.each([
   [
     failedOn("03", 4000),
-    "A refund of $40.00 failed on March 3, 2026. This total no longer fits what Core holds.",
+    `A refund of $40.00 failed or was canceled on March 3, 2026. ${NOT_ENOUGH}`,
   ],
   [
     failedOn("03"),
-    "A refund failed on March 3, 2026. This total no longer fits what Core holds.",
+    `A refund failed or was canceled on March 3, 2026. ${NOT_ENOUGH}`,
+  ],
+  [
+    { amount: 4000 },
+    `A refund of $40.00 failed or was canceled. ${NOT_ENOUGH}`,
   ],
 ])(
   "says why a total that had ended is on the list again",
@@ -435,6 +461,85 @@ test.each([
     expect(item.textContent).toContain(sentence);
   },
 );
+
+test("shows a row that leaves out its days beside the other rows", async () => {
+  request.mockResolvedValue(
+    Response.json({
+      items: [
+        row({
+          what: "refund_total",
+          cause: "total_incomplete",
+          settle: "refunds_fit",
+          countedRefunds: [{ amount: 4000, state: "failed" }],
+          otherRefunds: [{ amount: 1000, state: "confirmed" }],
+          returnedBy: {},
+        }),
+        { ...row({}), id: "00000000-0000-4000-8000-000000000302" },
+      ],
+      next: null,
+    }),
+  );
+  const [unusual, healthy] = await show().findAllByRole("listitem");
+
+  expect(unusual?.textContent).toContain(
+    `A refund failed or was canceled. ${NOT_ENOUGH}`,
+  );
+  expect(unusual?.textContent).toContain(
+    "This total fits the refund of $40.00 (failed or canceled). Core also knows the refund of $10.00 (paid back), which this total doesn't count.",
+  );
+  expect(healthy?.textContent).toContain(
+    "The currency is another one than the gift's.",
+  );
+});
+
+test.each([
+  [
+    { state: "confirmed", amount: 4000, currency: "usd", sameGift: true },
+    "Core holds as paid back for this payment today: $40.00.",
+  ],
+  [
+    { state: "confirmed", sameGift: true },
+    "Core holds refunds of this payment as paid back today.",
+  ],
+  [
+    undefined,
+    "None of the refunds Core recorded for this payment counts as paid back.",
+  ],
+])("says what Core holds for a total that doesn't fit", async (core, words) => {
+  const message = { what: "refund_total", cause: "total_incomplete" };
+  request.mockResolvedValue(
+    Response.json({
+      items: [row(core ? { ...message, core } : message)],
+      next: null,
+    }),
+  );
+  const text = (await show().findByRole("listitem")).textContent ?? "";
+
+  expect(text).toContain(NOT_ENOUGH);
+  expect(text).toContain(words);
+  expect(text).toContain(
+    "Check which refund is missing on the gift. Once Core holds it, this ends by itself or can be settled here. If none is missing, support has to look at it.",
+  );
+  expect(text).not.toContain("Core holds nothing of it");
+});
+
+test("says that a refund Core holds failed or was canceled", async () => {
+  request.mockResolvedValue(
+    Response.json({
+      items: [
+        row({
+          cause: "refund_differs",
+          core: { state: "failed", amount: 2500, currency: "usd" },
+        }),
+      ],
+      next: null,
+    }),
+  );
+
+  expect((await show().findByRole("listitem")).textContent).toContain(
+    "Core holds this refund as failed or canceled: $25.00.",
+  );
+});
 
 test("shows both sides when Core holds another amount, and offers no settling", async () => {
   request.mockResolvedValue(

@@ -104,6 +104,14 @@ const stateLabel = new Map<string, string>([
   ["dispute_mismatch", "Dispute mismatch"],
 ]);
 
+const knownRefundsSchema = z.array(
+  z.object({
+    amount: z.number().optional(),
+    on: z.string().optional(),
+    state: z.string(),
+  }),
+);
+
 const parkedProviderWorkItemSchema = z.looseObject({
   id: z.string(),
   kind: z.enum(["operation", "event_case", "event"]),
@@ -187,17 +195,13 @@ const parkedProviderWorkItemSchema = z.looseObject({
       giftAmount: z.number().optional(),
       giftCurrency: z.string().optional(),
       giftLowered: z.boolean().optional(),
-      countedRefunds: z
-        .array(
-          z.object({
-            amount: z.number().optional(),
-            on: z.string(),
-            state: z.string(),
-          }),
-        )
-        .optional(),
+      countedRefunds: knownRefundsSchema.optional(),
+      otherRefunds: knownRefundsSchema.optional(),
       returnedBy: z
-        .object({ amount: z.number().optional(), failedAt: z.string() })
+        .object({
+          amount: z.number().optional(),
+          failedAt: z.string().optional(),
+        })
         .optional(),
       contributionId: z.string().optional(),
       seen: z.string(),
@@ -367,7 +371,7 @@ function confirmationLabel(action: Action, item: ParkedProviderWorkItem) {
   }
 
   if (action === "abandon" && item.message?.settle === "refunds_fit") {
-    return "I checked in Stripe that this payment has no other refund";
+    return "I checked in Stripe that this payment has no refund besides the ones named here";
   }
 
   return action === "identify"

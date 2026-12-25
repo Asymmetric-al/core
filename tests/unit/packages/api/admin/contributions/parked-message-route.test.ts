@@ -68,6 +68,7 @@ describe("a decision about a stopped refund or dispute message", () => {
 
   it.each([
     { ...body, kind: "event_case" },
+    { ...body, confirmed: false },
     { ...body, message: { seen } },
     { ...body, message: { seen, as: "forgiven" } },
     { ...body, message: { seen: "short", as: "outside_core" } },

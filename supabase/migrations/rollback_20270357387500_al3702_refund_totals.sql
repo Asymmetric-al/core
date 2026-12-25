@@ -11,6 +11,22 @@ DECLARE change record; definition text;
 BEGIN
  FOR change IN SELECT v.target,v.old_text,v.new_text FROM (VALUES
   ('private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)',
+   $old$ELSE 'failed' END,last_event_id=p_event,
+   earliest_failure_event_id=CASE WHEN status<>'succeeded' THEN p_event END
+$old$,
+   $new$ELSE 'failed' END,last_event_id=p_event
+$new$),
+  ('private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)',
+   $old$ IF r.state='failed' OR (r.state='confirmed' AND status NOT IN ('failed','canceled')) THEN
+   IF status IN ('failed','canceled') AND p_event IS NOT NULL AND (coalesce(r.earliest_failure_event_id,r.last_event_id) IS NULL
+      OR private.message_told_earlier(p_tenant,p_event,coalesce(r.earliest_failure_event_id,r.last_event_id))) THEN
+     UPDATE private.gift_refunds f SET earliest_failure_event_id=p_event
+     WHERE f.tenant_id=p_tenant AND f.donation_id=p_donation AND f.account=r.account AND f.livemode=r.livemode AND f.refund_id=refund;
+   END IF;
+$old$,
+   $new$ IF r.state='failed' OR (r.state='confirmed' AND status NOT IN ('failed','canceled')) THEN
+$new$),
+  ('private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)',
    $old$   IF status='succeeded' AND (r.signed_success_event_id IS NULL OR private.message_told_earlier(p_tenant,p_event,r.signed_success_event_id))
 $old$,
    $new$   IF status='succeeded' AND r.signed_success_event_id IS NULL
@@ -26,8 +42,8 @@ $new$),
        total:=private.refund_total_explained(p_tenant_id,p_event_id,intake);
        wait_again:=wait_again OR total IS NULL;
      END IF;
-     IF NOT wait_again AND NOT review THEN PERFORM private.finish_refund_totals(p_tenant_id,p_event_id,intake); END IF;
-   END IF;$old$,
+   END IF;
+   IF NOT wait_again AND NOT review THEN PERFORM private.finish_refund_totals(p_tenant_id,p_event_id,intake); END IF;$old$,
    $new$     ELSE
        wait_again:=true;
      END IF;
@@ -36,13 +52,15 @@ $new$),
    $old$reinstated_cents bigint; reinstated_ids text[]; total text;$old$,
    $new$reinstated_cents bigint; reinstated_ids text[];$new$),
   ('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)',
-   $old$'amount','currency','giftAmount','giftCurrency','countedRefunds','returnedBy'])||jsonb_build_object(
+   $old$'amount','currency','giftAmount','giftCurrency','countedRefunds','otherRefunds','returnedBy'])||jsonb_build_object(
       'countedRefunds',CASE WHEN 'amount'=ANY(v.fields) THEN stopped.message->'countedRefunds'
         ELSE (SELECT jsonb_agg(f-'amount') FROM jsonb_array_elements(stopped.message->'countedRefunds') f) END,
+      'otherRefunds',CASE WHEN 'amount'=ANY(v.fields) THEN stopped.message->'otherRefunds'
+        ELSE (SELECT jsonb_agg(f-'amount') FROM jsonb_array_elements(stopped.message->'otherRefunds') f) END,
       'returnedBy',CASE WHEN 'amount'=ANY(v.fields) THEN stopped.message->'returnedBy' ELSE (stopped.message->'returnedBy')-'amount' END,$old$,
    $new$'amount','currency','giftAmount','giftCurrency'])||jsonb_build_object($new$),
   ('private.stopped_provider_message(uuid,uuid)',
-   $old$   'giftAmount',d.amount,'giftCurrency',d.currency,'countedRefunds',counted,'returnedBy',e.processing_outcome->'returned_by',$old$,
+   $old$   'giftAmount',d.amount,'giftCurrency',d.currency,'countedRefunds',counted->'counted','otherRefunds',counted->'others','returnedBy',e.processing_outcome->'returned_by',$old$,
    $new$   'giftAmount',d.amount,'giftCurrency',d.currency,$new$),
   ('private.stopped_provider_message(uuid,uuid)',
    $old$     IF cause IS NULL THEN
@@ -93,5 +111,6 @@ DROP FUNCTION private.message_told_earlier(uuid,uuid,uuid);
 DROP FUNCTION private.refund_total_fit(uuid,uuid,uuid);
 DROP FUNCTION private.refund_total_readings(uuid,uuid,uuid);
 DROP FUNCTION private.refund_total_known(uuid,uuid,uuid);
+ALTER TABLE private.gift_refunds DROP COLUMN earliest_failure_event_id;
 
 COMMIT;
