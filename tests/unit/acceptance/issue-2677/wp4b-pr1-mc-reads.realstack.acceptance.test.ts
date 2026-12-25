@@ -1571,7 +1571,7 @@ describe.skipIf(!ADMIN_URL)(
         create function public.acc2677_via_public_safe_sp() returns boolean language sql stable set search_path = public as $f$
           select acc2677_public_safe_helper()
         $f$;
-        create policy acc2677_public_safe_sp on public.donors for select to authenticated
+        create policy acc2677_public_safe_sp on public.funds for select to authenticated
           using (tenant_id = (select authz.current_tenant_id()) and (select public.acc2677_via_public_safe_sp()));
       `);
 

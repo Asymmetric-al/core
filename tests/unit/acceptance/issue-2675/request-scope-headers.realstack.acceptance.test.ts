@@ -201,7 +201,7 @@ const READS: Record<Role, Read[]> = {
   missionary: [
     read.profiles,
     noRows("donations"),
-    ownRows("donor_pledges", "missionary_id", "missionaries"),
+    noRows("donor_pledges"),
     posts("missionary"),
     {
       // Follows admit staff and a donor's own; a missionary row reads none.
@@ -214,11 +214,7 @@ const READS: Record<Role, Read[]> = {
   ],
   donor: [
     read.profiles,
-    {
-      sql: "select id from public.donors order by id",
-      rule: `select id from public.donors where tenant_id = $1 and profile_id in (${OWN_PROFILES})`,
-      tenant: true,
-    },
+    noRows("donors"),
     noRows("donations"),
     ownRows("donor_feed_preferences", "donor_id", "donors"),
     posts("donor"),
@@ -237,14 +233,14 @@ const SURFACES = [
     "staff",
   ],
   [
-    "the workspace, the demo owner's missionary row (AL-2671: donations answers a missionary no row; missionary_own_legacy_gifts serves them)",
+    "the workspace, the demo owner's missionary row (AL-2671: donations and donor_pledges answer a missionary no row; missionary_own_legacy_gifts and missionary_own_pledge_rows serve them)",
     "OWNER",
     OWNER,
     DEMO,
     "missionary",
   ],
   [
-    "the donor portal, the demo owner's donor row (AL-2671: donations answers a donor no row; donor_own_donations serves them)",
+    "the donor portal, the demo owner's donor row (AL-2671: donors and donations answer a donor no row; donor_own_record and donor_own_donations serve them)",
     "OWNER",
     OWNER,
     DEMO,

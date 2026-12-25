@@ -108,14 +108,20 @@ describe.skipIf(!ADMIN_URL)(
           gate(`create function public.acc2675b_platform_admin() returns boolean language sql stable set search_path = '' as $f$ select exists (select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin') $f$;
             create policy acc2675b on public.donors for select to authenticated using (${TENANT} and (select public.acc2675b_platform_admin()));`),
         ),
-      ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+      ).toEqual([
+        "DIRECT_READ_WIDENED donors",
+        "POLICY_SUPER_ADMIN_BRANCH donors",
+      ]);
       expect(
         named(
           gate(`create function private.acc2675b_role_test() returns boolean language sql stable set search_path = '' as $f$ select exists (select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin') $f$;
             create function public.acc2675b_can_read() returns boolean language sql stable set search_path = '' as $f$ select private.acc2675b_role_test() $f$;
             create policy acc2675b on public.donors for select to authenticated using (${TENANT} and (select public.acc2675b_can_read()));`),
         ),
-      ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+      ).toEqual([
+        "DIRECT_READ_WIDENED donors",
+        "POLICY_SUPER_ADMIN_BRANCH donors",
+      ]);
     });
 
     it("fails a write policy that calls the staff-read helper, and a staff-wide read on the bare staff check", () => {
@@ -331,7 +337,10 @@ describe.skipIf(!ADMIN_URL)(
             grant acc2675b_inherit to authenticated;
             create policy acc2675b on public.donors for select to acc2675b_inherit using (true);`),
         ),
-      ).toEqual(["TENANT_CONDITION_MISSING donors"]);
+      ).toEqual([
+        "DIRECT_READ_WIDENED donors",
+        "TENANT_CONDITION_MISSING donors",
+      ]);
     });
   },
 );
