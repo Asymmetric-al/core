@@ -22,10 +22,9 @@ import {
   SIGNED_OUT,
 } from "@asym/api/admin/imports-migration/import-words";
 import { ownApiFetch } from "@asym/database/own-api";
-import type { z } from "zod";
+import { z } from "zod";
 
 import {
-  isUnknownOutcome,
   RefusedWriteError,
   writeRoute,
   writeRouteWithRefusal,
@@ -218,26 +217,27 @@ const fileRoute = (
 const isRefusal = (status: number) =>
   status >= 400 && status < 500 && status !== 408;
 
-const upload = async (send: () => Promise<Response>) => {
-  let status = 0;
-
+const hasWords = async (response: Response) => {
   try {
-    return await writeRoute(
-      async () => {
-        const response = await send();
-        status = response.status;
-
-        return response;
-      },
-      uploadAnswer,
-      CHANGE_FAILED,
-    );
-  } catch (error) {
-    throw isUnknownOutcome(error) && isRefusal(status)
-      ? new RefusedWriteError(CHANGE_FAILED.refused, status, null)
-      : error;
+    return z.looseObject({}).safeParse(await response.clone().json()).success;
+  } catch {
+    return false;
   }
 };
+
+const upload = async (ask: () => Promise<Response>) =>
+  await writeRoute(
+    async () => {
+      const response = await ask();
+      const { status } = response;
+
+      return isRefusal(status) && !(await hasWords(response))
+        ? Response.json({}, { status })
+        : response;
+    },
+    uploadAnswer,
+    CHANGE_FAILED,
+  );
 
 export const startUpload = async (
   { importId, ...edit }: Edit,
