@@ -4980,6 +4980,114 @@
     "database": "generated"
   },
   {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 64,
+    "column": 22,
+    "kind": "wrapper",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 65,
+    "column": 7,
+    "kind": "call",
+    "name": "dataApiClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 84,
+    "column": 5,
+    "kind": "wrapper",
+    "name": "member",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 97,
+    "column": 20,
+    "kind": "call",
+    "name": "userClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 114,
+    "column": 29,
+    "kind": "call",
+    "name": "member",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 115,
+    "column": 34,
+    "kind": "call",
+    "name": "member",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 141,
+    "column": 58,
+    "kind": "call",
+    "name": "serviceClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 148,
+    "column": 13,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 161,
+    "column": 50,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 171,
+    "column": 24,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 202,
+    "column": 48,
+    "kind": "call",
+    "name": "clientOf",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/audit-log-readers.live.test.ts",
+    "scope": "test",
+    "line": 210,
+    "column": 11,
+    "kind": "call",
+    "name": "claimsClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/integration/api-contract/contribution-giver-masking.live.test.ts",
     "scope": "test",
     "line": 54,
