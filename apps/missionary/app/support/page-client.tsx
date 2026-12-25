@@ -18,7 +18,7 @@ import {
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useEffect, useId } from "react";
+import { useId, useLayoutEffect } from "react";
 
 import { ReadProblem } from "../resources/resource-states";
 
@@ -33,13 +33,29 @@ const TITLE = "Support account";
 const TAB_TITLE = `${TITLE} | Missionary Dashboard`;
 
 function TabTitle() {
-  useEffect(() => {
-    const before = document.title;
-    document.title = TAB_TITLE;
+  useLayoutEffect(() => {
+    let given = document.title;
+
+    const keep = () => {
+      if (document.title !== TAB_TITLE) {
+        given = document.title;
+        document.title = TAB_TITLE;
+      }
+    };
+
+    const observer = new MutationObserver(keep);
+    observer.observe(document.head, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    keep();
 
     return () => {
+      observer.disconnect();
+
       if (document.title === TAB_TITLE) {
-        document.title = before;
+        document.title = given;
       }
     };
   }, []);

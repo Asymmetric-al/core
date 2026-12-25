@@ -122,6 +122,22 @@ describe("AL-1137: a missionary's own support account", () => {
     expect(document.title).toBe(TITLE);
   });
 
+  it("keeps its tab title when the workspace writes its own later, and hands the latest back", async () => {
+    const view = show();
+    await view.findByText(NOT_STARTED);
+    document.title = "Missionary Dashboard | Quiet Org";
+    await waitFor(() =>
+      expect(document.title).toBe("Support account | Missionary Dashboard"),
+    );
+    view.unmount();
+    expect(document.title).toBe("Missionary Dashboard | Quiet Org");
+    document.title = "Partners";
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    expect(document.title).toBe("Partners");
+  });
+
   it("asks again on return to the tab, for the page and for the menu entry", async () => {
     own = none;
     const view = show();
