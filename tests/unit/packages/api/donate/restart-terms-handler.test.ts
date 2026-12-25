@@ -36,12 +36,7 @@ const ready = {
   ],
   destinations: [
     { fund_id: fundId, amount_cents: 4000, open: true, label: "Clean water" },
-    {
-      missionary_id: missionaryId,
-      amount_cents: 3500,
-      open: false,
-      label: null,
-    },
+    { missionary_id: missionaryId, amount_cents: 3500, open: false },
   ],
 };
 
@@ -98,12 +93,34 @@ test("suggests what the old gift's own records say", async () => {
     ],
     destinations: [
       { fundId, amountCents: 4000, open: true, label: "Clean water" },
-      { missionaryId, amountCents: 3500, open: false, label: null },
+      { amountCents: 3500, open: false },
     ],
   });
   expect(rpc).toHaveBeenCalledWith("recurring_restart_terms", {
     p_group: groupId,
     p_actor: actor,
+  });
+});
+
+test("says that an amount is not known instead of leaving the destination out", async () => {
+  const { ask } = route({
+    data: {
+      ...ready,
+      destinations: [
+        {
+          fund_id: fundId,
+          amount_cents: null,
+          open: true,
+          label: "Clean water",
+        },
+      ],
+    },
+  });
+
+  await expect((await ask()).json()).resolves.toMatchObject({
+    destinations: [
+      { fundId, amountCents: null, open: true, label: "Clean water" },
+    ],
   });
 });
 

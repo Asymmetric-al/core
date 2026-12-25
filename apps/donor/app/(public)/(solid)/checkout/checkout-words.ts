@@ -121,9 +121,9 @@ export const RESTART_WORDS = {
     running:
       "This gift is still running, so there is nothing to start again. Nothing was charged.",
     stopping:
-      "You asked to stop this gift, and the payment provider hasn't confirmed it yet. You can start it again after that. Nothing was charged.",
+      "This gift is being stopped, and the payment provider hasn't confirmed it yet. You can start it again after that. Nothing was charged.",
     unresolved:
-      "An earlier change to this gift is still being confirmed, so you can't start it again yet. Nothing was charged.",
+      "The payment provider hasn't confirmed that this gift is fully closed, so you can't start it again. Nothing was charged.",
   },
   seeGifts: "See your monthly gifts",
   seeRunning: "See the running gift",
@@ -134,6 +134,9 @@ export const RESTART_WORDS = {
   another: "Start another monthly gift",
   anotherQuestion:
     "Another one would be charged each month as well. Do you want to add it?",
+  amountUnknown:
+    "We can't tell which amount was in force when this gift stopped.",
+  enterAmount: "Enter the amount you want to give each month.",
   oneAtATime: (count: number) =>
     `Your earlier gift had ${count} destinations. Start them again one at a time: each becomes its own monthly gift with its own payment.`,
   runningAlready: (day: string) =>
@@ -142,9 +145,10 @@ export const RESTART_WORDS = {
   startedUnconfirmed: (day: string) =>
     `Started again on ${day}, but its first payment isn't confirmed.`,
   begunBefore: (day: string) =>
-    `You began to start this gift again on ${day}, and its first payment isn't confirmed. If you paid then, check your card or bank statement before you give.`,
+    `A new gift was started from this one on ${day}, and its first payment isn't confirmed yet. If you paid then, check your card or bank statement before you give.`,
+  seeBegun: "Look at it in your monthly gifts",
   newGift: (day: string) =>
-    `This is a new monthly gift. The one you stopped on ${day} stays stopped and is never charged again.`,
+    `This is a new monthly gift. The gift that stopped on ${day} stays stopped and is never charged again.`,
   notCarriedOver:
     "The card, gift day, pause and skipped gifts of your earlier gift don't carry over. A gift that was left unpaid isn't collected here.",
   noFinalDate:

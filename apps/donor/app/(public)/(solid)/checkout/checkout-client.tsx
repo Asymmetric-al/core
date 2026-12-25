@@ -64,6 +64,7 @@ import type { RestartedGift } from "./checkout-restart";
 import {
   checkoutPath,
   giftHandOffHref,
+  giftScope,
   handOffReturn,
   parseTypedAmount,
   wayBackHref,
@@ -376,9 +377,6 @@ const oldOwnerOf = (accountSurface: boolean, email: string | null) =>
   accountSurface && email
     ? `${OLD_OWNER_FORM}${email.trim().toLowerCase()}`
     : null;
-
-const giftScope = (owner: string | null, target: CheckoutTarget | null) =>
-  owner && target ? `${owner}|${target.kind}:${target.id}` : null;
 
 function liveCheckoutOwner(): string | null {
   return readBrowserSessionSignal() ?? null;
@@ -1778,6 +1776,18 @@ function GiveForm(props: {
 
         const completed = refusal.error === "gift_already_completed";
 
+        const restartRefused =
+          props.onRestartRefused !== undefined &&
+          RESTART_REFUSALS.has(refusal.error);
+
+        if (restartRefused) {
+          await forgetGiftKey(shared, key, tab);
+
+          if (gone()) {
+            return;
+          }
+        }
+
         const mayHavePayment =
           pageGifts.mayHavePayment(shared, key) ||
           pageGifts.unknownPaymentFor(
@@ -1807,12 +1817,8 @@ function GiveForm(props: {
           pageGifts.release(key);
         }
 
-        if (
-          props.onRestartRefused &&
-          RESTART_REFUSALS.has(refusal.error) &&
-          !mayHavePayment
-        ) {
-          props.onRestartRefused();
+        if (restartRefused && !mayHavePayment) {
+          props.onRestartRefused?.();
 
           return;
         }
@@ -2321,8 +2327,10 @@ function CheckoutGift(
   const [updatedTerms, setUpdatedTerms] = useState<FundTerms[] | null>(null);
   const [earlierTerms, setEarlierTerms] = useState<EarlierTerms | null>(null);
 
+  const amountUnknown = link.restart?.amountUnknown === true;
+
   const [amountText, setAmountText] = useState(
-    amountTextOf(link.amountCents ?? DEFAULT_CENTS),
+    amountUnknown ? "" : amountTextOf(link.amountCents ?? DEFAULT_CENTS),
   );
 
   const [coverFees, setCoverFees] = useState(link.coverFees);
@@ -2910,7 +2918,10 @@ function CheckoutGift(
   let amountError: string | null = null;
 
   if (typedCents === null) {
-    amountError = CHECKOUT_WORDS.amountInvalid;
+    amountError =
+      amountUnknown && amountText.trim() === ""
+        ? null
+        : CHECKOUT_WORDS.amountInvalid;
   } else if (boundedCents === null) {
     amountError = amountBounds(MIN_TOTAL_CENTS, MAX_TOTAL_CENTS, "usd");
   }
@@ -2985,7 +2996,12 @@ function CheckoutGift(
             value={amountText}
             aria-invalid={amountError !== null}
             aria-describedby={
-              amountError === null ? undefined : "checkout-amount-error"
+              [
+                amountUnknown ? "checkout-amount-unknown" : null,
+                amountError === null ? null : "checkout-amount-error",
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined
             }
             onChange={(event) => {
               setAmountText(event.target.value);
@@ -3001,6 +3017,14 @@ function CheckoutGift(
               }
             }}
           />
+          {amountUnknown ? (
+            <p
+              id="checkout-amount-unknown"
+              className="text-sm text-muted-foreground"
+            >
+              {RESTART_WORDS.amountUnknown} {RESTART_WORDS.enterAmount}
+            </p>
+          ) : null}
           {amountError === null ? null : (
             <p id="checkout-amount-error" className="text-sm text-destructive">
               {amountError}

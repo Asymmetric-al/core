@@ -7744,7 +7744,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     ).toBeTruthy();
     expect(asked()[0]?.body).toEqual({ groupId: OLD });
     expect(
-      screen.getByText(/stopped on Apr 20, 2027.*stays stopped/),
+      screen.getByText(/The gift that stopped on Apr 20, 2027 stays stopped/),
     ).toBeTruthy();
     expect(
       screen.getByText(/card, gift day, pause and skipped gifts/),
@@ -7816,7 +7816,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
   it.each([
     ["running", /still running/],
     ["stopping", /hasn't confirmed/],
-    ["unresolved", /still being confirmed/],
+    ["unresolved", /hasn't confirmed that this gift is fully closed/],
   ])("offers no form while the old gift is %s", async (state, words) => {
     answers({ state, groupId: OLD });
     open();
@@ -7827,6 +7827,55 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       screen.getByRole("link", { name: "See your monthly gifts" }),
     ).toBeTruthy();
     expect(calls).toHaveLength(1);
+  });
+
+  it("suggests no amount when nobody can tell which one was in force, and takes the donor's own", async () => {
+    answers({ ...terms, destinations: [{ ...wells, amountCents: null }] });
+    open();
+
+    const amount = await screen.findByRole("textbox", { name: "Amount (USD)" });
+    await screen.findByTestId("payment-element");
+    expect(amount).toHaveProperty("value", "");
+    expect(amount.getAttribute("aria-invalid")).toBe("false");
+    expect(
+      document.querySelector(
+        `#${amount.getAttribute("aria-describedby") ?? "none"}`,
+      )?.textContent,
+    ).toBe(
+      "We can't tell which amount was in force when this gift stopped. Enter the amount you want to give each month.",
+    );
+    expect(screen.queryByText(/^By giving monthly/)).toBeNull();
+    expect(screen.queryByText(/\$25/)).toBeNull();
+    expect(inert(screen.getByRole("button", { name: "Give" }))).toBe(true);
+
+    typeInto(amount, "18");
+    await give("$18.00");
+    await waitFor(() => expect(submissions()).toHaveLength(1));
+    expect(submissions()[0]?.body).toMatchObject({
+      lines: [{ fundId: FUND, amountCents: 1800 }],
+      restart: { groupId: OLD, known: [] },
+    });
+  });
+
+  it("says in the list that a destination's amount is not known, and still offers it", async () => {
+    answers({
+      ...terms,
+      destinations: [{ ...wells, amountCents: null }, ruth],
+    });
+    open();
+
+    await expect(
+      screen.findByText(
+        "We can't tell which amount was in force when this gift stopped.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(screen.getByText("$35.00 a month")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start Clean water again" }),
+    );
+    await expect(
+      screen.findByRole("textbox", { name: "Amount (USD)" }),
+    ).resolves.toHaveProperty("value", "");
   });
 
   it("says the same for a gift that is not the donor's and for none", async () => {
@@ -7909,25 +7958,6 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     expect(calls).toEqual([]);
   });
 
-  it("keeps the present sentence and the way back for a destination that takes no gift", async () => {
-    answers({
-      ...terms,
-      destinations: [{ ...wells, open: false, label: null }],
-    });
-    configAnswer = { status: 503, body: { error: "giving_unavailable" } };
-    configAnswer = { status: 404, body: { error: "target_not_found" } };
-    open();
-
-    await expect(
-      screen.findByText(CHECKOUT_WORDS.unavailable),
-    ).resolves.toBeTruthy();
-    expect(
-      hrefOf(screen.getByRole("link", { name: "Go to your Donor Portal" })),
-    ).toBe("/donor-dashboard");
-    expect(screen.queryByText(/Clean water/)).toBeNull();
-    expect(asked()).toHaveLength(1);
-  });
-
   it("names a gift that already runs and asks once more before another one", async () => {
     answers({ ...terms, restartedAs: [running] });
     open();
@@ -7957,18 +7987,182 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     });
   });
 
-  it("says that an earlier start is not confirmed, and doesn't stand in the way", async () => {
-    answers({
-      ...terms,
-      restartedAs: [{ ...running, state: "unconfirmed" }],
-    });
+  const begun = { ...running, state: "unconfirmed" };
+
+  const LOST_ANSWER = { status: 502, body: {} };
+
+  it("asks before a second gift while the first payment of the first one is not known", async () => {
+    answers({ ...terms, restartedAs: [begun] });
     open();
 
     await expect(
-      screen.findByText(/began to start this gift again on Apr 22, 2027/),
+      screen.findByText(
+        /A new gift was started from this one on Apr 22, 2027, and its first payment isn't confirmed yet/,
+      ),
     ).resolves.toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Look at it in your monthly gifts" })
+        .getAttribute("href"),
+    ).toMatch(new RegExp(`/donor-dashboard/pledges#.*${OLD}$`));
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start another monthly gift" }),
+    );
+    await give();
+    await screen.findByText("Your gift was received.");
+    expect(submissions()[0]?.body).toMatchObject({
+      restart: { groupId: OLD, known: [NEXT] },
+    });
+  });
+
+  it("asks on the second device when the first one has begun a gift, and takes no payment", async () => {
+    answers(terms, { ...terms, restartedAs: [begun] });
+    donateAnswers = [{ status: 409, body: { error: "restart_exists" } }];
+    open();
+    await give();
+
     await expect(
-      screen.findByRole("button", { name: "Give $40.00 monthly" }),
+      screen.findByText(/A new gift was started from this one/),
+    ).resolves.toBeTruthy();
+    expect(stripe.confirms).toHaveLength(0);
+    expect(submissions()).toHaveLength(1);
+  });
+
+  it("sends the same gift again after a lost answer and a reload, although the page knows the gift by then", async () => {
+    onTestFinished(await setupCheckoutSessionSignal());
+    answers(terms);
+    donateAnswers = [LOST_ANSWER, ...donateAnswers];
+    const first = open();
+    await give();
+    await waitFor(() => expect(submissions()).toHaveLength(1));
+    await waitFor(() => expect(turnstile.resets).toBe(1));
+    first.unmount();
+    newPage();
+    getQueryClient().clear();
+
+    answers({ ...terms, restartedAs: [begun] });
+    open();
+    await expect(
+      screen.findByText(/A new gift was started from this one/),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Start another monthly gift" }),
+    ).toBeNull();
+    await give();
+    await screen.findByText("Your gift was received.");
+    expect(submissions()).toHaveLength(2);
+    expect(submissions()[1]?.body.key).toBe(submissions()[0]?.body.key);
+  });
+
+  it("asks when the lost request never began a gift and another device did", async () => {
+    onTestFinished(await setupCheckoutSessionSignal());
+    answers(terms);
+    donateAnswers = [
+      LOST_ANSWER,
+      { status: 409, body: { error: "restart_exists" } },
+      ...donateAnswers,
+    ];
+    const first = open();
+    await give();
+    await waitFor(() => expect(turnstile.resets).toBe(1));
+    first.unmount();
+    newPage();
+    getQueryClient().clear();
+
+    answers(
+      { ...terms, restartedAs: [begun] },
+      { ...terms, restartedAs: [begun] },
+    );
+    open();
+    await give();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Start another monthly gift" }),
+    );
+    expect(stripe.confirms).toHaveLength(0);
+    await give();
+    await screen.findByText("Your gift was received.");
+    expect(submissions()).toHaveLength(3);
+    expect(submissions()[2]?.body.restart).toEqual({
+      groupId: OLD,
+      known: [NEXT],
+    });
+  });
+
+  it.each(["stopped", "running"])(
+    "begins a new gift in another tab once the paid one is %s",
+    async (state) => {
+      onTestFinished(await setupCheckoutSessionSignal());
+      answers(terms);
+      const first = open();
+      await give();
+      await screen.findByText("Your gift was received.");
+      first.unmount();
+      newPage();
+      getQueryClient().clear();
+      window.sessionStorage.clear();
+
+      answers({ ...terms, restartedAs: [{ ...running, state }] });
+      donateAnswers = [
+        {
+          status: 200,
+          body: {
+            intakeId: "i-2",
+            clientSecret: "pi_2_secret_def",
+            connectedAccountId: "acct_1",
+            amountCents: 4000,
+            anchorDate: "2027-04-30",
+          },
+        },
+      ];
+      open();
+
+      if (state === "running") {
+        fireEvent.click(
+          await screen.findByRole("button", {
+            name: "Start another monthly gift",
+          }),
+        );
+      }
+
+      await give();
+      await screen.findByText("Your gift was received.");
+      expect(submissions()).toHaveLength(2);
+      expect(submissions()[1]?.body.key).not.toBe(submissions()[0]?.body.key);
+    },
+  );
+
+  it("shows only the amount of a single destination that takes no new gift", async () => {
+    answers({ ...terms, destinations: [{ amountCents: 4000, open: false }] });
+    open();
+
+    await expect(screen.findByText("$40.00 a month")).resolves.toBeTruthy();
+    expect(
+      screen.getByText(/Giving here is unavailable right now/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(
+      hrefOf(screen.getByRole("link", { name: "See your monthly gifts" })),
+    ).toBe("/donor-dashboard/pledges");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("still shows what happened to a payment when the destination has closed since", async () => {
+    onTestFinished(await setupCheckoutSessionSignal());
+    answers(terms);
+    const first = open();
+    await give();
+    await screen.findByText("Your gift was received.");
+    first.unmount();
+    newPage();
+    getQueryClient().clear();
+
+    answers({ ...terms, destinations: [{ amountCents: 4000, open: false }] });
+    open();
+    await expect(
+      screen.findByText("Your gift was received."),
     ).resolves.toBeTruthy();
   });
 
@@ -8081,18 +8275,13 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     await give();
 
     await expect(
-      screen.findByText(/still being confirmed/),
+      screen.findByText(/hasn't confirmed that this gift is fully closed/),
     ).resolves.toBeTruthy();
     expect(stripe.confirms).toHaveLength(0);
   });
 
   it("starts several destinations one at a time and drops none", async () => {
-    const closed = {
-      fundId: OTHER_FUND,
-      amountCents: 1500,
-      open: false,
-      label: null,
-    };
+    const closed = { amountCents: 1500, open: false };
 
     answers(
       { ...terms, destinations: [wells, ruth, closed] },
@@ -8156,7 +8345,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     expect(submissions()).toHaveLength(1);
   });
 
-  it("keeps one key for two tabs, and another one for a gift the donor adds", async () => {
+  it("keeps the gifts the donor was shown out of the request's key", async () => {
     const gift = {
       monthly: true,
       lines: [{ fundId: FUND, amountCents: 4000 }],
@@ -8169,20 +8358,13 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     };
 
     const plain = await digestGiftInputs(gift);
+    const again = { groupId: OLD, known: [] };
+    const further = { groupId: OLD, known: [NEXT] };
+    const key = await digestGiftInputs({ ...gift, restart: again });
 
-    const again = await digestGiftInputs({
-      ...gift,
-      restart: { groupId: OLD, known: [] },
-    });
-
-    const further = await digestGiftInputs({
-      ...gift,
-      restart: { groupId: OLD, known: [NEXT] },
-    });
-
-    expect(new Set([plain, again, further]).size).toBe(3);
-    await expect(
-      digestGiftInputs({ ...gift, restart: { groupId: OLD, known: [] } }),
-    ).resolves.toBe(again);
+    expect(key).not.toBe(plain);
+    await expect(digestGiftInputs({ ...gift, restart: further })).resolves.toBe(
+      key,
+    );
   });
 });

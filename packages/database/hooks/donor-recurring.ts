@@ -196,14 +196,20 @@ const restartSchema = z.discriminatedUnion("state", [
     ),
     destinations: z
       .array(
-        z.intersection(
-          restartTarget,
+        z.union([
+          z.intersection(
+            restartTarget,
+            z.object({
+              amountCents: z.int().positive().nullable(),
+              open: z.literal(true),
+              label: z.string().nullable(),
+            }),
+          ),
           z.object({
-            amountCents: z.int().positive(),
-            open: z.boolean(),
-            label: z.string().nullable(),
+            amountCents: z.int().positive().nullable(),
+            open: z.literal(false),
           }),
-        ),
+        ]),
       )
       .min(1),
   }),

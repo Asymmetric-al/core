@@ -231,7 +231,6 @@ const startedAgain = z.object({
   group_id: z.uuid(),
   started_on: z.iso.date(),
   state: z.enum(["running", "stopped", "unconfirmed"]),
-  targets: z.array(z.uuid()),
 });
 
 export type StartedAgain = z.infer<typeof startedAgain>;
@@ -254,17 +253,20 @@ export const RecurringRestartTerms = z.discriminatedUnion("state", [
     cover_fees: z.boolean(),
     was_anonymous: z.boolean(),
     had_final_date: z.boolean(),
-    restarted_as: z.array(startedAgain),
+    restarted_as: z.array(startedAgain.extend({ targets: z.array(z.uuid()) })),
     destinations: z
       .array(
-        z.intersection(
-          restartTarget,
-          z.object({
-            amount_cents: cents,
-            open: z.boolean(),
-            label: z.string().nullable(),
-          }),
-        ),
+        z.union([
+          z.intersection(
+            restartTarget,
+            z.object({
+              amount_cents: cents.nullable(),
+              open: z.literal(true),
+              label: z.string().nullable(),
+            }),
+          ),
+          z.object({ amount_cents: cents.nullable(), open: z.literal(false) }),
+        ]),
       )
       .min(1),
   }),

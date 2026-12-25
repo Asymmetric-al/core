@@ -20,7 +20,6 @@ import {
 const OLD = "6f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a10";
 const NEXT = "7f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a11";
 const DONOR = "8f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a12";
-const FUND = "9f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a13";
 
 const line = (id: string, label: string, fee = false) => ({
   line_id: id,
@@ -59,7 +58,6 @@ const follower = {
   group_id: NEXT,
   started_on: "2027-02-12",
   state: "running",
-  targets: [FUND],
 };
 
 const running = {
@@ -152,7 +150,7 @@ test("says why a stopped gift with a change without an answer can't start again"
 
   await expect(
     screen.findByText(
-      "An earlier change to this gift is still being confirmed, so you can’t start it again yet.",
+      "The payment provider hasn’t confirmed that this gift is fully closed, so you can’t start it again.",
     ),
   ).resolves.toBeTruthy();
   expect(restartLink()).toBeNull();
@@ -324,14 +322,14 @@ test("shows staff both gifts, each with a link to the other", async () => {
       name: "Follows the gift stopped on February 1, 2027",
     }),
   );
-  expect(document.activeElement).toBe(second);
+  expect(document.activeElement?.closest("[role=group]")).toBe(second);
 
   fireEvent.click(
     within(second).getByRole("link", {
       name: "Started again on February 12, 2027",
     }),
   );
-  expect(document.activeElement).toBe(first);
+  expect(document.activeElement?.closest("[role=group]")).toBe(first);
   expect(
     screen.queryByRole("link", { name: "Start this gift again" }),
   ).toBeNull();

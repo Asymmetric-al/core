@@ -75,8 +75,8 @@ export function RestartOffer({ gift }: { gift: Detail }) {
   if (gift.restart !== "ready") {
     return (
       <p>
-        An earlier change to this gift is still being confirmed, so you can’t
-        start it again yet.
+        The payment provider hasn’t confirmed that this gift is fully closed, so
+        you can’t start it again.
       </p>
     );
   }

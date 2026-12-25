@@ -2234,14 +2234,14 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         await expect(donorView(db, gift)).resolves.toMatchObject({
           pause: { state: "uncertain" },
           skip: { date: gift.next, state: "uncertain" },
-          next_date: gift.next,
+          next_date: null,
         });
         await expect(staffView(db, gift)).resolves.toMatchObject({
           skip: { state: "uncertain" },
         });
         await expect(missionaryView(db, gift)).resolves.toMatchObject({
           skipped_next: null,
-          next_date: gift.next,
+          next_date: null,
         });
 
         await subscriptionEvent(db, gift, seen(HELD));

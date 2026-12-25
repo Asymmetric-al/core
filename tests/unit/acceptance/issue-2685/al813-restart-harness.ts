@@ -207,6 +207,63 @@ export function restartKit(db: Client) {
     });
   }
 
+  async function askAmount(gift: Monthly, cents: number) {
+    const line = requiredFixture(gift.lines[0]);
+
+    const changed = outcomeOf(
+      await asCaller(
+        db,
+        gift.donor,
+        "select public.change_recurring_amount($1,$2,$3,$4,0,$5,$6) as r",
+        [
+          gift.side.tenant,
+          gift.group,
+          line.id,
+          cents,
+          await revision(gift.group),
+          randomUUID(),
+        ],
+      ),
+    );
+
+    return readText(changed.op_id);
+  }
+
+  async function operation(gift: Monthly, kind: string, status: string) {
+    const [row] = await kit.rows(
+      `insert into public.recurring_provider_ops
+         (tenant_id,group_id,cohort_id,cohort_seq,binding_id,provider_account_id,livemode,request_kind,
+          idem_key,req_params,req_digest,status,attempts,max_attempts,next_at,unknown_out)
+       select tenant_id,group_id,cohort_id,
+              (select max(o.cohort_seq)+1 from public.recurring_provider_ops o where o.cohort_id=c.cohort_id),
+              binding_id,provider_account_id,livemode,$2,'rec:'||group_id||':late:'||$2,
+              case when $2='disable_invoice_auto_advance' then jsonb_build_object('invoice_id',$3::text)
+                   else jsonb_build_object('sub_id',$4::text) end,
+              req_digest,'queued',0,8,now(),false
+         from public.recurring_provider_ops c where group_id=$1 and request_kind='create_subscription'
+       returning id`,
+      [gift.group, kind, gift.firstInvoice, gift.sub],
+    );
+
+    const id = readText(readRow(row).id);
+    await setOperation(id, status);
+
+    return id;
+  }
+
+  const setOperation = async (id: string, status: string) =>
+    await kit.rows(
+      status === "unknown"
+        ? "update public.recurring_provider_ops set status='parked',park_reason='outcome_unknown',parked_at=now(),unknown_out=true,lease_at=null where id=$1"
+        : `update public.recurring_provider_ops
+              set status=$2,sent_at=case when $2='queued' then null else now() end,
+                  lease_at=case when $2='sending' then now()+interval '2 minutes' end,
+                  send_deadline=case when $2='queued' then null else now()+interval '20 hours' end,
+                  attempts=case when $2='queued' then 0 else 1 end
+            where id=$1`,
+      status === "unknown" ? [id] : [id, status],
+    );
+
   async function donorList(gift: OldGift) {
     const answer = await asCaller(
       db,
@@ -223,13 +280,16 @@ export function restartKit(db: Client) {
     admit: (side: Side) => admitHosts(db, side),
     again,
     ask,
+    askAmount,
     askStop,
     donorList,
     failedAmountChange,
     follow,
     followers,
     group,
+    operation,
     ready,
+    setOperation,
     started,
     stop,
     stopped,

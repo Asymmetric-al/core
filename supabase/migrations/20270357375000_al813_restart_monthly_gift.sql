@@ -6,23 +6,31 @@
 --    keeps it in recurring_groups.pred_group_id, which nothing wrote before. A
 --    trigger refuses any later change of that link.
 -- 2. private.recurring_restart_state says whether a gift can be started again:
---    only once its stop is proven and no operation of it is unresolved. The
---    donor's page, the checkout's suggestion and the command all ask it. The
---    command asks under the locks of the binding, the gift and its cohort, in
---    the order every recurring command takes them, so a stop, or an answer that
---    is being recorded, is seen first.
--- 3. A second gift for a destination that already runs again needs the donor's
---    word: the request names the gifts the donor was shown. A gift that never
---    got its first payment does not count.
+--    only once the provider reports every subscription of it as over and no
+--    operation can leave something that collects. The donor's page, the
+--    checkout's suggestion and the command all ask it. The command asks under
+--    the locks of the binding, the gift and its cohort, in the order every
+--    recurring command takes them, so a stop, or an answer that is being
+--    recorded, is seen first.
+-- 3. A second gift for a destination that runs again, or whose first payment is
+--    not known yet, needs the donor's word (Phase 25 RC17): the request names
+--    the gifts the donor was shown. They are no part of the request's digest,
+--    so a repeated request still finds the gift it began. A gift whose first
+--    payment is known to have failed does not count.
 -- 4. public.recurring_restart_terms (service_role, for the checkout) returns
 --    the suggestion: each destination with its amount as it was in force when
---    the gift stopped. A gift that is not the login's own, is only matched by
---    email or does not exist gives one and the same refusal.
+--    the gift stopped, or none where an amount change of before has no answer.
+--    A destination that takes no gift has no ID there. A gift that is not the
+--    login's own, is only matched by email or does not exist gives one and the
+--    same refusal.
 -- 5. The donor's and the staff's lists name the gift before and the gifts
 --    after. Staff see the link only when they may see the giver of both.
 -- 6. private.recurring_schedule_facts: a pause that the donor shortened says
 --    while its new end is not confirmed, and a skip under a pause without an
 --    answer is uncertain, no longer confirmed.
+--
+-- Each replaced function is built from the newest text before it, and the first
+-- block refuses to run on another one.
 --
 -- The replaced functions keep their signatures, owners, marks and grants, and
 -- the lists only gain keys. No row is rewritten. CREATE TRIGGER holds
@@ -30,9 +38,9 @@
 -- index for the way from a gift to its successors is
 -- 20270357375100_al813_restarted_gifts_index.sql.
 --
--- Recovery. A second run stops at CREATE TRIGGER recurring_groups_pred_sealed
--- (42710) and changes nothing. This file has committed when the read-only
--- check below is true.
+-- Recovery. This file runs in one transaction. A second run fails at its first
+-- check ("Unexpected definition of ...", P0001) and changes nothing. This file
+-- has committed when the read-only check below is true.
 -- Check begins
 -- SELECT has_function_privilege('service_role', 'public.recurring_restart_terms(uuid,jsonb)', 'EXECUTE')
 --   AND NOT has_function_privilege('authenticated', 'public.recurring_restart_terms(uuid,jsonb)', 'EXECUTE')
@@ -45,6 +53,28 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $check$
+DECLARE
+  v_expected record;
+BEGIN
+  FOR v_expected IN
+    SELECT *
+      FROM (VALUES
+        ('tenant_guard.begin_recurring_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid,text)', '5fe7991efa26b1e31b2ff72cda7e8fc7'),
+        ('tenant_guard.staff_recurring_commitments(uuid,uuid,text,integer)', '3a73ca12540e9992563c8cbbfea0bc52'),
+        ('private.recurring_donor_page(uuid,uuid,integer,uuid,boolean)', '4e7a0e14be457f6b6ae4484d8eae4f72'),
+        ('private.recurring_schedule_facts(uuid,uuid,date)', 'df204fdb759e3790e4c04d1dd49a19ae')
+      ) AS e(signature, digest)
+  LOOP
+    IF (SELECT pg_catalog.md5(p.prosrc)
+          FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = pg_catalog.to_regprocedure(v_expected.signature)) IS DISTINCT FROM v_expected.digest THEN
+      RAISE EXCEPTION 'Unexpected definition of %', v_expected.signature;
+    END IF;
+  END LOOP;
+END
+$check$;
 
 CREATE TRIGGER recurring_groups_pred_sealed
   BEFORE UPDATE ON public.recurring_groups
@@ -64,11 +94,13 @@ AS $$
      WHERE g.tenant_id = p_tenant AND g.id = p_group AND a.user_id = p_user_id AND NOT g.needs_proof);
 $$;
 
--- ready: the stop is proven and nothing of the gift is under way. unresolved:
--- Core calls it stopped, but a subscription is not proven to be over or an
--- operation has no answer. An operation that was never sent, because the
--- account was lost, cannot do anything any more. Null for a gift that never
--- started.
+-- ready: the provider reports every subscription of the gift as over, and no
+-- operation can leave something that collects (Phase 25 RC17). unresolved: Core
+-- calls the gift stopped, but one of the two is not known. The operations named
+-- below only change or read one subscription by its ID, and the provider refuses
+-- such a change of one that is over, so in no state can they bring it back. Any
+-- other kind counts until it has an answer, a cancellation too. One that was never sent, because the
+-- account was lost, does not. Null for a gift that never started.
 CREATE FUNCTION private.recurring_restart_state(p_tenant uuid, p_group uuid)
 RETURNS text LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
@@ -84,7 +116,9 @@ AS $$
         OR EXISTS (
           SELECT FROM public.recurring_provider_ops AS o
            WHERE o.tenant_id = g.tenant_id AND o.group_id = g.id
-             AND (o.unknown_out OR o.status IN ('queued', 'sending', 'retry_wait')))
+             AND (o.unknown_out OR o.status IN ('queued', 'sending', 'retry_wait'))
+             AND o.request_kind NOT IN ('update_item_amount', 'set_payment_method',
+               'skip_occurrence', 'pause_collection', 'resume_collection', 'check_collection'))
         THEN 'unresolved' ELSE 'ready' END END
     FROM public.recurring_groups AS g
    WHERE g.tenant_id = p_tenant AND g.id = p_group;
@@ -146,7 +180,7 @@ AS $$
          AND b.donor_id = p_donor AND NOT b.needs_proof AND (p_anonymous OR NOT b.is_anonymous)),
     'restarted_as', (
       SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-               'group_id', s.group_id, 'started_on', s.started_on, 'state', s.state, 'targets', s.targets)), '[]'::jsonb)
+               'group_id', s.group_id, 'started_on', s.started_on, 'state', s.state)), '[]'::jsonb)
         FROM private.recurring_successors(p_tenant, p_group) AS s
        WHERE p_donor IS NOT NULL
          -- The giver is recorded with the first payment.
@@ -155,14 +189,15 @@ AS $$
 $$;
 
 -- The destinations of a stopped gift with the amounts in force when it
--- stopped. An amount change that starts after the donor's stop never took
--- effect, unless a gift was still taken after it.
+-- stopped. An amount change that starts after the stop never took effect,
+-- unless a gift was still taken after it. One that was to be in force before
+-- and has no answer leaves the amount of its destination unknown: null.
 CREATE FUNCTION private.recurring_restart_lines(p_tenant uuid, p_group uuid)
 RETURNS TABLE (line_num integer, fund_id uuid, missionary_id uuid, amount_cents bigint)
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
   WITH stopped AS (
-    SELECT c.id AS cohort_id, g.ended_at,
+    SELECT c.id AS cohort_id,
            GREATEST((COALESCE(g.cancel_at, g.ended_at) AT TIME ZONE e.giving_tz)::date, (
              SELECT pg_catalog.max(o.scheduled_date)
                FROM public.recurring_occurrences AS o
@@ -175,16 +210,28 @@ AS $$
      ORDER BY c.created_at DESC, c.id DESC, e.epoch_num DESC
      LIMIT 1
   ), revision AS (
+    -- An answer that was recorded after the stop still says what was in force.
     SELECT t.term_rev
       FROM stopped AS s
-     CROSS JOIN LATERAL private.recurring_terms_on(p_tenant, p_group, s.cohort_id, s.day, s.ended_at) AS t
+     CROSS JOIN LATERAL private.recurring_terms_on(p_tenant, p_group, s.cohort_id, s.day, 'infinity') AS t
+  ), known AS (
+    SELECT DISTINCT ON (l.line_num) l.id, l.line_num, t.fund_id, t.missionary_id, t.amount_cents
+      FROM revision AS r
+      JOIN public.recurring_lines AS l ON l.tenant_id = p_tenant AND l.group_id = p_group AND NOT l.is_fee_cover
+      JOIN public.recurring_line_terms AS t ON t.tenant_id = l.tenant_id AND t.group_id = l.group_id
+       AND t.line_id = l.id AND t.term_rev <= r.term_rev
+     ORDER BY l.line_num, t.term_rev DESC
   )
-  SELECT DISTINCT ON (l.line_num) l.line_num, t.fund_id, t.missionary_id, t.amount_cents
-    FROM revision AS r
-    JOIN public.recurring_lines AS l ON l.tenant_id = p_tenant AND l.group_id = p_group AND NOT l.is_fee_cover
-    JOIN public.recurring_line_terms AS t ON t.tenant_id = l.tenant_id AND t.group_id = l.group_id
-     AND t.line_id = l.id AND t.term_rev <= r.term_rev
-   ORDER BY l.line_num, t.term_rev DESC;
+  SELECT k.line_num, k.fund_id, k.missionary_id,
+         CASE WHEN NOT EXISTS (
+           SELECT FROM stopped AS s
+             JOIN public.recurring_line_terms AS t ON t.tenant_id = p_tenant AND t.group_id = p_group
+              AND t.line_id = k.id AND t.effective_date <= s.day AND t.amount_cents <> k.amount_cents
+             JOIN public.recurring_provider_ops AS o ON o.tenant_id = p_tenant AND o.cohort_id = s.cohort_id
+              AND o.request_kind = 'update_item_amount' AND o.req_params ->> 'term_rev' = t.term_rev::text
+              AND (o.unknown_out OR o.status = 'sending')) THEN k.amount_cents END
+    FROM known AS k
+   ORDER BY k.line_num;
 $$;
 
 -- Lock the stopped gift that a new one names, and prove once more that it is
@@ -224,7 +271,7 @@ BEGIN
   END IF;
   IF EXISTS (
     SELECT FROM private.recurring_successors(p_tenant, v_group) AS s
-     WHERE s.state = 'running'
+     WHERE s.state IN ('running', 'unconfirmed')
        AND NOT COALESCE(p_restart -> 'known' ? s.group_id::text, false)
        AND EXISTS (
          SELECT FROM pg_catalog.jsonb_array_elements(p_lines) AS l
@@ -279,7 +326,9 @@ BEGIN
        LIMIT 1;
     END IF;
     v_state := CASE
-      WHEN private.recurring_hold_changed(p_tenant, p_cohort) THEN 'changed'
+      WHEN private.recurring_hold_changed(p_tenant, p_cohort) OR EXISTS (
+        SELECT FROM public.recurring_execution_legs AS l
+         WHERE l.tenant_id = p_tenant AND l.cohort_id = p_cohort AND l.is_current AND l.p_status = 'paused') THEN 'changed'
       WHEN v_invoice IS NOT NULL THEN CASE
         WHEN o.request_kind = 'resume_collection' THEN CASE WHEN v_invoice = 'void' THEN 'resume_blocked' END
         WHEN v_invoice <> 'void' AND (o.req_params ->> 'first_date')::date >= v_today - 14 THEN 'failed' END
@@ -307,13 +356,15 @@ BEGIN
 
   v_facts := private.recurring_skip_facts(p_tenant, p_cohort, v_next);
   -- Setting a pause first lifts the skip that stands at the provider. While
-  -- that pause has no answer, neither of the two is certain.
+  -- that pause has no answer, the skip is not certain either.
   IF o.request_kind = 'pause_collection' AND o.unknown_out AND v_facts #>> '{skip,state}' = 'confirmed' THEN
-    v_facts := v_facts || pg_catalog.jsonb_build_object('next_date', v_next,
-      'skip', (v_facts -> 'skip') || '{"state":"uncertain"}'::jsonb);
+    v_facts := pg_catalog.jsonb_set(v_facts, '{skip,state}', '"uncertain"');
   END IF;
 
-  RETURN v_facts || pg_catalog.jsonb_build_object(
+  RETURN v_facts
+    || CASE WHEN v_state IN ('uncertain', 'resume_uncertain')
+            THEN '{"next_date": null, "following_date": null}'::jsonb ELSE '{}'::jsonb END
+    || pg_catalog.jsonb_build_object(
     'pause', CASE WHEN v_state IS NOT NULL THEN pg_catalog.jsonb_build_object(
       'state', v_state,
       -- The donor shortened the pause, and the provider has not confirmed its
@@ -326,7 +377,9 @@ BEGIN
       'reason', CASE WHEN v_state = 'failed' OR v_state = 'resume_blocked' THEN
         CASE WHEN v_cut_off THEN 'account_disconnected'
              WHEN v_invoice IS NULL THEN o.last_error
-             WHEN o.request_kind = 'pause_collection' THEN 'pause_date_passed' ELSE 'account_disconnected' END END) END,
+             WHEN o.request_kind = 'pause_collection' THEN 'pause_date_passed' ELSE 'account_disconnected' END END)
+      || CASE WHEN v_state = 'changed' THEN pg_catalog.jsonb_build_object(
+           'provider_paused', private.recurring_provider_paused(p_tenant, p_cohort)) ELSE '{}'::jsonb END END,
     'can_change', p_next IS NOT NULL AND v_state IS DISTINCT FROM 'changed'
       AND NOT private.recurring_pause_busy(p_tenant, p_cohort));
 END;
@@ -557,7 +610,7 @@ BEGIN
   END IF;
   v_key := encode(sha256(convert_to(coalesce('login:'||v_user::text||':','')||p_key,'UTF8')),'hex');
   v_digest := encode(sha256(convert_to(jsonb_build_array(v_host,p_surface,v_site,p_lines,p_fee,
-    p_pm,p_anon,v_code,p_contact - 'shown_terms',p_actor,p_cadence)::text,'UTF8')),'hex');
+    p_pm,p_anon,v_code,p_contact - 'shown_terms' #- '{restart,known}',p_actor,p_cadence)::text,'UTF8')),'hex');
   PERFORM pg_advisory_xact_lock(hashtextextended('monthly:'||p_tenant_id::text||':'||v_key,0));
 
   SELECT g.id,g.req_digest,g.commitment_status,g.provider_account_id,g.currency,c.id AS cohort_id,
@@ -932,6 +985,8 @@ AS $$
 DECLARE
   v_user uuid;
   v_state text;
+  v_destinations jsonb;
+  v_open uuid[];
   v_answer jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
@@ -948,6 +1003,20 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('group_id', p_group, 'state', v_state);
   END IF;
 
+  -- Whether a destination is open, and its name, come from the function that
+  -- the checkout itself asks. Of one that takes no gift only the amount is said.
+  SELECT pg_catalog.jsonb_agg(CASE WHEN c.connected_account_id IS NULL
+             THEN pg_catalog.jsonb_build_object('amount_cents', d.amount_cents, 'open', false)
+             ELSE d.target || pg_catalog.jsonb_build_object(
+               'amount_cents', d.amount_cents, 'open', true, 'label', c.recipient_name) END ORDER BY d.line_num),
+         pg_catalog.array_agg(d.id) FILTER (WHERE c.connected_account_id IS NOT NULL)
+    INTO v_destinations, v_open
+    FROM (SELECT l.line_num, l.amount_cents, COALESCE(l.fund_id, l.missionary_id) AS id,
+                 CASE WHEN l.fund_id IS NOT NULL THEN pg_catalog.jsonb_build_object('fund_id', l.fund_id)
+                      ELSE pg_catalog.jsonb_build_object('missionary_id', l.missionary_id) END AS target
+            FROM private.recurring_restart_lines(p_tenant_id, p_group) AS l) AS d
+    LEFT JOIN private.giving_config_for(p_tenant_id, pg_catalog.jsonb_build_array(d.target), NULL, NULL, NULL) AS c ON true;
+
   SELECT pg_catalog.jsonb_build_object(
       'group_id', g.id,
       'state', v_state,
@@ -962,21 +1031,18 @@ BEGIN
            AND NOT EXISTS (
              SELECT FROM public.recurring_schedule_epochs AS n
               WHERE n.tenant_id = e.tenant_id AND n.cohort_id = e.cohort_id AND n.epoch_num > e.epoch_num)),
-      'restarted_as', private.recurring_restart_history(p_tenant_id, g.id, g.donor_id, true) -> 'restarted_as')
+      'destinations', v_destinations,
+      'restarted_as', (
+        SELECT COALESCE(pg_catalog.jsonb_agg(h.gift || pg_catalog.jsonb_build_object('targets', ARRAY(
+                 SELECT x.id FROM pg_catalog.unnest(s.targets) AS x(id) WHERE x.id = ANY (v_open))) ORDER BY h.n), '[]'::jsonb)
+          FROM pg_catalog.jsonb_array_elements(
+                 private.recurring_restart_history(p_tenant_id, g.id, g.donor_id, true) -> 'restarted_as') WITH ORDINALITY AS h(gift, n)
+          JOIN private.recurring_successors(p_tenant_id, g.id) AS s ON s.group_id = (h.gift ->> 'group_id')::uuid))
     INTO v_answer
     FROM public.recurring_groups AS g
    WHERE g.tenant_id = p_tenant_id AND g.id = p_group;
 
-  -- open and the name come from the function that the checkout itself asks.
-  -- For a destination that takes no gift there is no name.
-  RETURN v_answer || pg_catalog.jsonb_build_object('destinations', (
-    SELECT pg_catalog.jsonb_agg(d.target || pg_catalog.jsonb_build_object(
-             'amount_cents', d.amount_cents, 'open', c.connected_account_id IS NOT NULL, 'label', c.recipient_name) ORDER BY d.line_num)
-      FROM (SELECT l.line_num, l.amount_cents,
-                   CASE WHEN l.fund_id IS NOT NULL THEN pg_catalog.jsonb_build_object('fund_id', l.fund_id)
-                        ELSE pg_catalog.jsonb_build_object('missionary_id', l.missionary_id) END AS target
-              FROM private.recurring_restart_lines(p_tenant_id, p_group) AS l) AS d
-      LEFT JOIN private.giving_config_for(p_tenant_id, pg_catalog.jsonb_build_array(d.target), NULL, NULL, NULL) AS c ON true));
+  RETURN v_answer;
 END;
 $$;
 REVOKE ALL ON FUNCTION tenant_guard.recurring_restart_terms(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;

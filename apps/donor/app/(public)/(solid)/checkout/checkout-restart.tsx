@@ -17,7 +17,7 @@ import {
   rememberedPayment,
   safeStorage,
 } from "./checkout-gift-key";
-import { restartPath } from "./checkout-targets";
+import { giftScope, restartPath } from "./checkout-targets";
 import type { CheckoutLink, CheckoutTarget } from "./checkout-targets";
 import { CHECKOUT_WORDS, checkoutDay, RESTART_WORDS } from "./checkout-words";
 
@@ -26,6 +26,8 @@ import { monthlyGiftAnchor } from "@/lib/monthly-gifts";
 type Ready = Extract<MonthlyRestart, { state: "ready" }>;
 
 type Destination = Ready["destinations"][number];
+
+type OpenDestination = Extract<Destination, { open: true }>;
 
 export type RestartedGift = {
   link: CheckoutLink;
@@ -47,12 +49,12 @@ const MONTHLY_GIFTS = "/donor-dashboard/pledges";
 
 const LINK = "text-sm underline pointer-coarse:py-3";
 
-const targetOf = (destination: Destination): CheckoutTarget =>
+const targetOf = (destination: OpenDestination): CheckoutTarget =>
   destination.fundId === undefined
     ? { kind: "missionary", id: destination.missionaryId }
     : { kind: "fund", id: destination.fundId };
 
-function nameOf(destination: Destination) {
+function nameOf(destination: OpenDestination) {
   return (
     destination.label ??
     (destination.fundId === undefined
@@ -184,6 +186,61 @@ function startedLine(gift: Ready["restartedAs"][number]) {
     : RESTART_WORDS.startedAgain(day);
 }
 
+function DestinationRow({
+  destination,
+  startedAs,
+  choose,
+}: {
+  destination: Destination;
+  startedAs: Ready["restartedAs"];
+  choose: () => void;
+}) {
+  const amount = (
+    <p>
+      {destination.amountCents === null
+        ? RESTART_WORDS.amountUnknown
+        : `${formatCurrency(destination.amountCents / 100)} a month`}
+    </p>
+  );
+
+  if (!destination.open) {
+    return (
+      <>
+        {amount}
+        <p className="text-sm text-muted-foreground">
+          {CHECKOUT_WORDS.unavailable}
+        </p>
+      </>
+    );
+  }
+
+  const { id } = targetOf(destination);
+  const name = nameOf(destination);
+
+  return (
+    <>
+      <p className="font-medium wrap-anywhere">{name}</p>
+      {amount}
+      {startedAs
+        .filter((gift) => gift.targets.includes(id))
+        .map((gift) => (
+          <p key={gift.groupId} className="text-sm text-muted-foreground">
+            {startedLine(gift)}
+          </p>
+        ))}
+      <Button
+        type="button"
+        variant="outline"
+        size="multiline"
+        className="max-w-full self-start"
+        onClick={choose}
+      >
+        {RESTART_WORDS.start(name)}
+      </Button>
+    </>
+  );
+}
+
 function Destinations({
   terms,
   focus,
@@ -195,78 +252,62 @@ function Destinations({
 }) {
   return (
     <StepFrame focus={focus}>
-      <p>{RESTART_WORDS.oneAtATime(terms.destinations.length)}</p>
+      {terms.destinations.length > 1 ? (
+        <p>{RESTART_WORDS.oneAtATime(terms.destinations.length)}</p>
+      ) : null}
       <ul className="flex flex-col divide-y divide-border">
-        {terms.destinations.map((destination, index) => {
-          const { id } = targetOf(destination);
-          const name = nameOf(destination);
-
-          return (
-            <li
-              key={id}
-              className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0"
-            >
-              {destination.open ? (
-                <p className="font-medium wrap-anywhere">{name}</p>
-              ) : null}
-              <p>{formatCurrency(destination.amountCents / 100)} a month</p>
-              {terms.restartedAs
-                .filter((gift) => gift.targets.includes(id))
-                .map((gift) => (
-                  <p
-                    key={gift.groupId}
-                    className="text-sm text-muted-foreground"
-                  >
-                    {startedLine(gift)}
-                  </p>
-                ))}
-              {destination.open ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="multiline"
-                  className="max-w-full self-start"
-                  onClick={() => choose(index)}
-                >
-                  {RESTART_WORDS.start(name)}
-                </Button>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  {CHECKOUT_WORDS.unavailable}
-                </p>
-              )}
-            </li>
-          );
-        })}
+        {terms.destinations.map((destination, index) => (
+          <li
+            key={destination.open ? targetOf(destination).id : index}
+            className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0"
+          >
+            <DestinationRow
+              destination={destination}
+              startedAs={terms.restartedAs}
+              choose={() => choose(index)}
+            />
+          </li>
+        ))}
       </ul>
       <MonthlyGiftsLink />
     </StepFrame>
   );
 }
 
-function RunningAlready({
+function StartedBefore({
   gifts,
+  oldGroupId,
   focus,
   onAnother,
 }: {
   gifts: Ready["restartedAs"];
+  oldGroupId: string;
   focus: boolean;
   onAnother: () => void;
 }) {
   return (
     <StepFrame focus={focus}>
       <ul className="flex flex-col gap-3">
-        {gifts.map((gift) => (
-          <li key={gift.groupId} className="flex flex-col items-start gap-1">
-            <p>{RESTART_WORDS.runningAlready(checkoutDay(gift.startedOn))}</p>
-            <TenantLink
-              className={LINK}
-              href={`${MONTHLY_GIFTS}#${monthlyGiftAnchor(gift.groupId)}`}
-            >
-              {RESTART_WORDS.seeRunning}
-            </TenantLink>
-          </li>
-        ))}
+        {gifts.map((gift) => {
+          const running = gift.state === "running";
+          const day = checkoutDay(gift.startedOn);
+
+          return (
+            <li key={gift.groupId} className="flex flex-col items-start gap-1">
+              <p>
+                {running
+                  ? RESTART_WORDS.runningAlready(day)
+                  : RESTART_WORDS.begunBefore(day)}
+              </p>
+              <TenantLink
+                className={LINK}
+                href={`${MONTHLY_GIFTS}#${monthlyGiftAnchor(running ? gift.groupId : oldGroupId)}`}
+              >
+                {running ? RESTART_WORDS.seeRunning : RESTART_WORDS.seeBegun}
+              </TenantLink>
+            </li>
+          );
+        })}
       </ul>
       <p>{RESTART_WORDS.anotherQuestion}</p>
       <Button
@@ -327,7 +368,14 @@ type Step = {
 
 const FIRST_STEP: Step = { count: 0, chosen: null, refused: false };
 
-function heldDestination(terms: Ready, userId: string) {
+const indexOfTarget = (terms: Ready, target: CheckoutTarget) =>
+  terms.destinations.findIndex((destination) => {
+    const own = destination.open ? targetOf(destination) : null;
+
+    return own?.kind === target.kind && own.id === target.id;
+  });
+
+function heldTarget(terms: Ready, userId: string) {
   const tab = safeStorage("session");
   const held = rememberedPayment(tab);
 
@@ -335,8 +383,10 @@ function heldDestination(terms: Ready, userId: string) {
     return null;
   }
 
+  const ofThisGift = held.restartOf === terms.groupId;
+
   if (
-    held.restartOf !== terms.groupId &&
+    !ofThisGift &&
     !pageGifts.mayHavePayment(safeStorage("local"), held.key)
   ) {
     forgetPayment(tab);
@@ -344,13 +394,9 @@ function heldDestination(terms: Ready, userId: string) {
     return null;
   }
 
-  const index = terms.destinations.findIndex((destination) => {
-    const target = targetOf(destination);
-
-    return held.target?.kind === target.kind && held.target.id === target.id;
-  });
-
-  return index === -1 ? null : index;
+  return held.target && (ofThisGift || indexOfTarget(terms, held.target) !== -1)
+    ? held.target
+    : null;
 }
 
 function RestartSteps({
@@ -371,23 +417,64 @@ function RestartSteps({
   const several = terms.destinations.length > 1;
 
   const [held] = useState(() =>
-    step.count === 0 ? heldDestination(terms, userId) : null,
+    step.count === 0 ? heldTarget(terms, userId) : null,
   );
 
-  const [chosen, setChosen] = useState(
-    held ?? step.chosen ?? (several ? null : 0),
+  const [chosen, setChosen] = useState(() =>
+    held ? indexOfTarget(terms, held) : (step.chosen ?? (several ? -1 : 0)),
+  );
+
+  const [ownUnfinished] = useState(() =>
+    step.refused
+      ? []
+      : terms.destinations
+          .filter((destination) => destination.open)
+          .map(targetOf)
+          .filter((own) =>
+            pageGifts.unknownPaymentFor(
+              safeStorage("local"),
+              giftScope(`user:${userId}`, own),
+            ),
+          )
+          .map((own) => own.id),
   );
 
   const [known, setKnown] = useState<string[]>([]);
   const [moved, setMoved] = useState(step.count > 0);
-  const destination = chosen === null ? undefined : terms.destinations[chosen];
+  const destination = terms.destinations[chosen];
 
   const target = useMemo(
-    () => (destination ? targetOf(destination) : null),
-    [destination],
+    () => held ?? (destination?.open ? targetOf(destination) : null),
+    [destination, held],
   );
 
-  if (!destination || !target) {
+  const forgetSettled = useEffectEvent(() => {
+    for (const open of terms.destinations) {
+      const own = open.open ? targetOf(open) : null;
+      const scope = giftScope(`user:${userId}`, own);
+
+      if (
+        own &&
+        scope &&
+        !terms.restartedAs.some(
+          (gift) =>
+            gift.state === "unconfirmed" && gift.targets.includes(own.id),
+        )
+      ) {
+        pageGifts
+          .forgetSettledRestarts(safeStorage("local"), scope, terms.groupId)
+          .catch(() => undefined);
+      }
+    }
+  });
+
+  useEffect(() => {
+    if (held === null) {
+      forgetSettled();
+    }
+  }, [held]);
+
+  if (!target) {
     return (
       <Destinations
         terms={terms}
@@ -400,24 +487,26 @@ function RestartSteps({
     );
   }
 
-  const earlier = terms.restartedAs.filter((gift) =>
-    gift.targets.includes(target.id),
+  const earlier = terms.restartedAs.filter(
+    (gift) => gift.state !== "stopped" && gift.targets.includes(target.id),
   );
 
-  const running = earlier.filter((gift) => gift.state === "running");
+  const toAskAbout = ownUnfinished.includes(target.id)
+    ? earlier.filter((gift) => gift.state === "running")
+    : earlier;
 
   if (
-    destination.open &&
     held === null &&
-    running.some((gift) => !known.includes(gift.groupId))
+    toAskAbout.some((gift) => !known.includes(gift.groupId))
   ) {
     return (
-      <RunningAlready
-        gifts={running}
+      <StartedBefore
+        gifts={earlier}
+        oldGroupId={terms.groupId}
         focus={moved}
         onAnother={() => {
           setMoved(true);
-          setKnown(running.map((gift) => gift.groupId));
+          setKnown(earlier.map((gift) => gift.groupId));
         }}
       />
     );
@@ -426,7 +515,7 @@ function RestartSteps({
   return renderGift({
     link: {
       target,
-      amountCents: destination.amountCents,
+      amountCents: destination?.amountCents ?? null,
       monthly: true,
       coverFees: terms.coverFees,
       sourceSiteId: null,
@@ -434,6 +523,7 @@ function RestartSteps({
       restart: {
         groupId: terms.groupId,
         known,
+        amountUnknown: destination?.amountCents === null,
         hadFinalDate: terms.hadFinalDate,
         wasAnonymous: terms.wasAnonymous,
       },
@@ -443,7 +533,10 @@ function RestartSteps({
         terms={terms}
         unconfirmed={
           held === null
-            ? earlier.filter((gift) => gift.state === "unconfirmed")
+            ? earlier.filter(
+                (gift) =>
+                  gift.state === "unconfirmed" && !known.includes(gift.groupId),
+              )
             : []
         }
         checkAgain={step.refused && known.length === 0}
@@ -469,7 +562,7 @@ function RestartSteps({
         }
       />
     ),
-    onRestartRefused: () => readAgain(chosen, true),
+    onRestartRefused: () => readAgain(chosen === -1 ? null : chosen, true),
   });
 }
 

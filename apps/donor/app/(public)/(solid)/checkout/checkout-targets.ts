@@ -17,6 +17,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Restart = {
   groupId: string;
   known: string[];
+  amountUnknown?: boolean;
   hadFinalDate?: boolean;
   wasAnonymous?: boolean;
 };
@@ -40,6 +41,11 @@ export type CheckoutTerms = {
   returnUrl?: string | null;
   restart?: Restart;
 };
+
+export const giftScope = (
+  owner: string | null,
+  target: CheckoutTarget | null,
+) => (owner && target ? `${owner}|${target.kind}:${target.id}` : null);
 
 const first = (value: string | string[] | undefined) =>
   (Array.isArray(value) ? value[0] : value)?.trim() || null;

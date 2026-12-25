@@ -41,14 +41,18 @@ function termsOf(terms: RecurringRestartTermsRow) {
       state: gift.state,
       targets: gift.targets,
     })),
-    destinations: terms.destinations.map((destination) => ({
-      ...(destination.fund_id === undefined
-        ? { missionaryId: destination.missionary_id }
-        : { fundId: destination.fund_id }),
-      amountCents: destination.amount_cents,
-      open: destination.open,
-      label: shownName(destination.label),
-    })),
+    destinations: terms.destinations.map((destination) =>
+      destination.open
+        ? {
+            ...(destination.fund_id === undefined
+              ? { missionaryId: destination.missionary_id }
+              : { fundId: destination.fund_id }),
+            amountCents: destination.amount_cents,
+            open: true,
+            label: shownName(destination.label),
+          }
+        : { amountCents: destination.amount_cents, open: false },
+    ),
   };
 }
 

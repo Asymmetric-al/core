@@ -52,7 +52,9 @@ BEGIN
        LIMIT 1;
     END IF;
     v_state := CASE
-      WHEN private.recurring_hold_changed(p_tenant, p_cohort) THEN 'changed'
+      WHEN private.recurring_hold_changed(p_tenant, p_cohort) OR EXISTS (
+        SELECT FROM public.recurring_execution_legs AS l
+         WHERE l.tenant_id = p_tenant AND l.cohort_id = p_cohort AND l.is_current AND l.p_status = 'paused') THEN 'changed'
       WHEN v_invoice IS NOT NULL THEN CASE
         WHEN o.request_kind = 'resume_collection' THEN CASE WHEN v_invoice = 'void' THEN 'resume_blocked' END
         WHEN v_invoice <> 'void' AND (o.req_params ->> 'first_date')::date >= v_today - 14 THEN 'failed' END
@@ -78,7 +80,10 @@ BEGIN
     END IF;
   END IF;
 
-  RETURN private.recurring_skip_facts(p_tenant, p_cohort, v_next) || pg_catalog.jsonb_build_object(
+  RETURN private.recurring_skip_facts(p_tenant, p_cohort, v_next)
+    || CASE WHEN v_state IN ('uncertain', 'resume_uncertain')
+            THEN '{"next_date": null, "following_date": null}'::jsonb ELSE '{}'::jsonb END
+    || pg_catalog.jsonb_build_object(
     'pause', CASE WHEN v_state IS NOT NULL THEN pg_catalog.jsonb_build_object(
       'state', v_state,
       'starts_on', r.starts_on,
@@ -87,7 +92,9 @@ BEGIN
       'reason', CASE WHEN v_state = 'failed' OR v_state = 'resume_blocked' THEN
         CASE WHEN v_cut_off THEN 'account_disconnected'
              WHEN v_invoice IS NULL THEN o.last_error
-             WHEN o.request_kind = 'pause_collection' THEN 'pause_date_passed' ELSE 'account_disconnected' END END) END,
+             WHEN o.request_kind = 'pause_collection' THEN 'pause_date_passed' ELSE 'account_disconnected' END END)
+      || CASE WHEN v_state = 'changed' THEN pg_catalog.jsonb_build_object(
+           'provider_paused', private.recurring_provider_paused(p_tenant, p_cohort)) ELSE '{}'::jsonb END END,
     'can_change', p_next IS NOT NULL AND v_state IS DISTINCT FROM 'changed'
       AND NOT private.recurring_pause_busy(p_tenant, p_cohort));
 END;
