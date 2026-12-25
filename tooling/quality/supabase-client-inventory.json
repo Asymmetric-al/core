@@ -11477,10 +11477,10 @@
     "database": "generated"
   },
   {
-    "file": "tests/unit/acceptance/issue-2685/al2671-unconfirmed-monthly-requests.realstack.acceptance.test.ts",
+    "file": "tests/unit/acceptance/issue-2685/monthly-requests-harness.ts",
     "scope": "test",
-    "line": 101,
-    "column": 29,
+    "line": 38,
+    "column": 25,
     "kind": "factory",
     "name": "createClient",
     "database": "generated",
