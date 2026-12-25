@@ -134,7 +134,11 @@ is emptied, so page code needs no check of its own
 decision 9).
 
 When a session expires on a page that holds unsaved typing, the page is covered
-rather than wiped until the same person signs in again. Meanwhile an
+rather than wiped until the same person signs in again. The same holds when the
+sign-in service ends the session of a login that never was staff, if the page
+learns of it while its last access token is still valid; after a refused renewal
+nothing proves whose session it was, and the page is wiped. A revoked staff
+session wipes the page. While a page is covered, an
 `ownApiFetch` read waits and is sent after the return, and a write answers `401`
 without being sent, so page code must let the person save again and must never
 repeat a write by itself, neither with a timer nor from a queue (decision 10

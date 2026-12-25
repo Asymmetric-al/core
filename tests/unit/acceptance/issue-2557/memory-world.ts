@@ -795,6 +795,24 @@ export function memoryWorld(
 
       return await Promise.resolve(colleague);
     },
+    replaceStaff: async (tenant) => {
+      const colleague = newMember();
+      staff.set(tenant, colleague);
+      people.set(tenant, randomUUID());
+      members.set(colleague.assignmentId, {
+        tenant,
+        userId: colleague.userId,
+      });
+      await Promise.resolve();
+    },
+    heldRows: async (importId) =>
+      await Promise.resolve(
+        [...imports.values()]
+          .filter(({ row }) => row.id === importId)
+          .flatMap(({ plans }) =>
+            [...plans.values()].flatMap(({ held }) => held),
+          ),
+      ),
     recorded: async () =>
       await Promise.resolve(
         z
@@ -804,9 +822,10 @@ export function memoryWorld(
               ({ row, mappings, plans, decisions, outcomes }) => [
                 { ...row },
                 mappings,
-                [...plans.values()].map(({ content, rows }) => [
+                [...plans.values()].map(({ content, rows, held }) => [
                   content,
                   [...rows.values()],
+                  held.map((hold) => ({ ...hold })),
                 ]),
                 decisions,
                 [...outcomes.values()],
