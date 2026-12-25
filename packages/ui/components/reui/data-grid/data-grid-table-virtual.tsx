@@ -856,11 +856,8 @@ function DataGridTableVirtual<TData extends object>({
   const lastScrollRequestRef = useRef<DataGridTableVirtualScrollRequest | null>(
     null,
   );
-  // Latch onFetchMore per row count: virtualItems gets a new identity every
-  // scroll frame, so without it the effect fires duplicate page requests
-  // before the consumer flips isFetchingMore, and loops at end-of-data when
-  // hasMore is never set.
-  const fetchMoreFiredAtCountRef = useRef<number | null>(null);
+  const fetchMoreRowsKey = `${centerRows.length}:${centerRows.at(-1)?.id ?? ""}`;
+  const fetchMoreFiredForRowsRef = useRef<string | null>(null);
   const lastColumnScrollRequestRef =
     useRef<DataGridTableColumnScrollRequest | null>(null);
 
@@ -1019,6 +1016,10 @@ function DataGridTableVirtual<TData extends object>({
   ]);
 
   useEffect(() => {
+    if (fetchMoreFiredForRowsRef.current !== fetchMoreRowsKey) {
+      fetchMoreFiredForRowsRef.current = null;
+    }
+
     if (
       !isVirtualizationEnabled ||
       !isInfiniteMode ||
@@ -1031,14 +1032,15 @@ function DataGridTableVirtual<TData extends object>({
     const lastItem = virtualItems[virtualItems.length - 1];
     if (!lastItem) return;
 
-    if (fetchMoreFiredAtCountRef.current === centerRows.length) return;
+    if (fetchMoreFiredForRowsRef.current !== null) return;
 
     if (lastItem.index >= centerRows.length - 1 - resolvedFetchMoreOffset) {
-      fetchMoreFiredAtCountRef.current = centerRows.length;
+      fetchMoreFiredForRowsRef.current = fetchMoreRowsKey;
       onFetchMore?.();
     }
   }, [
     centerRows.length,
+    fetchMoreRowsKey,
     hasMore,
     isFetchingMore,
     isInfiniteMode,

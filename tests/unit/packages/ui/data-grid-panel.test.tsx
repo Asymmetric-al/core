@@ -895,6 +895,92 @@ describe("DataGridPanel", () => {
     ).toBe(true);
   });
 
+  describe("asking for more rows at the end of a virtual table", () => {
+    const FIRST_PAGE = makePeople(50);
+    const TWO_PAGES = makePeople(100);
+
+    function virtualGrid(onFetchMore: () => void) {
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
+        480,
+      );
+
+      const element = (data: Person[], isFetchingMore = false) => (
+        <Grid
+          data={data}
+          virtual={{
+            height: 480,
+            estimateSize: 48,
+            hasMore: true,
+            isFetchingMore,
+            onFetchMore,
+          }}
+        />
+      );
+
+      const { container, rerender } = render(element(FIRST_PAGE));
+
+      return {
+        show: (data: Person[], isFetchingMore?: boolean) =>
+          rerender(element(data, isFetchingMore)),
+        scrollTo: (row: number) => {
+          const scroller = container.querySelector(
+            'div[style*="overflow: auto"]',
+          );
+
+          assert.isNotNull(scroller);
+          fireEvent.scroll(scroller, { target: { scrollTop: row * 48 } });
+        },
+      };
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("asks again after the rows are replaced by as many different rows", () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+
+      expect(onFetchMore).not.toHaveBeenCalled();
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.scrollTo(0);
+      grid.show(TWO_PAGES.slice(50));
+      expect(onFetchMore).toHaveBeenCalledOnce();
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks again when a longer list returns to the same first page", () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+
+      grid.scrollTo(40);
+      grid.show(FIRST_PAGE, true);
+      grid.show(TWO_PAGES);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.scrollTo(0);
+      grid.show(FIRST_PAGE);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not ask in a loop after the next page fails", () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+
+      grid.scrollTo(40);
+      grid.show(FIRST_PAGE, true);
+      grid.show([...FIRST_PAGE], false);
+      grid.scrollTo(39);
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+    });
+  });
+
   it("names the region from a visible heading when labelledBy is given", () => {
     render(
       <>

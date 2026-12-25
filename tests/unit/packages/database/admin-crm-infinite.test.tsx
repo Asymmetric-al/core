@@ -43,6 +43,33 @@ function recordsFetch() {
   });
 }
 
+function pagedRecordsFetch(pages: { id: string }[][]) {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(
+      input instanceof Request ? input.url : input,
+      "http://localhost",
+    );
+
+    const index = Number(url.searchParams.get("after") ?? 0);
+    const hasMore = index + 1 < pages.length;
+
+    return Response.json({
+      configured: true,
+      missing: [],
+      mode: "local",
+      rows: pages[index],
+      hasMore,
+      nextCursor: hasMore ? String(index + 1) : null,
+    });
+  });
+}
+
+function numberedIds(from: number, to: number) {
+  return Array.from({ length: to - from + 1 }, (_, index) =>
+    String(from + index),
+  );
+}
+
 type BoundaryState = { error: Error | null };
 
 class CaptureErrors extends React.Component<
@@ -294,6 +321,93 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     });
 
     await expectRows(() => result.current.rows, errors, ALL_IDS);
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps the first record past page nine and still reaches page ten", async () => {
+    const pages = Array.from({ length: 10 }, (_, page) =>
+      numberedIds(page * 50 + 1, page * 50 + 50).map((id) => ({ id })),
+    );
+
+    vi.stubGlobal("fetch", pagedRecordsFetch(pages));
+
+    const errors: Error[] = [];
+
+    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
+      wrapper: wrapperCapturing(errors),
+    });
+
+    const rows = () => result.current.rows;
+
+    await expectRows(rows, errors, numberedIds(1, 50));
+
+    for (const last of [100, 150, 200, 250, 300, 350, 400, 450, 500]) {
+      expect(result.current.hasMore).toBe(true);
+      act(() => result.current.loadMore());
+      await expectRows(rows, errors, numberedIds(1, last));
+    }
+
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it("never shows a finished, empty list while a new sort loads or arrives", async () => {
+    vi.stubGlobal("fetch", recordsFetch());
+
+    const errors: Error[] = [];
+    const renders: { isLoading: boolean; rows: number; sort?: string }[] = [];
+
+    const { result } = renderHook(
+      () => {
+        const grid = useAdminCrmRecordsInfiniteGrid();
+
+        renders.push({
+          isLoading: grid.isLoading,
+          rows: grid.rows.length,
+          sort: grid.sorting[0]?.id,
+        });
+
+        return grid;
+      },
+      { wrapper: wrapperCapturing(errors) },
+    );
+
+    await expectRows(() => result.current.rows, errors, ALL_IDS);
+    act(() =>
+      result.current.onSortingChange([{ id: "displayName", desc: false }]),
+    );
+    await waitFor(() =>
+      expect(
+        getQueryClient().isFetching({ queryKey: ["admin", "crm", "records"] }),
+      ).toBe(0),
+    );
+    await expectRows(() => result.current.rows, errors, ALL_IDS);
+
+    expect(renders.some((render) => render.sort === "displayName")).toBe(true);
+    expect(
+      renders.filter((render) => !render.isLoading && render.rows === 0),
+    ).toEqual([]);
+  });
+
+  it("shows a record once when it is on two pages", async () => {
+    vi.stubGlobal(
+      "fetch",
+      pagedRecordsFetch([
+        [{ id: "rec-1" }, { id: "rec-2" }],
+        [{ id: "rec-2" }, { id: "rec-3" }],
+      ]),
+    );
+
+    const errors: Error[] = [];
+
+    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
+      wrapper: wrapperCapturing(errors),
+    });
+
+    const rows = () => result.current.rows;
+
+    await expectRows(rows, errors, ["rec-1", "rec-2"]);
+    act(() => result.current.loadMore());
+    await expectRows(rows, errors, ["rec-1", "rec-2", "rec-3"]);
     expect(errors).toEqual([]);
   });
 });

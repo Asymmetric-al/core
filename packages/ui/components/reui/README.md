@@ -68,6 +68,13 @@ Everything else is Prettier and ESLint `--fix` import ordering.
    unmounts. `tests/unit/packages/ui/data-grid-column-filter.test.tsx` covers
    it.
 
+9. **Asking for more rows.** `DataGridTableVirtual` calls `onFetchMore` once
+   per set of rows. Upstream remembers only the row count, so a new sort or
+   filter with as many rows never loaded its next page. Core remembers the
+   count and the last row's id, and forgets them as soon as the rows change.
+   A failed page leaves the rows as they are, so it is not asked for in a
+   loop. `tests/unit/packages/ui/data-grid-panel.test.tsx` covers it.
+
 ### Lint exception
 
 The files keep upstream's class-heavy styling, inline CSS variables and
