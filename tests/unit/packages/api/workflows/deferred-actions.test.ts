@@ -83,6 +83,13 @@ const filesWith = (sources: readonly Source[], pattern: RegExp) =>
 
 const SERVES = /["'`]inngest\/[a-z-]+["'`]/;
 const HANDS_ON = /["'`][^"'`]*workflows\/serve["'`]/;
+
+const SENDS =
+  /\b(?:client|inngest)\s*(?:\?\.|\.)\s*send\s*\(|\bstep\s*(?:\?\.|\.)\s*sendEvent\s*\(/;
+
+const TAKES_SEND =
+  /\{[^{}]*\bsend(?:Event)?\b[^{}]*\}\s*=\s*(?:client|inngest|step)\b/;
+
 const VERCEL_CRONS = /["']?crons["']?\s*:/;
 const DATABASE_CRON = /\bcron\s*\.\s*schedule|\bpg_cron\b/i;
 
@@ -155,7 +162,7 @@ describe("the list of deferred actions", () => {
     ]);
   });
 
-  it("has one place that serves workflow functions, and one route that hands it on", () => {
+  it("has one place that serves workflow functions, one route that hands it on, and one place that sends an event", () => {
     const sources = sourcesOf("{apps,packages}/**/*.{ts,tsx,mts,js,mjs}");
 
     expect(filesWith(sources, SERVES)).toEqual([
@@ -164,6 +171,10 @@ describe("the list of deferred actions", () => {
     expect(filesWith(sources, HANDS_ON)).toEqual([
       "apps/admin/app/api/inngest/route.ts",
     ]);
+    expect(filesWith(sources, SENDS)).toEqual([
+      "packages/api/src/workflows/dispatch.ts",
+    ]);
+    expect(filesWith(sources, TAKES_SEND)).toEqual([]);
   }, 60_000);
 
   it("starts no work from Vercel or from the database", () => {
@@ -184,6 +195,11 @@ describe("the list of deferred actions", () => {
     [SERVES, 'import { serve } from "inngest/node";'],
     [SERVES, 'const { connect } = await import("inngest/connect");'],
     [HANDS_ON, 'export { POST } from "@asym/api/workflows/serve";'],
+    [SENDS, "await client.send({ name });"],
+    [SENDS, "await inngest\n  .send({ name });"],
+    [SENDS, 'await step.sendEvent("x", { name });'],
+    [TAKES_SEND, "const { send } = inngest;"],
+    [TAKES_SEND, "const { sendEvent: later } = step;"],
     [VERCEL_CRONS, '{ "crons": [{ "path": "/api/x" }] }'],
     [DATABASE_CRON, "SELECT cron.schedule('x', '* * * * *', 'select 1');"],
     [DATABASE_CRON, "CREATE EXTENSION pg_cron;"],
