@@ -12671,7 +12671,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1897,
+    "line": 1901,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -12680,7 +12680,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 2048,
+    "line": 2052,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -12689,7 +12689,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 2114,
+    "line": 2118,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",

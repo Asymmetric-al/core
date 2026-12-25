@@ -1,5 +1,6 @@
 "use client";
 
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { expectedGivingLabel } from "@asym/missionary/components/add-partner-form-model";
 import {
   Avatar,
@@ -14,7 +15,6 @@ import { ChevronRight } from "lucide-react";
 import * as React from "react";
 
 import { formatCurrency, getGiftTypeIcon } from "./donors-model";
-import { formatGiftDay } from "./donors-page-dates";
 
 import type { Activity, Donor } from "./donor-types";
 
@@ -155,10 +155,7 @@ export function createGivingHistoryColumns(): ColumnDef<Activity>[] {
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Date" />
       ),
-      cell: ({ row }) =>
-        row.original.date
-          ? formatGiftDay(row.original.date)
-          : "Date unavailable",
+      cell: ({ row }) => formatGiftDay(row.original.date) ?? "Date unavailable",
     },
     {
       accessorKey: "title",
