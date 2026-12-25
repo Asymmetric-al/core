@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ensureJsonBody } from "../../shared/http-errors";
+import type { ColumnView } from "./column-views";
 import type { AccessSubject } from "./data-tools-access";
 import {
   FILE_HEADERS,
@@ -154,19 +155,46 @@ function savedAs(result: CommandResult): NextResponse {
   return answerWith({ importId: id, revision } satisfies SavedAnswer);
 }
 
+type ShownMapping = NonNullable<
+  NonNullable<ImportAnswer["prepared"]>["mapping"]
+>;
+
+function shownColumn(
+  { header, dates, blankTokens, rules, ...column }: ColumnView,
+  hidden: boolean,
+): ShownMapping["columns"][number] {
+  const override = rules?.override;
+
+  return {
+    ...column,
+    header: hidden && column.proposed === null ? "" : header,
+    dates: dates && {
+      proposed: dates.proposed,
+      choices: dates.choices.map((choice) =>
+        hidden ? { ...choice, cell: null, reads: null } : { ...choice },
+      ),
+    },
+    blankTokens: blankTokens && [...blankTokens],
+    rules: rules && {
+      ...rules,
+      blankTokens: rules.blankTokens && [...rules.blankTokens],
+      override: override && {
+        ...override,
+        reason: hidden ? null : override.reason,
+      },
+    },
+  };
+}
+
 const shownMapping = (
   mapping: NonNullable<ImportView["prepared"]>["mapping"],
   hidden: boolean,
-) =>
+): ShownMapping | null =>
   mapping === undefined
     ? null
     : {
         ...mapping,
-        columns: mapping.columns.map((column) =>
-          hidden && column.proposed === null
-            ? { ...column, header: "" }
-            : column,
-        ),
+        columns: mapping.columns.map((column) => shownColumn(column, hidden)),
       };
 
 function shownImport(
@@ -202,6 +230,12 @@ function shownImport(
               : null,
             mapping: shownMapping(prepared.mapping, hidden),
             fields: [...prepared.fields],
+            idReport: prepared.idReport.map(({ column, header, problems }) => ({
+              column,
+              header: shown(header),
+              problems: [...problems],
+            })),
+            country: prepared.country,
           },
   };
 }

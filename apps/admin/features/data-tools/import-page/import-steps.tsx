@@ -82,6 +82,13 @@ const toDo = (key: string, title: string): StepperStep => ({
   stateText: STEP_WORDS.toDo,
 });
 
+const toFix = (key: string, title: string): StepperStep => ({
+  key,
+  title,
+  state: "attention",
+  stateText: STEP_WORDS.needsFixing,
+});
+
 const finished = (key: string, title: string): StepperStep => ({
   key,
   title,
@@ -124,12 +131,7 @@ function reviewStep(view: ImportAnswer, reason: string): StepperStep {
 
   return plan === null || plan.needsFixing === 0
     ? toDo("review", STEP_WORDS.review)
-    : {
-        key: "review",
-        title: STEP_WORDS.review,
-        state: "attention",
-        stateText: STEP_WORDS.needsFixing,
-      };
+    : toFix("review", STEP_WORDS.review);
 }
 
 function preparingSteps(view: ImportAnswer): StepperStep[] {
@@ -153,7 +155,9 @@ function preparingSteps(view: ImportAnswer): StepperStep[] {
   }
 
   return [
-    finished("file", file),
+    (prepared.idReport ?? []).length === 0
+      ? finished("file", file)
+      : toFix("file", file),
     plan === null && checkOf(view) === null
       ? toDo("columns", columns)
       : finished("columns", columns),

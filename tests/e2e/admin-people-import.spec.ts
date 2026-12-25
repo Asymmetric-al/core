@@ -3,6 +3,7 @@ import { expect as baseExpect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { FILE } from "../unit/acceptance/issue-2557/harness";
+import { CARD, FIELDS } from "../unit/acceptance/issue-2559/harness";
 import { fileOf, knownPeople } from "../unit/acceptance/issue-2561/people";
 import { openAs } from "./helpers/data-tools";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
@@ -561,4 +562,144 @@ test("hides the values of the file, its name and the name of the import", async 
   }
 
   await check(page);
+});
+
+const CELLS = [
+  "Contact ID,Name,Birthday,Phone,ZIP,Gets mail,Reference,SSN",
+  "00123,Ana Reyes,03/04/2019,555 010 0199,02134-1000,No,A-1,1",
+  `456,Ben Okoro,05/06/2020,+44 20 7946 0018,00501,Yes,${CARD},2`,
+  "00789,Cora Lindqvist,N/A,555 010 0142,30301,No,A-3,3",
+].join("\n");
+
+const column = (page: Page, name: string) =>
+  page.locator("[data-column]").filter({ has: page.getByText(name).first() });
+
+async function picture(page: Page, name: string) {
+  const folder = process.env.PEOPLE_IMPORT_PICTURES;
+
+  if (folder !== undefined) {
+    await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true });
+  }
+}
+
+async function checkEachLook(page: Page, name: string) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+
+    for (const width of [1280, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await check(page);
+      await picture(page, `${name}-${width}-${colorScheme}`);
+    }
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const root = page.locator("html");
+    await root.evaluate((html) => {
+      html.style.fontSize = "200%";
+    });
+    await check(page);
+    await picture(page, `${name}-200-${colorScheme}`);
+    await root.evaluate((html) => {
+      html.style.fontSize = "";
+    });
+  }
+
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
+test("sets the rules of each column with the keyboard, and plans by them", async ({
+  page,
+}) => {
+  test.setTimeout(480_000);
+  imports().offer(FIELDS);
+  await startImport(page);
+  await giveFile(page, "people.csv", CELLS);
+  await expect(page.getByText(CARD)).toHaveCount(0);
+  await page.getByRole("radio", { name: "Row 1", exact: true }).click();
+  await button(page, "Use this row").click();
+  await expect(heading(page, "Confirm your columns")).toBeFocused();
+  await expect(step(page, "File")).toContainText("Needs fixing");
+  await expect(
+    page.getByText("This column's name says it holds Social Security numbers."),
+  ).toBeVisible();
+
+  for (const name of [
+    "Contact ID",
+    "Name",
+    "Birthday",
+    "Phone",
+    "ZIP",
+    "Gets mail",
+  ]) {
+    await press(
+      page,
+      page.getByRole("radio", { name: `Use as ${name}`, exact: true }),
+      "Space",
+    );
+  }
+
+  const reference = column(page, "Reference");
+
+  await press(
+    page,
+    reference.getByRole("radio", { name: "This is something else" }),
+    "Space",
+  );
+  await expect(
+    reference.getByText("Row 3 holds a value that looks like a card number."),
+  ).toBeVisible();
+
+  await press(page, button(page, "Check the rows"));
+  await expect(page.getByRole("radio", { name: "Day first" })).toBeFocused();
+  await expect(
+    page.getByText("03/04/2019 is read as 3 April 2019"),
+  ).toBeVisible();
+  await checkEachLook(page, "columns");
+  await press(page, page.getByRole("radio", { name: "Day first" }), "Space");
+
+  await press(page, button(page, "Check the rows"));
+
+  const country = page.getByRole("combobox", {
+    name: /^Country of these phone numbers/,
+  });
+
+  await expect(country).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Keny");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(country).toContainText("Kenya");
+  await expect(country).toBeFocused();
+
+  await press(page, button(page, "Check the rows"));
+
+  const reason = page.getByRole("textbox", { name: "Why it's something else" });
+
+  await expect(reason).toBeFocused();
+  await page.keyboard.type("Our own order numbers");
+
+  const birthday = column(page, "Birthday");
+
+  await press(
+    page,
+    birthday.getByRole("button", { name: "Treat as blank", exact: true }),
+  );
+  await press(
+    page,
+    birthday.getByRole("checkbox", { name: "N/A", exact: true }),
+    "Space",
+  );
+  await checkEachLook(page, "columns-filled");
+
+  await press(page, step(page, "File").getByRole("button"));
+
+  const report = page.getByRole("region", { name: "IDs that need fixing" });
+
+  await expect(report).toContainText(
+    "Row 3 holds an ID that lost its leading zeros: the full IDs have 5 digits.",
+  );
+  await checkEachLook(page, "file");
+  await press(page, step(page, "Columns").getByRole("button"));
+  expect(imports().failures).toEqual([]);
 });

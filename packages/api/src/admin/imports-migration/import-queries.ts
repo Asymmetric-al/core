@@ -1,7 +1,10 @@
+import { isCountry } from "@asym/lib/import/cells";
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
+import { idReport, mappingView } from "./column-views";
+import type { IdReportView, MappingView } from "./column-views";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
@@ -131,11 +134,13 @@ export interface ImportView {
     | {
         readonly hasFile: boolean;
         readonly fileName: string | null | undefined;
-        readonly mapping: ImportMapping | undefined;
+        readonly mapping: MappingView | undefined;
         readonly fields: readonly Pick<
           PeopleField,
           "key" | "label" | "required"
         >[];
+        readonly idReport: readonly IdReportView[];
+        readonly country: string | undefined;
       }
     | undefined;
 }
@@ -449,14 +454,37 @@ export function createImportQueries({
     );
   };
 
-  const fieldsFor = async (subject: AccessSubject) => {
-    const catalog = await owners?.peopleFields(subject);
+  const fieldsFor = async (subject: AccessSubject) =>
+    (await owners?.peopleFields(subject))?.fields ?? [];
 
-    return (catalog?.fields ?? []).map(({ key, label, required }) => ({
-      key,
-      label,
-      required,
-    }));
+  const preparedFor = async (
+    subject: AccessSubject,
+    { file, confirmed }: ImportRecord,
+    mapping: ImportMapping | null,
+  ): Promise<NonNullable<ImportView["prepared"]>> => {
+    const isOpen = mapping !== null && !confirmed;
+    const fields = isOpen ? await fieldsFor(subject) : [];
+
+    const country = isOpen
+      ? await owners?.ministryCountry?.(subject)
+      : undefined;
+
+    return {
+      hasFile: file !== undefined,
+      fileName: file?.name,
+      mapping:
+        mapping === null
+          ? undefined
+          : mappingView(mapping, fields, subject.personId),
+      fields: fields.map(({ key, label, required }) => ({
+        key,
+        label,
+        required,
+      })),
+      idReport: isOpen ? idReport(mapping, fields) : [],
+      country:
+        country !== undefined && isCountry(country) ? country : undefined,
+    };
   };
 
   const readListed = async (
@@ -623,13 +651,7 @@ export function createImportQueries({
         confirm: ready ? addPeople(plan.new) : undefined,
         notice: status === "importing" ? IMPORT_WORDS.canLeave : undefined,
         prepared: (await holds(subject, "imports.prepare"))
-          ? {
-              hasFile: record.file !== undefined,
-              fileName: record.file?.name,
-              mapping: mapping ?? undefined,
-              fields:
-                mapping === null || confirmed ? [] : await fieldsFor(subject),
-            }
+          ? await preparedFor(subject, record, mapping)
           : undefined,
       };
     },

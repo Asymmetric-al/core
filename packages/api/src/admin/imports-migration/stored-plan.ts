@@ -1,6 +1,7 @@
 import type { ImportStagedPlan } from "@asym/lib/import/text";
 import { z } from "zod";
 
+import { rulesSchema } from "./column-schemas";
 import { SEPARATORS } from "./import-records";
 
 const fieldSchema = z.object({
@@ -29,7 +30,11 @@ const planFields = {
   mapping: z.object({
     version: z.string(),
     columns: z.array(
-      z.object({ column: z.int().positive(), field: z.string().nullable() }),
+      z.object({
+        column: z.int().positive(),
+        field: z.string().nullable(),
+        rules: rulesSchema.optional(),
+      }),
     ),
   }),
   excludedRows: z.array(z.int().positive()),

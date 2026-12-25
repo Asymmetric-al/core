@@ -8,6 +8,7 @@ import {
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useEffect, useRef, useState } from "react";
 
+import { CheckedColumns } from "./checked-columns";
 import { GroupCounts } from "./group-counts";
 import { GroupLink } from "./group-link";
 import { GroupRows } from "./group-rows";
@@ -156,6 +157,7 @@ export function ReviewStep({
         current={group}
         onOpen={open}
       />
+      <CheckedColumns columns={view.prepared?.mapping?.columns ?? []} />
       {view.confirm === null ? (
         <NoConfirm view={view} plan={plan} onOpen={open} />
       ) : null}

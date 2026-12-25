@@ -3,10 +3,12 @@ export {
   createBlankTest,
   createCellReading,
   createColumnReader,
+  createColumnsReader,
   doubtOf,
   isWithheld,
   offeredBlankTokens,
   rulesInUse,
+  withoutExamples,
 } from "./column";
 
 export type {

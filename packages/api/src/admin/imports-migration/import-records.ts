@@ -2,6 +2,8 @@ import type { RpcClient } from "@asym/database/types";
 import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
+import { findingsSchema, rulesSchema } from "./column-schemas";
+import type { GivenRules } from "./column-schemas";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import type { ReviewGroup } from "./plan-groups";
@@ -119,6 +121,8 @@ const columnSchema = z.object({
   empty: z.boolean(),
   proposed: z.string().nullable(),
   field: z.string().nullable(),
+  rules: rulesSchema.optional(),
+  found: findingsSchema.optional(),
 });
 
 export type ImportColumn = Readonly<z.output<typeof columnSchema>>;
@@ -141,14 +145,22 @@ export const mappingSchema = z
     confirmed: row.confirmed,
   }));
 
+export interface GivenColumn extends Omit<ImportColumn, "rules"> {
+  readonly rules?: GivenRules | undefined;
+}
+
 export type ImportMapping = Readonly<z.output<typeof mappingSchema>>;
 
 export const PROBLEM_CODES = [
   "conflicting_value",
+  "date_not_read",
   "extra_cell",
+  "lost_zeros",
   "malformed_quote",
   "merged_cell",
   "missing_value",
+  "partial_date",
+  "scientific_id",
   "totals_row",
   "value_not_accepted",
 ] as const;
@@ -250,6 +262,9 @@ export interface EditTarget {
   readonly expectedRevision: number;
 }
 
+const sentColumns = (columns: readonly GivenColumn[]) =>
+  z.json().parse(columns);
+
 export function createImportRecords(client: RpcClient, tenantId: string) {
   const own = <Answer extends { readonly import: ImportRecord }>(
     answer: Answer | Refused,
@@ -308,7 +323,12 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
 
     recordColumns: async (
       target: EditTarget,
-      mapping: Omit<ImportMapping, "version">,
+      {
+        columns,
+        ...mapping
+      }: Omit<ImportMapping, "columns" | "version"> & {
+        readonly columns: readonly GivenColumn[];
+      },
     ) =>
       own(
         answered<Saved>(
@@ -320,7 +340,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_header_row: mapping.headerRow,
               p_separator: mapping.separator,
               p_text_encoding: mapping.encoding ?? null,
-              p_columns: mapping.columns.map((column) => ({ ...column })),
+              p_columns: sentColumns(columns),
               p_confirmed: mapping.confirmed,
             }),
           ),

@@ -2,7 +2,7 @@ import {
   columnWait,
   createBlankTest,
   createCellReading,
-  createColumnReader,
+  createColumnsReader,
   isWithheld,
   rulesInUse,
 } from "../cells";
@@ -27,8 +27,6 @@ import type {
   ImportTextRow,
   ImportTextSummary,
 } from "./types";
-
-const NO_FINDINGS = createColumnReader().found();
 
 type ReadGroups = () => AsyncIterable<ImportTextResult<ImportTextGroup>>;
 
@@ -127,38 +125,12 @@ function mapColumns(
 
 function columnFindings({ columns }: ImportPlanMapping) {
   const decided = new Map(columns.map((known) => [known.column, known]));
-  const readers = new Map<number, ReturnType<typeof createColumnReader>>();
 
-  const readerOf = (column: number) => {
-    const known = readers.get(column);
-
-    if (known !== undefined) {
-      return known;
-    }
-
+  return createColumnsReader((column) => {
     const { field = null, rules } = decided.get(column) ?? {};
 
-    const reader = createColumnReader({
-      kind: field === null ? "text" : undefined,
-      rules,
-    });
-
-    readers.set(column, reader);
-
-    return reader;
-  };
-
-  return {
-    add(rows: readonly ImportTextRow[]): void {
-      for (const { ordinal, cells } of rows) {
-        for (const [index, cell] of cells.entries()) {
-          readerOf(index + 1).add(cell, ordinal);
-        }
-      }
-    },
-    found: (column: number): ColumnFindings =>
-      readers.get(column)?.found() ?? NO_FINDINGS,
-  };
+    return { kind: field === null ? "text" : undefined, rules };
+  });
 }
 
 function stagedColumns(

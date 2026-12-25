@@ -1,4 +1,9 @@
-import { createDateFindings, readDate, unreadDate } from "./dates";
+import {
+  createDateFindings,
+  readDate,
+  unreadDate,
+  withoutCells,
+} from "./dates";
 import type { DateFindings, DateFormat, UnreadDate } from "./dates";
 import { refusedHeader } from "./headers";
 import { holdsIdentifier, VALUES_THAT_HOLD_A_COLUMN } from "./identifiers";
@@ -124,6 +129,40 @@ export function createColumnReader({
     },
   };
 }
+
+export function createColumnsReader(
+  optionsOf: (column: number) => Parameters<typeof createColumnReader>[0],
+) {
+  const readers = new Map<number, ReturnType<typeof createColumnReader>>();
+
+  const readerOf = (column: number) => {
+    const reader = readers.get(column) ?? createColumnReader(optionsOf(column));
+    readers.set(column, reader);
+
+    return reader;
+  };
+
+  return {
+    add(
+      rows: readonly {
+        readonly ordinal: number;
+        readonly cells: readonly string[];
+      }[],
+    ): void {
+      for (const { ordinal, cells } of rows) {
+        for (const [index, cell] of cells.entries()) {
+          readerOf(index + 1).add(cell, ordinal);
+        }
+      }
+    },
+    found: (column: number): ColumnFindings => readerOf(column).found(),
+  };
+}
+
+export const withoutExamples = (found: ColumnFindings): ColumnFindings => ({
+  ...found,
+  dates: withoutCells(found.dates),
+});
 
 export const doubtOf = (
   { doubt }: Pick<ColumnFindings, "doubt">,

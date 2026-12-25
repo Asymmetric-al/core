@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 
 import type { Json, RpcClient } from "@asym/database/types";
+import { refusedHeader } from "@asym/lib/import/cells";
 import { assertPlanCurrent } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
+import { decidedColumns } from "./column-rules";
+import { givenRulesSchema } from "./column-schemas";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
@@ -15,6 +18,7 @@ import {
   optionsOf,
   readColumns,
   requiredKeys,
+  reviewOf,
 } from "./import-files";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { ImportOwners, PeopleField } from "./import-owners";
@@ -24,7 +28,6 @@ import {
   SEPARATORS,
 } from "./import-records";
 import type {
-  ImportColumn,
   ImportMapping,
   ImportRecord,
   ImportRecords,
@@ -113,6 +116,7 @@ const columnsSchema = z.strictObject({
     z.strictObject({
       column: z.int().positive(),
       field: z.string().nullable(),
+      rules: givenRulesSchema.optional(),
     }),
   ),
 });
@@ -181,36 +185,9 @@ const plain = (text: string) =>
   text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ").toLowerCase();
 
 const sameName = (fields: readonly PeopleField[], header: string) =>
-  fields.find(({ label }) => plain(label) === plain(header))?.key ?? null;
-
-function matchedColumns(
-  columns: readonly ImportColumn[],
-  decisions: readonly {
-    readonly column: number;
-    readonly field: string | null;
-  }[],
-): readonly ImportColumn[] | undefined {
-  const given = new Map(decisions.map(({ column, field }) => [column, field]));
-
-  const valid =
-    given.size === decisions.length &&
-    columns.every(
-      ({ column, empty, proposed }) =>
-        (empty && !given.has(column)) ||
-        given.get(column) === null ||
-        (proposed !== null && given.get(column) === proposed),
-    ) &&
-    decisions.every(({ column }) =>
-      columns.some((known) => known.column === column),
-    );
-
-  return valid
-    ? columns.map((known) => ({
-        ...known,
-        field: given.get(known.column) ?? null,
-      }))
-    : undefined;
-}
+  refusedHeader(header) === undefined
+    ? (fields.find(({ label }) => plain(label) === plain(header))?.key ?? null)
+    : null;
 
 interface Opened<Request> {
   readonly outcome: "open";
@@ -363,12 +340,7 @@ export function createImportCommands({
       ...plan,
       sourceDigest: file.digest,
       target: file.accepted.target,
-      mapping: { ...plan.mapping, version: `${mapping.version}` },
-      requiredFields: requiredKeys(catalog),
-      revisions: {
-        catalog: catalog.catalogRevision,
-        policy: catalog.policyRevision,
-      },
+      ...reviewOf(mapping, catalog),
     });
 
     return ok ? undefined : "check_out_of_date";
@@ -494,12 +466,13 @@ export function createImportCommands({
 
       return await opened.records.recordColumns(target, {
         ...mapping,
-        columns: text.columns.map(({ ordinal, header, empty }) => ({
+        columns: text.columns.map(({ ordinal, header, empty, found }) => ({
           column: ordinal,
           header,
           empty,
           proposed: sameName(fields, header),
           field: null,
+          found,
         })),
         confirmed: false,
       });
@@ -528,11 +501,18 @@ export function createImportCommands({
       }
 
       const catalog = await opened.owners.peopleFields(caller.subject);
-      const columns = matchedColumns(mapping.columns, decisions);
 
-      if (columns === undefined) {
-        return refuse("columns_not_confirmed");
+      const decided = decidedColumns(
+        mapping.columns,
+        decisions,
+        catalog.fields,
+      );
+
+      if ("code" in decided) {
+        return refuse(decided.code);
       }
+
+      const { columns } = decided;
 
       const matched = new Set(columns.map(({ field }) => field));
 
@@ -542,7 +522,7 @@ export function createImportCommands({
 
       return await opened.records.recordColumns(target, {
         ...mapping,
-        columns: [...columns],
+        columns,
         confirmed: true,
       });
     },

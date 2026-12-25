@@ -163,6 +163,32 @@ export const OUTCOMES = {
     reason: "A required field has no column.",
     nextStep: "Make sure each required field has its own column.",
   },
+  column_refused: {
+    status: 409,
+    reason: "Asym never takes a column with this name.",
+    nextStep: "Leave this column out.",
+  },
+  column_doubtful: {
+    status: 409,
+    reason:
+      "A column holds values that look like card or Social Security numbers.",
+    nextStep: "Leave this column out unless you know it's something else.",
+  },
+  date_format_needed: {
+    status: 409,
+    reason: "The dates in a column can be read in more than one way.",
+    nextStep: "Choose how to read the dates.",
+  },
+  phone_country_needed: {
+    status: 409,
+    reason: "A phone column has no country yet.",
+    nextStep: "Choose the country for these phone numbers.",
+  },
+  reason_not_usable: {
+    status: 409,
+    reason: "Your reason holds a number we don't keep.",
+    nextStep: "Write the reason without that number.",
+  },
   check_out_of_date: {
     status: 409,
     reason: "Something changed after we checked these rows.",

@@ -1,3 +1,4 @@
+import { DATE_FORMATS } from "@asym/lib/import/cells";
 import { z } from "zod";
 
 export const REQUEST_FILE_BYTES = 4_000_000;
@@ -15,6 +16,10 @@ const count = z.int().nonnegative();
 const row = z.int().positive();
 
 export const separatorSchema = z.enum([",", ";", "\t"]);
+
+export type ImportColumnAnswer = NonNullable<
+  NonNullable<ImportAnswer["prepared"]>["mapping"]
+>["columns"][number];
 
 export type Separator = z.output<typeof separatorSchema>;
 
@@ -37,6 +42,23 @@ export const savedAnswer = z.object({ importId: z.guid(), revision: row });
 
 export type SavedAnswer = z.output<typeof savedAnswer>;
 
+const adviceSchema = z.object({ happened: z.string(), nextStep: z.string() });
+
+const dateFormatSchema = z.enum(DATE_FORMATS);
+
+const columnRulesSchema = z.object({
+  dateFormat: dateFormatSchema.optional(),
+  country: z.string().optional(),
+  blankTokens: z.array(z.string()).optional(),
+  override: z
+    .object({
+      reason: z.string().nullable(),
+      at: z.string(),
+      yours: z.boolean(),
+    })
+    .optional(),
+});
+
 const mappingSchema = z.object({
   headerRow: row,
   separator: separatorSchema,
@@ -48,6 +70,24 @@ const mappingSchema = z.object({
       empty: z.boolean(),
       proposed: z.string().nullable(),
       field: z.string().nullable(),
+      kind: z.string().optional(),
+      refused: adviceSchema.optional(),
+      doubt: adviceSchema.optional(),
+      dates: z
+        .object({
+          proposed: dateFormatSchema.nullable(),
+          choices: z.array(
+            z.object({
+              format: dateFormatSchema,
+              label: z.string(),
+              cell: z.string().nullable(),
+              reads: z.string().nullable(),
+            }),
+          ),
+        })
+        .optional(),
+      blankTokens: z.array(z.string()).optional(),
+      rules: columnRulesSchema.optional(),
     }),
   ),
 });
@@ -69,8 +109,6 @@ const offeredSchema = z.object({
 });
 
 const decisionSchema = offeredSchema.extend({ id: row });
-
-const adviceSchema = z.object({ happened: z.string(), nextStep: z.string() });
 
 export const importAnswer = z.object({
   id: z.guid(),
@@ -110,6 +148,16 @@ export const importAnswer = z.object({
           required: z.boolean(),
         }),
       ),
+      idReport: z
+        .array(
+          z.object({
+            column: row,
+            header: z.string().nullable(),
+            problems: z.array(adviceSchema),
+          }),
+        )
+        .optional(),
+      country: z.string().optional(),
     })
     .nullable(),
 });

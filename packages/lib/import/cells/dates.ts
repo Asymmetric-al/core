@@ -9,8 +9,8 @@ export type DateFormat = (typeof DATE_FORMATS)[number];
 
 export interface DateChoice {
   readonly format: DateFormat;
-  readonly cell: string;
-  readonly reads: string;
+  readonly cell: string | null;
+  readonly reads: string | null;
 }
 
 export interface DateProposal {
@@ -29,7 +29,7 @@ export interface DateFindings {
     Partial<
       Record<
         DateFormat,
-        { readonly count: number; readonly example: DateExample }
+        { readonly count: number; readonly example: DateExample | null }
       >
     >
   >;
@@ -257,6 +257,23 @@ export function createDateFindings() {
   };
 }
 
+export const withoutCells = ({
+  readable,
+  fits,
+}: DateFindings): DateFindings => {
+  const counted: Partial<DateFindings["fits"]> = {};
+
+  for (const format of DATE_FORMATS) {
+    const fit = fits[format];
+
+    if (fit !== undefined) {
+      Object.assign(counted, { [format]: { count: fit.count, example: null } });
+    }
+  }
+
+  return { readable, fits: counted, differing: null };
+};
+
 export function dateProposal({
   readable,
   fits,
@@ -276,9 +293,16 @@ export function dateProposal({
       const reads =
         differing === null ? undefined : readDate(differing, format);
 
-      return differing === null || reads === undefined
-        ? { format, ...example }
-        : { format, cell: differing, reads };
+      const shown =
+        differing === null || reads === undefined
+          ? example
+          : { cell: differing, reads };
+
+      return {
+        format,
+        cell: shown?.cell ?? null,
+        reads: shown?.reads ?? null,
+      };
     }),
   };
 }

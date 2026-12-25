@@ -1,3 +1,11 @@
+import {
+  createColumnsReader,
+  holdsIdentifier,
+  isWithheld,
+  withheldCells,
+  withoutExamples,
+} from "@asym/lib/import/cells";
+import type { ColumnFindings } from "@asym/lib/import/cells";
 import { checkImportFile, importProfiles } from "@asym/lib/import/profiles";
 import type {
   ImportFileAccepted,
@@ -23,6 +31,7 @@ import type {
   PeopleFieldCatalog,
 } from "./import-owners";
 import type { ImportMapping, ImportRecord } from "./import-records";
+import { FILE_WORDS } from "./import-words";
 import type { OutcomeCode } from "./outcome-codes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -116,10 +125,19 @@ const readFrom = (
   options: ImportTextOptions,
 ) => readTextInParts(source(), options, accepted.target);
 
+export interface ReadColumns {
+  readonly rowCount: number;
+  readonly columns: readonly (ImportTextSummary["columns"][number] & {
+    readonly found: ColumnFindings;
+  })[];
+}
+
 export async function readColumns(
   { accepted, source }: CleanFile,
   options: ImportTextOptions,
-): Promise<ImportTextSummary | Refused> {
+): Promise<ReadColumns | Refused> {
+  const findings = createColumnsReader(() => ({}));
+
   for await (const group of readFrom(accepted, source, options)) {
     if (!group.ok) {
       return group.code === "columns_unresolved"
@@ -127,8 +145,26 @@ export async function readColumns(
         : readerRefusal(group.code);
     }
 
-    if (group.value.kind === "end") {
-      return group.value.text;
+    if (group.value.kind === "rows") {
+      findings.add(group.value.rows);
+    } else {
+      const { rowCount, columns } = group.value.text;
+
+      return columns.some(({ header }) => holdsIdentifier(header) !== undefined)
+        ? refuse("header_row_not_usable")
+        : {
+            rowCount,
+            columns: columns.map((column) => {
+              const found = findings.found(column.ordinal);
+
+              return {
+                ...column,
+                found: isWithheld(column.header, found, undefined)
+                  ? withoutExamples(found)
+                  : found,
+              };
+            }),
+          };
     }
   }
 
@@ -160,7 +196,11 @@ export const reviewOf = (
 ): ImportStagedPlanReview => ({
   mapping: {
     version: `${version}`,
-    columns: columns.map(({ column, field }) => ({ column, field })),
+    columns: columns.map(({ column, field, rules }) => ({
+      column,
+      field,
+      rules,
+    })),
   },
   requiredFields: requiredKeys(catalog),
   revisions: {
@@ -223,12 +263,20 @@ export async function readFileStart(
     encoding,
   });
 
-  return read.ok
-    ? {
-        separator: proposal.value,
-        rows: read.value
-          .slice(0, FIRST_ROWS)
-          .map(({ ordinal, cells }) => ({ row: ordinal, cells })),
-      }
-    : readerRefusal(read.code);
+  if (!read.ok) {
+    return readerRefusal(read.code);
+  }
+
+  const rows = read.value.slice(0, FIRST_ROWS);
+  const withheld = withheldCells(rows.map(({ cells }) => cells));
+
+  return {
+    separator: proposal.value,
+    rows: rows.map(({ ordinal, cells }, place) => ({
+      row: ordinal,
+      cells: cells.map((cell, index) =>
+        withheld[place]?.[index] === true ? FILE_WORDS.notShown : cell,
+      ),
+    })),
+  };
 }

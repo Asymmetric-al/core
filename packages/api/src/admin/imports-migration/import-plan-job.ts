@@ -154,7 +154,15 @@ async function* keptAlive(
 
 const contentKey = ({ effects }: ImportPlanRow) =>
   createHash("sha256")
-    .update(JSON.stringify(effects.map(({ field, value }) => [field, value])))
+    .update(
+      JSON.stringify(
+        effects.map(({ field, value, date, country }) =>
+          date === undefined && country === undefined
+            ? [field, value]
+            : [field, value, date ?? null, country ?? null],
+        ),
+      ),
+    )
     .digest("hex");
 
 const inOrder = <Answer>(
@@ -175,7 +183,7 @@ const inOrder = <Answer>(
 };
 
 const valuesOf = ({ effects }: ChunkRow) =>
-  effects.map(({ field, value }) => ({ field, value }));
+  effects.map(({ column: _, ...value }) => value);
 
 interface ChunkToGroup {
   readonly source: PlanSource;

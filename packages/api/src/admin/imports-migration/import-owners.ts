@@ -61,6 +61,8 @@ export type PersonAnswer =
 export interface PersonValue {
   readonly field: string;
   readonly value: string;
+  readonly date?: string | undefined;
+  readonly country?: string | undefined;
 }
 
 export interface RecordVersion {
@@ -158,6 +160,9 @@ export interface ImportOwners {
   readonly peopleFields: (
     subject: AccessSubject,
   ) => Promise<PeopleFieldCatalog>;
+  readonly ministryCountry?: (
+    subject: AccessSubject,
+  ) => Promise<string | undefined>;
   readonly match: (
     question: PlanQuestion<PersonToMatch>,
   ) => Promise<readonly MatchAnswer[]>;

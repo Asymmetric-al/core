@@ -21,6 +21,7 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 
+import { IdReport } from "./id-report";
 import {
   confirmHeaderRow,
   importKey,
@@ -98,6 +99,7 @@ export function HeaderRow({
           {FILE_WORDS.replace}
         </Button>
       </div>
+      <IdReport report={prepared.idReport ?? []} />
       {start.isPending ? (
         <div role="status" aria-label={PAGE_WORDS.loading}>
           <Skeleton className="h-40 w-full" />

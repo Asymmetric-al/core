@@ -1,3 +1,10 @@
+import type {
+  ColumnDoubt,
+  DateFormat,
+  FoundRows,
+  IdentifierHeader,
+} from "@asym/lib/import/cells";
+
 import type { MatchReason, PersonRefusal } from "./import-owners";
 import type { ImportKind, ImportStatus, ProblemCode } from "./import-records";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
@@ -29,9 +36,17 @@ export const PROBLEM_WORDS: Readonly<
     happened: "Two columns give different values for the same field.",
     nextStep: "Keep one of the values in your file.",
   },
+  date_not_read: {
+    happened: "This isn't a date in the format of this column.",
+    nextStep: "Correct the date in your file.",
+  },
   extra_cell: {
     happened: "This row has more values than there are columns.",
     nextStep: "Remove the extra values from your file.",
+  },
+  lost_zeros: {
+    happened: "This ID lost its leading zeros.",
+    nextStep: "Put the zeros back in your file.",
   },
   malformed_quote: {
     happened: "A quotation mark in this row is out of place.",
@@ -44,6 +59,15 @@ export const PROBLEM_WORDS: Readonly<
   missing_value: {
     happened: "A required value is missing.",
     nextStep: "Add the value to your file.",
+  },
+  partial_date: {
+    happened: "This date has no day or no month.",
+    nextStep: "Write the full date in your file.",
+  },
+  scientific_id: {
+    happened: "A spreadsheet program shortened this ID, like 1.23E+05.",
+    nextStep:
+      "Format this column as text in the original file before you save it.",
   },
   totals_row: {
     happened: "This row looks like a total, not a person.",
@@ -200,6 +224,8 @@ export const FILE_WORDS = {
   takeRow: "Use this row",
   noRows: "This file has no rows to add.",
   noRowsNextStep: "Choose another file.",
+  notShown: "Not shown",
+  idsToRepair: "IDs that need fixing",
 } as const;
 
 export const COLUMN_WORDS = {
@@ -285,9 +311,110 @@ export const PAGE_WORDS = {
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
 
+export const DATE_FORMAT_WORDS: Readonly<Record<DateFormat, string>> = {
+  year_first: "Year first",
+  day_first: "Day first",
+  month_first: "Month first",
+  month_word: "Month as a word",
+};
+
+const IDENTIFIER_WORDS: Readonly<Record<IdentifierHeader, string>> = {
+  ssn: "Social Security numbers",
+  sin: "Social Insurance Numbers",
+  card_number: "card numbers",
+  card_security_code: "card security codes",
+  bank_account: "bank account numbers",
+  passport: "passport numbers",
+};
+
+export const REPAIR_WORDS = {
+  scientific: PROBLEM_WORDS.scientific_id.nextStep,
+  lostZeros: PROBLEM_WORDS.lost_zeros.nextStep,
+} as const;
+
+export const RULE_WORDS = {
+  dateFormat: "How to read these dates",
+  dateBothWays: "These dates can be read in more than one way.",
+  dateNextStep: "Choose the way that fits your file.",
+  noDates: "We found no full date in this column.",
+  country: "Country of these phone numbers",
+  countryNote: "Used for numbers without a country code.",
+  chooseCountry: "Choose a country",
+  countryNeeded: "Choose the country of these phone numbers.",
+  searchCountry: "Search countries",
+  blankTokens: "Treat as blank",
+  blankTokensNote: "Cells with this text import as blank.",
+  otherToken: "Other text",
+  addToken: "Add",
+  somethingElse: "This is something else",
+  reason: "Why it's something else",
+  reasonNote: "Your name and the date are kept with this reason.",
+  reasonNeeded: "Say why this is something else.",
+  reasonHidden: "Reason hidden",
+  overrides: "Columns somebody checked",
+} as const;
+
 const whole = (count: number) => count.toLocaleString("en-US");
 
 export const fieldUse = (field: string): string => `Use as ${field}`;
+
+const inWords = new Intl.ListFormat("en-US");
+
+const namedRows = ({ count, rows }: FoundRows): string => {
+  const more = count - rows.length;
+  const named = rows.map(whole);
+
+  return `${count === 1 ? "Row" : "Rows"} ${inWords.format(more > 0 ? [...named, `${whole(more)} more`] : named)}`;
+};
+
+export interface Advice {
+  readonly happened: string;
+  readonly nextStep: string;
+}
+
+export const refusedColumn = (identifier: IdentifierHeader): Advice => ({
+  happened: `This column's name says it holds ${IDENTIFIER_WORDS[identifier]}.`,
+  nextStep: "Leave it out: Asym never takes these.",
+});
+
+const doubtfulNumbers = (kinds: ColumnDoubt["kinds"]): string => {
+  if (kinds.length > 1) {
+    return "card or Social Security";
+  }
+
+  return kinds.includes("ssn") ? "Social Security" : "card";
+};
+
+export const doubtfulColumn = ({ kinds, ...found }: ColumnDoubt): Advice => ({
+  happened:
+    found.count === 1
+      ? `${namedRows(found)} holds a value that looks like a ${doubtfulNumbers(kinds)} number.`
+      : `${namedRows(found)} hold values that look like ${doubtfulNumbers(kinds)} numbers.`,
+  nextStep: "Leave this column out unless you know it's something else.",
+});
+
+export const shortenedIds = (found: FoundRows): string =>
+  `${namedRows(found)} ${found.count === 1 ? "holds an ID" : "hold IDs"} that a spreadsheet program shortened, like 1.23E+05.`;
+
+export const idsWithoutZeros = ({
+  length,
+  ...found
+}: FoundRows & { readonly length: number }): string =>
+  `${namedRows(found)} ${found.count === 1 ? "holds an ID that lost its" : "hold IDs that lost their"} leading zeros: the full IDs have ${length} digits.`;
+
+const day = new Intl.DateTimeFormat("en-US", { dateStyle: "long" });
+
+export const somebodySaid = ({
+  yours,
+  at,
+}: {
+  readonly yours: boolean;
+  readonly at: string;
+}): string =>
+  `${yours ? "You" : "A colleague"} said on ${day.format(new Date(at))} that this is something else.`;
+
+export const dateReadAs = (cell: string, reads: string): string =>
+  `${cell} is read as ${reads}`;
 
 export const rowName = (row: number): string => `Row ${whole(row)}`;
 
@@ -364,8 +491,6 @@ export const reasonDecided = ({
 
   return said.length === 0 ? "No row was left to decide." : said.join(" ");
 };
-
-const inWords = new Intl.ListFormat("en-US");
 
 export const choiceNotPossible = (fields: readonly string[]): string => {
   if (fields.length === 0) {
