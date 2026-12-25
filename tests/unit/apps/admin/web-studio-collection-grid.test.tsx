@@ -1181,7 +1181,7 @@ describe("NativeCollectionGrid", () => {
       ),
     );
 
-    const fields = [
+    const fields: NativeCollectionGridProps["fields"] = [
       { name: "title", type: "text", label: "Title" },
       { name: "missionaryId", type: "text", label: "Missionary ID" },
       {
