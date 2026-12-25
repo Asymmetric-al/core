@@ -8990,9 +8990,11 @@ export type Database = {
         Row: {
           chunk: number;
           deleted_count: number;
+          due_artifact_ids: string[];
           due_count: number;
           ended_at: string | null;
           environment: string;
+          failed_count: number;
           from_artifact_id: string | null;
           from_place: number;
           id: string;
@@ -9000,6 +9002,7 @@ export type Database = {
           period_start: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           rule_version: number;
+          seen_classes: Database["public"]["Enums"]["imports_migration_retention_class"][];
           seen_count: number;
           started_at: string;
           state: string;
@@ -9012,9 +9015,11 @@ export type Database = {
         Insert: {
           chunk?: number;
           deleted_count?: number;
+          due_artifact_ids?: string[];
           due_count?: number;
           ended_at?: string | null;
           environment: string;
+          failed_count?: number;
           from_artifact_id?: string | null;
           from_place: number;
           id?: string;
@@ -9022,6 +9027,7 @@ export type Database = {
           period_start: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           rule_version: number;
+          seen_classes?: Database["public"]["Enums"]["imports_migration_retention_class"][];
           seen_count?: number;
           started_at?: string;
           state?: string;
@@ -9033,9 +9039,11 @@ export type Database = {
         Update: {
           chunk?: number;
           deleted_count?: number;
+          due_artifact_ids?: string[];
           due_count?: number;
           ended_at?: string | null;
           environment?: string;
+          failed_count?: number;
           from_artifact_id?: string | null;
           from_place?: number;
           id?: string;
@@ -9043,6 +9051,7 @@ export type Database = {
           period_start?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           rule_version?: number;
+          seen_classes?: Database["public"]["Enums"]["imports_migration_retention_class"][];
           seen_count?: number;
           started_at?: string;
           state?: string;
@@ -9070,6 +9079,7 @@ export type Database = {
           operator_id: string;
           reason_reference: string;
           revision: number;
+          rule_version: number;
           target: string;
         };
         ComputedFields: never;
@@ -9081,6 +9091,7 @@ export type Database = {
           operator_id: string;
           reason_reference: string;
           revision: number;
+          rule_version: number;
           target: string;
         };
         Update: {
@@ -9091,6 +9102,7 @@ export type Database = {
           operator_id?: string;
           reason_reference?: string;
           revision?: number;
+          rule_version?: number;
           target?: string;
         };
         Relationships: [];

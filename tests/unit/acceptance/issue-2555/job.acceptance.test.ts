@@ -54,11 +54,19 @@ const failing = () =>
 
 function ledger(tenants: readonly string[]) {
   const rows = tenants.map(ledgerRow);
+  const limits: number[] = [];
 
   const client = createFakeSupabaseClient(async (input, init) => {
     const { pathname } = postgrestRequestUrl(input);
 
     if (pathname.endsWith("/rpc/request_import_sweeps")) {
+      const { p_limit: limit } = await parsePostgrestJsonBody(
+        init,
+        z.object({ p_limit: z.number() }),
+      );
+
+      limits.push(limit);
+
       return Response.json(rows);
     }
 
@@ -84,7 +92,7 @@ function ledger(tenants: readonly string[]) {
     });
   });
 
-  return { client, rows };
+  return { client, rows, limits };
 }
 
 afterEach(() => {
@@ -114,6 +122,33 @@ describe("#2555 the scan asks for the sweeps", () => {
     expect(
       dispatcher.mock.calls.map(([{ envelope }]) => envelope.tenantId).sort(),
     ).toEqual([...tenants].sort());
+  });
+
+  it("counts an event that was not sent, and one whose sending can't be recorded", async () => {
+    const tenants = Array.from({ length: 3 }, () => randomUUID());
+    const { client, rows, limits } = ledger(tenants);
+    const [refused, unrecorded] = tenants;
+
+    const dispatcher = vi.fn<Dispatcher>(async ({ envelope }) => {
+      if (envelope.tenantId === unrecorded) {
+        rows.splice(
+          rows.findIndex(({ tenant_id: tenant }) => tenant === unrecorded),
+          1,
+        );
+      }
+
+      return await Promise.resolve(
+        envelope.tenantId === refused
+          ? { dispatched: false, eventIds: [], error: "no_answer" }
+          : { dispatched: true, eventIds: [randomUUID()], error: null },
+      );
+    });
+
+    await expect(requestImportSweeps({ client, dispatcher })).resolves.toEqual({
+      requested: 3,
+      failed: 2,
+    });
+    expect(limits).toEqual([100]);
   });
 
   it("puts identifiers only into the event", async () => {
@@ -233,6 +268,7 @@ describe("#2555 the sweep job", () => {
     due: 3,
     kept: 1,
     deleted: 2,
+    failed: 1,
   };
 
   function sweeping(answer: (name: string, args: Json) => Json | Response) {
@@ -354,6 +390,21 @@ describe("#2555 the sweep job", () => {
 
     await expect(run()).rejects.toThrow("unexpected_failure");
     expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    ["report_import_sweep_page", "not_found"],
+    ["finish_import_sweep", "not_found"],
+    ["finish_import_sweep", "authority_lost"],
+  ])("doesn't ask again when %s answers %s", async (refusedCall, outcome) => {
+    const { run } = sweeping((name) =>
+      name === refusedCall ? { outcome } : page([]),
+    );
+
+    await expect(run()).rejects.toMatchObject({
+      name: "NonRetriableError",
+      message: "job_request_refused",
+    });
   });
 
   it("does nothing more when the run has ended", async () => {

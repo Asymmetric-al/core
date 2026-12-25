@@ -15,13 +15,20 @@ import { z } from "zod";
 
 import { LEDGER } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
-import { turnOn } from "../issue-2557/harness";
+import { stage, toReview, turnOn } from "../issue-2557/harness";
+import { peopleFile } from "../issue-2557/job-scenarios";
 import { codeOf, realWorld } from "../issue-2557/real-world";
-import { WITHOUT_A_SOURCE } from "./artifact-tables";
+import {
+  REVIEWED_RULES,
+  STATUS_RULES,
+  STAYS_WITH_THE_IMPORT,
+  WITHOUT_A_SOURCE,
+} from "./artifact-tables";
 import {
   age,
   answersOf,
   countOf,
+  editing,
   finishedImport,
   logOf,
   requestSweeps,
@@ -341,6 +348,122 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       expect(
         names(classed).filter((name) => !WITHOUT_A_SOURCE.has(name)),
       ).toEqual(names(covered));
+    });
+
+    const namesOf = async (sql: string, values: unknown[] = []) => {
+      const { rows } = await db.query(sql, values);
+
+      return z
+        .array(z.object({ name: z.string() }))
+        .parse(rows)
+        .map(({ name }) => name);
+    };
+
+    const SWEPT =
+      "select distinct unnest(tables) as name from tenant_guard.sweep_sources() order by 1";
+
+    it("knows every table that refers to a swept one", async () => {
+      const covered = await namesOf(SWEPT);
+
+      const referring = await namesOf(
+        `select distinct c.relname as name
+           from pg_constraint k join pg_class c on c.oid = k.conrelid join pg_class p on p.oid = k.confrelid
+          where k.contype = 'f' and p.relnamespace = 'public'::regnamespace and p.relname = any ($1) order by 1`,
+        [covered],
+      );
+
+      expect(
+        referring.filter(
+          (name) => !covered.includes(name) && !STAYS_WITH_THE_IMPORT.has(name),
+        ),
+        "A row of this table stops the deletion of its import. Add it to tenant_guard.sweep_sources and delete_sweep_piece, or say in STAYS_WITH_THE_IMPORT why it can't.",
+      ).toEqual([]);
+    });
+
+    it("deletes from the tables that the sources name, and from no other", async () => {
+      const { world } = await setup();
+      const { id } = await toReview(stage(world), peopleFile(2), 1);
+      await db.query(
+        `insert into ${T("plan_decisions")} (tenant_id, environment, import_id, plan_revision, row_number, revision, choice, reason_code, actor_id, operation_id, retention_class)
+         select tenant_id, environment, import_id, plan_revision, row_number, 1, 'leave_out', 'not_needed', gen_random_uuid(), gen_random_uuid(), 'run_staging'
+           from ${T("staged_rows")} where import_id = $1`,
+        [id],
+      );
+      await editing(db, ["held_rows"], async () => {
+        await db.query(
+          `insert into ${T("held_rows")} (tenant_id, environment, import_id, plan_revision, row_number, record_id, record_revision, state, prepared_by, retention_class)
+           select tenant_id, environment, import_id, plan_revision, row_number, gen_random_uuid(), 'x', 'held', gen_random_uuid(), 'run_staging'
+             from ${T("staged_rows")} where import_id = $1`,
+          [id],
+        );
+      });
+
+      const deletions = async () => {
+        const { rows } = await db.query(
+          "select relname as name, n_tup_del::int as rows from pg_stat_xact_user_tables where n_tup_del > 0",
+        );
+
+        return new Map(
+          z
+            .array(z.object({ name: z.string(), rows: z.number() }))
+            .parse(rows)
+            .map(({ name, rows: deleted }) => [name, deleted]),
+        );
+      };
+
+      const before = await deletions();
+
+      const { rows } = await db.query(
+        "select tenant_guard.delete_sweep_piece($1, 'imports', $2, 1000) as gone",
+        [world.A, id],
+      );
+
+      expect(rows).toEqual([{ gone: true }]);
+      const after = await deletions();
+
+      expect(
+        [...after]
+          .flatMap(([name, deleted]) =>
+            deleted > (before.get(name) ?? 0) ? [name] : [],
+          )
+          .sort(),
+      ).toEqual((await namesOf(SWEPT)).sort());
+    });
+
+    it("has a rule for every status of an import", async () => {
+      const { rows } = await db.query(
+        `select (regexp_matches(pg_get_constraintdef(oid), '''([a-z_]+)''::text', 'g'))[1] as name
+           from pg_constraint where conname = 'imports_migration_imports_status_check'`,
+      );
+
+      const statuses = z.array(z.object({ name: z.string() })).parse(rows);
+      expect(statuses.length).toBeGreaterThan(3);
+      expect(
+        statuses
+          .map(({ name }) => name)
+          .filter((name) => !STATUS_RULES.has(name)),
+        "Without a rule in tenant_guard.list_sweep_artifacts such an import is kept for ever. Add the rule there, raise private.imports_deletion_rule_version, and name the status in STATUS_RULES.",
+      ).toEqual([]);
+    });
+
+    it("has a new version for every change of the rules", async () => {
+      const { rows } = await db.query(
+        `select private.imports_deletion_rule_version() as version,
+                encode(sha256(convert_to(
+                  (select string_agg(p.prosrc, E'\n' order by p.oid::regprocedure::text)
+                     from pg_proc p
+                    where p.oid in (
+                      'private.imports_deletion_date(public.imports_migration_retention_class, jsonb)'::regprocedure,
+                      'private.imports_tenant_closed_at(uuid)'::regprocedure,
+                      'tenant_guard.list_sweep_artifacts(uuid, text, uuid, integer, uuid)'::regprocedure))
+                  || (select jsonb_agg(to_jsonb(s) order by s.place) from tenant_guard.sweep_sources() s)::text,
+                  'UTF8')), 'hex') as digest`,
+      );
+
+      expect(
+        rows,
+        "A date rule, a clock or a source has changed. Raise private.imports_deletion_rule_version in the same migration, so that each class is report-only until it is reviewed again; then put the new version and digest into REVIEWED_RULES.",
+      ).toEqual([REVIEWED_RULES]);
     });
 
     it("lets one function delete an artifact, and only the guard call it", async () => {

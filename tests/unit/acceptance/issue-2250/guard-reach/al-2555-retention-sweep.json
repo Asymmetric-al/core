@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-2555: the retention sweep runs as tenant_guard inside one organization. It asks six postgres-owned functions: the version of the date rules, an organization's closure date, the date of one artifact, the pause and the modes, the record of the classes a finished report-only run covered, and the cadences. Only the record of covered classes writes, one row per class and rule version, without an organization. The guard holds no privilege on the two tables without an organization. The six postgres-owned tenant_guard helpers run with the guard's own rights, and read and delete only rows that name the entered organization."
+    "AL-2555: the retention sweep runs as tenant_guard inside one organization. It asks six postgres-owned functions: the version of the date rules, an organization's closure date, the date of one artifact, the pause and the modes, the record of the classes a finished report-only run has seen, and the cadences. Only the record of covered classes writes, one row per class and rule version, without an organization. The guard holds no privilege on the two tables without an organization. The seven postgres-owned tenant_guard helpers run with the guard's own rights, and read and delete only rows that name the entered organization."
   ],
   "entries": [
     "private.imports_deletion_date(public.imports_migration_retention_class,jsonb) EXECUTE",
@@ -9,6 +9,7 @@
     "private.imports_tenant_closed_at(uuid) EXECUTE",
     "private.record_imports_class_reports(public.imports_migration_retention_class[]) EXECUTE",
     "public.import_sweep_cadences() EXECUTE",
+    "tenant_guard.count_undeleted_artifacts(uuid,uuid[]) EXECUTE",
     "tenant_guard.delete_sweep_piece(uuid,text,uuid,integer) EXECUTE",
     "tenant_guard.hold_import_sweep(uuid,uuid,bigint) EXECUTE",
     "tenant_guard.list_sweep_artifacts(uuid,text,uuid,integer,uuid) EXECUTE",

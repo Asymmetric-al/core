@@ -151,7 +151,7 @@ describe("#2555 migration and CI", () => {
     const functions = [...topLevel.matchAll(/CREATE FUNCTION ([\w.]+)/g)];
 
     expect(tables).toHaveLength(4);
-    expect(functions).toHaveLength(23);
+    expect(functions).toHaveLength(25);
 
     for (const [, table = ""] of tables) {
       expect(rollback).toContain(`DROP TABLE ${table};`);
@@ -166,7 +166,7 @@ describe("#2555 migration and CI", () => {
     expect.hasAssertions();
     expectRealstackStep(
       "Verify tenant isolation (real stack)",
-      ["sweep", "dates", "guard", "races"].map(
+      ["sweep", "dates", "guard", "races", "runs"].map(
         (name) => `${FOLDER}/${name}.realstack.acceptance.test.ts`,
       ),
     );

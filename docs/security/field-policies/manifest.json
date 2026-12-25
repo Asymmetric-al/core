@@ -14262,6 +14262,26 @@
         "public": "---",
         "export": "---"
       },
+      "due_artifact_ids": {
+        "type": "uuid[]",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "seen_classes": {
+        "type": "imports_migration_retention_class[]",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "seen_count": {
         "type": "integer",
         "nullable": false,
@@ -14293,6 +14313,16 @@
         "export": "---"
       },
       "deleted_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "failed_count": {
         "type": "integer",
         "nullable": false,
         "category": "internal",
@@ -14386,6 +14416,16 @@
       },
       "reason_reference": {
         "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "rule_version": {
+        "type": "integer",
         "nullable": false,
         "category": "internal",
         "mission_control": "---",

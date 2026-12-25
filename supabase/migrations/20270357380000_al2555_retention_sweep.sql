@@ -5,14 +5,16 @@
 -- 2. public.imports_migration_sweep_settings: the pause of the sweep and the mode of each class, for
 --    every ministry at once. It starts empty, and empty means running and report-only. This file sets
 --    no class to deleting. platform.change_imports_sweep is the only way in, and it refuses deleting
---    until a report-only run with the present rules has finished
---    (public.imports_migration_sweep_class_reports).
+--    until a report-only run with the present rules has seen the class and finished
+--    (public.imports_migration_sweep_class_reports). A mode belongs to the version of the rules it was
+--    set for: with other rules the class is report-only again until the operator sets it anew.
 -- 3. public.imports_migration_sweep_runs and public.imports_migration_sweep_findings: what each run saw.
 --    A finding is written when the answer for an artifact changes, not every day.
 -- 4. tenant_guard.sweep_sources: which tables hold artifacts and which cadence sweeps them. A test
 --    fails when a table with a Retention class is in no source.
 -- 5. tenant_guard.sweep_answers: the one deletion guard. The report and the deletion both ask it.
---    tenant_guard.delete_sweep_piece is the only function that deletes an artifact.
+--    tenant_guard.delete_sweep_piece is the only function that deletes an artifact. The run counts an
+--    artifact that was due for deletion and is still there without a new answer as failed.
 -- 6. public.request_import_sweeps: the dispatch recovery scan asks it which ministries are due. The
 --    period comes from the database clock and is part of the key of the request, so two scans or a
 --    repeated event never give a second run for the same period.
@@ -43,8 +45,8 @@ CREATE TABLE public.imports_migration_sweep_settings (
   revision integer NOT NULL CHECK (revision > 0),
   old_state text NOT NULL,
   new_state text NOT NULL,
-  reason_reference text NOT NULL
-    CHECK (reason_reference ~ '^[A-Za-z0-9][A-Za-z0-9._:/#-]*$' AND pg_catalog.char_length(reason_reference) <= 300),
+  reason_reference text NOT NULL CHECK (reason_reference ~ '^(AL-|#)[1-9][0-9]{0,6}$'),
+  rule_version integer NOT NULL CHECK (rule_version > 0),
   operator_id uuid NOT NULL CHECK (operator_id <> '00000000-0000-0000-0000-000000000000'),
   changed_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   PRIMARY KEY (environment, target, revision),
@@ -77,10 +79,13 @@ CREATE TABLE public.imports_migration_sweep_runs (
   from_artifact_id uuid,
   to_place integer NOT NULL CHECK (to_place > 0),
   to_artifact_id uuid,
+  due_artifact_ids uuid[] NOT NULL DEFAULT '{}',
+  seen_classes public.imports_migration_retention_class[] NOT NULL DEFAULT '{}',
   seen_count integer NOT NULL DEFAULT 0 CHECK (seen_count >= 0),
   due_count integer NOT NULL DEFAULT 0 CHECK (due_count >= 0),
   kept_count integer NOT NULL DEFAULT 0 CHECK (kept_count >= 0),
   deleted_count integer NOT NULL DEFAULT 0 CHECK (deleted_count >= 0),
+  failed_count integer NOT NULL DEFAULT 0 CHECK (failed_count >= 0),
   started_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   ended_at timestamptz,
   retention_class public.imports_migration_retention_class NOT NULL
@@ -99,7 +104,8 @@ CREATE TABLE public.imports_migration_sweep_findings (
   source text NOT NULL CHECK (source ~ '^[a-z][a-z_]{0,39}$'),
   artifact_class public.imports_migration_retention_class NOT NULL CHECK (artifact_class <> 'run_evidence'),
   answer text NOT NULL CHECK (answer IN (
-    'would_delete', 'to_delete', 'paused', 'in_use', 'waiting_for_review', 'no_longer_due', 'deleted')),
+    'would_delete', 'to_delete', 'partly_deleted', 'paused', 'in_use', 'waiting_for_review', 'no_longer_due',
+    'deleted')),
   size_bytes bigint NOT NULL CHECK (size_bytes >= 0),
   rule_version integer NOT NULL CHECK (rule_version > 0),
   due_at timestamptz,
@@ -213,15 +219,16 @@ SELECT 'imports_migration_sweep_' || field.record_type, field.field_key, surface
        (CASE field.field_key WHEN 'state' THEN 'public' ELSE 'internal' END)::public.field_sensitivity_category
   FROM (
     SELECT 'settings', pg_catalog.unnest(ARRAY[
-      'environment', 'target', 'revision', 'old_state', 'new_state', 'reason_reference', 'operator_id', 'changed_at'])
+      'environment', 'target', 'revision', 'old_state', 'new_state', 'reason_reference', 'rule_version',
+      'operator_id', 'changed_at'])
     UNION ALL
     SELECT 'class_reports', pg_catalog.unnest(ARRAY[
       'environment', 'artifact_class', 'rule_version', 'reported_at'])
     UNION ALL
     SELECT 'runs', pg_catalog.unnest(ARRAY[
       'tenant_id', 'environment', 'id', 'sweep_cadence', 'period_start', 'state', 'rule_version', 'chunk',
-      'from_place', 'from_artifact_id', 'to_place', 'to_artifact_id', 'seen_count', 'due_count',
-      'kept_count', 'deleted_count', 'started_at', 'ended_at', 'retention_class'])
+      'from_place', 'from_artifact_id', 'to_place', 'to_artifact_id', 'due_artifact_ids',
+      'seen_classes', 'seen_count', 'due_count', 'kept_count', 'deleted_count', 'failed_count', 'started_at', 'ended_at', 'retention_class'])
     UNION ALL
     SELECT 'findings', pg_catalog.unnest(ARRAY[
       'tenant_id', 'environment', 'artifact_id', 'place', 'run_id', 'source', 'artifact_class', 'answer',
@@ -230,6 +237,8 @@ SELECT 'imports_migration_sweep_' || field.record_type, field.field_key, surface
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
+-- Raise this number with every change of a date rule, of a clock that feeds one, or of the sources: each
+-- class is then report-only until a run has reported it by the new rules and an operator has set it again.
 CREATE FUNCTION private.imports_deletion_rule_version()
 RETURNS integer
 LANGUAGE sql
@@ -322,6 +331,46 @@ REVOKE ALL ON FUNCTION private.imports_deletion_date(public.imports_migration_re
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.imports_deletion_date(public.imports_migration_retention_class, jsonb) TO tenant_guard;
 
+-- The mode in force of the sweep and of each class, which is not always the last word that was stored.
+CREATE FUNCTION private.imports_sweep_modes()
+RETURNS TABLE (target text, place bigint, revision integer, state text, reported boolean)
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT t.target,
+         t.place,
+         coalesce(s.revision, 0),
+         CASE
+           WHEN t.target = 'sweep' THEN coalesce(s.new_state, 'running')
+           WHEN s.new_state = 'deleting' AND s.rule_version = private.imports_deletion_rule_version() AND c.reported
+             THEN 'deleting'
+           ELSE 'report_only'
+         END,
+         c.reported
+    FROM pg_catalog.unnest(ARRAY[
+           'sweep', 'final_export', 'superseded_export', 'run_staging', 'unfinished_upload', 'import_draft',
+           'import_file', 'reversal_prior_values', 'plan_edit_cell_values']) WITH ORDINALITY AS t (target, place)
+   CROSS JOIN LATERAL (
+     SELECT EXISTS (
+       SELECT FROM public.imports_migration_sweep_class_reports AS r
+        WHERE r.environment = private.imports_environment()
+          AND r.artifact_class::text = t.target
+          AND r.rule_version = private.imports_deletion_rule_version()) AS reported) AS c
+    LEFT JOIN LATERAL (
+      SELECT g.new_state, g.revision, g.rule_version
+        FROM public.imports_migration_sweep_settings AS g
+       WHERE g.environment = private.imports_environment()
+         AND g.target = t.target
+       ORDER BY g.revision DESC
+       LIMIT 1) AS s ON true;
+$$;
+
+ALTER FUNCTION private.imports_sweep_modes() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.imports_sweep_modes()
+  FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE FUNCTION private.imports_sweep_state()
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -329,26 +378,12 @@ VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-DECLARE
-  v_state jsonb;
 BEGIN
-  SELECT pg_catalog.jsonb_build_object(
-           'paused', coalesce(pg_catalog.bool_or(s.target = 'sweep' AND s.new_state <> 'running'), false),
-           'deleting', coalesce(pg_catalog.jsonb_agg(s.target) FILTER (
-             WHERE s.new_state = 'deleting' AND EXISTS (
-               SELECT FROM public.imports_migration_sweep_class_reports AS r
-                WHERE r.environment = s.environment
-                  AND r.artifact_class::text = s.target
-                  AND r.rule_version = private.imports_deletion_rule_version())), '[]'::jsonb))
-    INTO v_state
-    FROM (
-      SELECT DISTINCT ON (g.target) g.environment, g.target, g.new_state
-        FROM public.imports_migration_sweep_settings AS g
-       WHERE g.environment = private.imports_environment()
-       ORDER BY g.target, g.revision DESC
-    ) AS s;
-
-  RETURN v_state;
+  RETURN (
+    SELECT pg_catalog.jsonb_build_object(
+             'paused', pg_catalog.bool_or(m.target = 'sweep' AND m.state <> 'running'),
+             'deleting', coalesce(pg_catalog.jsonb_agg(m.target) FILTER (WHERE m.state = 'deleting'), '[]'::jsonb))
+      FROM private.imports_sweep_modes() AS m);
 EXCEPTION WHEN OTHERS THEN
   RETURN '{"paused": true, "deleting": []}'::jsonb;
 END;
@@ -393,9 +428,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_operator uuid := platform.require_operator();
-  v_environment text;
-  v_revision integer;
-  v_state text;
+  v_mode record;
 BEGIN
   PERFORM private.lock_platform_operator_row(v_operator);
 
@@ -407,43 +440,38 @@ BEGIN
     RAISE EXCEPTION 'imports: a target, a state, a reason and a revision are required' USING ERRCODE = '22023';
   END IF;
 
-  v_environment := private.imports_environment();
-
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('imports_sweep_settings', 0));
 
-  SELECT s.revision, s.new_state
-    INTO v_revision, v_state
-    FROM public.imports_migration_sweep_settings AS s
-   WHERE s.environment = v_environment
-     AND s.target = p_target
-   ORDER BY s.revision DESC
-   LIMIT 1;
+  SELECT m.*
+    INTO v_mode
+    FROM private.imports_sweep_modes() AS m
+   WHERE m.target = p_target;
 
-  v_revision := coalesce(v_revision, 0);
-  v_state := coalesce(v_state, CASE p_target WHEN 'sweep' THEN 'running' ELSE 'report_only' END);
-
-  IF p_expected_revision <> v_revision THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'stale', 'revision', v_revision);
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'imports: the target is not known' USING ERRCODE = '22023';
   END IF;
 
-  IF p_state = v_state THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'unchanged', 'revision', v_revision);
+  IF p_expected_revision <> v_mode.revision THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'stale', 'revision', v_mode.revision);
   END IF;
 
-  IF p_state = 'deleting' AND NOT EXISTS (
-    SELECT FROM public.imports_migration_sweep_class_reports AS r
-     WHERE r.environment = v_environment
-       AND r.artifact_class::text = p_target
-       AND r.rule_version = private.imports_deletion_rule_version()) THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_reported', 'revision', v_revision);
+  IF p_state = v_mode.state THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'unchanged', 'revision', v_mode.revision);
+  END IF;
+
+  IF p_state = 'deleting' AND NOT v_mode.reported THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_reported', 'revision', v_mode.revision);
   END IF;
 
   INSERT INTO public.imports_migration_sweep_settings (
-    environment, target, revision, old_state, new_state, reason_reference, operator_id
+    environment, target, revision, old_state, new_state, reason_reference, rule_version, operator_id
   )
-  VALUES (v_environment, p_target, v_revision + 1, v_state, p_state, p_reason, v_operator);
+  VALUES (
+    private.imports_environment(), p_target, v_mode.revision + 1, v_mode.state, p_state, p_reason,
+    private.imports_deletion_rule_version(), v_operator
+  );
 
-  RETURN pg_catalog.jsonb_build_object('outcome', 'changed', 'revision', v_revision + 1);
+  RETURN pg_catalog.jsonb_build_object('outcome', 'changed', 'revision', v_mode.revision + 1);
 END;
 $$;
 
@@ -481,28 +509,11 @@ SET search_path = ''
 AS $$
 DECLARE
   v_operator uuid := platform.require_operator();
-  v_environment text := private.imports_environment();
 BEGIN
   RETURN (
     SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-             'target', t.target,
-             'state', coalesce(s.new_state, CASE t.target WHEN 'sweep' THEN 'running' ELSE 'report_only' END),
-             'revision', coalesce(s.revision, 0),
-             'reported', EXISTS (
-               SELECT FROM public.imports_migration_sweep_class_reports AS r
-                WHERE r.environment = v_environment
-                  AND r.artifact_class::text = t.target
-                  AND r.rule_version = private.imports_deletion_rule_version())) ORDER BY t.place)
-      FROM pg_catalog.unnest(ARRAY[
-             'sweep', 'final_export', 'superseded_export', 'run_staging', 'unfinished_upload', 'import_draft',
-             'import_file', 'reversal_prior_values', 'plan_edit_cell_values']) WITH ORDINALITY AS t (target, place)
-      LEFT JOIN LATERAL (
-        SELECT g.new_state, g.revision
-          FROM public.imports_migration_sweep_settings AS g
-         WHERE g.environment = v_environment
-           AND g.target = t.target
-         ORDER BY g.revision DESC
-         LIMIT 1) AS s ON true);
+             'target', m.target, 'state', m.state, 'revision', m.revision, 'reported', m.reported) ORDER BY m.place)
+      FROM private.imports_sweep_modes() AS m);
 END;
 $$;
 
@@ -526,10 +537,13 @@ REVOKE ALL ON FUNCTION public.imports_sweep_settings()
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.imports_sweep_settings() TO authenticated;
 
+-- ROWS keeps the planner from expecting a thousand cadences: with that guess the scan below read the whole
+-- history of requests each time.
 CREATE FUNCTION public.import_sweep_cadences()
 RETURNS TABLE (cadence text, lasts interval)
 LANGUAGE sql
 IMMUTABLE
+ROWS 1
 SECURITY INVOKER
 SET search_path = ''
 AS $$
@@ -618,7 +632,8 @@ GRANT DELETE ON TABLE
   TO tenant_guard;
 
 -- needed_classes are the classes that must all be set to deleting before the artifact may go: a draft
--- also holds the rows of its own checks, which are staging.
+-- also holds the rows of its own checks, which are staging. A check runs while its dispatch request is
+-- open; one that was given up keeps nothing.
 CREATE FUNCTION tenant_guard.list_sweep_artifacts(
   p_tenant_id uuid,
   p_source text,
@@ -657,7 +672,15 @@ BEGIN
          END,
          CASE
            WHEN k.artifact_class = 'import_draft'
-                AND i.checking_revision IS NOT NULL AND i.checking_stopped IS NULL THEN 'in_use'
+                AND i.checking_revision IS NOT NULL AND i.checking_stopped IS NULL
+                AND EXISTS (
+                  SELECT FROM public.workflow_dispatch_requests AS r
+                   WHERE r.tenant_id = i.tenant_id
+                     AND r.subject_type = 'import_plan'
+                     AND r.subject_id = i.id::text
+                     AND r.context ->> 'planRevision' = i.checking_revision::text
+                     AND (r.status IN ('pending', 'processing', 'failed')
+                          OR (r.status = 'dispatched' AND r.lease_expires_at IS NOT NULL))) THEN 'in_use'
            WHEN k.artifact_class = 'run_staging'
                 AND (i.status IN ('done', 'needs_attention')
                      AND i.written_count + i.not_written_count = i.new_count) IS NOT TRUE THEN 'in_use'
@@ -776,6 +799,7 @@ BEGIN
          checking_operation_id = NULL,
          checking_profile_id = NULL,
          checking_actor_id = NULL,
+         checking_assignment_id = NULL,
          checking_started_at = NULL,
          checking_stopped = NULL,
          revision = i.revision + 1,
@@ -859,7 +883,8 @@ COMMENT ON FUNCTION tenant_guard.delete_sweep_piece(uuid, text, uuid, integer) I
   'The only function that deletes an artifact with a Retention class (AL-2555). tenant_guard grants: DELETE on public.imports_migration_held_rows. tenant_guard grants: DELETE on public.imports_migration_plan_decisions. tenant_guard grants: DELETE on public.imports_migration_staged_rows. tenant_guard grants: DELETE on public.imports_migration_plan_revisions. tenant_guard grants: DELETE on public.imports_migration_mapping_versions. tenant_guard grants: DELETE on public.imports_migration_imports.';
 
 -- The deletion guard. For each artifact: its date by the rules, whether something still needs it, and
--- what the pause and the modes allow, all read now. last_answer is what the sweep recorded before.
+-- what the pause and the modes allow, all read now. is_new says that the sweep has not recorded this
+-- answer yet; seen_class is the class the artifact has now.
 CREATE FUNCTION tenant_guard.sweep_answers(
   p_tenant_id uuid,
   p_source text,
@@ -867,7 +892,7 @@ CREATE FUNCTION tenant_guard.sweep_answers(
   p_limit integer,
   p_only uuid
 )
-RETURNS TABLE (artifact_id uuid, artifact_class public.imports_migration_retention_class, answer text, due_at timestamptz, last_answer text, is_new boolean)
+RETURNS TABLE (artifact_id uuid, artifact_class public.imports_migration_retention_class, answer text, due_at timestamptz, is_new boolean, seen_class public.imports_migration_retention_class)
 LANGUAGE plpgsql
 VOLATILE
 SECURITY INVOKER
@@ -882,16 +907,17 @@ BEGIN
          CASE WHEN n.answer = 'no_longer_due' THEN l.artifact_class ELSE a.artifact_class END,
          n.answer,
          a.due_at,
-         l.answer,
          n.answer IS NOT NULL AND (
            l.answer IS NULL
            OR n.answer <> l.answer
            OR (n.answer <> 'no_longer_due'
                AND (a.artifact_class, a.due_at, private.imports_deletion_rule_version())
-                   IS DISTINCT FROM (l.artifact_class, l.due_at, l.rule_version)))
+                   IS DISTINCT FROM (l.artifact_class, l.due_at, l.rule_version))),
+         a.artifact_class
     FROM tenant_guard.list_sweep_artifacts(p_tenant_id, p_source, p_after, p_limit, p_only) AS a
     LEFT JOIN LATERAL (
-      SELECT f.answer, f.artifact_class, f.due_at, f.rule_version
+      SELECT CASE f.answer WHEN 'partly_deleted' THEN 'to_delete' ELSE f.answer END AS answer,
+             f.artifact_class, f.due_at, f.rule_version
         FROM public.imports_migration_sweep_findings AS f
        WHERE f.tenant_id = p_tenant_id
          AND f.environment = private.imports_environment()
@@ -915,6 +941,36 @@ ALTER FUNCTION tenant_guard.sweep_answers(uuid, text, uuid, integer, uuid) OWNER
 REVOKE ALL ON FUNCTION tenant_guard.sweep_answers(uuid, text, uuid, integer, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.sweep_answers(uuid, text, uuid, integer, uuid) TO tenant_guard;
+
+-- How many of these artifacts the sweep still has to delete: a deletion that failed leaves the answer
+-- as it was, and every other end writes a new one.
+CREATE FUNCTION tenant_guard.count_undeleted_artifacts(
+  p_tenant_id uuid,
+  p_artifact_ids uuid[]
+)
+RETURNS integer
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.count(*)::integer
+    FROM pg_catalog.unnest(p_artifact_ids) AS d (artifact_id)
+   CROSS JOIN LATERAL (
+     SELECT f.answer
+       FROM public.imports_migration_sweep_findings AS f
+      WHERE f.tenant_id = p_tenant_id
+        AND f.environment = private.imports_environment()
+        AND f.artifact_id = d.artifact_id
+      ORDER BY f.place DESC
+      LIMIT 1) AS l
+   WHERE l.answer IN ('to_delete', 'partly_deleted');
+$$;
+
+ALTER FUNCTION tenant_guard.count_undeleted_artifacts(uuid, uuid[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.count_undeleted_artifacts(uuid, uuid[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.count_undeleted_artifacts(uuid, uuid[]) TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.hold_import_sweep(
   p_tenant_id uuid,
@@ -1040,6 +1096,8 @@ GRANT EXECUTE ON FUNCTION tenant_guard.hold_import_sweep(uuid, uuid, bigint) TO 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
+-- One page. A page that is asked for again looks only at what the first attempt found due, so that it
+-- counts nothing twice and takes in nothing that came later.
 CREATE FUNCTION tenant_guard.report_import_sweep_page(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
@@ -1060,6 +1118,8 @@ DECLARE
   v_seen integer;
   v_due integer;
   v_kept integer;
+  v_due_ids uuid[];
+  v_classes public.imports_migration_retention_class[];
   v_delete jsonb;
   v_first boolean;
 BEGIN
@@ -1074,20 +1134,19 @@ BEGIN
   v_run := v_held.run;
   v_lease := v_held.lease;
   v_first := v_lease.chunk_key > v_run.chunk;
+  v_delete := '[]'::jsonb;
 
   IF v_lease.chunk_key NOT BETWEEN v_run.chunk AND v_run.chunk + 1 THEN
     RAISE EXCEPTION 'imports: the page is not the next one of this run' USING ERRCODE = '22023';
   END IF;
 
   IF v_first THEN
+    v_run.failed_count := v_run.failed_count
+      + tenant_guard.count_undeleted_artifacts(p_tenant_id, v_run.due_artifact_ids);
+    v_run.due_artifact_ids := '{}';
     v_run.from_place := v_run.to_place;
     v_run.from_artifact_id := v_run.to_artifact_id;
   END IF;
-
-  v_seen := 0;
-  v_due := 0;
-  v_kept := 0;
-  v_delete := '[]'::jsonb;
 
   SELECT s.source
     INTO v_source
@@ -1100,6 +1159,12 @@ BEGIN
       SELECT a.*
         FROM tenant_guard.sweep_answers(
                p_tenant_id, v_source, v_run.from_artifact_id, v_lease.chunk_size, NULL) AS a
+       WHERE v_first
+      UNION ALL
+      SELECT a.*
+        FROM pg_catalog.unnest(v_run.due_artifact_ids) AS d (artifact_id)
+       CROSS JOIN LATERAL tenant_guard.sweep_answers(p_tenant_id, v_source, NULL, 1, d.artifact_id) AS a
+       WHERE NOT v_first
     ), written AS (
       INSERT INTO public.imports_migration_sweep_findings (
         tenant_id, environment, artifact_id, run_id, source, artifact_class, answer, size_bytes, rule_version,
@@ -1115,23 +1180,35 @@ BEGIN
            pg_catalog.count(*) FILTER (WHERE a.answer IN ('would_delete', 'to_delete', 'paused')),
            pg_catalog.count(*) FILTER (WHERE a.answer IN ('in_use', 'waiting_for_review')),
            (pg_catalog.array_agg(a.artifact_id ORDER BY a.artifact_id DESC))[1],
+           coalesce(pg_catalog.array_agg(a.artifact_id ORDER BY a.artifact_id)
+             FILTER (WHERE a.answer IN ('would_delete', 'to_delete', 'paused')), '{}'),
+           pg_catalog.array_agg(DISTINCT a.seen_class) FILTER (WHERE a.seen_class IS NOT NULL),
            coalesce(pg_catalog.jsonb_agg(
              pg_catalog.jsonb_build_object('source', v_source, 'artifact_id', a.artifact_id)
              ORDER BY a.artifact_id) FILTER (WHERE a.answer = 'to_delete'), '[]'::jsonb)
-      INTO v_seen, v_due, v_kept, v_last, v_delete
+      INTO v_seen, v_due, v_kept, v_last, v_due_ids, v_classes, v_delete
       FROM answers AS a;
 
-    IF v_seen = v_lease.chunk_size THEN
-      v_run.to_place := v_run.from_place;
-      v_run.to_artifact_id := v_last;
-    ELSE
-      SELECT coalesce(pg_catalog.min(s.place), 2147483647)
-        INTO v_run.to_place
-        FROM tenant_guard.sweep_sources() AS s
-       WHERE s.cadence = v_run.sweep_cadence
-         AND s.place > v_run.from_place;
+    IF v_first THEN
+      v_run.seen_count := v_run.seen_count + v_seen;
+      v_run.due_count := v_run.due_count + v_due;
+      v_run.kept_count := v_run.kept_count + v_kept;
+      v_run.due_artifact_ids := v_due_ids;
+      v_run.seen_classes := ARRAY(
+        SELECT DISTINCT c.seen_class FROM pg_catalog.unnest(v_run.seen_classes || v_classes) AS c (seen_class));
 
-      v_run.to_artifact_id := NULL;
+      IF v_seen = v_lease.chunk_size THEN
+        v_run.to_place := v_run.from_place;
+        v_run.to_artifact_id := v_last;
+      ELSE
+        SELECT coalesce(pg_catalog.min(s.place), 2147483647)
+          INTO v_run.to_place
+          FROM tenant_guard.sweep_sources() AS s
+         WHERE s.cadence = v_run.sweep_cadence
+           AND s.place > v_run.from_place;
+
+        v_run.to_artifact_id := NULL;
+      END IF;
     END IF;
   END IF;
 
@@ -1141,9 +1218,12 @@ BEGIN
          from_artifact_id = v_run.from_artifact_id,
          to_place = v_run.to_place,
          to_artifact_id = v_run.to_artifact_id,
-         seen_count = r.seen_count + CASE WHEN v_first THEN v_seen ELSE 0 END,
-         due_count = r.due_count + CASE WHEN v_first THEN v_due ELSE 0 END,
-         kept_count = r.kept_count + CASE WHEN v_first THEN v_kept ELSE 0 END
+         due_artifact_ids = v_run.due_artifact_ids,
+         seen_classes = v_run.seen_classes,
+         seen_count = v_run.seen_count,
+         due_count = v_run.due_count,
+         kept_count = v_run.kept_count,
+         failed_count = v_run.failed_count
    WHERE r.tenant_id = v_run.tenant_id
      AND r.environment = v_run.environment
      AND r.id = v_run.id;
@@ -1151,9 +1231,9 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'reported',
     'tenant_id', p_tenant_id,
-    'seen', v_seen,
-    'due', v_due,
-    'kept', v_kept,
+    'seen', v_run.seen_count,
+    'due', v_run.due_count,
+    'kept', v_run.kept_count,
     'delete', v_delete,
     'last_page', v_run.to_place = 2147483647);
 END;
@@ -1164,7 +1244,8 @@ REVOKE ALL ON FUNCTION tenant_guard.report_import_sweep_page(uuid, uuid, bigint)
 GRANT EXECUTE ON FUNCTION tenant_guard.report_import_sweep_page(uuid, uuid, bigint) TO service_role;
 
 -- One piece of one artifact. The answer of the page before is not trusted: the import is locked, the
--- settings are locked against a change, and the guard answers again.
+-- settings are locked against a change, and the guard answers again. The log names the size from before
+-- the first piece, also when a stop lies between two pieces.
 CREATE FUNCTION tenant_guard.delete_import_sweep_artifact(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
@@ -1183,6 +1264,7 @@ DECLARE
   v_held record;
   v_run public.imports_migration_sweep_runs%ROWTYPE;
   v_found record;
+  v_started record;
   v_size bigint;
   v_deleted_at timestamptz;
 BEGIN
@@ -1232,20 +1314,35 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'kept', 'tenant_id', p_tenant_id);
   END IF;
 
-  IF NOT tenant_guard.delete_sweep_piece(p_tenant_id, p_source, p_artifact_id, p_piece) THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'more', 'tenant_id', p_tenant_id);
-  END IF;
-
-  v_deleted_at := pg_catalog.clock_timestamp();
-
-  SELECT f.size_bytes
-    INTO v_size
+  SELECT f.answer, f.size_bytes
+    INTO v_started
     FROM public.imports_migration_sweep_findings AS f
    WHERE f.tenant_id = p_tenant_id
      AND f.environment = v_run.environment
      AND f.artifact_id = p_artifact_id
+     AND f.answer IN ('partly_deleted', 'no_longer_due')
    ORDER BY f.place DESC
    LIMIT 1;
+
+  v_size := CASE WHEN v_started.answer = 'partly_deleted' THEN v_started.size_bytes
+                 ELSE tenant_guard.sweep_artifact_size(p_tenant_id, p_source, p_artifact_id) END;
+
+  IF NOT tenant_guard.delete_sweep_piece(p_tenant_id, p_source, p_artifact_id, p_piece) THEN
+    IF v_started.answer IS DISTINCT FROM 'partly_deleted' THEN
+      INSERT INTO public.imports_migration_sweep_findings (
+        tenant_id, environment, artifact_id, run_id, source, artifact_class, answer, size_bytes, rule_version,
+        due_at, retention_class
+      )
+      VALUES (
+        p_tenant_id, v_run.environment, p_artifact_id, v_run.id, p_source, v_found.artifact_class, 'partly_deleted',
+        v_size, private.imports_deletion_rule_version(), v_found.due_at, 'run_evidence'
+      );
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object('outcome', 'more', 'tenant_id', p_tenant_id);
+  END IF;
+
+  v_deleted_at := pg_catalog.clock_timestamp();
 
   INSERT INTO public.imports_migration_deletion_log (
     tenant_id, environment, artifact_id, artifact_retention_class, size_bytes, rule_version, deleted_at,
@@ -1293,7 +1390,6 @@ AS $$
 DECLARE
   v_held record;
   v_run public.imports_migration_sweep_runs%ROWTYPE;
-  v_deleting jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -1311,6 +1407,8 @@ BEGIN
 
   UPDATE public.imports_migration_sweep_runs AS r
      SET state = 'finished',
+         failed_count = v_run.failed_count
+           + tenant_guard.count_undeleted_artifacts(p_tenant_id, v_run.due_artifact_ids),
          ended_at = pg_catalog.clock_timestamp()
    WHERE r.tenant_id = v_run.tenant_id
      AND r.environment = v_run.environment
@@ -1318,14 +1416,7 @@ BEGIN
   RETURNING r.* INTO v_run;
 
   IF v_run.rule_version = private.imports_deletion_rule_version() THEN
-    v_deleting := private.imports_sweep_state() -> 'deleting';
-
-    PERFORM private.record_imports_class_reports(ARRAY(
-      SELECT DISTINCT c.artifact_class
-        FROM tenant_guard.sweep_sources() AS s
-       CROSS JOIN LATERAL pg_catalog.unnest(s.classes) AS c (artifact_class)
-       WHERE s.cadence = v_run.sweep_cadence
-         AND NOT v_deleting ? c.artifact_class::text));
+    PERFORM private.record_imports_class_reports(v_run.seen_classes);
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
@@ -1334,7 +1425,8 @@ BEGIN
     'seen', v_run.seen_count,
     'due', v_run.due_count,
     'kept', v_run.kept_count,
-    'deleted', v_run.deleted_count);
+    'deleted', v_run.deleted_count,
+    'failed', v_run.failed_count);
 END;
 $$;
 

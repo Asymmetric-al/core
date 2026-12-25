@@ -38,8 +38,8 @@ const USAGE = `Usage: bun scripts/platform/imports-switches.ts <command> --proje
   on|off   --target import_reversal --everywhere --revision <n>
   evidence --target <target> --gate <gate> --reference <ref> [--tenant <id>]
   sweep status
-  sweep pause|resume                          --reason <ref> --revision <n>
-  sweep report-only|deleting --target <class> --reason <ref> --revision <n>`;
+  sweep pause|resume                          --reason <ticket> --revision <n>
+  sweep report-only|deleting --target <class> --reason <ticket> --revision <n>`;
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 

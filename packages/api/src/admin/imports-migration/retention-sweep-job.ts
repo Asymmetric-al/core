@@ -20,7 +20,7 @@ const factsOf = (work: ChunkWork) =>
 
 async function usable<Answer>(
   work: ChunkWork,
-  answer: Answer | "lease_lost" | "refused",
+  answer: Answer | "authority_lost" | "lease_lost" | "refused",
 ): Promise<Answer> {
   if (answer === "lease_lost") {
     await work.renew();
@@ -28,7 +28,7 @@ async function usable<Answer>(
     throw new Error("unexpected_failure");
   }
 
-  if (answer === "refused") {
+  if (answer === "refused" || answer === "authority_lost") {
     throw new NonRetriableError("job_request_refused");
   }
 

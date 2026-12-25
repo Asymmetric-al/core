@@ -161,6 +161,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
           due_count: 1,
           kept_count: 0,
           deleted_count: 0,
+          failed_count: 0,
         },
       ]);
     });
@@ -279,6 +280,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await expect(answersOf(db, id)).resolves.toEqual([
         "would_delete",
         "to_delete",
+        "partly_deleted",
         "paused",
       ]);
 
@@ -287,14 +289,23 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await sweeps.sweep();
 
       await expect(stagingOf(id)).resolves.toBe(0);
-      await expect(logOf(db, id)).resolves.toHaveLength(1);
       await expect(answersOf(db, id)).resolves.toEqual([
         "would_delete",
         "to_delete",
+        "partly_deleted",
         "paused",
         "to_delete",
         "deleted",
       ]);
+
+      const findings = await findingsOf(db, id);
+      const size = findings[0]?.size_bytes ?? 0;
+      expect(findings[3]?.size_bytes).toBeLessThan(size);
+      await expect(
+        logOf(db, id),
+        "the size from before the first piece",
+      ).resolves.toMatchObject([{ size_bytes: size }]);
+      expect(findings.at(-1)?.size_bytes).toBe(size);
     });
 
     it("takes the plan of a draft away with its first rows, so that nobody confirms what is left", async () => {
@@ -357,8 +368,8 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       ).resolves.toBe(1);
       await expect(answersOf(db, id)).resolves.toEqual(["would_delete"]);
 
-      await sweeps.set("run_staging", "deleting");
       await sweeps.nextDay();
+      await sweeps.startDeleting("run_staging");
       await sweeps.sweep();
       await expect(countOf(db, T("imports"), "id = $1", [id])).resolves.toBe(0);
       await expect(stagingOf(id)).resolves.toBe(0);
@@ -514,10 +525,22 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
         code: "report_only_run_needed",
       });
       await sweeps.sweep(world.A);
+      await expect(
+        sweeps.set("run_staging", "deleting"),
+        "a ministry without imports proves nothing",
+      ).resolves.toMatchObject({ code: "report_only_run_needed" });
+
+      await finishedImport(world);
+      await sweeps.nextDay();
+      await sweeps.sweep(world.A);
       await expect(sweeps.set("run_staging", "deleting")).resolves.toEqual({
         outcome: "changed",
         revision: 1,
       });
+      await expect(
+        sweeps.set("import_draft", "deleting"),
+        "the run saw no draft",
+      ).resolves.toMatchObject({ code: "report_only_run_needed" });
       await expect(
         sweeps.set("final_export", "deleting"),
         "no source holds this class yet",
@@ -527,7 +550,21 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       ).resolves.toMatchObject({ outcome: "refused" });
     });
 
-    it("fall back to report-only when the date rules change", async () => {
+    it("stay report-only for a stored word that no report covers", async () => {
+      const { world, sweeps } = await setup();
+      await db.query(
+        `insert into ${T("sweep_settings")} (environment, target, revision, old_state, new_state, reason_reference, rule_version, operator_id)
+         values (private.imports_environment(), 'run_staging', 1, 'report_only', 'deleting', 'AL-2555', private.imports_deletion_rule_version(), $1)`,
+        [world.operatorId],
+      );
+
+      expect((await sweeps.settings()).get("run_staging")).toMatchObject({
+        state: "report_only",
+        revision: 1,
+      });
+    });
+
+    it("fall back to report-only when the date rules change, until the class is set again", async () => {
       const { world, sweeps } = await setup();
       const { id } = await finishedImport(world);
       await age(db, id, 31);
@@ -535,6 +572,16 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await db.query(
         "create or replace function private.imports_deletion_rule_version() returns integer language sql immutable set search_path = '' as 'select 2'",
       );
+      const staging = async () => (await sweeps.settings()).get("run_staging");
+
+      await expect(staging()).resolves.toMatchObject({
+        state: "report_only",
+        reported: false,
+        revision: 1,
+      });
+      await expect(
+        sweeps.set("run_staging", "deleting"),
+      ).resolves.toMatchObject({ code: "report_only_run_needed" });
       await sweeps.sweep();
 
       await expect(stagingOf(id)).resolves.toBeGreaterThan(0);
@@ -542,6 +589,26 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
         { answer: "would_delete", rule_version: 1 },
         { answer: "would_delete", rule_version: 2 },
       ]);
+
+      await expect(staging()).resolves.toMatchObject({
+        state: "report_only",
+        reported: true,
+        revision: 1,
+      });
+      await sweeps.nextDay();
+      await sweeps.sweep();
+      await expect(
+        stagingOf(id),
+        "the report alone doesn't bring the old setting back",
+      ).resolves.toBeGreaterThan(0);
+
+      await expect(sweeps.set("run_staging", "deleting")).resolves.toEqual({
+        outcome: "changed",
+        revision: 2,
+      });
+      await sweeps.nextDay();
+      await sweeps.sweep();
+      await expect(stagingOf(id)).resolves.toBe(0);
     });
 
     it("read as paused and report-only when they can't be read", async () => {
@@ -592,7 +659,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       );
 
       const row = {
-        reason_reference: "AL-2555/test",
+        reason_reference: "AL-2555",
         operator_id: world.operatorId,
         dated: true,
       };
@@ -628,7 +695,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
         await world.backend(caller, "change_imports_sweep", {
           p_target: "sweep",
           p_state: "paused",
-          p_reason: "AL-2555/test",
+          p_reason: "AL-2555",
           p_expected_revision: 0,
         });
 

@@ -15,7 +15,16 @@ import { z } from "zod";
 
 import { asService } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
-import { stage, toReview, turnOn } from "../issue-2557/harness";
+import {
+  MATCHES,
+  saved,
+  stage,
+  startCheck,
+  target,
+  toColumns,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
 import { peopleFile } from "../issue-2557/job-scenarios";
 import {
   committedRows,
@@ -75,13 +84,13 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     return world;
   };
 
-  const setting = async (world: RealWorld, target: string, state: string) =>
+  const setting = async (world: RealWorld, name: string, state: string) =>
     await db.query(
-      `insert into ${T("sweep_settings")} (environment, target, revision, old_state, new_state, reason_reference, operator_id)
+      `insert into ${T("sweep_settings")} (environment, target, revision, old_state, new_state, reason_reference, rule_version, operator_id)
        select private.imports_environment(), $1::text, coalesce(max(revision), 0) + 1,
-              case when $2::text = 'deleting' then 'report_only' else 'running' end, $2::text, 'AL-2555/test', $3
+              case when $2::text = 'deleting' then 'report_only' else 'running' end, $2::text, 'AL-2555', private.imports_deletion_rule_version(), $3
          from ${T("sweep_settings")} where target = $1::text`,
-      [target, state, world.operatorId],
+      [name, state, world.operatorId],
     );
 
   const withReports = async (work: () => Promise<void>) => {
@@ -201,6 +210,60 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     });
   });
 
+  it("keeps a draft whose check is sent again while the sweep comes for it", async () => {
+    await withReports(async () => {
+      const world = await setup();
+      const s = stage(world);
+      const mapped = await toColumns(s, peopleFile(2), 1);
+
+      const confirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: MATCHES,
+        }),
+      );
+
+      await startCheck(s, target(confirmed));
+      const { id } = mapped;
+      await age(db, id, 15);
+
+      const setCheck = async (client: pg.Client, status: string) =>
+        await client.query(
+          "update public.workflow_dispatch_requests set status = $2, lease_expires_at = null where subject_type = 'import_plan' and subject_id = $1",
+          [id, status],
+        );
+
+      await setCheck(db, "dead_letter");
+      await setting(world, "import_draft", "deleting");
+      await setting(world, "run_staging", "deleting");
+      const { deletion } = await sweepOf(world);
+
+      await other.query("begin");
+      await other.query(
+        `select from ${T("imports")} where id = $1 for update`,
+        [id],
+      );
+      await setCheck(other, "pending");
+
+      const deleting = asService(
+        db,
+        "delete_import_sweep_artifact",
+        deletion(id),
+      );
+
+      await expect(waits(deleting)).resolves.toBe("waits");
+      await other.query("commit");
+      await expect(deleting).resolves.toMatchObject({
+        data: { outcome: "kept" },
+      });
+
+      await setCheck(db, "dead_letter");
+      await expect(
+        asService(db, "delete_import_sweep_artifact", deletion(id)),
+      ).resolves.toMatchObject({ data: { outcome: "deleted" } });
+    });
+  });
+
   it("refuses to confirm a draft that the sweep has deleted", async () => {
     await withReports(async () => {
       const world = await setup();
@@ -246,7 +309,7 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
       const pausing = world.backend("operator", "change_imports_sweep", {
         p_target: "sweep",
         p_state: "paused",
-        p_reason: "AL-2555/test",
+        p_reason: "AL-2555",
         p_expected_revision: 0,
       });
 
