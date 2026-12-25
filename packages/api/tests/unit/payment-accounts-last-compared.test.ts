@@ -348,7 +348,7 @@ test("AL-2671 FR-149: an account added while a full last page was read is notice
   const before = database(rows);
 
   const after = database(
-    [...rows, added].toSorted((a, b) => (a.id < b.id ? -1 : 1)),
+    [...rows, added].sort((a, b) => (a.id < b.id ? -1 : 1)),
   );
 
   const { answer } = read({

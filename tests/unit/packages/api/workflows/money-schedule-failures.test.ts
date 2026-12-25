@@ -122,6 +122,10 @@ const claimed = {
   livemode: false,
 };
 
+const reversalPage = z.object({
+  p_page: z.object({ kind: z.string(), complete: z.boolean().optional() }),
+});
+
 function database(
   due: readonly object[],
   over: Record<string, Reply | ((args: Args) => Reply)> = {},
@@ -1171,10 +1175,8 @@ describe("AL-2671 FR-149: a refused or missing key is named on every path, and t
     "a %s listing whose answer never ends is given up at the read's own deadline, and the next account is still compared",
     async (kind) => {
       const { rpc } = database(accounts(2), {
-        compare_provider_reversals: ({ p_page }) => {
-          const page = z
-            .object({ kind: z.string(), complete: z.boolean().optional() })
-            .parse(p_page);
+        compare_provider_reversals: (args) => {
+          const { p_page: page } = reversalPage.parse(args);
 
           return done({
             ...page,

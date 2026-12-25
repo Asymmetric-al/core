@@ -1071,7 +1071,7 @@ async function runDueRows(
       const listedAt = Date.now() / 1000;
 
       try {
-        page = await answeredInTime(() => list(account, wanted));
+        page = await answeredInTime(async () => await list(account, wanted));
       } catch (error) {
         if (classifyProviderReadFailure(error) !== "access_lost") {
           const text = failureMessage.parse(error);
