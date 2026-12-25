@@ -1609,7 +1609,7 @@ describe("AL-3702: only one thing is saved at a time", () => {
 });
 
 describe("AL-3702: what is typed while something is being saved", () => {
-  const locked = (field: HTMLElement) => field.matches(":disabled");
+  const locked = (field: HTMLElement) => field.closest("[inert]") !== null;
 
   it("takes no change to a line until the answer is there", async () => {
     keep(COMPLETE);
@@ -1623,6 +1623,7 @@ describe("AL-3702: what is typed while something is being saved", () => {
     click(view, "Save line");
     await waitFor(() => expect(field && locked(field)).toBe(true));
     expect(locked(account)).toBe(true);
+    expect(locked(view.getByRole("button", { name: "Saving…" }))).toBe(false);
     await arrive();
     expect(view.queryByRole("button", { name: "Save line" })).toBeNull();
   });

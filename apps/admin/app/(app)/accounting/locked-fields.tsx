@@ -26,14 +26,14 @@ export function LockedFields({
   }, [locked]);
 
   return (
-    <fieldset
-      disabled={locked}
+    <div
+      inert={locked}
       className="contents"
       onFocusCapture={({ target }) => {
         last.current = target instanceof HTMLElement ? target : null;
       }}
     >
       {children}
-    </fieldset>
+    </div>
   );
 }
