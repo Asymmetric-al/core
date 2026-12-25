@@ -24,6 +24,22 @@ const WELLS = "cccccccc-0000-4000-8000-000000000002";
 const LETTER = "dddddddd-0000-4000-8000-000000000001";
 const GIFT = "eeeeeeee-0000-4000-8000-000000000001";
 
+const LETTERS = [
+  "'",
+  "=",
+  "-",
+  "+",
+  "@",
+  '"',
+  ",",
+  ";",
+  "x",
+  "9",
+  ".",
+  " ",
+  "é",
+];
+
 const names = {
   funds: [
     { fundId: GENERAL, fundName: "General" },
@@ -52,6 +68,11 @@ const line = (given: Partial<OpeningLine>): OpeningLine => ({
 
 const read = (...rows: string[]) =>
   readOpeningFile(new TextEncoder().encode(rows.join("\r\n")), names);
+
+const problemsIn = (answer: ReturnType<typeof read>) =>
+  answer.state === "problems"
+    ? answer.problems.map(({ row, message }) => `${row}: ${message}`)
+    : [];
 
 describe("AL-3702: opening balances from a spreadsheet", () => {
   it("reads every column, in any order and in either way of writing a date", () => {
@@ -127,7 +148,7 @@ describe("AL-3702: opening balances from a spreadsheet", () => {
   it("gives back every kind of line as it was", () => {
     const words = (maxLength: number) =>
       option(
-        string({ unit: constantFrom(..."'=-+@\"',;x9. é"), maxLength })
+        string({ unit: constantFrom(...LETTERS), maxLength })
           .map((text) => text.trim().replaceAll(/\s+/gu, " "))
           .filter((text) => text !== ""),
         { nil: null },
@@ -195,24 +216,21 @@ describe("AL-3702: opening balances from a spreadsheet", () => {
       `1000,twice,${GIFT},5,`,
     );
 
-    expect(answer).toMatchObject({
-      state: "problems",
-      problems: [
-        { row: 2, message: expect.stringMatching(/“General”.*“Wells deep”/u) },
-        { row: 3, message: expect.stringMatching(/^Fund ID: /u) },
-      ],
-    });
+    expect(problemsIn(answer)).toEqual([
+      expect.stringMatching(/^2: Fund ID: .*“General”.*“Wells deep”/u),
+      expect.stringMatching(/^3: Fund ID: /u),
+    ]);
   });
 
   it("asks for the ID of a gift in Asym, and says where another one goes", () => {
-    expect(
-      read("Account,Fund,Debit,Credit,Gift in Asym", "2300,General,5,,Pledge"),
-    ).toMatchObject({
-      state: "problems",
-      problems: [
-        { row: 2, message: expect.stringMatching(/Gift in your records/u) },
-      ],
-    });
+    const answer = read(
+      "Account,Fund,Debit,Credit,Gift in Asym",
+      "2300,General,5,,Pledge",
+    );
+
+    expect(problemsIn(answer)).toEqual([
+      expect.stringMatching(/^2: .*Gift in your records/u),
+    ]);
   });
 
   it("names every wrong row and brings none of them", () => {

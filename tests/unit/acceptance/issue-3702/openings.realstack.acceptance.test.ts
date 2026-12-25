@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
+import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -1180,7 +1181,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: work on top of an opening", () => {
     async (_name, first, second, expected) => {
       const reader = new Client({ connectionString: copy.url });
       await reader.connect();
-      let reading: ReturnType<typeof reader.query> | undefined;
+      let reading: Promise<QueryResult> | undefined;
 
       try {
         await db.query("BEGIN");
