@@ -234,6 +234,10 @@ function DisputedGift({
   reference,
   amount,
 }: OpeningReview["openDisputes"][number]) {
+  if (reference === null || giftDate === null) {
+    return <p>Payments Asym can’t match to a gift</p>;
+  }
+
   return giftId === null ? (
     <>
       <p>
@@ -290,7 +294,7 @@ export function OpenDisputes({
       >
         {openDisputes.map((dispute) => (
           <li
-            key={dispute.reference}
+            key={disputeId(id, dispute.reference)}
             id={disputeId(id, dispute.reference)}
             tabIndex={-1}
             className="flex flex-col gap-2 py-2 outline-none"
@@ -307,8 +311,26 @@ export function OpenDisputes({
             </div>
             {dispute.unrecorded ? (
               <p className="text-muted-foreground">
-                The payment provider reported a dispute of this gift that Asym
-                hasn’t finished recording. These books can open once it has.
+                {dispute.reference === null ? (
+                  <>
+                    The payment provider reported a dispute of such a payment.
+                    Asym keeps looking for its gift. If it finds none, it waits
+                    under “Review parked payments” in{" "}
+                    <Link
+                      href="/contributions"
+                      className="underline underline-offset-4"
+                    >
+                      Contributions
+                    </Link>
+                    . These books can open once the dispute is recorded.
+                  </>
+                ) : (
+                  <>
+                    The payment provider reported a dispute of this gift that
+                    Asym hasn’t finished recording. These books can open once it
+                    has.
+                  </>
+                )}
               </p>
             ) : null}
             {dispute.parts.length > 0 ? (

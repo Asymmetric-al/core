@@ -416,6 +416,7 @@ export type Told = {
   cents: number;
   at: string;
   created?: string;
+  currency?: string;
   id?: string;
   worked?: boolean;
 };
@@ -475,7 +476,7 @@ export function givingKit(db: Client) {
     side: Side,
     kind: "refund" | "dispute",
     pi: string,
-    { status, cents, at, created, id, worked = true }: Told,
+    { status, cents, at, created, currency = "usd", id, worked = true }: Told,
   ) {
     const object: JsonObject & { id: string } = {
       id:
@@ -484,7 +485,7 @@ export function givingKit(db: Client) {
       object: kind,
       status,
       amount: cents,
-      currency: "usd",
+      currency,
       livemode: false,
       payment_intent: pi,
     };

@@ -2249,6 +2249,46 @@ describe("AL-3702: what the page says about an opening", () => {
     },
   );
 
+  it("says that the opening waits for a dispute of a payment without a gift, beside what else is missing", async () => {
+    keep(COMPLETE);
+    world.review = {
+      findings: [
+        finding("lines_missing"),
+        finding("dispute_not_recorded"),
+        notCarried,
+      ],
+      openDisputes: [
+        disputeOn({
+          giftId: null,
+          reference: null,
+          giftDate: null,
+          amount: null,
+          unrecorded: true,
+          parts: [],
+        }),
+        disputeOn(),
+      ],
+    };
+    const view = await opening();
+    expect(view.getByText("3 things are still missing")).toBeTruthy();
+    expect(view.getByRole("link", { name: "Add the balances." })).toBeTruthy();
+    fireEvent.click(
+      view.getByRole("link", {
+        name: "The payment provider reported a dispute that Asym hasn’t finished recording. These books can open once it has.",
+      }),
+    );
+    await focused(/^Payments Asym can’t match to a gift/u);
+    expect(view.getByText("Amount not known yet")).toBeTruthy();
+    expect(
+      view.getByText(/it waits under “Review parked payments” in/u),
+    ).toBeTruthy();
+    expect(
+      view.getByRole("link", { name: "Contributions" }).getAttribute("href"),
+    ).toMatch(/\/contributions$/u);
+    expect(view.queryByText(/dispute of this gift/u)).toBeNull();
+    expect(view.queryByText(/null/u)).toBeNull();
+  });
+
   it("says at a line that names two disputed gifts that it counts for neither", async () => {
     keep({ lines: [{ ...BANK, giftReference: "Two gifts" }] });
     world.review = { findings: [finding("gifts_on_one_line", { line: 1 })] };

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import type { JsonObject } from "@asym/database/types";
 import type { Client } from "pg";
 
@@ -17,6 +19,7 @@ import {
   rowsIn,
   saved,
 } from "./openings-harness";
+import type { Told } from "./openings-harness";
 
 export const GIVEN = "2025-06-30T12:00:00Z";
 
@@ -37,6 +40,11 @@ export const HELD = "2400";
 export const APPLIED = { outcome: "applied" };
 
 export const INCOMPLETE = { outcome: "refused", reason: "package_unfinished" };
+
+export const CHANGED = {
+  outcome: "refused",
+  reason: "gift_changes_since_opening",
+};
 
 export const disputed = (cents: number, status = "needs_response") => ({
   status,
@@ -88,5 +96,21 @@ export function disputesKit(db: Client) {
     return data;
   };
 
-  return { giving, ready, holding, missing, disputesOf, listed, opening };
+  const withoutGift = async (org: Books, told: Told) =>
+    await giving.dispute(
+      org,
+      { pi: `pi_${randomUUID().replaceAll("-", "")}` },
+      told,
+    );
+
+  return {
+    giving,
+    ready,
+    holding,
+    missing,
+    disputesOf,
+    listed,
+    opening,
+    withoutGift,
+  };
 }
