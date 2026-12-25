@@ -679,7 +679,9 @@ const expectRouterKnowsEntry = (page: Page) =>
     .poll(() => page.evaluate(() => JSON.stringify(window.history.state)))
     .toContain('"__NA":true');
 
-test("AL-2671: Back between two places of a page shows the first again without loading the page, however quickly both links were pressed", async ({
+const countEntries = (page: Page) => page.evaluate(() => window.history.length);
+
+test("AL-2671: Back after two links within a page shows the first place again without loading the page, however quickly both were pressed", async ({
   page,
 }) => {
   const home = page.getByRole("heading", { name: "Home", level: 1 });
@@ -691,6 +693,7 @@ test("AL-2671: Back between two places of a page shows the first again without l
   await page.goto(at("/"));
   await expectRouterKnowsEntry(page);
   await expect(giveButton(page)).toBeVisible();
+  const entriesBefore = await countEntries(page);
 
   await skipToContent.evaluate(async (skipLink: HTMLAnchorElement) => {
     window.__sameDocument = true;
@@ -713,7 +716,7 @@ test("AL-2671: Back between two places of a page shows the first again without l
     await firstPlaceShown;
     press(give);
   });
-  await expect(page).toHaveURL(at("/#support-our-ministry"));
+  await expect.poll(() => countEntries(page)).toBe(entriesBefore + 2);
   await expectRouterKnowsEntry(page);
 
   await page.goBack();
