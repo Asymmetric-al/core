@@ -58,6 +58,23 @@ export function useServerFunctions() {
   return serverFunctions;
 }
 
+const modal = {
+  closeModal: () => undefined,
+  isModalOpen: () => false,
+};
+
+export function useModal() {
+  return modal;
+}
+
+const translation = {
+  t: (key: string) => key,
+};
+
+export function useTranslation() {
+  return translation;
+}
+
 export function Link({ children, ...props }: React.ComponentProps<"a">) {
   return <a {...props}>{children}</a>;
 }

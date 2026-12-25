@@ -18,6 +18,7 @@ import { Badge } from "../badge";
 import { Button } from "../button";
 import {
   Drawer,
+  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerHeader,
@@ -431,9 +432,7 @@ function MobileFiltersDrawer<TData extends RowData>({
         <DrawerContent>
           <DrawerHeader>
             <DrawerTitle>Filters</DrawerTitle>
-            <DrawerDescription>
-              Refine your results with filters
-            </DrawerDescription>
+            <DrawerDescription>Filters apply automatically.</DrawerDescription>
           </DrawerHeader>
           <div className="px-4 pb-4 space-y-4 max-h-[60vh] overflow-y-auto">
             {filterFields.length > 0 && (
@@ -491,12 +490,9 @@ function MobileFiltersDrawer<TData extends RowData>({
             >
               Clear All
             </Button>
-            <Button
-              onClick={() => onOpenChange(false)}
-              className="flex-1 rounded-xl"
-            >
-              Apply
-            </Button>
+            <DrawerClose render={<Button className="flex-1 rounded-xl" />}>
+              Close
+            </DrawerClose>
           </DrawerFooter>
         </DrawerContent>
       </DrawerVirtualKeyboardProvider>

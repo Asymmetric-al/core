@@ -600,15 +600,10 @@ function readOpenedPageAddress(pathname: string): string {
 export function readLinkedPageAddress(
   href: string | null | undefined,
   siteHosts: ReadonlySet<string>,
-  isKeptAddress: (address: string) => boolean = () => false,
 ): string | null {
-  const { host, pathname, segments, internalPagePaths } =
-    inspectCoreAddressCandidate(href);
+  const { host, pathname } = inspectCoreAddressCandidate(href);
 
-  return pathname === null ||
-    (internalPagePaths.length === 0 &&
-      !isKeptAddress(`/${segments.join("/")}`.toLowerCase())) ||
-    (host !== null && !siteHosts.has(host))
+  return pathname === null || (host !== null && !siteHosts.has(host))
     ? null
     : readOpenedPageAddress(pathname);
 }
