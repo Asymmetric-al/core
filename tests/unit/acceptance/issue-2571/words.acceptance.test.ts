@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   accessEnds,
   groupChanged,
+  NOT_STARTED_WORDS,
+  WAITING_WORDS,
+  waitingAfter,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 
 describe("#2571 the words", () => {
@@ -57,5 +60,52 @@ describe("#2571 the words", () => {
     expect(groupChanged("New", 1980, 1975)).toBe(
       "New: 1,980 before, 1,975 now",
     );
+  });
+
+  it.each([
+    ["Dana Reyes", "Dana Reyes's"],
+    [null, "another person's"],
+  ])("say which import runs before this one, for %s", (person, whose) => {
+    expect(
+      waitingAfter(
+        {
+          person,
+          kind: "people_import",
+          startedAt: new Date("2026-12-03T22:00:00.000Z"),
+        },
+        "America/New_York",
+      ),
+    ).toBe(
+      `Waiting to start, after ${whose} People import (started 3 December 2026, 5:00 PM Eastern Standard Time).`,
+    );
+  });
+
+  it("say that a waiting import starts by itself, whatever it waits for", () => {
+    expect(WAITING_WORDS).toEqual({
+      kindOff:
+        "This kind of import is switched off for your ministry. This import starts by itself when it's switched on again.",
+      kindUnreadable:
+        "We can't check right now if this kind of import is switched on. This import starts by itself when we can.",
+      switchPause:
+        "Imports are paused while your ministry moves to Asym. This import starts by itself afterwards.",
+      afterAnother: "Waiting to start, after another import.",
+      rightsUnreadable:
+        "We can't check right now if the person who confirmed this import still has permission. It starts by itself when we can.",
+      soon: "This import starts by itself in a few minutes.",
+    });
+  });
+
+  it("say why an import that waited never started, and what to do", () => {
+    expect(NOT_STARTED_WORDS).toEqual({
+      happened: {
+        authority_lost:
+          "The person who confirmed this import no longer has permission.",
+        changed_elsewhere: "The file or its columns changed after Confirm.",
+        check_out_of_date:
+          "The check of these rows was out of date when this import could start.",
+      },
+      nothingAdded: "Nothing was added.",
+      nextStep: "Start a new import with your file.",
+    });
   });
 });

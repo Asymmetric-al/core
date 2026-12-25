@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2571: one import at a time writes for each organization. Three postgres-owned helpers run with the guard's own rights inside the entered organization, so its policies still hold: running_heavy_job reads what is running now, request_next_import stores the request for the oldest waiting import, and stop_import stores why an import can't go on. No other role may execute them."
+  ],
+  "entries": [
+    "tenant_guard.request_next_import(uuid) EXECUTE",
+    "tenant_guard.running_heavy_job(uuid) EXECUTE",
+    "tenant_guard.stop_import(public.imports_migration_imports,text) EXECUTE"
+  ]
+}

@@ -356,6 +356,31 @@ describe("#2571 when the page behind a press changed", () => {
     expect(document.activeElement).toBe(reviewHeading());
   });
 
+  it("shows that a confirmed import waits, and never offers Confirm again", async () => {
+    const notice = "Waiting to start, after another import.";
+    server.shows(ready());
+    server.on("POST confirm", () => {
+      server.shows(
+        ready({
+          confirmed: true,
+          confirm: null,
+          revision: 8,
+          status: { code: "waiting_to_start", label: "Waiting to start" },
+          notice,
+        }),
+      );
+
+      return answer({ ...saved(8), started: false });
+    });
+    await openReview(server);
+    await press(button("Add 2 people"));
+    await pass(1500);
+
+    expect(screen.getByText(notice)).toBeDefined();
+    expect(server.spoken).toContain("Waiting to start. 0 of 2 rows finished.");
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+  });
+
   it("takes no focus from a person who searches the rows when Confirm goes away", async () => {
     server.shows(ready());
     server.on("GET rows", () =>

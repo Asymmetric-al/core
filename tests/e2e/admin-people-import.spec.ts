@@ -531,6 +531,42 @@ test("repeats a Confirm whose answer was lost, and shows each finished part", as
   expect(imports().people.size).toBe(150);
 });
 
+test("lets a second import wait for the first, and starts it by itself", async ({
+  page,
+}) => {
+  await startImport(page);
+  await giveFile(page, "first.csv", manyPeople(150));
+  await confirmEach(page);
+  await button(page, "Add 150 people").click();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+
+  await startImport(page);
+  await giveFile(
+    page,
+    "second.csv",
+    "First name,Last Name,Email\nBea,Reyes,bea@example.org",
+  );
+  await confirmEach(page);
+  await press(page, button(page, "Add 1 person"));
+
+  const waits = page.getByText(/^Waiting to start, after .* People import/);
+
+  await expect(waits).toBeVisible();
+  await expect(button(page, "Add 1 person")).toHaveCount(0);
+  await checkEachWidth(page, 1280);
+  await page.reload();
+  await expect(waits).toBeVisible();
+
+  await imports().finishPart();
+  await imports().finishPart();
+  expect(imports().people.size).toBe(150);
+  await expect(waits).toHaveCount(0);
+
+  await imports().finish();
+  await expect(counted(page, "Added")).toHaveText("1");
+  expect(imports().people.size).toBe(151);
+});
+
 test("checks the rows again when the check is too old, and says what changed", async ({
   page,
 }) => {
