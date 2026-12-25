@@ -3,6 +3,11 @@ import { z } from "zod";
 
 import { CAPABILITY_REGISTRY } from "../../../../../packages/auth/capabilities";
 import {
+  periodChangeScopeSchema,
+  reportGapsScopeSchema,
+  reportScopeSchema,
+} from "../../../../../packages/api/src/admin/accounting/asked";
+import {
   COMMAND_REGISTRY,
   publishedSchemas,
 } from "../../../../../packages/api/src/command-registry";
@@ -47,29 +52,35 @@ const publishedInputOf = (input: z.ZodObject) =>
 describe("AL-2898: the list of actions and reads", () => {
   it("holds two reads that are open to agents and one command that belongs to a person", () => {
     expect(
-      COMMAND_REGISTRY.map(({ name, kind, capability, agents }) => ({
-        name,
-        kind,
-        capability,
-        agents,
-      })),
+      COMMAND_REGISTRY.map(
+        ({ name, kind, capability, roleClasses, agents }) => ({
+          name,
+          kind,
+          capability,
+          roleClasses,
+          agents,
+        }),
+      ),
     ).toEqual([
       {
         name: "accounting.report.read",
         kind: "read",
         capability: "accounting.view",
+        roleClasses: ["staff"],
         agents: { open: true, tier: 1 },
       },
       {
         name: "accounting.report_gaps.read",
         kind: "read",
         capability: "accounting.view",
+        roleClasses: ["staff"],
         agents: { open: true, tier: 1 },
       },
       {
         name: "accounting.month.change",
         kind: "command",
         capability: "accounting.manage_setup",
+        roleClasses: ["staff"],
         agents: {
           open: false,
           because: "Closing and reopening a month belongs to a person.",
@@ -78,15 +89,42 @@ describe("AL-2898: the list of actions and reads", () => {
     ]);
   });
 
-  it("uses each name once and can't be changed while Core runs", () => {
+  it("uses each name once", () => {
     expect(new Set(NAMES).size).toBe(NAMES.length);
-    expect(Object.isFrozen(COMMAND_REGISTRY)).toBe(true);
-    expect(COMMAND_REGISTRY.every((entry) => Object.isFrozen(entry))).toBe(
-      true,
-    );
+  });
+
+  it.each([
+    ["accounting.report.read", reportScopeSchema],
+    ["accounting.report_gaps.read", reportGapsScopeSchema],
+    ["accounting.month.change", periodChangeScopeSchema],
+  ])("%s holds the input schema of its handler, not a copy", (name, asked) => {
+    expect(entryNamed(name).input).toBe(asked);
+  });
+
+  it("can't get another entry while Core runs", () => {
+    expect(() => Object.assign(COMMAND_REGISTRY, [null])).toThrow(TypeError);
   });
 
   describe.each(COMMAND_REGISTRY)("$name", (entry) => {
+    it("can't be changed while Core runs, nor opened to agents", () => {
+      const decision: { open: boolean } = entry.agents;
+
+      expect(() => {
+        decision.open = !decision.open;
+      }).toThrow(TypeError);
+
+      for (const part of [
+        entry,
+        entry.roleClasses,
+        entry.links,
+        ...entry.links,
+        entry.notSameAs,
+        entry.serverFills,
+      ]) {
+        expect(() => Object.assign(part, { 0: "changed" })).toThrow(TypeError);
+      }
+    });
+
     it("names a right that exists and links only to other entries", () => {
       expect(Object.keys(CAPABILITY_REGISTRY)).toContain(entry.capability);
       expect(entry.roleClasses).not.toHaveLength(0);
@@ -234,10 +272,57 @@ describe("AL-2898: the check for what the server knows", () => {
       { filter: z.record(z.string(), z.string()) },
       [ANY_FIELD],
     ],
+    ["behind a field that takes anything", { rest: z.unknown() }, [ANY_FIELD]],
+    [
+      "behind a field that takes anything and says so in words",
+      { rest: z.any().describe("Anything else").optional() },
+      [ANY_FIELD],
+    ],
+    ["behind a list of anything", { rest: z.array(z.unknown()) }, [ANY_FIELD]],
+    [
+      "behind a choice that takes anything",
+      { rest: z.union([z.string(), z.unknown()]) },
+      [ANY_FIELD],
+    ],
+    [
+      "as an entity, an actor, a membership, a principal or a service account",
+      {
+        entityId: z.guid(),
+        org_id: z.guid(),
+        actorId: z.guid(),
+        membershipId: z.guid(),
+        principal: z.string(),
+        serviceAccountId: z.guid(),
+        service_account: z.string(),
+      },
+      [
+        "entityId",
+        "org_id",
+        "actorId",
+        "membershipId",
+        "principal",
+        "serviceAccountId",
+        "service_account",
+      ],
+    ],
   ])("finds it %s", (_place, fields, found) => {
     expect(serverKnownFields(publishedInputOf(z.strictObject(fields)))).toEqual(
       found,
     );
+  });
+
+  it("leaves alone what an entry may ask people for", () => {
+    const asked = z.strictObject({
+      personId: z.guid(),
+      profileId: z.guid(),
+      ownerId: z.guid(),
+      accountId: z.guid(),
+      contractorId: z.guid(),
+      factor: z.number(),
+      place: z.strictObject({}),
+    });
+
+    expect(serverKnownFields(publishedInputOf(asked))).toEqual([]);
   });
 
   it("finds an input that drops a field it doesn't know without a word", () => {

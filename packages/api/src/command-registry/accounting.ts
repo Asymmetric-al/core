@@ -33,9 +33,9 @@ export const ACCOUNTING_REPORT_GAPS_READ = defineEntry({
   kind: "read",
   label: "What a report may be missing",
   meaning:
-    "Counts what the books still wait for up to a month, such as gifts that aren’t released and shared costs that aren’t divided.",
+    "Counts what Asym knows to be missing or unfinished in the books up to a month, such as gifts that aren’t released and shared costs that aren’t divided.",
   links: [],
-  notSameAs: ["A list of errors"],
+  notSameAs: ["A list of errors", "Proof that nothing else is missing"],
   capability: "accounting.view",
   roleClasses: ["staff"],
   input: reportGapsScopeSchema,

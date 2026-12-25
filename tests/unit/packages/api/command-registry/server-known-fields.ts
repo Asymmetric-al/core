@@ -1,11 +1,31 @@
 import { z } from "zod";
 
 const SERVER_KNOWS =
-  /tenant|organi[sz]ation|legal[_-]?entity|user|assignment|agent/iu;
+  /tenant|organi[sz]ation|legal[_-]?entity|(?:entity|org)[_-]?id|user|assignment|agent|(?<!contr|f)actor|membership|principal|service[_-]?account/iu;
+
+const SAYS_WHAT_IT_TAKES = [
+  "type",
+  "enum",
+  "const",
+  "anyOf",
+  "oneOf",
+  "allOf",
+  "not",
+  "$ref",
+];
 
 const node = z.record(z.string(), z.unknown());
 
 export const ANY_FIELD = "any other field";
+
+function takesAnything(schema: unknown) {
+  const found = node.safeParse(schema);
+
+  return (
+    found.success &&
+    !SAYS_WHAT_IT_TAKES.some((word) => Object.hasOwn(found.data, word))
+  );
+}
 
 export function serverKnownFields(schema: unknown): string[] {
   if (Array.isArray(schema)) {
@@ -18,14 +38,17 @@ export function serverKnownFields(schema: unknown): string[] {
     return [];
   }
 
-  const { type, properties, additionalProperties } = found.data;
+  const { type, properties, additionalProperties, items } = found.data;
 
-  const names = Object.keys(node.safeParse(properties).data ?? {}).filter(
-    (name) => SERVER_KNOWS.test(name),
-  );
+  const fields = node.safeParse(properties).data ?? {};
+
+  const choices = Object.values(found.data).filter(Array.isArray).flat();
 
   return [
-    ...names,
+    ...Object.keys(fields).filter((name) => SERVER_KNOWS.test(name)),
+    ...[...Object.values(fields), items, ...choices].flatMap((field) =>
+      takesAnything(field) ? [ANY_FIELD] : [],
+    ),
     ...(type === "object" && additionalProperties !== false ? [ANY_FIELD] : []),
     ...Object.values(found.data).flatMap(serverKnownFields),
   ];

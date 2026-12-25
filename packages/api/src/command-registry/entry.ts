@@ -52,7 +52,22 @@ export const defineEntry = <
   Answer extends z.ZodType,
 >(
   entry: Entry<Input, Answer>,
-): Entry<Input, Answer> => Object.freeze(entry);
+): Entry<Input, Answer> => {
+  const { agents, roleClasses, links, notSameAs, serverFills } = entry;
+
+  for (const part of [
+    agents,
+    roleClasses,
+    links,
+    ...links,
+    notSameAs,
+    serverFills,
+  ]) {
+    Object.freeze(part);
+  }
+
+  return Object.freeze(entry);
+};
 
 export const accessOf = ({ capability, roleClasses }: Entry) => ({
   capability,
