@@ -381,6 +381,16 @@ function validReason(reason: string) {
   return length >= 3 && length <= 500;
 }
 
+function closedGiftReason(gift: PostedChangesView): string | null {
+  if (gift.approval?.giftCents !== 0) {
+    return null;
+  }
+
+  return gift.imported
+    ? "This gift was voided, so it can’t be changed."
+    : "This gift was refunded or reversed in full, so it can’t be changed.";
+}
+
 function proposalLabel(request: PostedChangeView, gift: PostedChangesView) {
   switch (request.action) {
     case "amount_correction":
@@ -456,6 +466,10 @@ function ChangeRow({
   const pendingLabel =
     decide.variables === "approve" ? "Approving request…" : "Refusing request…";
 
+  const decisions = closedGiftReason(gift)
+    ? (["reject"] as const)
+    : (["approve", "reject"] as const);
+
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
       <p className="font-medium">
@@ -488,7 +502,7 @@ function ChangeRow({
             disabled={decide.isPending}
           />
           <div className="flex flex-wrap gap-2">
-            {(["approve", "reject"] as const).map((d) => {
+            {decisions.map((d) => {
               const idleDecisionLabel =
                 d === "approve" ? "Approve request" : "Refuse request";
 
@@ -942,6 +956,8 @@ export function PostedGiftApprovalPanel({
     return null;
   }
 
+  const closedReason = gift ? closedGiftReason(gift) : null;
+
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">
       <h3 id={heading} className="font-medium">
@@ -982,13 +998,15 @@ export function PostedGiftApprovalPanel({
             </ul>
           )}
           <PostedGiftChangeHistory gift={gift} />
-          {(gift.canRequest || gift.directActions.length > 0) && (
-            <RequestForm
-              key={gift.giftId}
-              gift={gift}
-              refreshRequests={refreshGift}
-            />
-          )}
+          {closedReason && <p role="status">{closedReason}</p>}
+          {!closedReason &&
+            (gift.canRequest || gift.directActions.length > 0) && (
+              <RequestForm
+                key={gift.giftId}
+                gift={gift}
+                refreshRequests={refreshGift}
+              />
+            )}
         </>
       )}
     </section>

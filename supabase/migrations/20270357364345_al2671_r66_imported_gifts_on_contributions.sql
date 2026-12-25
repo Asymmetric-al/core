@@ -20,10 +20,17 @@
 --    a fund's figures, the posted gifts without one ("posted_gift_ids" in
 --    "members"). Contributions filtered by an organization fund can then list
 --    the imported gifts its total counts.
+-- 3. tenant_guard.request_contribution_change refuses a new request on a gift
+--    with nothing left: an imported gift that was voided, or an online gift
+--    refunded or reversed in full. Every correction and every refund of such a
+--    gift is refused, so nobody could approve the request. The answer is the
+--    one a direct correction gets ("Gift already voided.", 55000). A repeated
+--    request still answers the request it made, and one that waited when the
+--    gift was voided can still be refused.
 --
--- The function of 2 keeps its signature, result, owner, grants, security,
--- volatility and settings. It is changed in place from the definition in force,
--- and the file stops if that is not the one expected.
+-- The functions of 2 and 3 keep their signature, result, owner, grants,
+-- security, volatility and settings. They are changed in place from the
+-- definition in force, and the file stops if that is not the one expected.
 --
 -- Locks: catalog only. No table is read, rewritten or locked.
 --
@@ -67,6 +74,34 @@ BEGIN
   EXECUTE pg_catalog.replace(definition, before, after);
 END
 $patch$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+DO $patch$
+DECLARE
+  target CONSTANT regprocedure := 'tenant_guard.request_contribution_change(uuid,uuid,text,jsonb,text,boolean,uuid,boolean)'::regprocedure;
+  before CONSTANT text := $old$  IF p_action='refund' AND NOT EXISTS(SELECT 1 FROM private.staff_refund_activation a WHERE a.tenant_id=v_ctx.tenant_id) THEN
+    RAISE EXCEPTION 'Refund unavailable' USING ERRCODE='55000';
+$old$;
+  after CONSTANT text := $new$  IF private.posted_gift_present_cents(v_ctx.tenant_id,p_gift_id)<=0 THEN
+    RAISE EXCEPTION 'Gift already voided.' USING ERRCODE='55000';
+  END IF;
+  IF p_action='refund' AND NOT EXISTS(SELECT 1 FROM private.staff_refund_activation a WHERE a.tenant_id=v_ctx.tenant_id) THEN
+    RAISE EXCEPTION 'Refund unavailable' USING ERRCODE='55000';
+$new$;
+  definition text := pg_catalog.pg_get_functiondef(target);
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, before)) <> 2
+     OR pg_catalog.strpos(definition, after) <> 0 THEN
+    RAISE EXCEPTION 'Unexpected definition of %', target;
+  END IF;
+  EXECUTE pg_catalog.replace(definition, before, after);
+END
+$patch$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE FUNCTION public.staff_gift_list(
   p_fund_ids uuid[] DEFAULT NULL,
