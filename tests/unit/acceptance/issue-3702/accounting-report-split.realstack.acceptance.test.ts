@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   addEntity,
+  callDoorway,
   grantAllEntities,
   oneEntityTenant,
 } from "../issue-1041/accounting-doorway-harness";
@@ -200,7 +201,14 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const who of [org.finance, onlySouth, both, none, development]) {
             for (const entity of [null, north, south, bare.entity]) {
-              answers.push(await report(who, entity), await gaps(who, entity));
+              answers.push(
+                await report(who, entity),
+                await gaps(who, entity),
+                await callDoorway(db, who, "read_accounting_doorway", {
+                  p_tenant_id: who.tenant,
+                  p_legal_entity_id: entity,
+                }),
+              );
             }
 
             answers.push(await withoutAssignment(who));
@@ -408,7 +416,12 @@ describe.skipIf(!ADMIN_URL)(
       await inTx(db, async () => {
         const marksOf = async (names: readonly string[]) =>
           (
-            await db.query(
+            await db.query<{
+              name: string;
+              owner: string;
+              grants: string;
+              comment: string | null;
+            }>(
               `SELECT p.oid::regprocedure::text AS name, pg_get_userbyid(p.proowner) AS owner,
                       p.prosecdef, p.provolatile, p.proconfig, p.proacl::text AS grants,
                       pg_get_function_arguments(p.oid) AS arguments,
@@ -423,7 +436,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const textOf = async () =>
           (
-            await db.query(
+            await db.query<{ name: string; text: string }>(
               `SELECT p.oid::regprocedure::text AS name, pg_get_functiondef(p.oid) AS text
                  FROM unnest($1::text[]) AS n(name)
                  JOIN pg_proc AS p ON p.oid = to_regprocedure(n.name)

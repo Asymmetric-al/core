@@ -115,6 +115,18 @@ describe("AL-2898: the two report reads, split into who asks and what is read", 
     );
   });
 
+  it("still finds the assignment of the signed-in person for the other accounting commands", () => {
+    const helper = "private.accounting_legal_entity";
+
+    const found =
+      "FROM authz.memberships AS m WHERE m.tenant_id = p_tenant_id AND m.user_id = tenant_guard.caller_id() AND m.id = COALESCE(tenant_guard.request_assignment_id(), m.id) AND m.is_active AND m.revoked_at IS NULL;";
+
+    expect(bodyOf(ENTITIES, helper)).toContain(found);
+    expect(bodyOf(SPLIT, helper)).toBe(
+      `DECLARE v_assignment_id UUID; BEGIN SELECT m.id INTO v_assignment_id ${found} SELECT e.legal_entity_id, e.problem INTO legal_entity_id, problem FROM ${helper}_of( p_tenant_id, v_assignment_id, p_legal_entity_id) AS e; END;`,
+    );
+  });
+
   it.each(PARTS)("lets nothing $inner reaches ask who is signed in", (part) => {
     const bodies = newestFunctionBodies();
     expect(bodies.has(part.inner)).toBe(true);
