@@ -7,6 +7,7 @@ import type { ReactNode, SubmitEvent } from "react";
 import { ProblemSummary, focusSoon } from "./books-form";
 import { reasonProblem } from "./books-words";
 import { TextField } from "./text-field";
+import { useFocusBack } from "./use-focus-back";
 
 import type { ShownProblem } from "./books-form";
 import type { Sending } from "./use-change";
@@ -51,23 +52,10 @@ export function ChangeForm<Change>({
 }) {
   const titleId = useId();
   const summary = useRef<HTMLDivElement>(null);
-  const submitButton = useRef<HTMLButtonElement>(null);
-  const wasPending = useRef(false);
+  const submitButton = useFocusBack(pending);
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
   const reasonId = `${id}-reason`;
-
-  useEffect(() => {
-    if (
-      wasPending.current &&
-      !pending &&
-      document.activeElement === document.body
-    ) {
-      submitButton.current?.focus();
-    }
-
-    wasPending.current = pending;
-  }, [pending]);
 
   const now = [
     ...given,

@@ -331,6 +331,18 @@ describe("AL-3702: where a legal entity's books are kept", () => {
     expect(view.queryByRole("alert")).toBeNull();
   });
 
+  it("asks how later changes reach the books only for books in Asym", async () => {
+    const later = { name: "When something changes later" };
+    const without = await section();
+    expect(without.getByText("Not managed in Asym")).toBeTruthy();
+    expect(within(document.body).queryByRole("region", later)).toBeNull();
+    cleanup();
+    client.clear();
+    answers.books = json(found({ preparations: [prepared] }));
+    await section();
+    expect(within(document.body).getByRole("region", later)).toBeTruthy();
+  });
+
   it("says before the preparation what the entity can't do afterwards", async () => {
     const view = await section();
     click(view, "Prepare books in Asym");

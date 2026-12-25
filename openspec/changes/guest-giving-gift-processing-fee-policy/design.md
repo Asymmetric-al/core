@@ -4,33 +4,53 @@
 
 Guest Giving checkout hardcoded Stripe card rates (`2.9% + 30¢`) and could post
 a client-grossed total as `amount`. The UI owned fee policy while Gift intake
-already owned saga creation. Two adapters (checkout + Gift intake) quoting
+already created the gift. Two adapters (checkout + Gift intake) quoting
 different numbers is the deletion-test signal: rates belong behind one Core
 **module** whose **interface** is the test surface.
 
 Tenant processor-cost attribution ([ADR-0060](../../../docs/adr/0060-processor-cost-attribution-policy.md))
 is a different concern. This change is the donor cover-fees opt-in.
 
+## Amendment, 25 December 2026
+
+The first version reached `develop` in #1331 on 22 September 2026. #2681 then
+replaced the intake under it. These parts are gone, so this change no longer
+requires them:
+
+- **The dollar `amount` with optional `cover_fees` and `payment_method`.** The
+  intake takes `lines` in cents and requires `coverFees` and `paymentMethod`
+  (`packages/api/src/donate/guest/intake-handler.ts`). No supported client leaves
+  them out.
+- **The stored quote that a retry read.** `begin_donation_saga`, the fee-aware
+  claim and the other saga functions were dropped by
+  `20261201030000_wp8b_contract.sql`. No code under `apps/` or `packages/*/src`
+  reads or writes `donation_saga_outbox.fee_extras`. The column stays, and the
+  same migration froze the old saga rows as history.
+- **The staff write path `POST /api/donations`.** Only `GET` is left.
+
+The first version is in this file's Git history. The contract section it used,
+`5170e83fc2e201e1c064`, stays in `openspec/contracts/donation-lifecycle.md`
+because an archived change cites it. It has no force without a current reference.
+
 ## Goals
 
 - One Core Gift processing-fee policy module in integer cents.
-- Checkout stays a thin **adapter**: dollars in/out, no rates, no rounding.
-- `POST /api/donate` `amount` is the donor-entered gift. Gift intake recomputes
-  charged cents and never trusts a client total.
-- First-shot PaymentIntent metadata may carry the quote without overriding
-  claim identity (`donation_id` last).
+- Checkout stays a thin **adapter**: no rates, no rounding of a fee.
+- The gift lines of `POST /api/donate` are the donor-entered gift. Gift intake
+  computes charged cents and never trusts a client total.
+- PaymentIntent metadata carries the gift, the cover choice and the cover amount,
+  and cannot override which gift or payment request it belongs to.
 - Copy talks about estimated processing costs, never “100% reaches the field.”
 
 ## Non-goals
 
-- Rewrite the ~2000-line checkout client, operation-shell, or contribution
-  command.
-- Enable live ACH or wallet Stripe confirm.
-- Flip the cover-fees default (stays `false`).
+- Enable live ACH or wallet gifts.
+- Turn cover-fees on for a donor who did not choose it.
 - Tenant fee-config matrix or a new database column.
-- Change `begin_donation_saga` `p_amount` meaning (still charged cents).
-- Apply cover-fees on staff `POST /api/donations`.
-- Recurring installment recompute (checkout still coerces monthly to one-time).
+- Apply cover-fees to gifts that staff enter.
+- Specify monthly gifts. `add-recurring-giving` owns them. Their intake
+  (`packages/api/src/donate/guest/recurring-intake-handler.ts`) calls the same
+  quote for a card.
 - Bump the repo Stripe API version pin.
 - Reopen ADR-0060.
 
@@ -44,10 +64,10 @@ Public **interface**:
 - `quoteGiftProcessingFee({ giftAmountCents, coverFees, paymentMethod })`
 
 Checkout (`checkout-client.tsx`) and Gift intake
-(`donate/guest/intake-handler.ts`) are the two **adapters**. One adapter would
-be a hypothetical seam; two make it real. The database command that records the
-gift writes the PaymentIntent's fee metadata from the intake lines, so this
-module has no metadata helper.
+(`donate/guest/intake-handler.ts`) are the two **adapters** for a one-time gift.
+One adapter would be a hypothetical seam; two make it real. The database command
+that records the gift writes the PaymentIntent's fee metadata from the intake
+lines, so this module has no metadata helper.
 
 ### Schedules
 
@@ -59,86 +79,73 @@ module has no metadata helper.
 
 ### POST contract
 
-New checkout posts gift `100` + `cover_fees: true`. Older clients that posted
-grossed `amount: 103.30` with no flags still charge `10330` as the gift because
-`cover_fees` defaults to false. Mixing `103.30` + `cover_fees: true` would
-double-gross-up; tests lock gift `100`.
+Checkout posts `lines` with `amountCents`, `coverFees` and
+`paymentMethod: "card"`. Gift intake adds up the lines, quotes the cover amount
+when `coverFees` is true, and passes it to `begin_line_gift` as `p_fee_cover`. A
+total or a fee in the body is ignored. A body without `coverFees` or
+`paymentMethod`, or with a method other than `card`, gets `400`.
 
-### PaymentIntent extras vs recovery
+The donor's choice starts from the checkout link (`coverFees=1`) and is off
+without it. That is a starting state on the page, not a default of the request.
 
-Quote fields go on first-shot PaymentIntent metadata and on
-`donation_saga_outbox.fee_extras`. Recovery and batch processors load stored
-extras before PaymentIntent create. A lookup or parse failure must fail closed.
-An empty stored `{}` (GraphQL or legacy begin without a Gift quote) still omits
-`payment_method_types`. HTTP donate replay with matching charged cents treats
-that empty/legacy default as absent, not as a colliding quote. It passes the
-stored absence to the saga and leaves stored extras empty, preserving the
-original fee metadata and payment-method parameters. Empty extras do not
-prove that no provider request occurred: a PaymentIntent may have succeeded
-before its database completion write failed. This replay-safety correction
-supersedes the earlier instruction to fill legacy extras. A stored full quote
-that differs from the current extras still `409`s. HTTP replay compares stored
-extras under a database row lock before claiming, so a quote hydrated by an
-older in-flight request is also checked without consuming a recovery attempt.
-A database trigger freezes fee extras, including absence, once processing has
-begun and prevents replacing an existing quote. Replays never persist caller extras.
-Recovery and batch first-shot
-PaymentIntents MAY omit extras only for that empty/legacy `{}`; newly quoted
-Guest Giving rows keep stored extras including `payment_method` because
-`p_amount` does not preserve method. Documented in the donation-saga-outbox
-runbook.
+### Stored gift and payment request
+
+`begin_line_gift` stores the gift lines, a separate fee-cover line when the cover
+amount is above zero, and one payment request. The request holds the charged
+amount and the metadata `gift_amount_cents`, `cover_fees`, `cover_amount_cents`
+and `payment_method`, taken from the stored lines, next to the ids of the gift
+and the request. No client value reaches those ids.
+
+### Retries
+
+The database keeps a payment request as it was created: its amount, parameters
+and provider idempotency key cannot change. A resend uses that request, so a
+retry cannot carry a different quote.
+
+A donor's retry posts the same key. The command compares the whole request,
+cover amount included, with the stored one. The same request answers with the
+same gift; a different one gets `409` (`idempotency_key_reused`).
 
 ### Staff path
 
-`packages/api/src/donations/index.ts` already sends charged cents. Cover-fees
-is Guest Giving Gift intake only.
+Cover-fees is a donor choice at checkout. No staff code calls the quote.
 
 ## Risks
 
-- Old clients that already grossed `amount` keep charging that figure as the
-  gift. That is the compatibility contract, not a bug.
-- ACH/wallet quotes can appear on the payment step while live confirm stays
-  blocked. Tests lock the reject-before-POST behavior.
 - Estimated fee ≠ Stripe settlement. Copy must stay “estimated.”
-- Never hydrate an empty legacy quote during HTTP donate replay. The provider
-  may have seen the original request even if Core still needs to complete it.
-  Newly quoted gifts persist their quote atomically at intake; a later replay
-  cannot replace a stored full quote. Caller-actor metadata is a separate
-  pre-existing recovery limitation: the outbox does not retain the first
-  provider actor, so a worker retry can still change `metadata.user_id`. This
-  fee repair does not reconstruct that identity or prove actor-independent
-  recovery. See the operational guide for the bounded verification claim.
+- If the published rates in Core change between a donor's first try and a retry
+  with the same key, the recomputed cover amount differs and the retry gets
+  `409`. The stored gift and its payment request stay as they were.
+
+## Open points
+
+These need an owner's decision. This amendment does not settle them.
+
+1. **Checkout's wording.** ADR-0118 says copy must describe estimated processing
+   costs and must not claim that 100% of the gift reaches the field. The checkout
+   label reads “Add the card fee so the full amount reaches the ministry”
+   (`COVER_FEE_LABEL` in `checkout-client.tsx`). Either the label or the rule has
+   to change. The requirement keeps ADR-0118's rule.
+2. **Rounding.** ADR-0118 fixes only the $100 card example (10330 cents). The
+   formula above is what the code does.
+3. **The cover amount when the donor has not opted in.** The quote returns what
+   the donor would add. No accepted text says so.
+4. **Zero and negative gifts.** The quote refuses them. No accepted text says so
+   for the quote.
+5. **The error contract.** Refusals throw `GiftProcessingFeePolicyError`. No
+   accepted text names it.
+6. **Cover amount and estimate.** Whether the applied cover must equal the
+   reported estimate is not decided.
+
+Points 2 to 6 come from the oracle review recorded on #2988. The limits are in
+`packages/api/tests/oracles/gift-fee-quote.oracle.md`.
 
 ## Verification
 
-- Unit tests at the Core **interface**, schema defaults, Gift intake `p_amount`,
-  saga metadata merge, checkout adapter POST body, and cover-fees UI.
-- `bun run openspec:validate`.
-
-### Preview validation prerequisite
-
-The exact-head admin preview failed before compilation because Vercel's build
-image used Bun 1.3.14 against the Bun 1.4.0 frozen lockfile. Pin only installation
-in the three app Vercel configs with `bunx bun@1.4.0 install`; keep Node Functions,
-app build commands, deployment targeting, and the frozen lockfile unchanged.
-
-### Migration rollout
-
-Apply `20261001053404_preserve_donation_saga_fee_replay.sql` before deploying
-HTTP replay code that calls the fee-aware claim RPC. The new RPC is invoker-only
-and service-role-only; existing claim/recovery RPCs and RLS remain unchanged.
-Older in-flight writers cannot change a quote after processing has started.
-Application rollback can retain the protective trigger; database rollback
-requires pausing donation processors first. The required migration CI job runs
-the rollback-only SQL proof after the ordinary seed.
-
-### Hosted smoke identity
-
-Preview smoke exposed production-bound datasource/provider settings and a QA
-identity that could not sign into the isolated test project. Preview-only
-configuration now uses the dedicated development datasource and test-mode
-provider keys. Use separate preview CI credentials for a test identity with
-legitimate scoped surface access and donor/missionary fixture records. Restore
-the committed membership lookup RPC in that test datasource; do not weaken
-application authorization to satisfy smoke. Existing QA credentials remain the
-workflow fallback.
+- `packages/api/tests/unit/donate-fee-policy.test.ts` and the `gift-fee-quote`
+  oracle cover the quote.
+- `tests/unit/packages/api/donate/guest-intake-handler.test.ts` covers the
+  intake: a $100 card gift gives `p_fee_cover: 330`, client totals are ignored,
+  no cover gives zero, and `ach` and `wallet` are refused before any call.
+- `tests/unit/apps/donor/checkout-client.test.tsx` covers what checkout posts.
+- `bun run openspec:validate` and `bun run verify:openspec-deltas`.

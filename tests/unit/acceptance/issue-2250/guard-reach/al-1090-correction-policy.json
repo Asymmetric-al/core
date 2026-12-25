@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "AL-1090: the two accounting policy commands build the correction rules from a closed list of causes and answers, ask whether the organization's books take them, and show real months through postgres-owned private invokers. Every later command that books a correction asks the one evaluation which date it gets. Each answers for the entered organization and writes nothing."
+  ],
+  "entries": [
+    "private.accounting_policy_books_problem(uuid,uuid,text,jsonb) EXECUTE",
+    "private.correction_answer(uuid,uuid,jsonb,text,text,date,date,date,text,text,tenant_guard.command_context) EXECUTE",
+    "private.correction_causes() EXECUTE",
+    "private.correction_policy_evaluation(uuid,uuid,text,text,date,date,date,bigint,text,text,tenant_guard.command_context) EXECUTE",
+    "private.correction_preview(uuid,uuid,jsonb,jsonb) EXECUTE"
+  ]
+}

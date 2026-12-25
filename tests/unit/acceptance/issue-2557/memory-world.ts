@@ -100,6 +100,8 @@ interface Row extends PlannedImport {
   readonly not_written_count: number;
   readonly confirmed_by: string | null;
   readonly acting_profile_id: string | null;
+  readonly acting_assignment_id: string | null;
+  readonly importing_stopped: string | null;
 }
 
 interface Stored extends Reviewed {
@@ -218,6 +220,7 @@ export function memoryWorld(
       checking_revision: revision,
       checking_operation_id: operation,
       checking_profile_id: actorId,
+      checking_assignment_id: staff.get(tenant)?.assignmentId ?? null,
       checking_started_at: new Date().toISOString(),
       checking_stopped: null,
       revision: row.revision + 1,
@@ -344,6 +347,7 @@ export function memoryWorld(
       confirmed_at: new Date().toISOString(),
       confirmed_by: tenant,
       acting_profile_id: actorId,
+      acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
     });
 
     const added = await workflows.create({
@@ -374,6 +378,34 @@ export function memoryWorld(
     );
   };
 
+  const AUTHORITY_LOST: Answer = { data: { outcome: "authority_lost" } };
+
+  const isProved = (assignmentId: string | null) =>
+    assignmentId !== null && members.has(assignmentId);
+
+  const mayCheck = (stored: Stored) => {
+    if (isProved(stored.row.checking_assignment_id)) {
+      return true;
+    }
+
+    stored.row = { ...stored.row, checking_stopped: "authority_lost" };
+
+    return false;
+  };
+
+  const mayImport = (stored: Stored) => {
+    if (
+      stored.row.importing_stopped === null &&
+      isProved(stored.row.acting_assignment_id)
+    ) {
+      return true;
+    }
+
+    stored.row = { ...stored.row, importing_stopped: "authority_lost" };
+
+    return false;
+  };
+
   const planWork = async (
     name: string,
     args: Arguments,
@@ -388,6 +420,10 @@ export function memoryWorld(
     if (name === "read_import_plan_job" || name === "stop_import_plan") {
       if (!isChecked(stored, context)) {
         return { data: { outcome: "replaced" } };
+      }
+
+      if (!mayCheck(stored)) {
+        return AUTHORITY_LOST;
       }
 
       if (name === "stop_import_plan") {
@@ -416,6 +452,10 @@ export function memoryWorld(
 
     if (!isChecked(stored, context)) {
       return { data: { outcome: "replaced" } };
+    }
+
+    if (!mayCheck(stored)) {
+      return AUTHORITY_LOST;
     }
 
     if (name !== "finish_import_plan") {
@@ -520,6 +560,10 @@ export function memoryWorld(
     const { row, plans, outcomes } = stored;
 
     if (name === "read_import_job") {
+      if (!mayImport(stored)) {
+        return AUTHORITY_LOST;
+      }
+
       return {
         data: {
           outcome: "found",
@@ -540,6 +584,12 @@ export function memoryWorld(
 
     if (call.context.actorId !== row.acting_profile_id) {
       return { data: { outcome: "replaced" } };
+    }
+
+    const isLost = !mayImport(stored);
+
+    if (isLost && name === "read_import_chunk") {
+      return AUTHORITY_LOST;
     }
 
     const size = lease.chunk_size ?? 0;
@@ -576,7 +626,10 @@ export function memoryWorld(
     }
 
     for (const outcome of held.p_outcomes) {
-      if (!outcomes.has(outcome.row_number)) {
+      if (
+        !outcomes.has(outcome.row_number) &&
+        (!isLost || outcome.outcome === "added")
+      ) {
         outcomes.set(outcome.row_number, outcome);
       }
     }
@@ -593,13 +646,20 @@ export function memoryWorld(
     const done =
       written === row.new_count && waiting === 0 ? "done" : "needs_attention";
 
+    const isFinished = outcomes.size === row.new_count;
+
     stored.row = {
-      ...row,
+      ...stored.row,
       revision: row.revision + 1,
       written_count: written,
       not_written_count: outcomes.size - written,
-      status: outcomes.size === row.new_count ? done : "importing",
+      status: isFinished ? done : "importing",
+      importing_stopped: isFinished ? null : stored.row.importing_stopped,
     };
+
+    if (isLost && !isFinished) {
+      return AUTHORITY_LOST;
+    }
 
     return {
       data: {
@@ -737,6 +797,8 @@ export function memoryWorld(
           confirmed_at: null,
           confirmed_by: null,
           acting_profile_id: null,
+          acting_assignment_id: null,
+          importing_stopped: null,
         },
         mappings: [],
         plans: new Map(),
@@ -842,6 +904,10 @@ export function memoryWorld(
         tenant,
         userId: colleague.userId,
       });
+      await Promise.resolve();
+    },
+    endAssignment: async (tenant) => {
+      members.delete(staff.get(tenant)?.assignmentId ?? "");
       await Promise.resolve();
     },
     heldRows: async (importId) =>

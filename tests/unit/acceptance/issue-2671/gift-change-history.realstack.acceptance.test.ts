@@ -16,6 +16,8 @@ import {
   readStagedGift,
   readText,
 } from "../issue-2681/postgres-result";
+import { loadStaffPostedContributionRows } from "../../../../packages/api/src/admin/contribution-shared/posted-rows";
+import { buildSharedContributionRowFields } from "../../../../packages/api/src/admin/contribution-shared/row-contract";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -711,6 +713,298 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(JSON.stringify(history)).not.toMatch(/re_|du_|pi_/u);
       }));
+
+    const refundLabelOf = async (w: Awaited<ReturnType<typeof world>>) => {
+      const rows = await loadStaffPostedContributionRows(
+        async (args) => {
+          const answer = await asCaller(
+            db,
+            w.finance,
+            "select * from public.staff_posted_contribution_rows($1,$2)",
+            [args.p_tenant_id, args.p_donation_ids],
+          );
+
+          return {
+            data: answer.rows,
+            error: answer.ok ? null : { message: answer.message },
+          };
+        },
+        w.A.tenant,
+        [w.gift.donationId],
+      );
+
+      const posted = rows.get(w.gift.donationId);
+
+      const charge = readRow(
+        (
+          await db.query(
+            "select amount::int, refund_amount::int refunded from public.donations where id=$1",
+            [w.gift.donationId],
+          )
+        ).rows[0],
+      );
+
+      const left = (posted?.lines ?? []).reduce(
+        (sum, line) => sum + line.amount,
+        0,
+      );
+
+      const row = buildSharedContributionRowFields({
+        donation: {
+          id: w.gift.donationId,
+          donor_id: null,
+          missionary_id: null,
+          fund_id: null,
+          amount: left,
+          currency: "usd",
+          status: "completed",
+          gift_date: "2026-01-01",
+          refund_amount: readInteger(charge.refunded),
+          refunded_at: null,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          is_recurring: false,
+          recurring_interval: null,
+          pledge_id: null,
+          intake_format: "line_based",
+        },
+        donor: null,
+        profile: null,
+        fund: null,
+        missionary: null,
+        stagedGift: null,
+        isPosted: true,
+        refundBasis: {
+          originalAmountCents: readInteger(charge.amount),
+          correctionCents: posted?.correctionCents,
+        },
+      });
+
+      expect(readInteger(charge.amount)).toBe(10_000);
+
+      return {
+        left,
+        refundState: row.refundState,
+        paymentStatus: row.paymentStatus,
+      };
+    };
+
+    const voidOfToday = async (w: Awaited<ReturnType<typeof world>>) => {
+      const change = randomUUID();
+
+      const voided = await db.query(
+        `insert into public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,
+           entry_kind,amount_delta_cents,source_key,actor_user_id,actor_assignment_id,entry_reason)
+         select $1,$2,v.posted_gift_line_id,$3,'usd','void',-v.effective_amount_cents,
+                $4::text||':'||v.posted_gift_line_id,$5,$6,'Void'
+           from private.posted_gift_current_lines v
+          where v.tenant_id=$1 and v.posted_gift_id=$2 and v.effective_amount_cents<>0`,
+        [
+          w.A.tenant,
+          w.gift.id,
+          w.A.entity,
+          change,
+          w.finance.user,
+          w.finance.assignment,
+        ],
+      );
+
+      expect(voided.rowCount).toBe(2);
+      await db.query(
+        `insert into public.posted_gift_successors(id,tenant_id,posted_gift_id,revision,command_id,command_digest,
+           action,reason,actor_user_id,actor_assignment_id)
+         values($1,$2,$3,1,gen_random_uuid(),sha256('void'),'imported_void','Void',$4,$5)`,
+        [change, w.A.tenant, w.gift.id, w.finance.user, w.finance.assignment],
+      );
+    };
+
+    const olderChange = async (
+      w: Awaited<ReturnType<typeof world>>,
+      action: string,
+      cents: number,
+    ) => {
+      await db.query(
+        "alter table public.posted_gift_entries drop constraint if exists posted_gift_entries_line_required",
+      );
+
+      const change = readRowId(
+        (
+          await db.query(
+            `insert into public.posted_gift_successors(tenant_id,posted_gift_id,revision,command_id,command_digest,
+               action,reason,actor_user_id,actor_assignment_id)
+             values($1,$2,1,gen_random_uuid(),sha256('older'),$3,'Older change',$4,$5) returning id`,
+            [
+              w.A.tenant,
+              w.gift.id,
+              action,
+              w.finance.user,
+              w.finance.assignment,
+            ],
+          )
+        ).rows[0],
+      );
+
+      await db.query(
+        `insert into public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,
+           amount_delta_cents,source_key,actor_user_id,actor_assignment_id,entry_reason)
+         values($1,$2,$3,'usd','correction_delta',$4,$5,$6,$7,'Older change')`,
+        [
+          w.A.tenant,
+          w.gift.id,
+          w.A.entity,
+          cents,
+          change,
+          w.finance.user,
+          w.finance.assignment,
+        ],
+      );
+    };
+
+    it.each([
+      {
+        name: "lowered to 80.00 and refunded 80.00 (red on develop: Reversed and Partially refunded)",
+        corrected: 8000,
+        refund: 8000,
+        dispute: null,
+        shown: { left: 0, refundState: "refunded", paymentStatus: "refunded" },
+      },
+      {
+        name: "raised to 120.00 and refunded 100.00 (red on develop: Refunded, with 20.00 left)",
+        corrected: 12_000,
+        refund: 10_000,
+        dispute: null,
+        shown: {
+          left: 2000,
+          refundState: "partial_refund",
+          paymentStatus: "completed",
+        },
+      },
+      {
+        name: "lowered to 80.00, refunded 50.00, with the rest lost in a dispute",
+        corrected: 8000,
+        refund: 5000,
+        dispute: 3000,
+        shown: {
+          left: 0,
+          refundState: "partial_refund",
+          paymentStatus: "reversed",
+        },
+      },
+    ])(
+      "FR-144: judges a refund by the corrected amount: a gift of 100.00 $name",
+      ({ corrected, refund, dispute, shown }) =>
+        inTx(db, async () => {
+          const w = await world();
+          await correct(
+            w.finance,
+            w.gift.id,
+            "amount_correction",
+            { amountCents: corrected },
+            "The bank showed another amount",
+          );
+          await provider(
+            w.gift,
+            "refund",
+            providerId("re"),
+            "succeeded",
+            refund,
+          );
+
+          if (dispute !== null) {
+            await provider(
+              w.gift,
+              "dispute",
+              providerId("du"),
+              "lost",
+              dispute,
+            );
+          }
+
+          await expect(refundLabelOf(w)).resolves.toEqual(shown);
+        }),
+    );
+
+    const older =
+      (action: string, cents: number) =>
+      async (w: Awaited<ReturnType<typeof world>>) => {
+        await olderChange(w, action, cents);
+      };
+
+    const correctedTo =
+      (amountCents: number) => async (w: Awaited<ReturnType<typeof world>>) => {
+        await correct(
+          w.finance,
+          w.gift.id,
+          "amount_correction",
+          { amountCents },
+          "The bank showed another amount",
+        );
+      };
+
+    const refunded =
+      (cents: number) => async (w: Awaited<ReturnType<typeof world>>) => {
+        await provider(w.gift, "refund", providerId("re"), "succeeded", cents);
+      };
+
+    it.each([
+      {
+        name: "raised to 150.00 for the whole gift, then lowered to 130.00 on its lines, and refunded 90.00",
+        steps: [
+          older("amount_correction", 5000),
+          correctedTo(13_000),
+          refunded(9000),
+        ],
+        shown: {
+          left: 4000,
+          refundState: "partial_refund",
+          paymentStatus: "completed",
+        },
+      },
+      {
+        name: "lowered to 80.00 for the whole gift and refunded 80.00",
+        steps: [older("amount_correction", -2000), refunded(8000)],
+        shown: { left: 0, refundState: "refunded", paymentStatus: "refunded" },
+      },
+      {
+        name: "with two lines lowered to 80.00 for the whole gift and refunded 60.00",
+        steps: [older("amount_correction", -2000), refunded(6000)],
+        shown: {
+          left: 2000,
+          refundState: "partial_refund",
+          paymentStatus: "completed",
+        },
+      },
+      {
+        name: "refunded 30.00 and then voided line by line, as a void is stored today",
+        steps: [refunded(3000), voidOfToday],
+        shown: {
+          left: 0,
+          refundState: "partial_refund",
+          paymentStatus: "reversed",
+        },
+      },
+      {
+        name: "refunded 30.00 and then voided, which is no correction of its amount",
+        steps: [refunded(3000), older("imported_void", -7000)],
+        shown: {
+          left: 0,
+          refundState: "partial_refund",
+          paymentStatus: "reversed",
+        },
+      },
+    ])(
+      "FR-144: counts an older change that names no gift line once, and no void: a gift of 100.00 $name",
+      ({ steps, shown }) =>
+        inTx(db, async () => {
+          const w = await world([6001, 3999]);
+
+          for (const step of steps) {
+            await step(w);
+          }
+
+          await expect(refundLabelOf(w)).resolves.toEqual(shown);
+        }),
+    );
 
     it("keeps the order money moved in when a provider event began before the correction it waited for", () =>
       inTx(db, async () => {

@@ -3,6 +3,15 @@ import type { WorkflowJob, WorkflowStep } from "./workflow-yaml";
 
 export const LOCAL_SUPABASE_WORKFLOW = ".github/workflows/local-supabase.yml";
 
+export const MAIL_GATE = "local-supabase-auth-mail-b";
+
+export const MAIL_GATE_NEEDS = [
+  "local-supabase-auth-mail-b-1",
+  "local-supabase-auth-mail-b-2",
+];
+
+export const MAIL_JOBS = ["local-supabase-auth-mail-a", ...MAIL_GATE_NEEDS];
+
 export const SETUP_READY = `\${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}`;
 
 export const SETUP_AND_BROWSER_READY = `\${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}`;

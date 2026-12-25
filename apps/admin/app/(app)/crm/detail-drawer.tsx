@@ -9,6 +9,7 @@ import {
   useAdminCrmRecordDetail,
   useCreateLinkedCrmNote,
 } from "@asym/database/hooks";
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import {
   crmRecordAvatarTransitionName,
   crmRecordTitleTransitionName,
@@ -66,7 +67,6 @@ import {
   crmLoadErrorMessage,
   crmRecordOwner,
   formatCrmDate,
-  formatCrmGiftDay,
   formatCrmMoneyCents,
   crmRecordTypeLabel,
 } from "./crm-display";
@@ -274,7 +274,7 @@ function DetailDrawerIdentity({
   detail: CrmDonorDetailResponse | undefined;
   display: string;
 }) {
-  const lastGift = formatCrmGiftDay(
+  const lastGift = formatGiftDay(
     detail ? detail.support.lastGiftAt : contact.lastGiftAt,
   );
 

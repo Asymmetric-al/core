@@ -266,6 +266,29 @@ describe("admin/contribution-shared/row-contract", () => {
     },
   );
 
+  it.each([
+    [0, 8000, -2000, "refunded", "refunded"],
+    [2000, 10_000, 2000, "partial_refund", "completed"],
+    [0, 5000, -2000, "partial_refund", "reversed"],
+    [0, 10_000, undefined, "refunded", "refunded"],
+  ] as const)(
+    "FR-144: judges the refund of a posted gift of 10,000 by its corrected amount: %i left, %i refunded, corrected by %s",
+    (amount, refunded, correctionCents, refundState, paymentStatus) => {
+      const row = buildSharedContributionRowFields({
+        donation: makeDonation({ amount, refund_amount: refunded }),
+        donor: null,
+        profile: null,
+        fund: null,
+        missionary: null,
+        stagedGift: null,
+        isPosted: true,
+        refundBasis: { originalAmountCents: 10_000, correctionCents },
+      });
+
+      expect(row).toMatchObject({ refundState, paymentStatus });
+    },
+  );
+
   it("derives correction state from correction record statuses", () => {
     const base = {
       donation: makeDonation(),

@@ -721,6 +721,89 @@ describe.skipIf(!ADMIN_URL)(
         await expect(summary()).resolves.toMatchObject({ state: "failed" });
       }));
 
+    it("FR-146: marks the run of an invitation that was revoked or had expired before its email was made, and of no other (red on develop: it said processing for good, with nothing to tell it apart)", () =>
+      tx(async (i) => {
+        await sender(i);
+        const queued = await opened(i, randomUUID());
+        const dispatchId = readText(queued.dispatch_id);
+        const invitationId = readText(queued.invitation_id);
+
+        const summary = async () => {
+          const answer = await runAs(
+            db,
+            "authenticated",
+            i.adminA,
+            "select state, last_error_code from public.admin_workflow_run_summaries() where dispatch_request_id=$1",
+            {
+              tenant: i.tenantA,
+              headers: { "x-asym-assignment": i.mAdminA },
+              params: [dispatchId],
+            },
+          );
+
+          return readRequiredRow(answer.rows[0]);
+        };
+
+        const revoke =
+          "update public.membership_invitations set status='revoked', revoked_at=now() where id=$1";
+
+        const expire =
+          "update public.membership_invitations set created_at=now()-interval '9 days', expires_at=now()-interval '1 second' where id=$1";
+
+        const change = async (sql: string, id: string) => {
+          expect((await db.query(sql, [id])).rowCount, sql).toBe(1);
+        };
+
+        const running = { state: "processing", last_error_code: null };
+
+        const closed = {
+          state: "processing",
+          last_error_code: "invitation_closed_before_email",
+        };
+
+        await db.query("savepoint queued");
+        await change(revoke, invitationId);
+        await expect(
+          summary(),
+          "a request that was not handed over yet keeps its own state",
+        ).resolves.toEqual({ state: "dispatching", last_error_code: null });
+        await db.query("rollback to savepoint queued");
+
+        await change(
+          "update public.workflow_dispatch_requests set status='dispatched', dispatched_at=now() where id=$1",
+          dispatchId,
+        );
+        await expect(summary()).resolves.toEqual(running);
+
+        for (const close of [revoke, expire]) {
+          await db.query("savepoint open_invitation");
+          await change(close, invitationId);
+          await expect(summary(), close).resolves.toEqual(closed);
+          await change(
+            "update public.workflow_dispatch_requests set last_error_code='invitation_sender_unready' where id=$1",
+            dispatchId,
+          );
+          await expect(
+            summary(),
+            "a failure the worker recorded stays the answer",
+          ).resolves.toEqual({
+            state: "failed",
+            last_error_code: "invitation_sender_unready",
+          });
+          await db.query("rollback to savepoint open_invitation");
+        }
+
+        await change(
+          "update public.membership_invitations set minted_at=now(), verifier_digest_version=1, verifier_digest=decode(repeat('ab',32),'hex') where id=$1",
+          invitationId,
+        );
+        await change(revoke, invitationId);
+        await expect(
+          summary(),
+          "an invitation whose link was made may still be on its way",
+        ).resolves.toEqual(running);
+      }));
+
     it("lists only bounded delivery outcomes from the matching tenant, invitation and dispatch", () =>
       tx(async (i) => {
         await sender(i);

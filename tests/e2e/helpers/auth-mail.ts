@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { Client } from "pg";
 import { z } from "zod";
 
@@ -322,6 +322,22 @@ export async function findUserIdByEmail(
  */
 export async function waitForHydratedForm(page: Page) {
   await page.waitForLoadState("networkidle");
+}
+
+export async function waitForHydratedControl(control: Locator) {
+  await expect(control).toBeVisible();
+  await expect
+    .poll(() =>
+      control.evaluate((element) =>
+        Object.keys(element).some((key) => key.startsWith("__reactFiber$")),
+      ),
+    )
+    .toBe(true);
+}
+
+export async function waitForEditableField(field: Locator) {
+  await expect(field).toBeEditable();
+  await waitForHydratedControl(field);
 }
 
 /**

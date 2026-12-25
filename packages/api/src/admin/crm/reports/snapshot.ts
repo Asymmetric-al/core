@@ -11,6 +11,9 @@ export const CRM_REPORT_DONATION_LIMIT = 50_000;
 export const CRM_REPORT_TOO_LARGE_MESSAGE =
   "This period holds too much giving to add up at once. Choose a shorter period.";
 
+const TOO_MANY_GIFTS_MESSAGE =
+  "There are too many gifts to add up right now. Try again in a few minutes.";
+
 const STATEMENT_TIMEOUT = "57014";
 
 const amountSchema = z.object({
@@ -101,7 +104,9 @@ export async function readStaffReportSnapshot(input: {
   if (error?.code === STATEMENT_TIMEOUT) {
     throw new ApiHttpError(
       422,
-      CRM_REPORT_TOO_LARGE_MESSAGE,
+      input.purpose === "members"
+        ? TOO_MANY_GIFTS_MESSAGE
+        : CRM_REPORT_TOO_LARGE_MESSAGE,
       undefined,
       undefined,
       { cause: error },

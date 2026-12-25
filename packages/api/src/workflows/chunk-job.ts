@@ -56,6 +56,10 @@ export interface ChunkWork extends ChunkRef, ChunkRequestRef, ChunkLimits {
   renew: () => Promise<string>;
 }
 
+export type ChunkPart<Reason extends string> =
+  | { result: JsonObject; hasNext: boolean }
+  | { stopped: Reason; actorId?: string };
+
 export interface ChunkJob<Reason extends string = string> {
   subjectType: string;
   mismatchReason?: Reason;
@@ -67,9 +71,7 @@ export interface ChunkJob<Reason extends string = string> {
     ref: ChunkRef & ChunkRequestRef,
     client: ChunkJobClient,
   ) => Promise<ChunkBoundary<Reason>>;
-  processChunk: (
-    work: ChunkWork,
-  ) => Promise<{ result: JsonObject; hasNext: boolean }>;
+  processChunk: (work: ChunkWork) => Promise<ChunkPart<Reason>>;
 }
 
 export interface ChunkJobDeps<Reason extends string = string> {
@@ -186,6 +188,20 @@ async function dispatchNext<Reason extends string>(
   return outcome;
 }
 
+async function stop<Reason extends string>(
+  client: ChunkJobClient,
+  ref: ChunkRequestRef,
+  heldToken: number | undefined,
+  reason: Reason,
+  actorId: string | undefined,
+): Promise<ChunkOutcome<Reason>> {
+  await stopChunk(client, ref, heldToken);
+
+  return actorId === undefined
+    ? { outcome: "stopped", reason }
+    : { outcome: "stopped", reason, actorId };
+}
+
 async function runChunk<Reason extends string>(
   deps: ChunkJobDeps<Reason>,
   job: ChunkJob<Reason>,
@@ -207,13 +223,9 @@ async function runChunk<Reason extends string>(
   }
 
   if (!boundary.proceed) {
-    await stopChunk(client, ref, heldToken);
-
     const { reason, actorId } = boundary;
 
-    return actorId === undefined
-      ? { outcome: "stopped", reason }
-      : { outcome: "stopped", reason, actorId };
+    return await stop(client, ref, heldToken, reason, actorId);
   }
 
   const limits = await job.limits(ref, client);
@@ -252,7 +264,7 @@ async function runChunk<Reason extends string>(
   const chunkSize = claim.chunkSize ?? limits.chunkSize;
 
   try {
-    const { result, hasNext } = await job.processChunk({
+    const part = await job.processChunk({
       ...ref,
       leaseSeconds: limits.leaseSeconds,
       chunkSize,
@@ -263,10 +275,14 @@ async function runChunk<Reason extends string>(
         await renewChunk(client, ref, fencingToken, limits.leaseSeconds),
     });
 
+    if ("stopped" in part) {
+      return await stop(client, ref, fencingToken, part.stopped, part.actorId);
+    }
+
     const completion = await completeChunk(client, ref, {
       fencingToken,
-      result,
-      hasNext,
+      result: part.result,
+      hasNext: part.hasNext,
     });
 
     return {

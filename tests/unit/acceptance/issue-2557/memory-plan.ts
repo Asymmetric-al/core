@@ -122,6 +122,7 @@ export const NO_CHECK = {
   checking_revision: null,
   checking_operation_id: null,
   checking_profile_id: null,
+  checking_assignment_id: null,
   checking_started_at: null,
   checking_stopped: null,
 };
@@ -141,6 +142,7 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly checking_revision: number | null;
   readonly checking_operation_id: string | null;
   readonly checking_profile_id: string | null;
+  readonly checking_assignment_id: string | null;
   readonly checking_started_at: string | null;
   readonly checking_stopped: string | null;
 }

@@ -114,7 +114,7 @@ const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
 
 export async function usable<Answer>(
   work: ActingWork,
-  answer: Answer | "lease_lost" | "refused" | "replaced",
+  answer: Answer | "authority_lost" | "lease_lost" | "refused" | "replaced",
 ): Promise<Answer | undefined> {
   if (answer === "lease_lost") {
     await work.renew();
@@ -126,7 +126,9 @@ export async function usable<Answer>(
     throw new NonRetriableError("job_request_refused");
   }
 
-  return answer === "replaced" ? undefined : answer;
+  return answer === "authority_lost" || answer === "replaced"
+    ? undefined
+    : answer;
 }
 
 export function leaseKeeper({ leaseSeconds, renew }: ActingWork) {
@@ -398,7 +400,7 @@ export function createImportPlanJob({
   const authorities = async (
     client: Parameters<typeof readPlanJob>[0],
     ref: Parameters<typeof readPlanJob>[1],
-  ): Promise<JobAuthority | undefined> => {
+  ): Promise<JobAuthority | "authority_lost" | undefined> => {
     const job = await readPlanJob(client, ref);
 
     return job === "replaced" ? undefined : job;
@@ -434,6 +436,10 @@ export function createImportPlanJob({
 
       if (waiting === "replaced") {
         return { proceed: false, reason: "changed_elsewhere" };
+      }
+
+      if (waiting === "authority_lost") {
+        return { proceed: false, reason: "authority_lost" };
       }
 
       if (owners === undefined) {

@@ -8336,9 +8336,11 @@ export type Database = {
       };
       imports_migration_imports: {
         Row: {
+          acting_assignment_id: string | null;
           acting_needs: Json | null;
           acting_profile_id: string | null;
           checking_actor_id: string | null;
+          checking_assignment_id: string | null;
           checking_operation_id: string | null;
           checking_profile_id: string | null;
           checking_revision: number | null;
@@ -8358,6 +8360,7 @@ export type Database = {
           finished_at: string | null;
           held_count: number | null;
           id: string;
+          importing_stopped: string | null;
           kept_count: number | null;
           kind: string;
           last_plan_revision: number;
@@ -8386,9 +8389,11 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          acting_assignment_id?: string | null;
           acting_needs?: Json | null;
           acting_profile_id?: string | null;
           checking_actor_id?: string | null;
+          checking_assignment_id?: string | null;
           checking_operation_id?: string | null;
           checking_profile_id?: string | null;
           checking_revision?: number | null;
@@ -8408,6 +8413,7 @@ export type Database = {
           finished_at?: string | null;
           held_count?: number | null;
           id: string;
+          importing_stopped?: string | null;
           kept_count?: number | null;
           kind: string;
           last_plan_revision?: number;
@@ -8435,9 +8441,11 @@ export type Database = {
           written_count?: number;
         };
         Update: {
+          acting_assignment_id?: string | null;
           acting_needs?: Json | null;
           acting_profile_id?: string | null;
           checking_actor_id?: string | null;
+          checking_assignment_id?: string | null;
           checking_operation_id?: string | null;
           checking_profile_id?: string | null;
           checking_revision?: number | null;
@@ -8457,6 +8465,7 @@ export type Database = {
           finished_at?: string | null;
           held_count?: number | null;
           id?: string;
+          importing_stopped?: string | null;
           kept_count?: number | null;
           kind?: string;
           last_plan_revision?: number;
@@ -19481,6 +19490,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      close_monthly_follow_up: {
+        Args: {
+          p_item: string | null;
+          p_last_seen_at: string | null;
+          p_outcome: string | null;
+          p_reason: string | null;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       close_organization_fund: {
         Args: {
           p_fund_id: string | null;
@@ -20254,6 +20273,10 @@ export type Database = {
           user_id: string;
         }[];
       };
+      current_user_in_suspended_organization: {
+        Args: { p_role: string | null };
+        Returns: boolean;
+      };
       current_user_memberships: {
         Args: { target_tenant: string };
         Returns: {
@@ -20263,6 +20286,10 @@ export type Database = {
           staff_role: string;
           tenant_id: string;
         }[];
+      };
+      current_user_never_staff: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
       };
       current_user_organizations: {
         Args: Record<PropertyKey, never>;

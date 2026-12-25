@@ -1143,7 +1143,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.giftHistoryTruncated).toBe(true);
   });
 
-  it("lists a posted online gift once, as its contribution", async () => {
+  function postedOnlineGift(gift: Row = {}, line: Row = {}) {
     const [donationTemplate] = baseTables.donations;
 
     assert.isDefined(donationTemplate);
@@ -1155,6 +1155,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       gift_date: "2026-02-15",
       created_at: "2026-02-15T12:00:00.000Z",
       amount: 5000,
+      ...gift,
     };
 
     const postedGiftHeader = {
@@ -1180,7 +1181,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       recorded_outside_asym: false,
     };
 
-    const tables = {
+    return {
       ...baseTables,
       donations: [onlineDonation],
       staged_gifts: [],
@@ -1200,23 +1201,48 @@ describe("Phase 5 CRM donor detail and reports", () => {
               worker_public_name: null,
               is_fee_cover: false,
               amount: 5000,
+              ...line,
             },
           ],
         },
       ],
     } satisfies Record<string, Row[]>;
+  }
 
+  it("lists a posted online gift once, as its contribution", async () => {
     const detail = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
-      sessionClient: createSupabaseFixture(tables).sessionClient,
+      sessionClient: createSupabaseFixture(postedOnlineGift()).sessionClient,
       tenantId: "tenant-1",
     });
 
     expect(detail.giftHistory).toHaveLength(1);
     expect(detail.giftHistory[0]?.id).toBe("donation-online");
     expect(detail.support.lifetimeGivingCents).toBe(5000);
+  });
+
+  it("FR-144: shows a gift that was lowered and then refunded in full as refunded", async () => {
+    const detail = await getAdminCrmDonorDetail({
+      crmWritesEnabled: false,
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: createSupabaseFixture(
+        postedOnlineGift(
+          { refund_amount: 3000 },
+          { amount: 0, correction_cents: -2000 },
+        ),
+      ).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.giftHistory).toMatchObject([
+      {
+        id: "donation-online",
+        shared: { refundState: "refunded", paymentStatus: "refunded" },
+      },
+    ]);
   });
 
   it("lists an imported gift by itself, with the money it stands for now", async () => {
@@ -1801,6 +1827,10 @@ describe("Phase 5 CRM donor detail and reports", () => {
       expect(parse("2026-02-29")).toThrow(z.ZodError);
       expect(parse("2028-02-29")().filters).toMatchObject({
         [bound]: "2028-02-29",
+      });
+      expect(parse("2026-04-31T00:00:00.000Z")).toThrow(z.ZodError);
+      expect(parse("2026-04-30T23:30:00.000Z")().filters).toMatchObject({
+        [bound]: "2026-04-30T23:30:00.000Z",
       });
     },
   );

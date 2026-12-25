@@ -243,7 +243,7 @@ describe("giving that has no single amount", () => {
   it("reads as a reason, not an amount, on an organization fund's card", () => {
     const view = render(
       <OrganizationFundShortcutsView
-        complete={false}
+        completeness={{ complete: false, withinLimit: false }}
         funds={[
           {
             id: "mercy",

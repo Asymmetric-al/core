@@ -7,6 +7,8 @@ description: "Build responsive, readable charts with Recharts using correct data
 
 Core pins Recharts 3 (`recharts` in `packages/ui/package.json` and the app manifests). Build charts with the shared shadcn chart wrapper in `packages/ui/components/shadcn/chart.tsx`; `packages/ui/components/primitives/chart-wrappers.tsx` adds `ChartCard` and `KpiTile` compositions.
 
+Before charting a comparison someone will act on, also load `docs/ai/skills/chart-integrity/SKILL.md`.
+
 ## Rules
 
 - **Use `ChartContainer`:** It supplies `ResponsiveContainer`, theme-aware `--color-<key>` variables from a `ChartConfig`, and token-based axis/grid styling. Default layout keeps an aspect ratio; `layout="fill"` fills a parent with a definite height class (no inline `style`).
@@ -35,7 +37,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@asym/ui/components/shadcn/chart";
-import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
 const config = {
   amount: { label: "Settled giving", color: "var(--chart-1)" },
@@ -43,15 +45,31 @@ const config = {
 
 export function GivingBars({
   data,
+  formatAmount,
 }: {
   data: { label: string; amount: number }[];
+  formatAmount: (amount: number) => string;
 }) {
   return (
     <ChartContainer config={config}>
       <BarChart data={data}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} />
-        <ChartTooltip content={<ChartTooltipContent />} />
+        <YAxis
+          tickFormatter={formatAmount}
+          tickLine={false}
+          axisLine={false}
+          width="auto"
+        />
+        <ChartTooltip
+          content={
+            <ChartTooltipContent
+              formatter={(value) =>
+                `${config.amount.label}: ${formatAmount(Number(value))}`
+              }
+            />
+          }
+        />
         <Bar
           dataKey="amount"
           fill="var(--color-amount)"

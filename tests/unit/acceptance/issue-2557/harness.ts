@@ -105,6 +105,7 @@ export interface World extends SwitchWorld {
     tenantId: string,
   ) => Promise<ReviewCaller["assignment"]>;
   readonly replaceStaff: (tenantId: string) => Promise<void>;
+  readonly endAssignment: (tenantId: string) => Promise<void>;
   readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
   readonly recorded: () => Promise<Json>;
   readonly startFirstImporter: (tenantId: string) => Promise<void>;

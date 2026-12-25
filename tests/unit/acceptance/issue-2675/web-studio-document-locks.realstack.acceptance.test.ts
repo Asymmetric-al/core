@@ -469,6 +469,30 @@ describe.skipIf(!ADMIN_URL)(
       await expect(locksOn(documentOfA)).resolves.toEqual([]);
     });
 
+    it("a release on leaving takes the person's own lock on that document and no one else's (FR-183)", async () => {
+      const leaveAs = async (person: Editor) =>
+        await payload.delete({
+          collection: LOCKS,
+          overrideAccess: false,
+          user: person,
+          where: {
+            "document.relationTo": { equals: "navigation" },
+            "document.value": { equals: documentOfA.id },
+            "user.value": { equals: person.id },
+          },
+        });
+
+      await formStateAs(editorA1, documentOfA);
+      const held = await locksOn(documentOfA);
+      expect(held).toHaveLength(1);
+
+      await leaveAs(editorA2);
+      await expect(locksOn(documentOfA)).resolves.toEqual(held);
+
+      await leaveAs(editorA1);
+      await expect(locksOn(documentOfA)).resolves.toEqual([]);
+    });
+
     // Round 3 (CR6): an administrator of A. Reads and the lock stay in the
     // organization they selected, by the tenant clause in `documentsInOrganization`.
 

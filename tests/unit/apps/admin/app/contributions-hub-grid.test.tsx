@@ -24,6 +24,7 @@ import {
   ContributionsFundFilterBar,
   scopeContributionsToFund,
 } from "../../../../../apps/admin/app/(app)/contributions/fund-filter";
+import type { ContributionFundScope } from "../../../../../apps/admin/app/(app)/contributions/fund-filter";
 import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contributions/main-body";
 import { buildOrganizationFundGifts } from "../../../../../packages/api/src/admin/funds/gifts";
 import {
@@ -627,6 +628,55 @@ describe("Contributions hub grid", () => {
     expect(screen.queryByText("No contributions yet")).toBeNull();
     expect(screen.getByText("No contributions to list")).toBeTruthy();
   });
+
+  it.each([
+    [
+      422,
+      "There are too many gifts to add up right now, so none are shown. Try again in a few minutes.",
+      true,
+    ],
+    [500, "Couldn’t load this fund’s gifts, so none are shown.", true],
+    [
+      404,
+      "This fund isn’t one of your organization’s funds, so no gifts are shown.",
+      false,
+    ],
+  ])(
+    "FR-147: a fund whose gifts were answered with %i says why, and offers Try again only where it can help",
+    (errorStatus, text, retry) => {
+      const onRefresh = vi.fn<ContributionFundScope["onRefresh"]>(() =>
+        Promise.race([]),
+      );
+
+      render(
+        <ContributionsFundFilterBar
+          scope={{
+            selection: { fundId: ORG_GENERAL },
+            gifts: null,
+            isLoading: false,
+            isError: true,
+            error: new Error(text),
+            errorStatus,
+            onRefresh,
+          }}
+          shownCount={0}
+          onChange={vi.fn<() => void>()}
+        />,
+      );
+
+      const alert = screen.getByRole("alert");
+      expect(alert.querySelector("span")?.textContent).toBe(text);
+
+      const button = within(alert).queryByRole("button", { name: "Try again" });
+      expect(button !== null).toBe(retry);
+
+      if (button) {
+        fireEvent.click(button);
+      }
+
+      expect(onRefresh).toHaveBeenCalledTimes(retry ? 1 : 0);
+    },
+  );
 
   it("offers a refresh, not a dead button, when there are no gifts yet", () => {
     const onRefresh = vi.fn<() => void>();

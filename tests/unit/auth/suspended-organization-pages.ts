@@ -150,6 +150,22 @@ export function suspendedOrganizationPages() {
       );
     }
 
+    if (path === "POST /rest/v1/rpc/current_user_in_suspended_organization") {
+      const { p_role: role } = z
+        .strictObject({ p_role: z.enum(["staff", "missionary"]) })
+        .parse(await request.json());
+
+      return Response.json(
+        !visitor.staffProofDue &&
+          visitor.rows.some(
+            (row) =>
+              !row.revoked &&
+              row.role === role &&
+              STATUS.get(row.tenantId) === "suspended",
+          ),
+      );
+    }
+
     if (path === "POST /rest/v1/rpc/resolve_command_assignment") {
       const { p_tenant_id: tenantId } = z
         .strictObject({ p_tenant_id: z.string() })

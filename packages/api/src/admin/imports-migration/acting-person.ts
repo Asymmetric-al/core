@@ -45,7 +45,7 @@ export interface CarrierPorts<Records> {
   readonly readAuthority: (
     ref: ChunkRef & ChunkRequestRef,
     client: ChunkJobClient,
-  ) => Promise<JobAuthority | undefined>;
+  ) => Promise<JobAuthority | typeof AUTHORITY_LOST | undefined>;
   readonly openRecords: (
     client: ChunkJobClient,
     chunk: Pick<ChunkWork, "tenantId" | "dispatchRequestId" | "fencingToken">,
@@ -181,6 +181,12 @@ export function createActingPersonCarrier<Records>({
         telemetry,
       );
 
+      if (recorded === AUTHORITY_LOST) {
+        return ref.actorId === undefined
+          ? { proceed: false, reason: AUTHORITY_LOST }
+          : { proceed: false, reason: AUTHORITY_LOST, actorId: ref.actorId };
+      }
+
       if (
         recorded === undefined ||
         recorded.actingPerson.personId !== ref.actorId
@@ -209,8 +215,8 @@ export function createActingPersonCarrier<Records>({
           work: ActingWork,
           authority: AccessSubject,
           records: Records,
-        ) => ReturnType<ChunkJob["processChunk"]>,
-      ): ChunkJob["processChunk"] =>
+        ) => ReturnType<ImportJob["processChunk"]>,
+      ): ImportJob["processChunk"] =>
       async ({ client, actorId, ...work }) => {
         if (actorId === undefined) {
           throw new NonRetriableError("job_request_refused");

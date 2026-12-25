@@ -1,8 +1,3 @@
-import {
-  createLocaleFormatters,
-  SERVER_FORMAT_ENVIRONMENT,
-} from "@asym/lib/hooks/use-locale-format";
-
 const LOCAL_CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 function isDateString(value: string | number | Date): value is string {
@@ -27,14 +22,4 @@ export function parseDisplayDate(value: string | number | Date): Date {
   }
 
   return new globalThis.Date(value);
-}
-
-const utcFormat = createLocaleFormatters(SERVER_FORMAT_ENVIRONMENT, false);
-
-export function formatGiftDay(value: string): string {
-  return utcFormat.formatDate(value, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 }

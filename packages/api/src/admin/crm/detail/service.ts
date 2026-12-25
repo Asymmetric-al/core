@@ -407,6 +407,9 @@ export async function getAdminCrmDonorDetail(input: {
       // refund basis must stay the raw original charged amount (#265).
       refundBasis: {
         originalAmountCents: toCents(donation.amount),
+        correctionCents: sharedInputs.correctionCentsByDonationId.get(
+          donation.id,
+        ),
       },
       viewerCapabilities: input.viewerCapabilities ?? [],
       approvalPolicy,

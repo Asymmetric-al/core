@@ -6,6 +6,7 @@ import type {
   AuthenticatedContext,
   Capability,
 } from "@asym/auth/context";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { withOperation } from "../../../../../packages/api/src/shared/with-operation";
 import {
   GET as mountedSummary,
@@ -15,6 +16,7 @@ import {
 import {
   GET as mountedGifts,
   FUND_GIFTS_ACCESS,
+  buildOrganizationFundGifts,
   readFundGifts,
 } from "../../../../../packages/api/src/admin/funds/gifts";
 import { NextRequest } from "next/server";
@@ -510,6 +512,32 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     asStaff();
     const response = await getGifts(giftsRequest("?fundId=not-a-fund"));
     expect(response.status).toBe(400);
+  });
+
+  it("FR-147: says there are too many gifts right now, and never asks for a period this read doesn't have, when the statement runs out of time", async () => {
+    const sessionClient = createFakeSupabaseClient(async () =>
+      Response.json(
+        {
+          code: "57014",
+          message: "canceling statement due to statement timeout",
+          details: null,
+          hint: null,
+        },
+        { status: 400 },
+      ),
+    );
+
+    await expect(
+      buildOrganizationFundGifts({
+        sessionClient,
+        tenantId: TENANT,
+        fundId: null,
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message:
+        "There are too many gifts to add up right now. Try again in a few minutes.",
+    });
   });
 
   it("says the set is incomplete when a posted gift's donation row can't be read", async () => {

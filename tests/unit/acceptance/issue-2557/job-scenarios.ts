@@ -26,7 +26,7 @@ import type {
 } from "../issue-2547/harness";
 import { change, REGISTRY } from "../issue-2552/harness";
 import { FILE, saved, stage, toReview, turnOn } from "./harness";
-import type { World } from "./harness";
+import type { Stage, World } from "./harness";
 
 const CHUNK_ROWS = 100;
 const LAST_ATTEMPT = 4;
@@ -114,8 +114,10 @@ export async function confirmedImport(
   world: World,
   content: string = FILE,
   headerRow = 2,
+  prepare?: (s: Stage) => void,
 ) {
   const s = stage(world);
+  prepare?.(s);
   const box = s.planBox;
   const telemetry = recordedTelemetry();
   const reviewed = await toReview(s, content, headerRow);

@@ -157,7 +157,9 @@ describe("AL-2680 R5d and R5e boundaries", () => {
     expect(actual.moduleImporters).toEqual([
       "apps/admin/src/cms/publish-endpoints.ts",
     ]);
-    expect(actual.dbFunctionCallers).toEqual([]);
+    expect(actual.dbFunctionCallers).toEqual([
+      "packages/api/src/workflows/deferred-actions.ts",
+    ]);
 
     const planted = findFulfilBoundaryReferences([
       {
