@@ -25,7 +25,10 @@ import {
   startImportCheck,
 } from "../../../../../apps/admin/app/(app)/crm/imports/import-model";
 
-import { BatchView } from "../../../../../apps/admin/app/(app)/crm/imports/page-client";
+import {
+  BatchView,
+  StartImport,
+} from "../../../../../apps/admin/app/(app)/crm/imports/page-client";
 
 import type { ImportRowDetail, Status } from "@asym/database/types";
 
@@ -1317,5 +1320,66 @@ describe("AL-2671 FR-73: the import screen explains itself", () => {
         .getAllByRole("table")
         .map((table) => table.getAttribute("aria-label")),
     ).toEqual(["What the file holds"]);
+  });
+});
+
+describe("UI-116 starting an import", () => {
+  const FORMAT = "Use letters, numbers, dashes or underscores, up to 100.";
+  const REQUIRED = "Enter the source system.";
+
+  function submitWith(source: string) {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <QueryProvider>
+        <StartImport onStarted={vi.fn<(batchId: string) => void>()} />
+      </QueryProvider>,
+    );
+
+    const field = screen.getByLabelText("Source system");
+    fireEvent.change(field, { target: { value: source } });
+    fireEvent.click(screen.getByRole("button", { name: "Upload and check" }));
+
+    return { field, fetchMock };
+  }
+
+  it.each([
+    ["empty", ""],
+    ["whitespace-only", "   "],
+  ])("says the source system is required when it is %s", async (_, source) => {
+    const { field, fetchMock } = submitWith(source);
+
+    await expect(screen.findByText(REQUIRED)).resolves.toBeTruthy();
+    expect(screen.queryByText(FORMAT)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Choose the file to import.")).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("explains the allowed characters when the source system is malformed", async () => {
+    const { field, fetchMock } = submitWith("old crm");
+
+    await expect(screen.findByText(FORMAT)).resolves.toBeTruthy();
+    expect(screen.queryByText(REQUIRED)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("accepts a valid source system and keeps the demo and retention warning", async () => {
+    const { field, fetchMock } = submitWith("old-crm");
+
+    await expect(
+      screen.findByText("Choose the file to import."),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText(REQUIRED)).toBeNull();
+    expect(screen.queryByText(FORMAT)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(
+      screen.getByText(
+        /Use demo data only\. An uploaded file and its checked rows can be deleted/,
+      ),
+    ).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

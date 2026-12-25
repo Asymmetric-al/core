@@ -36,6 +36,8 @@ One module owns each part; use it rather than a second copy.
 | `…/document-workspace/editor-state.ts`             | The words in the badge and the Autosave row                                                  |
 | `…/document-workspace/document-save-announcer.tsx` | The one status region a screen reader hears, once per change                                 |
 | `…/document-workspace/document-leave-guard.tsx`    | The question before leaving unsaved text; a deliberate reload uses `reloadWebStudioDocument` |
+| `…/document-workspace/document-page-data.tsx`      | Keeping typed and saved text when a page's data arrives late                                 |
+| `shell/web-studio-saved-texts.tsx`                 | The last saved text of documents that were left, for the editor Back builds anew             |
 | `shell/web-studio-leave-question.tsx`              | That question in words, and Back and Forward for every form                                  |
 
 The rules they follow are in [`cms-runtime.md`](../../../../../docs/guides/architecture/cms-runtime.md) ("A page save that fails is shown, repeated and guarded").

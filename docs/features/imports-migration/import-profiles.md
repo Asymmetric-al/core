@@ -27,11 +27,11 @@ are registered: `staff-import`, for People imports and Gift files, and
 states. Run the check before a separator proposal too: that reads the start of
 the file and takes no profile.
 
-| Result                | Meaning                                                                                        |
-| --------------------- | ---------------------------------------------------------------------------------------------- |
-| `ok: true`            | The file is within its limit. `target` is the reader's profile                                 |
-| `file_too_large`      | The file is over its limit. `importFileTooLargeText` gives the sentence for the person         |
-| `format_not_readable` | An XLSX file within its limit. Nothing can read this format yet (#2087), so there is no target |
+| Result                | Meaning                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------- |
+| `ok: true`            | The file is within its limit. `target` is the reader's profile                                          |
+| `file_too_large`      | The file is over its limit. `importFileTooLargeText` gives the sentence for the person                  |
+| `format_not_readable` | An XLSX file within its limit. No profile has the limits to read one yet (#2564), so there is no target |
 
 A result holds only the profile id and version, the type, the size, the limit and
 the code, with the target when the file is accepted. The check takes no file
@@ -89,8 +89,10 @@ Each profile stands alone. A change to one never changes another.
 
 ## Not here yet
 
-- **XLSX.** The limits on expanded bytes and the 100:1 ratio come in a later
-  version. #2087 makes the reader's field for the expanded bytes.
+- **XLSX.** The [XLSX reader](xlsx-reader.md) exists, and a reader's profile has a
+  `workbook` field for its limits. No registered profile fills it yet, so the check
+  still answers `format_not_readable`. A later version of `staff-import` adds the
+  limits, the 100:1 ratio among them, together with the page (#2564).
 - **ZIP files, and the Switch profile** with its totals of 10 GB and 20 million
   rows for each Switch (#2574).
 - **The self-import profile.** #2369 registers its own values here.

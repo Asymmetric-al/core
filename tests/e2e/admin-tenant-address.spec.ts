@@ -651,6 +651,10 @@ test.describe("production build", () => {
   test("a person who signs in through the form reaches Web Studio from Mission Control without an error page", async ({
     page,
   }) => {
+    test.skip(
+      !process.env.PAYLOAD_DATABASE_URI,
+      "Web Studio needs a Payload database (PAYLOAD_DATABASE_URI)",
+    );
     // Council round 1, A6. The form signs in with a soft navigation, so the
     // document stays the one loaded at /login; Mission Control then fixes the
     // document's scope, and Web Studio lies outside the tenant segment.
@@ -701,9 +705,9 @@ test.describe("production build", () => {
       page.getByRole("button", { name: /open profile menu/i }),
     ).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "Something went wrong" }),
+      page.getByRole("heading", { name: "This page couldn’t load" }),
     ).toHaveCount(0);
-    expect(await page.title()).not.toBe("Admin error");
+    await expect(page).not.toHaveTitle("Mission Control error");
     expect(
       pageErrors.filter((message) =>
         message.includes("does not match the document's scope"),

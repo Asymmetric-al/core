@@ -92,6 +92,16 @@ describe("DataTableColumnHeader accessible names", () => {
     expect(screen.getByText("Name")).toBeTruthy();
   });
 
+  it("keeps the title's own casing on a header with actions", () => {
+    render(<HeaderHarness column={{ accessorKey: "name" }} />);
+
+    const label = screen.getByText("Name");
+
+    expect(label.closest("button")).toBeTruthy();
+    expect(label.className).not.toMatch(/\buppercase\b/);
+    expect(label.className).not.toMatch(/\btracking-/);
+  });
+
   it("offers only the pin action that applies", async () => {
     render(<HeaderHarness column={{ accessorKey: "name" }} />);
 

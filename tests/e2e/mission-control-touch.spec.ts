@@ -526,6 +526,36 @@ test("Support settings fit the panel between the two navigation columns", async 
     .toBe(true);
 });
 
+test("Administration shows each destination's full description on a phone", async ({
+  page,
+}) => {
+  await page.goto(new URL(demoTenantPath("/settings"), adminBaseURL).href);
+
+  const descriptions = page
+    .getByRole("main")
+    .getByRole("link")
+    .getByRole("paragraph");
+
+  await expect.poll(() => descriptions.count()).toBeGreaterThanOrEqual(5);
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+
+    const clipped = await descriptions.evaluateAll((nodes) =>
+      nodes
+        .filter(
+          (node) =>
+            node.scrollHeight > node.clientHeight + 1 ||
+            node.scrollWidth > node.clientWidth + 1,
+        )
+        .map((node) => node.textContent),
+    );
+
+    expect.soft(clipped, `Clipped descriptions at ${width}px`).toEqual([]);
+  }
+});
+
 test("long addresses stay inside the directory and pending invitation", async ({
   page,
 }) => {

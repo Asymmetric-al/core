@@ -44,6 +44,7 @@ import {
   contributionDesignation,
   contributionDonorDetail,
   contributionDonorLabel,
+  contributionRecipient,
   effectiveContributionStatus,
   matchesContributionSearch,
 } from "./hub-model";
@@ -560,13 +561,14 @@ export function getContributionColumns({
       meta: { headerTitle: "Fund / designation", skeleton: textSkeleton },
     },
     {
-      accessorKey: "missionaryName",
+      id: "missionaryName",
+      accessorFn: contributionRecipient,
       header: ({ column }) => (
         <DataGridColumnHeader column={column} title="Recipient" />
       ),
       cell: ({ row }) => (
         <span className="block truncate text-sm text-foreground">
-          {row.original.missionaryName || (
+          {contributionRecipient(row.original) || (
             <span className="text-muted-foreground">Unassigned</span>
           )}
         </span>

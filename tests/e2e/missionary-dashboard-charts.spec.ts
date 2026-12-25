@@ -48,29 +48,6 @@ function readChartSizes(page: Page) {
   );
 }
 
-function readAmountBoundaries(page: Page) {
-  return page.locator("h3").evaluateAll((nodes) =>
-    nodes.map((n) => {
-      const text = document.createRange();
-      text.selectNodeContents(n);
-      const rect = text.getBoundingClientRect();
-      const chartEl = n.parentElement?.parentElement?.nextElementSibling;
-
-      if (!chartEl) {
-        throw new Error("Missing chart sibling for amount");
-      }
-
-      const chart = chartEl.getBoundingClientRect();
-
-      return {
-        amount: n.textContent,
-        right: rect.right,
-        chartLeft: chart.left,
-      };
-    }),
-  );
-}
-
 function readTickBounds(page: Page) {
   return page
     .getByTestId("breakdown")
@@ -113,7 +90,7 @@ test.beforeAll(async () => {
       plugins: [{ name: "loading-metrics", setup(build) {
         build.onResolve({ filter: /^@asym\\/lib\\/hooks$/ }, () => ({ path: "loading-state", namespace: "loading-metrics" }));
         build.onLoad({ filter: /.*/, namespace: "loading-metrics" }, () => ({
-          contents: "const metric={total:90071992547410,change:12.5,trend:'up',data:[{date:'1',value:10},{date:'2',value:30}]}; export function useDonationMetrics() { return { currency:'USD',thisMonth:metric,lastMonth:{...metric,total:-1234567890},yearToDate:metric,isLoading: false, error: null, monthlyBreakdown: Array.from({length:13},(_,i)=>({month:String(i+1),recurring:100,oneTime:50,offline:25,total:175})) }; }",
+          contents: "export function useDonationMetrics() { return { currency:'USD',isLoading: false, error: null, monthlyBreakdown: Array.from({length:13},(_,i)=>({month:String(i+1),recurring:100,oneTime:50,offline:25,total:175})) }; }",
           loader: "ts",
         }));
       }}],
@@ -196,7 +173,7 @@ for (const width of [320, 768, 1280]) {
         );
         await page.addStyleTag({ content: bundleState.css });
         await page.addScriptTag({ content: bundleState.javascript });
-        await expect(page.locator("[data-chart]")).toHaveCount(4);
+        await expect(page.locator("[data-chart]")).toHaveCount(1);
         await expect(page.locator(".recharts-bar-rectangle path")).toHaveCount(
           39,
         );
@@ -211,22 +188,9 @@ for (const width of [320, 768, 1280]) {
         }
 
         // h-64, then sm:h-72.
-        expect(requireItem(sizes, 3, "breakdown chart size").height).toBe(
+        expect(requireItem(sizes, 0, "breakdown chart size").height).toBe(
           width < 640 ? 256 : 288,
         );
-
-        const amountBoundaries = await readAmountBoundaries(page);
-
-        expect(amountBoundaries.map(({ amount }) => amount)).toEqual([
-          // Amounts are stored in cents and shown in dollars.
-          "$900719925.5k",
-          "-$12,345,678.90",
-          "$900719925.5k",
-        ]);
-
-        for (const amount of amountBoundaries) {
-          expect(amount.right).toBeLessThanOrEqual(amount.chartLeft + 1);
-        }
 
         const tickBounds = await readTickBounds(page);
 

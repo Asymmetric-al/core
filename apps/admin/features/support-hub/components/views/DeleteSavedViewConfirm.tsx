@@ -16,6 +16,7 @@ import { toast } from "sonner";
 
 import { useDeleteSupportSavedView } from "../../hooks/use-support-mutations";
 import { supportWriteFailure } from "../../lib/api-client";
+import { describeSavedViewDelete } from "../../lib/saved-view-links";
 
 import type { SupportSavedView } from "../../types";
 
@@ -74,7 +75,7 @@ export function DeleteSavedViewConfirm({
           <AlertDialogTitle>Delete saved view</AlertDialogTitle>
           <AlertDialogDescription>
             Remove <span className="font-medium">{view?.name}</span> from saved
-            views? Anyone using it will lose the link.
+            views? {view ? describeSavedViewDelete(view) : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error ? (

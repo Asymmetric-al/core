@@ -165,34 +165,30 @@ export async function readLivePageVisibility(
   );
 }
 
-const safetyWithdrawalsAnswer = z.object({
-  data: z.array(
-    z.object({
-      doc_kind: z.enum(["page", "navigation"]),
-      doc_id: z.string(),
-      withdrawn_at: z.string(),
-      safety_hold_lifted: z.boolean(),
-    }),
-  ),
-  error: z.null(),
-  count: z.number(),
-});
+const safetyWithdrawals = z.array(
+  z.object({
+    doc_kind: z.enum(["page", "navigation"]),
+    doc_id: z.string(),
+    withdrawn_at: z.string(),
+    safety_hold_lifted: z.boolean(),
+  }),
+);
 
 export async function readSafetyWithdrawals(
   client: PublishReadClient,
   input: { locale: string },
 ) {
-  const answer = safetyWithdrawalsAnswer.safeParse(
-    await client
-      .rpc("site_pages_withdrawn_for_safety", {}, { count: "exact" })
+  const rows = await readAllPages((from, to) =>
+    client
+      .rpc("site_pages_withdrawn_for_safety")
       .eq("locale", input.locale)
       .order("withdrawn_at", { ascending: false })
-      .order("doc_id"),
-  );
+      .order("doc_id")
+      .order("site_id")
+      .range(from, to),
+  ).catch(() => null);
 
-  return answer.success
-    ? { count: answer.data.count, documents: answer.data.data }
-    : null;
+  return safetyWithdrawals.nullable().catch(null).parse(rows);
 }
 
 export async function readWithdrawnPageIds(
