@@ -1,4 +1,4 @@
--- Rollback of 20270357364647_al2310_make_limit_stop_agents.sql. Operator use only; the migration
+-- Rollback of 20270357364760_al2310_make_limit_stop_agents.sql. Operator use only; the migration
 -- runner never applies it. Run it before the rollback of 20270357364365_al2311_live_agent.sql.
 -- It refuses while an agent exists, stopped ones too: without the trigger a live one would come
 -- back with its owner's old team, and why and when one stopped would be lost.
