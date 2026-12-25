@@ -43,7 +43,7 @@ const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
 const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
 const FIRE_TIME = "20270357364200_al2259_fire_time_assignment.sql";
 const COLUMN_OVERRIDES = "20270357364400_al2559_column_overrides.sql";
-const MATCHING = "20270357378000_al2569_matching.sql";
+const MATCHING = "20270357364650_al2569_matching.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
