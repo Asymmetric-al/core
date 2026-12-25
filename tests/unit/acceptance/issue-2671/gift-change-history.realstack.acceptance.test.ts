@@ -789,6 +789,35 @@ describe.skipIf(!ADMIN_URL)(
       };
     };
 
+    const voidOfToday = async (w: Awaited<ReturnType<typeof world>>) => {
+      const change = randomUUID();
+
+      const voided = await db.query(
+        `insert into public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,
+           entry_kind,amount_delta_cents,source_key,actor_user_id,actor_assignment_id,entry_reason)
+         select $1,$2,v.posted_gift_line_id,$3,'usd','void',-v.effective_amount_cents,
+                $4::text||':'||v.posted_gift_line_id,$5,$6,'Void'
+           from private.posted_gift_current_lines v
+          where v.tenant_id=$1 and v.posted_gift_id=$2 and v.effective_amount_cents<>0`,
+        [
+          w.A.tenant,
+          w.gift.id,
+          w.A.entity,
+          change,
+          w.finance.user,
+          w.finance.assignment,
+        ],
+      );
+
+      expect(voided.rowCount).toBe(2);
+      await db.query(
+        `insert into public.posted_gift_successors(id,tenant_id,posted_gift_id,revision,command_id,command_digest,
+           action,reason,actor_user_id,actor_assignment_id)
+         values($1,$2,$3,1,gen_random_uuid(),sha256('void'),'imported_void','Void',$4,$5)`,
+        [change, w.A.tenant, w.gift.id, w.finance.user, w.finance.assignment],
+      );
+    };
+
     const olderChange = async (
       w: Awaited<ReturnType<typeof world>>,
       action: string,
@@ -915,6 +944,24 @@ describe.skipIf(!ADMIN_URL)(
         shown: { left: 0, refundState: "refunded", paymentStatus: "refunded" },
       },
       {
+        name: "with two lines lowered to 80.00 for the whole gift and refunded 60.00",
+        steps: [{ older: "amount_correction", cents: -2000 }, { refund: 6000 }],
+        shown: {
+          left: 2000,
+          refundState: "partial_refund",
+          paymentStatus: "completed",
+        },
+      },
+      {
+        name: "refunded 30.00 and then voided line by line, as a void is stored today",
+        steps: [{ refund: 3000 }, { voided: true }],
+        shown: {
+          left: 0,
+          refundState: "partial_refund",
+          paymentStatus: "reversed",
+        },
+      },
+      {
         name: "refunded 30.00 and then voided, which is no correction of its amount",
         steps: [{ refund: 3000 }, { older: "imported_void", cents: -7000 }],
         shown: {
@@ -924,13 +971,15 @@ describe.skipIf(!ADMIN_URL)(
         },
       },
     ])(
-      "FR-144: counts an older change that names no gift line once: a gift of 100.00 $name",
+      "FR-144: counts an older change that names no gift line once, and no void: a gift of 100.00 $name",
       ({ steps, shown }) =>
         inTx(db, async () => {
           const w = await world([6001, 3999]);
 
           for (const step of steps) {
-            if (step.older !== undefined) {
+            if (step.voided) {
+              await voidOfToday(w);
+            } else if (step.older !== undefined) {
               await olderChange(w, step.older, step.cents);
             } else if (step.correctedTo === undefined) {
               await provider(
