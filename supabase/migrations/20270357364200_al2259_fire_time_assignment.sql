@@ -1,30 +1,62 @@
--- Rollback of 20270357377000_al2259_fire_time_assignment.sql.
--- It refuses while rows are being checked and while an import runs or is paused: the
--- earlier functions would go on without asking for the assignment, also after a pause.
--- Roll the application back first, and run this before the rollback of
--- 20270357363180_al2570_held_rows.sql.
+-- AL-2259. The check and the run of a People import prove the assignment of the person
+-- they act for again, in the transaction that reads or writes (ADR-0224, decision 4).
+--
+-- 1. public.imports_migration_imports: checking_assignment_id is the assignment of the
+--    person who asked for the check, acting_assignment_id that of the person who
+--    confirmed, and importing_stopped says why a confirmed import is paused, as
+--    checking_stopped does for a check. Both assignments come from the caller's own token
+--    context. No argument names one. A trigger keeps acting_assignment_id for as long as
+--    the import exists and checking_assignment_id for as long as the check does.
+-- 2. tenant_guard.prove_live_assignment asks tenant_guard.lock_live_assignment and answers
+--    true or false, so that work can pause where a command is refused. The assignment must
+--    be this person's, live, in an active organization, and hold the capability. Another
+--    assignment of the same person never stands in for it.
+-- 3. tenant_guard.hold_import_plan, the gate of the seven worker entries of a check, proves
+--    the assignment for imports.commit, the capability of request_data_import_plan. If it
+--    is lost, it stores authority_lost as the reason and the entry does nothing else.
+-- 4. tenant_guard.hold_import is the same gate for the three worker entries of a confirmed
+--    import, for the capability of confirm_data_import. read_import_job, read_import_chunk
+--    and record_import_outcomes each had their own copy of its other checks. A paused
+--    import stays paused when the person gets the right back: a person decides to go on.
+--    record_import_outcomes still records the people who were already added, in the
+--    transaction that stores the pause, and no refused row. If they complete the import,
+--    it is finished and not paused. The two reads give nothing without the proof.
+-- 5. Replaced with the same signature, owner and grants: the trigger function of the
+--    table, hold_import_plan, request_data_import_plan, confirm_data_import and the three
+--    entries of point 4.
+--
+-- An import without an assignment is not proved and pauses. There is none to carry over:
+-- no kind of import is switched on for any organization, and People import has no live
+-- owner (LIVE_IMPORT_OWNERS), so its jobs wait.
+--
+-- Lock order: the dispatch request, its lease, the organization, the assignment, the
+-- import. A human command locks the organization, the assignment and the import in the
+-- same order.
+--
+-- Locks of this file: ALTER TABLE takes ACCESS EXCLUSIVE on the imports, which hold no
+-- row, until COMMIT. The lock waits at most five seconds.
+--
+-- Recovery. A second run stops at ADD COLUMN checking_assignment_id (42701) and changes
+-- nothing. This file has committed when this read-only check is true:
+--   SELECT to_regprocedure('tenant_guard.prove_live_assignment(uuid,uuid,uuid,text)') IS NOT NULL;
+-- Down: rollback_20270357364200_al2259_fire_time_assignment.sql, only while no check and no
+-- import runs or is paused.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-LOCK TABLE public.imports_migration_imports IN ACCESS EXCLUSIVE MODE;
-DO $unused$
-BEGIN
-  IF EXISTS (
-    SELECT
-      FROM public.imports_migration_imports
-     WHERE checking_revision IS NOT NULL
-       AND checking_stopped IS NULL
-  ) THEN
-    RAISE EXCEPTION 'The rows of an import are being checked. Let the check end first.';
-  END IF;
-
-  IF EXISTS (SELECT FROM public.imports_migration_imports WHERE status = 'importing') THEN
-    RAISE EXCEPTION 'An import runs or is paused. Keep its assignment and repair forward.';
-  END IF;
-END;
-$unused$;
+ALTER TABLE public.imports_migration_imports
+  ADD COLUMN checking_assignment_id uuid
+    CHECK (checking_assignment_id <> '00000000-0000-0000-0000-000000000000'),
+  ADD COLUMN acting_assignment_id uuid
+    CHECK (acting_assignment_id <> '00000000-0000-0000-0000-000000000000'),
+  ADD COLUMN importing_stopped text CHECK (importing_stopped ~ '^[a-z][a-z0-9_]{0,79}$'),
+  ADD CONSTRAINT imports_migration_imports_assignments_check
+    CHECK ((checking_assignment_id IS NULL OR checking_revision IS NOT NULL)
+           AND (acting_assignment_id IS NULL OR confirmed_at IS NOT NULL)),
+  ADD CONSTRAINT imports_migration_imports_pause_check
+    CHECK (importing_stopped IS NULL OR status = 'importing');
 
 CREATE OR REPLACE FUNCTION private.guard_imports_migration_import()
 RETURNS trigger
@@ -36,7 +68,8 @@ AS $$
 DECLARE
   v_identity text[] := ARRAY['tenant_id', 'environment', 'id', 'kind', 'created_by', 'created_at'];
   v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
-    'not_written_count', 'acting_profile_id', 'acting_needs', 'finished_at', 'name', 'file_name'];
+    'not_written_count', 'acting_profile_id', 'acting_needs', 'importing_stopped', 'finished_at', 'name',
+    'file_name'];
   v_when_finished text[] := ARRAY['name', 'file_name'];
   v_new jsonb;
   v_old jsonb;
@@ -74,6 +107,8 @@ BEGIN
   IF (OLD.status IN ('done', 'needs_attention')
       AND v_new - v_when_finished <> v_old - v_when_finished)
      OR NEW.revision < OLD.revision
+     OR (NEW.checking_revision = OLD.checking_revision
+         AND NEW.checking_assignment_id IS DISTINCT FROM OLD.checking_assignment_id)
      OR EXISTS (SELECT FROM pg_catalog.unnest(v_identity) AS f (field)
                  WHERE v_new -> f.field IS DISTINCT FROM v_old -> f.field)
      OR (OLD.confirmed_at IS NOT NULL
@@ -145,6 +180,7 @@ BEGIN
     NEW.checking_operation_id := NULL;
     NEW.checking_profile_id := NULL;
     NEW.checking_actor_id := NULL;
+    NEW.checking_assignment_id := NULL;
     NEW.checking_started_at := NULL;
     NEW.checking_stopped := NULL;
   END IF;
@@ -165,6 +201,52 @@ BEGIN
 END;
 $$;
 
+INSERT INTO public.field_policies
+  (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
+SELECT 'imports_migration_imports', key.field_key, surfaces.surface, false, false, false,
+       'internal'::public.field_sensitivity_category
+  FROM pg_catalog.unnest(ARRAY['checking_assignment_id', 'acting_assignment_id', 'importing_stopped']) AS key (field_key)
+ CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
+ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
+
+CREATE FUNCTION tenant_guard.prove_live_assignment(
+  p_tenant_id uuid,
+  p_actor_id uuid,
+  p_assignment_id uuid,
+  p_capability text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+BEGIN
+  -- Without a capability lock_live_assignment asks for a missionary instead.
+  IF p_tenant_id IS NULL OR p_actor_id IS NULL OR p_assignment_id IS NULL OR p_capability IS NULL THEN
+    RETURN false;
+  END IF;
+
+  v_ctx.actor_id := p_actor_id;
+  v_ctx.tenant_id := p_tenant_id;
+  v_ctx.assignment_id := p_assignment_id;
+
+  BEGIN
+    PERFORM tenant_guard.lock_live_assignment(v_ctx, p_capability);
+  EXCEPTION WHEN insufficient_privilege THEN
+    RETURN false;
+  END;
+
+  RETURN true;
+END;
+$$;
+ALTER FUNCTION tenant_guard.prove_live_assignment(uuid, uuid, uuid, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.prove_live_assignment(uuid, uuid, uuid, text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.prove_live_assignment(uuid, uuid, uuid, text) TO tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.hold_import_plan(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
@@ -181,6 +263,9 @@ SET search_path = ''
 AS $$
 DECLARE
   v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_actor_id uuid;
+  v_assignment_id uuid;
+  v_proved boolean;
 BEGIN
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
@@ -228,6 +313,16 @@ BEGIN
     END IF;
   END IF;
 
+  -- A human command locks the organization and the assignment before the import, so this does too.
+  SELECT i.checking_actor_id, i.checking_assignment_id
+    INTO v_actor_id, v_assignment_id
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = v_request.subject_id::uuid;
+
+  v_proved := tenant_guard.prove_live_assignment(p_tenant_id, v_actor_id, v_assignment_id, 'imports.commit');
+
   SELECT i.*
     INTO import
     FROM public.imports_migration_imports AS i
@@ -247,8 +342,135 @@ BEGIN
           AND import.checking_stopped IS NULL) IS TRUE THEN 'held'
     ELSE 'replaced'
   END;
+
+  IF outcome = 'held' AND v_proved IS NOT TRUE THEN
+    outcome := 'authority_lost';
+
+    UPDATE public.imports_migration_imports AS i
+       SET checking_stopped = outcome,
+           updated_at = pg_catalog.clock_timestamp()
+     WHERE i.tenant_id = import.tenant_id
+       AND i.environment = import.environment
+       AND i.id = import.id;
+  END IF;
 END;
 $$;
+
+CREATE FUNCTION tenant_guard.hold_import(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint,
+  p_needs_lease boolean,
+  OUT outcome text,
+  OUT import public.imports_migration_imports,
+  OUT lease public.workflow_chunk_leases
+)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_actor_id uuid;
+  v_assignment_id uuid;
+  v_proved boolean;
+BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
+  SELECT r.*
+    INTO v_request
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id
+     AND r.tenant_id = p_tenant_id
+     FOR NO KEY UPDATE OF r;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF (v_request.workflow_name = 'workflows/chunk.requested'
+      AND v_request.subject_type = 'import'
+      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
+    outcome := 'not_found';
+    RETURN;
+  END IF;
+
+  IF p_needs_lease IS NOT FALSE THEN
+    SELECT l.*
+      INTO lease
+      FROM public.workflow_chunk_leases AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.subject_type = v_request.subject_type
+       AND l.subject_id = v_request.subject_id
+       AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
+       AND l.chunk_key = (v_request.context ->> 'chunk')::integer
+       FOR UPDATE OF l;
+
+    IF (lease.dispatch_request_id = p_dispatch_request_id
+        AND lease.fencing_token = p_fencing_token
+        AND lease.status = 'leased'
+        AND lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
+      RAISE EXCEPTION 'workflow_chunk_lease_lost' USING ERRCODE = '55000';
+    END IF;
+
+    IF lease.chunk_size IS NULL THEN
+      RAISE EXCEPTION 'imports: the chunk has no size' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+
+  -- A human command locks the organization and the assignment before the import, so this does too.
+  SELECT i.confirmed_by, i.acting_assignment_id
+    INTO v_actor_id, v_assignment_id
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = v_request.subject_id::uuid
+     AND i.confirmed_at IS NOT NULL;
+
+  v_proved := tenant_guard.prove_live_assignment(p_tenant_id, v_actor_id, v_assignment_id, 'imports.commit');
+
+  SELECT i.*
+    INTO import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = v_request.subject_id::uuid
+     AND i.confirmed_at IS NOT NULL
+     FOR UPDATE OF i;
+
+  IF NOT FOUND THEN
+    outcome := 'not_found';
+    RETURN;
+  END IF;
+
+  outcome := CASE
+    WHEN (import.plan_revision = (v_request.context ->> 'planRevision')::integer
+          AND import.acting_profile_id::text = v_request.context ->> 'actorId') IS TRUE THEN 'held'
+    ELSE 'replaced'
+  END;
+
+  IF outcome = 'held' AND (v_proved IS NOT TRUE OR import.importing_stopped IS NOT NULL) THEN
+    outcome := 'authority_lost';
+
+    UPDATE public.imports_migration_imports AS i
+       SET importing_stopped = outcome,
+           updated_at = pg_catalog.clock_timestamp()
+     WHERE i.tenant_id = import.tenant_id
+       AND i.environment = import.environment
+       AND i.id = import.id
+       AND i.status = 'importing'
+       AND i.importing_stopped IS NULL;
+  END IF;
+END;
+$$;
+ALTER FUNCTION tenant_guard.hold_import(uuid, uuid, bigint, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.hold_import(uuid, uuid, bigint, boolean)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.hold_import(uuid, uuid, bigint, boolean) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -377,6 +599,7 @@ BEGIN
          checking_operation_id = p_operation_id,
          checking_profile_id = v_person_id,
          checking_actor_id = v_ctx.actor_id,
+         checking_assignment_id = v_ctx.assignment_id,
          checking_started_at = pg_catalog.clock_timestamp(),
          checking_stopped = NULL,
          revision = i.revision + 1,
@@ -532,6 +755,7 @@ BEGIN
          confirmed_by = v_ctx.actor_id,
          confirmed_at = pg_catalog.clock_timestamp(),
          acting_profile_id = v_person_id,
+         acting_assignment_id = v_ctx.assignment_id,
          acting_needs = '[{"key": "imports.run"}]'::jsonb,
          file_sha256 = v_content ->> 'sourceDigest',
          plan_sha256 = v_plan.content_sha256,
@@ -586,40 +810,18 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_held record;
   v_import public.imports_migration_imports%ROWTYPE;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT r.*
-    INTO v_request
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     FOR NO KEY UPDATE OF r;
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, NULL, false);
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
-      USING ERRCODE = '42501';
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  IF (v_request.workflow_name = 'workflows/chunk.requested'
-      AND v_request.subject_type = 'import'
-      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = p_tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.id = v_request.subject_id::uuid
-     AND i.confirmed_at IS NOT NULL;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
+  v_import := v_held.import;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
@@ -646,67 +848,21 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_held record;
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
   v_from bigint;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT r.*
-    INTO v_request
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     FOR NO KEY UPDATE OF r;
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
-      USING ERRCODE = '42501';
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  IF (v_request.workflow_name = 'workflows/chunk.requested'
-      AND v_request.subject_type = 'import'
-      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  SELECT l.*
-    INTO v_lease
-    FROM public.workflow_chunk_leases AS l
-   WHERE l.tenant_id = p_tenant_id
-     AND l.subject_type = v_request.subject_type
-     AND l.subject_id = v_request.subject_id
-     AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
-     AND l.chunk_key = (v_request.context ->> 'chunk')::integer;
-
-  IF (v_lease.dispatch_request_id = p_dispatch_request_id
-      AND v_lease.fencing_token = p_fencing_token
-      AND v_lease.status = 'leased'
-      AND v_lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
-    RAISE EXCEPTION 'workflow_chunk_lease_lost' USING ERRCODE = '55000';
-  END IF;
-
-  IF v_lease.chunk_size IS NULL THEN
-    RAISE EXCEPTION 'imports: the chunk has no size' USING ERRCODE = '22023';
-  END IF;
-
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = p_tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.id = v_request.subject_id::uuid
-     AND i.confirmed_at IS NOT NULL;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF (v_import.plan_revision = v_lease.plan_revision
-      AND v_import.acting_profile_id::text = v_request.context ->> 'actorId') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'replaced');
-  END IF;
+  v_import := v_held.import;
+  v_lease := v_held.lease;
 
   v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
 
@@ -746,7 +902,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_held record;
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
   v_from bigint;
@@ -754,69 +910,22 @@ DECLARE
   v_outcome text;
   v_added integer;
   v_not_added integer;
+  v_lost boolean;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT r.*
-    INTO v_request
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     FOR NO KEY UPDATE OF r;
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'imports: the dispatch request is not in the entered tenant'
-      USING ERRCODE = '42501';
+  IF v_held.outcome NOT IN ('held', 'authority_lost') THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  IF (v_request.workflow_name = 'workflows/chunk.requested'
-      AND v_request.subject_type = 'import'
-      AND v_request.subject_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
+  -- A person who was added exists, so that is recorded also without the right. A refused
+  -- row then stays undecided: whoever resumes gets it decided again under their own right.
+  v_lost := v_held.outcome = 'authority_lost';
 
-  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
-  END IF;
-
-  SELECT l.*
-    INTO v_lease
-    FROM public.workflow_chunk_leases AS l
-   WHERE l.tenant_id = p_tenant_id
-     AND l.subject_type = v_request.subject_type
-     AND l.subject_id = v_request.subject_id
-     AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
-     AND l.chunk_key = (v_request.context ->> 'chunk')::integer
-     FOR UPDATE OF l;
-
-  IF (v_lease.dispatch_request_id = p_dispatch_request_id
-      AND v_lease.fencing_token = p_fencing_token
-      AND v_lease.status = 'leased'
-      AND v_lease.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
-    RAISE EXCEPTION 'workflow_chunk_lease_lost' USING ERRCODE = '55000';
-  END IF;
-
-  IF v_lease.chunk_size IS NULL THEN
-    RAISE EXCEPTION 'imports: the chunk has no size' USING ERRCODE = '22023';
-  END IF;
-
-  SELECT i.*
-    INTO v_import
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = p_tenant_id
-     AND i.environment = private.imports_environment()
-     AND i.id = v_request.subject_id::uuid
-     AND i.confirmed_at IS NOT NULL
-     FOR UPDATE OF i;
-
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-  END IF;
-
-  IF (v_import.plan_revision = v_lease.plan_revision
-      AND v_import.acting_profile_id::text = v_request.context ->> 'actorId') IS NOT TRUE THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'replaced');
-  END IF;
+  v_import := v_held.import;
+  v_lease := v_held.lease;
 
   v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
 
@@ -856,6 +965,7 @@ BEGIN
            g.row_number, g.outcome, g.reason_code, g.added_record_id, 'run_evidence'
       FROM pg_catalog.jsonb_to_recordset(p_outcomes)
              AS g (row_number integer, outcome text, reason_code text, added_record_id uuid)
+     WHERE NOT v_lost OR g.outcome = 'added'
     ON CONFLICT (tenant_id, environment, import_id, row_number) DO NOTHING
     RETURNING outcome
   LOOP
@@ -880,12 +990,17 @@ BEGIN
                          ELSE 'needs_attention' END,
            finished_at = CASE WHEN v_added + v_not_added < i.new_count THEN NULL
                               ELSE pg_catalog.clock_timestamp() END,
+           importing_stopped = CASE WHEN v_added + v_not_added < i.new_count THEN i.importing_stopped END,
            revision = i.revision + 1,
            updated_at = pg_catalog.clock_timestamp()
      WHERE i.tenant_id = v_import.tenant_id
        AND i.environment = v_import.environment
        AND i.id = v_import.id
     RETURNING i.* INTO v_import;
+  END IF;
+
+  IF v_lost AND v_import.status = 'importing' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'authority_lost');
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
@@ -899,21 +1014,6 @@ $$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-
-DROP FUNCTION tenant_guard.hold_import(uuid, uuid, bigint, boolean);
-DROP FUNCTION tenant_guard.prove_live_assignment(uuid, uuid, uuid, text);
-
-DELETE FROM public.field_policies
- WHERE tenant_id IS NULL
-   AND record_type = 'imports_migration_imports'
-   AND field_key IN ('checking_assignment_id', 'acting_assignment_id', 'importing_stopped');
-
-ALTER TABLE public.imports_migration_imports
-  DROP CONSTRAINT imports_migration_imports_assignments_check,
-  DROP CONSTRAINT imports_migration_imports_pause_check,
-  DROP COLUMN checking_assignment_id,
-  DROP COLUMN acting_assignment_id,
-  DROP COLUMN importing_stopped;
 
 NOTIFY pgrst, 'reload schema';
 
