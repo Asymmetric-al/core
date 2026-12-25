@@ -98,6 +98,7 @@ const SUITE_TITLE =
 describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   let db: Client;
   let id: ReturnType<typeof readMembershipIds>;
+  let donor: string;
 
   async function act(
     role: string,
@@ -204,6 +205,14 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       "insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, $3, 'staff', 'development', false, true)",
       [id.mDevB, id.UDEV, id.TB],
     );
+    donor = readRowId(
+      (
+        await db.query(
+          "insert into public.donors (tenant_id, party_id, name) values ($1, public.donor_party_for_insert($1, null, 'Donor', null), 'Donor') returning id",
+          [id.TA],
+        )
+      ).rows[0],
+    );
   });
 
   afterEach(async () => {
@@ -218,7 +227,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       key,
       title: `About ${id.TB}`,
       body: `Tenant ${id.TB} and ${id.UADM}`,
-      linkedId: id.TB,
+      linkedId: donor,
       linkedType: "organization",
       linkedLabel: id.TB,
     });
@@ -232,7 +241,8 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         id: readRowId(reply.note),
         tenant_id: id.TA,
         author_profile_id: id.UDEV,
-        linked_record_id: id.TB,
+        linked_record_id: donor,
+        linked_record_label: id.TB,
         visibility: "standard",
       }),
     ]);
@@ -269,7 +279,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           title,
           body,
           visibility: "restricted",
-          linkedId: label,
+          linkedId: donor,
           linkedType: "donor_profile",
           linkedLabel: label,
         })
@@ -284,7 +294,14 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     });
     const text = JSON.stringify(logs[0]);
 
-    for (const value of [title, body, label, "restricted", "donor_profile"]) {
+    for (const value of [
+      title,
+      body,
+      label,
+      donor,
+      "restricted",
+      "donor_profile",
+    ]) {
       expect(text).not.toContain(value);
     }
   });

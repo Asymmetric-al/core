@@ -20,7 +20,7 @@ export function DocumentReference({
 }) {
   const reference = documentReferenceOf(data);
 
-  const labels = useReferenceLabels(
+  const { labels } = useReferenceLabels(
     reference ? [reference.accessor] : NO_ACCESSORS,
   );
 

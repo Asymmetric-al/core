@@ -365,6 +365,35 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     },
   );
 
+  it("says once that no ticket with that number was found in this organization, and leads back to the tickets", async () => {
+    render(
+      await page(() =>
+        SupportTicketDetailPage({
+          params: Promise.resolve({ id: "SUP-404" }),
+        }),
+      ),
+    );
+
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Support ticket not found",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getAllByText("No ticket SUP-404 was found in this organization."),
+    ).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(
+      /data set|Missing ticket|does not exist|could not be found/i,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Back to tickets" })
+        .getAttribute("href"),
+    ).toMatch(/\/support\/tickets$/);
+  });
+
   it("renders a retryable error state on SupportTicketDetailPage instead of Not found when loading fails", async () => {
     failure = new ApiHttpError(
       503,

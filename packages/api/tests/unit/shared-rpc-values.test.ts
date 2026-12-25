@@ -44,6 +44,21 @@ describe("command results", () => {
     }
   });
 
+  it("answers a named refusal with the caller's sentence for it", () => {
+    const hints = { not_linked: "Choose another record." };
+
+    for (const [hint, message] of [
+      ["not_linked", "Choose another record."],
+      ["toString", "Save failed"],
+      ["other", "Save failed"],
+      [null, "Save failed"],
+    ]) {
+      expect(
+        commandHttpError({ code: "22023", hint }, { ...messages, hints }),
+      ).toMatchObject({ status: 400, code: "22023", message });
+    }
+  });
+
   it("retains known refusal codes while hiding unknown codes and raw messages", async () => {
     expect(commandHttpError({ code: "42501" }, messages)).toMatchObject({
       status: 403,
