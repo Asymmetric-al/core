@@ -47,20 +47,40 @@ const SUBJECTS_WITH_A_RECORDED_OUTCOME = new Set([
   "staged_gift",
 ]);
 
-const unconfirmedAttachmentReasons = new Map([
-  [
-    "attachment_retry_unconfirmed_available",
-    "Retry outcome unknown. Attachments are available now.",
-  ],
-  [
-    "attachment_retry_unconfirmed_none",
-    "Retry outcome unknown. The latest check found no attachments.",
-  ],
-  [
-    "attachment_retry_unconfirmed",
-    "No result was recorded for this attachment retry.",
-  ],
-]);
+const FINISHED_RUN_MARKERS = [
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "attachment_retry_unconfirmed_available",
+    state: "unconfirmed",
+    reason: "Retry outcome unknown. Attachments are available now.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "attachment_retry_unconfirmed_none",
+    state: "unconfirmed",
+    reason: "Retry outcome unknown. The latest check found no attachments.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
+    code: "attachment_retry_unconfirmed",
+    state: "unconfirmed",
+    reason: "No result was recorded for this attachment retry.",
+  },
+  {
+    workflowName: "contributions/receipt-resend.requested",
+    code: "receipt_resend_unconfirmed",
+    state: "unconfirmed",
+    reason:
+      "No result was recorded for this receipt resend. Check the gift’s receipt before sending another copy.",
+  },
+  {
+    workflowName: "membership/invitation.requested",
+    code: "invitation_closed_before_email",
+    state: "not_needed",
+    reason:
+      "The invitation was revoked or had expired before its email was sent, so no email went out.",
+  },
+];
 
 const workflowNotificationOverridesSchema = z.object({
   urgentOnRetry: z.array(z.string()).optional(),
@@ -147,21 +167,21 @@ export async function readWorkflowSummaries({
   const summaries = await loadSummaries(sessionClient, auth.tenantId);
 
   const withNotifications = summaries.map((summary) => {
-    const reason =
-      summary.state === "processing" &&
-      summary.productArea === "email" &&
-      summary.subjectType === "email_inbound_message" &&
-      summary.workflowName === "email/inbound-email.process.requested" &&
-      summary.lastErrorCode
-        ? unconfirmedAttachmentReasons.get(summary.lastErrorCode)
+    const finished =
+      summary.state === "processing"
+        ? FINISHED_RUN_MARKERS.find(
+            (marker) =>
+              marker.workflowName === summary.workflowName &&
+              marker.code === summary.lastErrorCode,
+          )
         : undefined;
 
-    if (reason) {
+    if (finished) {
       return {
         ...summary,
-        state: "unconfirmed",
+        state: finished.state,
         lastErrorCode: null,
-        notification: { level: "visible" as const, reason },
+        notification: { level: "visible" as const, reason: finished.reason },
       };
     }
 

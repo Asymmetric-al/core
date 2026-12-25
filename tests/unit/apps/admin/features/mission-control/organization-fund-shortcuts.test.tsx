@@ -119,6 +119,39 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
     expect(card.queryAllByRole("button")).toHaveLength(0);
   });
 
+  it.each([
+    [
+      { complete: true, withinLimit: true },
+      "Gifts awaiting review are not counted yet.",
+    ],
+    [
+      { complete: false, withinLimit: false },
+      "This period has more giving than these figures cover, so they are incomplete.",
+    ],
+    [
+      { complete: false, withinLimit: true },
+      "A fund, missionary or donor in this period couldn’t be read, so these figures are incomplete.",
+    ],
+    [
+      { complete: false },
+      "These figures may leave out gifts from this period, so they are incomplete.",
+    ],
+  ])(
+    "FR-147: gives the real reason why the figures are incomplete (%j)",
+    (completeness, sentence) => {
+      const view = render(
+        <OrganizationFundShortcutsView
+          completeness={completeness}
+          funds={[fund("a", { shortcutRank: 1 })]}
+          periodLabel="All time"
+        />,
+      );
+
+      const text = view.getByText(/^Period net giving/).textContent;
+      expect(text?.endsWith(sentence), text ?? "").toBe(true);
+    },
+  );
+
   it("keeps the pinned cards and their giving when the awaiting-review figures couldn't be read, and says so once instead of leaving a silent zero", () => {
     const view = render(
       <OrganizationFundShortcutsView

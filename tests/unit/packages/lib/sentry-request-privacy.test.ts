@@ -426,13 +426,15 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     expect(JSON.stringify(envelopes)).toContain("state=open&code=fall");
   });
 
-  it("filters the name and the size of an import file on both capture paths (AL-2557)", async () => {
+  it("filters the name and the size of an import file, and a word searched in its rows, on both capture paths (AL-2557)", async () => {
     const fileName = `Families ${randomUUID()}.csv`;
     const fileSize = "7340961527409";
+    const searched = `Reyes ${randomUUID()}`;
 
     const headers = {
       "x-import-file-name": encodeURIComponent(fileName),
       "x-import-file-size": fileSize,
+      "x-import-search": encodeURIComponent(searched),
       "content-type": "application/octet-stream",
     };
 
@@ -441,6 +443,7 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     expect(request?.headers).toEqual({
       "x-import-file-name": "[Filtered]",
       "x-import-file-size": "[Filtered]",
+      "x-import-search": "[Filtered]",
       "content-type": "application/octet-stream",
     });
 

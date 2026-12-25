@@ -1463,6 +1463,17 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     }),
   ],
   [
+    "monthly follow-up",
+    "public.mission_control_attention_items",
+    ({ rows, marker }) => ({
+      dedupe_key: `task-attention:${marker}`,
+      issue_type: "recurring_reconciliation",
+      last_seen_at: "2026-02-15T12:00:00Z",
+      summary: `${marker} payment to review`,
+      task_id: rows.get("public.mission_control_tasks")?.id,
+    }),
+  ],
+  [
     "receipt delivery",
     "public.email_send_logs",
     ({ rows, marker }) => ({

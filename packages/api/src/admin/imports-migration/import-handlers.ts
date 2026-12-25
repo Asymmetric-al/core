@@ -8,6 +8,7 @@ import type { AccessSubject } from "./data-tools-access";
 import {
   FILE_HEADERS,
   REQUEST_FILE_BYTES,
+  SEARCH_HEADER,
   separatorSchema,
 } from "./import-answers";
 import type {
@@ -62,18 +63,18 @@ const IMPORT_ADDRESS = /^\/api\/admin\/data-tools\/imports\/([^/]+)/;
 
 const objectSchema = z.record(z.string(), z.json());
 
-const fileNameSchema = z.string().transform((encoded, context) => {
+const encodedSchema = z.string().transform((encoded, context) => {
   try {
     return decodeURIComponent(encoded);
   } catch {
-    context.addIssue({ code: "custom", message: "Not a file name" });
+    context.addIssue({ code: "custom", message: "Not readable" });
 
     return z.NEVER;
   }
 });
 
 const uploadSchema = z.object({
-  fileName: fileNameSchema,
+  fileName: encodedSchema,
   sizeBytes: z.coerce.number().int().nonnegative(),
   expectedRevision: z.coerce.number().int().positive(),
 });
@@ -124,6 +125,16 @@ async function givenIn(request: NextRequest): Promise<JsonObject> {
   }
 
   return given.data;
+}
+
+function searchIn({ headers, nextUrl }: NextRequest) {
+  const search = encodedSchema.nullable().safeParse(headers.get(SEARCH_HEADER));
+
+  if (!search.success || nextUrl.searchParams.has("search")) {
+    throw refusal("request_refused");
+  }
+
+  return search.data;
 }
 
 const afterRowOf = ({ nextUrl }: NextRequest) =>
@@ -391,14 +402,18 @@ export function createImportHandlers({
     async rows(asked: ReviewRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
       const { searchParams } = asked.request.nextUrl;
+      const search = searchIn(asked.request);
       const hidden = await hidesValues(asked.request, asked.subject);
 
-      if (hidden && searchParams.has("search")) {
+      if (hidden && search !== null) {
         throw refusal("search_hidden");
       }
 
       const page = await queries.readRows(asked, {
-        ...Object.fromEntries(searchParams),
+        ...Object.fromEntries([
+          ...searchParams,
+          ...(search === null ? [] : [["search", search] as const]),
+        ]),
         importId,
         planRevision: Number(searchParams.get("planRevision")),
         afterRow: afterRowOf(asked.request),

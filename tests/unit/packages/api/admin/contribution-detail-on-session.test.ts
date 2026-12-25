@@ -1205,6 +1205,42 @@ function postedSessionOver(tables: Record<string, Row[]>) {
   });
 }
 
+describe("FR-144: the detail of a gift that was lowered and then refunded in full", () => {
+  it("says refunded in every part of the answer, beside the original amount", async () => {
+    const tables = {
+      ...tablesFor("posted", true),
+      donations: [donation({ refund_amount: 713 })],
+    };
+
+    const detail = await loadContributionDetailFromSupabase({
+      sessionClient: sessionOver(tables, {
+        staff_staged_gift_holds: [],
+        staff_posted_contribution_rows: [
+          {
+            donation_id: GIFT,
+            correction_state: "applied",
+            line_count: 2,
+            lines: POSTED_LINES.map((line, index) => ({
+              ...line,
+              amount: 0,
+              correction_cents: index === 0 ? 713 - 5175 : 0,
+            })),
+          },
+        ],
+      }),
+      tenantId: TENANT,
+      contributionId: GIFT,
+    });
+
+    expect(detail).toMatchObject({
+      original: { amountCents: 5175 },
+      shared: { refundState: "refunded", paymentStatus: "refunded" },
+      refund: { status: "refunded", amount: 713 },
+      donorVisible: { status: "Refunded" },
+    });
+  });
+});
+
 describe("contribution detail revision parity across session and admin reads", () => {
   beforeEach(() => {
     state.adminClients = 0;
