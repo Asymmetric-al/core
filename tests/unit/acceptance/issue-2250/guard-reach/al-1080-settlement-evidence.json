@@ -1,0 +1,15 @@
+{
+  "reasons": [
+    "AL-1080: the commands that keep what the payment provider says about payouts and balance movements read why an account may not be read, what the pass under way reads next and whether each item of a page holds exactly the named facts, and keep the items as revisions, through postgres-owned private invokers under the entered organization's row policies. One definer, settlement_organization_active, answers only whether the organization is active, because this role may not read public.tenants and the existing helper locks the row."
+  ],
+  "entries": [
+    "private.keep_processor_payouts(uuid,uuid,jsonb,text) EXECUTE",
+    "private.keep_settlement_components(uuid,uuid,jsonb,text) EXECUTE",
+    "private.settlement_component_ok(jsonb) EXECUTE",
+    "private.settlement_next_read(uuid) EXECUTE",
+    "private.settlement_organization_active(uuid) EXECUTE",
+    "private.settlement_payout_ok(jsonb) EXECUTE",
+    "private.settlement_payouts_to_read(uuid,text) EXECUTE",
+    "private.settlement_read_refusal(uuid,text,boolean) EXECUTE"
+  ]
+}

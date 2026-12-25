@@ -354,6 +354,17 @@
       "follow_up": "#2261"
     },
     {
+      "file": "packages/api/src/workflows/functions/settlement-schedule.ts",
+      "kind": "workflow_admin_wrapper",
+      "count": 1,
+      "lines": [
+        19
+      ],
+      "path_ref": "P20-40-settlement-schedule",
+      "reason": "The settlement schedule of #1080 (contract D9): one step-free */30 function, off unless SETTLEMENT_EVIDENCE_ENABLED is true, that names due accounts only through public.settlement_due_work and calls only the anchor-derived wrappers public.start_settlement_read, public.record_settlement_page and public.record_settlement_failure, with no table read or write. Pinned by tests/unit/packages/api/workflows/settlement-schedule.test.ts.",
+      "follow_up": "#1080"
+    },
+    {
       "file": "packages/api/src/workflows/functions/website-recheck.ts",
       "kind": "workflow_admin_wrapper",
       "count": 1,
