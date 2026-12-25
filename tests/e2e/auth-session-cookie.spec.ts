@@ -615,6 +615,7 @@ const unconfirmedToast = (page: Page) =>
 
 const ACTIVITY = "**/api/auth/activity";
 const ASSIGNMENT = "**/api/assignment";
+const OWN_API = "**/api/**";
 
 const stopActivitySignals = (page: Page) =>
   page.route(ACTIVITY, (route) => route.abort());
@@ -623,6 +624,31 @@ const SAVES = /^\/api\/(?!auth\/|csp-report)/;
 
 const refuseAssignmentReads = (page: Page) =>
   page.route(ASSIGNMENT, (route) => route.abort());
+
+async function watchOwnRequests(page: Page) {
+  await page.goto("about:blank");
+  const underWay = new Set<Request>();
+
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/")) {
+      underWay.add(request);
+    }
+  });
+  page.on("requestfinished", (request) => {
+    underWay.delete(request);
+  });
+  page.on("requestfailed", (request) => {
+    underWay.delete(request);
+  });
+
+  return () =>
+    expect
+      .poll(() => [...underWay].map((request) => request.url()), {
+        message:
+          "every request of the page has its answer before its session ends (#3825)",
+      })
+      .toEqual([]);
+}
 
 async function stopAssignmentReads(page: Page) {
   await refuseAssignmentReads(page);
@@ -635,6 +661,14 @@ async function stopAssignmentReads(page: Page) {
 async function allowSessionReads(page: Page) {
   await page.unroute(ASSIGNMENT);
   await page.unroute(ACTIVITY);
+}
+
+async function sendOnlyWrites(page: Page) {
+  await page.route(OWN_API, (route) =>
+    route.request().method() === "GET" ? route.abort() : route.fallback(),
+  );
+
+  return () => page.unroute(OWN_API);
 }
 
 async function revokeSessions(userId: string) {
@@ -1448,6 +1482,7 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
 
     await signIn(page, typist.email, typist.password);
     await expect(page).toHaveURL((url) => url.pathname !== "/login");
+    const ownRequestsAnswered = await watchOwnRequests(page);
     await page.goto(surface.path);
     await waitForHydratedForm(page);
     const field = surface.field(page);
@@ -1468,6 +1503,7 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
       save,
       endTheSession: async (prepare = async (_page: Page) => {}) => {
         await surface.stopReads(page);
+        await ownRequestsAnswered();
         await revokeSessions(typist.userId);
         await prepare(page);
         await expect(heldNotice(page)).toHaveCount(0);
@@ -1483,6 +1519,7 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
       },
       expectWipedByTheEnd: async (prepare = async (_page: Page) => {}) => {
         await surface.stopReads(page);
+        await ownRequestsAnswered();
         await revokeSessions(typist.userId);
         await prepare(page);
         await page.unroute(ASSIGNMENT);
@@ -1804,6 +1841,7 @@ test("an update's autosave that met the expiry is not sent again until the missi
     await signIn(page, email, SEEDED_PASSWORD);
     await expect(page).toHaveURL((url) => url.pathname !== "/login");
     await stopActivitySignals(page);
+    const ownRequestsAnswered = await watchOwnRequests(page);
     await page.goto(`${TENANT_HOME}/feed`);
     const drafts = page.getByRole("tab", { name: /^Drafts/ });
     await waitForHydratedControl(drafts);
@@ -1835,11 +1873,14 @@ test("an update's autosave that met the expiry is not sent again until the missi
     });
     await editor.pressSequentially("before ");
     await stopAssignmentReads(page);
+    const sendReadsAgain = await sendOnlyWrites(page);
+    await ownRequestsAnswered();
     await expireStaffSessions(userId);
     await expect.poll(() => answers, ANSWERED).toEqual([401]);
     await expect(heldNotice(page).getByRole("alert")).toContainText(
       UNCONFIRMED_CHANGE,
     );
+    await sendReadsAgain();
     await allowSessionReads(page);
     await comeBackInANewTab(page, { email, password: SEEDED_PASSWORD });
 

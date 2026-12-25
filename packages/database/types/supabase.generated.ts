@@ -23592,6 +23592,10 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: string[];
       };
+      recurring_restart_terms: {
+        Args: { p_actor: Json | null; p_group: string | null };
+        Returns: Json;
+      };
       redeem_account_claim: {
         Args: { p_tenant_id: string; p_token: string | null };
         Returns: Json;
