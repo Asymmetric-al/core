@@ -24,8 +24,11 @@ interface UseSupportAgentsReturn {
   refetch: () => Promise<SupportReadOutcome>;
 }
 
-export function useSupportAgents(): UseSupportAgentsReturn {
+export function useSupportAgents(options?: {
+  enabled: boolean;
+}): UseSupportAgentsReturn {
   const query = useQuery({
+    ...options,
     queryKey: supportHubQueryKeys.agents,
     queryFn: async () =>
       (await supportApiGet("/api/admin/support/agents", supportAgentsAnswer))
