@@ -218,7 +218,7 @@ ${ending};
       );
 
       await expect(
-        main(["--", "-t", "money"], {
+        main(["--", "--bail", "1"], {
           root,
           env: { ...process.env, ORACLE_SEED: "7" },
         }),
@@ -229,17 +229,83 @@ ${ending};
         "run",
         "--config",
         "vitest.oracle.config.mjs",
-        "-t",
-        "money",
+        "--bail",
+        "1",
       ]);
     },
   );
+
+  const fakeVitest = (root: string) => {
+    const vitest = path.join(root, "node_modules/vitest/vitest.mjs");
+    mkdirSync(path.dirname(vitest), { recursive: true });
+    writeFileSync(
+      vitest,
+      `import { readFileSync, writeFileSync } from "node:fs";
+const flag = "--outputFile.json=";
+const out = process.argv.find((one) => one.startsWith(flag));
+const [numPassedTests, numFailedTests] = JSON.parse(readFileSync("ran.json", "utf-8"));
+if (out) writeFileSync(out.slice(flag.length), JSON.stringify({ numPassedTests, numFailedTests, numTotalTests: 9 }));
+process.exit(numFailedTests);
+`,
+    );
+  };
+
+  const filteredRun = (ran: Record<string, [number, number]>) => {
+    const root = repository(
+      Object.fromEntries(Object.keys(ran).map((dir) => [dir, ["a.oracle.ts"]])),
+    );
+
+    fakeVitest(root);
+
+    for (const [dir, counts] of Object.entries(ran)) {
+      writeFileSync(path.join(root, dir, "ran.json"), JSON.stringify(counts));
+    }
+
+    return root;
+  };
+
+  it.each([
+    ["-t", "money.misspelled"],
+    ["-t=money.misspelled"],
+    ["--testNamePattern", "money.misspelled"],
+    ["--testNamePattern=money.misspelled"],
+  ])("is 1 when no law matches the name filter %s", async (...filter) => {
+    const errors = quietConsole();
+    const root = filteredRun({ "packages/a": [0, 0], "packages/b": [0, 0] });
+
+    await expect(
+      main(["--", ...filter], { root, env: { ...process.env } }),
+    ).resolves.toBe(1);
+    expect(errors).toHaveBeenCalledExactlyOnceWith(
+      "oracles: FAIL no law matched the name filter, so nothing was checked",
+    );
+  });
+
+  it("is 0 when a law in any selected workspace matches the name filter and passes", async () => {
+    const errors = quietConsole();
+    const root = filteredRun({ "packages/a": [0, 0], "packages/b": [1, 0] });
+
+    await expect(
+      main(["--", "-t", "money"], { root, env: { ...process.env } }),
+    ).resolves.toBe(0);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("is 1 without the filter message when the matching law fails", async () => {
+    const errors = quietConsole();
+    const root = filteredRun({ "packages/a": [0, 1] });
+
+    await expect(
+      main(["--", "-t", "money"], { root, env: { ...process.env } }),
+    ).resolves.toBe(1);
+    expect(errors).not.toHaveBeenCalled();
+  });
 
   it("runs only the workspace that was named and hands Vitest what follows --", async () => {
     quietConsole();
     const { runs, run } = runner();
 
-    const status = await main(["packages/b", "--", "-t", "money"], {
+    const status = await main(["packages/b", "--", "--bail", "1"], {
       root: twoWorkspaces(),
       env: { ORACLE_SEED: "7" },
       run,
@@ -247,7 +313,7 @@ ${ending};
 
     expect(status).toBe(0);
     expect(runs).toEqual([
-      { dir: "packages/b", seed: "7", passthrough: ["-t", "money"] },
+      { dir: "packages/b", seed: "7", passthrough: ["--bail", "1"] },
     ]);
   });
 

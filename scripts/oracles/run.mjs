@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,6 +54,31 @@ export function emptyWorkspaceProblem(workspace) {
   return workspace.oracleFiles.length === 0
     ? `${workspace.dir}: ${ORACLE_CONFIG} is present and ${ORACLE_DIRECTORY} holds no oracle file`
     : null;
+}
+
+const filtersByName = (passthrough) =>
+  passthrough.some((argument) =>
+    /^(?:-t|--testNamePattern)(?:=|$)/u.test(argument),
+  );
+
+const reportArguments = (report, passthrough) => [
+  ...(passthrough.some((argument) => argument.startsWith("--reporter"))
+    ? []
+    : ["--reporter=default"]),
+  "--reporter=json",
+  `--outputFile.json=${report}`,
+];
+
+function lawsRun(report) {
+  if (!existsSync(report)) {
+    return 0;
+  }
+
+  const { numPassedTests, numFailedTests } = JSON.parse(
+    readFileSync(report, "utf-8"),
+  );
+
+  return numPassedTests + numFailedTests;
 }
 
 function runWorkspace(root, workspace, env, passthrough) {
@@ -107,9 +134,15 @@ export async function main(
       ? `oracles: exploring with random seeds and ${env.ORACLE_RUNS_MULTIPLIER} times the run budget; each property prints its seed`
       : `oracles: seed ${env.ORACLE_SEED}`,
   );
-  let status = 0;
 
-  for (const workspace of selected) {
+  const reports = filtersByName(passthrough)
+    ? mkdtempSync(path.join(os.tmpdir(), "oracle-filter-"))
+    : null;
+
+  let status = 0;
+  let ran = 0;
+
+  for (const [index, workspace] of selected.entries()) {
     const problem = emptyWorkspaceProblem(workspace);
 
     if (problem !== null) {
@@ -119,11 +152,36 @@ export async function main(
     }
 
     console.log(`oracles: ${workspace.dir}`);
-    const code = await run(root, workspace, env, passthrough);
+    const report = reports && path.join(reports, `${index}.json`);
+
+    const code = await run(
+      root,
+      workspace,
+      env,
+      report === null
+        ? passthrough
+        : [...passthrough, ...reportArguments(report, passthrough)],
+    );
 
     if (code !== 0) {
       status = 1;
     }
+
+    if (report !== null) {
+      ran += lawsRun(report);
+    }
+  }
+
+  if (reports !== null) {
+    rmSync(reports, { recursive: true, force: true });
+  }
+
+  if (reports !== null && status === 0 && ran === 0) {
+    console.error(
+      "oracles: FAIL no law matched the name filter, so nothing was checked",
+    );
+
+    return 1;
   }
 
   return status;
