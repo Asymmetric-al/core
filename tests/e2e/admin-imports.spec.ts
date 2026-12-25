@@ -278,6 +278,49 @@ for (const refused of [403, 404]) {
   });
 }
 
+for (const source of ["", "   "]) {
+  test(`UI-116 a blank source system is required (${JSON.stringify(source)})`, async ({
+    page,
+  }) => {
+    const seen = await serveImports(page, []);
+
+    await page.goto(imports.toString());
+    await page.getByLabel("Source system").fill(source);
+    await page.getByRole("button", { name: "Upload and check" }).click();
+
+    await expect(page.getByText("Enter the source system.")).toBeVisible();
+    await expect(
+      page.getByText("Use letters, numbers, dashes or underscores, up to 100."),
+    ).toHaveCount(0);
+    await expect(page.getByLabel("Source system")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    await expect(
+      page.getByText(
+        /Use demo data only\. An uploaded file and its checked rows can be deleted/,
+      ),
+    ).toBeVisible();
+    expect(seen.filter((request) => request.method === "POST")).toEqual([]);
+  });
+}
+
+test("UI-116 a malformed source system explains the allowed characters", async ({
+  page,
+}) => {
+  const seen = await serveImports(page, []);
+
+  await page.goto(imports.toString());
+  await page.getByLabel("Source system").fill("old crm");
+  await page.getByRole("button", { name: "Upload and check" }).click();
+
+  await expect(
+    page.getByText("Use letters, numbers, dashes or underscores, up to 100."),
+  ).toBeVisible();
+  await expect(page.getByText("Enter the source system.")).toHaveCount(0);
+  expect(seen.filter((request) => request.method === "POST")).toEqual([]);
+});
+
 test("The file goes straight to storage and its rejected rows block the import", async ({
   page,
 }) => {

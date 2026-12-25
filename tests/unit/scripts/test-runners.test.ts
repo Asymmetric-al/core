@@ -118,15 +118,19 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     ["local-supabase.yml", "tests/e2e/auth-session-cookie.spec.ts"],
     ["local-supabase.yml", "tests/e2e/public-release.spec.ts"],
     ["local-supabase.yml", "tests/e2e/guest-giving.spec.ts"],
-    ["ci-integration.yml", "tests/e2e/cms-publish-flow.spec.ts"],
+    ["ci-integration.yml and ci.yml", "tests/e2e/cms-publish-flow.spec.ts"],
     ["ci-integration.yml", "tests/e2e/upload-crop.spec.ts"],
     [
       "qa-smoke-preview-deploy.yml",
       "tests/e2e/development-smoke/donor.smoke.spec.ts",
     ],
-  ])("reads the runner that %s starts for %s", (file, test) => {
+  ])("reads the runner that %s starts for %s", (files, test) => {
+    const workflows = new Set(
+      files.split(" and ").map((file) => `.github/workflows/${file}`),
+    );
+
     const without = testRunnerProblems(tracked, (name) =>
-      name === `.github/workflows/${file}` ? "" : readTracked(name),
+      workflows.has(name) ? "" : readTracked(name),
     );
 
     expect(reported(without)).toContain(test);

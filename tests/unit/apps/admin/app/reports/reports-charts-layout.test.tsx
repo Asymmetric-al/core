@@ -183,9 +183,11 @@ describe("Reports charts layout", () => {
     expect(region.textContent).toContain("Net giving, largest first.");
     fireEvent.click(donors);
     expect(donors.getAttribute("aria-pressed")).toBe("true");
-    expect(region.textContent).toContain(
-      "Different donors giving to each fund",
-    );
+    expect(
+      screen.getByText(
+        /Different donors giving to each fund.*highest net giving first.*Nov 1, 2026 – Nov 11, 2026/,
+      ),
+    ).toBeTruthy();
   });
 });
 

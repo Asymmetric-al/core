@@ -690,6 +690,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           ],
           pledgeCount: 7,
+          monthlyGiftCount: 0,
           unknownFrequencyCount: 2,
         });
         expect(

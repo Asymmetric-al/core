@@ -490,7 +490,9 @@ export function DomainOnboardingSection({
           Domains
         </h2>
         <p className="text-sm text-muted-foreground">
-          Domain onboarding is not enabled for this organization yet.
+          {sites.some((site) => site.primary_domain)
+            ? "Saved addresses appear in the sites table. Your organization can’t add or verify domains here."
+            : "Your organization can’t add or verify domains here."}
         </p>
       </section>
     );
