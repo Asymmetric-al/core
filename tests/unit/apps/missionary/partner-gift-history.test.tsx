@@ -9,6 +9,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import {
@@ -35,6 +36,7 @@ import {
 import { StrictTableQuery } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { Json } from "@asym/database/types";
+import type { PartnerGiftRow } from "@asym/api/missionary-portal/partner-gift";
 import { NO_MONTHLY_SUPPORT } from "../../../../packages/api/tests/fixtures/monthly-support";
 
 interface Row {
@@ -54,6 +56,7 @@ interface Workspace {
   older?: Row[] | "unavailable";
   activities?: Row[];
   hidden?: string[];
+  listed?: PartnerGiftRow[];
 }
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
@@ -259,11 +262,17 @@ async function openPartner(workspace: Workspace) {
   await act(async () => {
     render(
       <QueryClientProvider
-        client={servePartners("gift-history-missionary", [row], (request) =>
-          request === "/api/missionary/portal"
+        client={servePartners("gift-history-missionary", [row], (request) => {
+          if (request === `/api/missionary/donors/${row.id}/gifts`) {
+            assert.equal(row.is_anonymous, false, "asked about an unnamed one");
+
+            return Response.json({ gifts: workspace.listed ?? [] });
+          }
+
+          return request === "/api/missionary/portal"
             ? new Promise<Response>(() => {})
-            : undefined,
-        )}
+            : undefined;
+        })}
       >
         <DonorsPageViewProvider>
           <DonorsPageRoster />
@@ -283,7 +292,11 @@ async function openPartner(workspace: Workspace) {
 
   fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
   const giving = screen.getByRole("tabpanel", { name: "Giving" });
-  await within(giving).findByText(/^Checks and bank transfers/u);
+  await waitFor(() =>
+    expect(
+      giving.querySelector('[data-slot="empty-title"], [role="grid"]'),
+    ).toBeTruthy(),
+  );
   expect(within(giving).queryByText(/recorded/iu)).toBeNull();
 
   return {
@@ -317,6 +330,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const LISTED: PartnerGiftRow = {
+  gift_id: "e0000000-0000-4000-8000-000000000001",
+  gift_date: "2026-12-10",
+  currency: "usd",
+  amount_cents: 5000,
+  is_recurring: false,
+};
+
 const NO_GIFTS = { lastGift: "No gifts yet", givingTab: "No gifts yet" };
 
 const NOTHING_TO_SHOW = {
@@ -327,7 +348,10 @@ const NOTHING_TO_SHOW = {
 describe("what Partners says about a partner's gifts, from the server's own reader (FR-99)", () => {
   it.each<[string, Workspace]>([
     ["a posted gift refunded in full", { withPostedGift: [PARTNER] }],
-    ["a completed gift in the older format", { older: [olderGift()] }],
+    [
+      "a completed gift in the older format",
+      { older: [olderGift()], listed: [LISTED] },
+    ],
     [
       "an older-format gift refunded in full",
       { older: [olderGift({ refund_amount: 5000 })] },
@@ -365,10 +389,9 @@ describe("what Partners says about a partner's gifts, from the server's own read
   });
 
   it("gives the date of a posted gift still in effect", async () => {
-    await expect(openPartner({ partner: givenTwice })).resolves.toEqual({
-      ...NOTHING_TO_SHOW,
-      lastGift: "Dec 10, 2026",
-    });
+    await expect(
+      openPartner({ partner: givenTwice, listed: [LISTED] }),
+    ).resolves.toEqual({ lastGift: "Dec 10, 2026", givingTab: undefined });
   });
 
   it.each<[string, Workspace]>([

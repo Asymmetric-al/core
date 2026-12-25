@@ -10,7 +10,15 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 
 import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
@@ -22,46 +30,32 @@ import { buildMissionaryDonorRows } from "../../../../packages/api/src/missionar
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const fixture = vi.hoisted<{ rows: Donor[] }>(() => ({ rows: [] }));
+type GiftsAnswer = () => Response | Promise<Response>;
+
+const fixture = vi.hoisted<{
+  rows: Donor[];
+  gifts: GiftsAnswer;
+  asked: string[];
+}>(() => ({ rows: [], gifts: () => Response.json({ gifts: [] }), asked: [] }));
+
+const GIFTS_PATH = "/api/missionary/donors/giving-fixture-partner/gifts";
+
+const GIFTS = [
+  ["2026-04-09", "EUR", 8125, false],
+  ["2026-03-11", "usd", 12_550, true],
+  ["2026-02-05", "usd", 7500, false],
+].map(([gift_date, currency, amount_cents, is_recurring], index) => ({
+  gift_id: `00000000-0000-4000-8000-00000000000${index}`,
+  gift_date,
+  currency,
+  amount_cents,
+  is_recurring,
+}));
 
 // jsdom has no scrollIntoView; the stacked layout scrolls the opened partner
 // into view in real browsers.
 if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};
-}
-
-function projectedGiftActivities(donorId: string) {
-  const [projected] = buildMissionaryDonorRows({
-    workerId: "giving-fixture-missionary",
-    monthlyDonorIds: [],
-    donors: [
-      {
-        id: donorId,
-        named_to_worker: true,
-        donor_is_restricted_party: false,
-      },
-    ],
-    pledges: [],
-    activities: [
-      { title: "Null details", gift_type: null, status: null },
-      { title: "Empty details", gift_type: "", status: "" },
-      { title: "Blank details", gift_type: "  ", status: "  " },
-      { title: "Imported gift", gift_type: "recurring", status: "done" },
-      { title: "Reversed gift", gift_type: "unknown", status: "reversed" },
-      { title: "Confirmed gift", gift_type: "online", status: "Succeeded" },
-    ].map((activity) => ({
-      ...activity,
-      id: activity.title,
-      donor_id: donorId,
-      type: "gift",
-      created_at: "2026-02-01T12:00:00Z",
-      amount: 1234,
-    })),
-  });
-
-  assert.isDefined(projected);
-
-  return projected.activities;
 }
 
 function SelectPartner() {
@@ -90,6 +84,8 @@ function mediaMatches(query: string) {
 }
 
 beforeEach(() => {
+  fixture.asked = [];
+  fixture.gifts = () => Response.json({ gifts: GIFTS });
   fixture.rows = [
     {
       id: "giving-fixture-partner",
@@ -112,42 +108,13 @@ beforeEach(() => {
       score: 0,
       activities: [
         {
-          id: "giving-fixture-euro",
+          id: "giving-fixture-timeline",
           type: "gift",
-          title: "Euro gift fixture",
-          date: "2026-04-09T12:00:00Z",
-          gift_type: "Check",
-          amount: 8125,
-          currency: "EUR",
-          status: "Refunded",
-        },
-        {
-          id: "giving-fixture-bank",
-          type: "gift",
-          title: "Bank gift fixture",
-          date: "2026-03-11T12:00:00Z",
-          gift_type: "Bank Transfer",
-          amount: 12_550,
+          title: "Timeline entry must stay outside giving",
           currency: "USD",
-          status: "Failed",
-        },
-        {
-          id: "giving-fixture-missing",
-          type: "gift",
-          title: "Gift without details",
-          gift_type: "  ",
-          date: "2026-02-05T12:00:00Z",
-          amount: 7500,
-          currency: "USD",
-        },
-        {
-          id: "giving-fixture-note",
-          type: "note",
-          title: "Non-gift fixture must stay outside giving",
-          currency: null,
+          amount: 99_900,
           date: "2026-01-02T12:00:00Z",
         },
-        ...projectedGiftActivities("giving-fixture-partner"),
       ],
       recurring_donations: [],
       has_active_pledge: false,
@@ -175,11 +142,20 @@ afterEach(() => {
 });
 
 async function selectPartner(rows: Donor[]) {
+  const client = servePartners("giving-fixture-missionary", rows, (path) => {
+    fixture.asked.push(path);
+
+    return path === GIFTS_PATH ? fixture.gifts() : undefined;
+  });
+
+  const key = ["missionary", "partner-gifts"];
+  const defaults = client.getQueryDefaults(key);
+  client.setQueryDefaults(key, { ...defaults, retry: false });
+  onTestFinished(() => client.setQueryDefaults(key, defaults));
+
   await act(async () => {
     render(
-      <QueryClientProvider
-        client={servePartners("giving-fixture-missionary", rows)}
-      >
+      <QueryClientProvider client={client}>
         <DonorsPageViewProvider>
           <SelectPartner />
           <DonorsPageDetail />
@@ -256,39 +232,26 @@ test.each([1440, 390])(
     fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
 
     const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
-    await expect(giving.findByText("Bank gift fixture")).resolves.toBeTruthy();
-    expect(giving.getByText("Mar 11, 2026")).toBeTruthy();
-    expect(giving.getByText("Feb 5, 2026")).toBeTruthy();
+    await expect(giving.findByText("Mar 11, 2026")).resolves.toBeTruthy();
 
     // Exact amounts keep their cents, as the donor app shows them.
-    for (const [name, method, amount, status] of [
-      [/Bank gift fixture/, "Bank Transfer", "$125.50", "Failed"],
-      [/Gift without details/, "Unavailable", "$75.00", "Unavailable"],
-      [/Null details/, "Unavailable", "Unavailable", "Unavailable"],
-      [/Empty details/, "Unavailable", "Unavailable", "Unavailable"],
-      [/Blank details/, "Unavailable", "Unavailable", "Unavailable"],
-      [/Imported gift/, "Unavailable", "Unavailable", "Completed"],
-      [/Reversed gift/, "Unavailable", "Unavailable", "reversed"],
-      [/Confirmed gift/, "Online", "Unavailable", "Succeeded"],
-    ] as const) {
-      const gift = giving.getByRole(width === 390 ? "article" : "row", {
-        name,
-      });
-
-      const cells = within(gift).getAllByRole(
-        width === 390 ? "definition" : "gridcell",
-      );
-
-      expect(
-        cells.slice(2).map((cell) => cell.textContent),
-        name.source,
-      ).toEqual([method, amount, status]);
-    }
-
     expect(
-      giving.queryByText("Non-gift fixture must stay outside giving"),
+      giving
+        .getAllByRole(width === 390 ? "article" : "row")
+        .map((gift) =>
+          within(gift)
+            .queryAllByRole(width === 390 ? "definition" : "gridcell")
+            .map((cell) => cell.textContent),
+        )
+        .filter((cells) => cells.length > 0),
+    ).toEqual([
+      ["Apr 9, 2026", "One-time gift", "€81.25"],
+      ["Mar 11, 2026", "Recurring gift", "$125.50"],
+      ["Feb 5, 2026", "One-time gift", "$75.00"],
+    ]);
+    expect(
+      giving.queryByText("Timeline entry must stay outside giving"),
     ).toBeNull();
-    expect(giving.getByText("€81.25")).toBeTruthy();
 
     await waitFor(() =>
       expect(screen.queryByRole("tabpanel", { name: "Overview" })).toBeNull(),
@@ -315,13 +278,76 @@ test("names the partner's gift table instead of leaving a generic label", async 
 
   const giving = within(screen.getByRole("tabpanel", { name: "Giving" }));
   const table = await giving.findByRole("grid", { name: "Giving history" });
-  expect(within(table).getByText("Bank gift fixture")).toBeTruthy();
+  expect(within(table).getByText("$125.50")).toBeTruthy();
   expect(
     giving.getByText(
-      /^Checks and bank transfers [^.]*after the latest import aren’t shown yet\.$/u,
+      /^Amounts are after refunds and corrections\. Checks and bank transfers [^.]*after the latest import aren’t shown yet\.$/u,
     ),
   ).toBeTruthy();
   expect(giving.queryByRole("region", { name: "Data table" })).toBeNull();
+});
+
+async function openGiving(rows: Donor[]) {
+  vi.stubGlobal("innerWidth", 1440);
+  await selectPartner(rows);
+  fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
+
+  return within(screen.getByRole("tabpanel", { name: "Giving" }));
+}
+
+test("asks for a partner's gifts only when the Giving tab opens", async () => {
+  const [partner] = fixture.rows;
+  assert.isDefined(partner);
+  await selectPartner(fixture.rows);
+  expect(fixture.asked).not.toContain(GIFTS_PATH);
+
+  fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
+  await screen.findByText("$125.50");
+  expect(fixture.asked.filter((path) => path === GIFTS_PATH)).toHaveLength(1);
+});
+
+test("a failed read is not shown as no gifts, and can be tried again", async () => {
+  fixture.gifts = () => Response.json({ error: "no" }, { status: 500 });
+  const giving = await openGiving(fixture.rows);
+  const alert = await giving.findByRole("alert");
+  expect(alert.textContent).toContain("Could not load gifts.");
+  expect(giving.queryByText(/No gifts/u)).toBeNull();
+
+  fixture.gifts = () => Response.json({ gifts: GIFTS });
+  fireEvent.click(giving.getByRole("button", { name: "Retry" }));
+  await expect(giving.findByText("$125.50")).resolves.toBeTruthy();
+});
+
+test("says when only the newest gifts are listed", async () => {
+  const [gift] = GIFTS;
+
+  fixture.gifts = () =>
+    Response.json({
+      gifts: Array.from({ length: 250 }, (_, index) => ({
+        ...gift,
+        gift_id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      })),
+    });
+  const giving = await openGiving(fixture.rows);
+
+  await expect(
+    giving.findByText(/This list shows the newest 250 gifts\./u),
+  ).resolves.toBeTruthy();
+});
+
+test("asks nothing about a partner who may not be named", async () => {
+  const giving = await openGiving(
+    fixture.rows.map((row) => ({
+      ...row,
+      is_anonymous: true,
+      has_gift_history: null,
+    })),
+  );
+
+  await expect(
+    giving.findByText("Gifts aren’t shown for anonymous partners"),
+  ).resolves.toBeTruthy();
+  expect(fixture.asked).not.toContain(GIFTS_PATH);
 });
 
 test("reveals keyboard-focused detail tabs within their horizontal rail without moving the page", async () => {
@@ -375,9 +401,7 @@ test("reveals keyboard-focused detail tabs within their horizontal rail without 
   expect(giving.getBoundingClientRect().right).toBeLessThanOrEqual(373);
   expect(rail.scrollLeft).toBeGreaterThan(0);
   const gifts = within(screen.getByRole("tabpanel", { name: "Giving" }));
-  await expect(gifts.findByText("Bank gift fixture")).resolves.toBeTruthy();
-  expect(gifts.getByText("$125.50")).toBeTruthy();
-  expect(gifts.getByText("Failed")).toBeTruthy();
+  await expect(gifts.findByText("$125.50")).resolves.toBeTruthy();
 
   rail.scrollLeft = 41;
   fireEvent.keyDown(giving, { key: "ArrowRight" });

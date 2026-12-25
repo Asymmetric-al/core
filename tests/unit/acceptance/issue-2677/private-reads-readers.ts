@@ -335,6 +335,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     ["worker"],
     new RegExp(fixtureIds.workerRecord),
   ),
+  read("missionary_partner_gifts", id("donorRecord"), ["worker"]),
   read("missionary_partners_with_gifts", list("donorRecord"), ["worker"]),
   read("missionary_posted_effective_lines", "", ["worker"]),
   read("missionary_posted_gift_history", "", ["worker"]),
