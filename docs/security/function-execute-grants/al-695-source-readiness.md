@@ -1,4 +1,4 @@
-## AL-695 Giving says that its posted gifts are ready for accounting
+## AL-695 source readiness: Giving says that its posted gifts are ready
 
 | Function                                                                                                                                                    | Security | EXECUTE grantees (exact)               |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
