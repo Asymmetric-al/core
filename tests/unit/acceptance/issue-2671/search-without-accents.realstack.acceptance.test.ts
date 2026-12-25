@@ -27,6 +27,20 @@ const LATIN_LETTERS = [
   ),
 );
 
+const SMALL_LETTERS = [
+  ...Array.from({ length: 26 }, (_, i) => String.fromCodePoint(0x61 + i)),
+  "σ",
+  "ς",
+  "α",
+  "и",
+  "е",
+  ...LATIN_LETTERS.filter((letter) => letter === letter.toLowerCase()),
+];
+
+const MARKS = Array.from({ length: 0x70 }, (_, i) =>
+  String.fromCodePoint(0x3_00 + i),
+);
+
 const NAMES_WITH_SEVERAL_FORMS = {
   Bengali: "\u099C\u09DF \u09B0\u09BE\u09DF",
   Hindi: "\u0938\u093E\u095C\u0940",
@@ -344,15 +358,18 @@ describe.skipIf(!ADMIN_URL)(
 
       const inDatabase = rows
         .filter((row) => readRow(row).found === true)
-        .map((row) => [readColumn(row, "letter"), readColumn(row, "typed")]);
+        .map(
+          (row) =>
+            `${readText(readColumn(row, "letter"))} ${readText(readColumn(row, "typed"))}`,
+        );
 
       const inApplication = LATIN_LETTERS.flatMap((letter) => {
         const folded = foldForSearch(letter);
 
-        return /^[a-z]$/.test(folded) ? [[letter, folded]] : [];
+        return /^[a-z]$/.test(folded) ? [`${letter} ${folded}`] : [];
       });
 
-      expect(inDatabase).toEqual(inApplication);
+      expect(inDatabase.toSorted()).toEqual(inApplication.toSorted());
       expect(inApplication.length).toBeGreaterThan(500);
 
       const itself = await db.query(
@@ -386,6 +403,74 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
     });
+
+    it("finds a name typed as it is stored when a mark stands on a letter without a plain form", async () => {
+      const name = "N\u0259\u0301t\u0259 \u00C6\u0300\u0323bi";
+
+      await db.query("savepoint marked");
+
+      try {
+        await db.query(
+          "insert into public.donors (tenant_id, party_id, name, type) values ($1, public.donor_party_for_insert($1, null, null, null), $2, 'individual')",
+          [TA, name],
+        );
+
+        for (const [search, sql] of Object.entries({
+          ...donorSearches(TA, name),
+          relationships: relationships(TA, name),
+        })) {
+          expect([search, await read(STAFF, sql)]).toEqual([search, [name]]);
+        }
+      } finally {
+        await db.query("rollback to savepoint marked");
+      }
+    });
+
+    it.each([
+      { marks: "one mark", second: "" },
+      { marks: "a second mark above", second: "\u0301" },
+      { marks: "a second mark below", second: "\u0323" },
+    ])(
+      "treats every Latin letter with $marks as the application does, alone and inside a word",
+      async ({ second }) => {
+        const pairs = SMALL_LETTERS.flatMap((letter) =>
+          MARKS.flatMap((mark) => {
+            const marked = `${letter}${mark}${second}`;
+            const word = `x${marked}y`;
+            const bare = `x${letter}y`;
+
+            return [
+              { value: marked, typed: marked },
+              { value: word, typed: word },
+              { value: word, typed: bare },
+              { value: bare, typed: word },
+            ];
+          }),
+        );
+
+        const { rows: differing } = await db.query(
+          `with terms as materialized (
+             select t.typed, s.plain, s.pattern
+               from (select distinct typed from unnest($2::text[]) as typed) as t
+              cross join lateral authz.search_term(t.typed) as s
+           )
+           select p.value, p.typed, p.expected
+             from unnest($1::text[], $2::text[], $3::boolean[]) as p (value, typed, expected)
+             left join terms as t on t.typed = p.typed
+            where authz.search_matches(p.value, t.plain, t.pattern) is distinct from p.expected`,
+          [
+            pairs.map(({ value }) => value),
+            pairs.map(({ typed }) => typed),
+            pairs.map(({ value, typed }) =>
+              foldForSearch(value).includes(foldForSearch(typed)),
+            ),
+          ],
+        );
+
+        expect(pairs.length).toBeGreaterThan(150_000);
+        expect(differing).toEqual([]);
+      },
+    );
 
     it("folds every character of Unicode as the application does, and finds it in every form", async () => {
       const { rows } = await db.query(

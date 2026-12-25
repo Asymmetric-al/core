@@ -80,12 +80,14 @@ AS $$
   typed AS (
     SELECT pg_catalog.regexp_replace(
              normalize(pg_catalog.lower(p_term COLLATE pg_catalog.pg_c_utf8), NFC),
-             '([a-zß-ɏɐ-ʯḁ-ỿ])[\u0300-\u036f]+', '\1', 'g') AS term
+             '([' || (SELECT pg_catalog.string_agg(forms, '') FROM letters WHERE letter <> 'σ')
+                  || '])[\u0300-\u036f]+', '\1', 'g') AS term
   )
   SELECT '%' || pg_catalog.regexp_replace(
            pg_catalog.string_agg(COALESCE(l.letter, c.ch), '' ORDER BY c.n), '([\\%_])', '\\\1', 'g') || '%',
          pg_catalog.string_agg(
            CASE
+             WHEN l.letter = 'σ' THEN '[' || l.forms || ']'
              WHEN l.letter IS NOT NULL THEN '[' || l.forms || '][\u0300-\u036f]*'
              ELSE pg_catalog.regexp_replace(c.ch, '([][\\^$.|?*+(){}])', '\\\1')
            END, '' ORDER BY c.n)
