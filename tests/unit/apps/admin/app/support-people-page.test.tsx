@@ -612,6 +612,42 @@ describe("AL-1137: who takes part and who may look", () => {
     expect(panel.getByRole("listitem").textContent).toContain("Blake Reed");
   });
 
+  it("offers no step again on a list it could not read again after a saved change", async () => {
+    people = () => says(peoplePage([person(1, "Avery Stone", takesPart())]));
+    const view = show();
+    const panel = await openPeople(view);
+    await panel.findByText("Avery Stone");
+    press(panel, "Give access to Avery Stone");
+    save = () => says(saved({ access: "given" }));
+    people = () => says({ error: "x" }, 503);
+    press(panel, "Give access");
+    await panel.findByText("Avery Stone can use the Support Workspace.");
+
+    for (const name of [
+      "Add a person",
+      "Give access to Avery Stone",
+      "End association of Avery Stone",
+    ]) {
+      expect(
+        panel.getByRole("button", { name }).getAttribute("aria-disabled"),
+      ).toBe("true");
+    }
+
+    people = () =>
+      says(
+        peoplePage([person(1, "Avery Stone", { ...takesPart(), ...mayUse })]),
+      );
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    await expect(
+      panel.findByRole("button", { name: "Withdraw access of Avery Stone" }),
+    ).resolves.toBeTruthy();
+    expect(
+      panel
+        .getByRole("button", { name: "Add a person" })
+        .getAttribute("aria-disabled"),
+    ).not.toBe("true");
+  });
+
   it("never says nobody was added when the people can’t be read", async () => {
     people = () => says({ error: "x" }, 503);
     const view = show();

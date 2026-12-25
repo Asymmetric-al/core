@@ -262,7 +262,7 @@ function ReadState({ query }: { query: PeopleQuery }) {
     <ReadProblem
       warning
       title="Couldn’t refresh the people"
-      description="This is the last reading. It may be out of date."
+      description="This is the last reading. Use Refresh before you change anything."
     />
   ) : null;
 }
@@ -343,6 +343,8 @@ export function SupportPeople({
           ref={addButton}
           size="sm"
           className="self-start"
+          disabled={query.isRefetchError}
+          focusableWhenDisabled
           onClick={(event) => openForm(event, { kind: "add" })}
         >
           <UserPlus aria-hidden="true" />
@@ -375,7 +377,7 @@ export function SupportPeople({
                 <PersonActions
                   person={person}
                   observedAt={observedAt}
-                  disabled={form !== null}
+                  disabled={form !== null || query.isRefetchError}
                   onOpen={openForm}
                 />
               ) : null}

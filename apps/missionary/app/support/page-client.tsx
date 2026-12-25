@@ -52,7 +52,7 @@ function Account({ account }: { account: OwnSupportAccount }) {
 
   return (
     <Item variant="outline" aria-labelledby={titleId}>
-      <ItemContent className="min-w-0 wrap-anywhere">
+      <ItemContent className="min-w-0">
         <ItemTitle id={titleId}>{account.legalEntityName}</ItemTitle>
         <p>Your support account hasn’t started yet</p>
         <p className="text-muted-foreground">
@@ -67,7 +67,7 @@ function Accounts({ accounts, observedAt }: OwnSupportAccounts) {
   const { formatDateTime } = useLocaleFormat();
 
   return (
-    <div className="flex max-w-2xl flex-col gap-4">
+    <div className="flex max-w-2xl flex-col gap-4 wrap-anywhere">
       <ItemGroup aria-label="Support accounts" className="gap-3">
         {accounts.map((account) => (
           <Account key={account.fieldAccountId} account={account} />
