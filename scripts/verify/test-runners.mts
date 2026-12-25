@@ -71,6 +71,8 @@ const QUOTED_CONDITION = /^(["']?)(?:\$\{\{)?(.*?)(?:\}\})?\1\s*$/s;
 
 const LABELS = /\.\*(?=\.)/g;
 
+const NOTHING = /\bnull\b/g;
+
 const STARTED_BY_HAND = /\bgithub\.event_name == 'workflow_dispatch'/g;
 
 const STARTED_OTHERWISE = /\bgithub\.event_name != 'workflow_dispatch'/g;
@@ -149,6 +151,7 @@ const startsOnlyByHand = (job: string) =>
     (CONDITION_OF_A_JOB.exec(job)?.[1] ?? "")
       .replace(QUOTED_CONDITION, "$2")
       .replaceAll(LABELS, "")
+      .replaceAll(NOTHING, "unknown")
       .replaceAll(STARTED_BY_HAND, "false")
       .replaceAll(STARTED_OTHERWISE, "true"),
   ) === false;

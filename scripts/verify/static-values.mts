@@ -61,6 +61,18 @@ const same: Comparison = (left, right) => left === right;
 
 const alike: Comparison = (left, right) => (left ?? null) === (right ?? null);
 
+const LOOSE = new Set([
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+]);
+
+const isMixed: Comparison = (left, right) =>
+  (left ?? null) !== null &&
+  (right ?? null) !== null &&
+  ![String, Number, Boolean].some(
+    (type) => type(left) === left && type(right) === right,
+  );
+
 const COMPARISONS = new Map<ts.SyntaxKind, Comparison>([
   [ts.SyntaxKind.EqualsEqualsEqualsToken, same],
   [ts.SyntaxKind.EqualsEqualsToken, alike],
@@ -294,7 +306,8 @@ export class Evaluator {
       case "includes": {
         const wanted = this.evaluate(argument, bindings);
 
-        return wanted.kind === "known" &&
+        return node.arguments.length === 1 &&
+          wanted.kind === "known" &&
           owner.items.every((item) => item.kind === "known")
           ? known(owner.items.some((item) => item.value === wanted.value))
           : UNKNOWN;
@@ -377,7 +390,10 @@ export class Evaluator {
     const other = right();
     const comparison = COMPARISONS.get(operator);
 
-    return comparison && left.kind === "known" && other.kind === "known"
+    return comparison &&
+      left.kind === "known" &&
+      other.kind === "known" &&
+      !(LOOSE.has(operator) && isMixed(left.value, other.value))
       ? known(comparison(left.value, other.value))
       : UNKNOWN;
   }

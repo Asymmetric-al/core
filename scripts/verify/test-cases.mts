@@ -202,7 +202,8 @@ class CaseReader {
       const chosen =
         declaration &&
         ts.isVariableDeclaration(declaration) &&
-        declaration.initializer
+        declaration.initializer &&
+        this.#tree.keepsItsValue(node, declaration)
           ? this.#runnerOf(declaration.initializer)
           : undefined;
 

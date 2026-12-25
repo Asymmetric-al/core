@@ -319,8 +319,9 @@ export class SourceTree {
   }
 
   keepsItsValue(name: ts.Identifier, declaration: ts.Declaration) {
-    return !this.#usesOf(name, declaration).some((use) =>
-      isWritten(outermost(use)),
+    return (
+      Boolean(declaration.parent.flags & ts.NodeFlags.Const) ||
+      !this.#usesOf(name, declaration).some((use) => isWritten(outermost(use)))
     );
   }
 }

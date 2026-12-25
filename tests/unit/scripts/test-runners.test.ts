@@ -404,6 +404,13 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
         "    if: \"!(github.event_name == 'workflow_dispatch')\"\n",
       ),
     ],
+    ...["'1' == 1", "true == 1", "null == 0", "!('1' != 1)"].map((equal) => [
+      `a condition that GitHub converts to numbers (${equal})`,
+      workflow(
+        RUN,
+        `    if: github.event_name == 'workflow_dispatch' || ${equal}\n`,
+      ),
+    ]),
     [
       "a label",
       workflow(
@@ -875,6 +882,48 @@ describe("a test that every CI run skips is reported (AL-3618)", () => {
     expect(
       skipsOf(withSpec(spec, `${STEP}        env:\n          PROOF: "1"\n`)),
     ).toEqual([skipped(SPEC, 1, 1)]);
+  });
+
+  it.each([
+    'test.skip(["a"].includes("a", 1), "off");\ntest("pays", run);',
+    'test.skip("1" != 1, "off");\ntest("pays", run);',
+    'test.skip(!("1" == 1), "off");\ntest("pays", run);',
+    'let live = test.skip;\nlive = test;\nlive("pays", run);',
+  ])("leaves a test alone that runs in CI: %s", (spec) => {
+    expect(skipsOf(withSpec(spec))).toEqual([]);
+  });
+
+  it("does not follow a runner that its helper changes later", () => {
+    const tree = (helper: string) => ({
+      ...withSpec('import { live } from "./helpers/live";\nlive("pays", run);'),
+      "tests/e2e/helpers/live.ts": helper,
+    });
+
+    expect(skipsOf(tree("export let live = test.skip;\nlive = test;"))).toEqual(
+      [],
+    );
+    expect(skipsOf(tree("export let live = test.skip;"))).toEqual([
+      skipped(SPEC, 2, 1),
+    ]);
+  });
+
+  it.each([
+    ['test.skip(["a"].includes("a"), "off");\ntest("pays", run);', 1],
+    ['test.skip(process.env.CI != null, "off");\ntest("pays", run);', 1],
+    ['test.skip("1" != "2", "off");\ntest("pays", run);', 1],
+    ['const live = test.skip;\nlive("pays", run);', 2],
+  ])("reports a test that no CI run runs: %s", (spec, line) => {
+    expect(skipsOf(withSpec(spec))).toEqual([skipped(SPEC, line, 1)]);
+  });
+
+  it("reports a loose comparison with a setting that CI does not have", () => {
+    expect(
+      skipsOf(
+        withSpec(
+          'test.skip(process.env.PROOF != "1", "opt-in");\ntest("pays", run);',
+        ),
+      ),
+    ).toEqual([skipped(SPEC, 1, 1, "PROOF")]);
   });
 
   it("does not count a setting that only a later step of its job passes on", () => {
