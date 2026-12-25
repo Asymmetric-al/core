@@ -617,9 +617,6 @@ GRANT DELETE ON TABLE
   public.imports_migration_imports
   TO tenant_guard;
 
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
-
 -- needed_classes are the classes that must all be set to deleting before the artifact may go: a draft
 -- also holds the rows of its own checks, which are staging.
 CREATE FUNCTION tenant_guard.list_sweep_artifacts(
@@ -692,8 +689,10 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION tenant_guard.list_sweep_artifacts(uuid, text, uuid, integer, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.list_sweep_artifacts(uuid, text, uuid, integer, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.list_sweep_artifacts(uuid, text, uuid, integer, uuid) TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.sweep_artifact_size(
   p_tenant_id uuid,
@@ -738,8 +737,10 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION tenant_guard.sweep_artifact_size(uuid, text, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.sweep_artifact_size(uuid, text, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.sweep_artifact_size(uuid, text, uuid) TO tenant_guard;
 
 -- Deletes up to p_limit rows of one artifact, children first, and answers whether nothing is left. A
 -- draft loses its plan with the first piece: a deletion that stops halfway must leave nothing that
@@ -850,8 +851,10 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION tenant_guard.delete_sweep_piece(uuid, text, uuid, integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.delete_sweep_piece(uuid, text, uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.delete_sweep_piece(uuid, text, uuid, integer) TO tenant_guard;
 COMMENT ON FUNCTION tenant_guard.delete_sweep_piece(uuid, text, uuid, integer) IS
   'The only function that deletes an artifact with a Retention class (AL-2555). tenant_guard grants: DELETE on public.imports_migration_held_rows. tenant_guard grants: DELETE on public.imports_migration_plan_decisions. tenant_guard grants: DELETE on public.imports_migration_staged_rows. tenant_guard grants: DELETE on public.imports_migration_plan_revisions. tenant_guard grants: DELETE on public.imports_migration_mapping_versions. tenant_guard grants: DELETE on public.imports_migration_imports.';
 
@@ -908,8 +911,10 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION tenant_guard.sweep_answers(uuid, text, uuid, integer, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.sweep_answers(uuid, text, uuid, integer, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.sweep_answers(uuid, text, uuid, integer, uuid) TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.hold_import_sweep(
   p_tenant_id uuid,
@@ -1027,8 +1032,13 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION tenant_guard.hold_import_sweep(uuid, uuid, bigint) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.hold_import_sweep(uuid, uuid, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.hold_import_sweep(uuid, uuid, bigint) TO tenant_guard;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE FUNCTION tenant_guard.report_import_sweep_page(
   p_tenant_id uuid,

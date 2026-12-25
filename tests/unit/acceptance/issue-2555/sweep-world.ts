@@ -195,11 +195,25 @@ export function sweeping(db: Client, world: RealWorld) {
     },
   };
 
-  const request = async () =>
+  const scan = async () =>
     await requestImportSweeps({
       client: clientOf(work),
       dispatcher: box.dispatcher,
     });
+
+  const request = async () => {
+    let requested = 0;
+    let failed = 0;
+    let answer = await scan();
+
+    while (answer.requested > 0) {
+      requested += answer.requested;
+      failed += answer.failed;
+      answer = await scan();
+    }
+
+    return { requested, failed };
+  };
 
   const run = async (event: SentEvent, attempt = 0) =>
     await deliver(work, job, box, event, attempt);
