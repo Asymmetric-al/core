@@ -1436,6 +1436,9 @@ describe("AL-3702: stating and approving an opening", () => {
 });
 
 describe("AL-3702: a change to an opening that didn't end well", () => {
+  const EARLIER_SAVED =
+    "That was your earlier version. What you changed since then isn’t saved yet. If you were adding a line, change the one that is in the list now, or you’ll have two.";
+
   async function changing() {
     keep(COMPLETE);
     const view = await opening();
@@ -1481,7 +1484,8 @@ describe("AL-3702: a change to an opening that didn't end well", () => {
       client.invalidateQueries({ queryKey: ["admin", "accounting"] }),
     );
 
-    await view.findByText(/^That was your earlier version\./u);
+    await view.findByText(EARLIER_SAVED);
+    expect(view.queryByText(/close this form/u)).toBeNull();
 
     expect(typedDebit(view)).toBe("3000");
     expect(sent).toHaveLength(1);
@@ -1500,7 +1504,8 @@ describe("AL-3702: a change to an opening that didn't end well", () => {
       { status: 409 },
     );
     click(view, "Save line");
-    await view.findByText(/^That was your earlier version\./u);
+    await view.findByText(EARLIER_SAVED);
+    expect(view.queryByText(/close this form/u)).toBeNull();
     expect(typedDebit(view)).toBe("3000");
     world.write = "applied";
     click(view, "Save mine anyway");
