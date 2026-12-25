@@ -42,7 +42,7 @@ const IMPORT_JOB = "20270357352550_al2557_import_job.sql";
 const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
 const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
 const FIRE_TIME = "20270357364200_al2259_fire_time_assignment.sql";
-const ADD_ONLY = "20270357378500_al2568_add_only.sql";
+const ADD_ONLY = "20270357364660_al2568_add_only.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
