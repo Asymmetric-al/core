@@ -77,16 +77,16 @@ parser. Only `packages/lib/import/xlsx/xml.ts` imports it.
   they are listed with an old heap of 80 MB. `held.acceptance.test.ts` reads six such files
   in a process with 64 MB.
 - **Memory**, `measure-memory.mts` in that folder, six columns, Node 24.22.3, 25
-  December 2026, on a busy shared machine (load about 150 on 22 threads). "Held" is after
+  December 2026, on a busy shared machine (load about 135 on 22 threads). "Held" is after
   garbage collection and includes the file itself.
 
-  | Workbook                             | File    | Held    | Peak of the process | Processor time |
-  | ------------------------------------ | ------- | ------- | ------------------- | -------------- |
-  | 100,000 rows, text in the cells      | 3.1 MB  | 28.8 MB | 234 MB              | 9 seconds      |
-  | 1,000,000 rows, text in the cells    | 31.2 MB | 58.5 MB | 311 MB              | 84 seconds     |
-  | 100,000 rows, 600,000 shared strings | 2.5 MB  | 41.5 MB | 306 MB              | 7 seconds      |
+  | Workbook                             | File    | Held            | Peak of the process | Processor time |
+  | ------------------------------------ | ------- | --------------- | ------------------- | -------------- |
+  | 100,000 rows, text in the cells      | 3.1 MB  | 28.8 MB         | 231 MB              | 9 seconds      |
+  | 1,000,000 rows, text in the cells    | 31.2 MB | 58.6 MB         | 327 MB              | 82 seconds     |
+  | 100,000 rows, 600,000 shared strings | 2.5 MB  | 41.5 to 51.2 MB | 350 to 376 MB       | 8 seconds      |
 
-  The 1,000,000 rows took 218 seconds on the clock. The shared strings of a workbook are
+  The 1,000,000 rows took 211 seconds on the clock. The shared strings of a workbook are
   held, so memory grows with them up to `maxHeldBytes`. The peak of the last line includes
   making the workbook.
 
