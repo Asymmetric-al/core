@@ -455,4 +455,57 @@ describe("Eve GitHub operator control", () => {
     expect(consultPolicy).not.toHaveBeenCalled();
     expect(performOperation).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["is stored", async () => undefined],
+    [
+      "cannot be stored",
+      async () => {
+        throw new Error("audit store unavailable");
+      },
+    ],
+  ])(
+    "returns a kernel refusal unchanged when its audit event %s",
+    async (_, write) => {
+      const append =
+        vi.fn<(record: EveAuditEventRecord) => Promise<void>>(write);
+
+      const result = await executeEveGithubOperation(
+        input({
+          operation: "create_issue",
+          title: "Safe issue",
+          body: "Safe engineering issue body.",
+        }),
+        {
+          auditStore: { append },
+          consultPolicy: vi.fn(async () => allow),
+          governanceStore: {
+            loadSnapshot: async () => governance(true, true),
+            recordDecision: async () => undefined,
+          },
+          performOperation: vi.fn(async () => ({ resourceId: "431" })),
+        },
+      );
+
+      expect(result).toEqual({
+        executed: false,
+        operation: "create_issue",
+        reason: "kill_switch_active",
+      });
+      expect(append.mock.calls).toMatchObject([
+        [
+          {
+            action: "github.operator.create_issue",
+            policyId: "eve-governance-kernel",
+            policyStatus: "blocked",
+            result: "blocked",
+            tenantId: identity.tenantId,
+          },
+        ],
+      ]);
+      expect(append.mock.calls[0]?.[0].decisionSummary).toContain(
+        "kill_switch_active",
+      );
+    },
+  );
 });
