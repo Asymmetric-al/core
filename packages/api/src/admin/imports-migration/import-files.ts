@@ -1,15 +1,6 @@
 import { createHash } from "node:crypto";
 
-import {
-  createColumnsReader,
-  filledCells,
-  HEADER_ROWS_OFFERED,
-  hideLongNumbers,
-  holdsIdentifier,
-  keptHeadings,
-  withoutExamples,
-} from "@asym/lib/import/cells";
-import type { ColumnFindings } from "@asym/lib/import/cells";
+import { HEADER_ROWS_OFFERED, hideLongNumbers } from "@asym/lib/import/cells";
 import { checkImportFile, importProfiles } from "@asym/lib/import/profiles";
 import type {
   ImportFileAccepted,
@@ -28,10 +19,10 @@ import type {
   ImportTextOptions,
   ImportTextResult,
   ImportTextSeparator,
-  ImportTextSummary,
 } from "@asym/lib/import/text";
 
 import { readAs } from "./column-use";
+import { createHeaderReads } from "./header-reads";
 import type { FileFacts, StoredFile } from "./import-file-records";
 import type {
   ImportOwners,
@@ -40,7 +31,6 @@ import type {
   SealedFile,
 } from "./import-owners";
 import type { ImportMapping } from "./import-records";
-import { columnName } from "./import-words";
 import type { OutcomeCode } from "./outcome-codes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -274,7 +264,8 @@ async function readAll(
   encoding: ImportTextOptions["encoding"],
 ): Promise<ImportTextResult<FileFacts>> {
   const columnEnds: number[] = [];
-  const samples = new Set<string>();
+  const headers = createHeaderReads();
+  const samples = new Map<string, string>();
 
   for await (const group of readFrom(accepted, source, {
     separator,
@@ -295,10 +286,18 @@ async function readAll(
           encoding: read,
           rowCount,
           columnEnds,
-          samples: [...samples],
+          headerReads: headers.found(rowCount, columnEnds),
+          samples: hideLongNumbers([
+            ...headers.offered(),
+            [...samples.values()],
+          ])
+            .slice(-1)
+            .flatMap((cells) => cells.map(sampleOf)),
         },
       };
     }
+
+    headers.add(group.value.rows);
 
     for (const { ordinal, cells } of group.value.rows) {
       for (const [index, cell] of cells.entries()) {
@@ -317,7 +316,7 @@ async function readAll(
           samples.size < SAMPLES &&
           LETTER_IN_QUESTION.test(cell)
         ) {
-          samples.add(sampleOf(cell));
+          samples.set(sampleOf(cell), cell);
         }
       }
     }
@@ -356,8 +355,12 @@ export async function readFacts(file: CleanFile): Promise<FileFacts | Refused> {
     return refuse("file_not_safe");
   }
 
-  return read.ok
-    ? (read.value ?? refuse("separator_needed"))
+  if (read.ok) {
+    return read.value ?? refuse("separator_needed");
+  }
+
+  return read.code === "columns_unresolved"
+    ? refuse("nothing_to_add")
     : readerRefusal(read.code);
 }
 
@@ -375,101 +378,6 @@ export function notReadYet({
   }
 
   return encodingConfirmed ? undefined : refuse("letters_not_confirmed");
-}
-
-export interface ReadColumns {
-  readonly rowCount: number;
-  readonly columns: readonly (ImportTextSummary["columns"][number] & {
-    readonly keptHeader: string;
-    readonly found: ColumnFindings;
-  })[];
-}
-
-function protectedColumns(
-  { columns }: ImportTextSummary,
-  foundIn: (column: number) => ColumnFindings,
-  kept: readonly (string | null)[],
-  isEven: boolean,
-): ReadColumns["columns"] {
-  const read = columns.map((column) => {
-    const found = foundIn(column.ordinal);
-
-    return {
-      column,
-      found,
-      isProtected: column.refused !== undefined || found.doubt !== null,
-    };
-  });
-
-  const isShifted = !isEven && read.some(({ isProtected }) => isProtected);
-
-  return read.map(({ column, found, isProtected }, index) => ({
-    ...column,
-    keptHeader: kept[index] ?? columnName(column.ordinal),
-    found: isShifted || isProtected ? withoutExamples(found) : found,
-  }));
-}
-
-export async function readColumns(
-  { accepted, source }: CleanFile,
-  options: ImportTextOptions,
-): Promise<ReadColumns | Refused> {
-  const offered = await firstRows(accepted, source, options);
-
-  if (!offered.ok) {
-    return readerRefusal(offered.code);
-  }
-
-  const chosen = offered.value.findIndex(
-    ({ ordinal }) => ordinal === options.headerRow,
-  );
-
-  if (chosen === -1) {
-    return refuse("header_row_not_usable");
-  }
-
-  const rows = offered.value.map(({ cells }) => cells);
-  const [names = [], ...below] = rows.slice(chosen);
-
-  if (
-    filledCells(names) === 1 &&
-    below.some((cells) => filledCells(cells) > 1)
-  ) {
-    return refuse("header_row_names_one_column");
-  }
-
-  const kept = keptHeadings(names, rows.slice(0, chosen));
-  const findings = createColumnsReader(() => ({}));
-  let isEven = true;
-
-  for await (const group of readFrom(accepted, source, options)) {
-    if (!group.ok) {
-      return group.code === "columns_unresolved"
-        ? refuse("header_row_not_usable")
-        : readerRefusal(group.code);
-    }
-
-    if (group.value.kind === "rows") {
-      findings.add(group.value.rows);
-      isEven &&= group.value.rows.every(
-        ({ cells, malformedColumns }) =>
-          cells.length === names.length && malformedColumns.length === 0,
-      );
-    } else {
-      const { text } = group.value;
-
-      return text.columns.some(
-        ({ header }) => holdsIdentifier(header) !== undefined,
-      )
-        ? refuse("header_row_not_usable")
-        : {
-            rowCount: text.rowCount,
-            columns: protectedColumns(text, findings.found, kept, isEven),
-          };
-    }
-  }
-
-  return refuse("header_row_not_usable");
 }
 
 export const planFile = async (

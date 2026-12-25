@@ -1,4 +1,9 @@
-export const WITHOUT_A_SOURCE: ReadonlyMap<string, string> = new Map();
+export const WITHOUT_A_SOURCE: ReadonlyMap<string, string> = new Map([
+  [
+    "imports_migration_uploads",
+    "The row says which bytes custody holds, and a file counts as deleted only after custody says that it is gone. No live custody is connected yet (#2437, #2606), so nobody can ask it. Part B of #2555 adds the source of files and deletes the bytes and the row.",
+  ],
+]);
 
 export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
   [
@@ -8,6 +13,10 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
   [
     "imports_migration_row_duplicates",
     "What was filed for an added row. It refers to the row's outcome, which stays with its import.",
+  ],
+  [
+    "imports_migration_uploads",
+    "It stops no deletion: deleting a draft empties the reference (ON DELETE SET NULL). The row stays until custody has deleted the bytes.",
   ],
 ]);
 

@@ -188,6 +188,23 @@ export function* readRowsInOrder(
   }
 }
 
+export const headedColumns = (
+  names: readonly string[],
+  above: readonly (readonly string[])[],
+  isFilled: (column: number) => boolean,
+): ImportTextSummary["columns"] =>
+  refusedColumns(names, above).map((refused, index) => {
+    const header = names[index] ?? "";
+    const ordinal = index + 1;
+    const empty = !isFilled(ordinal);
+
+    const isRefused =
+      refused !== undefined &&
+      !(refused.because === "around" && isBlank(header) && empty);
+
+    return { ordinal, header, empty, ...(isRefused && { refused }) };
+  });
+
 function createRowReader(
   { separator, headerRow }: ImportTextOptions,
   target: ImportTargetProfile,
@@ -267,14 +284,6 @@ function createRowReader(
           ? Array.from({ length: widest }, () => "")
           : header.cells;
 
-      const refused = refusedColumns(names, above).map((column, index) =>
-        column?.because === "around" &&
-        isBlank(names[index] ?? "") &&
-        !filled.has(index)
-          ? undefined
-          : column,
-      );
-
       return {
         ok: true,
         value: {
@@ -285,12 +294,9 @@ function createRowReader(
           separator,
           headerRow,
           target,
-          columns: names.map((cell, index) => ({
-            ordinal: index + 1,
-            header: cell,
-            empty: !filled.has(index),
-            ...(refused[index] && { refused: refused[index] }),
-          })),
+          columns: headedColumns(names, above, (column) =>
+            filled.has(column - 1),
+          ),
           rowCount,
         },
       };

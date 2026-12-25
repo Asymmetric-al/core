@@ -3,6 +3,8 @@ import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import type { JobAuthority } from "./acting-person";
+import { headerReadSchema } from "./column-schemas";
+import type { HeaderRead } from "./header-reads";
 import { answered as answeredToJob } from "./import-job-records";
 import type { Anchor, Reply } from "./import-job-records";
 import type { SealedFile } from "./import-owners";
@@ -95,6 +97,13 @@ const foundSchema = z.object({
   tenant_id: z.guid(),
   file: fileSchema.nullable(),
   reading: z.boolean(),
+});
+
+const headerSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  judged: z.literal(true),
+  header: headerReadSchema.nullable(),
 });
 
 export interface NewFile {
@@ -232,6 +241,35 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
         : refuse("unexpected_failure");
     },
 
+    readHeader: async (
+      importId: string,
+      { id, readRevision }: Pick<StoredFile, "id" | "readRevision">,
+      headerRow: number,
+    ): Promise<
+      | { readonly outcome: "found"; readonly header: HeaderRead | null }
+      | Refused
+    > => {
+      const found = answered(
+        headerSchema,
+        await client.rpc(
+          "read_data_import_header",
+          rpcArgs("read_data_import_header", {
+            ...place(importId, id),
+            p_read_revision: readRevision ?? 0,
+            p_header_row: headerRow,
+          }),
+        ),
+      );
+
+      if (found.outcome === "refused") {
+        return found;
+      }
+
+      return found.tenant_id === tenantId
+        ? { outcome: "found", header: found.header }
+        : refuse("unexpected_failure");
+    },
+
     requestRead: async (
       { operationId, importId, expectedRevision }: EditTarget,
       uploadId: string,
@@ -302,6 +340,7 @@ export interface FileFacts {
   readonly encoding: ReadEncoding;
   readonly rowCount: number;
   readonly columnEnds: readonly number[];
+  readonly headerReads: readonly HeaderRead[];
   readonly samples: readonly string[];
 }
 
@@ -411,6 +450,7 @@ export const openFileChunk = (
           p_row_count: facts.rowCount,
           p_column_ends: [...facts.columnEnds],
           p_samples: facts.samples.length === 0 ? null : [...facts.samples],
+          p_header_reads: z.json().parse(facts.headerReads),
         }),
       ),
       anchor.tenantId,

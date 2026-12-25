@@ -17,7 +17,7 @@ import type { FileView } from "../../../../packages/api/src/admin/imports-migrat
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { recordedTelemetry } from "../issue-2545/harness";
 import { deliver, outbox } from "../issue-2547/harness";
-import { change, REGISTRY } from "../issue-2552/harness";
+import { change, clientOf, REGISTRY } from "../issue-2552/harness";
 import {
   bodyOf,
   checkRows,
@@ -36,6 +36,7 @@ import {
   upload,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
+import { confirmedImport } from "../issue-2557/job-scenarios";
 import { LETTERS, LETTERS_FILE, utf16, windows1252 } from "./files";
 import { partsOf } from "./memory-custody";
 
@@ -1378,6 +1379,134 @@ export function describeFileStep(
           await expect(confirmHeader(s, sent.import, 1)).resolves.toMatchObject(
             { outcome: "refused" },
           );
+        },
+      );
+    });
+
+    describe("the columns that the background read found", () => {
+      const CARD = "4111111111111111";
+
+      const long = (last: string) =>
+        `First name,Last name,Email,Order\n${"Ana,Reyes,ana@example.org,A-1\n".repeat(6000)}${last}`;
+
+      it("are taken for the row that names them, without another read of the file", async () => {
+        const s = stage(world);
+        const content = long(`Ben,Okoro,,${CARD}\n`);
+        const sent = accepted(await upload(s, await start(s), content));
+
+        expect(content.length).toBeGreaterThan(2 * 65_536);
+        s.calls.length = 0;
+        saved(await confirmHeader(s, sent.import, 1));
+        expect(s.calls).toEqual(["verdict"]);
+
+        await expect(viewOf(s, sent.import.id)).resolves.toMatchObject({
+          prepared: {
+            mapping: {
+              columns: [
+                { header: "First name", proposed: "first_name" },
+                {},
+                {},
+                {
+                  header: "Order",
+                  doubt: {
+                    happened:
+                      "Row 6,002 holds a value that looks like a card number.",
+                  },
+                },
+              ],
+            },
+          },
+        });
+      });
+
+      it("never count as nothing found when the read has judged none", async () => {
+        const s = stage(world);
+        const sent = accepted(await upload(s, await start(s), FILE));
+
+        const unjudged = {
+          ...s.caller(),
+          client: clientOf(
+            async (caller, name, args) =>
+              name === "read_data_import_header"
+                ? {
+                    data: {
+                      outcome: "found",
+                      tenant_id: world.A,
+                      judged: false,
+                      header: null,
+                    },
+                  }
+                : await world.backend(caller, name, args),
+            { staffOf: world.A },
+          ),
+        };
+
+        await expect(
+          s.commands.confirmHeader(unjudged, {
+            ...target(sent.import),
+            headerRow: 1,
+            separator: ",",
+          }),
+        ).resolves.toEqual(refused("unexpected_failure"));
+        await expect(viewOf(s, sent.import.id)).resolves.toMatchObject({
+          prepared: { mapping: undefined },
+        });
+      });
+
+      it("are looked for in the first ten rows only", async () => {
+        const s = stage(world);
+        const content = `${"Note,\n".repeat(10)}${FILE}`;
+        const sent = accepted(await upload(s, await start(s), content));
+
+        await expect(confirmHeader(s, sent.import, 11)).resolves.toEqual(
+          refused("header_row_not_usable"),
+        );
+      });
+    });
+
+    describe("a file that is gone", () => {
+      it("stops every step before Confirm with a sentence about the file", async () => {
+        const s = stage(world);
+        const reviewed = await toReview(s);
+
+        s.files.clear();
+
+        for (const step of [
+          confirmHeader(s, reviewed),
+          s.commands.buildPlan(s.caller(), target(reviewed)),
+          s.commands.confirm(s.caller(), {
+            operationId: randomUUID(),
+            importId: reviewed.id,
+            planRevision: 1,
+          }),
+          s.queries.readFileStart(s.caller(), { importId: reviewed.id }),
+        ]) {
+          await expect(step).resolves.toEqual(refused("file_not_safe"));
+        }
+      });
+
+      it.each(["deleted", "infected"])(
+        "changes nothing about a confirmed import when it is %s",
+        async (fate) => {
+          const s = await confirmedImport(world);
+
+          if (fate === "deleted") {
+            s.files.clear();
+          } else {
+            s.say("infected");
+          }
+
+          s.calls.length = 0;
+          await s.start();
+          await s.drain();
+
+          expect(s.calls).toEqual([]);
+          await expect(s.view()).resolves.toMatchObject({
+            status: { code: "done" },
+          });
+          expect(
+            (await world.outcomes(s.id)).map(({ outcome }) => outcome),
+          ).toEqual(["added", "added", "added"]);
         },
       );
     });

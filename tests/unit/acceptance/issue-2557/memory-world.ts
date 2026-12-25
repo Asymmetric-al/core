@@ -1087,7 +1087,7 @@ export function memoryWorld(
         ),
     };
 
-    if (name === "read_data_import_file") {
+    if (["read_data_import_file", "read_data_import_header"].includes(name)) {
       return await files.human(name, args, fileCall);
     }
 

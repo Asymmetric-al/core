@@ -9260,8 +9260,9 @@ export type Database = {
           file_type: string;
           finished_at: string | null;
           generation: string | null;
+          header_reads: Json | null;
           id: string;
-          import_id: string;
+          import_id: string | null;
           import_revision: number;
           operation_id: string;
           profile_id: string;
@@ -9294,8 +9295,9 @@ export type Database = {
           file_type: string;
           finished_at?: string | null;
           generation?: string | null;
+          header_reads?: Json | null;
           id?: string;
-          import_id: string;
+          import_id?: string | null;
           import_revision: number;
           operation_id: string;
           profile_id: string;
@@ -9327,8 +9329,9 @@ export type Database = {
           file_type?: string;
           finished_at?: string | null;
           generation?: string | null;
+          header_reads?: Json | null;
           id?: string;
-          import_id?: string;
+          import_id?: string | null;
           import_revision?: number;
           operation_id?: string;
           profile_id?: string;
@@ -21317,6 +21320,7 @@ export type Database = {
           p_column_ends: Json | null;
           p_dispatch_request_id: string | null;
           p_fencing_token: number | null;
+          p_header_reads: Json | null;
           p_row_count: number | null;
           p_samples: Json | null;
           p_separator: string | null;
@@ -23498,9 +23502,16 @@ export type Database = {
         Returns: Json;
       };
       read_data_import_file: {
+        Args: { p_import_id: string | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_data_import_header: {
         Args: {
+          p_header_row: number | null;
           p_import_id: string | null;
+          p_read_revision: number | null;
           p_tenant_id: string;
+          p_upload_id: string | null;
         };
         Returns: Json;
       };
@@ -23599,9 +23610,7 @@ export type Database = {
         Returns: Json;
       };
       read_import_file_job: {
-        Args: {
-          p_dispatch_request_id: string | null;
-        };
+        Args: { p_dispatch_request_id: string | null };
         Returns: Json;
       };
       read_import_job: {
@@ -25878,10 +25887,7 @@ export type Database = {
         Returns: Json;
       };
       stop_import_file_read: {
-        Args: {
-          p_code: string | null;
-          p_dispatch_request_id: string | null;
-        };
+        Args: { p_code: string | null; p_dispatch_request_id: string | null };
         Returns: Json;
       };
       stop_import_plan: {

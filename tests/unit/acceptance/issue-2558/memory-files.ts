@@ -14,6 +14,8 @@ import type { Arguments } from "../issue-2552/harness";
 const text = z.string();
 const whole = z.number().int();
 
+const headersSchema = z.array(z.record(z.string(), z.json()));
+
 const placeSchema = z.object({
   planRevision: whole,
   actorId: text.optional(),
@@ -49,6 +51,7 @@ interface FileRow {
   row_count: number | null;
   column_ends: Json;
   samples: Json;
+  header_reads: Json;
   retention_class: string;
 }
 
@@ -74,6 +77,7 @@ const UPLOAD_COMMANDS = new Set([
   "finish_data_import_upload",
   "cancel_data_import_upload",
   "read_data_import_file",
+  "read_data_import_header",
   "request_data_import_file_read",
   "confirm_data_import_file_encoding",
 ]);
@@ -176,6 +180,7 @@ export function memoryFiles(
       row_count: null,
       column_ends: null,
       samples: null,
+      header_reads: null,
       retention_class: "unfinished_upload",
     };
 
@@ -205,6 +210,12 @@ export function memoryFiles(
       p_file_type: file.file_type,
       p_file_bytes: file.file_bytes,
     });
+
+    for (const other of files) {
+      if (other.import_id === file.import_id) {
+        Object.assign(other, { samples: null, header_reads: null });
+      }
+    }
 
     Object.assign(file, {
       state: "waiting",
@@ -271,6 +282,7 @@ export function memoryFiles(
       row_count: null,
       column_ends: null,
       samples: null,
+      header_reads: null,
     });
 
     return {
@@ -301,6 +313,28 @@ export function memoryFiles(
           file !== undefined &&
           (await requestIn(file, ["pending", "dispatched"])) !== null,
       };
+    }
+
+    if (name === "read_data_import_header") {
+      const file = files.find(
+        ({ id, read_revision: revision, row_count: count }) =>
+          id === args.p_upload_id &&
+          id === row.file_id &&
+          revision === args.p_read_revision &&
+          count !== null,
+      );
+
+      return file === undefined
+        ? CHANGED
+        : {
+            outcome: "found",
+            tenant_id: row.tenant_id,
+            judged: file.header_reads !== null,
+            header:
+              headersSchema
+                .parse(file.header_reads ?? [])
+                .find((header) => header.row === args.p_header_row) ?? null,
+          };
     }
 
     const isRead = [
@@ -476,6 +510,7 @@ export function memoryFiles(
           row_count: whole.parse(args.p_row_count),
           column_ends: args.p_column_ends,
           samples: isSure ? null : args.p_samples,
+          header_reads: args.p_header_reads,
         });
 
         return { data: { outcome: "recorded", tenant_id: tenant } };

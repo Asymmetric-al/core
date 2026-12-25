@@ -20,7 +20,6 @@ import {
   chosenEncoding,
   notReadYet,
   openCleanFile,
-  readColumns,
   requiredKeys,
   reviewOf,
 } from "./import-files";
@@ -433,29 +432,39 @@ export function createImportCommands({
         encoding: chosenEncoding(file.stored),
       };
 
-      const text = await readColumns(file, options);
+      const read = await createFileRecords(
+        caller.client,
+        caller.subject.tenantId,
+      ).readHeader(target.importId, file.stored, headerRow);
 
-      if ("outcome" in text) {
-        return text;
+      if (read.outcome === "refused") {
+        return read;
       }
 
-      if (text.rowCount === 0) {
+      const { header: below } = read;
+
+      if (below === null) {
+        return refuse("header_row_not_usable");
+      }
+
+      if ("code" in below) {
+        return refuse(below.code);
+      }
+
+      if (below.rowCount === 0) {
         return refuse("nothing_to_add");
       }
 
       return await opened.records.recordColumns(target, {
         ...options,
-        columns: text.columns.map(
-          ({ ordinal, header, keptHeader, empty, refused, found }) => ({
-            column: ordinal,
-            header: keptHeader,
-            empty,
-            ...(refused && { refused }),
-            proposed: refused === undefined ? sameName(fields, header) : null,
-            field: null,
-            found,
-          }),
-        ),
+        columns: below.columns.map((column) => ({
+          ...column,
+          proposed:
+            column.refused === undefined
+              ? sameName(fields, column.header)
+              : null,
+          field: null,
+        })),
         confirmed: false,
       });
     },

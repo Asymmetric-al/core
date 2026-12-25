@@ -11883,7 +11883,7 @@
       },
       "import_id": {
         "type": "uuid",
-        "nullable": false,
+        "nullable": true,
         "category": "internal",
         "mission_control": "---",
         "donor": "---",
@@ -12144,6 +12144,16 @@
         "export": "---"
       },
       "samples": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "contact",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "header_reads": {
         "type": "jsonb",
         "nullable": true,
         "category": "contact",

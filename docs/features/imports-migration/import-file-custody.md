@@ -40,4 +40,19 @@ that ministry.
 
 - **A file that is found harmful after it was read.** The live scanner's work
   (#2606) decides whether it checks files again, and what an import does then.
-- **The deletion of unfinished uploads after 24 hours** (#2555).
+- **The deletion of files and of unfinished uploads** (#2555, part B). It needs a
+  live custody, because a file counts as deleted only after custody says that it
+  is gone. Until then a row of `public.imports_migration_uploads` stays for each
+  file whose bytes custody may still hold.
+
+## When an import or its file is gone
+
+- The Retention sweep deletes a draft and leaves its upload rows. They no longer
+  name an import, and nothing that came out of the file is left in them: no name,
+  no example and no column heading. An upload that was still being sent is ended,
+  and its page says that the import can't be found.
+- Before Confirm, each step asks custody for the verdict. A file that custody no
+  longer has is `refused`, and the page says that it didn't pass the safety check
+  and asks for another file.
+- After Confirm, the import reads only the rows the check stored. A file that is
+  deleted or found harmful then changes nothing about it.

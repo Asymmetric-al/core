@@ -752,6 +752,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "open_data_import_plan",
       "read_data_import",
       "read_data_import_file",
+      "read_data_import_header",
       "read_data_import_outcomes",
       "read_data_import_plan",
       "read_data_import_problems",

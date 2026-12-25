@@ -21,7 +21,15 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { asService, call } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
-import { stage, toReview, turnOn } from "../issue-2557/harness";
+import { age, sweeping } from "../issue-2555/sweep-world";
+import {
+  saved,
+  stage,
+  start,
+  toReview,
+  turnOn,
+  upload as sendWhole,
+} from "../issue-2557/harness";
 import {
   addMember,
   callAs,
@@ -196,12 +204,18 @@ const finishedIn = async (
   return { session, finished, request: finished.request_id ?? "" };
 };
 
+const HEADERS = [
+  { row: 1, rowCount: 2, columns: [{ column: 1, header: "Name" }] },
+  { row: 3, code: "header_row_not_usable" },
+];
+
 const FOUND = {
   p_separator: ",",
   p_text_encoding: "windows-1252",
   p_row_count: 3,
   p_column_ends: [3, 0],
   p_samples: ["José"],
+  p_header_reads: HEADERS,
 };
 
 describe.skipIf(!ADMIN_URL)(
@@ -825,6 +839,190 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    const headerOf = async (
+      member: Member,
+      session: Arguments,
+      row: number,
+      revision = 1,
+    ) =>
+      await ask(member, "read_data_import_header", {
+        ...session,
+        p_read_revision: revision,
+        p_header_row: row,
+      });
+
+    it("gives what was found below one row of names, and never all of it with the file", async () => {
+      const { world, member, importId } = await opened();
+      const { session, request } = await finishedIn(ask, member, importId);
+
+      await expect(headerOf(member, session, 1)).resolves.toEqual({
+        outcome: "changed_elsewhere",
+      });
+      await read(world, request);
+
+      for (const [row, header] of [
+        [1, HEADERS[0]],
+        [3, HEADERS[1]],
+        [2, null],
+      ] as const) {
+        await expect(headerOf(member, session, row)).resolves.toEqual({
+          outcome: "found",
+          tenant_id: world.A,
+          judged: true,
+          header,
+        });
+      }
+
+      const seen = await callAs(db, member, "read_data_import_file", {
+        p_tenant_id: member.tenant,
+        p_import_id: importId,
+      });
+
+      expect(seen).toMatchObject({ data: { file: { row_count: 3 } } });
+      expect(JSON.stringify(seen)).not.toMatch(/header_reads|Name/u);
+
+      await expect(
+        ask(member, "confirm_data_import_file_encoding", session),
+      ).resolves.not.toHaveProperty("upload.header_reads");
+      await expect(headerOf(member, session, 1, 2)).resolves.toEqual({
+        outcome: "changed_elsewhere",
+      });
+      await expect(
+        headerOf(world.staffOf(world.B), session, 1),
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
+
+      await db.query(
+        `update ${UPLOADS} set header_reads = null where id = $1`,
+        [session.p_upload_id],
+      );
+      await expect(headerOf(member, session, 1)).resolves.toMatchObject({
+        judged: false,
+        header: null,
+      });
+    });
+
+    it("forgets what came out of a file when another one takes its place", async () => {
+      const { world, member, importId } = await opened();
+      const { session, request } = await finishedIn(ask, member, importId);
+      await read(world, request);
+
+      const next = await sentIn(ask, member, importId, {
+        p_expected_revision: 2,
+      });
+
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+        samples: ["José"],
+        header_reads: HEADERS,
+      });
+      await ask(member, "finish_data_import_upload", { ...next, ...sealed });
+
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+        import_id: importId,
+        file_sha256: DIGEST,
+        samples: null,
+        header_reads: null,
+      });
+    });
+
+    it("forgets what came out of a file when the import is confirmed", async () => {
+      const { world } = await opened();
+      const s = stage(world);
+      const record = await toReview(s);
+      const fileId = (await importOf(record.id)).file_id;
+
+      const before = await rowOf(fileId);
+      expect(before.header_reads).toHaveLength(5);
+
+      const confirmed = await s.commands.confirm(s.caller(), {
+        operationId: randomUUID(),
+        importId: record.id,
+        planRevision: 1,
+      });
+
+      expect(confirmed.outcome).toBe("recorded");
+      await expect(rowOf(fileId)).resolves.toMatchObject({
+        import_id: record.id,
+        row_count: before.row_count,
+        header_reads: null,
+      });
+    });
+
+    it("keeps which bytes custody holds when a draft is swept, and nothing of what they say", async () => {
+      const { world, member } = await opened();
+      const s = stage(world);
+      const draft = saved(await sendWhole(s, await start(s), "Name\nAna\n"));
+      const fileId = (await importOf(draft.id)).file_id;
+
+      const open = await startIn(ask, member, draft.id, {
+        p_expected_revision: draft.revision,
+      });
+
+      const before = await rowOf(fileId);
+      const sweeps = sweeping(db, world);
+
+      await age(db, draft.id, 15);
+      await sweeps.startDeleting("import_draft");
+      await sweeps.sweep();
+
+      const { rows } = await db.query(
+        "select from public.imports_migration_imports where id = $1",
+        [draft.id],
+      );
+
+      expect(rows).toEqual([]);
+      await expect(rowOf(fileId)).resolves.toEqual({
+        ...before,
+        import_id: null,
+        samples: null,
+        header_reads: null,
+      });
+      await expect(rowOf(open.p_upload_id)).resolves.toMatchObject({
+        import_id: null,
+        state: "cancelled",
+        file_name: null,
+      });
+      await expect(
+        ask(member, "record_data_import_upload_part", partArgs(open, 0, 10)),
+      ).resolves.toEqual({ outcome: "not_found" });
+      await expect(
+        s.queries.readImport(s.caller(), draft.id),
+      ).resolves.toMatchObject({
+        outcome: "refused",
+        code: "import_not_found",
+      });
+    });
+
+    it("gives an upload to no other import, and stores none without one", async () => {
+      const { member, importId } = await opened();
+      const session = await startIn(ask, member, importId);
+      const other = await newImport(ask, member);
+
+      await expect(
+        attempt(`update ${UPLOADS} set import_id = $2 where id = $1`, [
+          session.p_upload_id,
+          other,
+        ]),
+      ).resolves.toBe("23514");
+      await expect(
+        attempt(
+          `insert into ${UPLOADS} (tenant_id, environment, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class)
+           select tenant_id, environment, gen_random_uuid(), 1, started_by, file_name, file_type, 0, profile_id, profile_version, retention_class
+             from ${UPLOADS} where id = $1`,
+          [session.p_upload_id],
+        ),
+      ).resolves.toBe("23514");
+
+      await db.query(`update ${UPLOADS} set import_id = null where id = $1`, [
+        session.p_upload_id,
+      ]);
+      await expect(
+        attempt(`update ${UPLOADS} set import_id = $2 where id = $1`, [
+          session.p_upload_id,
+          importId,
+        ]),
+      ).resolves.toBe("23514");
+    });
+
     it("asks for the encoding only when it is not certain, and forgets the samples with the answer", async () => {
       const { world, member, importId } = await opened();
       const { session, request } = await finishedIn(ask, member, importId);
@@ -995,7 +1193,7 @@ describe.skipIf(!ADMIN_URL)(
       const askForTheRead = async () => {
         await db.query("set local session_replication_role = replica");
         await db.query(
-          `update ${UPLOADS} set row_count = null, column_ends = null, samples = null where id = $1`,
+          `update ${UPLOADS} set row_count = null, column_ends = null, samples = null, header_reads = null where id = $1`,
           [uploadId],
         );
         await db.query("set local session_replication_role = origin");
@@ -1156,7 +1354,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const names = async () => {
         const { rows } = await db.query<{ name: string }>(
-          `select p.oid::regprocedure::text as name from pg_proc p where p.proname ~ 'import_(upload|file)|imports_migration_upload'
+          `select p.oid::regprocedure::text as name from pg_proc p where p.proname ~ 'import_(upload|file|header)|imports_migration_(upload|file_content)'
+         union all select tgname::text from pg_trigger where tgname = 'imports_migration_imports_forget_file_content'
          union all select c.oid::regclass::text from pg_class c where c.relname like 'imports_migration_uploads%'
          union all select record_type || '.' || field_key || '.' || surface from public.field_policies where record_type = 'imports_migration_uploads'
          order by 1`,
