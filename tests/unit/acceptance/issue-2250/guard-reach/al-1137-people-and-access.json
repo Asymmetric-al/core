@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-1137: three commands record who takes part in a support assignment, give and withdraw a missionary's access to it, and read a missionary's own support accounts. authz.assignment_support_assignments is a postgres-owned invoker that answers which support assignments one live membership may open; it reads only what the guard may already read and writes nothing."
+  ],
+  "entries": ["authz.assignment_support_assignments(uuid) EXECUTE"]
+}

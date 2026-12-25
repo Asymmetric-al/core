@@ -323,11 +323,14 @@ function unreachableChecks() {
 }
 
 describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
-  it("reads each app's role class from its proxy and the classes' capabilities from the registry (D-18, AL-2678 WP5 rest: a missionary holds partners.add alone)", () => {
+  it("reads each app's role class from its proxy and the classes' capabilities from the registry (D-18, AL-2678 WP5 rest: a missionary holds partners.add; AL-1137: and field_accounts.view_own)", () => {
     expect(APPS.map(proxyClass)).toEqual(["staff", "donor", "missionary"]);
     expect(holdable("staff").has("admin.gifts.manage")).toBe(true);
     expect(holdable("donor").size).toBe(0);
-    expect([...holdable("missionary")]).toEqual(["partners.add"]);
+    expect([...holdable("missionary")]).toEqual([
+      "partners.add",
+      "field_accounts.view_own",
+    ]);
   });
 
   it("mounts no handler where the app's class cannot pass its capability or administrator check", () => {
