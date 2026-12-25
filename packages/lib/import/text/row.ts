@@ -1,3 +1,5 @@
+import { holdsIdentifier, isScientific } from "../cells";
+import type { CellReading } from "../cells";
 import { isBlank } from "./records";
 import type {
   ImportPlanCell,
@@ -12,6 +14,15 @@ import type {
 export interface MappedColumn {
   readonly field: ImportTargetField;
   readonly longest: number;
+  readonly isBlank: (cell: string) => boolean;
+  readonly readCell?: (cell: string) => CellReading;
+}
+
+export interface StagedColumns {
+  readonly width: number;
+  readonly mapped: ReadonlyMap<number, MappedColumn>;
+  readonly withheld: ReadonlySet<number>;
+  readonly required: readonly string[];
 }
 
 const DIGIT_KINDS = new Set(["phone", "postal_code"]);
@@ -19,8 +30,6 @@ const DIGIT_KINDS = new Set(["phone", "postal_code"]);
 const PHONE_BREAK = /[^\p{Nd}\s().+\-\u2010-\u2015]+|[\r\n]+|(?=\+)/u;
 
 const PHONE_DIGITS = { shortest: 7, longest: 19 };
-
-const SCIENTIFIC_NOTATION = /^[+-]?\d+(?:[.,]\d+)?e[+-]?\d+$/iu;
 
 const TOTALS_LABEL = /^(?:grand\s+|sub[\s-]?)?totals?\s*:?$/iu;
 
@@ -53,7 +62,7 @@ function warningCode(
 ): ImportPlanWarning["code"] | null {
   const typed = value.trim();
 
-  if (SCIENTIFIC_NOTATION.test(typed)) {
+  if (isScientific(typed)) {
     return "scientific_notation";
   }
 
@@ -70,7 +79,12 @@ function warningCode(
 
 function conflicts(effects: readonly ImportPlanEffect[]): ImportPlanProblem[] {
   return new Set(effects.map(({ value }) => value)).size > 1
-    ? effects.map((effect) => ({ code: "conflicting_value", ...effect }))
+    ? effects.map(({ field, column, value }) => ({
+        code: "conflicting_value",
+        field,
+        column,
+        value,
+      }))
     : [];
 }
 
@@ -80,11 +94,12 @@ function missing(
   required: readonly string[],
 ): ImportPlanProblem[] {
   return required.flatMap((key) => {
-    const columns = [...mapped].flatMap(([column, { field }]) =>
-      field.key === key ? [column] : [],
-    );
+    const found = [...mapped].filter(([, { field }]) => field.key === key);
+    const columns = found.map(([column]) => column);
 
-    return columns.every((column) => isBlank(cells[column - 1] ?? ""))
+    return found.every(([column, target]) =>
+      target.isBlank(cells[column - 1] ?? ""),
+    )
       ? [
           {
             code: "missing_value",
@@ -97,21 +112,29 @@ function missing(
   });
 }
 
-const filledCells = (
-  { cells }: ImportTextRow,
-  mapped: ReadonlyMap<number, MappedColumn>,
-): ImportPlanCell[] =>
-  cells.flatMap((value, index) =>
-    isBlank(value)
+function shownCells(
+  { cells, malformedColumns }: ImportTextRow,
+  { width, mapped, withheld }: StagedColumns,
+): ImportPlanCell[] {
+  const mayBeShifted =
+    malformedColumns.length > 0 ||
+    cells.slice(width).some((value) => !isBlank(value));
+
+  if (mayBeShifted && withheld.size > 0) {
+    return [];
+  }
+
+  return cells.flatMap((value, index) => {
+    const column = index + 1;
+    const target = mapped.get(column);
+
+    return (target?.isBlank ?? isBlank)(value) ||
+      withheld.has(column) ||
+      (column > width && holdsIdentifier(value) !== undefined)
       ? []
-      : [
-          {
-            field: mapped.get(index + 1)?.field.key ?? null,
-            column: index + 1,
-            value,
-          },
-        ],
-  );
+      : [{ field: target?.field.key ?? null, column, value }];
+  });
+}
 
 function totals([first, ...rest]: readonly ImportPlanCell[]):
   | ImportPlanProblem
@@ -143,7 +166,7 @@ export function planRow(
       problems.push({ code: "malformed_quote", column, field: null, value });
     }
 
-    if (isBlank(value)) {
+    if ((target?.isBlank ?? isBlank)(value)) {
       continue;
     }
 
@@ -156,15 +179,19 @@ export function planRow(
     }
 
     const { key, cardinality, kind } = target.field;
-    const effect = { field: key, column, value };
+    const named = { field: key, column, value };
+    const { problem, ...reading } = target.readCell?.(value) ?? {};
+    const effect = { ...named, ...reading };
     const warning = warningCode(value, target);
 
-    if (warning !== null) {
-      warnings.push({ code: warning, ...effect });
+    if (problem !== undefined) {
+      problems.push({ code: problem, ...named });
+    } else if (warning !== null) {
+      warnings.push({ code: warning, ...named });
     }
 
     if (holdsSeveral(kind, value)) {
-      problems.push({ code: "merged_cell", ...effect });
+      problems.push({ code: "merged_cell", ...named });
     }
 
     const earlier = singles.get(key);
@@ -199,12 +226,11 @@ export function planRow(
 
 export function planStagedRow(
   row: ImportTextRow,
-  width: number,
-  mapped: ReadonlyMap<number, MappedColumn>,
-  required: readonly string[],
+  columns: StagedColumns,
 ): ImportPlanRow {
+  const { width, mapped, required } = columns;
   const planned = planRow(row, width, mapped, required);
-  const cells = filledCells(row, mapped);
+  const cells = shownCells(row, columns);
   const total = totals(cells);
 
   if (total !== undefined) {
@@ -218,5 +244,18 @@ export function planStagedRow(
     };
   }
 
-  return planned.disposition === "proposed" ? planned : { ...planned, cells };
+  if (planned.disposition === "proposed") {
+    return planned;
+  }
+
+  const shown = new Set(cells.map(({ column }) => column));
+
+  return {
+    ...planned,
+    problems: planned.problems.map((problem) =>
+      shown.has(problem.column) ? problem : { ...problem, value: "" },
+    ),
+    warnings: planned.warnings.filter(({ column }) => shown.has(column)),
+    cells,
+  };
 }
