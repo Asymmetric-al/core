@@ -3930,13 +3930,22 @@ While the balance of an account is stopped, its payouts wait too. If Stripe
 refuses the cursor of the balance itself, the account stays on that page. The
 way out is a change of the code. Never edit the checkpoint.
 
+Going past a payout on the list needs its ID and its time of creation. If one of
+them is missing or has another form, Core can't tell where the list goes on, so
+the whole page fails as `malformed` without an object. Each pass then stops at
+that page. The balance is still read, but no payout after that page is kept, and
+none is asked for by its ID. Look at the payouts of the account at Stripe for
+those dates and compare the API version. Here too the way out is a change of the
+code.
+
 `unread_payouts` also names a payout that Core kept, or named as unread before,
 and that Stripe no longer knows, with the class `missing`. That is no failure of
 the run. Core asks again after an
 hour, two, four and so on up to 30 days, or sooner when an event names it.
 
 An account whose access is lost or whose binding is disconnected is no failure
-of the run. Its reading stops, and `complete_until` in
+of the run. Its reading stops with the next page. A page that was read before the
+disconnection and is being saved at that moment is still kept. `complete_until` in
 `private.settlement_accounts` says up to when its balance is known.
 
 ### Donor giving backfill

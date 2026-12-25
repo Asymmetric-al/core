@@ -229,13 +229,33 @@ async function readPayout(
   }
 }
 
+async function allOrWorstRefusal<T>(reads: Promise<T>[]): Promise<T[]> {
+  const settled = await Promise.allSettled(reads);
+
+  const refused = settled.flatMap((read) =>
+    read.status === "rejected" ? [read] : [],
+  );
+
+  const worst =
+    refused.find(({ reason }) => providerFailure(reason) === "key_refused") ??
+    refused.at(0);
+
+  if (worst) {
+    throw worst.reason;
+  }
+
+  return settled.flatMap((read) =>
+    read.status === "fulfilled" ? [read.value] : [],
+  );
+}
+
 async function readNext(
   provider: SettlementReader,
   account: string,
   next: NextRead,
 ) {
   if (next.stage === "payout_reads") {
-    const answers = await Promise.all(
+    const answers = await allOrWorstRefusal(
       next.payouts.map(async (id) => await readPayout(provider, account, id)),
     );
 
@@ -277,6 +297,7 @@ type AccountRead = {
   id: string;
   pages: number;
   state: AccountState;
+  recorded: boolean;
   reading: Reading | null;
 };
 
@@ -315,12 +336,17 @@ export async function runSettlementSchedule(deps: {
     objectId: string | null = null,
   ) {
     read.state = failure;
-    await call("record_settlement_failure", {
-      p_account_id: read.id,
-      p_ticket: ticket,
-      p_class: failure,
-      p_object_id: objectId,
-    });
+
+    try {
+      await call("record_settlement_failure", {
+        p_account_id: read.id,
+        p_ticket: ticket,
+        p_class: failure,
+        p_object_id: objectId,
+      });
+    } catch {
+      read.recorded = false;
+    }
   }
 
   async function begin(read: AccountRead): Promise<Reading | null> {
@@ -418,6 +444,7 @@ export async function runSettlementSchedule(deps: {
     id,
     pages: 0,
     state: "reading",
+    recorded: true,
     reading: null,
   }));
 
@@ -464,7 +491,10 @@ export async function runSettlementSchedule(deps: {
     accounts: accounts.map(({ id, pages, state }) => ({ id, pages, state })),
     failed: [
       ...new Set(
-        accounts.flatMap(({ state }) => (NO_FAILURE.has(state) ? [] : [state])),
+        accounts.flatMap(({ state, recorded }): AccountState[] => [
+          ...(NO_FAILURE.has(state) ? [] : [state]),
+          ...(recorded ? [] : ["database_failed" as const]),
+        ]),
       ),
     ],
   };

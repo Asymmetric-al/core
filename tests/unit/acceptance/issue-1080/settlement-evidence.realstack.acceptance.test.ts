@@ -1371,6 +1371,38 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       await expect(due()).resolves.toStrictEqual([other, id]);
     });
 
+    it("brings an account with a payout event forward before its first pass has ended", async () => {
+      const other = await accountId(db, B.account);
+      const { ticket } = await start(db, id);
+      await said(db, FAIL, [id, ticket, "read_failed", null]);
+      await readAll(db, other, B.account, nothing);
+
+      const { rows } = await db.query<{ read_until: Date | null }>(
+        `UPDATE private.settlement_accounts AS s
+            SET last_read_at = now() - CASE s.provider_account_id WHEN $1 THEN interval '20 minutes' ELSE interval '40 minutes' END,
+                hints_read_until = s.hints_read_until - interval '40 minutes'
+          WHERE s.provider_account_id IN ($1, $2)
+          RETURNING CASE s.provider_account_id WHEN $1 THEN s.hints_read_until END AS read_until`,
+        [A.account, B.account],
+      );
+
+      expect(rows).toStrictEqual([{ read_until: null }, { read_until: null }]);
+
+      const due = async () => {
+        const answer = await command(
+          db,
+          "SELECT id FROM public.settlement_due_work(1000) WHERE id = ANY($1::uuid[])",
+          [[id, other]],
+        );
+
+        return answer.rows.map((row) => row.id);
+      };
+
+      await expect(due()).resolves.toStrictEqual([other, id]);
+      await hint(db, A, "po_hint");
+      await expect(due()).resolves.toStrictEqual([id, other]);
+    });
+
     it("gives an account that was refused no head start, so that the healthy ones are read as often", async () => {
       const sides = [A, B];
 

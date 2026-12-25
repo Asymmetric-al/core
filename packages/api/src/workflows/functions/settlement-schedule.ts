@@ -39,9 +39,9 @@ const absentText = reference.nullish().transform((text) => text ?? null);
 
 const source = z
   .union([
-    z.string().transform((id) => ({ id })),
+    reference.transform((id) => ({ id })),
     z.object({
-      id: z.string(),
+      id: reference,
       object: z.string().optional(),
       livemode: z.boolean().optional(),
       payment_intent: objectId.optional(),

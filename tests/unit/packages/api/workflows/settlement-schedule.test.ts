@@ -282,6 +282,35 @@ describe("the settlement schedule", () => {
     );
   });
 
+  it("stops the run for a refused key also when the database can't record it, and names both", async () => {
+    const { call, calls } = rpc({
+      settlement_due_work: () => due(1, 2),
+      start_settlement_read: () => ok(reading("acct_1")),
+      record_settlement_failure: () => ({
+        data: null,
+        error: { code: "57014", message: "timeout" },
+      }),
+    });
+
+    const result = await runSettlementSchedule({
+      rpc: call,
+      reader: () =>
+        reader({
+          listBalance: async () => {
+            throw refusal(401);
+          },
+        }),
+    });
+
+    expect(result.accounts).toStrictEqual([
+      { id: idOf(1), pages: 0, state: "key_refused" },
+    ]);
+    expect(result.failed).toStrictEqual(["key_refused", "database_failed"]);
+    expect(calls.filter((c) => c.fn === "start_settlement_read")).toHaveLength(
+      1,
+    );
+  });
+
   const refusedFor = (...refused: number[]) => {
     const { call, calls } = rpc({
       settlement_due_work: () => due(1, 2, 3, 4),
@@ -472,6 +501,30 @@ describe("the settlement schedule", () => {
       expect(calls.map((c) => c.fn)).not.toContain("record_settlement_page");
     },
   );
+
+  it("names the refused key when another payout of the page was refused before it", async () => {
+    const slower = Promise.withResolvers<undefined>();
+
+    const { calls, result } = readById(async (_account, id) => {
+      if (id === "po_a") {
+        setTimeout(() => {
+          slower.resolve(undefined);
+        }, 0);
+        throw refusal(429);
+      }
+
+      await slower.promise;
+      throw refusal(id === "po_b" ? 403 : 401);
+    }, null);
+
+    await expect(result).resolves.toMatchObject({
+      accounts: [{ pages: 0, state: "key_refused" }],
+      failed: ["key_refused"],
+    });
+    expect(
+      calls.find((c) => c.fn === "record_settlement_failure")?.args.p_class,
+    ).toBe("key_refused");
+  });
 
   it.each([
     ["txn_bad", "txn_bad"],
@@ -843,6 +896,19 @@ describe("the settlement reader", () => {
       settlementReaderFor("sk_test_1").listBalance("acct_1", window),
     ).rejects.toMatchObject({ objectId: null });
   });
+
+  it.each(["Ann Donor", { id: "Ann Donor" }])(
+    "names the movement whose source has no usable ID (%j)",
+    async (source) => {
+      stripeRequest.mockResolvedValue({
+        data: [{ ...transaction, source }],
+        has_more: false,
+      });
+      await expect(
+        settlementReaderFor("sk_test_1").listBalance("acct_1", window),
+      ).rejects.toThrow(/^settlement_evidence_malformed txn_1$/);
+    },
+  );
 
   it("names the object that is malformed and nothing else of it", async () => {
     stripeRequest.mockResolvedValue({

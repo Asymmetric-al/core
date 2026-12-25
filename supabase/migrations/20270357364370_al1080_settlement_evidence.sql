@@ -1135,7 +1135,8 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 -- The accounts that waited longest. An event about a payout counts as one hour of
--- waiting more, so it brings its account forward and never starves another. It does not
+-- waiting more, so it brings its account forward and never starves another. Before the
+-- first complete pass every such event counts, because none has been used. None counts
 -- when the last read of the account ended with a refusal by the provider.
 CREATE FUNCTION public.settlement_due_work(p_limit INTEGER)
 RETURNS TABLE (id UUID, tenant_id UUID)
@@ -1150,7 +1151,7 @@ BEGIN ATOMIC
                   AND e.provider_account_id = a.provider_account_id
                   AND e.livemode = a.livemode
                   AND e.event_type LIKE 'payout.%'
-                  AND e.received_at > s.hints_read_until
+                  AND (s.hints_read_until IS NULL OR e.received_at > s.hints_read_until)
              ) AND (s.last_failure_at >= s.last_read_at
                     AND s.last_failure_class IN ('access_lost', 'access_refused', 'key_refused')
                ) IS NOT TRUE AS hinted
