@@ -26,6 +26,7 @@ import {
   maskedWords,
   organizationFundName,
   recurringSql,
+  supportSql,
   sweepFixtureSql,
   sweepIds,
   workerNames,
@@ -756,6 +757,23 @@ const READERS = {
           )(org, x),
       ),
   },
+  "tenant_guard.read_field_support_people(uuid,uuid,uuid)": {
+    audience: "public",
+    calls: asStaff(
+      (o) =>
+        `select public.read_field_support_people(${t(o)}, '${ids[o].supportAssignment}', null) as r`,
+      { capability: "field_accounts.view_assignments" },
+      staffWorkerNames,
+    ),
+    cross: (org, x) =>
+      [t(x), t(org)].flatMap((tenant) =>
+        crossAs(
+          { kind: "staff", role: "finance" },
+          () =>
+            `select public.read_field_support_people(${tenant}, '${ids[x].supportAssignment}', null) as r`,
+        )(org, x),
+      ),
+  },
 } satisfies Record<string, Reader>;
 
 const NOT_CALLED = {
@@ -908,6 +926,8 @@ const SERVES_NO_WORKER_NAME = {
     "a legal entity's name",
   "tenant_guard.read_field_support_assignments(uuid,uuid)":
     "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
+  "tenant_guard.read_own_support_accounts(uuid)":
+    "legal entities' names and currencies of the caller's own support accounts; no name of anyone",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
@@ -1071,6 +1091,7 @@ describe.skipIf(!ADMIN_URL)(
           ...recurringSql(o),
           ...commentSql(o),
           ...booksSql(o),
+          ...supportSql(o),
         ]) {
           await db.query(sql);
         }
