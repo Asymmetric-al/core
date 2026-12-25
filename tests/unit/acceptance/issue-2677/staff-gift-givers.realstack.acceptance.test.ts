@@ -31,6 +31,7 @@ import type { CallerName } from "./private-reads-fixture";
 
 const MIGRATION = "20270356510000_al3552_staff_gift_giver_readers.sql";
 const LATER_PAGE = "20270357290000_al2671_staff_worker_names.sql";
+const MONTHLY_GIFTS = "20270357368200_al2671_monthly_commitments.sql";
 
 const PAGE =
   "public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)";
@@ -420,41 +421,63 @@ describe.skipIf(!ADMIN_URL)(
         }
       });
 
-      it("finds a withheld pledge by its donor's name for finance only", async () => {
-        const found = `select (${call(GIVER, "pledges")} ->> 'totalCount')::int as pledges`;
+      it("finds a withheld pledge by its donor's name for finance only, and the open monthly gift for both", async () => {
+        const found = `select (${call(GIVER, "pledges")} ->> 'totalCount')::int as commitments,
+                              (select array_agg(row ->> 'recordId')
+                                 from jsonb_array_elements(${call(GIVER, "pledges")} -> 'rows') as row) as ids`;
 
-        await expect(read("finance", found)).resolves.toEqual([{ pledges: 5 }]);
-        await expect(read("fundraiser", found)).resolves.toEqual([
-          { pledges: 4 },
-        ]);
+        const [finance] = await read("finance", found);
+        const [fundraiser] = await read("fundraiser", found);
+
+        expect(finance).toMatchObject({ commitments: 6 });
+        expect(finance?.ids).toEqual(
+          expect.arrayContaining([pledges.withheld, fixtureIds.recurring]),
+        );
+        expect(fundraiser).toMatchObject({ commitments: 5 });
+        expect(fundraiser?.ids).toContain(fixtureIds.recurring);
+        expect(fundraiser?.ids).not.toContain(pledges.withheld);
       });
 
       it("counts and adds up the same for every staff member as before the change", async () => {
         const report = `select ${call(null, null)} -> 'report' as report, ${call(null, null)} -> 'totalCount' as n`;
         const people = ["finance", "administrator", "fundraiser"] as const;
-        const now: unknown[] = [];
 
-        for (const person of people) {
-          now.push(await read(person, report));
-        }
+        const reports = async () => {
+          const found: unknown[] = [];
+
+          for (const person of people) {
+            found.push(await read(person, report));
+          }
+
+          return found;
+        };
+
+        const installed = await reports();
 
         await during(
           async () => {
-            await db.query(migrationBody(`${MIG}/rollback_${MIGRATION}`));
+            await db.query(migrationBody(`${MIG}/rollback_${MONTHLY_GIFTS}`));
           },
           async () => {
-            const before: unknown[] = [];
+            const now = await reports();
 
-            for (const person of people) {
-              before.push(await read(person, report));
-            }
-
-            expect(now).toEqual(before);
+            await db.query(migrationBody(`${MIG}/rollback_${MIGRATION}`));
+            await expect(reports()).resolves.toEqual(now);
+            expect(now[2]).toEqual(now[0]);
+            expect(now[0]).toMatchObject([
+              { report: { domainCounts: { pledges: 6 } } },
+            ]);
           },
         );
-        expect(now[2]).toEqual(now[0]);
-        expect(now[0]).toMatchObject([
-          { report: { domainCounts: { pledges: 6 } } },
+        expect(installed[1]).toEqual(installed[0]);
+        expect(installed[2]).toEqual(installed[0]);
+        expect(installed[0]).toMatchObject([
+          {
+            report: {
+              domainCounts: { pledges: 7 },
+              activeCommitments: { monthlyGiftCount: 1 },
+            },
+          },
         ]);
       });
     });
