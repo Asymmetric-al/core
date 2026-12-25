@@ -44,7 +44,7 @@ import type { Target, World } from "./new-gift-harness";
 
 const MIGRATION = "20270357360300_al694_new_gift_targets.sql";
 
-const LATER_MIGRATION = "20270357375000_al813_restart_monthly_gift.sql";
+const LATER_MIGRATION = "20270357364200_al813_restart_monthly_gift.sql";
 
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");

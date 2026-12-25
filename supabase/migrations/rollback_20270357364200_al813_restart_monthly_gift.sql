@@ -1,4 +1,4 @@
--- Down for 20270357375000_al813_restart_monthly_gift.sql. Roll back the
+-- Down for 20270357364200_al813_restart_monthly_gift.sql. Roll back the
 -- application that offers a restart first, then run this as the migrating
 -- postgres role. The four functions return to the definitions in force before.
 -- A gift keeps the link to the one it follows: pred_group_id is older than this

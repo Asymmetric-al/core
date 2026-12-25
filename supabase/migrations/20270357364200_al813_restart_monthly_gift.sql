@@ -56,7 +56,7 @@
 -- Expected: true.
 --
 -- Down: roll back the application first, then run
--- rollback_20270357375000_al813_restart_monthly_gift.sql. The links stay: they are facts.
+-- rollback_20270357364200_al813_restart_monthly_gift.sql. The links stay: they are facts.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
