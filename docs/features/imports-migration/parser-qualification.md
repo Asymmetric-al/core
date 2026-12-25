@@ -49,7 +49,11 @@ parser. Only `packages/lib/import/xlsx/xml.ts` imports it.
 - **Namespaces.** The reader resolves prefixes itself. With the parser's own option the
   same 100 MB took 17.3 seconds instead of 7.6.
 - **Long tokens.** saxes collects a comment, a name or an attribute without a limit. The
-  reader stops when too much text comes without an event.
+  reader stops when too much text comes without an event, and limits the length of an
+  attribute's name and of all attributes of one element.
+- **Memory.** saxes gives pieces of its block, and a piece keeps the whole block alive. It
+  also keeps the attributes of every open element. The reader copies what it keeps and drops
+  the attributes once the element is open.
 
 ### Proof
 
@@ -58,6 +62,20 @@ parser. Only `packages/lib/import/xlsx/xml.ts` imports it.
   damaged files. A damaged archive gave the rows of the whole one or a refusal, never
   other rows.
 - Every value that `@asym/lib/xlsx` writes comes back, character for character.
+- **Files as other programs write them.** On 25 December 2026 the reader read 15 workbooks
+  that SheetJS 0.18.5, ExcelJS 4.4.0, openpyxl 3.1.5 and XlsxWriter 3.3.7 wrote for this
+  check: text, numbers, dates of both systems, formulas, merged cells, notes, charts and
+  hidden sheets, compressed or not, written whole or as a stream. The values were as each
+  program wrote them. XLSB, XLSM, XLS and ODS files of SheetJS got the right refusals. The
+  files are not in the repository. `programs.acceptance.test.ts` builds the parts that
+  differ, also those of Apple Numbers, Hancom and LibreOffice, from descriptions of such
+  files.
+- **Real files in an independent review**, on an earlier commit: about 497,000 cells in about
+  480 workbooks agreed with openpyxl. That review also found that every file of SheetJS and
+  Numbers was refused. Both are repaired.
+- **Hostile files.** 5,000 sheet names spread over 312 MB of XML stopped Node before; now
+  they are listed with an old heap of 80 MB. `held.acceptance.test.ts` reads six such files
+  in a process with 64 MB.
 - **Memory**, `measure-memory.mts` in that folder, six columns, Node 24.22.3, 25
   December 2026, on a busy shared machine (load about 150 on 22 threads). "Held" is after
   garbage collection and includes the file itself.
@@ -74,8 +92,8 @@ parser. Only `packages/lib/import/xlsx/xml.ts` imports it.
 
 ### Still open
 
-- **Files of other programs.** No workbook saved by Excel, Google Sheets, LibreOffice or
-  Numbers has been read. #2087 asks for one small sample of each under
+- **Samples of the four programs.** We have not saved a workbook in Excel, Google Sheets,
+  LibreOffice or Numbers ourselves and read it. #2087 asks for one small sample of each under
   `tests/fixtures/xlsx/`.
 - **Worker thread.** The reader runs in the thread of its caller and gives other work a turn
   after every 64 KB of XML. Whether it runs in a worker thread is decided with the page
