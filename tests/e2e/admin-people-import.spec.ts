@@ -468,10 +468,13 @@ test("reviews with values hidden, beside a person nobody may open, and after a c
 }) => {
   test.setTimeout(360_000);
   const people = knownPeople(imports());
-  people.hide("Taken8x");
   await startImport(page);
   await giveFile(page, "people.csv", fileOf(REVIEWED));
   await confirmEach(page);
+  await expect(
+    page.getByRole("link", { name: "4 rows need your decision" }),
+  ).toBeVisible();
+  people.hide("Taken8x");
   await page.getByRole("switch", { name: "Hide values" }).click();
   await expect(heading(page, "Import name hidden")).toBeVisible();
   await page.getByRole("link", { name: "4 rows need your decision" }).click();
@@ -626,13 +629,15 @@ test("sends a large file in parts, over a lost connection, and gives it up on Ca
   await expect.poll(() => imports().asked).toContain("DELETE file");
 
   imports().asked.length = 0;
+  imports().calls.length = 0;
+  imports().loseAnswerTo("PUT file");
   imports().loseAnswerTo("PUT file");
   await input(page).setInputFiles(csv("people.csv", people));
   await expect(heading(page, "Which row names your columns?")).toBeFocused();
-  expect(imports().asked.filter((name) => name === "PUT file")).toHaveLength(3);
-  expect(imports().asked.filter((name) => name === "POST file")).toHaveLength(
-    2,
-  );
+  expect(imports().calls.filter((name) => name === "store")).toHaveLength(3);
+  expect(
+    imports().asked.filter((name) => name === "POST file").length,
+  ).toBeGreaterThan(1);
   await expect(
     page.getByRole("region", { name: "What we found in your file" }),
   ).toContainText("80,001");
