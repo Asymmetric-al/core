@@ -48,7 +48,7 @@ const reviewRowSchema = matchSchema.extend({
   decision: z.enum(ROW_CHOICES).nullable(),
   decision_id: z.int().positive().nullable(),
   decided_by_viewer: z.boolean().nullable(),
-  outcome_code: z.enum(PERSON_REFUSALS).catch("owner_refused").nullable(),
+  outcome_code: z.enum(PERSON_REFUSALS).catch("changed_since_check").nullable(),
 });
 
 export type ReviewRow = z.output<typeof reviewRowSchema>;

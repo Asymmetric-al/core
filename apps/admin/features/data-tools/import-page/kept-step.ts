@@ -148,7 +148,7 @@ export function useKeptStep(view: ImportAnswer | undefined) {
     saved !== undefined &&
     draft.base !== saved
   ) {
-    setDraft({ ...draft, base: saved });
+    setDraft({ ...draft, base: saved, source: undefined });
   }
 
   const open =

@@ -7,7 +7,7 @@ import type {
 import type { ImportSources } from "../../../../packages/api/src/admin/imports-migration/import-sources";
 import {
   lookUpSource,
-  recordSourceBinding,
+  prepareSourceBinding,
 } from "../../../../packages/api/src/admin/imports-migration/source-bindings";
 import { ownerDoubles as bindingDoubles } from "../issue-2554/owner-doubles";
 import { PEOPLE_FIELDS } from "../issue-2557/harness";
@@ -39,20 +39,37 @@ export const fileOf = (...lines: readonly string[]) =>
   [HEADER, ...lines].join("\n");
 
 export function boundSources() {
-  const bindings = bindingDoubles();
-  const { owners } = bindings;
+  const doubles = bindingDoubles();
+  const broken: boolean[] = [];
+
+  const owners: typeof doubles.owners = {
+    ...doubles.owners,
+    bindingCommand: {
+      record: async (binding) => {
+        if (broken.shift() === true) {
+          throw new Error(`cannot bind ${binding.sourceId}`);
+        }
+
+        return await doubles.owners.bindingCommand.record(binding);
+      },
+    },
+  };
 
   const sources: ImportSources = {
     lookUp: async (namespaces, viewer, row) =>
       await lookUpSource({ namespaces, owners }, viewer, { ...row }),
-    record: async (namespaces, run, { target, ...row }) =>
-      await recordSourceBinding({ namespaces, owners }, run, {
-        ...row,
-        target: { ...target },
-      }),
+    prepare: async (namespaces, run, row) =>
+      await prepareSourceBinding({ namespaces, owners }, run, { ...row }),
   };
 
-  return { ...bindings, sources };
+  return {
+    ...doubles,
+    owners,
+    sources,
+    breakNextBinding: () => {
+      broken.push(true);
+    },
+  };
 }
 
 const valueOf = (values: readonly PersonValue[], wanted: string) =>
@@ -67,16 +84,22 @@ interface KnownPerson {
   readonly email: string;
 }
 
-export function directory(s: Stage) {
+export function directory(
+  s: Pick<Stage, "answers" | "asked" | "isErased" | "people">,
+) {
   const others: KnownPerson[] = [];
   const mailboxes = new Set<string>();
 
-  const everyone = (): readonly KnownPerson[] => [
+  const everyone = (tenantId?: string): readonly KnownPerson[] => [
     ...others,
     ...s.asked.flatMap(({ actingPerson, identity, values }) => {
+      if (tenantId !== undefined && actingPerson.tenantId !== tenantId) {
+        return [];
+      }
+
       const id = s.people.get(`${actingPerson.tenantId}/${identity}`);
 
-      return id === undefined
+      return id === undefined || s.isErased(id)
         ? []
         : [
             {
@@ -90,31 +113,41 @@ export function directory(s: Stage) {
 
   s.answers.sight = (id) => ({ sight: "seen", label: `Person ${id}`, now: [] });
 
-  s.answers.find = ({ values }): PersonFound => {
+  const withEmail = (values: readonly PersonValue[], tenantId?: string) => {
     const email = valueOf(values, "email");
 
-    const found = new Map(
-      email === undefined
-        ? []
-        : everyone()
-            .filter((person) => person.email === email)
-            .map((person) => [person.id, person]),
+    return [
+      ...new Map(
+        email === undefined
+          ? []
+          : everyone(tenantId)
+              .filter((person) => person.email === email)
+              .map((person) => [person.id, person]),
+      ).values(),
+    ];
+  };
+
+  s.answers.matchesNow = ({ actingPerson: { tenantId }, values }) =>
+    withEmail(values, tenantId).some(
+      ({ first }) => first === valueOf(values, "first_name"),
     );
 
-    const [person] = found.values();
+  s.answers.find = ({ values }): PersonFound => {
+    const found = withEmail(values);
+    const records = found.map(({ id }) => ({ id, revision: "r1" }));
+    const [person] = found;
+    const [record] = records;
 
-    if (person === undefined) {
+    if (person === undefined || record === undefined) {
       return { found: "nobody" };
     }
 
-    const record = { id: person.id, revision: "r1" };
-
     if (mailboxes.has(person.email)) {
-      return { found: "shared_mailbox", record };
+      return { found: "shared_mailbox", records };
     }
 
-    return found.size > 1
-      ? { found: "several_people", record }
+    return records.length > 1
+      ? { found: "several_people", records }
       : {
           found: "one_person",
           firstName:

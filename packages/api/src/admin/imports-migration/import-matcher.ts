@@ -41,10 +41,13 @@ const foundSchema = z.array(
       firstName: z.enum(["agrees", "differs"]),
       record: recordSchema,
     }),
-    z.object({ found: z.literal("several_people"), record: recordSchema }),
+    z.object({
+      found: z.literal("several_people"),
+      records: z.array(recordSchema).min(1),
+    }),
     z.object({
       found: z.literal("shared_mailbox"),
-      record: recordSchema.optional(),
+      records: z.array(recordSchema),
     }),
   ]),
 );
@@ -56,7 +59,16 @@ const REASON_OF = {
   shared_mailbox: "shared_mailbox",
 } as const;
 
-function byOwnerRule(found: PersonFound): MatchAnswer {
+const pick = (
+  records: readonly RecordVersion[],
+  guarded: ReadonlySet<string>,
+): RecordVersion | undefined =>
+  records.find(({ id }) => guarded.has(id)) ?? records[0];
+
+function byOwnerRule(
+  found: PersonFound,
+  guarded: ReadonlySet<string>,
+): MatchAnswer {
   if (found.found === "nobody") {
     return { match: "none" };
   }
@@ -65,7 +77,7 @@ function byOwnerRule(found: PersonFound): MatchAnswer {
     return {
       match: "uncertain",
       reason: REASON_OF[found.found],
-      record: found.record,
+      record: pick(found.records, guarded),
     };
   }
 
@@ -160,28 +172,13 @@ export function createImportMatcher({
       }
     }
 
-    const several = [...bound.values()].filter((ids) => ids.length > 1).flat();
-
-    const [versions, guarded] = await Promise.all([
-      versionsOf(owners, actingPerson, [
-        ...new Set([...bound.values()].flat()),
-      ]),
-      protectedAmong(owners, actingPerson, [...new Set(several)]),
+    const versions = await versionsOf(owners, actingPerson, [
+      ...new Set([...bound.values()].flat()),
     ]);
 
-    for (const [row, ids] of bound) {
-      const first = ids.find((id) => guarded.has(id)) ?? ids[0];
-      const record = first === undefined ? undefined : versions.get(first);
-
-      answers.set(
-        row,
-        ids.length === 1 && record !== undefined
-          ? { match: "matched", by: "source_id", record }
-          : { match: "uncertain", reason: "uncertain_match", record },
-      );
-    }
-
-    const others = people.filter(({ row }) => !answers.has(row));
+    const others = people.filter(
+      ({ row }) => !answers.has(row) && !bound.has(row),
+    );
 
     const found =
       others.length === 0
@@ -198,11 +195,34 @@ export function createImportMatcher({
       throw new Error("unexpected_failure");
     }
 
+    const candidates = [
+      ...[...bound.values()].filter((ids) => ids.length > 1).flat(),
+      ...found.flatMap((person) =>
+        "records" in person ? person.records.map(({ id }) => id) : [],
+      ),
+    ];
+
+    const guarded = await protectedAmong(owners, actingPerson, [
+      ...new Set(candidates),
+    ]);
+
+    for (const [row, ids] of bound) {
+      const kept = ids.flatMap((id) => versions.get(id) ?? []);
+      const record = pick(kept, guarded);
+
+      answers.set(
+        row,
+        ids.length === 1 && record !== undefined
+          ? { match: "matched", by: "source_id", record }
+          : { match: "uncertain", reason: "uncertain_match", record },
+      );
+    }
+
     for (const [index, { row }] of others.entries()) {
       const person = found[index];
 
       if (person !== undefined) {
-        answers.set(row, byOwnerRule(person));
+        answers.set(row, byOwnerRule(person, guarded));
       }
     }
 

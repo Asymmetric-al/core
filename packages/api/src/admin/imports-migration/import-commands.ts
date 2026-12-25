@@ -45,8 +45,12 @@ import {
   MAIN_INSTALLATION,
   sourceFields,
   sourceSystemOf,
+  sameSystem,
 } from "./source-names";
-import { registerSourceNamespace } from "./source-namespaces";
+import {
+  listSourceNamespaces,
+  registerSourceNamespace,
+} from "./source-namespaces";
 import { currentStoredPlan } from "./stored-plan";
 import { checkTarget, staffSwitchReader } from "./switch-state";
 import { identifier } from "./telemetry";
@@ -217,6 +221,18 @@ async function nameSource(
 
   if (sourceSystem === undefined) {
     return refuse("source_name_not_usable");
+  }
+
+  const listed = await listSourceNamespaces(client, tenantId);
+
+  if (listed.outcome === "refused") {
+    return listed;
+  }
+
+  const known = sameSystem(listed.sources, sourceSystem);
+
+  if (known !== undefined) {
+    return { outcome: "named", id: known.id };
   }
 
   const registered = await registerSourceNamespace(client, tenantId, {

@@ -87,6 +87,11 @@ export const PROBLEM_WORDS: Readonly<
     happened: "This row looks like a total, not a person.",
     nextStep: "Remove this row from your file.",
   },
+  unusable_id: {
+    happened:
+      "This ID is longer than 200 characters or has a hidden character in it.",
+    nextStep: "Correct the ID in your file.",
+  },
   value_not_accepted: {
     happened: "This value can't be used in Asym.",
     nextStep: "Correct the value in your file.",
@@ -175,9 +180,9 @@ export const REFUSAL_WORDS: Readonly<
     happened: "A value in this row can't be used.",
     nextStep: "Correct the row in your file.",
   },
-  person_exists: {
-    happened: "This person is already in Asym.",
-    nextStep: "Check their record in the People list.",
+  changed_since_check: {
+    happened: "Something changed after the check, so this row wasn't added.",
+    nextStep: "Start a new import with the rows that weren't added.",
   },
   owner_refused: {
     happened: "This person couldn't be added.",

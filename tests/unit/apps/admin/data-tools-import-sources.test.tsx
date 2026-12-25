@@ -106,6 +106,7 @@ let sent: unknown[];
 let reads: number;
 let refusal: keyof typeof OUTCOMES;
 let meanwhile: ImportAnswer | undefined;
+let savedAs: ImportAnswer | undefined;
 
 const pass = async (ms = 50) => {
   await act(async () => {
@@ -154,6 +155,7 @@ beforeEach(() => {
   reads = 0;
   refusal = "source_name_not_usable";
   meanwhile = undefined;
+  savedAs = undefined;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const { pathname } = new URL(
       input instanceof Request ? input.url : input,
@@ -164,11 +166,27 @@ beforeEach(() => {
 
     if (pathname.endsWith("/columns")) {
       sent.push(z.json().parse(JSON.parse(z.string().parse(init?.body))));
+
+      if (savedAs !== undefined) {
+        view = savedAs;
+
+        return Response.json({ importId: ID, revision: savedAs.revision });
+      }
+
       const { reason, nextStep, status } = OUTCOMES[refusal];
       view = meanwhile ?? view;
 
       return Response.json(
         { error: reason, code: refusal, nextStep },
+        { status },
+      );
+    }
+
+    if (pathname.endsWith("/plan")) {
+      const { reason, nextStep, status } = OUTCOMES.changed_elsewhere;
+
+      return Response.json(
+        { error: reason, code: "changed_elsewhere", nextStep },
         { status },
       );
     }
@@ -274,6 +292,25 @@ describe("#2569 the source of the IDs in a file", () => {
     ).toBe("true");
     await check();
     expect(sent).toMatchObject([{ source: { id: KNOWN } }]);
+  });
+
+  it("shows the known system after a name was saved for it, though the check did not start", async () => {
+    await open(columnsOf(asking(SITESTACKER)));
+    await useBoth();
+    await choose("Another system");
+    await name("Site Stacker");
+    savedAs = { ...columnsOf(asking(SITESTACKER, KNOWN), true), revision: 4 };
+    await check();
+
+    expect(sent).toMatchObject([{ source: { name: "Site Stacker" } }]);
+    expect(
+      screen
+        .getByRole("radio", { name: "Sitestacker" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(
+      screen.queryByRole("textbox", { name: "Name of the system" }),
+    ).toBeNull();
   });
 
   it("keeps an unsaved answer when a colleague saved another system, and shows theirs when asked", async () => {

@@ -1,17 +1,13 @@
-import type {
-  BindingRole,
-  BindingTarget,
-  NamespaceReader,
-} from "./source-binding-ports";
+import type { BindingRole, NamespaceReader } from "./source-binding-ports";
 import { refuse } from "./source-binding-ports";
 import {
   LIVE_OWNERS,
   lookUpSource,
-  recordSourceBinding,
+  prepareSourceBinding,
 } from "./source-bindings";
 import type {
   LookupResult,
-  RecordResult,
+  PrepareResult,
   RunContext,
   ViewerContext,
 } from "./source-bindings";
@@ -23,9 +19,8 @@ interface SourceRow {
   readonly sourceId: string;
 }
 
-interface BoundRow extends SourceRow {
+interface RowToBind extends SourceRow {
   readonly bindingRole: BindingRole;
-  readonly target: BindingTarget;
 }
 
 export interface ImportSources {
@@ -34,11 +29,11 @@ export interface ImportSources {
     viewer: ViewerContext,
     row: SourceRow,
   ) => Promise<LookupResult>;
-  readonly record: (
+  readonly prepare: (
     namespaces: NamespaceReader,
     run: RunContext,
-    row: BoundRow,
-  ) => Promise<RecordResult>;
+    row: RowToBind,
+  ) => Promise<PrepareResult>;
 }
 
 export const LIVE_IMPORT_SOURCES: ImportSources = {
@@ -46,10 +41,9 @@ export const LIVE_IMPORT_SOURCES: ImportSources = {
     await lookUpSource({ namespaces, owners: LIVE_OWNERS }, viewer, {
       ...row,
     }),
-  record: async (namespaces, run, { target, ...row }) =>
-    await recordSourceBinding({ namespaces, owners: LIVE_OWNERS }, run, {
+  prepare: async (namespaces, run, row) =>
+    await prepareSourceBinding({ namespaces, owners: LIVE_OWNERS }, run, {
       ...row,
-      target: { ...target },
     }),
 };
 
@@ -74,13 +68,12 @@ export function openSource(
         sourceId,
       }),
 
-    bind: async (run: RunContext, sourceId: string, personId: string) =>
-      await sources.record(namespaces, run, {
+    prepare: async (run: RunContext, sourceId: string) =>
+      await sources.prepare(namespaces, run, {
         ...PERSON_ROW,
         namespaceId: id,
         sourceId,
         bindingRole: "person_1",
-        target: { kind: "person", id: personId },
       }),
   };
 }

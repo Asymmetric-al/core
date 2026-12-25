@@ -9,7 +9,7 @@ import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { recordedTelemetry } from "../issue-2545/harness";
-import { drain, recover } from "../issue-2547/harness";
+import { drain, outbox, recover } from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
@@ -37,6 +37,8 @@ const CHUNK_ROWS = 100;
 const SOURCE = { name: "SiteStacker" };
 
 const NAMESPACE = z.object({ namespace: z.object({ id: z.string() }) });
+
+const OUTCOMES_SENT = z.array(z.record(z.string(), z.json()));
 
 const WHICH_SOURCE = {
   outcome: "refused",
@@ -100,7 +102,7 @@ export function describeMatching(
     });
 
     const opened = (bindings: Bindings = boundSources()) => {
-      const s = stage(world, undefined, bindings.sources);
+      const s = stage(world, undefined, bindings);
       s.offer(FIELDS);
 
       return { s, bindings, known: directory(s) };
@@ -178,7 +180,7 @@ export function describeMatching(
         ...(telemetry && { telemetry: telemetry.ports }),
       });
 
-    const confirm = async (s: Stage, importId: string) => {
+    const confirm = async (s: Stage, importId: string, box = s.planBox) => {
       const record = await readImport(s, importId);
 
       const confirmed = await s.commands.confirm(s.caller(), {
@@ -191,7 +193,7 @@ export function describeMatching(
         throw new Error("The import did not start");
       }
 
-      await sendJob(confirmed.job, s.planBox.dispatcher);
+      await sendJob(confirmed.job, box.dispatcher);
     };
 
     const runImport = async (
@@ -384,6 +386,76 @@ export function describeMatching(
         expect(other.sourceNamespaceId).toBe(one.sourceNamespaceId);
       });
 
+      it("knows a system again when its name is written together or apart", async () => {
+        const { s } = await mapped();
+
+        const register = async (
+          installation: string,
+          mode: string,
+          system = "site_stacker",
+        ) => {
+          const answer = await world.backend(
+            { staffOf: world.A },
+            "register_imports_source_namespace",
+            {
+              p_tenant_id: world.A,
+              p_source_system: system,
+              p_installation: installation,
+              p_mode: mode,
+            },
+          );
+
+          if (!("data" in answer)) {
+            throw new Error("No source was registered");
+          }
+
+          return NAMESPACE.parse(answer.data).namespace.id;
+        };
+
+        const other = [
+          await register("main", "test"),
+          await register("chicago", "live"),
+        ];
+
+        const named = async (name: string) => {
+          const { id, sourceNamespaceId } = saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(await toColumns(s, THREE, 1)),
+              columns: COLUMNS,
+              source: { name },
+            }),
+          );
+
+          const { prepared } = await view(s, id);
+
+          return {
+            id: sourceNamespaceId,
+            label: prepared?.sources?.known.find(
+              (known) => known.id === sourceNamespaceId,
+            )?.label,
+          };
+        };
+
+        const first = await named("SiteStacker");
+        expect(first.label).toBe("Sitestacker");
+        expect(other).not.toContain(first.id);
+
+        for (const name of ["Site Stacker", "site-stacker", "SITE_STACKER"]) {
+          await expect(named(name), name).resolves.toEqual(first);
+        }
+
+        const another = await named("Site Stacker 2");
+        expect(another.id).not.toBe(first.id);
+
+        for (const [system, name] of [
+          ["card_index", "Card index"],
+          ["cardindex", "CardIndex"],
+        ] as const) {
+          const id = await register("main", "live", system);
+          await expect(named(name), name).resolves.toMatchObject({ id });
+        }
+      });
+
       it("refuses a name it can't keep, and the source of another organization", async () => {
         const { s, record } = await mapped();
 
@@ -536,6 +608,95 @@ export function describeMatching(
         },
       );
 
+      const guards = [
+        [
+          "a member of staff",
+          (s: Stage, id: string) => {
+            s.answers.staff = (person) => person === id;
+          },
+        ],
+        [
+          "deceased",
+          (s: Stage, id: string) => {
+            s.answers.deceased = (person) => person === id;
+          },
+        ],
+        [
+          "hidden from the viewer",
+          (s: Stage, id: string) => {
+            const { sight } = s.answers;
+
+            s.answers.sight = (person, viewer) =>
+              person === id
+                ? { sight: "hidden" }
+                : (sight?.(person, viewer) ?? { sight: "hidden" });
+          },
+        ],
+      ] as const;
+
+      it.each(
+        guards.flatMap(([who, guard]) => [
+          ["several people", who, guard] as const,
+          ["a Shared mailbox", who, guard] as const,
+        ]),
+      )(
+        "holds a row whose email fits %s when the second one is %s",
+        async (where, _who, guard) => {
+          const { s, known } = opened();
+          known.add("Cy", "cy@example.org");
+          guard(s, known.add("Cy", "cy@example.org"));
+
+          if (where === "a Shared mailbox") {
+            known.share("cy@example.org");
+          }
+
+          const { id } = await review(s, fileOf("Cy,Lind,cy@example.org,"));
+
+          await expect(countsOf(s, id)).resolves.toMatchObject({
+            held: 1,
+            needs_decision: 0,
+          });
+        },
+      );
+
+      it("asks a member about a Shared mailbox nobody is known for", async () => {
+        const { s } = opened();
+        s.answers.find = () => ({ found: "shared_mailbox", records: [] });
+
+        const { id } = await review(s, fileOf("Cy,Lind,cy@example.org,"));
+
+        await expect(countsOf(s, id)).resolves.toMatchObject({
+          held: 0,
+          needs_decision: 1,
+        });
+      });
+
+      it.each(guards)(
+        "holds a row whose source ID is bound to a record that is gone and to a person who is %s",
+        async (_who, guard) => {
+          const found = opened();
+          const { s, known } = found;
+          const { id } = await toSource(found);
+          const gone = randomUUID();
+          const kept = known.add("Two", "two@example.org");
+          await boundTo(found, id, "D-1", gone);
+          await boundTo(found, id, "D-1", kept, "contact");
+          s.answers.revision = (record) => (record === gone ? null : "r1");
+          s.answers.sight = (record) =>
+            record === gone
+              ? { sight: "hidden" }
+              : { sight: "seen", label: record, now: [] };
+          guard(s, kept);
+
+          const reviewed = await review(s, fileOf("Ana,Reyes,,D-1"));
+
+          await expect(countsOf(s, reviewed.id)).resolves.toMatchObject({
+            held: 1,
+            needs_decision: 0,
+          });
+        },
+      );
+
       it("leaves out a row whose source ID was erased, and does not say why", async () => {
         const found = opened();
         const { s, bindings } = found;
@@ -554,6 +715,42 @@ export function describeMatching(
         expect(rows).toEqual([]);
         expect(s.searched.map(({ row }) => row)).not.toContain(2);
       });
+
+      it.each([
+        ["is too long", "x".repeat(201)],
+        ["holds a control character", "D\u0007-1"],
+      ])(
+        "asks to correct a row whose source ID %s, and checks the other rows",
+        async (_, sourceId) => {
+          const { s } = opened();
+
+          const { id } = await review(
+            s,
+            fileOf(
+              `Ana,Reyes,ana@example.org,${sourceId}`,
+              "Ben,Okoro,ben@example.org,D-2",
+            ),
+          );
+
+          await expect(countsOf(s, id)).resolves.toMatchObject({
+            new: 1,
+            needs_fixing: 1,
+          });
+          await expect(
+            rowsIn(s, id, { group: "needs_fixing" }),
+          ).resolves.toMatchObject([
+            {
+              row: 2,
+              problems: [
+                {
+                  label: "Donor ID",
+                  happened: expect.stringMatching(/ID.*200/) as unknown,
+                },
+              ],
+            },
+          ]);
+        },
+      );
 
       it("stops the check, and guesses nothing, when a source can't be read", async () => {
         const { s, bindings, known } = opened();
@@ -667,54 +864,216 @@ export function describeMatching(
         expect(bindingsIn(found)).toEqual(bound);
       });
 
-      it.each(["is lost", "is refused"])(
-        "makes no second person when the person was added and the binding %s",
-        async (how) => {
-          const found = opened();
-          const { s, bindings } = found;
-          const { id } = await review(s, THREE);
-          const record = bindings.sources.record;
-          const down = ["D-1"];
+      it("adds nobody when the source ID can't be bound, and one person each on the retry", async () => {
+        const found = opened();
+        const { s, bindings } = found;
+        const { id } = await review(s, THREE);
+        bindings.breakNextBinding();
 
-          const failing: Bindings = {
-            ...bindings,
-            sources: {
-              ...bindings.sources,
-              record: async (namespaces, run, row) => {
-                if (down.shift() !== undefined) {
-                  if (how === "is refused") {
-                    return { outcome: "refused", code: "no_real_carrier" };
-                  }
+        await expect(runImport(found, id)).rejects.toThrow(
+          "unexpected_failure",
+        );
+        expect(peopleCount(s)).toBe(0);
+        expect(bindings.saved()).toEqual([]);
+        await expect(world.outcomes(id)).resolves.toEqual([]);
 
-                  throw new Error("connection lost");
-                }
+        await again(found);
 
-                return await record(namespaces, run, row);
+        expect(bindingsIn(found)).toEqual([
+          ["D-1", "person", "person_1", personIn(s, id, 2)],
+          ["D-2", "person", "person_1", personIn(s, id, 3)],
+        ]);
+        expect(peopleCount(s)).toBe(3);
+        await expect(world.outcomes(id)).resolves.toHaveLength(3);
+      });
+
+      it("adds nobody when the source ID can't be prepared for its binding", async () => {
+        const found = opened();
+        const { s, bindings } = found;
+        const { id } = await review(s, THREE);
+
+        await expect(
+          runImport(
+            {
+              ...found,
+              bindings: {
+                ...bindings,
+                sources: {
+                  ...bindings.sources,
+                  prepare: async () =>
+                    await Promise.resolve({
+                      outcome: "refused",
+                      code: "no_real_carrier",
+                    } as const),
+                },
               },
             },
-          };
+            id,
+          ),
+        ).rejects.toThrow("unexpected_failure");
+        expect(s.asked).toEqual([]);
+        await expect(world.outcomes(id)).resolves.toEqual([]);
+      });
 
-          await expect(
-            runImport({ ...found, bindings: failing }, id),
-          ).rejects.toThrow("unexpected_failure");
-          expect(peopleCount(s)).toBe(1);
-          expect(bindings.saved()).toEqual([]);
-          await expect(world.outcomes(id)).resolves.toEqual([]);
+      it.each([
+        ["source IDs", fileOf("Ana,Reyes,,D-1", "Ben,Okoro,,D-2"), 2],
+        [
+          "emails",
+          fileOf("Ana,Reyes,ana@example.org,", "Ben,Okoro,ben@example.org,"),
+          0,
+        ],
+      ])(
+        "adds everyone once when one file with %s is imported twice at the same time",
+        async (_, content, bound) => {
+          const found = opened();
+          const { s } = found;
+          const one = await review(s, content);
+          const two = await review(s, content);
+          const box = outbox();
+          const waiting = [true];
+          await confirm(s, two.id, box);
 
-          await again(found);
+          await runImport(found, one.id, {
+            owners: {
+              addPerson: async (person) => {
+                if (waiting.pop() === true) {
+                  await drain(world.work, jobFor(found), box);
+                }
 
-          expect(peopleCount(s)).toBe(3);
-          expect(bindingsIn(found)).toEqual([
-            ["D-1", "person", "person_1", personIn(s, id, 2)],
-            ["D-2", "person", "person_1", personIn(s, id, 3)],
-          ]);
-          await expect(world.outcomes(id)).resolves.toMatchObject([
-            { row_number: 2, added_record_id: personIn(s, id, 2) },
-            { row_number: 3, added_record_id: personIn(s, id, 3) },
-            { row_number: 4, added_record_id: personIn(s, id, 4) },
+                return await s.owners.addPerson(person);
+              },
+            },
+          });
+
+          expect(peopleCount(s)).toBe(2);
+          expect(bindingsIn(found)).toHaveLength(bound);
+          await expect(view(s, two.id)).resolves.toMatchObject({
+            outcomes: { written: 2, notWritten: 0 },
+          });
+          await expect(view(s, one.id)).resolves.toMatchObject({
+            outcomes: { written: 0, notWritten: 2 },
+          });
+          await expect(world.outcomes(one.id)).resolves.toMatchObject([
+            { row_number: 2, reason_code: "changed_since_check" },
+            { row_number: 3, reason_code: "changed_since_check" },
           ]);
         },
       );
+
+      it.each([
+        ["source IDs", fileOf("Ana,Reyes,,D-1")],
+        ["emails", fileOf("Ana,Reyes,ana@example.org,")],
+      ])(
+        "adds nobody again for a colleague after the answer was lost and the assignment ended, with %s",
+        async (_, content) => {
+          const found = opened();
+          const { s } = found;
+          const { id } = await review(s, content);
+
+          await expect(
+            runImport(found, id, {
+              owners: {
+                addPerson: async (person) => {
+                  await s.owners.addPerson(person);
+                  throw new Error("connection lost");
+                },
+              },
+            }),
+          ).rejects.toThrow("unexpected_failure");
+          await world.endAssignment(world.A);
+          await again(found);
+          await s.handToColleague();
+
+          const next = await review(s, content);
+
+          await expect(countsOf(s, next.id)).resolves.toMatchObject({
+            new: 0,
+            no_change: 1,
+          });
+          expect(peopleCount(s)).toBe(1);
+        },
+      );
+
+      it("adds nobody when a row comes without the facts of its source", async () => {
+        const found = opened();
+        const { s } = found;
+        const { id } = await review(s, THREE);
+
+        await expect(
+          runImport(found, id, {
+            work: {
+              ...world.work,
+              rpc: async (name, args) => {
+                const answer = await world.work.rpc(name, args);
+
+                return name === "read_import_chunk_sources" && "data" in answer
+                  ? {
+                      data: {
+                        ...z.looseObject({}).parse(answer.data),
+                        rows: [],
+                      },
+                    }
+                  : answer;
+              },
+            },
+          }),
+        ).rejects.toThrow("unexpected_failure");
+        expect(s.asked).toEqual([]);
+      });
+
+      it("gives the row the same person when only the answer was lost", async () => {
+        const found = opened();
+        const { s } = found;
+        const { id } = await review(s, THREE);
+        const lost = [true];
+
+        await expect(
+          runImport(found, id, {
+            owners: {
+              addPerson: async (person) => {
+                const answer = await s.owners.addPerson(person);
+
+                if (lost.pop() === true) {
+                  throw new Error("connection lost");
+                }
+
+                return answer;
+              },
+            },
+          }),
+        ).rejects.toThrow("unexpected_failure");
+        await again(found);
+
+        expect(peopleCount(s)).toBe(3);
+        await expect(world.outcomes(id)).resolves.toMatchObject([
+          { row_number: 2, added_record_id: personIn(s, id, 2) },
+          { row_number: 3, added_record_id: personIn(s, id, 3) },
+          { row_number: 4, added_record_id: personIn(s, id, 4) },
+        ]);
+      });
+
+      it("says which rows a member decided to add, and only those", async () => {
+        const found = opened();
+        const { s, known } = found;
+        known.add("Benedict", "ben@example.org");
+        const { id } = await review(s, THREE);
+        await decide(s, id, 3, "add_as_new");
+        known.add("Ben", "ben@example.org");
+
+        await runImport(found, id);
+
+        expect(
+          s.asked.map(({ origin, addSeparately }) => [
+            origin.row,
+            addSeparately,
+          ]),
+        ).toEqual([
+          [2, false],
+          [3, true],
+          [4, false],
+        ]);
+        expect(peopleCount(s)).toBe(3);
+      });
 
       it("binds and records the people added before the right was gone, and nobody after them", async () => {
         const found = opened();
@@ -788,36 +1147,104 @@ export function describeMatching(
         },
       );
 
-      it("does not add a person whose source ID was erased after the check", async () => {
+      it("answers the same for an erased ID, an ID of a hidden person and a hidden person who matches", async () => {
         const found = opened();
-        const { s, bindings } = found;
-        const { id } = await review(s, THREE);
+        const { s, bindings, known } = found;
+        const telemetry = recordedTelemetry();
+
+        const { id } = await review(
+          s,
+          fileOf(
+            "Ana,Reyes,,D-1",
+            "Ben,Okoro,,D-2",
+            "Cy,Lind,cy@example.org,",
+            "Dee,Moss,,D-4",
+          ),
+        );
+
         const { namespace } = await namespaceOf(s, id);
         bindings.erase({ namespace, recordFamily: "person", sourceId: "D-1" });
+        await boundTo(found, id, "D-2", randomUUID());
+        known.add("Cy", "cy@example.org");
+        s.answers.sight = () => ({ sight: "hidden" });
 
-        await runImport(found, id);
+        await runImport(found, id, { telemetry });
 
-        expect(s.asked.map(({ origin }) => origin.row)).toEqual([3, 4]);
-        expect(bindingsIn(found)).toHaveLength(1);
+        expect(peopleCount(s)).toBe(1);
 
-        const [row] = await results(s, id, "not_added");
-        expect(row).toMatchObject({ row: 2 });
-        expect(JSON.stringify(row)).not.toMatch(/eras|delet|remov|exist/i);
+        const stored = await world.outcomes(id);
+        const refused = stored.filter(({ outcome }) => outcome !== "added");
+        const shown = await results(s, id, "not_added");
+
+        expect(refused.map((each) => each.row_number)).toEqual([2, 3, 4]);
+        expect(shown.map(({ row }) => row)).toEqual([2, 3, 4]);
+
+        for (const [rows, name] of [
+          [refused, "row_number"],
+          [shown, "row"],
+        ] as const) {
+          expect(
+            new Set(rows.map((each) => JSON.stringify({ ...each, [name]: 0 })))
+              .size,
+          ).toBe(1);
+        }
+
+        expect(refused[0]).toMatchObject({
+          reason_code: "changed_since_check",
+        });
+        expect(JSON.stringify(shown)).not.toMatch(
+          /eras|delet|remov|exist|already|people list|check the rows/i,
+        );
+        expect(telemetry.written()).not.toMatch(
+          /changed_since_check|erased|bound/,
+        );
       });
 
-      it("does not add a person whose source ID belongs to somebody else by now", async () => {
+      it("shows a stored refusal it does not know in the same neutral words", async () => {
         const found = opened();
-        const { s, bindings } = found;
-        const { id } = await review(s, THREE);
-        await boundTo(found, id, "D-1", randomUUID());
+        const { s } = found;
 
-        await runImport(found, id);
+        const { id } = await review(
+          s,
+          fileOf("Ana,Reyes,,D-1", "Ben,Okoro,,D-2"),
+        );
 
-        expect(s.asked.map(({ origin }) => origin.row)).toEqual([3, 4]);
-        expect(bindings.saved()).toHaveLength(2);
-        await expect(results(s, id, "not_added")).resolves.toMatchObject([
-          { row: 2 },
+        s.answers.next = () => ({
+          outcome: "refused",
+          code: "changed_since_check",
+        });
+
+        await runImport(found, id, {
+          work: {
+            ...world.work,
+            rpc: async (name, args) =>
+              await world.work.rpc(
+                name,
+                name === "record_import_outcomes"
+                  ? {
+                      ...args,
+                      p_outcomes: OUTCOMES_SENT.parse(args.p_outcomes).map(
+                        (outcome, index) =>
+                          index === 0
+                            ? {
+                                ...outcome,
+                                reason_code: "from_another_release",
+                              }
+                            : outcome,
+                      ),
+                    }
+                  : args,
+              ),
+          },
+        });
+
+        await expect(world.outcomes(id)).resolves.toMatchObject([
+          { reason_code: "from_another_release" },
+          { reason_code: "changed_since_check" },
         ]);
+
+        const [first, second] = await results(s, id, "not_added");
+        expect(first).toEqual({ ...second, row: 2 });
       });
 
       it("adds one person for a source ID that stands twice in the file", async () => {
@@ -1108,21 +1535,10 @@ export function describeMatching(
         await confirm(s, id);
         const events = structuredClone(s.planBox.events);
 
-        const failing: Bindings = {
-          ...bindings,
-          sources: {
-            ...bindings.sources,
-            record: async (_namespaces, _run, { sourceId }) =>
-              await Promise.reject(new Error(`cannot bind ${sourceId}`)),
-          },
-        };
+        bindings.breakNextBinding();
 
         await expect(
-          drain(
-            world.work,
-            jobFor({ ...found, bindings: failing }, { telemetry }),
-            s.planBox,
-          ),
+          drain(world.work, jobFor(found, { telemetry }), s.planBox),
         ).rejects.toThrow("unexpected_failure");
 
         expect(events.length).toBeGreaterThan(0);

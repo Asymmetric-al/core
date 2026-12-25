@@ -268,7 +268,7 @@ for (const width of [1280, 320]) {
     expect(page.url()).toBe(address);
     await check(page);
 
-    imports().refuseNext("person_exists");
+    imports().refuseNext("changed_since_check");
     await imports().finish();
 
     await expect(
@@ -279,7 +279,9 @@ for (const width of [1280, 320]) {
     await expect(page.getByRole("status").getByText(/3 of 3/)).toHaveCount(1);
     await expect(
       page.getByRole("list", { name: "Not added" }).getByRole("listitem"),
-    ).toContainText("This person is already in Asym.");
+    ).toContainText(
+      "Something changed after the check, so this row wasn't added.",
+    );
     await press(page, button(page, "Show each row"));
     await expect(
       page

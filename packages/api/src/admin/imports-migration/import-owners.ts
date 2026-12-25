@@ -1,6 +1,7 @@
 import type { ImportTargetField } from "@asym/lib/import/text";
 
 import type { AccessSubject } from "./data-tools-access";
+import type { UntargetedBinding } from "./source-binding-ports";
 import type { Identifier } from "./telemetry";
 
 export interface HeldFile {
@@ -37,7 +38,7 @@ export interface PeopleFieldCatalog {
 
 export const PERSON_REFUSALS = [
   "value_not_accepted",
-  "person_exists",
+  "changed_since_check",
   "owner_refused",
 ] as const;
 
@@ -52,6 +53,8 @@ export interface ImportedPerson {
     readonly row: number;
   };
   readonly values: readonly PersonValue[];
+  readonly binding: UntargetedBinding | undefined;
+  readonly addSeparately: boolean;
 }
 
 export type PersonAnswer =
@@ -109,10 +112,9 @@ export type PersonFound =
       readonly firstName: "agrees" | "differs";
       readonly record: RecordVersion;
     }
-  | { readonly found: "several_people"; readonly record: RecordVersion }
   | {
-      readonly found: "shared_mailbox";
-      readonly record?: RecordVersion | undefined;
+      readonly found: "several_people" | "shared_mailbox";
+      readonly records: readonly RecordVersion[];
     };
 
 export interface PersonToValidate {
@@ -236,9 +238,6 @@ export interface ImportOwners {
     matches: readonly RestrictedMatch[],
   ) => Promise<readonly ("already_counted" | "counted")[]>;
   readonly addPerson: (person: ImportedPerson) => Promise<PersonAnswer>;
-  readonly personAdded: (
-    person: Pick<ImportedPerson, "actingPerson" | "identity">,
-  ) => Promise<{ readonly personId: string } | undefined>;
   readonly fileDuplicates: (
     question: DuplicateQuestion,
   ) => Promise<readonly DuplicateAnswer[]>;

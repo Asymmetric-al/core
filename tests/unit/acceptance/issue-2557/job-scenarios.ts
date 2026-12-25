@@ -308,6 +308,8 @@ export function describeImportJob(
             .array(z.tuple([z.string(), z.string()]))
             .parse(values)
             .map(([field, value]) => ({ field, value })),
+          binding: undefined,
+          addSeparately: false,
         })),
       );
 
@@ -409,7 +411,7 @@ export function describeImportJob(
       const s = await confirmedImport(world);
 
       const answers = new Map<number, PersonAnswer>([
-        [4, { outcome: "refused", code: "person_exists" }],
+        [4, { outcome: "refused", code: "owner_refused" }],
         [
           6,
           z.custom<PersonAnswer>().parse({
@@ -432,8 +434,8 @@ export function describeImportJob(
 
       expect(outcomes.map(({ reason_code: code }) => code)).toEqual([
         null,
-        "person_exists",
         "owner_refused",
+        "changed_since_check",
       ]);
     });
 
@@ -442,7 +444,7 @@ export function describeImportJob(
 
       s.answers.next = ({ origin }) =>
         origin.row === 3
-          ? { outcome: "refused", code: "person_exists" }
+          ? { outcome: "refused", code: "changed_since_check" }
           : undefined;
 
       const read = async (outcome: string, afterRow = 0) =>
@@ -466,8 +468,9 @@ export function describeImportJob(
         rows: [
           {
             row: 3,
-            happened: "This person is already in Asym.",
-            nextStep: "Check their record in the People list.",
+            happened:
+              "Something changed after the check, so this row wasn't added.",
+            nextStep: "Start a new import with the rows that weren't added.",
           },
         ],
         nextAfterRow: undefined,

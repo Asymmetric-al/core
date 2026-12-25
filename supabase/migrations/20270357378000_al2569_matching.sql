@@ -13,7 +13,8 @@
 --    record_data_import_columns, which takes the source as one more argument.
 -- 4. The worker lane (service_role, through a public wrapper that takes the dispatch request and
 --    no organization): read_import_chunk_sources gives the source of a check or an import, and
---    to an import the source IDs of the rows it adds in this chunk.
+--    to an import, for each row it adds in this chunk, the source ID and whether a member decided
+--    to add the row as a separate person.
 --    read_import_unfiled_duplicates and record_import_duplicates serve the step after the rows.
 --    hold_import and hold_import_plan prove the request, the lease and the assignment for them.
 -- 5. The review lane (service_role only, anchored on the assignment of the person who asks):
@@ -394,7 +395,9 @@ BEGIN
          AND n.id = v_import.source_namespace_id),
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
-               pg_catalog.jsonb_build_object('row', s.row_number, 'source_id', s.file_source_id)
+               pg_catalog.jsonb_build_object(
+                 'row', s.row_number, 'source_id', s.file_source_id,
+                 'add_separately', s.decision IS NOT DISTINCT FROM 'add_as_new')
                ORDER BY s.position), '[]'::jsonb)
         FROM public.imports_migration_staged_rows AS s
        WHERE v_kind = 'import'
@@ -405,7 +408,6 @@ BEGIN
          AND s.position > v_from
          AND s.position <= v_from + v_lease.chunk_size
          AND s.planned = 'new'
-         AND s.file_source_id IS NOT NULL
          AND NOT EXISTS (
            SELECT FROM public.imports_migration_row_outcomes AS o
             WHERE o.tenant_id = s.tenant_id

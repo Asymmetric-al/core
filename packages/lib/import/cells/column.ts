@@ -13,6 +13,7 @@ import {
   createIdFindings,
   createRowNames,
   isScientific,
+  isUsableId,
   lostLeadingZeros,
 } from "./ids";
 import type { FoundRows, IdFindings } from "./ids";
@@ -41,7 +42,11 @@ export interface ColumnFindings {
   readonly doubt: ColumnDoubt | null;
 }
 
-export type CellProblem = UnreadDate | "lost_zeros" | "scientific_id";
+export type CellProblem =
+  | UnreadDate
+  | "lost_zeros"
+  | "scientific_id"
+  | "unusable_id";
 
 export interface CellReading {
   readonly problem?: CellProblem;
@@ -51,7 +56,7 @@ export interface CellReading {
 
 export type ColumnWait = "country" | "date_format" | "doubtful" | "refused";
 
-export const CELL_RULES_VERSION = "1";
+export const CELL_RULES_VERSION = "2";
 
 const LONGEST_TOKEN = 100;
 
@@ -288,6 +293,10 @@ export function createCellReading(
     return (cell) => {
       if (isScientific(cell)) {
         return { problem: "scientific_id" };
+      }
+
+      if (!isUsableId(cell.trim())) {
+        return { problem: "unusable_id" };
       }
 
       return lostLeadingZeros(cell, length) ? { problem: "lost_zeros" } : {};

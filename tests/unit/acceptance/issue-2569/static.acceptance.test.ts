@@ -165,12 +165,14 @@ describe("#2569 one place for each question", () => {
     for (const [port, file] of [
       ["findPeople", "import-matcher.ts"],
       ["revisionsOf", "import-matcher.ts"],
-      ["personAdded", "people-import-job.ts"],
+      ["addPerson", "people-import-job.ts"],
       ["fileDuplicates", "people-import-job.ts"],
       ["duplicateLinks", "record-sight.ts"],
     ] as const) {
       expect(callersOf(port), port).toEqual([`${DOMAIN}${file}`]);
     }
+
+    expect(callersOf("lookUp")).not.toContain(`${DOMAIN}people-import-job.ts`);
   });
 
   it("has no live owner yet, so nothing is matched, bound or filed", () => {

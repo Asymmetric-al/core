@@ -93,7 +93,7 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
     const world = await makeWorld();
     await turnOn(world);
     const bindings = boundSources();
-    const s = stage(world, undefined, bindings.sources);
+    const s = stage(world, undefined, bindings);
     s.offer(FIELDS);
     const known = directory(s);
     const other = known.add("Benedict", "ben@example.org");
@@ -125,7 +125,7 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
     const run = async (work: WorkflowWorld = world.work) =>
       await drain(work, job, s.planBox);
 
-    const addBoth = async () => {
+    const addBoth = async (choice = "add_as_new") => {
       const { id } = await review();
 
       const decided = await s.commands.decideRow(s.caller(), {
@@ -134,7 +134,7 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
         planRevision: 1,
         row: 3,
         seenDecision: null,
-        choice: "add_as_new",
+        choice,
       });
 
       expect(decided.outcome).toBe("recorded");
@@ -396,7 +396,7 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
     expect(crossed).toHaveProperty("code");
   });
 
-  it("gives the source IDs of a chunk to the import that holds it, and to nobody else", async () => {
+  it("gives the source IDs and the decisions of a chunk to the import that holds it, and to nobody else", async () => {
     const { world, addBoth, run, during } = await started();
     await addBoth();
     const answers: unknown[] = [];
@@ -417,12 +417,28 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
       {
         data: expect.objectContaining({
           rows: [
-            { row: 2, source_id: "D-1" },
-            { row: 3, source_id: "D-2" },
+            { row: 2, source_id: "D-1", add_separately: false },
+            { row: 3, source_id: "D-2", add_separately: true },
           ],
         }) as unknown,
       },
       expect.objectContaining({ code: "55000" }),
+    ]);
+  });
+
+  it("gives an import nothing about a row it does not add", async () => {
+    const { world, addBoth, run, during } = await started();
+    await addBoth("leave_out");
+    const answers: unknown[] = [];
+
+    await run(
+      during("read_import_chunk_sources", async (args) => {
+        answers.push(await world.work.rpc("read_import_chunk_sources", args));
+      }),
+    );
+
+    expect(answers).toMatchObject([
+      { data: { rows: [{ row: 2, source_id: "D-1" }] } },
     ]);
   });
 

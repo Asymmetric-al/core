@@ -1,5 +1,6 @@
 import type { PeopleFieldCatalog } from "./import-owners";
 import type { SourceNamespace } from "./source-binding-ports";
+import type { KnownSource } from "./source-namespaces";
 
 export const MAIN_INSTALLATION = "main";
 
@@ -23,6 +24,25 @@ export function sourceSystemOf(name: string): string | undefined {
     .replaceAll(/^_|_$/g, "");
 
   return SOURCE_SYSTEM.test(system) ? system : undefined;
+}
+
+const lettersOf = (system: string) => system.replaceAll("_", "");
+
+export function sameSystem(
+  sources: readonly KnownSource[],
+  sourceSystem: string,
+): KnownSource | undefined {
+  const alike = sources.filter(
+    ({ namespace: { sourceSystem: known, installation, mode } }) =>
+      installation === MAIN_INSTALLATION &&
+      mode === "live" &&
+      lettersOf(known) === lettersOf(sourceSystem),
+  );
+
+  return (
+    alike.find(({ namespace }) => namespace.sourceSystem === sourceSystem) ??
+    alike[0]
+  );
 }
 
 export function sourceLabel({

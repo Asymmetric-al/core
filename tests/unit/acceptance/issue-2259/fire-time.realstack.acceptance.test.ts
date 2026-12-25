@@ -264,7 +264,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
   const refused = (row: number): JsonObject => ({
     row_number: row,
     outcome: "not_added",
-    reason_code: "person_exists",
+    reason_code: "changed_since_check",
     added_record_id: null,
   });
 

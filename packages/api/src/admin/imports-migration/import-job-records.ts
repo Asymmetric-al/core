@@ -50,7 +50,13 @@ export const sourcesSchema = z
     outcome: z.literal("found"),
     tenant_id: z.guid(),
     namespace: namespaceSchema.nullable(),
-    rows: z.array(z.object({ row, source_id: z.string().min(1) })),
+    rows: z.array(
+      z.object({
+        row,
+        source_id: z.string().min(1).nullable(),
+        add_separately: z.boolean(),
+      }),
+    ),
   })
   .refine(
     ({ tenant_id: tenantId, namespace }) =>

@@ -19,6 +19,10 @@ const ONLY_DIGITS = /^\d+$/u;
 export const isScientific = (cell: string): boolean =>
   SCIENTIFIC_NOTATION.test(cell.trim());
 
+const USABLE_ID = /^(?!\s)[^\p{Cc}]{1,200}(?<!\s)$/u;
+
+export const isUsableId = (id: string): boolean => USABLE_ID.test(id);
+
 const startsWithZero = (typed: string) =>
   typed.startsWith("0") && /[1-9]/u.test(typed);
 

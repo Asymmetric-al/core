@@ -194,6 +194,8 @@ list, is an ID column. `scientific_id` is an ID that a spreadsheet program wrote
 `1.23E+05`: it has a sign in its exponent or a decimal part, so `12E4` stays an ID.
 `lost_zeros` is an ID shorter than the others of its column when the column proves
 that its IDs have leading zeros and one length. Without that proof nothing is said.
+`unusable_id` is an ID with more than 200 characters or with a control character. A
+source record binding refuses the same IDs.
 The report names up to five rows and the count.
 
 **Refused columns.** A header that names a Social Security number, a Social

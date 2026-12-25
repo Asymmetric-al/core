@@ -48,7 +48,7 @@ export { holdsIdentifier } from "./identifiers";
 
 export type { IdentifierValue } from "./identifiers";
 
-export { isScientific } from "./ids";
+export { isScientific, isUsableId } from "./ids";
 
 export type { FoundRows, IdFindings } from "./ids";
 

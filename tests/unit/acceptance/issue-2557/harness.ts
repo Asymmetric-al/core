@@ -33,7 +33,11 @@ import { createImportRecords } from "../../../../packages/api/src/admin/imports-
 import type { Saved } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { ImportSources } from "../../../../packages/api/src/admin/imports-migration/import-sources";
 import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
-import type { Refused } from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
+import type {
+  OwnerPorts,
+  Refused,
+  SourceRecord,
+} from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
 import {
   identifier,
   sendJob,
@@ -136,6 +140,7 @@ export async function* bodyOf(content: string | Uint8Array) {
 
 interface OwnerAnswers {
   next?: ((person: ImportedPerson) => PersonAnswer | undefined) | undefined;
+  matchesNow?: ((person: ImportedPerson) => boolean) | undefined;
   match?: ((person: PersonToMatch) => MatchAnswer) | undefined;
   find?: ((person: PersonToFind) => PersonFound) | undefined;
   revision?: ((recordId: string) => string | null) | undefined;
@@ -152,7 +157,12 @@ interface OwnerAnswers {
   audit?: ((matches: readonly RestrictedMatch[]) => void) | undefined;
 }
 
-export function ownerDoubles() {
+const CHANGED = {
+  outcome: "refused",
+  code: "changed_since_check",
+} as const;
+
+export function ownerDoubles(bound?: OwnerPorts) {
   const files = new Map<string, Uint8Array>();
   const byOperation = new Map<string, string>();
   const calls: string[] = [];
@@ -162,6 +172,8 @@ export function ownerDoubles() {
   let catalogRevision = "catalog-1";
   const asked: ImportedPerson[] = [];
   const people = new Map<string, string>();
+  const erased = new Set<string>();
+  let writing: Promise<unknown> = Promise.resolve();
   const matched: PersonToMatch[] = [];
   const searched: PersonToFind[] = [];
   const filed: DuplicateQuestion[] = [];
@@ -224,6 +236,55 @@ export function ownerDoubles() {
     await Promise.resolve();
 
     return wanted.map((person) => answers.match?.(person) ?? { match: "none" });
+  };
+
+  const isTaken = async (source: SourceRecord) =>
+    bound !== undefined &&
+    ((await bound.tombstones.isErased(source)) ||
+      (await bound.bindingLookup.bySource(source)).length > 0);
+
+  const writePerson = async (person: ImportedPerson): Promise<PersonAnswer> => {
+    asked.push(person);
+
+    const given = answers.next?.(person);
+
+    if (given !== undefined) {
+      return given;
+    }
+
+    const { actingPerson, identity, binding, addSeparately } = person;
+    const known = `${actingPerson.tenantId}/${identity}`;
+    const before = people.get(known);
+
+    if (before !== undefined) {
+      return erased.has(before)
+        ? CHANGED
+        : { outcome: "added", personId: before };
+    }
+
+    if (
+      (binding !== undefined && (await isTaken(binding))) ||
+      (!addSeparately && answers.matchesNow?.(person) === true)
+    ) {
+      return CHANGED;
+    }
+
+    const personId = randomUUID();
+
+    if (binding !== undefined) {
+      if (bound === undefined) {
+        throw new Error("No owner of bindings");
+      }
+
+      await bound.bindingCommand.record({
+        ...binding,
+        target: { kind: "person", id: personId },
+      });
+    }
+
+    people.set(known, personId);
+
+    return { outcome: "added", personId };
   };
 
   const owners: ImportOwners = {
@@ -291,26 +352,10 @@ export function ownerDoubles() {
       });
     },
     addPerson: async (person) => {
-      asked.push(person);
-      await Promise.resolve();
+      const answer = writing.then(async () => await writePerson(person));
+      writing = answer.catch(() => undefined);
 
-      const given = answers.next?.(person);
-
-      if (given !== undefined) {
-        return given;
-      }
-
-      const known = `${person.actingPerson.tenantId}/${person.identity}`;
-      const personId = people.get(known) ?? randomUUID();
-      people.set(known, personId);
-
-      return { outcome: "added", personId };
-    },
-    personAdded: async ({ actingPerson: { tenantId }, identity }) => {
-      await Promise.resolve();
-      const personId = people.get(`${tenantId}/${identity}`);
-
-      return personId === undefined ? undefined : { personId };
+      return await answer;
     },
     fileDuplicates: async (question) => {
       filed.push(question);
@@ -362,6 +407,11 @@ export function ownerDoubles() {
     counted,
     people,
     answers,
+    isErased: (personId: string) => erased.has(personId),
+    living: () => [...people.values()].filter((id) => !erased.has(id)),
+    erase(personId: string) {
+      erased.add(personId);
+    },
     say(verdict: CustodyVerdict["state"]) {
       state = verdict;
     },
@@ -386,10 +436,10 @@ const EVERY_KEY: readonly DataToolsKey[] = [
 export function stage(
   world: World,
   held: readonly DataToolsKey[] = EVERY_KEY,
-  sources?: ImportSources,
+  bound?: { readonly sources: ImportSources; readonly owners: OwnerPorts },
 ) {
   const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
-  const doubles = ownerDoubles();
+  const doubles = ownerDoubles(bound?.owners);
   const { A } = world;
 
   const subjectOf = (tenantId: string) => ({
@@ -438,7 +488,9 @@ export function stage(
 
   const planJob = createImportPlanJob({
     owners: doubles.owners,
-    ...(sources === undefined ? { match: doubles.match } : { sources }),
+    ...(bound === undefined
+      ? { match: doubles.match }
+      : { sources: bound.sources }),
     access: module12.ports,
     registry: REGISTRY,
   });

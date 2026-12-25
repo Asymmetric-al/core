@@ -1,4 +1,5 @@
 import type { Json } from "@asym/database/types";
+import { isUsableId } from "@asym/lib/import/cells";
 import { z } from "zod";
 
 import {
@@ -16,6 +17,7 @@ import type {
   SourceNamespace,
   SourceRecord,
   SourceRecordBinding,
+  UntargetedBinding,
 } from "./source-binding-ports";
 
 export interface SourceBindingPorts {
@@ -34,22 +36,21 @@ export interface RunContext extends ViewerContext {
   readonly runId: string;
 }
 
-const SOURCE_ID = /^(?!\s)[^\p{Cc}]{1,200}(?<!\s)$/u;
-
 const sourceFields = {
   namespaceId: z.guid(),
   recordFamily: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/),
-  sourceId: z.string().regex(SOURCE_ID),
+  sourceId: z.string().refine(isUsableId),
 };
 
 const lookupSchema = z.strictObject(sourceFields);
 
-const bindingSchema = z
-  .strictObject({
-    ...sourceFields,
-    bindingRole: z.enum(BINDING_ROLES),
-    target: targetSchema,
-  })
+const untargetedSchema = z.strictObject({
+  ...sourceFields,
+  bindingRole: z.enum(BINDING_ROLES),
+});
+
+const bindingSchema = untargetedSchema
+  .extend({ target: targetSchema })
   .refine(
     ({ bindingRole, target }) => KIND_OF_ROLE[bindingRole] === target.kind,
   );
@@ -60,6 +61,10 @@ export type RecordResult =
       readonly binding: SourceRecordBinding;
     }
   | { readonly outcome: "erased" }
+  | Refused;
+
+export type PrepareResult =
+  | { readonly outcome: "prepared"; readonly binding: UntargetedBinding }
   | Refused;
 
 export type LookupResult =
@@ -171,6 +176,25 @@ export async function recordSourceBinding(
   return sameTarget(remembered, asked)
     ? { outcome: "existing", binding: answer.binding }
     : refuse("binding_target_conflict");
+}
+
+export async function prepareSourceBinding(
+  ports: SourceBindingPorts,
+  { tenantId, actorId, runId }: RunContext,
+  request: Json,
+): Promise<PrepareResult> {
+  const opened = await openSource(ports, tenantId, untargetedSchema, request);
+
+  if (opened.outcome === "refused") {
+    return opened;
+  }
+
+  const { bindingRole } = opened.request;
+
+  return {
+    outcome: "prepared",
+    binding: { ...opened.source, bindingRole, actorId, runId },
+  };
 }
 
 export async function lookUpSource(

@@ -23,7 +23,7 @@ import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
 export interface PeopleImportJobPorts {
   readonly owners?:
-    | Pick<ImportOwners, "addPerson" | "fileDuplicates" | "personAdded">
+    | Pick<ImportOwners, "addPerson" | "fileDuplicates">
     | undefined;
   readonly sources?: ImportSources;
   readonly access?: AccessPorts;
@@ -42,6 +42,7 @@ interface RowToAdd {
   readonly row: ChunkRows[number];
   readonly source: OpenSource | undefined;
   readonly sourceId: string | undefined;
+  readonly addSeparately: boolean;
 }
 
 const identityOf = (importId: string, row: number) =>
@@ -51,12 +52,10 @@ const personAnswer = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("added"), personId: z.guid() }),
   z.object({
     outcome: z.literal("refused"),
-    code: z.enum(PERSON_REFUSALS).catch("owner_refused"),
+    code: z.enum(PERSON_REFUSALS).catch("changed_since_check"),
   }),
   z.object({ outcome: z.literal("authority_lost") }),
 ]);
-
-const addedSchema = z.object({ personId: z.guid() }).optional();
 
 const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
   ({
@@ -101,54 +100,28 @@ export function createPeopleImportJob({
 
   const reports = createTelemetry(telemetry);
 
-  const lookUp = async (
+  const bindingOf = async (
+    { importId }: ReturnType<typeof factsOf>,
     { tenantId, personId: actorId }: AccessSubject,
     source: OpenSource | undefined,
     sourceId: string,
   ) => {
-    if (source === undefined) {
-      throw new Error("source_not_named");
-    }
-
-    const found = await source.lookUp({ tenantId, actorId }, sourceId);
-
-    if (found.outcome === "refused") {
-      throw new Error("temporarily_unavailable");
-    }
-
-    return found.outcome;
-  };
-
-  const bind = async (
-    { importId }: ReturnType<typeof factsOf>,
-    { tenantId, personId: actorId }: AccessSubject,
-    {
-      source,
-      sourceId,
-      personId,
-    }: Pick<RowToAdd, "source"> & {
-      readonly sourceId: string;
-      readonly personId: string;
-    },
-  ) => {
-    const bound = await source?.bind(
+    const prepared = await source?.prepare(
       { tenantId, actorId, runId: importId },
       sourceId,
-      personId,
     );
 
-    if (
-      bound === undefined ||
-      (bound.outcome === "refused" && bound.code !== "binding_target_conflict")
-    ) {
+    if (prepared?.outcome !== "prepared") {
       throw new Error("unexpected_failure");
     }
+
+    return prepared.binding;
   };
 
   const addRow = async (
     facts: ReturnType<typeof factsOf>,
     actingPerson: AccessSubject,
-    { row: { ordinal, effects }, source, sourceId }: RowToAdd,
+    adding: RowToAdd,
   ): Promise<RowOutcome | "authority_lost"> =>
     await runImportsStep(
       facts,
@@ -157,45 +130,25 @@ export function createPeopleImportJob({
           throw new Error("people_import_not_ready");
         }
 
-        const identity = identityOf(facts.importId, ordinal);
-
-        if (sourceId !== undefined) {
-          const known = await lookUp(actingPerson, source, sourceId);
-
-          if (known !== "unbound") {
-            const earlier = addedSchema.parse(
-              await owners.personAdded({ actingPerson, identity }),
-            );
-
-            return earlier === undefined
-              ? {
-                  row: ordinal,
-                  reasonCode:
-                    known === "bound" ? "person_exists" : "owner_refused",
-                }
-              : { row: ordinal, addedRecordId: earlier.personId };
-          }
-        }
+        const { row, source, sourceId, addSeparately } = adding;
+        const { ordinal, effects } = row;
 
         const answer = personAnswer.parse(
           await owners.addPerson({
             actingPerson,
-            identity,
+            identity: identityOf(facts.importId, ordinal),
             origin: { kind: "import", importId: facts.importId, row: ordinal },
             values: effects,
+            binding:
+              sourceId === undefined
+                ? undefined
+                : await bindingOf(facts, actingPerson, source, sourceId),
+            addSeparately,
           }),
         );
 
         if (answer.outcome === "authority_lost") {
           return answer.outcome;
-        }
-
-        if (answer.outcome === "added" && sourceId !== undefined) {
-          await bind(facts, actingPerson, {
-            source,
-            sourceId,
-            personId: answer.personId,
-          });
         }
 
         return answer.outcome === "added"
@@ -257,13 +210,22 @@ export function createPeopleImportJob({
     }
 
     const source = found.source && openSource(sources, found.source);
-    const ids = new Map(found.rows.map(({ row, source_id: id }) => [row, id]));
+    const known = new Map(found.rows.map((each) => [each.row, each]));
 
-    return rows.map((row) => ({
-      row,
-      source,
-      sourceId: ids.get(row.ordinal),
-    }));
+    return rows.map((row) => {
+      const its = known.get(row.ordinal);
+
+      if (its === undefined) {
+        throw new Error("unexpected_failure");
+      }
+
+      return {
+        row,
+        source,
+        sourceId: its.source_id ?? undefined,
+        addSeparately: its.add_separately,
+      };
+    });
   };
 
   const fileDuplicates = async (

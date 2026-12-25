@@ -168,6 +168,7 @@ export const PROBLEM_CODES = [
   "scientific_id",
   "shifted_row",
   "totals_row",
+  "unusable_id",
   "value_not_accepted",
 ] as const;
 

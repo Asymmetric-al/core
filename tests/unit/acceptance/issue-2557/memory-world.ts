@@ -674,10 +674,17 @@ export function memoryWorld(
     if (name === SOURCES) {
       return sourcesOf(
         stored,
-        inChunk.flatMap(({ content: { ordinal }, source_id: sourceId }) =>
-          sourceId === null || outcomes.has(ordinal)
-            ? []
-            : [{ row: ordinal, source_id: sourceId }],
+        inChunk.flatMap(
+          ({ content: { ordinal }, source_id: sourceId, decision }) =>
+            outcomes.has(ordinal)
+              ? []
+              : [
+                  {
+                    row: ordinal,
+                    source_id: sourceId,
+                    add_separately: decision === "add_as_new",
+                  },
+                ],
         ),
       );
     }

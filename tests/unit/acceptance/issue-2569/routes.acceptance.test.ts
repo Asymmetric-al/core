@@ -47,11 +47,11 @@ const FILE = fileOf(
 describe("#2569 the routes of matching", () => {
   let s: Stage;
 
-  const { sources } = boundSources();
+  const bindings = boundSources();
 
   beforeEach(async () => {
     const world = memoryWorld(tenantId, PROFILE, { assignmentId, userId });
-    s = stage(world, undefined, sources);
+    s = stage(world, undefined, bindings);
     s.offer(FIELDS);
     await turnOn(world);
 
@@ -156,7 +156,7 @@ describe("#2569 the routes of matching", () => {
 
     const job = createPeopleImportJob({
       owners: s.owners,
-      sources,
+      sources: bindings.sources,
       access: s.ports.access,
       registry: REGISTRY,
     });
