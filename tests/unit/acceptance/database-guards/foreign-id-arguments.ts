@@ -345,6 +345,8 @@ const NEW_ROW_ID = new Map(
       "private.accounting_board_designations:command_id",
     "publish_workspace_resource.command_id":
       "public.workspace_resource_publications:command_id",
+    "record_missionary_partner_activity.idempotency_key":
+      "public.crm_command_logs:idempotency_key",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":

@@ -912,6 +912,69 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(observed.from).not.toHaveBeenCalledWith("donors");
   });
 
+  const activityWithKey = (key: string | null) => {
+    const headers = new Headers({
+      authorization: "Bearer caller-token",
+      "x-asym-role-class": fake.role,
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/json",
+    });
+
+    if (key !== null) {
+      headers.set("idempotency-key", key);
+    }
+
+    return new NextRequest("https://app.test/x", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ activityType: "note", note: "Met" }),
+    });
+  };
+
+  it("a partner activity forwards its Idempotency-Key as p_idempotency_key, sends null without one, and refuses a key that is not a UUID before any call (ISM-06, #3339)", async () => {
+    const statusFor = async (key: string | null) =>
+      (await POST_ACTIVITY(activityWithKey(key), params)).status;
+
+    await expect(
+      statusFor("AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"),
+    ).resolves.toBe(201);
+    await expect(statusFor(null)).resolves.toBe(201);
+    await expect(statusFor("not-a-key")).resolves.toBe(400);
+    expect(
+      fake.rpcReply.mock.calls
+        .filter(([fn]) => fn === "record_missionary_partner_activity")
+        .map(([, args]) => args),
+    ).toEqual([
+      expect.objectContaining({
+        p_idempotency_key: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      }),
+      expect.objectContaining({ p_idempotency_key: null }),
+    ]);
+  });
+
+  it.each([
+    [
+      "partner_activity_key",
+      {
+        code: "idempotency_conflict",
+        error: "An earlier version of this note was already saved.",
+      },
+    ],
+    [null, { error: "Conflict with an existing record." }],
+  ])(
+    "a partner activity refused with 23505 and the hint %s answers 409 with its own words only for the used key (ISM-06, #3339)",
+    async (hint, body) => {
+      fake.rpcReply.mockReturnValue(
+        query(null, { code: "23505", message: "duplicate", hint }),
+      );
+
+      const response = await POST_ACTIVITY(activityWithKey(ID), params);
+
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject(body);
+    },
+  );
+
   it.each([
     [WORKER, 200],
     [PROFILE, 200],
