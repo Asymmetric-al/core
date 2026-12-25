@@ -40,6 +40,7 @@ import {
   requestCarriesSupabaseSession,
 } from "./request-session-client";
 import type { RequestSessionClient } from "./request-session-client";
+import { FieldPolicyReadError } from "../field-policies/reader";
 import { requireFreshProof } from "../identity/require-fresh-proof";
 
 import type { NextRequest } from "next/server";
@@ -341,7 +342,7 @@ function authenticatedOperation<
 
       const normalized = toApiHttpError(error, "Internal error");
 
-      if (normalized.status >= 500) {
+      if (normalized.status >= 500 || error instanceof FieldPolicyReadError) {
         await reportOperationFailure(
           "withOperation",
           error,

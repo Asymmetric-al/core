@@ -1,8 +1,11 @@
 export {
   evaluateEveGovernance,
+  recheckEveGovernance,
   recordEveRunOutcome,
   runGovernedEveAction,
 } from "./kernel";
+
+export type { EveGovernanceEvaluation } from "./kernel";
 
 export { eveKillSwitchMutationSchema, setEveKillSwitch } from "./control";
 

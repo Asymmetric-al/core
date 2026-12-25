@@ -73,8 +73,10 @@ function answerAttention(who: Staff, params: Record<string, string>) {
     issue_type: isWaitingReceipts
       ? "eq.receipt_answer_missing"
       : "not.in.(crm_post_failed,receipt_answer_missing)",
-    order: isWaitingReceipts ? "first_seen_at.asc" : "last_seen_at.desc",
-    limit: "100",
+    order: isWaitingReceipts
+      ? "first_seen_at.asc"
+      : "urgency.asc,last_seen_at.desc",
+    limit: "101",
   });
 
   return asCaller(
@@ -85,7 +87,7 @@ function answerAttention(who: Staff, params: Record<string, string>) {
        from public.mission_control_attention_items
       where tenant_id=$1 and status='open' and issue_type<>'crm_post_failed'
         and (issue_type='receipt_answer_missing')=$2
-      order by case when $2 then first_seen_at end, last_seen_at desc limit 100`,
+      order by case when $2 then first_seen_at end, urgency, last_seen_at desc limit 101`,
     [who.tenant, isWaitingReceipts],
   );
 }

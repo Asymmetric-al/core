@@ -6,7 +6,7 @@
 
 The database MUST enforce the tenant boundary, independently of application checks, for every caller that carries a user identity.
 
-Every clause in `openspec/contracts/identity-and-access.md#contract-c33aa773f794ff6080a6` MUST apply without exception.
+Every clause in `openspec/contracts/identity-and-access.md#contract-fff227477a6c468c23d4` MUST apply without exception.
 
 #### Scenario: A server handler reads on the caller's token
 
@@ -33,6 +33,20 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-c33aa773f794
 - **WHEN** a signed-in or anonymous caller invokes a worker command or publish fulfilment
 - **THEN** the call is refused because only the service key may execute it
 - **AND** no row changes
+
+#### Scenario: An agent works while its owner is not signed in
+
+- **GIVEN** an agent outside the app holds a credential that has not ended, and the one assignment it names is live in an active tenant
+- **WHEN** Core's server passes the credential's digest to an agent entry whose right the credential, the agent and the owner all hold
+- **THEN** the work is done in the tenant of the stored credential
+- **AND** the audit row names the agent, the credential and the owner
+
+#### Scenario: An agent's owner lost the assignment
+
+- **GIVEN** the assignment an agent names was revoked, or the tenant was suspended, after the credential was given
+- **WHEN** the agent sends its next request
+- **THEN** the entry refuses and writes no change
+- **AND** another live assignment of the same person does not stand in
 
 #### Scenario: An operator under a support grant tries to write
 

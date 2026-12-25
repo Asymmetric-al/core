@@ -1,7 +1,10 @@
 import { buildContributionActionAvailability } from "../../contribution-operations/action-availability";
 import { receiptStatusForAction } from "../../contribution-operations/catalog";
 import { buildInlineContributionActions } from "../../contribution-operations/inline-actions";
-import { buildContributionDesignationSet } from "../../contribution-shared/designation-set";
+import {
+  buildContributionDesignationSet,
+  namePostedDesignationLines,
+} from "../../contribution-shared/designation-set";
 import type { DesignationFundInput } from "../../contribution-shared/designation-set";
 import { sharedReceiptDisplay } from "../../contribution-shared/gift-state-labels";
 import { receiptDeliveryStateForViewer } from "../../contribution-shared/receipt-delivery-state";
@@ -19,6 +22,7 @@ import type {
 
 import type { CrmPersonPostedGift } from "./person-record";
 import type { CorrectionApprovalPolicy } from "../../contribution-operations/approval-policy";
+import type { StaffPostedContributionRow } from "../../contribution-shared/posted-rows";
 import type { StaffReceiptDeliveryAnswer } from "../../contribution-shared/receipt-delivery-state";
 import type {
   ContributionDesignationSet,
@@ -173,27 +177,28 @@ export function buildCrmGiftHistoryRow(
 
 export interface BuildCrmPostedGiftHistoryRowInput {
   gift: CrmPersonPostedGift;
+  posted?: StaffPostedContributionRow;
   donor: SharedContributionDonorInput;
   funds: Map<string, DesignationFundInput>;
-  fundNames: Map<string, string | null>;
   missionaries: Map<string, string | null>;
 }
 
 export function buildCrmPostedGiftHistoryRow(
   input: BuildCrmPostedGiftHistoryRowInput,
 ): CrmGiftHistoryRow {
-  const { gift } = input;
+  const { gift, posted } = input;
   const voided = gift.current_cents <= 0;
   const amountCents = voided ? gift.posted_cents : gift.current_cents;
-  const [firstLine] = gift.lines;
-  const fundId = firstLine?.fund_id ?? null;
-  const missionaryId = firstLine?.missionary_id ?? null;
+
+  const lines =
+    posted?.lines.map((line) => ({ ...line, cents: line.amount })) ??
+    gift.lines.map((line) => ({ ...line, is_fee_cover: false }));
 
   const donation: SharedContributionDonationInput = {
     id: gift.id,
     donor_id: input.donor.id,
-    missionary_id: missionaryId,
-    fund_id: fundId,
+    missionary_id: lines[0]?.missionary_id ?? null,
+    fund_id: lines[0]?.fund_id ?? null,
     amount: amountCents,
     currency: gift.currency,
     status: "completed",
@@ -204,57 +209,40 @@ export function buildCrmPostedGiftHistoryRow(
     updated_at: gift.posted_at,
   };
 
-  const designationSet =
-    gift.lines.length > 1
-      ? buildContributionDesignationSet({
-          donation: {
-            id: gift.id,
-            amount: amountCents,
-            currency: gift.currency,
-            fund_id: fundId,
-            missionary_id: missionaryId,
-          },
-          effectiveAmountCents: gift.current_cents,
-          allocations: gift.lines.map((line, index) => ({
-            id: `${gift.id}:${index + 1}`,
-            line_number: index + 1,
-            amount: line.cents,
-            fund_id: line.fund_id,
-            missionary_id: line.missionary_id,
-            memo: null,
-            is_fee_cover: false,
-          })),
-          funds: input.funds,
-          missionaries: input.missionaries,
-        })
-      : undefined;
+  const designationSet = buildContributionDesignationSet({
+    donation: { ...donation, amount: amountCents, currency: gift.currency },
+    effectiveAmountCents: gift.current_cents,
+    allocations: lines.map((line, index) => ({
+      id: `${gift.id}:${index + 1}`,
+      line_number: index + 1,
+      amount: line.cents,
+      fund_id: line.fund_id,
+      missionary_id: line.missionary_id,
+      memo: null,
+      is_fee_cover: line.is_fee_cover,
+    })),
+    funds: input.funds,
+    missionaries: input.missionaries,
+  });
+
+  namePostedDesignationLines(designationSet, posted?.lines);
 
   const built = buildSharedContributionRowFields({
     donation,
     donor: input.donor,
     profile: null,
-    fund: fundId
-      ? { id: fundId, name: input.fundNames.get(fundId) ?? null }
-      : null,
-    missionary: missionaryId
-      ? {
-          id: missionaryId,
-          display_name: input.missionaries.get(missionaryId) ?? null,
-        }
-      : null,
+    fund: null,
+    missionary: null,
     stagedGift: null,
     designationSet,
+    corrections: posted && [{ status: posted.correctionState }],
     amountNetOfRefunds: true,
+    recordedOutsideAsym: gift.recorded_outside_asym,
   });
 
   const shared = voided
     ? { ...built, paymentStatus: "reversed" as const }
     : built;
-
-  if (gift.recorded_outside_asym) {
-    shared.receiptStatus = "not_sent";
-    shared.receiptSuppressed = true;
-  }
 
   const row: CrmGiftHistoryRow = {
     shared,
