@@ -378,9 +378,9 @@ describe("refused columns", () => {
       }),
     ).resolves.toMatchObject({
       rows: [
-        { cells: ["Name", "SSN", "Note"] },
-        { cells: ["Ana", "Not shown", "x"] },
-        { cells: ["", "Not shown", "x"] },
+        { cells: ["Name", "Not shown", "Not shown"] },
+        { cells: ["Ana", "Not shown", "Not shown"] },
+        { cells: ["", "Not shown", "Not shown"] },
         { cells: ["Cy", "Not shown", "Not shown"] },
       ],
     });

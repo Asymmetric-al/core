@@ -3,7 +3,10 @@ import {
   createBlankTest,
   createCellReading,
   createColumnsReader,
+  createRowWidths,
+  inDoubtFor,
   isWithheld,
+  refusedHeader,
   rulesInUse,
 } from "../cells";
 import type { ColumnFindings, ColumnRules } from "../cells";
@@ -129,7 +132,7 @@ function columnFindings({ columns }: ImportPlanMapping) {
   return createColumnsReader((column) => {
     const { field = null, rules } = decided.get(column) ?? {};
 
-    return { kind: field === null ? "text" : undefined, rules };
+    return field === null ? { kind: "text" } : { rules };
   });
 }
 
@@ -146,10 +149,10 @@ function stagedColumns(
     decisions.map(({ column, rules }) => [column, rules]),
   );
 
-  for (const { ordinal, header } of columns) {
-    const rules = rulesOf.get(ordinal);
+  for (const { ordinal, header, above } of columns) {
     const target = mapped.get(ordinal);
-    const found = foundIn(ordinal);
+    const rules = target && rulesOf.get(ordinal);
+    const found = inDoubtFor(foundIn(ordinal), above);
 
     if (isWithheld(header, found, rules)) {
       withheld.add(ordinal);
@@ -249,6 +252,7 @@ export async function planInParts(
 ): Promise<ImportTextResult<ImportPlanInParts>> {
   const longest = new Map<number, number>();
   const findings = columnFindings(mapping);
+  const widths = createRowWidths();
   let text: ImportTextSummary | undefined;
 
   for await (const group of read()) {
@@ -259,6 +263,7 @@ export async function planInParts(
     if (group.value.kind === "rows") {
       addLongest(longest, group.value.rows);
       findings.add(group.value.rows);
+      widths.add(group.value.rows);
     } else {
       ({ text } = group.value);
     }
@@ -293,6 +298,10 @@ export async function planInParts(
     return { ok: false, code: "columns_unresolved" };
   }
 
+  const refused = summary.columns.flatMap(({ ordinal, header }) =>
+    refusedHeader(header) === undefined ? [] : [ordinal],
+  );
+
   return {
     ok: true,
     value: {
@@ -308,6 +317,7 @@ export async function planInParts(
         stagedRows(read, summary, {
           ...staged,
           width: summary.columns.length,
+          rowWidth: widths.expected(summary.columns.length, refused),
           required,
         }),
     },

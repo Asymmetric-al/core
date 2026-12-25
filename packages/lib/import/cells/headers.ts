@@ -9,11 +9,50 @@ export type IdentifierHeader =
 const NUMBER = "(?:numbers?|nums?|nos?|nrs?|nbrs?)";
 const ACCOUNT = "(?:accounts?|accts?|acc|ac)";
 
+const DETAILS = "(?:details?|info|information|data)";
+const PAYMENT_CARD = "(?:credit|debit|payment|bank)";
+
+const CARD_BRAND =
+  "(?:visa|master ?card|amex|american ?express|discover|diners(?: ?club)?|jcb|maestro|union ?pay)";
+
+const BANKING =
+  "(?:bank|checking|chequing|savings|ach|eft|wire|direct ?deposit|routing)";
+
+const LINKS = "(?:(?:for|of|at|in|with|and|or|the|your) )*";
+
+const PLACE =
+  "(?:entry|entrance|door|gate|building|house|home|garage|lobby|office|church|school|room|elevator|apartment|apt|lockbox|alarm|access|facility|property|front|back)";
+
+const NEVER_REFUSED = [
+  /\b(?:membership|member|library|gift|loyalty|christmas|greeting|id|report|business|punch) ?cards?\b/gu,
+  new RegExp(
+    String.raw`\b(?:mail|email|call) ?routing(?: ?(?:${NUMBER}|codes?))?\b`,
+    "gu",
+  ),
+  new RegExp(String.raw`\b${PLACE} ?(?:security ?)?codes?\b`, "gu"),
+  new RegExp(String.raw`\bsecurity ?codes? ${LINKS}${PLACE}\b`, "gu"),
+  /\b(?:food|blood|milk|diaper) ?banks?\b/gu,
+];
+
+const PASSPORT = {
+  named: /\bpassports?\b/u,
+  number: new RegExp(
+    String.raw`\bpassports? ?(?:${NUMBER}|ids?)\b|\b(?:numbers?|nums?|nrs?|nbrs?)\b(?! of\b)`,
+    "u",
+  ),
+  aboutHaving:
+    /^(?:any|are|current|do|does|got|has|have|holds|is|needs|number of|owns|valid|with)\b/u,
+  aboutIt:
+    /\b(?:authority|countr(?:y|ies)|dates?|exp|expir\w*|held|holders?|issued?|issuer|issuing|names?|nationality|needed|on file|place|received|renew\w*|required|returned|status|type|valid\w*|y ?n|yes)\b/u,
+};
+
 const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
   [
     "ssn",
     [
       new RegExp(String.raw`\bssns?(?: ?${NUMBER})?\b`, "u"),
+      new RegExp(String.raw`\bss(?: ?${NUMBER}| last|an)\b`, "u"),
+      new RegExp(String.raw`\bsoc(?:ial)? ?${NUMBER}\b`, "u"),
       new RegExp(
         String.raw`\bsoc(?:ial)? ?sec(?:urity)?(?: ?${NUMBER})?\b`,
         "u",
@@ -42,9 +81,20 @@ const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
     "bank_account",
     [
       new RegExp(String.raw`\bbank ?${ACCOUNT}(?: ?${NUMBER})?\b`, "u"),
-      new RegExp(String.raw`\b${ACCOUNT}(?: ?${NUMBER})? bank\b`, "u"),
       new RegExp(
-        String.raw`\b(?:checking|chequing|savings|ach|eft) ?${ACCOUNT}(?: ?${NUMBER})?\b`,
+        String.raw`\b${ACCOUNT}(?: ?${NUMBER})? ${LINKS}${BANKING}\b`,
+        "u",
+      ),
+      new RegExp(
+        String.raw`\b${BANKING}(?: (?:and|or))? ?(?:${ACCOUNT}|${NUMBER})\b`,
+        "u",
+      ),
+      new RegExp(
+        String.raw`\b(?:bank|direct ?deposit|routing) ?${DETAILS}\b`,
+        "u",
+      ),
+      new RegExp(
+        String.raw`^rtns?$|\brtn ?${NUMBER}\b|\b(?:bank|aba|ach) rtn\b|\brtn(?: and)? ${ACCOUNT}\b`,
         "u",
       ),
       new RegExp(
@@ -55,13 +105,20 @@ const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
       new RegExp(String.raw`\baba(?:$| ?${NUMBER}\b)`, "u"),
       new RegExp(String.raw`\b(?:iban|bsb)s?(?: ?${NUMBER})?\b`, "u"),
       /\bsort ?codes?\b/u,
-      /\bbank ?details\b/u,
     ],
   ],
   [
     "card_number",
     [
       new RegExp(String.raw`(?:\b|credit|debit)cards? ?${NUMBER}\b`, "u"),
+      new RegExp(
+        String.raw`\b(?:${PAYMENT_CARD} ?cards?|cc) ?${DETAILS}\b`,
+        "u",
+      ),
+      new RegExp(
+        String.raw`\b${CARD_BRAND}(?: (?:and|or|${CARD_BRAND}))* ?${NUMBER}\b`,
+        "u",
+      ),
       new RegExp(String.raw`\bcard ?${ACCOUNT}(?: ?${NUMBER})?\b`, "u"),
       new RegExp(
         String.raw`\b${NUMBER} on (?:the )?(?:credit |debit )?card\b`,
@@ -70,13 +127,6 @@ const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
       new RegExp(String.raw`\bcc ?${NUMBER}\b`, "u"),
       new RegExp(String.raw`(?:^pan$|\bpan ?${NUMBER}\b)`, "u"),
       new RegExp(String.raw`\bprimary ?account ?${NUMBER}\b`, "u"),
-    ],
-  ],
-  [
-    "passport",
-    [
-      new RegExp(String.raw`\bpassports? ?(?:${NUMBER}|ids?)\b`, "u"),
-      /^(?!(?:got|has|have|holds|needs|owns|valid|with|number of)\b).*\bpassports?(?: \d+)?$/u,
     ],
   ],
 ];
@@ -145,12 +195,41 @@ function writtenForms(header: string): readonly string[] {
   return [inWords(plain), inWords(parted)];
 }
 
-export function refusedHeader(header: string): IdentifierHeader | undefined {
-  const forms = writtenForms(header);
+function withoutOtherNames(form: string): string {
+  let rest = form;
 
-  return REFUSED.find(([, names]) =>
+  for (const other of NEVER_REFUSED) {
+    rest = rest.replaceAll(other, " ; ");
+  }
+
+  return rest;
+}
+
+const namesPassport = (form: string, isQuestion: boolean) =>
+  PASSPORT.named.test(form.replace(/passports?/u, " passport ")) &&
+  (PASSPORT.number.test(form) ||
+    !(
+      isQuestion ||
+      PASSPORT.aboutHaving.test(form) ||
+      PASSPORT.aboutIt.test(form)
+    ));
+
+export function refusedHeader(header: string): IdentifierHeader | undefined {
+  const forms = writtenForms(header).map(withoutOtherNames);
+
+  const refused = REFUSED.find(([, names]) =>
     names.some((name) => forms.some((form) => name.test(form))),
   )?.[0];
+
+  if (refused !== undefined) {
+    return refused;
+  }
+
+  const isQuestion = header.trimEnd().endsWith("?");
+
+  return forms.some((form) => namesPassport(form, isQuestion))
+    ? "passport"
+    : undefined;
 }
 
 export function namesIdColumn(header: string): boolean {

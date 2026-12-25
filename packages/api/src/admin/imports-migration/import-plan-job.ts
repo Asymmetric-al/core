@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { importProfiles } from "@asym/lib/import/profiles";
 import type { ImportPlanRow } from "@asym/lib/import/text";
 import { NonRetriableError } from "inngest";
@@ -8,6 +6,7 @@ import { z } from "zod";
 import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
+import { contentKey } from "./content-key";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { holdRows } from "./hold-rule";
 import type { HoldOwners } from "./hold-rule";
@@ -151,19 +150,6 @@ async function* keptAlive(
     yield part;
   }
 }
-
-const contentKey = ({ effects }: ImportPlanRow) =>
-  createHash("sha256")
-    .update(
-      JSON.stringify(
-        effects.map(({ field, value, date, country }) =>
-          date === undefined && country === undefined
-            ? [field, value]
-            : [field, value, date ?? null, country ?? null],
-        ),
-      ),
-    )
-    .digest("hex");
 
 const inOrder = <Answer>(
   people: readonly { readonly row: number }[],

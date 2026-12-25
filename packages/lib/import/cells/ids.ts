@@ -12,7 +12,7 @@ const NAMED_ROWS = 5;
 
 const LONGEST_ID = 60;
 
-const SCIENTIFIC_NOTATION = /^[+-]?\d+(?:[.,]\d+)?e[+-]?\d+$/iu;
+const SCIENTIFIC_NOTATION = /^[+-]?\d+(?:[.,]\d+e[+-]?|e[+-])\d+$/iu;
 
 const ONLY_DIGITS = /^\d+$/u;
 

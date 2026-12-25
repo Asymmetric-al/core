@@ -1,3 +1,4 @@
+import { createNamesAbove } from "../cells";
 import { blocksInParts, blocksOf, firstBlock } from "./blocks";
 import type { TextBlock } from "./blocks";
 import { createDecoder } from "./encoding";
@@ -183,6 +184,7 @@ function createRowReader(
 ) {
   const readRecords = createRecordReader(separator, target.bounds);
   const filled = new Set<number>();
+  const namesAbove = createNamesAbove();
   let header: ImportTextRow | undefined;
   let rowCount = 0;
   let widest = 0;
@@ -211,6 +213,7 @@ function createRowReader(
         }
 
         if (record.ordinal < headerRow) {
+          namesAbove.add(record.cells);
           continue;
         }
 
@@ -248,6 +251,8 @@ function createRowReader(
           ? Array.from({ length: widest }, () => "")
           : header.cells;
 
+      const above = namesAbove.found(names);
+
       return {
         ok: true,
         value: {
@@ -262,6 +267,7 @@ function createRowReader(
             ordinal: index + 1,
             header: cell,
             empty: !filled.has(index),
+            ...(above[index] && { above: above[index] }),
           })),
           rowCount,
         },

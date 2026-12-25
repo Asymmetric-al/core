@@ -1,11 +1,17 @@
 import {
   dateInWords,
   dateProposal,
+  holdsIdentifier,
   namesIdColumn,
   offeredBlankTokens,
   refusedHeader,
 } from "@asym/lib/import/cells";
-import type { ColumnFindings, DateFormat } from "@asym/lib/import/cells";
+import type {
+  ColumnDoubt,
+  ColumnFindings,
+  ColumnOverride,
+  DateFormat,
+} from "@asym/lib/import/cells";
 
 import { findingsOf } from "./column-rules";
 import type { PeopleField } from "./import-owners";
@@ -30,23 +36,29 @@ export interface DatesView {
   }[];
 }
 
+export interface ReasonView {
+  readonly reason: string | null;
+  readonly at: string;
+  readonly yours: boolean;
+}
+
+export interface OverrideView extends ReasonView {
+  readonly column: number;
+  readonly header: string | null;
+}
+
 export interface RulesView {
   readonly dateFormat?: DateFormat | undefined;
   readonly country?: string | undefined;
   readonly blankTokens?: readonly string[] | undefined;
-  readonly override?:
-    | {
-        readonly reason: string | null;
-        readonly at: string;
-        readonly yours: boolean;
-      }
-    | undefined;
+  readonly override?: ReasonView | undefined;
 }
 
 export interface ColumnView extends Omit<ImportColumn, "found" | "rules"> {
   readonly kind?: string | undefined;
   readonly refused?: Advice | undefined;
   readonly doubt?: Advice | undefined;
+  readonly doubtWithoutValues?: Advice | undefined;
   readonly dates?: DatesView | undefined;
   readonly blankTokens?: readonly string[] | undefined;
   readonly rules?: RulesView | undefined;
@@ -76,6 +88,45 @@ function datesView({ dates }: ColumnFindings): DatesView {
   };
 }
 
+const withoutIdentifier = (text: string): string | null =>
+  holdsIdentifier(text) === undefined ? text : null;
+
+const reasonView = (
+  { reason, by, at }: ColumnOverride,
+  viewer: string,
+): ReasonView => ({
+  reason: withoutIdentifier(reason),
+  at,
+  yours: by === viewer,
+});
+
+const spokenWithoutValues = ({ above, ...doubt }: ColumnDoubt): Advice =>
+  doubtfulColumn(
+    above === undefined ? doubt : { ...doubt, above: { ...above, name: null } },
+  );
+
+export const overridesView = (
+  { columns, confirmed }: ImportMapping,
+  viewer: string,
+  seesFile: boolean,
+): readonly OverrideView[] =>
+  columns.flatMap(({ column, header, field, rules }) => {
+    if (!confirmed || field === null || rules?.override === undefined) {
+      return [];
+    }
+
+    const { reason, ...given } = reasonView(rules.override, viewer);
+
+    return [
+      {
+        column,
+        header: seesFile ? header : null,
+        reason: seesFile ? reason : null,
+        ...given,
+      },
+    ];
+  });
+
 function rulesView(
   { rules }: ImportColumn,
   viewer: string,
@@ -84,15 +135,14 @@ function rulesView(
     return undefined;
   }
 
-  const { override, ...shown } = rules;
+  const { override, blankTokens, ...shown } = rules;
 
   return {
     ...shown,
-    override: override && {
-      reason: override.reason,
-      at: override.at,
-      yours: override.by === viewer,
-    },
+    blankTokens: blankTokens?.filter(
+      (token) => withoutIdentifier(token) !== null,
+    ),
+    override: override && reasonView(override, viewer),
   };
 }
 
@@ -110,6 +160,9 @@ export function mappingView(
       const found = findingsOf(stored);
       const refused = refusedHeader(column.header);
 
+      const doubt =
+        refused === undefined ? (found.doubt ?? undefined) : undefined;
+
       const kind =
         column.proposed === null ? undefined : kinds.get(column.proposed);
 
@@ -117,10 +170,8 @@ export function mappingView(
         ...column,
         kind,
         refused: refused && refusedColumn(refused),
-        doubt:
-          refused === undefined && found.doubt !== null
-            ? doubtfulColumn(found.doubt)
-            : undefined,
+        doubt: doubt && doubtfulColumn(doubt),
+        doubtWithoutValues: doubt && spokenWithoutValues(doubt),
         dates: kind === "date" ? datesView(found) : undefined,
         blankTokens: kind === undefined ? undefined : offeredBlankTokens(kind),
         rules: rulesView(stored, viewer),

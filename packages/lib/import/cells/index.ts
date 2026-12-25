@@ -1,10 +1,12 @@
 export {
+  CELL_RULES_VERSION,
   columnWait,
   createBlankTest,
   createCellReading,
   createColumnReader,
   createColumnsReader,
   doubtOf,
+  inDoubtFor,
   isWithheld,
   offeredBlankTokens,
   rulesInUse,
@@ -42,10 +44,14 @@ export { namesIdColumn, refusedHeader } from "./headers";
 
 export type { IdentifierHeader } from "./headers";
 
-export { holdsIdentifier, withheldCells } from "./identifiers";
+export { holdsIdentifier } from "./identifiers";
 
 export type { IdentifierValue } from "./identifiers";
 
 export { isScientific } from "./ids";
 
 export type { FoundRows, IdFindings } from "./ids";
+
+export { createNamesAbove, createRowWidths, withheldCells } from "./rows";
+
+export type { NameAbove } from "./rows";

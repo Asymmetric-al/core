@@ -157,7 +157,7 @@ export function ReviewStep({
         current={group}
         onOpen={open}
       />
-      <CheckedColumns columns={view.prepared?.mapping?.columns ?? []} />
+      <CheckedColumns overrides={view.overrides ?? []} />
       {view.confirm === null ? (
         <NoConfirm view={view} plan={plan} onOpen={open} />
       ) : null}

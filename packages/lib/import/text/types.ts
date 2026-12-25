@@ -1,4 +1,4 @@
-import type { CellProblem, ColumnRules } from "../cells";
+import type { CellProblem, ColumnRules, NameAbove } from "../cells";
 
 export interface ImportTextSource {
   readonly sourceRef: string;
@@ -74,6 +74,7 @@ export interface ImportTextColumn {
   readonly ordinal: number;
   readonly header: string;
   readonly empty: boolean;
+  readonly above?: NameAbove | undefined;
 }
 
 export interface ImportTextRow {
@@ -143,6 +144,7 @@ export interface ImportPlanProblem {
     | "malformed_quote"
     | "merged_cell"
     | "missing_value"
+    | "shifted_row"
     | "totals_row";
   readonly column: number;
   readonly field: string | null;

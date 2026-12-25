@@ -109,6 +109,18 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     refusedColumn("passport"),
     doubtfulColumn({ count: 1, rows: [2], kinds: ["ssn"] }),
     doubtfulColumn({ count: 9, rows: [2, 3], kinds: ["card_number", "ssn"] }),
+    doubtfulColumn({
+      count: 0,
+      rows: [],
+      kinds: [],
+      above: { identifier: "ssn", name: "SSN" },
+    }),
+    doubtfulColumn({
+      count: 1,
+      rows: [2],
+      kinds: ["ssn"],
+      above: { identifier: "bank_account", name: null },
+    }),
   ].flatMap(({ happened, nextStep }) => [
     { text: happened },
     { text: nextStep },

@@ -8,6 +8,7 @@ import type { DateFindings, DateFormat, UnreadDate } from "./dates";
 import { refusedHeader } from "./headers";
 import { holdsIdentifier, VALUES_THAT_HOLD_A_COLUMN } from "./identifiers";
 import type { IdentifierValue } from "./identifiers";
+import type { NameAbove } from "./rows";
 import {
   createIdFindings,
   createRowNames,
@@ -31,6 +32,7 @@ export interface ColumnRules {
 
 export interface ColumnDoubt extends FoundRows {
   readonly kinds: readonly IdentifierValue[];
+  readonly above?: NameAbove | undefined;
 }
 
 export interface ColumnFindings {
@@ -49,7 +51,11 @@ export interface CellReading {
 
 export type ColumnWait = "country" | "date_format" | "doubtful" | "refused";
 
+export const CELL_RULES_VERSION = "1";
+
 const LONGEST_TOKEN = 100;
+
+const COUNTRY_CODE = /^\D*\+/u;
 
 const BLANK_TOKENS = ["N/A", "?", "-"];
 
@@ -162,6 +168,17 @@ export function createColumnsReader(
 export const withoutExamples = (found: ColumnFindings): ColumnFindings => ({
   ...found,
   dates: withoutCells(found.dates),
+});
+
+export const inDoubtFor = (
+  { doubt, ...found }: ColumnFindings,
+  above: NameAbove | undefined,
+): ColumnFindings => ({
+  ...found,
+  doubt:
+    above === undefined
+      ? doubt
+      : { ...(doubt ?? { count: 0, rows: [], kinds: [] }), above },
 });
 
 export const doubtOf = (
@@ -287,6 +304,6 @@ export function createCellReading(
   }
 
   return kind === "phone" && country !== undefined
-    ? (cell) => (cell.trim().startsWith("+") ? {} : { country })
+    ? (cell) => (COUNTRY_CODE.test(cell) ? {} : { country })
     : () => ({});
 }

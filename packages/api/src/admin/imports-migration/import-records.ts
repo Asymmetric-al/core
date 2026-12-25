@@ -154,6 +154,7 @@ export type ImportMapping = Readonly<z.output<typeof mappingSchema>>;
 export const PROBLEM_CODES = [
   "conflicting_value",
   "date_not_read",
+  "date_with_zone",
   "extra_cell",
   "lost_zeros",
   "malformed_quote",
@@ -161,6 +162,7 @@ export const PROBLEM_CODES = [
   "missing_value",
   "partial_date",
   "scientific_id",
+  "shifted_row",
   "totals_row",
   "value_not_accepted",
 ] as const;

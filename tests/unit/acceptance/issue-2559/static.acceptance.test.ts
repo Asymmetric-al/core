@@ -88,6 +88,16 @@ describe("#2559 one place decides how a cell is read", () => {
   it.each([
     ["an identifier", String.raw`const ssn = /^\d{3}-\d{2}-\d{4}$/;`],
     ["a date", String.raw`const day = new RegExp("^[0-9]{4}-[0-9]{2}$");`],
+    [
+      "an identifier in a tagged template",
+      "const ssn = new RegExp(String.raw`^\\d{3}-\\d{2}$`, `u`);",
+    ],
+    [
+      "an identifier in a template with parts",
+      ["const ssn = new RegExp(String.raw`^\\d{3}$", "{dash}\\d{2}$`);"].join(
+        "",
+      ),
+    ],
     ["a date read by the runtime", "const at = Date.parse(cell);"],
     ["a shortened number", String.raw`const short = /^\d\.\d+e\+\d+$/i;`],
     ["leading zeros", 'const id = cell.replace(/^0+/, "");'],

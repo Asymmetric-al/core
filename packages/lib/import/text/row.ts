@@ -20,6 +20,7 @@ export interface MappedColumn {
 
 export interface StagedColumns {
   readonly width: number;
+  readonly rowWidth: number;
   readonly mapped: ReadonlyMap<number, MappedColumn>;
   readonly withheld: ReadonlySet<number>;
   readonly required: readonly string[];
@@ -116,11 +117,7 @@ function shownCells(
   { cells, malformedColumns }: ImportTextRow,
   { width, mapped, withheld }: StagedColumns,
 ): ImportPlanCell[] {
-  const mayBeShifted =
-    malformedColumns.length > 0 ||
-    cells.slice(width).some((value) => !isBlank(value));
-
-  if (mayBeShifted && withheld.size > 0) {
+  if (malformedColumns.length > 0 && withheld.size > 0) {
     return [];
   }
 
@@ -228,7 +225,26 @@ export function planStagedRow(
   row: ImportTextRow,
   columns: StagedColumns,
 ): ImportPlanRow {
-  const { width, mapped, required } = columns;
+  const { width, rowWidth, mapped, required, withheld } = columns;
+
+  if (withheld.size > 0 && row.cells.length !== rowWidth) {
+    return {
+      ordinal: row.ordinal,
+      disposition: "needs_correction",
+      effects: [],
+      problems: [
+        {
+          code: "shifted_row",
+          column: Math.min(...withheld),
+          field: null,
+          value: "",
+        },
+      ],
+      warnings: [],
+      cells: [],
+    };
+  }
+
   const planned = planRow(row, width, mapped, required);
   const cells = shownCells(row, columns);
   const total = totals(cells);

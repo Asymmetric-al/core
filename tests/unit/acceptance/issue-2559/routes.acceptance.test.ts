@@ -212,6 +212,8 @@ describe("#2559 the routes", () => {
   });
 
   it("show no example, no reason and no name of a left-out column while values are hidden", async () => {
+    imported = await columnsOf(s, FILE.replace(`,41,${CARD}`, ",41"));
+
     const open = await shown();
 
     expect(

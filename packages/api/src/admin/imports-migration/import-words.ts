@@ -3,6 +3,7 @@ import type {
   DateFormat,
   FoundRows,
   IdentifierHeader,
+  NameAbove,
 } from "@asym/lib/import/cells";
 
 import type { MatchReason, PersonRefusal } from "./import-owners";
@@ -47,6 +48,15 @@ export const PROBLEM_WORDS: Readonly<
   lost_zeros: {
     happened: "This ID lost its leading zeros.",
     nextStep: "Put the zeros back in your file.",
+  },
+  date_with_zone: {
+    happened: "The day of this date depends on its time zone.",
+    nextStep: "Write only the date in your file.",
+  },
+  shifted_row: {
+    happened: "This row has more or fewer values than the other rows.",
+    nextStep:
+      "Take the protected column out of your file and choose the file again.",
   },
   malformed_quote: {
     happened: "A quotation mark in this row is out of place.",
@@ -338,7 +348,7 @@ export const RULE_WORDS = {
   dateNextStep: "Choose the way that fits your file.",
   noDates: "We found no full date in this column.",
   country: "Country of these phone numbers",
-  countryNote: "Used for numbers without a country code.",
+  countryNote: "Used for numbers that don't start with +.",
   chooseCountry: "Choose a country",
   countryNeeded: "Choose the country of these phone numbers.",
   searchCountry: "Search countries",
@@ -385,11 +395,21 @@ const doubtfulNumbers = (kinds: ColumnDoubt["kinds"]): string => {
   return kinds.includes("ssn") ? "Social Security" : "card";
 };
 
-export const doubtfulColumn = ({ kinds, ...found }: ColumnDoubt): Advice => ({
-  happened:
-    found.count === 1
-      ? `${namedRows(found)} holds a value that looks like a ${doubtfulNumbers(kinds)} number.`
-      : `${namedRows(found)} hold values that look like ${doubtfulNumbers(kinds)} numbers.`,
+const namedAbove = ({ identifier, name }: NameAbove): string =>
+  name === null
+    ? `A row above says this column holds ${IDENTIFIER_WORDS[identifier]}.`
+    : `A row above calls this column "${name}".`;
+
+const doubtfulValues = ({ kinds, ...found }: ColumnDoubt): string =>
+  found.count === 1
+    ? `${namedRows(found)} holds a value that looks like a ${doubtfulNumbers(kinds)} number.`
+    : `${namedRows(found)} hold values that look like ${doubtfulNumbers(kinds)} numbers.`;
+
+export const doubtfulColumn = (doubt: ColumnDoubt): Advice => ({
+  happened: [
+    ...(doubt.above === undefined ? [] : [namedAbove(doubt.above)]),
+    ...(doubt.count === 0 ? [] : [doubtfulValues(doubt)]),
+  ].join(" "),
   nextStep: "Leave this column out unless you know it's something else.",
 });
 

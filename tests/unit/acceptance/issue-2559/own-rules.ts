@@ -16,6 +16,12 @@ const WORDS = {
     /(?:^|[^a-z])(?:ssn|social.security|cvv|cvc|iban|routing.number|passport.number|card.number|luhn)(?:$|[^a-z])/i,
 } as const;
 
+const isRawTemplate = (node: ts.Node): node is ts.TaggedTemplateExpression =>
+  ts.isTaggedTemplateExpression(node) && node.tag.getText() === "String.raw";
+
+const isPattern = (node: ts.Node) =>
+  ts.isStringLiteralLike(node) || ts.isTemplateExpression(node);
+
 function patternIn(node: ts.Node): string | undefined {
   if (ts.isRegularExpressionLiteral(node)) {
     return node.text;
@@ -27,9 +33,13 @@ function patternIn(node: ts.Node): string | undefined {
       ? (node.arguments ?? [])
       : [];
 
-  return given !== undefined && ts.isStringLiteralLike(given)
-    ? `/${given.text}/`
-    : undefined;
+  if (given === undefined) {
+    return undefined;
+  }
+
+  const pattern = isRawTemplate(given) ? given.template : given;
+
+  return isPattern(pattern) ? `/${pattern.getText().slice(1, -1)}/` : undefined;
 }
 
 export function ownRules(file: string, text: string): string[] {

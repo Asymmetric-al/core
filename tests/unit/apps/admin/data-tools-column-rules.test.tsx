@@ -391,28 +391,35 @@ describe("#2559 IDs that need fixing", () => {
 });
 
 describe("#2559 an override on the Review step", () => {
-  const overridden = (reason: string | null, yours: boolean) =>
-    importWith(
-      [
-        field(1, "Notes", "text", {
-          field: "Notes",
-          rules: { override: { reason, yours, at: "2027-05-01T12:00:00Z" } },
-        }),
-      ],
-      {},
-      {
-        hidden: reason === null,
-        plan: { revision: 1, rows: 1, new: 1, needsFixing: 0 },
-      },
-    );
+  const overridden = (
+    header: string | null,
+    reason: string | null,
+    yours: boolean,
+  ): ImportAnswer => ({
+    ...importWith([]),
+    prepared: null,
+    hidden: header !== null && reason === null,
+    overrides: [
+      { column: 7, header, reason, yours, at: "2027-05-01T12:00:00Z" },
+    ],
+    plan: { revision: 1, rows: 1, new: 1, needsFixing: 0 },
+  });
 
   it.each([
-    ["Order numbers", true, "You said on May 1, 2027", "Order numbers"],
-    [null, false, "A colleague said on May 1, 2027", "Reason hidden"],
+    ["Notes", "Order numbers", true, "You said on May 1, 2027", "Notes"],
+    [
+      "Notes",
+      "Order numbers",
+      true,
+      "You said on May 1, 2027",
+      "Order numbers",
+    ],
+    ["Notes", null, false, "A colleague said on May 1, 2027", "Reason hidden"],
+    [null, null, false, "A colleague said on May 1, 2027", "Column 7"],
   ])(
-    "shows the reason %s, who gave it and when",
-    async (reason, yours, said, text) => {
-      await open(overridden(reason, yours));
+    "of %s with the reason %s says who gave it and when (%#)",
+    async (header, reason, yours, said, text) => {
+      await open(overridden(header, reason, yours));
 
       const list = screen.getByRole("region", {
         name: "Columns somebody checked",

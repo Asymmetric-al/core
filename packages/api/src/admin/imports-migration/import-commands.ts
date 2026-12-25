@@ -41,7 +41,7 @@ import { readSights, reviewPages, seesMatch } from "./record-sight";
 import { choicesOf, createReviewRecords } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
-import { parseStoredPlan } from "./stored-plan";
+import { currentStoredPlan } from "./stored-plan";
 import { checkTarget, staffSwitchReader } from "./switch-state";
 import { identifier } from "./telemetry";
 import type { sendJob } from "./telemetry";
@@ -330,7 +330,7 @@ export function createImportCommands({
       return stored.code;
     }
 
-    const plan = parseStoredPlan(stored.content);
+    const plan = currentStoredPlan(stored.content);
 
     if (plan === undefined) {
       return "check_out_of_date";
@@ -466,14 +466,16 @@ export function createImportCommands({
 
       return await opened.records.recordColumns(target, {
         ...mapping,
-        columns: text.columns.map(({ ordinal, header, empty, found }) => ({
-          column: ordinal,
-          header,
-          empty,
-          proposed: sameName(fields, header),
-          field: null,
-          found,
-        })),
+        columns: text.columns.map(
+          ({ ordinal, header, keptHeader, empty, found }) => ({
+            column: ordinal,
+            header: keptHeader,
+            empty,
+            proposed: sameName(fields, header),
+            field: null,
+            found,
+          }),
+        ),
         confirmed: false,
       });
     },

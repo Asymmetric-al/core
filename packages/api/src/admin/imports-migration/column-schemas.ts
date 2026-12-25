@@ -61,6 +61,21 @@ export const findingsSchema: z.ZodType<ColumnFindings> = z.object({
     lostZeros: foundRows.extend({ length: count }).nullable(),
   }),
   doubt: foundRows
-    .extend({ kinds: z.array(z.enum(["card_number", "ssn"])) })
+    .extend({
+      kinds: z.array(z.enum(["card_number", "ssn"])),
+      above: z
+        .object({
+          identifier: z.enum([
+            "bank_account",
+            "card_number",
+            "card_security_code",
+            "passport",
+            "sin",
+            "ssn",
+          ]),
+          name: z.string().nullable(),
+        })
+        .optional(),
+    })
     .nullable(),
 });

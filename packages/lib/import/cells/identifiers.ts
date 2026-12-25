@@ -1,5 +1,3 @@
-import { refusedHeader } from "./headers";
-
 export type IdentifierValue = "card_number" | "ssn";
 
 export const VALUES_THAT_HOLD_A_COLUMN = 1;
@@ -12,15 +10,26 @@ const PLAIN = /^[\s -~]*$/u;
 
 const DIGITS_IN_A_ROW = /\d{3}/u;
 
-const NUMBER_RUN = /\d+(?:[\s\p{Pd}\u2212]{1,3}\d+)*/gu;
+const DIGIT_GROUP = /\d+/gu;
+
+const CLOSE_GAP = /^[\s\p{Pd}\u2212]{1,3}$/u;
+
+const OTHER_GAP = /^[^\p{L}\p{N}]{1,3}$/u;
 
 const SSN =
   /(?<!\d|\d[\p{Pd}\u2212])\d{3}[\p{Pd}\u2212]\d{2}[\p{Pd}\u2212]\d{4}(?!\d|[\p{Pd}\u2212]\d)/u;
 
-const CARD_GROUPS = /^(?:444[1-4]|4444[1-3]|46[45])$/u;
+const CARD_GROUPS = /^(?:444[1-4]|4444[1-3]|46[45]|448|484|844|88)$/u;
 
-const CODE_BEFORE = /[\d-][a-f]{1,6}$/iu;
-const CODE_AFTER = /^[a-f]{1,6}[\d-]/iu;
+const LONGEST_CARD_GROUP = 8;
+
+const FEWEST_GROUPS = { close: 2, other: 3 };
+
+const ONE_DECIMAL = /^[+-]?\d{1,3}\.\d+$/u;
+
+const CODE_LETTERS = { before: /[\da-f-]*$/iu, after: /^[\da-f-]*/iu };
+
+const LONG_CODE = 32;
 
 const between = (first: number, last: number) => (prefix: number) =>
   prefix >= first && prefix <= last;
@@ -73,52 +82,119 @@ const isCardNumber = (digits: string) =>
   ) &&
   hasCheckDigit(digits);
 
-function holdsCard(groups: readonly string[]): boolean {
-  if (groups.length < CARD_DIGITS.most && isCardNumber(groups.join(""))) {
-    return true;
+interface DigitGroup {
+  readonly digits: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+function* touchingGroups(
+  text: string,
+): Generator<{ readonly close: boolean; readonly groups: DigitGroup[] }> {
+  let groups: DigitGroup[] = [];
+  let kind: string | undefined;
+
+  for (const { 0: digits, index } of text.matchAll(DIGIT_GROUP)) {
+    const group = { digits, start: index, end: index + digits.length };
+    const previous = groups.at(-1);
+    const gap = previous === undefined ? "" : text.slice(previous.end, index);
+    const isClose = CLOSE_GAP.test(gap);
+    const found = isClose || !OTHER_GAP.test(gap) ? "" : gap.trim();
+    const isTouching = isClose || found !== "";
+
+    if (previous !== undefined && (!isTouching || (kind ?? found) !== found)) {
+      yield { close: kind === "" || kind === undefined, groups };
+
+      groups = isTouching ? [previous] : [];
+    }
+
+    kind = isTouching ? found : undefined;
+    groups.push(group);
   }
 
-  return groups.some((group, start) => {
-    if (isCardNumber(group)) {
-      return true;
+  yield { close: kind === "" || kind === undefined, groups };
+}
+
+const joined = (groups: readonly DigitGroup[]) =>
+  groups.map(({ digits }) => digits).join("");
+
+function cardAt(
+  groups: readonly DigitGroup[],
+  first: number,
+): readonly DigitGroup[] | undefined {
+  let sizes = "";
+  let digits = "";
+
+  for (let next = first; next < groups.length; next += 1) {
+    const part = groups[next]?.digits ?? "";
+    digits += part;
+
+    if (part.length > LONGEST_CARD_GROUP || digits.length > CARD_DIGITS.most) {
+      return undefined;
     }
 
-    let sizes = "";
-    let digits = "";
+    sizes += `${part.length}`;
 
-    for (
-      let next = start;
-      next < groups.length && digits.length < CARD_DIGITS.most;
-      next += 1
-    ) {
-      const part = groups[next] ?? "";
-      sizes += part.length > 9 ? "x" : `${part.length}`;
-      digits += part;
-
-      if (CARD_GROUPS.test(sizes) && isCardNumber(digits)) {
-        return true;
-      }
+    if (CARD_GROUPS.test(sizes) && isCardNumber(digits)) {
+      return groups.slice(first, next + 1);
     }
+  }
 
-    return false;
-  });
+  return undefined;
 }
 
 function isPartOfSomethingElse(
   text: string,
-  start: number,
-  end: number,
-  length: number,
+  groups: readonly DigitGroup[],
 ): boolean {
-  const before = text.slice(Math.max(0, start - 8), start);
-  const after = text.slice(end, end + 8);
+  const start = groups[0]?.start ?? 0;
+  const end = groups.at(-1)?.end ?? 0;
+
+  if (text[start - 1] === "+" && joined(groups).length <= LONGEST_PHONE) {
+    return true;
+  }
+
+  if (groups.length > 1) {
+    return false;
+  }
+
+  const before =
+    CODE_LETTERS.before.exec(text.slice(Math.max(0, start - 64), start)) ?? [];
+
+  const after = CODE_LETTERS.after.exec(text.slice(end, end + 64)) ?? [];
+  const around = `${before[0] ?? ""}${after[0] ?? ""}`.replaceAll("-", "");
 
   return (
-    /\d[.,]$/u.test(before) ||
-    CODE_BEFORE.test(before) ||
-    CODE_AFTER.test(after) ||
-    (before.endsWith("+") && length <= LONGEST_PHONE)
+    ONE_DECIMAL.test(text.trim()) ||
+    (/[a-f]/iu.test(around) && around.length + end - start >= LONG_CODE)
   );
+}
+
+function holdsCard(text: string): boolean {
+  const counts = (groups: readonly DigitGroup[] | undefined) =>
+    groups !== undefined && !isPartOfSomethingElse(text, groups);
+
+  for (const { close, groups } of touchingGroups(text)) {
+    const fewest = close ? FEWEST_GROUPS.close : FEWEST_GROUPS.other;
+
+    const isWhole =
+      groups.length >= fewest &&
+      groups.length <= CARD_DIGITS.most &&
+      isCardNumber(joined(groups));
+
+    if (
+      (isWhole && counts(groups)) ||
+      groups.some(
+        (group, index) =>
+          (isCardNumber(group.digits) && counts([group])) ||
+          counts(cardAt(groups, index)),
+      )
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export function holdsIdentifier(value: string): IdentifierValue | undefined {
@@ -134,44 +210,5 @@ export function holdsIdentifier(value: string): IdentifierValue | undefined {
     return "ssn";
   }
 
-  for (const { 0: run, index } of text.matchAll(NUMBER_RUN)) {
-    if (run.length >= CARD_DIGITS.fewest) {
-      const groups = run.match(/\d+/gu) ?? [];
-
-      if (
-        holdsCard(groups) &&
-        !isPartOfSomethingElse(
-          text,
-          index,
-          index + run.length,
-          groups.join("").length,
-        )
-      ) {
-        return "card_number";
-      }
-    }
-  }
-
-  return undefined;
-}
-
-export function withheldCells(
-  rows: readonly (readonly string[])[],
-): readonly (readonly boolean[])[] {
-  const refused = new Set<number>();
-
-  return rows.map((cells) => {
-    const withheld = cells.map(
-      (cell, index) =>
-        refused.has(index) || holdsIdentifier(cell) !== undefined,
-    );
-
-    for (const [index, cell] of cells.entries()) {
-      if (refusedHeader(cell) !== undefined) {
-        refused.add(index);
-      }
-    }
-
-    return withheld;
-  });
+  return holdsCard(text) ? "card_number" : undefined;
 }

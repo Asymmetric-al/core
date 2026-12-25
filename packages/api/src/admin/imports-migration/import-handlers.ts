@@ -160,7 +160,15 @@ type ShownMapping = NonNullable<
 >;
 
 function shownColumn(
-  { header, dates, blankTokens, rules, ...column }: ColumnView,
+  {
+    header,
+    doubt,
+    doubtWithoutValues,
+    dates,
+    blankTokens,
+    rules,
+    ...column
+  }: ColumnView,
   hidden: boolean,
 ): ShownMapping["columns"][number] {
   const override = rules?.override;
@@ -168,6 +176,7 @@ function shownColumn(
   return {
     ...column,
     header: hidden && column.proposed === null ? "" : header,
+    doubt: hidden ? doubtWithoutValues : doubt,
     dates: dates && {
       proposed: dates.proposed,
       choices: dates.choices.map((choice) =>
@@ -198,7 +207,16 @@ const shownMapping = (
       };
 
 function shownImport(
-  { outcome: _, prepared, kind, plan, groups, check, ...view }: ImportView,
+  {
+    outcome: _,
+    prepared,
+    kind,
+    plan,
+    groups,
+    check,
+    overrides,
+    ...view
+  }: ImportView,
   hidden: boolean,
 ): ImportAnswer {
   const shown = (text: string | null) => (hidden ? null : text);
@@ -210,6 +228,10 @@ function shownImport(
     kind: kind.label,
     check: check ?? null,
     groups: [...groups],
+    overrides: overrides.map((override) => ({
+      ...override,
+      reason: shown(override.reason),
+    })),
     plan:
       plan === undefined
         ? null

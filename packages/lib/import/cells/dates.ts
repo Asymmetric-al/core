@@ -36,7 +36,7 @@ export interface DateFindings {
   readonly differing: string | null;
 }
 
-export type UnreadDate = "date_not_read" | "partial_date";
+export type UnreadDate = "date_not_read" | "date_with_zone" | "partial_date";
 
 const LONGEST_DATE = 60;
 
@@ -68,7 +68,9 @@ const WEEKDAYS = [
 ];
 
 const TIME =
-  /(?:T|,?\s+)\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:\s?[ap]\.?m\.?)?$/iu;
+  /(?:T|,?\s+)(?<hour>\d{1,2}):(?<minute>\d{2})(?::(?<second>\d{2}(?:\.\d{1,9})?))?(?:\s?(?<half>[ap])\.?m\.?)?(?<zone>\s?(?:Z|UTC|GMT|[+-]\d{1,2}(?::?\d{2})?))?$/iu;
+
+const HOURS = { inHalf: 12, inDay: 23 };
 
 const YEAR_FIRST = /^(\d{4})([/.\- ])(\d{1,2})\2(\d{1,2})$/u;
 const YEAR_FIRST_CLOSED = /^(\d{4})(\d{2})(\d{2})$/u;
@@ -183,12 +185,52 @@ const READERS: Readonly<
   month_word: readMonthWord,
 };
 
-function dateIn(cell: string): string | undefined {
+interface WrittenDate {
+  readonly written: string;
+  readonly dependsOnPlace: boolean;
+}
+
+function withoutTime(cell: string): WrittenDate | undefined {
   const typed = cell.length > LONGEST_DATE * 2 ? "" : cell.trim();
 
-  return typed.length < 6 || typed.length > LONGEST_DATE || !/\d/u.test(typed)
-    ? undefined
-    : typed.replace(TIME, "").trimEnd();
+  if (typed.length < 6 || typed.length > LONGEST_DATE || !/\d/u.test(typed)) {
+    return undefined;
+  }
+
+  const { index, groups: time } = TIME.exec(typed) ?? {};
+
+  if (time === undefined) {
+    return { written: typed, dependsOnPlace: false };
+  }
+
+  const hour = Number(time.hour);
+  const minute = Number(time.minute);
+  const second = Number(time.second ?? 0);
+  const half = time.half?.toLowerCase();
+
+  if (
+    hour > (half === undefined ? HOURS.inDay : HOURS.inHalf) ||
+    minute > 59 ||
+    second >= 60
+  ) {
+    return undefined;
+  }
+
+  const isMidnight =
+    minute === 0 &&
+    second === 0 &&
+    (hour === 0 ? half !== "p" : hour === HOURS.inHalf && half === "a");
+
+  return {
+    written: typed.slice(0, index).trimEnd(),
+    dependsOnPlace: time.zone !== undefined && !isMidnight,
+  };
+}
+
+function dateIn(cell: string): string | undefined {
+  const found = withoutTime(cell);
+
+  return found?.dependsOnPlace === false ? found.written : undefined;
 }
 
 export function readDate(cell: string, format: DateFormat): string | undefined {
@@ -199,6 +241,15 @@ export function readDate(cell: string, format: DateFormat): string | undefined {
 
 export function unreadDate(cell: string): UnreadDate {
   const typed = cell.length > LONGEST_DATE ? "" : cell.trim();
+  const { written, dependsOnPlace = false } = withoutTime(cell) ?? {};
+
+  if (
+    dependsOnPlace &&
+    written !== undefined &&
+    DATE_FORMATS.some((format) => READERS[format](written) !== undefined)
+  ) {
+    return "date_with_zone";
+  }
 
   return PARTIAL_DATES.some((partial) => partial.test(typed))
     ? "partial_date"

@@ -46,17 +46,17 @@ const adviceSchema = z.object({ happened: z.string(), nextStep: z.string() });
 
 const dateFormatSchema = z.enum(DATE_FORMATS);
 
+const reasonSchema = z.object({
+  reason: z.string().nullable(),
+  at: z.string(),
+  yours: z.boolean(),
+});
+
 const columnRulesSchema = z.object({
   dateFormat: dateFormatSchema.optional(),
   country: z.string().optional(),
   blankTokens: z.array(z.string()).optional(),
-  override: z
-    .object({
-      reason: z.string().nullable(),
-      at: z.string(),
-      yours: z.boolean(),
-    })
-    .optional(),
+  override: reasonSchema.optional(),
 });
 
 const mappingSchema = z.object({
@@ -134,6 +134,9 @@ export const importAnswer = z.object({
   plan: z
     .object({ revision: row, rows: count, new: count, needsFixing: count })
     .nullable(),
+  overrides: z
+    .array(reasonSchema.extend({ column: row, header: z.string().nullable() }))
+    .optional(),
   outcomes: z.object({ written: count, notWritten: count }),
   confirm: z.string().nullable(),
   notice: z.string().nullable(),

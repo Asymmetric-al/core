@@ -1,7 +1,10 @@
 import {
   createColumnsReader,
+  createRowWidths,
   holdsIdentifier,
+  inDoubtFor,
   isWithheld,
+  refusedHeader,
   withheldCells,
   withoutExamples,
 } from "@asym/lib/import/cells";
@@ -128,8 +131,41 @@ const readFrom = (
 export interface ReadColumns {
   readonly rowCount: number;
   readonly columns: readonly (ImportTextSummary["columns"][number] & {
+    readonly keptHeader: string;
     readonly found: ColumnFindings;
   })[];
+}
+
+function protectedColumns(
+  columns: ImportTextSummary["columns"],
+  foundIn: (column: number) => ColumnFindings,
+  { areAligned }: Pick<ReturnType<typeof createRowWidths>, "areAligned">,
+): ReadColumns["columns"] {
+  const read = columns.map((column) => {
+    const { ordinal, header, above } = column;
+    const found = inDoubtFor(foundIn(ordinal), above);
+
+    return {
+      ...column,
+      keptHeader: found.doubt?.above === undefined ? header : "",
+      isRefused: refusedHeader(header) !== undefined,
+      isProtected: isWithheld(header, found, undefined),
+      found,
+    };
+  });
+
+  const refused = read.flatMap(({ ordinal, isRefused }) =>
+    isRefused ? [ordinal] : [],
+  );
+
+  const isShifted =
+    read.some(({ isProtected }) => isProtected) &&
+    !areAligned(columns.length, refused);
+
+  return read.map(({ isRefused: _, isProtected, found, ...column }) => ({
+    ...column,
+    found: isShifted || isProtected ? withoutExamples(found) : found,
+  }));
 }
 
 export async function readColumns(
@@ -137,6 +173,7 @@ export async function readColumns(
   options: ImportTextOptions,
 ): Promise<ReadColumns | Refused> {
   const findings = createColumnsReader(() => ({}));
+  const widths = createRowWidths();
 
   for await (const group of readFrom(accepted, source, options)) {
     if (!group.ok) {
@@ -147,6 +184,7 @@ export async function readColumns(
 
     if (group.value.kind === "rows") {
       findings.add(group.value.rows);
+      widths.add(group.value.rows);
     } else {
       const { rowCount, columns } = group.value.text;
 
@@ -154,16 +192,7 @@ export async function readColumns(
         ? refuse("header_row_not_usable")
         : {
             rowCount,
-            columns: columns.map((column) => {
-              const found = findings.found(column.ordinal);
-
-              return {
-                ...column,
-                found: isWithheld(column.header, found, undefined)
-                  ? withoutExamples(found)
-                  : found,
-              };
-            }),
+            columns: protectedColumns(columns, findings.found, widths),
           };
     }
   }

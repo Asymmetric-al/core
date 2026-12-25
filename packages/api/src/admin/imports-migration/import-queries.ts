@@ -3,8 +3,8 @@ import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
-import { idReport, mappingView } from "./column-views";
-import type { IdReportView, MappingView } from "./column-views";
+import { idReport, mappingView, overridesView } from "./column-views";
+import type { IdReportView, MappingView, OverrideView } from "./column-views";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
@@ -130,6 +130,7 @@ export interface ImportView {
   readonly outcomes: { readonly written: number; readonly notWritten: number };
   readonly confirm: string | undefined;
   readonly notice: string | undefined;
+  readonly overrides: readonly OverrideView[];
   readonly prepared:
     | {
         readonly hasFile: boolean;
@@ -620,6 +621,7 @@ export function createImportQueries({
       const { import: record, mapping } = found;
       const { plan, kind, confirmed } = record;
       const status = shownStatus(record);
+      const prepares = await holds(subject, "imports.prepare");
 
       const ready =
         !confirmed &&
@@ -650,7 +652,11 @@ export function createImportQueries({
         outcomes: { written: record.written, notWritten: record.notWritten },
         confirm: ready ? addPeople(plan.new) : undefined,
         notice: status === "importing" ? IMPORT_WORDS.canLeave : undefined,
-        prepared: (await holds(subject, "imports.prepare"))
+        overrides:
+          mapping === null
+            ? []
+            : overridesView(mapping, subject.personId, prepares),
+        prepared: prepares
           ? await preparedFor(subject, record, mapping)
           : undefined,
       };

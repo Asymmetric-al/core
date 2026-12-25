@@ -245,7 +245,14 @@ describe("dates", () => {
 });
 
 describe("phones", () => {
-  const PHONES = fileOf([["Phone"], ["555 010 0199"], ["+1 555 010 0142"]]);
+  const PHONES = fileOf([
+    ["Phone"],
+    ["555 010 0199"],
+    ["+1 555 010 0142"],
+    ["(+44) 20 7946 0018"],
+    ["0044 20 7946 0018"],
+    ["011 44 20 7946 0018"],
+  ]);
 
   it("waits for a country", async () => {
     await expect(planOf(PHONES, [["phone"]])).resolves.toEqual(WAITS);
@@ -262,6 +269,14 @@ describe("phones", () => {
     ).toEqual([
       { field: "phone", column: 1, value: "555 010 0199", country: "CA" },
       { field: "phone", column: 1, value: "+1 555 010 0142" },
+      { field: "phone", column: 1, value: "(+44) 20 7946 0018" },
+      { field: "phone", column: 1, value: "0044 20 7946 0018", country: "CA" },
+      {
+        field: "phone",
+        column: 1,
+        value: "011 44 20 7946 0018",
+        country: "CA",
+      },
     ]);
   });
 });
@@ -351,7 +366,7 @@ describe("refused and doubtful columns", () => {
 
     expect(problemsIn(rows)).toEqual([
       ["missing_value"],
-      ["extra_cell"],
+      ["shifted_row"],
       ["malformed_quote"],
     ]);
     expect(rows[0]?.cells).toEqual([
@@ -360,6 +375,20 @@ describe("refused and doubtful columns", () => {
     expect(rows[1]?.cells).toEqual([]);
     expect(rows[2]?.cells).toEqual([]);
     expect(JSON.stringify(rows)).not.toMatch(/secret|1111|900/u);
+  });
+
+  it("protects a column that is left out, also when it carries a reason", async () => {
+    const rows = await rowsOf(
+      fileOf([
+        ["Id", "Reference"],
+        ["", CARD],
+      ]),
+      [["id"], [null, { override: OVERRIDE }]],
+      ["id"],
+    );
+
+    expect(rows[0]?.cells).toEqual([]);
+    expect(JSON.stringify(rows)).not.toContain("1111");
   });
 
   it("keeps an extra cell that looks like an identifier out, with no other column withheld", async () => {
@@ -371,6 +400,154 @@ describe("refused and doubtful columns", () => {
     expect(problemsIn(rows)).toEqual([["extra_cell"]]);
     expect(JSON.stringify(rows)).not.toContain("900");
     expect(JSON.stringify(rows)).toContain("fine");
+  });
+});
+
+describe("a row that may be shifted", () => {
+  const NAMES = "Name,SSN,City";
+  const COLUMNS: Columns = [["note"], [null], ["postal"]];
+
+  const planned = async (rows: readonly string[], names = NAMES) =>
+    await rowsOf([names, ...rows].join("\n"), COLUMNS);
+
+  const SHIFTED = [{ code: "shifted_row", column: 2, field: null, value: "" }];
+
+  it.each([
+    ["a comma in a name", ["Ann,x1,Rome", "Smith, Ann,123456789,"], [1]],
+    ["a comma in the only name", ["Smith, Ann,123456789,"], [0]],
+    [
+      "a line break in a name",
+      ["Smith", "123456789,Rome", "Ann,1,Rome"],
+      [0, 1],
+    ],
+    [
+      "a comma in every name",
+      ["Smith, Ann,123456789,", "Doe, Jo,223456789,"],
+      [0, 1],
+    ],
+    ["a missing separator", ["Ann,123456789", "Bo,223456789,Oslo"], [0]],
+  ])("needs fixing and shows nothing: %s", async (_, rows, shifted) => {
+    const found = await planned(rows);
+
+    const stopped = found.filter(
+      ({ disposition }) => disposition !== "proposed",
+    );
+
+    expect(stopped).toEqual(
+      shifted.map((index) => ({
+        ordinal: index + 2,
+        disposition: "needs_correction",
+        effects: [],
+        problems: SHIFTED,
+        warnings: [],
+        cells: [],
+      })),
+    );
+
+    expect(JSON.stringify(found)).not.toContain("23456789");
+  });
+
+  it("leaves a file usable whose rows all end with a separator", async () => {
+    const found = await planned(["Ann,123456789,Rome,", "Bo,,Oslo,"]);
+
+    expect(found.map(({ disposition }) => disposition)).toEqual([
+      "proposed",
+      "proposed",
+    ]);
+  });
+
+  it("counts for a doubtful column without a reason, not after one", async () => {
+    const content = ["Name,Ref,City", `Ann,${CARD},Rome`, "Bo,x"].join("\n");
+
+    const reasoned = await rowsOf(content, [
+      ["note"],
+      ["note", { override: OVERRIDE }],
+      ["postal"],
+    ]);
+
+    expect(problemsIn(await rowsOf(content, COLUMNS))).toEqual([
+      [],
+      ["shifted_row"],
+    ]);
+    expect(problemsIn(reasoned)).toEqual([[], []]);
+  });
+
+  it("changes nothing for a file without such a column", async () => {
+    const found = await planned(
+      ["Ann,x,Rome", "Bo,x", "Smith, Ann,x,"],
+      "Name,Shoe,City",
+    );
+
+    expect(problemsIn(found)).toEqual([[], [], []]);
+  });
+});
+
+describe("a refused name above the row of names", () => {
+  const CONTENT = ["Name,SSN", "Who,Reference", "Ann,123456789", ",1"].join(
+    "\n",
+  );
+
+  const planAt = async (rules?: ColumnRules, field: string | null = "note") => {
+    const asked = await planInParts(
+      () =>
+        readTextInParts(
+          { sourceRef: "r", sourceDigest: "d", parts: parts(CONTENT) },
+          { ...comma, headerRow: 2 },
+          TARGET,
+        ),
+      {
+        mapping: mappingOf([["id"], [field, rules]]),
+        requiredFields: ["id"],
+        revisions: { catalog: "c", policy: "p" },
+      },
+    );
+
+    if (!asked.ok) {
+      return asked;
+    }
+
+    const groups: unknown[] = [];
+
+    for await (const group of asked.value.rows()) {
+      groups.push(group);
+    }
+
+    return groups;
+  };
+
+  it("holds the column until somebody gives a reason", async () => {
+    await expect(planAt()).resolves.toEqual(WAITS);
+    await expect(planAt({ override: OVERRIDE })).resolves.toMatchObject([
+      { ok: true, value: [{ disposition: "proposed" }, {}] },
+    ]);
+  });
+
+  it("keeps the values of a column that is left out away", async () => {
+    const rows = await planAt(undefined, null);
+
+    expect(JSON.stringify(rows)).toContain("missing_value");
+    expect(JSON.stringify(rows)).not.toMatch(/123456789|"1"/u);
+  });
+});
+
+describe("a time with a zone", () => {
+  it("is planned as the written day at midnight, and needs fixing at any other time", async () => {
+    const rows = await rowsOf(
+      fileOf([
+        ["Born"],
+        ["2019-04-03T00:00:00.000Z"],
+        ["2019-04-03T23:30:00Z"],
+        ["2019-04-03 25:99"],
+      ]),
+      [["born", { dateFormat: "year_first" }]],
+    );
+
+    expect(rows[0]?.effects[0]?.date).toBe("2019-04-03");
+    expect(problemsIn(rows)).toEqual([
+      [],
+      ["date_with_zone"],
+      ["date_not_read"],
+    ]);
   });
 });
 
