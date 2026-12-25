@@ -14,7 +14,7 @@ if (isNativeCollectionWebStudioEnabled("media")) {
   mediaAdmin.components = {
     views: {
       edit: studioDocumentEditViews(
-        "/src/cms-ui/web-studio/media/document/MediaNativeEditView.tsx#MediaNativeEditView",
+        "/src/cms-ui/web-studio/media/document/MediaNativeEditViewServer.tsx#MediaNativeEditViewServer",
       ),
       list: {
         Component:
