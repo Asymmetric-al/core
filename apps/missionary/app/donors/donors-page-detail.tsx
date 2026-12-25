@@ -42,7 +42,7 @@ import {
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
 import { cn } from "@asym/ui/lib/utils";
-import { format, formatDistanceToNow } from "date-fns";
+import { format } from "date-fns";
 import {
   Mail,
   Phone,
@@ -63,7 +63,7 @@ import * as React from "react";
 import { DonorTasks } from "./donor-tasks";
 import { getTagLabel, getTagVariant } from "./donors-model";
 import { createGivingHistoryColumns } from "./donors-page-columns";
-import { parseDisplayDate } from "./donors-page-dates";
+import { giftDayDistance, parseDisplayDate } from "./donors-page-dates";
 import { DonorsPageDetailContact } from "./donors-page-detail-contact";
 import { DonorsPageDetailOverview } from "./donors-page-detail-overview";
 import { DonorsPageDetailRecurring } from "./donors-page-detail-recurring";
@@ -492,9 +492,7 @@ function DonorDetailStats({
             formatGiftDay(selectedDonor.last_gift_date) ??
             noGiftDateLabel(selectedDonor),
           extra: selectedDonor.last_gift_date
-            ? formatDistanceToNow(selectedDonor.last_gift_date, {
-                addSuffix: true,
-              })
+            ? giftDayDistance(selectedDonor.last_gift_date)
             : null,
         },
         {
