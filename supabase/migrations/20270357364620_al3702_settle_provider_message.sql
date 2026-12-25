@@ -747,6 +747,28 @@ BEGIN
 
  pi:=e.raw_payload#>>'{data,object,payment_intent}';
  IF recovery$new$),
+  -- The opening of Core's own books waits for a message until Giving holds the same gift,
+  -- amount and currency. One that differs stays on the list for a person.
+  ('private.accounting_gift_changes_unfinished(uuid,uuid)',
+   $old$            AND r.refund_id = o.told ->> 'id'
+$old$,
+   $new$            AND r.refund_id = o.told ->> 'id'
+            AND EXISTS (SELECT 1 FROM public.donations AS x
+              WHERE x.tenant_id = r.tenant_id AND x.id = r.donation_id
+                AND x.stripe_payment_intent_id = o.told ->> 'payment_intent')
+            AND pg_catalog.to_jsonb(r.amount) = o.told -> 'amount'
+            AND r.currency = o.told ->> 'currency'
+$new$),
+  ('private.accounting_gift_changes_unfinished(uuid,uuid)',
+   $old$            AND c.dispute_id = o.told ->> 'id'
+$old$,
+   $new$            AND c.dispute_id = o.told ->> 'id'
+            AND EXISTS (SELECT 1 FROM public.donations AS x
+              WHERE x.tenant_id = c.tenant_id AND x.id = c.donation_id
+                AND x.stripe_payment_intent_id = o.told ->> 'payment_intent')
+            AND pg_catalog.to_jsonb(c.amount_cents) = o.told -> 'amount'
+            AND c.currency = o.told ->> 'currency'
+$new$),
   ('private.reviewed_open_dispute_events(uuid,uuid)',
    $old$   AND e.processing_outcome->>'outcome'='needs_review' AND e.event_type LIKE 'charge.dispute.%'$old$,
    $new$   AND (e.processing_outcome->>'outcome'='needs_review' OR e.processing_outcome ? 'review_retry') AND e.event_type LIKE 'charge.dispute.%'$new$),
