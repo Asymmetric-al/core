@@ -56,7 +56,8 @@ export interface ImportedPerson {
 
 export type PersonAnswer =
   | { readonly outcome: "added"; readonly personId: string }
-  | { readonly outcome: "refused"; readonly code: PersonRefusal };
+  | { readonly outcome: "refused"; readonly code: PersonRefusal }
+  | { readonly outcome: "authority_lost" };
 
 export interface PersonValue {
   readonly field: string;

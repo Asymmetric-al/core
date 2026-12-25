@@ -137,7 +137,7 @@ function storedRow({ staged, group }: RecordedRow): Json {
 export async function readPlanJob(
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
-): Promise<JobAuthority | "replaced" | undefined> {
+): Promise<JobAuthority | "authority_lost" | "replaced" | undefined> {
   const answer = planAnswer(
     jobSchema,
     await client.rpc(
@@ -149,7 +149,7 @@ export async function readPlanJob(
     tenantId,
   );
 
-  if (answer === "replaced") {
+  if (answer === "authority_lost" || answer === "replaced") {
     return answer;
   }
 

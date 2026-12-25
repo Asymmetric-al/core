@@ -54,11 +54,13 @@ const refusedSchema = z.object({
   outcome: z.enum(["unknown_anchor", "not_found", "replaced"]),
 });
 
+const lostSchema = z.object({ outcome: z.literal("authority_lost") });
+
 export type RowOutcome =
   | { readonly row: number; readonly addedRecordId: string }
   | { readonly row: number; readonly reasonCode: string };
 
-type Unavailable = "lease_lost" | "refused";
+type Unavailable = "authority_lost" | "lease_lost" | "refused";
 
 export interface Reply {
   readonly data: Json | null;
@@ -79,6 +81,10 @@ export function answered<Answer extends { readonly tenant_id: string }>(
     }
 
     throw error;
+  }
+
+  if (lostSchema.safeParse(data).success) {
+    return "authority_lost";
   }
 
   if (refusedSchema.safeParse(data).success) {
@@ -106,6 +112,7 @@ export async function readImportJob(
   | (JobAuthority & {
       readonly profile: { readonly id: string; readonly version: string };
     })
+  | "authority_lost"
   | undefined
 > {
   const answer = answered(
@@ -116,6 +123,10 @@ export async function readImportJob(
     ),
     tenantId,
   );
+
+  if (answer === "authority_lost") {
+    return answer;
+  }
 
   if (answer === "lease_lost" || answer === "refused") {
     return undefined;
