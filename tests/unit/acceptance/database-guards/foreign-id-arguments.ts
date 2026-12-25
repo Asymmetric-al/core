@@ -610,6 +610,8 @@ const VALUES = new Map<string, Json>(
     "invite_worker.precise_location": null,
     "invite_worker.real_country": null,
     "log_care_activity.type": "check_in",
+    "missionary_giving_summary.month": TODAY,
+    "missionary_giving_summary.since": "2000-01-01",
     "missionary_posted_lines_page.after_date": "2100-01-01",
     "missionary_posted_lines_page.after_line": 1,
     "missionary_task_counts.day_end": "2100-01-01",

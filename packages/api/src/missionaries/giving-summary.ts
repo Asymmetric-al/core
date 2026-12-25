@@ -26,7 +26,7 @@ const givingSummarySchema = z.strictObject({
 export function summaryMonthParam(request: { url: string }): string | null {
   const month = new URL(request.url).searchParams.get("month");
 
-  return month !== null && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)
+  return month !== null && /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(month)
     ? `${month}-01`
     : null;
 }

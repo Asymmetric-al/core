@@ -142,17 +142,21 @@ describe("a missionary's giving added up in the database", () => {
     });
   });
 
-  it.each(["", "?months=25", "?month=2026-13", "?month=2026-1", "?month=now"])(
-    "answers gift by gift to a page that asks with %j",
-    async (query) => {
-      const answer = await metrics(query);
+  it.each([
+    "",
+    "?months=25",
+    "?month=2026-13",
+    "?month=2026-1",
+    "?month=now",
+    "?month=0000-01",
+  ])("answers gift by gift to a page that asks with %j", async (query) => {
+    const answer = await metrics(query);
 
-      expect(answer.reads).toContain("missionary_posted_gift_history");
-      expect(answer.reads).not.toContain("missionary_giving_summary");
-      expect(answer.body).toMatchObject({ donations: [] });
-      expect(answer.body).not.toHaveProperty("lastYear");
-    },
-  );
+    expect(answer.reads).toContain("missionary_posted_gift_history");
+    expect(answer.reads).not.toContain("missionary_giving_summary");
+    expect(answer.body).toMatchObject({ donations: [] });
+    expect(answer.body).not.toHaveProperty("lastYear");
+  });
 
   it("answers gift by gift to staff, whose figures come from their own reader", async () => {
     const answer = await metrics("?month=2026-11", undefined, "staff");

@@ -843,7 +843,25 @@ describe.skipIf(!ADMIN_URL)(
         await giftsAroundMonths(owner);
 
         const now = new Date();
+        const since = new Date(now);
+        since.setMonth(since.getMonth() - 25);
+        const firstDay = since.toISOString().slice(0, 10);
+
+        const ago = Number(
+          readRow(
+            (
+              await db.query("SELECT current_date - $1::date AS days", [
+                firstDay,
+              ])
+            ).rows[0],
+          ).days,
+        );
+
+        await post(side, giver, toOwner, { day: ago });
+        await post(side, giver, toOwner, { day: ago + 1 });
         const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+
+        const firstDays = new Map<Worker, string | undefined>();
 
         for (const [who, at] of [
           [owner, now],
@@ -877,6 +895,8 @@ describe.skipIf(!ADMIN_URL)(
           }));
 
           expect(every.donations.length).toBeGreaterThan(0);
+          firstDays.set(who, summary.giving.donations[0]?.gift_date);
+
           expect(perDay(summary.giving)).toEqual(perDay(every));
           expect(summary.giving.lastYear).toEqual(givingLastYear(gifts, at));
           expect(summary.reads).toEqual([
@@ -886,6 +906,8 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           expect(JSON.stringify(summary.giving)).not.toContain(giver);
         }
+
+        expect(firstDays.get(owner)).toBe(firstDay);
       }));
 
     it("refuses anyone but a missionary, and more than 250 partners", () =>
@@ -924,7 +946,27 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual([partners.refunded]);
       }));
 
-    it.each<{ file: string; functions: Record<string, string> }>([
+    async function rollBack(name: string) {
+      await db.query(
+        readFileSync(`supabase/migrations/rollback_${name}`, "utf-8")
+          .replace("\nBEGIN;\n", "\n")
+          .replace("\nCOMMIT;\n", "\n"),
+      );
+    }
+
+    it("keeps Home's readers while the giving summary stands on them", () =>
+      inTx(db, async () => {
+        await role(db, null);
+        await expect(
+          rollBack(migration("missionary_home_gifts")),
+        ).rejects.toMatchObject({ code: "2BP01" });
+      }));
+
+    it.each<{
+      file: string;
+      first?: string[];
+      functions: Record<string, string>;
+    }>([
       {
         file: migration("partners_with_gifts"),
         functions: {
@@ -933,6 +975,7 @@ describe.skipIf(!ADMIN_URL)(
       },
       {
         file: migration("missionary_home_gifts"),
+        first: [migration("missionary_giving_summary")],
         functions: {
           "private.worker_posted_gifts(uuid,uuid,date,integer)": OWNER_ONLY,
           "public.missionary_recent_gifts()": SIGNED_IN,
@@ -947,7 +990,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     ])(
       "$file adds postgres-owned readers, for signed-in callers only, and its down file removes them",
-      ({ file, functions }) =>
+      ({ file, first, functions }) =>
         inTx(db, async () => {
           await role(db, null);
 
@@ -984,14 +1027,11 @@ describe.skipIf(!ADMIN_URL)(
             { committed: true },
           ]);
 
-          const down = readFileSync(
-            `supabase/migrations/rollback_${file}`,
-            "utf-8",
-          );
+          for (const name of first ?? []) {
+            await rollBack(name);
+          }
 
-          await db.query(
-            down.replace("\nBEGIN;\n", "\n").replace("\nCOMMIT;\n", "\n"),
-          );
+          await rollBack(file);
           await expect(catalog()).resolves.toEqual([]);
           expect((await db.query(committedCheck(file))).rows).toEqual([
             { committed: false },

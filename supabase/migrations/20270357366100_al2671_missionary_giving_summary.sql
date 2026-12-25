@@ -18,7 +18,9 @@
 -- private.require_caller_missionary_worker().
 --
 -- Nothing is replaced and no row is touched. The running release does not call
--- this function. No table is locked.
+-- this function. No table is locked. The file stops, and creates nothing, while
+-- private.worker_posted_gifts is missing: the migration of missionary Home,
+-- which creates it, goes first.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the next
 -- run at CREATE FUNCTION (42723). This file has committed when this read-only
@@ -43,6 +45,15 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 SET LOCAL search_path = '';
+
+DO $guard$
+BEGIN
+  IF to_regprocedure('private.worker_posted_gifts(uuid, uuid, date, integer)') IS NULL THEN
+    RAISE EXCEPTION 'Apply the migration that creates private.worker_posted_gifts first.'
+      USING ERRCODE = '42883';
+  END IF;
+END
+$guard$;
 
 CREATE FUNCTION public.missionary_giving_summary(p_since timestamptz, p_month date)
 RETURNS jsonb
