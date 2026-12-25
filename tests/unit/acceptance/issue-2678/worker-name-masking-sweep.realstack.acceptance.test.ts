@@ -840,6 +840,8 @@ const SERVES_NO_WORKER_NAME = {
     "gift and donor ids, dates and amounts; no name of anyone",
   "private.worker_posted_gifts(uuid,uuid,date,integer)":
     "gift and donor ids, dates and amounts; only its owner runs it",
+  "public.missionary_giving_summary(timestamp with time zone,date)":
+    "counts, dates and amounts; no name or id of anyone",
   "public.missionary_monthly_support(uuid[])":
     "counts, amounts and donor ids; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":

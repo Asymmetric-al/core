@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { givingSummaryAnswer, summaryMonthParam } from "./giving-summary";
 import {
   commonMoneyCurrency,
   knownCurrency,
@@ -630,6 +631,21 @@ async function giftHistoryAnswer(
   const months = historyMonthsParam(request);
   const windowStart = new Date();
   windowStart.setMonth(windowStart.getMonth() - months);
+
+  const summaryMonth = useStaffReader ? null : summaryMonthParam(request);
+
+  if (summaryMonth) {
+    const summary = await sessionClient.rpc("missionary_giving_summary", {
+      p_since: windowStart.toISOString(),
+      p_month: summaryMonth,
+    });
+
+    if (summary.error) {
+      throwReadFailure(summary.error);
+    }
+
+    return NextResponse.json(givingSummaryAnswer(summary.data));
+  }
 
   const { data, error } = await readMissionaryGiftHistory(
     sessionClient,
