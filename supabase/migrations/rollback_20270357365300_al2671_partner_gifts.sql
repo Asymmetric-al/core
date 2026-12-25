@@ -1,4 +1,4 @@
--- Rollback of 20270357368100_al2671_partner_gifts.sql: drops the reader it added.
+-- Rollback of 20270357365300_al2671_partner_gifts.sql: drops the reader it added.
 --
 -- Run it as the migrating postgres role after the release that calls
 -- public.missionary_partner_gifts is no longer serving. That release shows an

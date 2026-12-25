@@ -150,7 +150,13 @@ describe.skipIf(!ADMIN_URL)(
       side: Side,
       donor: string,
       worker: string,
-      over: { amount: number; refunded?: number; status?: string },
+      over: {
+        amount: number;
+        refunded?: number;
+        status?: string;
+        currency?: string;
+        id?: string;
+      },
     ) {
       await role(db, null);
 
@@ -158,9 +164,9 @@ describe.skipIf(!ADMIN_URL)(
         (
           await db.query(
             `INSERT INTO public.donations
-               (tenant_id, donor_id, missionary_id, amount, refund_amount, currency, status,
+               (tenant_id, donor_id, missionary_id, amount, refund_amount, status, currency, id,
                 intake_format, gift_date, is_recurring)
-             VALUES ($1, $2, $3, $4, $5, 'usd', $6, 'legacy_header', '2025-04-01', true) RETURNING id`,
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'legacy_header', '2025-04-01', true) RETURNING id`,
             [
               side.tenant,
               donor,
@@ -168,6 +174,8 @@ describe.skipIf(!ADMIN_URL)(
               over.amount,
               over.refunded ?? 0,
               over.status ?? "completed",
+              over.currency ?? "usd",
+              over.id ?? randomUUID(),
             ],
           )
         ).rows[0],
@@ -282,6 +290,40 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it("keeps a gift's own currency, whether it is monthly, and any id the database can hold", () =>
+      inTx(db, async () => {
+        const { A, admin, owner } = await world();
+        const giver = await partnerOf(owner);
+        const seeded = `81000000-0000-0000-0001-${randomUUID().slice(-12)}`;
+        const lines: Line[] = [{ amount: 4000, missionary: owner.worker }];
+        const monthly = await kit.stage(A, admin, { giver, lines });
+        await role(db, null);
+        await db.query(
+          "UPDATE public.donations SET is_recurring = true WHERE id = $1",
+          [monthly.donation],
+        );
+        await kit.approve(monthly);
+        await olderGift(A, giver.id, owner.worker, {
+          amount: 3300,
+          currency: "eur",
+          id: seeded,
+        });
+
+        await expect(
+          giftsOf(owner, giver.id).then((gifts) =>
+            gifts.map((gift) => [
+              gift.amount_cents,
+              gift.currency,
+              gift.is_recurring,
+              gift.gift_id === seeded,
+            ]),
+          ),
+        ).resolves.toEqual([
+          [4000, "usd", true, false],
+          [3300, "eur", true, true],
+        ]);
+      }));
+
     it("reads older gifts by the rules of the workspace's own reader, and only this partner's, newest first", () =>
       inTx(db, async () => {
         const { A, owner, other } = await world();
@@ -370,7 +412,9 @@ describe.skipIf(!ADMIN_URL)(
           );
 
         const before = await readings();
-        await expect(cents(owner, giver.id)).resolves.toHaveLength(250);
+        const newest = await giftsOf(owner, giver.id);
+        expect(newest).toHaveLength(250);
+        expect(newest.at(-1)?.gift_date).toBe("2020-02-24");
         await role(db, null);
         const taken = (await readings()) - before;
         expect(taken).toBeGreaterThan(0);
@@ -429,9 +473,9 @@ describe.skipIf(!ADMIN_URL)(
           `WITH gift AS (
              INSERT INTO public.posted_gifts(tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,
                amount,currency,gift_date,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode,is_anonymous)
-             SELECT $1,gen_random_uuid()::text,'manual',$2,$3,1000+n,'usd',DATE '2026-01-01'+n,
+             SELECT $1,gen_random_uuid()::text,'manual',$2,$3,1000+n,'usd',DATE '2025-12-01'+n,
                'issuer_tax_id_missing','issuer_tax_id_missing','human',false
-               FROM pg_catalog.generate_series(1,250) AS n
+               FROM pg_catalog.generate_series(1,260) AS n
              RETURNING id,amount)
            INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,missionary_id,amount)
            SELECT $1,gift.id,$3,'usd',1,$4,gift.amount FROM gift`,
@@ -440,8 +484,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const all = await cents(owner, giver.id);
         expect(all).toHaveLength(250);
-        expect(all[0]).toBe(1250);
-        expect(all).not.toContain(700);
+        expect(all[0]).toBe(1260);
+        expect(all.at(-1)).toBe(1011);
       }));
 
     it("refuses staff, keeps the new function to signed-in callers, and the down file removes it", () =>

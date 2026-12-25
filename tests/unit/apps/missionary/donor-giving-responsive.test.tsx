@@ -45,7 +45,7 @@ const GIFTS = [
   ["2026-03-11", "usd", 12_550, true],
   ["2026-02-05", "usd", 7500, false],
 ].map(([gift_date, currency, amount_cents, is_recurring], index) => ({
-  gift_id: `00000000-0000-4000-8000-00000000000${index}`,
+  gift_id: `81000000-0000-0000-0001-00000000000${index}`,
   gift_date,
   currency,
   amount_cents,
@@ -141,7 +141,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function selectPartner(rows: Donor[]) {
+async function selectPartner(rows: Donor[], triesAgain = false) {
   const client = servePartners("giving-fixture-missionary", rows, (path) => {
     fixture.asked.push(path);
 
@@ -150,7 +150,11 @@ async function selectPartner(rows: Donor[]) {
 
   const key = ["missionary", "partner-gifts"];
   const defaults = client.getQueryDefaults(key);
-  client.setQueryDefaults(key, { ...defaults, retry: false });
+
+  if (!triesAgain) {
+    client.setQueryDefaults(key, { ...defaults, retry: false });
+  }
+
   onTestFinished(() => client.setQueryDefaults(key, defaults));
 
   await act(async () => {
@@ -287,9 +291,9 @@ test("names the partner's gift table instead of leaving a generic label", async 
   expect(giving.queryByRole("region", { name: "Data table" })).toBeNull();
 });
 
-async function openGiving(rows: Donor[]) {
+async function openGiving(rows: Donor[], triesAgain = false) {
   vi.stubGlobal("innerWidth", 1440);
-  await selectPartner(rows);
+  await selectPartner(rows, triesAgain);
   fireEvent.click(screen.getByRole("tab", { name: "Giving" }));
 
   return within(screen.getByRole("tabpanel", { name: "Giving" }));
@@ -316,6 +320,30 @@ test("a failed read is not shown as no gifts, and can be tried again", async () 
   fixture.gifts = () => Response.json({ gifts: GIFTS });
   fireEvent.click(giving.getByRole("button", { name: "Retry" }));
   await expect(giving.findByText("$125.50")).resolves.toBeTruthy();
+});
+
+test("a refusal is not asked again and reads as a refusal", async () => {
+  fixture.gifts = () =>
+    Response.json(
+      { error: "Forbidden: requires a missionary membership" },
+      { status: 403 },
+    );
+  const giving = await openGiving(fixture.rows, true);
+  const alert = await giving.findByRole("alert");
+
+  expect(alert.textContent).toContain(
+    "You don’t have access to this partner’s gifts.",
+  );
+  expect(alert.textContent).not.toMatch(/Forbidden|Could not load/u);
+  expect(giving.queryByText(/No gifts/u)).toBeNull();
+  expect(fixture.asked.filter((path) => path === GIFTS_PATH)).toHaveLength(1);
+});
+
+test("names the wait while a partner's gifts load", async () => {
+  fixture.gifts = () => new Promise<Response>(() => {});
+  const giving = await openGiving(fixture.rows);
+
+  expect(giving.getByRole("status", { name: "Loading gifts" })).toBeTruthy();
 });
 
 test("says when only the newest gifts are listed", async () => {

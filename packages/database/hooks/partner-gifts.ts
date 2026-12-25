@@ -6,8 +6,22 @@ import { z } from "zod";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { PartnerGift } from "../partner-gift";
+import { readRouteRefusal } from "../worker-record-state";
 
 const giftsAnswer = z.object({ gifts: z.array(PartnerGift) });
+
+const LOAD_FAILED = "Could not load gifts.";
+const NO_ACCESS = "You don’t have access to this partner’s gifts.";
+
+async function giftsFailure(response: Response) {
+  const { error, code } = await readRouteRefusal(response, LOAD_FAILED);
+  const refusal = response.status === 403 ? NO_ACCESS : error;
+
+  return Object.assign(
+    new Error(response.status >= 500 ? LOAD_FAILED : refusal),
+    { status: response.status, code },
+  );
+}
 
 async function loadPartnerGifts(donorId: string) {
   const response = await ownApiFetch(
@@ -15,7 +29,7 @@ async function loadPartnerGifts(donorId: string) {
   );
 
   if (!response.ok) {
-    throw new Error("Could not load gifts.");
+    throw await giftsFailure(response);
   }
 
   const answer = giftsAnswer.safeParse(await response.json());

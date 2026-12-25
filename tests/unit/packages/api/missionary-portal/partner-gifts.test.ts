@@ -43,7 +43,7 @@ const GIFT_FACTS = [
 ];
 
 const GIFT = {
-  gift_id: "00000000-0000-4000-8000-0000000000e1",
+  gift_id: "81000000-0000-0000-0001-000000000001",
   gift_date: "2027-03-31",
   currency: "usd",
   amount_cents: 2500,
@@ -126,7 +126,7 @@ describe("one partner's gifts for the Giving tab", () => {
   });
 
   it.each(GIFT_FACTS)(
-    "lists no gift when the organization hides %s from missionaries",
+    "lists no gift when %s is hidden from missionaries",
     async (hidden) => {
       const answer = await ask({ data: [GIFT] }, { hidden }).response;
 

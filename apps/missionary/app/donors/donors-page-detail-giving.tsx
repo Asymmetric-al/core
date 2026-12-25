@@ -104,7 +104,11 @@ function PartnerGifts({ donor }: { donor: Donor }) {
   const gifts = usePartnerGifts(donor.id);
 
   if (gifts.isPending) {
-    return <Skeleton className="h-32 w-full" />;
+    return (
+      <div role="status" aria-busy="true" aria-label="Loading gifts">
+        <Skeleton className="h-32 w-full" />
+      </div>
+    );
   }
 
   if (gifts.isError) {

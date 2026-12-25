@@ -3,7 +3,7 @@ import { z } from "zod";
 export const PARTNER_GIFT_LIMIT = 250;
 
 export const PartnerGift = z.object({
-  gift_id: z.uuid(),
+  gift_id: z.guid(),
   gift_date: z.iso.date(),
   currency: z.string().nullable(),
   amount_cents: z.int().positive(),
