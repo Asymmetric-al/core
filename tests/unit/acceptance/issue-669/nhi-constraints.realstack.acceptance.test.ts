@@ -370,5 +370,23 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).resolves.toEqual({ moved: true });
       }));
+
+    it("moves updated_at by a microsecond when it lies in the future", () =>
+      inTx(db, async () => {
+        const { owner } = await organization(db);
+
+        const account = await accountOf(db, owner, {
+          updated_at: "2100-01-01T00:00:00Z",
+        });
+
+        await expect(
+          one(
+            db,
+            `UPDATE authz.service_accounts SET credential_epoch = 1 WHERE id = $1
+             RETURNING updated_at = '2100-01-01T00:00:00.000001Z' AS moved`,
+            [account],
+          ),
+        ).resolves.toEqual({ moved: true });
+      }));
   },
 );

@@ -22,6 +22,7 @@ import {
   agentAudits,
   agentRow,
   asStaleCaller,
+  changeRole,
   grantRows,
   inDays,
   insertLiveAgents,
@@ -280,6 +281,14 @@ describe.skipIf(!ADMIN_URL)(
           "Books\u200B",
           "\u202EskooB",
           "\uFEFFBooks",
+          "Bo\u200Eoks",
+          "Bo\u2060oks",
+          "Bo\u2066oks",
+          "Bo\u061Coks",
+          "\u00AD",
+          "\u2800",
+          "\u3164",
+          "\uFE0F\u200D",
         ].map(
           (name) =>
             [
@@ -303,7 +312,15 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const { anna } = await administrators(db);
 
-          for (const name of ["é".repeat(120), "کتاب‌ها", "帳簿 📚"]) {
+          for (const name of [
+            "é".repeat(120),
+            "کتاب‌ها",
+            "帳簿 📚",
+            "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645",
+            "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}",
+            "\u845B\u{E0100}\u57CE",
+            "\u182D\u180B",
+          ]) {
             await expect(made(db, anna, { name })).resolves.toMatchObject({
               name,
             });
@@ -355,17 +372,18 @@ describe.skipIf(!ADMIN_URL)(
           const { anna, ben } = await administrators(db);
           const elsewhere = await administrators(db);
           const foreign = await made(db, elsewhere.anna);
-          const own = await made(db, anna, { expiresAt: inDays(5) });
+          const expiresAt = inDays(5);
+          const own = await made(db, anna, { expiresAt });
 
           const stopped = await made(db, anna, { name: "Old" });
           outcomeOf(await stopAgent(db, anna, stopped.id));
 
           const tries = [
             [anna, { id: foreign.id, name: "New" }],
-            [anna, { id: own.id, name: "Other name", expiresAt: null }],
+            [anna, { id: own.id, name: "Other name", expiresAt }],
             [anna, { id: own.id, capabilities: [] }],
             [anna, { id: own.id, expiresAt: inDays(6) }],
-            [ben, { id: own.id }],
+            [ben, { id: own.id, expiresAt }],
             [anna, { id: stopped.id, name: "Old" }],
           ] as const;
 
@@ -380,7 +398,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }));
 
-      it("never lets two live agents of an organization share a name, whatever its case or form", () =>
+      it("never lets two live agents of an organization share a name, whatever its case, form, spacing or invisible characters", () =>
         inTx(db, async () => {
           const { anna, ben } = await administrators(db);
           const first = await made(db, anna, { name: "Café Books" });
@@ -389,6 +407,10 @@ describe.skipIf(!ADMIN_URL)(
             "Café Books",
             "CAFÉ BOOKS",
             "Cafe\u0301 books ",
+            "Café  Books",
+            "Café\u00A0Books",
+            "Café Books\u200D",
+            "Ca\u00ADfé Books",
           ]) {
             await expect(makeAgent(db, ben, { name })).resolves.toMatchObject({
               ok: false,
@@ -409,7 +431,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             attempt(
               db,
-              "INSERT INTO authz.service_accounts (tenant_id, owner_membership_id, display_name) VALUES ($1, $2, 'CAFÉ books')",
+              "INSERT INTO authz.service_accounts (tenant_id, owner_membership_id, display_name) VALUES ($1, $2, U&'CAF\\00C9\\00A0 books\\200D')",
               [anna.tenant, anna.assignment],
             ),
           ).resolves.toMatchObject({
@@ -535,6 +557,8 @@ describe.skipIf(!ADMIN_URL)(
             ).resolves.toMatchObject({
               ok: false,
               code: "42501",
+              message:
+                "Only the person who made this agent, in the role they made it with, can change its rights",
               hint: "AGENT_NOT_YOURS",
             });
           }
@@ -685,6 +709,20 @@ describe.skipIf(!ADMIN_URL)(
           await expect(agentRow(db, agent.id)).resolves.toEqual(LIVE);
         }));
 
+      it("is refused to someone who was an administrator and no longer is", () =>
+        inTx(db, async () => {
+          const { anna, ben } = await administrators(db);
+          const agent = await made(db, anna);
+          await changeRole(db, anna, ben.assignment, {
+            staffRole: "finance",
+            isAdmin: false,
+          });
+          await expect(stopAgent(db, ben, agent.id)).resolves.toMatchObject(
+            NOT_HELD_COMMAND,
+          );
+          await expect(agentRow(db, agent.id)).resolves.toEqual(LIVE);
+        }));
+
       it("is final, also for the tables' owner", () =>
         inTx(db, async () => {
           const { anna, tenant } = await administrators(db);
@@ -798,6 +836,11 @@ describe.skipIf(!ADMIN_URL)(
           const own = await page(db, anna);
           expect(own.agents.map(({ is_own }) => is_own)).toEqual([true, true]);
           await expect(agentAudits(db, tenant)).resolves.toHaveLength(3);
+
+          await made(db, ben, { name: "Ben's" });
+          expect((await page(db, anna)).agents).toContainEqual(
+            expect.objectContaining({ is_own: false, owner_name: null }),
+          );
         }));
 
       it("says which right the owner no longer holds, and which one agents may no longer have", () =>

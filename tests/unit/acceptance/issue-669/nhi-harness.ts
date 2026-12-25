@@ -99,6 +99,7 @@ export type AccountValues = {
   stop_cause?: string | null;
   credential_epoch?: number;
   sender_constraint?: string | null;
+  updated_at?: string;
 };
 
 export type GrantValues = {

@@ -20,6 +20,7 @@ import {
   pidOf,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Attempt } from "../issue-2681/wp8a-rest2a-harness";
+import { attempt } from "../issue-2681/wp8a-rest1-harness";
 import { endAssignment } from "../issue-3581/assignment-legal-entities-harness";
 import {
   LENDABLE,
@@ -27,6 +28,7 @@ import {
   administrators,
   agentRow,
   changeRole,
+  grantRows,
   insertLiveAgents,
   made,
   makeAgent,
@@ -210,6 +212,13 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    const withdraw: (agent: { id: string; version: string }) => Work<Attempt> =
+      (agent) => (db) =>
+        setRights(db, world().anna, agent.id, {
+          capabilities: [],
+          version: agent.version,
+        });
+
     describe("with an agent of Anna's", () => {
       const start = async () => await committed((db) => made(db, world().anna));
 
@@ -271,15 +280,6 @@ describe.skipIf(!ADMIN_URL)(
           owner: world().anna.assignment,
           epoch: 0,
           capability: LENDABLE,
-        });
-
-      const withdraw: (agent: {
-        id: string;
-        version: string;
-      }) => Work<Attempt> = (agent) => (db) =>
-        setRights(db, world().anna, agent.id, {
-          capabilities: [],
-          version: agent.version,
         });
 
       it("the agent's work and then a stop: the stop waits for the work", async () => {
@@ -488,6 +488,68 @@ describe.skipIf(!ADMIN_URL)(
 
       return "demoted";
     };
+
+    it.each<
+      [string, (agent: { id: string; version: string }) => Work<Attempt>]
+    >([
+      ["make_agent", () => (db) => makeAgent(db, world().anna)],
+      ["set_agent_rights", withdraw],
+      ["stop_agent", (agent) => (db) => stopAgent(db, world().anna, agent.id)],
+    ])(
+      "%s waits for the agents' work before it holds any row",
+      async (_, command) => {
+        const { anna, tenant } = world();
+
+        const agent = await committed((db) =>
+          made(db, anna, { name: "Already here" }),
+        );
+
+        await left.query("SELECT private.share_agent_work($1)", [tenant]);
+        const pid = await pidOf(right);
+        const waiting = command(agent)(right);
+        await expect(blockedBy(admin, pid)).resolves.toBe(true);
+
+        await admin.query("BEGIN");
+
+        for (const [table, id] of [
+          ["public.tenants", tenant],
+          ["authz.memberships", anna.assignment],
+        ]) {
+          await expect(
+            attempt(
+              admin,
+              `SELECT id FROM ${table} WHERE id = $1 FOR NO KEY UPDATE NOWAIT`,
+              [id],
+            ),
+          ).resolves.toMatchObject({ ok: true, rows: [{ id }] });
+        }
+
+        await admin.query("ROLLBACK");
+        await left.query("COMMIT");
+        await expect(waiting).resolves.toMatchObject(OK);
+      },
+    );
+
+    it("refuses a stop by someone who loses the right while the stop waits", async () => {
+      const { anna, ben } = world();
+      const { id } = await committed((db) => made(db, ben));
+      const [, answer] = await inOrder(demote, (db) => stopAgent(db, anna, id));
+      expect(answer).toMatchObject(NOT_LIVE);
+      await expect(agentRow(admin, id)).resolves.toEqual(LIVE);
+    });
+
+    it("refuses new rights when the organization is suspended while they wait", async () => {
+      const { anna, tenant } = world();
+      const agent = await committed((db) => made(db, anna));
+
+      const [, answer] = await inOrder(
+        (db) => setStatusAsOperator(db, world(), tenant, "suspended"),
+        withdraw(agent),
+      );
+
+      expect(answer).toMatchObject(NOT_LIVE);
+      await expect(grantRows(admin, agent.id)).resolves.toHaveLength(1);
+    });
 
     describe("a stop beside revoke_membership of the owner", () => {
       const stop: (agent: string) => Work<Attempt> = (agent) => (db) =>
