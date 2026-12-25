@@ -6,8 +6,11 @@
 -- plain English letters, and one that allows every accented form of a Latin
 -- letter, for all other values. authz.search_matches compares one value with
 -- them. Both bring their text into the composed form (NFC) first, so a name is
--- found however its letters were stored or typed. Text of only Latin letters and
--- common punctuation is always in that form, so long notes skip that check.
+-- found however its letters were stored or typed. That costs time in long notes,
+-- so it is skipped where it changes nothing: in text of only composed Latin,
+-- Cyrillic, Hindi, Chinese or Korean letters, common punctuation and emoji, no
+-- character joins its neighbour or changes places with it. Text with separate
+-- accents skips only the check and is composed at once.
 -- Letters of other scripts are never dropped or made equal; only the two small
 -- forms of the Greek sigma count as one letter, which they are.
 --
@@ -102,8 +105,9 @@ AS $$
   SELECT CASE
            WHEN pg_catalog.octet_length(p_value) = pg_catalog.char_length(p_value)
              THEN pg_catalog.lower(p_value COLLATE "C") LIKE p_plain
-           WHEN p_value COLLATE pg_catalog.pg_c_utf8 !~ '[^\u0001-\u02ff\u2010-\u2027]'
-             OR pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8) IS NFC NORMALIZED
+           WHEN p_value COLLATE pg_catalog.pg_c_utf8 !~ '[^\u0001-\u02ff\u0400-\u0482\u048a-\u052f\u0904-\u093b\u093d-\u0950\u0955-\u0957\u0960-\u097f\u1ea0-\u1ef9\u2010-\u2027\u20a0-\u20bf\u4e00-\u9fff\uac00-\ud7a3\U0001f300-\U0001faff]'
+             OR p_value COLLATE pg_catalog.pg_c_utf8 !~ '[\u0300-\u036f\u093c\u1100-\u11ff]'
+            AND pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8) IS NFC NORMALIZED
              THEN pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8) ~ p_pattern
            ELSE normalize(pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8), NFC) ~ p_pattern
          END

@@ -472,6 +472,29 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("finds a text typed as it is stored when two marks stand in either order", async () => {
+      const texts = Array.from({ length: 0x10_ff_ff }, (_, i) => i + 1)
+        .filter((code) => code < 0xd8_00 || code > 0xdf_ff)
+        .map((code) => String.fromCodePoint(code))
+        .filter((letter) => /\p{M}/u.test(letter))
+        .flatMap((mark) => [
+          `\u0915${mark}\u094D\u0916`,
+          `\u0915\u094D${mark}\u0916`,
+        ]);
+
+      const { rows: lost } = await db.query(
+        `select t.value
+           from unnest($1::text[]) as t (value)
+          cross join lateral authz.search_term(t.value) as s
+          where unicode_assigned(t.value)
+            and not authz.search_matches(t.value, s.plain, s.pattern)`,
+        [texts],
+      );
+
+      expect(texts.length).toBeGreaterThan(4000);
+      expect(lost).toEqual([]);
+    });
+
     it("folds every character of Unicode as the application does, and finds it in every form", async () => {
       const { rows } = await db.query(
         `select t.typed, s.plain
