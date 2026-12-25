@@ -1123,6 +1123,15 @@ describe("rule 1: the headings of a file are judged together", () => {
     },
   );
 
+  it("takes time in step with the number of headings", () => {
+    const blank = Array.from({ length: 16_384 }, () => "");
+    const started = process.cpuUsage();
+
+    expect(refusedColumns(blank, [blank]).every((found) => !found)).toBe(true);
+    expect(refusedColumns(blank, [["SSN"]]).at(-1)?.kind).toBe("ssn");
+    expect(process.cpuUsage(started).user / 1000).toBeLessThan(4000);
+  });
+
   it("takes no name from a long text above", () => {
     const text = `Bring your passport. ${"We leave early. ".repeat(40)}`;
 
@@ -1234,7 +1243,7 @@ describe("the version of the rules", () => {
     ).toEqual({
       version: "1",
       digest:
-        "6becdd24bc44c879d8cec8c820cc0f30936289eba7514f2646abd1ca3a48dcb9",
+        "b593b84865d3d636e35785d3590ed1405a7fcea433fdea587ac82c9126301029",
     });
   });
 });

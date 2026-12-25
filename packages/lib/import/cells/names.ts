@@ -81,6 +81,17 @@ export function refusedColumns(
 
   const around = [...names, ...rows.flatMap(({ headings }) => headings)];
 
+  const firstIn = (
+    headings: readonly Heading[],
+    bare: NonNullable<Heading["bare"]>,
+  ) => headings.map(GIVES[bare]).find((kind) => kind !== undefined);
+
+  const nearest = {
+    account: firstIn(around, "account"),
+    card_code: firstIn(around, "card_code"),
+    other: firstIn(around, "other"),
+  };
+
   return names.map(({ kind, bare }, index) => {
     if (kind !== undefined) {
       return { kind, because: "name" };
@@ -95,17 +106,10 @@ export function refusedColumns(
     }
 
     const isLong = digitsIn(header[index] ?? "") >= LONG_NUMBER;
-    const gives = GIVES[bare ?? "other"];
 
-    const nearest = [
-      ...rows.flatMap(({ headings }) => headings[index] ?? []),
-      ...around,
-    ];
-
-    const found =
-      bare !== undefined || isLong
-        ? nearest.map(gives).find((given) => given !== undefined)
-        : undefined;
+    const taken = bare ?? (isLong ? "other" : undefined);
+    const own = rows.flatMap(({ headings }) => headings[index] ?? []);
+    const found = taken && (firstIn(own, taken) ?? nearest[taken]);
 
     return found && { kind: found, because: "around" };
   });
