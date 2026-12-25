@@ -312,6 +312,10 @@ describe("admin support service tenant isolation", () => {
             ),
           );
         }
+
+        if (column === "id" && value.startsWith("gt.")) {
+          filters.push((row) => row.id > value.slice(3));
+        }
       }
 
       const expression = searchParams.get("or");
