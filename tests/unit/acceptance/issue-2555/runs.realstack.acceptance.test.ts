@@ -22,6 +22,7 @@ import {
   startCheck,
   target,
   toColumns,
+  toReview,
   turnOn,
 } from "../issue-2557/harness";
 import { peopleFile } from "../issue-2557/job-scenarios";
@@ -31,6 +32,7 @@ import {
   answersOf,
   countOf,
   editing,
+  findingsOf,
   finishedImport,
   logOf,
   requestSweeps,
@@ -487,6 +489,53 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
       },
     );
 
+    it("tells Asym about a later table that holds on to the draft, each night", async () => {
+      const found = await setup();
+      const { world, sweeps } = found;
+      const [draft] = await drafts(found, [15]);
+      await sweeps.startDeleting("import_draft");
+      await db.query(
+        `create table public.acc2555_child (
+           tenant_id uuid, environment text, import_id uuid,
+           foreign key (tenant_id, environment, import_id) references ${T("imports")} (tenant_id, environment, id))`,
+      );
+      await db.query(
+        `insert into public.acc2555_child select tenant_id, environment, id from ${T("imports")} where id = $1`,
+        [draft?.id],
+      );
+
+      for (const night of [1, 2]) {
+        await sweeps.sweep();
+        expect(sweeps.telemetry.ports.captureError).toHaveBeenCalledTimes(
+          night,
+        );
+        expect((await runsOf(db, world.A)).at(-1)).toMatchObject({
+          state: "finished",
+          deleted_count: 0,
+          failed_count: 1,
+        });
+        await sweeps.nextDay();
+      }
+    });
+
+    it("tells Asym about a first page that is refused, which leaves no run behind", async () => {
+      const { world, sweeps } = await setup();
+      await finishedImport(world);
+      await db.query(
+        `revoke select on ${T("sweep_findings")} from tenant_guard`,
+      );
+      await sweeps.request();
+      const [event] = sweeps.eventsOf(world.A);
+
+      if (event === undefined) {
+        throw new Error("No sweep was asked for");
+      }
+
+      await expect(sweeps.run(event)).rejects.toThrow("unexpected_failure");
+      await expect(runsOf(db, world.A)).resolves.toEqual([]);
+      expect(sweeps.telemetry.ports.captureError).toHaveBeenCalledOnce();
+    });
+
     it("is not counted when a pause came first", async () => {
       const { world, sweeps } = await setup();
       const { id } = await finishedImport(world);
@@ -623,6 +672,206 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
     expect(cases).toBeGreaterThan(20);
     expect(late).toBeGreaterThan(20);
   }, 180_000);
+
+  const inPagesOf = ({ sweeps }: Found, size: number) => {
+    const { rpc } = sweeps.work;
+
+    Object.assign(sweeps.work, {
+      rpc: async (name: string, args: Parameters<typeof rpc>[1]) =>
+        await rpc(
+          name,
+          "p_chunk_size" in args ? { ...args, p_chunk_size: size } : args,
+        ),
+    });
+  };
+
+  it("proves nothing for rules that changed while the run was under way", async () => {
+    const found = await setup();
+    const { world, sweeps } = found;
+    await finishedImport(world);
+    await drafts(found, [1]);
+    inPagesOf(found, 1);
+    let pages = 0;
+    sweeps.beforeCalls(async (name) => {
+      if (name === "report_import_sweep_page") {
+        pages += 1;
+
+        if (pages === 2) {
+          await db.query(
+            "create or replace function private.imports_deletion_rule_version() returns integer language sql immutable set search_path = '' as 'select 2'",
+          );
+        }
+      }
+    });
+    await sweeps.sweep();
+
+    expect(pages).toBeGreaterThan(1);
+    await expect(runsOf(db, world.A)).resolves.toMatchObject([
+      { state: "finished", seen_count: 2 },
+    ]);
+
+    for (const target_ of ["run_staging", "import_draft"]) {
+      expect((await sweeps.settings()).get(target_)).toMatchObject({
+        reported: false,
+      });
+      await expect(sweeps.set(target_, "deleting")).resolves.toEqual({
+        outcome: "refused",
+        code: "report_only_run_needed",
+      });
+    }
+  });
+
+  it("logs the size of what it deletes now, not of an earlier start on it", async () => {
+    const found = await setup();
+    const { world, sweeps } = found;
+    const { id } = await toReview(stage(world), peopleFile(4), 1);
+    await age(db, id, 15);
+    await sweeps.startDeleting("run_staging", "import_draft");
+    const { rpc } = sweeps.work;
+    let halfway = true;
+
+    Object.assign(sweeps.work, {
+      rpc: async (name: string, args: Parameters<typeof rpc>[1]) => {
+        if (name !== "delete_import_sweep_artifact" || !halfway) {
+          return await rpc(name, args);
+        }
+
+        const answer = await rpc(name, { ...args, p_piece: 2 });
+        await sweeps.set("sweep", "paused");
+        halfway = false;
+
+        return answer;
+      },
+    });
+    await sweeps.sweep();
+    await expect(answersOf(db, id)).resolves.toContain("partly_deleted");
+
+    await sweeps.set("sweep", "running");
+    await age(db, id, -15);
+    await sweeps.nextDay();
+    await sweeps.sweep();
+    expect((await answersOf(db, id)).at(-1)).toBe("no_longer_due");
+
+    await age(db, id, 15);
+
+    const { rows } = await db.query(
+      "select tenant_guard.sweep_artifact_size($1, 'imports', $2)::int as size_bytes",
+      [world.A, id],
+    );
+
+    await sweeps.nextDay();
+    await sweeps.sweep();
+
+    await expect(logOf(db, id)).resolves.toMatchObject(rows);
+    expect(
+      (await findingsOf(db, id)).find(
+        ({ answer }) => answer === "partly_deleted",
+      )?.size_bytes,
+    ).toBeGreaterThan(
+      z.array(z.object({ size_bytes: z.number() })).parse(rows)[0]
+        ?.size_bytes ?? 0,
+    );
+  });
+
+  describe("with more sources", () => {
+    const addSources = async () => {
+      await db.query(`
+        create or replace function public.import_sweep_cadences()
+        returns table (cadence text, lasts interval) language sql immutable set search_path = ''
+        as $$ values ('daily', interval '1 day'), ('hourly', interval '1 hour') $$;
+
+        create or replace function tenant_guard.sweep_sources()
+        returns table (source text, place integer, cadence text,
+                       classes public.imports_migration_retention_class[], tables text[])
+        language sql immutable set search_path = ''
+        as $$ select s.source, s.place, s.cadence,
+                     array['import_draft', 'run_staging']::public.imports_migration_retention_class[], array[]::text[]
+                from (values ('imports', 1, 'daily'), ('second', 2, 'daily'), ('hourly', 3, 'hourly'))
+                  as s (source, place, cadence) $$;
+
+        alter function tenant_guard.list_sweep_artifacts(uuid, text, uuid, integer, uuid)
+          rename to acc2555_list;
+        create function tenant_guard.list_sweep_artifacts(
+          p_tenant_id uuid, p_source text, p_after uuid, p_limit integer, p_only uuid)
+        returns table (artifact_id uuid, artifact_class public.imports_migration_retention_class,
+                       needed_classes text[], due_at timestamptz, kept_because text)
+        language sql volatile set search_path = ''
+        as $$ select * from tenant_guard.acc2555_list(p_tenant_id, 'imports', p_after, p_limit, p_only) $$;
+        grant execute on function tenant_guard.list_sweep_artifacts(uuid, text, uuid, integer, uuid) to tenant_guard;
+      `);
+    };
+
+    const cadenceOf = (event: SentEvent) =>
+      z
+        .object({ id: z.string() })
+        .parse(event.data.subject)
+        .id.split(":")
+        .at(0);
+
+    it("starts each source at its first artifact", async () => {
+      const found = await setup();
+      const { world, sweeps } = found;
+      await drafts(found, [1, 1, 1]);
+      await addSources();
+      inPagesOf(found, 2);
+      await sweeps.sweep();
+
+      const { rows } = await db.query(
+        `select sweep_cadence, seen_count from ${T("sweep_runs")} where tenant_id = $1 order by 1`,
+        [world.A],
+      );
+
+      expect(rows).toEqual([
+        { sweep_cadence: "daily", seen_count: 6 },
+        { sweep_cadence: "hourly", seen_count: 3 },
+      ]);
+    });
+
+    it("asks for a cadence while the sweep of another one is open", async () => {
+      const { world, sweeps } = await setup();
+      await sweeps.request();
+      expect(sweeps.eventsOf(world.A).map(cadenceOf)).toEqual(["daily"]);
+      await addSources();
+      await sweeps.request();
+      expect(sweeps.eventsOf(world.A).map(cadenceOf)).toEqual(["hourly"]);
+    });
+
+    it("abandons no open run of another cadence", async () => {
+      const found = await setup();
+      const { world, sweeps } = found;
+      await addSources();
+      await sweeps.request();
+
+      const hourly = sweeps
+        .eventsOf(world.A)
+        .find((event) => cadenceOf(event) === "hourly");
+
+      await sweeps.work.rpc(
+        "report_import_sweep_page",
+        await anchored(found, z.string().parse(hourly?.data.dispatchRequestId)),
+      );
+      await sweeps.nextDay();
+      await sweeps.request();
+
+      const daily = sweeps
+        .eventsOf(world.A)
+        .find((event) => cadenceOf(event) === "daily");
+
+      if (daily === undefined) {
+        throw new Error("No daily sweep was asked for");
+      }
+
+      await sweeps.run(daily);
+
+      const { rows } = await db.query(
+        `select state from ${T("sweep_runs")} where tenant_id = $1 and sweep_cadence = 'hourly'`,
+        [world.A],
+      );
+
+      expect(rows).toEqual([{ state: "running" }]);
+      await expect(runsOf(db, world.A)).resolves.toHaveLength(2);
+    });
+  });
 
   it("takes a stored reason only when it is a ticket", async () => {
     const found = await setup();

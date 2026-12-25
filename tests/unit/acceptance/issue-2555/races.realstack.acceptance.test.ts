@@ -325,6 +325,27 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     });
   });
 
+  it("refuses a change by an operator who is being removed", async () => {
+    const world = await setup();
+    await other.query("begin");
+    await other.query(
+      "delete from authz.platform_operators where user_id = $1",
+      [world.operatorId],
+    );
+
+    const pausing = world.backend("operator", "change_imports_sweep", {
+      p_target: "sweep",
+      p_state: "paused",
+      p_reason: "AL-2555",
+      p_expected_revision: 0,
+    });
+
+    await expect(waits(pausing)).resolves.toBe("waits");
+    await other.query("commit");
+    await expect(pausing).resolves.toMatchObject({ code: "42501" });
+    await expect(countOf(db, T("sweep_settings"))).resolves.toBe(0);
+  });
+
   it("gives two workers one sweep, and two scans one request", async () => {
     const world = await setup();
     await other.query("begin");
