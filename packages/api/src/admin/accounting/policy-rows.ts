@@ -4,6 +4,7 @@ import {
   POLICY_ANSWERS,
   POLICY_EVENTS,
   POLICY_NOT_COVERED,
+  POLICY_RULES_VERSIONS,
   policyConfirmedSchema,
   policyEntrySchema,
   policyRefusalSchema,
@@ -27,21 +28,29 @@ function choicesOf(row: z.infer<typeof choicesRow>): PolicyChoices {
 
 const rulesRow = z
   .object({
-    content: z.object({
-      rules_version: z.literal(1),
-      choices: choicesRow,
-      events: z.record(z.enum(POLICY_EVENTS), policyEntrySchema),
-      not_covered_yet: z.array(z.enum(POLICY_NOT_COVERED)),
-      acceptance: z.string(),
-    }),
+    content: z
+      .object({
+        rules_version: z.literal(POLICY_RULES_VERSIONS),
+        choices: choicesRow,
+        events: z.partialRecord(z.enum(POLICY_EVENTS), policyEntrySchema),
+        not_covered_yet: z.array(z.enum(POLICY_NOT_COVERED)),
+        acceptance: z.string(),
+      })
+      .refine(({ events, not_covered_yet: notCovered }) => {
+        const known = new Set<string>([...Object.keys(events), ...notCovered]);
+
+        return POLICY_EVENTS.every((event) => known.has(event));
+      }),
     content_sha256: z.string(),
   })
   .transform(({ content, content_sha256: contentSha256 }) => ({
+    rulesVersion: content.rules_version,
     choices: choicesOf(content.choices),
-    events: POLICY_EVENTS.map((event) => ({
-      event,
-      entry: content.events[event],
-    })),
+    events: POLICY_EVENTS.flatMap((event) => {
+      const entry = content.events[event];
+
+      return entry ? [{ event, entry }] : [];
+    }),
     notCovered: content.not_covered_yet,
     acceptance: content.acceptance,
     contentSha256,

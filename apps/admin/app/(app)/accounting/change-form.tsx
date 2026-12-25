@@ -30,6 +30,7 @@ export function ChangeForm<Change>({
   changeOf,
   onCancel,
   renderFields,
+  furtherQuestion,
   children,
 }: {
   id: string;
@@ -45,6 +46,7 @@ export function ChangeForm<Change>({
   changeOf: (reason: string) => Change | null;
   onCancel: () => void;
   renderFields?: (problemOf: (id: string) => string | undefined) => ReactNode;
+  furtherQuestion?: ReactNode;
   children?: ReactNode;
 }) {
   const titleId = useId();
@@ -73,6 +75,8 @@ export function ChangeForm<Change>({
   ].flatMap(({ id: field, message }): ShownProblem[] =>
     message === undefined ? [] : [{ id: field, message }],
   );
+
+  const missing = checked && now.length > 0;
 
   const problemOf = (field: string) =>
     checked ? now.find((problem) => problem.id === field)?.message : undefined;
@@ -123,7 +127,7 @@ export function ChangeForm<Change>({
           <p className="text-sm text-muted-foreground">{description}</p>
         ) : null}
       </div>
-      {checked && now.length > 0 ? (
+      {missing ? (
         <ProblemSummary
           ref={summary}
           title="This can’t be saved yet"
@@ -141,8 +145,9 @@ export function ChangeForm<Change>({
         multiline
         autoFocus={renderFields === undefined}
       />
-      {children}
-      <div className="flex flex-wrap gap-2">
+      {furtherQuestion}
+      {missing ? null : children}
+      <div className="flex flex-wrap gap-2 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
         <Button
           ref={submitButton}
           type="submit"

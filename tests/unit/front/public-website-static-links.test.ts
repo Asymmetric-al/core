@@ -15,6 +15,7 @@ const GATED = {
   "apps/donor/app/(public)/(solid)/checkout/checkout-client.tsx": [
     "/auth/claim",
     "/login?next=",
+    "/donor-dashboard",
   ],
 };
 
@@ -66,7 +67,7 @@ describe("N5 part 2 invariant 4 (AL-2671): the public website carries no static 
     expect(refusedLiterals('href="/login-help"')).toEqual([]);
   });
 
-  it("every website source under (public) and the chrome it renders is free of them, except the gated Core checkout claim and sign-in links", () => {
+  it("every website source under (public) and the chrome it renders is free of them, except the checkout's claim, sign-in and Donor Portal links, which it shows only on Core", () => {
     const found: Record<string, string[]> = {};
 
     for (const directory of WEBSITE_SOURCES) {

@@ -131,6 +131,7 @@ describe.skipIf(!ADMIN_URL)(
           gifts: 2,
           evidence: 1,
           intents: 2,
+          entries: 2,
           audits: 1,
         });
       }));
@@ -211,6 +212,8 @@ describe.skipIf(!ADMIN_URL)(
           deductibility_source: "fund",
           terms_key: "no_words_saved",
           terms_version: 1,
+          support_condition: "unconditional",
+          held_as: "own",
         },
       ];
 
@@ -690,7 +693,10 @@ describe.skipIf(!ADMIN_URL)(
         const { rows } = await db.query(
           `SELECT to_jsonb(r)::text AS t FROM private.accounting_releases AS r WHERE tenant_id = $1
            UNION ALL SELECT to_jsonb(e)::text FROM private.accounting_evidence_artifacts AS e WHERE tenant_id = $1
-           UNION ALL SELECT to_jsonb(a)::text FROM public.audit_logs AS a WHERE tenant_id = $1 AND action LIKE 'accounting_release%'`,
+           UNION ALL SELECT to_jsonb(b)::text FROM private.accounting_entries AS b WHERE tenant_id = $1
+           UNION ALL SELECT to_jsonb(l)::text FROM private.accounting_entry_lines AS l WHERE tenant_id = $1
+           UNION ALL SELECT to_jsonb(a)::text FROM public.audit_logs AS a
+                      WHERE tenant_id = $1 AND action ~ '^accounting_(release|entry)'`,
           [org.tenant],
         );
 
@@ -699,7 +705,7 @@ describe.skipIf(!ADMIN_URL)(
           ...readRows(rows).map(({ t }) => readText(t)),
         ].join("\n");
 
-        expect(rows).toHaveLength(3);
+        expect(rows).toHaveLength(7);
         expect(said).not.toContain(giver.last);
         expect(said).not.toContain(giver.email);
         expect(said).not.toContain(giver.id);

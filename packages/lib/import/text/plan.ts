@@ -1,6 +1,6 @@
 import { resolveProfile } from "./profile";
 import { IMPORT_TEXT_PARSER_VERSION } from "./reader";
-import { planRow } from "./row";
+import { planRow, planStagedRow } from "./row";
 import type { MappedColumn } from "./row";
 import type {
   ImportPlan,
@@ -157,7 +157,7 @@ async function* stagedRows(
       yield {
         ok: true,
         value: group.value.rows.map((row) =>
-          planRow(row, first.columns.length, mapped, required),
+          planStagedRow(row, first.columns.length, mapped, required),
         ),
       };
     } else if (JSON.stringify(group.value.text) !== JSON.stringify(first)) {

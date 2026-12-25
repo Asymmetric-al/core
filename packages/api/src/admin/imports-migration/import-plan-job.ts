@@ -1,0 +1,520 @@
+import { createHash } from "node:crypto";
+
+import { importProfiles } from "@asym/lib/import/profiles";
+import type { ImportPlanRow } from "@asym/lib/import/text";
+import { NonRetriableError } from "inngest";
+import { z } from "zod";
+
+import { createActingPersonCarrier } from "./acting-person";
+import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
+import type { ActivationRegistry } from "./activation-registry";
+import type { AccessPorts, AccessSubject } from "./data-tools-access";
+import {
+  openCleanFile,
+  optionsOf,
+  planFile,
+  PROFILE,
+  readerRefusal,
+  reviewOf,
+} from "./import-files";
+import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
+import type {
+  ImportOwners,
+  MatchAnswer,
+  PersonToValidate,
+  ValidationAnswer,
+} from "./import-owners";
+import { openPlanChunk, readPlanJob, stopPlan } from "./import-plan-records";
+import type {
+  ChunkRow,
+  FileRow,
+  PlanChunkRecords,
+  RecordedRow,
+} from "./import-plan-records";
+import { runImportsStep } from "./job-step";
+import type { OutcomeCode } from "./outcome-codes";
+import { groupRow, isWrittenAsNew, recordOf } from "./plan-groups";
+import { storedPlan } from "./stored-plan";
+import { checkTarget, jobSwitchReader } from "./switch-state";
+import { createTelemetry, identifier } from "./telemetry";
+import type { SafeFacts, TelemetryPorts } from "./telemetry";
+
+export interface ImportPlanJobPorts {
+  readonly owners?:
+    | Pick<ImportOwners, "custody" | "match" | "peopleFields" | "validate">
+    | undefined;
+  readonly access?: AccessPorts;
+  readonly registry?: ActivationRegistry;
+  readonly telemetry?: TelemetryPorts;
+}
+
+type PlanOwners = NonNullable<ImportPlanJobPorts["owners"]>;
+
+const STAGED_ROWS = 1000;
+
+const recordSchema = z.object({
+  id: z.guid(),
+  revision: z.string().min(1),
+});
+
+const matchAnswers = z.array(
+  z.discriminatedUnion("match", [
+    z.object({ match: z.literal("none") }),
+    z.object({
+      match: z.literal("matched"),
+      by: z.enum(["source_id", "owner_rule"]),
+      record: recordSchema,
+    }),
+    z.object({
+      match: z.literal("uncertain"),
+      reason: z.enum(MATCH_REASONS),
+      record: recordSchema.optional(),
+    }),
+    z.object({ match: z.literal("held") }),
+    z.object({ match: z.literal("left_out") }),
+  ]),
+);
+
+const validationAnswers = z.array(
+  z.discriminatedUnion("outcome", [
+    z.object({
+      outcome: z.literal("accepted"),
+      changes: z.array(
+        z.discriminatedUnion("kept", [
+          z.object({ field: z.string(), kept: z.literal(true) }),
+          z.object({
+            field: z.string(),
+            kept: z.literal(false),
+            result: z.string(),
+          }),
+        ]),
+      ),
+    }),
+    z.object({
+      outcome: z.literal("refused"),
+      fields: z.array(z.string()),
+    }),
+  ]),
+);
+
+const NOTHING_LEFT = { result: { rows: 0 }, hasNext: false };
+
+const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
+  ({
+    tenantId: identifier(work.tenantId),
+    importId: identifier(work.subject.id),
+    requestId: identifier(work.dispatchRequestId),
+    actorId: personId,
+    planRevision: work.planRevision,
+    chunk: work.chunk,
+  }) satisfies SafeFacts;
+
+async function usable<Answer>(
+  work: ActingWork,
+  answer: Answer | "lease_lost" | "refused" | "replaced",
+): Promise<Answer | undefined> {
+  if (answer === "lease_lost") {
+    await work.renew();
+
+    throw new Error("unexpected_failure");
+  }
+
+  if (answer === "refused") {
+    throw new NonRetriableError("job_request_refused");
+  }
+
+  return answer === "replaced" ? undefined : answer;
+}
+
+function leaseKeeper({ leaseSeconds, renew }: ActingWork) {
+  const renewAfter = (leaseSeconds * 1000) / 2;
+  let renewedAt = Date.now();
+
+  return async () => {
+    if (Date.now() - renewedAt >= renewAfter) {
+      await renew();
+      renewedAt = Date.now();
+    }
+  };
+}
+
+async function* keptAlive(
+  parts: AsyncIterable<Uint8Array>,
+  keep: () => Promise<void>,
+) {
+  for await (const part of parts) {
+    await keep();
+
+    yield part;
+  }
+}
+
+const contentKey = ({ effects }: ImportPlanRow) =>
+  createHash("sha256")
+    .update(JSON.stringify(effects.map(({ field, value }) => [field, value])))
+    .digest("hex");
+
+const inOrder = <Answer>(
+  people: readonly { readonly row: number }[],
+  answers: readonly Answer[],
+): ReadonlyMap<number, Answer> => {
+  if (answers.length !== people.length) {
+    throw new Error("unexpected_failure");
+  }
+
+  return new Map(
+    people.flatMap(({ row }, index) => {
+      const answer = answers[index];
+
+      return answer === undefined ? [] : [[row, answer] as const];
+    }),
+  );
+};
+
+const valuesOf = ({ effects }: ChunkRow) =>
+  effects.map(({ field, value }) => ({ field, value }));
+
+async function groupRows(
+  owners: PlanOwners,
+  question: { readonly actingPerson: AccessSubject; readonly importId: string },
+  rows: readonly ChunkRow[],
+  keep: () => Promise<void>,
+): Promise<readonly RecordedRow[]> {
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const matches: ReadonlyMap<number, MatchAnswer> = inOrder(
+    rows,
+    matchAnswers.parse(
+      await owners.match({
+        ...question,
+        people: rows.map((staged) => ({
+          row: staged.row,
+          sourceId: staged.source_id ?? undefined,
+          values: valuesOf(staged),
+        })),
+      }),
+    ),
+  );
+
+  await keep();
+
+  const found = rows.flatMap((staged) => {
+    const match = matches.get(staged.row);
+
+    return match === undefined ? [] : [{ staged, match }];
+  });
+
+  const validated = async (
+    people: readonly PersonToValidate[],
+  ): Promise<ReadonlyMap<number, ValidationAnswer>> =>
+    inOrder(
+      people,
+      people.length === 0
+        ? []
+        : validationAnswers.parse(
+            await owners.validate({ ...question, people }),
+          ),
+    );
+
+  const asNew = await validated(
+    found.flatMap(({ staged, match }) =>
+      isWrittenAsNew(match)
+        ? [{ row: staged.row, values: valuesOf(staged) }]
+        : [],
+    ),
+  );
+
+  await keep();
+
+  const asMatch = await validated(
+    found.flatMap(({ staged, match }) => {
+      const record = recordOf(match);
+
+      return record === undefined
+        ? []
+        : [{ row: staged.row, values: valuesOf(staged), record }];
+    }),
+  );
+
+  await keep();
+
+  return found.map(({ staged, match }) => ({
+    staged,
+    group: groupRow(match, {
+      asNew: asNew.get(staged.row),
+      asMatch: asMatch.get(staged.row),
+    }),
+  }));
+}
+
+async function stageFile(
+  owners: PlanOwners,
+  work: ActingWork,
+  actingPerson: AccessSubject,
+  records: PlanChunkRecords,
+  keep: () => Promise<void>,
+): Promise<
+  { readonly rows: number } | { readonly stopped: OutcomeCode } | undefined
+> {
+  const source = await usable(work, await records.readSource());
+
+  if (source === undefined) {
+    return undefined;
+  }
+
+  const catalog = await owners.peopleFields(actingPerson);
+
+  const file = await openCleanFile(
+    {
+      custody: {
+        ...owners.custody,
+        read: (held) => keptAlive(owners.custody.read(held), keep),
+      },
+    },
+    {
+      tenantId: actingPerson.tenantId,
+      file: { id: source.file_id, name: null, type: source.file_type },
+    },
+    catalog.fields,
+  );
+
+  if ("outcome" in file) {
+    return { stopped: file.code };
+  }
+
+  const planned = await planFile(
+    file,
+    optionsOf(source.mapping),
+    reviewOf(source.mapping, catalog),
+  );
+
+  if (!planned.ok) {
+    return { stopped: readerRefusal(planned.code).code };
+  }
+
+  const { plan, rows } = planned.value;
+  await keep();
+
+  const opened = await usable(
+    work,
+    await records.open(storedPlan(plan, source.decisions_from)),
+  );
+
+  if (opened === undefined) {
+    return undefined;
+  }
+
+  if (opened.outcome === "out_of_date") {
+    return { stopped: "check_out_of_date" };
+  }
+
+  const sourceIdFields = new Set(
+    catalog.fields.flatMap(({ key, kind }) =>
+      kind === "source_id" ? [key] : [],
+    ),
+  );
+
+  const fileRow = (content: ImportPlanRow): FileRow => ({
+    content,
+    contentKey: contentKey(content),
+    sourceId: content.effects
+      .find(({ field }) => sourceIdFields.has(field))
+      ?.value.trim(),
+  });
+
+  let position = 1;
+
+  for await (const group of rows()) {
+    if (!group.ok) {
+      return { stopped: readerRefusal(group.code).code };
+    }
+
+    for (let from = 0; from < group.value.length; from += STAGED_ROWS) {
+      const part = group.value.slice(from, from + STAGED_ROWS);
+      await keep();
+
+      const staged = await usable(
+        work,
+        await records.stage(position, part.map(fileRow)),
+      );
+
+      if (staged === undefined) {
+        return undefined;
+      }
+
+      position += part.length;
+    }
+  }
+
+  return { rows: plan.rowCount };
+}
+
+export function createImportPlanJob({
+  owners = LIVE_IMPORT_OWNERS,
+  access,
+  registry,
+  telemetry,
+}: ImportPlanJobPorts = {}): ImportJob {
+  const authorities = async (
+    client: Parameters<typeof readPlanJob>[0],
+    ref: Parameters<typeof readPlanJob>[1],
+  ): Promise<JobAuthority | undefined> => {
+    const job = await readPlanJob(client, ref);
+
+    return job === "replaced" ? undefined : job;
+  };
+
+  const carrier = createActingPersonCarrier({
+    readAuthority: async (ref, client) => await authorities(client, ref),
+    openRecords: openPlanChunk,
+    access,
+    telemetry,
+  });
+
+  const reports = createTelemetry(telemetry);
+
+  const boundaryFacts = (ref: {
+    readonly tenantId: string;
+    readonly dispatchRequestId: string;
+  }) => ({
+    tenantId: identifier(ref.tenantId),
+    requestId: identifier(ref.dispatchRequestId),
+  });
+
+  return {
+    subjectType: "import_plan",
+    mismatchReason: carrier.mismatchReason,
+
+    boundaryCheck: async (ref, client) => {
+      const waiting = await runImportsStep(
+        boundaryFacts(ref),
+        async () => await readPlanJob(client, ref),
+        telemetry,
+      );
+
+      if (waiting === "replaced") {
+        return { proceed: false, reason: "changed_elsewhere" };
+      }
+
+      if (owners === undefined) {
+        return { proceed: false, paused: true };
+      }
+
+      const kind = await checkTarget(
+        jobSwitchReader(client, ref.dispatchRequestId),
+        ref.tenantId,
+        "people_import",
+        registry,
+      );
+
+      const boundary =
+        kind.on || kind.code === "switch_unreadable"
+          ? undefined
+          : ({ proceed: false, reason: kind.code } as const);
+
+      if (boundary === undefined && !kind.on) {
+        return { proceed: false, paused: true };
+      }
+
+      const answer = boundary ?? (await carrier.boundaryCheck(ref, client));
+
+      if ("reason" in answer && answer.reason !== carrier.mismatchReason) {
+        const { reason } = answer;
+
+        await runImportsStep(
+          boundaryFacts(ref),
+          async () => await stopPlan(client, ref, reason),
+          telemetry,
+        );
+      }
+
+      return answer;
+    },
+
+    limits: async () => {
+      const { chunkRows, leaseSeconds } = importProfiles.current(PROFILE);
+
+      return await Promise.resolve({ chunkSize: chunkRows, leaseSeconds });
+    },
+
+    processChunk: carrier.actingStep(async (work, actingPerson, records) => {
+      const facts = factsOf(work, actingPerson);
+      const keep = leaseKeeper(work);
+
+      return await runImportsStep(
+        facts,
+        async () => {
+          if (owners === undefined) {
+            throw new Error("people_import_not_ready");
+          }
+
+          const finish = async (rows: number) => {
+            const finished = await usable(work, await records.finish());
+
+            if (finished !== undefined) {
+              reports.log("stage_changed", {
+                ...facts,
+                stage: "ready_to_review",
+                previousStage: "checking_file",
+                rowCount: finished.row_count,
+              });
+            }
+
+            return { result: { rows }, hasNext: false };
+          };
+
+          if (work.chunk === 1) {
+            const staged = await stageFile(
+              owners,
+              work,
+              actingPerson,
+              records,
+              keep,
+            );
+
+            if (staged === undefined) {
+              return NOTHING_LEFT;
+            }
+
+            if ("stopped" in staged) {
+              await usable(work, await records.stop(staged.stopped));
+
+              return NOTHING_LEFT;
+            }
+
+            return staged.rows === 0
+              ? await finish(0)
+              : { result: staged, hasNext: true };
+          }
+
+          const chunk = await usable(work, await records.readRows());
+
+          if (chunk === undefined) {
+            return NOTHING_LEFT;
+          }
+
+          const grouped = await groupRows(
+            owners,
+            { actingPerson, importId: work.subject.id },
+            chunk.rows,
+            keep,
+          );
+
+          if (
+            grouped.length > 0 &&
+            (await usable(work, await records.record(grouped))) === undefined
+          ) {
+            return NOTHING_LEFT;
+          }
+
+          return (work.chunk - 1) * work.chunkSize < chunk.row_count
+            ? { result: { rows: grouped.length }, hasNext: true }
+            : await finish(grouped.length);
+        },
+        telemetry,
+      );
+    }),
+  };
+}

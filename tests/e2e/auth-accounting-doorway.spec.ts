@@ -653,6 +653,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       "/api/admin/accounting",
       "/api/admin/accounting/policy",
       "/api/admin/accounting/books",
+      "/api/admin/accounting/bank",
       "/api/admin/accounting/chart",
       "/api/admin/accounting/mapping",
       "/api/admin/accounting/connection",
@@ -977,7 +978,9 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
       .click();
     await terms.getByRole("radio", { name: "Yes, it’s conditional" }).click();
     await terms.getByRole("radio", { name: "Your organization’s own" }).click();
-    await expect(terms.getByText(/so these gifts keep waiting/)).toBeVisible();
+    await expect(
+      terms.getByText(/not as income, until the condition is met/),
+    ).toBeVisible();
     await terms.getByRole("textbox").fill("Our accountant read them again.");
     await expectNoSidewaysScroll(page);
     await expectAccessible(page);
