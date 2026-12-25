@@ -7,6 +7,7 @@ import {
   AUTH_MAIL_TENANT_ID,
   createConfirmedUser,
   deleteUser,
+  liveSessionCookies,
   readAuthMailEnv,
   uniqueTestEmail,
   waitForEditableField,
@@ -191,10 +192,7 @@ async function verifyAgedSessionOutcome(
     new URL(originBaseURL).origin,
   );
   expect(new URL(location, originBaseURL).pathname).toBe("/login");
-  const cookies = await page.context().cookies();
-  expect(
-    cookies.some((c) => SESSION.test(c.name) || c.name === "asym-session"),
-  ).toBe(false);
+  expect(await liveSessionCookies(page)).toEqual([]);
 }
 
 function isUsersReadRequest(request: Request): boolean {
@@ -343,14 +341,7 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
       signedOutNotice(second),
       "sign-in says why, on every surface",
     ).toBeVisible({ timeout: 20_000 });
-    expect(
-      (await page.context().cookies()).some(
-        ({ name, value, expires }) =>
-          (SESSION.test(name) || name === "asym-session") &&
-          value !== "" &&
-          (expires === -1 || expires * 1000 > Date.now()),
-      ),
-    ).toBe(false);
+    expect(await liveSessionCookies(page)).toEqual([]);
 
     await page.bringToFront();
     await page
@@ -1838,6 +1829,7 @@ test("an update's autosave that met the expiry is not sent again until the missi
   );
 
   try {
+    await page.clock.setFixedTime(new Date());
     await signIn(page, email, SEEDED_PASSWORD);
     await expect(page).toHaveURL((url) => url.pathname !== "/login");
     await stopActivitySignals(page);
