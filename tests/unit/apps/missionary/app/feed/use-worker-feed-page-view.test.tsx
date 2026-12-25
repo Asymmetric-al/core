@@ -1041,18 +1041,140 @@ describe("follower requests", () => {
     expect(toast.success).toHaveBeenCalledWith("Request declined");
   });
 
-  it("puts the request back and says so when the server refuses", async () => {
-    serve(500);
+  function serveDecision(
+    decide: (id: string) => Promise<Response>,
+    readAgain: () => Promise<Response>,
+    waiting = [request],
+  ) {
+    let reads = 0;
+
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url.startsWith("/api/posts")) {
+        return jsonResponse(200, { posts: [] });
+      }
+
+      if (url.startsWith("/api/follower-requests?")) {
+        reads += 1;
+
+        return reads === 1
+          ? jsonResponse(200, { requests: waiting })
+          : await readAgain();
+      }
+
+      if (init?.method === "PATCH") {
+        return await decide(url.replace("/api/follower-requests/", ""));
+      }
+
+      unexpected.push(url);
+
+      throw new Error(`unexpected fetch ${url}`);
+    });
+
+    return () => reads;
+  }
+
+  async function decideAfterLoad() {
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.pendingRequests).toHaveLength(1));
     await act(async () => {
       await result.current.handleResolveRequest("req-1", true);
     });
-    expect(result.current.pendingRequests).toHaveLength(1);
     expect(toast.success).not.toHaveBeenCalled();
+
+    return result;
+  }
+
+  it("AL-3339 ISM-11: a refused decision reads the pending list again and shows the server's row, not the old copy", async () => {
+    const current = { ...request, name: "Logan Rivera-Cole" };
+
+    const reads = serveDecision(
+      async () => jsonResponse(500, { error: "nope" }),
+      async () => jsonResponse(200, { requests: [current] }),
+    );
+
+    const result = await decideAfterLoad();
+
+    expect(reads()).toBe(2);
+    expect(result.current.pendingRequests).toEqual([current]);
+    expect(result.current.requestsError).toBe(false);
     expect(toast.error).toHaveBeenCalledWith(
       "Couldn’t update that request. Try again.",
     );
+  });
+
+  it.each([
+    {
+      failure: "another decision came first",
+      decide: async () => jsonResponse(404, { error: "Request not found" }),
+    },
+    {
+      failure: "the reply was lost after the server recorded it",
+      decide: async (): Promise<Response> => {
+        throw new TypeError("Failed to fetch");
+      },
+    },
+  ])(
+    "AL-3339 ISM-11: a failed decision on a request that is gone says it was already answered and does not offer it again ($failure)",
+    async ({ decide }) => {
+      const reads = serveDecision(decide, async () =>
+        jsonResponse(200, { requests: [] }),
+      );
+
+      const result = await decideAfterLoad();
+
+      expect(reads()).toBe(2);
+      expect(result.current.pendingRequests).toHaveLength(0);
+      expect(result.current.requestsError).toBe(false);
+      expect(toast.info).toHaveBeenCalledWith(
+        "That request was already answered.",
+      );
+      expect(toast.error).not.toHaveBeenCalled();
+    },
+  );
+
+  it("AL-3339 ISM-11: when the pending list can't be read again either, it is shown as not loaded, without the old copy", async () => {
+    const reads = serveDecision(
+      async () => jsonResponse(500, { error: "nope" }),
+      async () => jsonResponse(500, { error: "down" }),
+    );
+
+    const result = await decideAfterLoad();
+
+    expect(reads()).toBe(2);
+    expect(result.current.pendingRequests).toHaveLength(0);
+    expect(result.current.requestsError).toBe(true);
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it("AL-3339 ISM-11: the list read after one failed decision does not offer a request whose own decision is still on its way", async () => {
+    const other = { ...request, id: "req-2", name: "Ada Quist" };
+    const answer = pendingResponse();
+
+    serveDecision(
+      async (id) =>
+        id === "req-2"
+          ? await answer.promise
+          : jsonResponse(500, { error: "nope" }),
+      async () => jsonResponse(200, { requests: [request, other] }),
+      [request, other],
+    );
+
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.pendingRequests).toHaveLength(2));
+
+    let accepting = Promise.resolve();
+    act(() => {
+      accepting = result.current.handleResolveRequest("req-2", true);
+    });
+    await act(() => result.current.handleResolveRequest("req-1", true));
+    expect(result.current.pendingRequests).toEqual([request]);
+
+    await act(async () => {
+      answer.resolve(jsonResponse(200, { request: other }));
+      await accepting;
+    });
+    expect(result.current.pendingRequests).toEqual([request]);
+    expect(toast.success).toHaveBeenCalledWith("Request accepted");
   });
 });
 
@@ -1563,6 +1685,24 @@ describe("fix round C5: the not-set-up answer anywhere on Updates switches the p
     await act(() => result.current.handleResolveRequest("req-1", true));
     expect(result.current.notSetUp).toBe(true);
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("AL-3339 ISM-11: a follower decision it answers keeps no old copy; the list read before the notice goes away brings the request back", async () => {
+    serve(
+      (url, method) =>
+        url === "/api/follower-requests/req-1" && method === "PATCH",
+    );
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.pendingRequests).toHaveLength(1));
+    await act(() => result.current.handleResolveRequest("req-1", true));
+    expect(result.current.notSetUp).toBe(true);
+    expect(result.current.pendingRequests).toHaveLength(0);
+
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(result.current.notSetUp).toBe(false));
+    expect(result.current.pendingRequests).toHaveLength(1);
   });
 });
 

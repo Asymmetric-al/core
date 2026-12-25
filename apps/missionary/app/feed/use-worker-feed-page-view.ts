@@ -563,6 +563,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   }, []);
 
   const followerRequestSequence = useRef(0);
+  const decidedRequests = useRef(new Set<string>());
   const [draftsError, setDraftsError] = useState(false);
   const [isLoadingDrafts, setIsLoadingDrafts] = useState(true);
   const [requestsError, setRequestsError] = useState(false);
@@ -908,7 +909,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       setIsLoadingRequests(false);
 
       if (result.ok) {
-        setFollowerRequests(result.data.requests ?? []);
+        setFollowerRequests(
+          (result.data.requests ?? []).filter(
+            (item) => !decidedRequests.current.has(item.id),
+          ),
+        );
         setRequestsError(false);
       } else {
         console.error(
@@ -1764,9 +1769,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     }
   };
 
-  // Optimistic: the request leaves the list and returns if the server refuses.
   const handleResolveRequest = async (id: string, approved: boolean) => {
-    const request = followerRequests.find((f) => f.id === id);
+    decidedRequests.current.add(id);
     setFollowerRequests((prev) => prev.filter((f) => f.id !== id));
 
     const result = await fetchResult(`/api/follower-requests/${id}`, {
@@ -1775,22 +1779,40 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       body: JSON.stringify({ status: approved ? "approved" : "rejected" }),
     });
 
-    if (!result.ok) {
-      if (request) {
-        setFollowerRequests((prev) => [request, ...prev]);
-      }
-
-      if (refusedAsNotSetUp(result.error)) {
-        refusedWrite();
-      } else {
-        toast.error("Couldn’t update that request. Try again.");
-      }
+    if (result.ok) {
+      Promise.resolve(refreshPendingFollowRequestCount()).catch(
+        () => undefined,
+      );
+      toast.success(approved ? "Request accepted" : "Request declined");
 
       return;
     }
 
-    Promise.resolve(refreshPendingFollowRequestCount()).catch(() => undefined);
-    toast.success(approved ? "Request accepted" : "Request declined");
+    decidedRequests.current.delete(id);
+
+    if (refusedAsNotSetUp(result.error)) {
+      refusedWrite();
+
+      return;
+    }
+
+    const sequence = ++followerRequestSequence.current;
+    const reread = await fetchFollowerRequests();
+    receiveFollowerRequests(sequence, reread, "recovery");
+
+    const answered =
+      isCurrent() &&
+      reread.ok &&
+      !(reread.data.requests ?? []).some((item) => item.id === id);
+
+    if (answered) {
+      Promise.resolve(refreshPendingFollowRequestCount()).catch(
+        () => undefined,
+      );
+      toast.info("That request was already answered.");
+    } else {
+      toast.error("Couldn’t update that request. Try again.");
+    }
   };
 
   const heldUpdate = editingPostId
