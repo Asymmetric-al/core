@@ -11,15 +11,27 @@ import {
   SEEDED,
   SEEDED_PASSWORD,
   signIn,
+  withOwner,
 } from "./helpers/request-scope-reads";
 import type { Person } from "./helpers/request-scope-reads";
+import { isAccountingName } from "../unit/acceptance/issue-3702/accounting-names";
 
 const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
 const ACCOUNTING = /\/accounting(?:\/|$)/u;
 
+const TIME_FOR_A_COLD_PAGE = 3 * 60_000;
+
 const NOTHING_HERE =
   /^(?:This page couldn’t load|This page couldn't load|Page not found|No access)/u;
+
+const CALLED = String.raw`
+SELECT name, sum(calls)::int AS calls
+  FROM (SELECT s.calls, (regexp_match(s.query, '"public"\."([a-z_0-9]+)"'))[1] AS name
+          FROM extensions.pg_stat_statements AS s
+         WHERE s.query LIKE '%pgrst%') AS asked
+ WHERE name IS NOT NULL
+ GROUP BY name`;
 
 const people = new Map<string, Person>();
 
@@ -44,7 +56,43 @@ async function signInAs(page: Page, staffRole: string) {
   await signIn(page, person.email, person.password);
 }
 
-function watch(page: Page) {
+async function callsOfTheServer() {
+  if (!env?.dbUrl) {
+    throw new Error("This journey needs the local stack");
+  }
+
+  return await withOwner(env, async (db) => {
+    const { rows } = await db.query<{ name: string; calls: number }>(CALLED);
+
+    return new Map(rows.map(({ name, calls }) => [name, calls]));
+  });
+}
+
+async function seen({
+  asked,
+  broken,
+  before,
+}: Awaited<ReturnType<typeof watch>>) {
+  const byTheServer = [...(await callsOfTheServer())].flatMap(([name, calls]) =>
+    calls > (before.get(name) ?? 0) ? [name] : [],
+  );
+
+  return {
+    broken,
+    asked,
+    askedByTheServer: byTheServer.filter(isAccountingName),
+    serverWasWatched: byTheServer.includes("current_user_assignments"),
+  };
+}
+
+const NOTHING_OF_ACCOUNTING = {
+  broken: [],
+  asked: [],
+  askedByTheServer: [],
+  serverWasWatched: true,
+};
+
+async function watch(page: Page) {
   const asked: string[] = [];
   const broken: string[] = [];
   page.on("request", (request) => {
@@ -58,7 +106,7 @@ function watch(page: Page) {
     broken.push(`${new URL(page.url()).pathname}: ${error.message}`);
   });
 
-  return { asked, broken };
+  return { asked, broken, before: await callsOfTheServer() };
 }
 
 async function menuEntries(page: Page) {
@@ -86,6 +134,7 @@ async function expectPage(page: Page, address: string) {
 
 test.describe("AL-3702: Mission Control for staff without any accounting right", () => {
   test.beforeAll(async () => {
+    test.setTimeout(900_000);
     test.skip(
       test.info().project.name !== "auth-mail-admin",
       "Real local admin sessions only.",
@@ -125,7 +174,7 @@ test.describe("AL-3702: Mission Control for staff without any accounting right",
     }) => {
       test.setTimeout(900_000);
       await page.setViewportSize({ width: 1280, height: 900 });
-      const { asked, broken } = watch(page);
+      const watched = await watch(page);
       await signInAs(page, staffRole);
       await page.goto(`/${DEMO}`);
       const entries = await menuEntries(page);
@@ -133,13 +182,13 @@ test.describe("AL-3702: Mission Control for staff without any accounting right",
 
       expect(paths).toEqual(expect.arrayContaining([...journeys]));
       expect(paths.filter((path) => ACCOUNTING.test(path))).toEqual([]);
+      test.setTimeout(entries.length * TIME_FOR_A_COLD_PAGE);
 
       for (const address of entries) {
         await expectPage(page, address);
       }
 
-      expect(broken).toEqual([]);
-      expect(asked).toEqual([]);
+      expect(await seen(watched)).toEqual(NOTHING_OF_ACCOUNTING);
     });
   }
 
@@ -147,30 +196,33 @@ test.describe("AL-3702: Mission Control for staff without any accounting right",
     page,
   }) => {
     test.setTimeout(300_000);
-    const { asked, broken } = watch(page);
+    const watched = await watch(page);
     await signInAs(page, "development");
     await page.goto(`/${DEMO}/contributions`);
     const main = page.getByRole("main");
-    await main.locator("a[href*='/contributions/']").first().click();
-    await expect(page).toHaveURL(/\/contributions\/[^/]+$/u);
-    await expect(main.getByRole("heading", { level: 1 })).toBeVisible();
+    await main
+      .getByRole("button", { name: /^Contribution actions for /u })
+      .first()
+      .click();
+    await page.getByRole("menuitem", { name: "View details" }).click();
+    const gift = page.getByRole("dialog");
+    await expect(gift.getByRole("heading").first()).toBeVisible();
+    await expect(gift.getByText(/receipt/iu).first()).toBeVisible();
     await expect(page.getByText(NOTHING_HERE)).toHaveCount(0);
-    expect(broken).toEqual([]);
-    expect(asked).toEqual([]);
+    expect(await seen(watched)).toEqual(NOTHING_OF_ACCOUNTING);
   });
 
   test("imports and Field Accounts, whose staff also hold accounting rights, ask nothing of accounting", async ({
     page,
   }) => {
     test.setTimeout(300_000);
-    const { asked, broken } = watch(page);
+    const watched = await watch(page);
     await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
 
     for (const path of ["/crm/imports", "/field-accounts"]) {
       await expectPage(page, `/${DEMO}${path}`);
     }
 
-    expect(broken).toEqual([]);
-    expect(asked).toEqual([]);
+    expect(await seen(watched)).toEqual(NOTHING_OF_ACCOUNTING);
   });
 });
