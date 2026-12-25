@@ -1,4 +1,5 @@
 -- CONTRACT-MIGRATION: after-release=14 issue=AL-2671 Takes the donor and the missionary out of the read policies of public.donors and public.donor_pledges, narrows the column grants of authenticated by 16 columns no signed-in client reads, and drops six functions no release calls. Release 14 is the first whose three apps read all of this through the gated readers.
+-- LOCK-REVIEWED: issue=AL-2671 The DO block's only dynamic statements are one REVOKE SELECT and one GRANT SELECT on each of public.donors and public.donor_activities. Both change the catalog alone: they read and rewrite no row, and lock_timeout bounds their wait. They are built from the catalog so that every other column keeps the right it has.
 --
 -- AL-2671: finish the move of direct table reads to the gated readers that
 -- 20270323010000 began.
@@ -10,8 +11,10 @@
 --    public.missionary_own_pledge_rows. With donations and donor_activities,
 --    narrowed by 20270323010000, all four tables now admit staff alone.
 -- 2. The column grants of authenticated lose the columns only the service role
---    and gated functions read. Where authenticated held the whole table, the
---    grant becomes a list, because a table grant overrides a column revoke.
+--    and gated functions read. authenticated held all of donors and
+--    donor_activities, and a table grant overrides a column revoke, so there
+--    the grant becomes the list of the other columns it could read. The list
+--    comes from the catalog: a column added before this runs stays readable.
 -- 3. public.missionary_own_pledge_rows loses its result column payment_method,
 --    whose value is always NULL. The function is dropped and created again because a
 --    result column cannot be removed in place; its remaining text, owner, mode,
@@ -22,7 +25,7 @@
 --    helpers, and public.crm_missionary_labels.
 --
 -- The policies keep their names. No row and no grant of another role changes.
--- A column added to one of these tables later needs its own grant.
+-- A column added to one of these tables after this needs its own grant.
 -- scripts/verify/tenant-rls-catalog.mjs holds the column list and the four
 -- tables from this version on.
 --
@@ -97,29 +100,34 @@ ALTER POLICY "donors owner or staff select" ON public.donors
 ALTER POLICY "donor pledges owner or staff select" ON public.donor_pledges
   USING (tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.staff_read()));
 
-REVOKE SELECT ON public.donors FROM authenticated;
-GRANT SELECT (
-  id, tenant_id, profile_id, missionary_id, name, email, phone, mobile,
-  work_phone, preferred_contact, avatar_url, location, type, status,
-  giving_preferences, total_given, last_gift_date, last_gift_amount, frequency,
-  joined_date, tags, score, address, work_address, website, organization,
-  title, birthday, anniversary, spouse, notes, has_active_pledge, created_at,
-  updated_at, first_gift_date, gift_count, do_not_contact, do_not_email,
-  receipt_email_frequency, default_update_frequency, preferred_language,
-  email_normalized, email_verified_at, party_id, import_batch_id,
-  ministry_assignment_id
-) ON public.donors TO authenticated;
+DO $grants$
+DECLARE
+  v_relation regclass;
+  v_columns text;
+BEGIN
+  FOR v_relation, v_columns IN
+    SELECT a.attrelid::regclass,
+           pg_catalog.string_agg(pg_catalog.quote_ident(a.attname), ', ' ORDER BY a.attnum)
+      FROM pg_catalog.pg_attribute AS a
+     WHERE a.attrelid IN ('public.donors'::regclass, 'public.donor_activities'::regclass)
+       AND a.attnum > 0
+       AND NOT a.attisdropped
+       AND (a.attrelid, a.attname) NOT IN (
+         ('public.donors'::regclass, 'stripe_customer_id'),
+         ('public.donor_activities'::regclass, 'donor_id'))
+       AND pg_catalog.has_column_privilege('authenticated', a.attrelid, a.attnum, 'SELECT')
+     GROUP BY a.attrelid
+  LOOP
+    EXECUTE pg_catalog.format('REVOKE SELECT ON %s FROM authenticated', v_relation);
+    EXECUTE pg_catalog.format('GRANT SELECT (%s) ON %s TO authenticated', v_columns, v_relation);
+  END LOOP;
+END;
+$grants$;
 
 REVOKE SELECT (
   donor_id, pledge_id, provider_account_ref, stripe_charge_id,
   stripe_payment_intent_id, stripe_refund_ids
 ) ON public.donations FROM authenticated;
-
-REVOKE SELECT ON public.donor_activities FROM authenticated;
-GRANT SELECT (
-  id, type, title, description, date, amount, status, gift_type, note,
-  created_at, updated_at, tenant_id
-) ON public.donor_activities TO authenticated;
 
 REVOKE SELECT (
   donor_id, payment_method, stripe_subscription_id

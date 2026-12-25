@@ -37,17 +37,7 @@ ALTER POLICY "donor pledges owner or staff select" ON public.donor_pledges
     )
   );
 
-REVOKE SELECT (
-  id, tenant_id, profile_id, missionary_id, name, email, phone, mobile,
-  work_phone, preferred_contact, avatar_url, location, type, status,
-  giving_preferences, total_given, last_gift_date, last_gift_amount, frequency,
-  joined_date, tags, score, address, work_address, website, organization,
-  title, birthday, anniversary, spouse, notes, has_active_pledge, created_at,
-  updated_at, first_gift_date, gift_count, do_not_contact, do_not_email,
-  receipt_email_frequency, default_update_frequency, preferred_language,
-  email_normalized, email_verified_at, party_id, import_batch_id,
-  ministry_assignment_id
-) ON public.donors FROM authenticated;
+REVOKE SELECT ON public.donors FROM authenticated;
 GRANT SELECT ON public.donors TO authenticated;
 
 GRANT SELECT (
@@ -55,10 +45,7 @@ GRANT SELECT (
   stripe_payment_intent_id, stripe_refund_ids
 ) ON public.donations TO authenticated;
 
-REVOKE SELECT (
-  id, type, title, description, date, amount, status, gift_type, note,
-  created_at, updated_at, tenant_id
-) ON public.donor_activities FROM authenticated;
+REVOKE SELECT ON public.donor_activities FROM authenticated;
 GRANT SELECT ON public.donor_activities TO authenticated;
 
 GRANT SELECT (
