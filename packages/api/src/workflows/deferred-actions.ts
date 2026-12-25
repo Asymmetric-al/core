@@ -81,6 +81,7 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
   { name: "workflow-dispatch-recovery-scan", class: "system" },
   { name: "website-recheck", class: "system" },
   { name: "receipt-file-schedule", class: "system" },
+  { name: "giving-contract-check", class: "system" },
   { name: "media-purge", class: "system" },
   { name: "file-cleanup", class: "system" },
   {
