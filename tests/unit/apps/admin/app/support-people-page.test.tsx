@@ -14,6 +14,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { StaffProofPrompt } from "../../../../../apps/admin/app/staff-proof-prompt";
 
 import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
@@ -29,6 +30,7 @@ const DOORWAY = "/api/admin/field-accounts";
 const LIST = `${DOORWAY}/support-assignments`;
 const PEOPLE = `${DOORWAY}/people`;
 const WORKERS = "/api/admin/workers";
+const PASSWORD = "/api/admin/staff-session/password";
 const VIEW = ["field_accounts.view", "field_accounts.view_assignments"];
 const MANAGE = [...VIEW, "field_accounts.manage_people"];
 const ASSOCIATED = "Associated with this support balance";
@@ -184,6 +186,10 @@ function show(capabilities = MANAGE) {
       return Response.json({ user });
     }
 
+    if (url === PASSWORD) {
+      return Response.json({ ok: true });
+    }
+
     asked.push(url);
 
     if (init?.method === "POST") {
@@ -207,6 +213,7 @@ function show(capabilities = MANAGE) {
         })}
       >
         <FieldAccountsPage />
+        <StaffProofPrompt />
       </MCProvider>
     </QueryClientProvider>,
   );
@@ -576,6 +583,48 @@ describe("AL-1137: who takes part and who may look", () => {
     press(panel, "Save");
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.commandId).not.toBe(sent[0]?.commandId);
+  });
+
+  it("leaves the focus in the password question, then on Save to try again", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, MAY_USE);
+    save = () =>
+      Promise.resolve(
+        Response.json(
+          {
+            code: "FRESH_PROOF_REQUIRED",
+            error: "Confirm your identity to continue.",
+          },
+          { status: 403, headers: { "x-asym-fresh-proof": "password" } },
+        ),
+      );
+
+    const reading = Promise.withResolvers<Response>();
+    people = () => reading.promise;
+
+    const again = panel.getByRole("button", { name: "Save" });
+    again.focus();
+    fireEvent.click(again);
+
+    const password = await view.findByLabelText("Current password");
+    await waitFor(() => expect(document.activeElement).toBe(password));
+    reading.resolve(Response.json(peoplePage()));
+    await panel.findByText("Confirm your identity to continue.");
+    await waitFor(() => expect(again.textContent).toBe("Save"));
+    expect(document.activeElement).toBe(password);
+
+    fireEvent.change(password, { target: { value: "a phrase" } });
+    fireEvent.click(view.getByRole("button", { name: "Confirm identity" }));
+    fireEvent.click(await view.findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(document.activeElement).toBe(again));
+
+    save = () => says(saved({ access: "given" }));
+    fireEvent.click(again);
+    await expect(
+      panel.findByText("Avery Stone can use the Support Workspace."),
+    ).resolves.toBeTruthy();
   });
 
   it("repeats the very same command after an unknown outcome", async () => {

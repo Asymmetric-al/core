@@ -26,6 +26,7 @@ import { runDetached } from "../_lib/route-guards";
 import { useSingleFlight } from "../contributions/single-flight";
 import {
   FIELD_ACCOUNTS_QUERY_KEY,
+  asksForIdentity,
   saveSupportPerson,
 } from "./field-accounts-api";
 import type { SupportPersonChange } from "./field-accounts-api";
@@ -159,7 +160,7 @@ function FormShell<Name extends string>({
   }, []);
 
   useEffect(() => {
-    if (save.error) {
+    if (save.error && !asksForIdentity(save.error)) {
       summary.current?.focus();
     }
   }, [save.error]);

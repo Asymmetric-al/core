@@ -6,8 +6,13 @@ import {
   supportPersonSavedSchema,
 } from "@asym/api/field-accounts/answer";
 import { ownApiFetch } from "@asym/database/own-api";
+import { z } from "zod";
 
-import { readRoute, writeRoute } from "@/features/mission-control/route-answer";
+import {
+  RefusedWriteError,
+  readRoute,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
 
 import type { SupportAssociationEndReason } from "@asym/api/field-accounts/answer";
 
@@ -138,6 +143,17 @@ export function saveSupportPerson(
       refused: "Nothing was changed.",
       unknown: "You can try again: it won’t be saved twice.",
     },
+  );
+}
+
+const identityQuestionSchema = z.object({
+  code: z.literal("FRESH_PROOF_REQUIRED"),
+});
+
+export function asksForIdentity(error: Error | null) {
+  return (
+    error instanceof RefusedWriteError &&
+    identityQuestionSchema.safeParse(error.payload).success
   );
 }
 
