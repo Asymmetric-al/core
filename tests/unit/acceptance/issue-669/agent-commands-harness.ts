@@ -107,6 +107,8 @@ export async function made(db: pg.Client, who: Staff, asked: NewAgent = {}) {
 
   return {
     ...answer,
+    changed: answer.changed,
+    expires_at: answer.expires_at,
     id: readText(answer.agent_id),
     version: readText(answer.updated_at),
   };

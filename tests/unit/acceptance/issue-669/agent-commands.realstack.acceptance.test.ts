@@ -69,6 +69,8 @@ const NO_AGENT = {
   message: "No agent with that id in this organization",
 };
 
+const ANY_TEXT: unknown = expect.any(String);
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -777,7 +779,7 @@ describe.skipIf(!ADMIN_URL)(
                 { capability: LENDABLE, offered: true, held_by_owner: true },
               ],
               expires_at: books.expires_at,
-              made_at: expect.any(String),
+              made_at: ANY_TEXT,
               updated_at: books.version,
               stopped_at: null,
               stop_cause: null,
@@ -786,7 +788,7 @@ describe.skipIf(!ADMIN_URL)(
               agent_id: old.id,
               is_active: false,
               stop_cause: "person",
-              stopped_at: expect.any(String),
+              stopped_at: ANY_TEXT,
               rights: [
                 { capability: LENDABLE, offered: true, held_by_owner: true },
               ],

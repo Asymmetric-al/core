@@ -191,7 +191,7 @@ export async function grantTo(
 }
 
 export async function operatorOf(db: pg.Client) {
-  const operator = randomUUID();
+  const operator: string = randomUUID();
   await role(db, null);
   await db.query("INSERT INTO auth.users (id) VALUES ($1)", [operator]);
   await db.query(

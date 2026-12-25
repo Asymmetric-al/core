@@ -571,7 +571,7 @@ describe.skipIf(!ADMIN_URL)(
           note(answer.ok ? "ok" : (answer.code ?? "?"));
           await db.query("COMMIT");
         } catch (error) {
-          note(/deadlock/.test(String(error)) ? "40P01" : "refused");
+          note(String(error).includes("deadlock") ? "40P01" : "refused");
           await db.query("ROLLBACK");
         }
       };
