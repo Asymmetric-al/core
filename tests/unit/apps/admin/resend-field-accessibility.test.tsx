@@ -40,6 +40,33 @@ function ConnectionForm({
 afterEach(cleanup);
 
 describe("Resend credential field", () => {
+  it("describes key permissions at the field without announcing setup as an alert", () => {
+    render(<ConnectionForm />);
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByRole("heading", {
+        level: 2,
+        name: "API key and sender defaults",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connect Resend" })).toBeTruthy();
+
+    const key = screen.getByLabelText(/Resend API key/);
+    const help = screen.getByText(/sending key for outbound email/);
+
+    expect(key.getAttribute("aria-describedby")?.split(" ")).toContain(help.id);
+    expect(help.textContent).toContain("re_");
+    expect(help.textContent).toContain(
+      "full-access key to verify your domain and recover recent replies",
+    );
+    expect(
+      within(help)
+        .getByRole("link", { name: "Resend API keys (opens in a new tab)" })
+        .getAttribute("href"),
+    ).toBe("https://resend.com/api-keys");
+  });
+
   it("names visibility actions and associates validation feedback with the credential", async () => {
     const view = render(<ConnectionForm />);
     const credential = view.getByLabelText(/Resend API key/);
@@ -52,11 +79,21 @@ describe("Resend credential field", () => {
     await waitFor(() =>
       expect(credential.getAttribute("aria-invalid")).toBe("true"),
     );
-    const errorId = credential.getAttribute("aria-describedby");
-    expect(errorId).toBeTruthy();
-    expect(document.querySelector(`[id="${errorId}"]`)?.textContent).toMatch(
-      /API key/i,
+    const error = view.getByRole("alert");
+    expect(error.textContent).toMatch(/API key/i);
+    expect(credential.getAttribute("aria-describedby")?.split(" ")).toContain(
+      error.id,
     );
+  });
+
+  it("distinguishes the required sender fields from the optional reply address", () => {
+    render(<ConnectionForm />);
+
+    expect(screen.getByRole("textbox", { name: "From email *" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "From name *" })).toBeTruthy();
+    expect(
+      screen.getByRole("textbox", { name: "Reply-to email (optional)" }),
+    ).toBeTruthy();
   });
 });
 

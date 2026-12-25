@@ -597,10 +597,12 @@ export function DonorFeedView({
         </Button>
       </div>
     );
-  } else if (filteredPosts.length > 0) {
+  } else if (matchCount > 0) {
     footerContent = (
       <p className="py-8 text-center text-sm text-muted-foreground">
-        You’re all caught up.
+        {matchCount < posts.length
+          ? `Showing ${matchCount} of ${posts.length} loaded updates.`
+          : `Showing ${matchCount} ${matchCount === 1 ? "update" : "updates"}.`}
       </p>
     );
   }
@@ -667,7 +669,7 @@ export function DonorFeedView({
               <EmptyDescription>
                 {filtered
                   ? "Try another type or missionary."
-                  : "When the missionaries you support share news, it will appear here."}
+                  : "Check back later for new posts."}
               </EmptyDescription>
             </EmptyHeader>
             {filtered ? (
@@ -702,7 +704,7 @@ export function DonorFeedView({
     >
       <PageHeader
         title="Updates"
-        description="News, stories and prayer requests from the missionaries you support."
+        description="News, stories and prayer requests available to you."
       />
       {/* Present from the first paint, so a filter's result is announced. */}
       <p role="status" aria-atomic="true" className="sr-only">

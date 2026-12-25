@@ -1557,13 +1557,17 @@ test("a release read that fails, as one that runs out of time does, shows the er
     const failed = await page.goto(at(path));
     expect(failed?.status()).toBe(200);
     await expect(
-      page.getByRole("heading", { level: 1, name: "Something went wrong" }),
+      page.getByRole("heading", { level: 1, name: "This page couldn’t load" }),
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Page not found" }),
     ).toHaveCount(0);
     await expect(page.getByText(title)).toHaveCount(0);
   });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: title }),
+  ).toBeVisible();
   const served = await page.goto(at(path));
   expect(served?.status()).toBe(200);
   await expect(

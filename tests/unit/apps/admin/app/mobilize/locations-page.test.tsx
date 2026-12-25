@@ -413,7 +413,33 @@ describe("Locations list tab", () => {
     expect(
       within(confirm).getByRole("button", { name: "Delete location" }),
     ).toBeTruthy();
+    expect(within(confirm).queryByText(/public map/i)).toBeNull();
   });
+});
+
+test("does not promise a public map, which AL-2680 removed with Where we work", async () => {
+  const [location] = LOCATIONS;
+  assert.isDefined(location);
+  render(
+    <LocationEditor
+      isOpen
+      location={location}
+      onOpenChange={vi.fn<() => void>()}
+    />,
+  );
+  expect(screen.queryByText(/public map/i)).toBeNull();
+  expect(screen.getByText("No public page shows locations yet.")).toBeTruthy();
+  cleanup();
+  render(<LocationsPage />);
+  expect(
+    screen.getByText("Where missionaries serve and projects run."),
+  ).toBeTruthy();
+  expect(screen.queryByText(/public map/i)).toBeNull();
+  cleanup();
+  queryState.empty = true;
+  render(<LocationsPage />);
+  expect(screen.getByText("No locations yet")).toBeTruthy();
+  expect(screen.queryByText(/public map/i)).toBeNull();
 });
 
 test("switches from List to Map to place a pin and clears pick mode on List or the toggle", async () => {
@@ -458,6 +484,59 @@ test("shows map loading, a retryable failure and the first-location action", asy
     screen.findByRole("dialog", { name: "Add location" }),
   ).resolves.toBeTruthy();
 });
+
+test("links and keeps the oldest worker of a 10,001-worker directory", async () => {
+  const missionaries = Array.from({ length: 10_001 }, (_, index) => ({
+    id: `worker-${index + 1}`,
+    full_name: index === 0 ? "Oldest Worker" : `Worker ${index + 1}`,
+  }));
+
+  const { rerender } = render(
+    <LocationForm
+      isOpen
+      location={{ ...LOCATIONS[1], linked_id: "worker-1" }}
+      onOpenChange={vi.fn<() => void>()}
+      linkedEntities={{ missionaries, projects: [] }}
+      upsertLocation={upsert}
+      isSaving={false}
+    />,
+  );
+
+  const picker = screen.getByRole("combobox", { name: "Link to missionary" });
+  expect(picker.textContent).toContain("Oldest Worker");
+  fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+  await waitFor(() =>
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ linked_id: "worker-1" }),
+    ),
+  );
+
+  upsert.mockClear();
+  rerender(
+    <LocationForm
+      isOpen
+      location={{ ...LOCATIONS[1], id: "loc-3", linked_id: "worker-10001" }}
+      onOpenChange={vi.fn<() => void>()}
+      linkedEntities={{ missionaries, projects: [] }}
+      upsertLocation={upsert}
+      isSaving={false}
+    />,
+  );
+  fireEvent.click(screen.getByRole("combobox", { name: "Link to missionary" }));
+  fireEvent.change(
+    await screen.findByRole("combobox", { name: "Search Link to missionary" }),
+    { target: { value: "Oldest" } },
+  );
+  const oldest = await screen.findByRole("option", { name: "Oldest Worker" });
+  fireEvent.pointerDown(oldest, { pointerType: "mouse", buttons: 1 });
+  fireEvent.click(oldest);
+  fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+  await waitFor(() =>
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ linked_id: "worker-1" }),
+    ),
+  );
+}, 60_000);
 
 test("preserves a failed save and lets the same draft retry", async () => {
   upsert.mockRejectedValueOnce(new Error("Save failed"));

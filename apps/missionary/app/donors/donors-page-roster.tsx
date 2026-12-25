@@ -479,6 +479,7 @@ function DonorRosterResults({
   } else {
     resultsContent = (
       <DataTableResponsive
+        label="Partners"
         columns={DONOR_COLUMNS}
         data={filteredDonors}
         // The open partner's row is the selected row: a muted fill, with a
