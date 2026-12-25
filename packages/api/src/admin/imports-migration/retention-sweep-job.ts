@@ -18,18 +18,40 @@ const factsOf = (work: ChunkWork) =>
     chunk: work.chunk,
   }) satisfies SafeFacts;
 
+async function sweepStep<Answer>(
+  work: ChunkWork,
+  step: () => Promise<Answer>,
+  telemetry?: TelemetryPorts,
+): Promise<Answer> {
+  return await runImportsStep(factsOf(work), step, telemetry, {
+    systemJob: "import_sweep",
+  });
+}
+
 async function usable<Answer>(
   work: ChunkWork,
   answer: Answer | "authority_lost" | "lease_lost" | "refused",
+  telemetry?: TelemetryPorts,
 ): Promise<Answer> {
   if (answer === "lease_lost") {
     await work.renew();
-
-    throw new Error("unexpected_failure");
   }
 
-  if (answer === "refused" || answer === "authority_lost") {
-    throw new NonRetriableError("job_request_refused");
+  if (
+    answer === "lease_lost" ||
+    answer === "refused" ||
+    answer === "authority_lost"
+  ) {
+    const error =
+      answer === "lease_lost"
+        ? new Error("unexpected_failure")
+        : new NonRetriableError("job_request_refused");
+
+    return await sweepStep(
+      work,
+      async () => await Promise.reject(error),
+      telemetry,
+    );
   }
 
   return answer;
@@ -42,8 +64,8 @@ export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
     const records = openSweepRecords(work.client, work);
 
     const nextPiece = async () =>
-      await runImportsStep(
-        factsOf(work),
+      await sweepStep(
+        work,
         async () => await records.deletePiece(artifact, ROWS_PER_PIECE),
         telemetry,
       ).catch(() => "failed" as const);
@@ -51,7 +73,7 @@ export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
     let answer = await nextPiece();
 
     while (answer !== "failed") {
-      const { outcome } = await usable(work, answer);
+      const { outcome } = await usable(work, answer, telemetry);
 
       if (outcome !== "more") {
         return;
@@ -74,12 +96,12 @@ export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
       }),
 
     processChunk: async (work) => {
-      const facts = factsOf(work);
       const records = openSweepRecords(work.client, work);
 
       const page = await usable(
         work,
-        await runImportsStep(facts, records.reportPage, telemetry),
+        await sweepStep(work, records.reportPage, telemetry),
+        telemetry,
       );
 
       if (page.outcome === "ended") {
@@ -92,7 +114,7 @@ export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
       }
 
       reports.log("progress_recorded", {
-        ...facts,
+        ...factsOf(work),
         rowCount: page.seen,
         heldCount: page.kept,
       });
@@ -100,7 +122,8 @@ export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
       if (page.last_page) {
         await usable(
           work,
-          await runImportsStep(facts, records.finish, telemetry),
+          await sweepStep(work, records.finish, telemetry),
+          telemetry,
         );
       }
 

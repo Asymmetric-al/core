@@ -197,6 +197,10 @@ const failureEvent = z.enum([
   "page_load_failed",
 ]);
 
+const systemJobs = z.enum(["import_sweep"]);
+
+export type SystemJob = z.output<typeof systemJobs>;
+
 function safe<T>(schema: z.ZodType<T>, value: T): T {
   const parsed = schema.safeParse(value);
 
@@ -385,6 +389,39 @@ export function createTelemetry(ports: TelemetryPorts = sentryPorts) {
       });
 
       return code;
+    },
+
+    reportFault(
+      event: z.output<typeof failureEvent>,
+      failure: Failure,
+      systemJob: SystemJob,
+    ): OutcomeCode {
+      const name = safe(failureEvent, event);
+      const facts = safe(factsSchema, failure.facts);
+      const job = safe(systemJobs, systemJob);
+      const failedClass = failureClass(failure);
+
+      const fields = {
+        ...written(facts),
+        errorClass: failedClass,
+        outcome: failureOutcome(failure),
+      };
+
+      console.error(`[imports-migration] ${name}`, fields);
+
+      const reported = new Error("unexpected_failure");
+      reported.name = failedClass;
+
+      send(() => {
+        ports.captureError(reported, fields, undefined, [
+          "imports-migration",
+          name,
+          job,
+          ...(facts.tenantId === undefined ? [] : [facts.tenantId]),
+        ]);
+      });
+
+      return "unexpected_failure";
     },
 
     raiseSignal<Id extends MonitorId>(signal: RaisedSignal<Id>): boolean {
