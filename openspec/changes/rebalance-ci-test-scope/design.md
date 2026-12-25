@@ -568,6 +568,37 @@ longest runs after 18:00 UTC on 24 December.
 - **Rejected: a third part.** The longest job would then be `a`, so the queue
   would gain about nothing for three more jobs in its three groups.
 
+### 12. The slow program database jobs are split into four shards (AL-3450)
+
+After #3802 split `local-supabase-auth-mail-b` (bringing all three mail jobs to
+18.8 to 20.1 minutes at the median across 15 passing merge-queue runs, max 21.8),
+the database program shards became the slowest required work in the merge queue.
+Across those 15 runs, `migrate-program-2` took a median of 26.6 minutes (max
+34.6), `migrate-program-1` 25.4 (max 33.0) and `migrate-program-3` 20.2 (max
+25.2); `migrate-release` took 17.3 and `migrate` plus `smoke` 16.7. Every new
+feature-issue directory had been appended to `migrate-program-2`.
+
+Per-file medians from six passing merge-queue runs on 25 December 2026 (2.5 to
+2.8 minutes of setup and seed overhead per shard):
+
+| Shard               | Scope                                                  | Files | Test median (min) | Est. total (min) |
+| ------------------- | ------------------------------------------------------ | ----: | ----------------: | ---------------: |
+| `migrate-program-1` | `issue-2681/[!w]*`                                     |    91 |              16.9 |            ~19.7 |
+| `migrate-program-2` | `issue-267[4-9]/*`                                     |   132 |              17.4 |            ~20.2 |
+| `migrate-program-3` | `issue-267[0-3]/*`, `issue-2681/w*`                    |   144 |              17.6 |            ~20.2 |
+| `migrate-program-4` | `issue-2680/*`, `issue-268[2-9]/*`, feature-issue dirs |   127 |              16.5 |            ~19.2 |
+
+- **Exact parity.** Both the former three-shard and new four-shard globs expand
+  to the same 494 real-stack files with zero duplicates and zero omissions.
+- **Growth headroom.** The growing feature-issue directories sit on shard 4,
+  the lightest shard, rather than on the busiest one.
+- **Cost.** One more Postgres runner per merge-queue group and `develop` push,
+  repeating about 2.7 minutes of migration and seed setup, in exchange for
+  cutting roughly 6 to 10 minutes off the queue critical path.
+- **Rejected: five shards.** Dividing 68.4 test minutes by five gives about
+  16.4 minutes per shard, which saves nothing on wall time while the mail jobs
+  take 19 to 20 minutes.
+
 ## Risks and trade-offs
 
 - Billed minutes for `test-unit` rise by about 3 to 5 per run (§2), because
