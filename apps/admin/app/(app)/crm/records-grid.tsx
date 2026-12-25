@@ -277,12 +277,11 @@ export function CrmBoardFilters({
   );
 }
 
-/** "60 records", or "60 loaded" while more pages remain. */
 export function crmRecordsCountLabel(count: number, hasMore: boolean) {
   const formatted = count.toLocaleString("en-US");
 
   if (hasMore) {
-    return `${formatted} loaded`;
+    return `${formatted}+ records`;
   }
 
   return count === 1 ? "1 record" : `${formatted} records`;
@@ -753,9 +752,6 @@ export function CrmRecordsGrid({
               // ms-auto pushes the actions right; a grow spacer before them
               // would only add a gap and wrap a filtered row at 1440px.
               <div className="ms-auto flex flex-wrap items-center gap-2">
-                {/* The count at rest, as Notes and Support show theirs;
-                      it reads "N loaded" while more pages remain and
-                      "N records" once all are loaded. */}
                 {countLabel ? (
                   <span className="text-sm text-muted-foreground tabular-nums">
                     {countLabel}

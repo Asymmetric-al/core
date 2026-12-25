@@ -591,7 +591,7 @@ describe("CRM records workspace", () => {
     await waitFor(() => expect(toolbar.textContent).toContain("60 records"));
   });
 
-  it("counts loaded records while more remain to load", async () => {
+  it("says that more records match while more remain to load (FR-76)", async () => {
     seed(gridState({ hasMore: true }));
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
@@ -602,7 +602,7 @@ describe("CRM records workspace", () => {
 
     assert.isNotNull(toolbar);
 
-    await waitFor(() => expect(toolbar.textContent).toContain("60 loaded"));
+    await waitFor(() => expect(toolbar.textContent).toContain("60+ records"));
   });
 
   it("says the count once when every record is loaded", async () => {
@@ -2197,7 +2197,7 @@ describe("CRM records workspace", () => {
     renderWorkspace();
     const board = await screen.findByRole("region", { name: "CRM board" });
     // The table's short count, so the actions fit beside the filters.
-    const count = await within(board).findByText("60 loaded");
+    const count = await within(board).findByText("60+ records");
     const actions = requiredParent(count);
     expect(actions.className.split(" ")).toContain("ms-auto");
 
