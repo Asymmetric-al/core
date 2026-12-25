@@ -79,7 +79,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     client.clear();
   });
 
-  function show() {
+  function show(primaryDomain: string | null = null) {
     return render(
       <QueryClientProvider client={client}>
         <DomainOnboardingSection
@@ -89,7 +89,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
               name: "Default Site",
               is_default: true,
               status: "active",
-              primary_domain: null,
+              primary_domain: primaryDomain,
               footer_credit: false,
             },
           ]}
@@ -204,25 +204,35 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     expect(view.getByText("_vercel.attached.hope-missions.org")).toBeTruthy();
   });
 
-  it("R2: renders no onboarding form or buttons and shows one plain sentence when onboarding is closed for the organization", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
-      if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
-        return jsonResponse({
+  it.each([
+    {
+      primaryDomain: null,
+      message: "Your organization can’t add or verify domains here.",
+    },
+    {
+      primaryDomain: "give-hope-demo.localhost",
+      message:
+        "Saved addresses appear in the sites table. Your organization can’t add or verify domains here.",
+    },
+  ])(
+    "R2: explains closed domain setup without offering actions for primary domain $primaryDomain",
+    async ({ primaryDomain, message }) => {
+      h.fetch.mockResolvedValueOnce(
+        jsonResponse({
           onboarding_enabled: false,
           home_primary_domain: null,
           attempts: [],
           domains: [],
-        });
-      }
+        }),
+      );
 
-      return jsonResponse({ ok: true });
-    });
-
-    const view = show();
-    await view.findByText(/domain onboarding is not enabled/i);
-    expect(view.queryByRole("button")).toBeNull();
-    expect(view.queryByRole("textbox")).toBeNull();
-  });
+      const view = show(primaryDomain);
+      await view.findByText(message);
+      expect(view.queryByRole("button")).toBeNull();
+      expect(view.queryByRole("textbox")).toBeNull();
+      expect(view.queryByRole("link")).toBeNull();
+    },
+  );
 
   it("R7(a): renders an expired attempt as Expired with no challenge value or Check again button and one Start again button", async () => {
     h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
