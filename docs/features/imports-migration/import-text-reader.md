@@ -212,9 +212,11 @@ the Columns step use that answer. A column is refused for one of three reasons:
   Bare are a blank, `Number`, `#`, `last 4` and a heading with five digits or more: they
   take the kind of any refused name, or a bank account for a bank word. `Account number`
   and `RT #` take a bank account only. `CID`, `CVD`, `Card code` and `Verification code`
-  take a card security code beside the name of a card. Alone, each of these is free.
+  take a card security code beside the name of a card, a brand or `Credit card`. Alone,
+  each of these is free.
 
-A refused column matches no field. Nobody can change that, also not with a reason. A
+A refused column matches no field. Nobody can change that, also not with a reason. The
+Columns step lists it with its reason and its next step, also when it holds nothing. A
 blank heading without a value below it is not refused for what stands around it. A cell
 above that is longer than 500 characters is not read as a name.
 
@@ -247,22 +249,32 @@ these rules:
 - A number that stands in a field for words (`text`, `email`, `yes_no`) means that the
   cells moved: `number_for_word`, and the row shows no cell. A number is five digits or
   more without a letter. A date or a part of one, with separators, is not. Three digits
-  are enough beside a card security code, and beside a passport number a text such as
-  `AB7654321` counts too.
+  are enough beside a card security code. Beside a passport number a text such as
+  `AB7654321` counts too, and beside a bank account an IBAN does.
 - In a row that needs fixing for another reason, such a number is shown only in a phone,
   a postal code or an ID.
 - A row with a misplaced quotation mark shows no cell. No example of a date is shown for
   a file with such a row or with a row of another width.
+- The next step of a moved row names the protected columns by heading: take a column out,
+  or rename it when only the names around or above it refuse it. With Hide values on it
+  gives their numbers.
 
 **The first rows.** `hideLongNumbers` shows each digit of a cell with five digits or more
-as a dot. With a refused name or a bank word in one of these rows, three digits are
-enough, and beside the name of a passport a passport number is hidden whole. Nothing else
-is withheld. A heading with that many digits is not kept: `keptHeadings` gives `null`,
+as a dot. Three digits are enough with a refused name or a bank word in one of these
+rows, or with `CID`, `CVD`, `Card code` or `Verification code` beside the name of a card.
+Beside the name of a passport a passport number is hidden whole, and beside a bank word
+an IBAN is. Nothing else is withheld. A heading with that many digits is not kept: `keptHeadings` gives `null`,
 and the column is called by its number.
 
-Two cases stay open: a number that moved into a field for numbers (a phone, a postal
-code, an ID) in a row with the right number of cells, and a second table further down in
-the same file.
+These cases stay open:
+
+- a number that moved into a field for numbers (a phone, a postal code, an ID) in a row
+  with the right number of cells
+- a moved passport number with letters in other places, or with a space
+- a name split over two rows (`Sort` above `Code`)
+- names below the chosen row, and a second table further down in the same file: both are
+  read as data
+- nine digits without separators in a text, unless they follow `SSN` or `Social Security`
 
 One reading of the file collects the findings. The work per cell grows with the
 length of that cell only, and the memory per column has a fixed limit.

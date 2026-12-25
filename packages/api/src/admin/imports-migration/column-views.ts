@@ -1,6 +1,7 @@
 import {
   dateInWords,
   dateProposal,
+  doubtOf,
   holdsIdentifier,
   namesIdColumn,
   offeredBlankTokens,
@@ -15,6 +16,7 @@ import { findingsOf } from "./column-rules";
 import type { PeopleField } from "./import-owners";
 import type { ImportColumn, ImportMapping } from "./import-records";
 import {
+  columnName,
   DATE_FORMAT_WORDS,
   decimalIds,
   doubtfulColumn,
@@ -23,7 +25,7 @@ import {
   REPAIR_WORDS,
   shortenedIds,
 } from "./import-words";
-import type { Advice } from "./import-words";
+import type { Advice, ProtectedColumn } from "./import-words";
 
 export interface DatesView {
   readonly proposed: DateFormat | null;
@@ -182,6 +184,30 @@ export function mappingView(
     }),
   };
 }
+
+export const protectedIn = (
+  { columns }: ImportMapping,
+  hidden: boolean,
+): readonly ProtectedColumn[] =>
+  columns.flatMap((stored) => {
+    const { column, header, refused, rules } = stored;
+
+    if (
+      refused === undefined &&
+      doubtOf(findingsOf(stored), rules) === undefined
+    ) {
+      return [];
+    }
+
+    const shown = hidden ? "" : header.trim();
+
+    return [
+      {
+        name: shown || columnName(column),
+        because: refused?.because ?? "name",
+      },
+    ];
+  });
 
 function idProblems({ ids }: ColumnFindings): readonly Advice[] {
   const { scientific, decimal, lostZeros } = ids;

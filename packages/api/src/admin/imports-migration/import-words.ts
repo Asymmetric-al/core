@@ -35,8 +35,12 @@ export const IMPORT_WORDS = {
   added: "Added",
 } as const;
 
-const MOVED_NEXT_STEP =
-  "Put text that holds a comma in quotation marks, or take the protected column out of your file.";
+const movedNextStep = (step: string) =>
+  `${step}, or put text that holds a separator in quotation marks.`;
+
+const MOVED_NEXT_STEP = movedNextStep(
+  "Take the protected column out of your file",
+);
 
 export const PROBLEM_WORDS: Readonly<
   Record<ProblemCode, { readonly happened: string; readonly nextStep: string }>
@@ -427,22 +431,63 @@ const REFUSED_WORDS: Readonly<
   }),
   above: (numbers) => ({
     happened: `A row above says that this column holds ${numbers}.`,
-    nextStep: "Leave it out, or take that row out of your file.",
+    nextStep:
+      "Choose that row if it names your columns, or take it out of your file.",
   }),
   around: (numbers) => ({
     happened: `Names near this column say that it holds ${numbers}.`,
-    nextStep: "Leave it out, or give the column another name in your file.",
+    nextStep:
+      "If it holds something else, give the column another name in your file.",
   }),
 };
 
 export const refusedColumn = ({ kind, because }: RefusedColumn): Advice =>
   REFUSED_WORDS[because](IDENTIFIER_WORDS[kind]);
 
+export interface ProtectedColumn {
+  readonly name: string;
+  readonly because: RefusedColumn["because"];
+}
+
+function clearProtected(columns: readonly ProtectedColumn[]): string {
+  const taken = columns.flatMap(({ name, because }) =>
+    because === "name" ? [name] : [],
+  );
+
+  const renamed = columns.flatMap(({ name, because }) => {
+    if (because === "name") {
+      return [];
+    }
+
+    return because === "above" ? [`the heading above ${name}`] : [name];
+  });
+
+  if (taken.length === 0) {
+    return `Rename ${inWords.format(renamed)} in your file`;
+  }
+
+  const takeOut = `Take ${inWords.format(taken)} out of your file`;
+
+  return renamed.length === 0
+    ? takeOut
+    : `${takeOut} and rename ${inWords.format(renamed)}`;
+}
+
+export const isMovedRow = ({ code }: Pick<Problem, "code">): boolean =>
+  code === "shifted_row" || code === "number_for_word";
+
 export const problemWords = (
-  { code, cells }: Pick<Problem, "cells" | "code">,
+  problem: Pick<Problem, "cells" | "code">,
   label: string,
+  protectedColumns: readonly ProtectedColumn[] = [],
 ): Advice => {
-  const { happened, nextStep } = PROBLEM_WORDS[code];
+  const { code, cells } = problem;
+  const { happened, nextStep: general } = PROBLEM_WORDS[code];
+
+  const nextStep =
+    isMovedRow(problem) && protectedColumns.length > 0
+      ? movedNextStep(clearProtected(protectedColumns))
+      : general;
 
   if (cells !== undefined) {
     return {

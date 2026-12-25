@@ -130,6 +130,13 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
       "Column 2",
     ),
     problemWords({ code: "number_for_word" }, "City"),
+    problemWords({ code: "number_for_word" }, "City", [
+      { name: "SSN", because: "name" },
+      { name: "Account number", because: "around" },
+    ]),
+    problemWords({ code: "number_for_word" }, "City", [
+      { name: "Reference", because: "above" },
+    ]),
     doubtfulColumn({ count: 1, rows: [2], kinds: ["ssn"] }),
     doubtfulColumn({ count: 9, rows: [2, 3], kinds: ["card_number", "ssn"] }),
   ].flatMap(({ happened, nextStep }) => [

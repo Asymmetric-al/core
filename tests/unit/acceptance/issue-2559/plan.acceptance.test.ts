@@ -28,6 +28,7 @@ const TARGET: ImportTargetProfile = {
     { key: "born", cardinality: "single", kind: "date" },
     { key: "phone", cardinality: "multiple", kind: "phone" },
     { key: "postal", cardinality: "single", kind: "postal_code" },
+    { key: "mail", cardinality: "single", kind: "email" },
     { key: "note", cardinality: "multiple", kind: "text" },
   ],
 };
@@ -455,23 +456,34 @@ describe("rule 2: rows of a file with a protected column", () => {
       ["shifted_row", "shifted_row"],
     ],
     [
+      "an IBAN after a comma in a name",
+      ["Kim, Na,NL91ABNA0417164300", "Smith, Ann,DE89370400440532013000"],
+      ["number_for_word", "number_for_word"],
+      "Name,IBAN,City",
+    ],
+    [
       "a comma in a name and one cell less",
       ["Smith, N.,123456789", "Kim, Na,123456789", "Bo,,Oslo"],
       ["number_for_word", "number_for_word", null],
     ],
-  ])("needs fixing and shows nothing: %s", async (_, rows, codes) => {
-    const found = await planned(rows);
+  ])(
+    "needs fixing and shows nothing: %s",
+    async (_, rows, codes, names = NAMES) => {
+      const found = await planned(rows, names);
 
-    expect(codesIn(found)).toEqual(codes);
+      expect(codesIn(found)).toEqual(codes);
 
-    for (const row of found.filter(({ problems }) => problems.length > 0)) {
-      expect(row).toMatchObject(MOVED);
-      expect(row.problems).toHaveLength(1);
-      expect(row.problems[0]?.value).toBe("");
-    }
+      for (const row of found.filter(({ problems }) => problems.length > 0)) {
+        expect(row).toMatchObject(MOVED);
+        expect(row.problems).toHaveLength(1);
+        expect(row.problems[0]?.value).toBe("");
+      }
 
-    expect(JSON.stringify(found)).not.toContain("23456789");
-  });
+      expect(JSON.stringify(found)).not.toMatch(
+        /23456789|0417164300|05320130/u,
+      );
+    },
+  );
 
   it("says how many cells the row has, and where the number stands", async () => {
     const [short, moved] = await planned(["Ann,1", "Smith, N.,123456789"]);
@@ -534,6 +546,12 @@ describe("rule 2: rows of a file with a protected column", () => {
     ["CVV", "AB7654321", false],
     ["SSN", "123", false],
     ["SSN", "AB7654321", false],
+    ["IBAN", "NL91ABNA0417164300", true],
+    ["IBAN", "GB29 NWBK 6016 1331 9268 19", true],
+    ["IBAN", "de89-3704-0044-0532-0130-00", true],
+    ["IBAN", "NL91ABNA041716", false],
+    ["IBAN", "In20 days time", false],
+    ["SSN", "NL91ABNA0417164300", false],
   ])(
     "beside %s, takes %s for a number that moved: %s",
     async (name, cell, isMoved) => {
@@ -559,6 +577,32 @@ describe("rule 2: rows of a file with a protected column", () => {
       );
     },
   );
+
+  it("asks this of a field for email too", async () => {
+    const [moved, right] = await planned(
+      ["Smith, Ann,123456789", "Bo,x,bo@example.org"],
+      "Name,SSN,Email",
+      [["note"], [null], ["mail"]],
+    );
+
+    expect(codesIn([moved, right].flatMap((row) => row ?? []))).toEqual([
+      "number_for_word",
+      null,
+    ]);
+  });
+
+  it("holds nothing for blank last columns beside the name of a bank", async () => {
+    const rows = await planned(
+      ["Ana,12345,First,,", "Ben,ok,First"],
+      "Name,Reference,Bank name,,",
+      [["note"], ["note"], ["note"], [null], [null]],
+    );
+
+    expect(rows.map(({ disposition }) => disposition)).toEqual([
+      "proposed",
+      "proposed",
+    ]);
+  });
 
   it("asks this of fields for words only", async () => {
     const rows = await planned(

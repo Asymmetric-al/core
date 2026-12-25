@@ -47,7 +47,10 @@ export function ColumnsStep({
   const [needed, setNeeded] = useState<ReadonlySet<number>>(new Set());
   const { used, rules, typed } = draft;
 
-  const named = mapping.columns.filter(({ empty }) => !empty);
+  const named = mapping.columns.filter(
+    ({ empty, refused }) => !empty || refused !== undefined,
+  );
+
   const matched = named.filter(({ proposed }) => proposed !== null);
   const others = named.filter(({ proposed }) => proposed === null);
   const required = prepared.fields.filter((field) => field.required);
@@ -269,10 +272,14 @@ export function ColumnsStep({
             {others.map((each) => (
               <li key={each.column} className="wrap-anywhere">
                 {headerOf(each)}
-                {[each.refused, each.doubt].map((advice) =>
-                  advice === undefined ? null : (
-                    <p key={advice.happened} className="text-muted-foreground">
-                      {advice.happened}
+                {[
+                  each.refused?.happened,
+                  each.refused?.nextStep,
+                  each.doubt?.happened,
+                ].map((text) =>
+                  text === undefined ? null : (
+                    <p key={text} className="text-muted-foreground">
+                      {text}
                     </p>
                   ),
                 )}

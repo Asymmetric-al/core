@@ -80,9 +80,10 @@ const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
   [
     "ssn",
     [
-      new RegExp(String.raw`\bssns?(?: ?${NUMBER})?\b`, "u"),
+      new RegExp(String.raw`\bssns?(?: ?${NUMBER}| ?last)?\b`, "u"),
       new RegExp(String.raw`\bss(?: ?${NUMBER}| last|an)\b`, "u"),
-      /\bss$|\bss (?:card|ein|itin|tax|tin)\b|^social$/u,
+      /\bss$|\bss (?:card|ein|itin|tax|tin)\b/u,
+      /(?:^|\blast (?:4|four) (?:digits )?(?:of )?)social$/u,
       /\bsoc(?:ial)? last (?:4|four)\b/u,
       new RegExp(String.raw`\bsoc(?:ial)? ?${NUMBER}\b`, "u"),
       new RegExp(
@@ -95,10 +96,13 @@ const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
     "sin",
     [
       new RegExp(
-        String.raw`\bsins?(?:$| ?${NUMBER}\b| (?:last|bn|ca|canada|canadian|card|child|for|husband|of|partner|spouse|wife)\b| \d)`,
+        String.raw`\bsins?(?:$| ?${NUMBER}\b| (?:last|bn|ca|canada|canadian|card|child|for|husband|nas|of|partner|spouse|wife)\b| \d)`,
         "u",
       ),
-      /\bsoc(?:ial)? ?ins(?:urance)?\b/u,
+      new RegExp(
+        String.raw`\bsoc(?:ial)? ?ins(?:urance)?(?: ?${NUMBER})?\b`,
+        "u",
+      ),
     ],
   ],
   [
@@ -119,16 +123,22 @@ const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
   [
     "bank_account",
     [
-      new RegExp(String.raw`\b(?:${BANK}|bnk|bk) ?${ACCOUNT}\b`, "u"),
+      new RegExp(
+        String.raw`\b(?:${BANK}|bnk|bk) ?${ACCOUNT}(?: ?${NUMBER})?\b`,
+        "u",
+      ),
       new RegExp(
         String.raw`\b${ACCOUNT}(?: ?${NUMBER})? ${LINKS}(?:${BANKING}|${ACCOUNT_KIND})\b`,
         "u",
       ),
       new RegExp(
-        String.raw`\b${BANKING}(?: (?:and|or))? ?(?:${ACCOUNT}|${NUMBER}${OF_SOMETHING})\b`,
+        String.raw`\b${BANKING}(?: (?:and|or))? ?(?:${ACCOUNT}(?: ?${NUMBER})?|${NUMBER}${OF_SOMETHING})\b`,
         "u",
       ),
-      new RegExp(String.raw`\b${ACCOUNT_KIND} ?${ACCOUNT}\b`, "u"),
+      new RegExp(
+        String.raw`\b${ACCOUNT_KIND} ?${ACCOUNT}(?: ?${NUMBER})?\b`,
+        "u",
+      ),
       new RegExp(
         String.raw`\bbank (?:(?:address|and|branch|codes?|names?|or|routing|sort|transit) )+(?:${ACCOUNT}|${NUMBER})\b`,
         "u",
@@ -144,7 +154,7 @@ const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
         "u",
       ),
       new RegExp(
-        String.raw`\brouting(?:$| ?(?:${NUMBER}|codes?|transit)\b)`,
+        String.raw`\b(?:bank)?routing(?:$| ?(?:${NUMBER}|codes?|transit)\b)`,
         "u",
       ),
       new RegExp(String.raw`\btransit ?(?:${NUMBER}|${ACCOUNT})\b`, "u"),
@@ -175,10 +185,15 @@ const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
   ],
 ];
 
-const BANK_WORD =
-  /\b(?:bank(?:s|ing)?|routing|transit|sort ?codes?|aba|ibans?|bsbs?|swift|checking|chequing|savings)\b/u;
+const BANK_WORD = new RegExp(
+  String.raw`\b(?:bank|routing|transit|sort ?codes?|aba|ibans?|bsbs?|swift|checking|chequing|savings|institution ?${NUMBER})\b`,
+  "u",
+);
 
-const CARD_WORD = new RegExp(String.raw`\b${CARD_BRAND}\b`, "u");
+const CARD_WORD = new RegExp(
+  String.raw`\b(?:${CARD_BRAND}|${PAYMENT_CARD} ?cards?)\b`,
+  "u",
+);
 
 const LAST_FOUR = "last ?(?:4|four)(?: digits?)?";
 

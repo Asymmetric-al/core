@@ -17,10 +17,12 @@ import { POST as sendColumns } from "../../../../apps/admin/app/api/admin/data-t
 import { GET as readFileStart } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
 import { POST as checkRows } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
 import { GET as readProblems } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/problems/route";
+import { GET as readRows } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
 import { GET as readImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/route";
 import {
   fileStartAnswer,
   importAnswer,
+  rowsAnswer,
   savedAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
@@ -32,6 +34,7 @@ import type { Stage } from "../issue-2557/harness";
 import {
   CARD,
   cellWorld,
+  checkedWith,
   columnsOf,
   FIELD_BY_COLUMN,
   matchedWith,
@@ -254,5 +257,27 @@ describe("#2559 the routes", () => {
     for (const value of ["2019", REASON, "Shoe size", "Reyes", ...SECRETS]) {
       expect(answers.join("\n")).not.toContain(value);
     }
+  });
+
+  it("name the column to take out by its number while values are hidden", async () => {
+    const { id } = await checkedWith(
+      s,
+      "Name,SSN\nAna",
+      matchedWith({}, ["name", null]),
+    );
+
+    const nextStepOf = async () => {
+      const { rows } = await read(
+        readRows,
+        get(`${id}/rows?planRevision=1&group=needs_fixing`),
+        rowsAnswer,
+      );
+
+      return rows[0]?.problems[0]?.nextStep;
+    };
+
+    await expect(nextStepOf()).resolves.toMatch(/^Take SSN out/u);
+    hidden = true;
+    await expect(nextStepOf()).resolves.toMatch(/^Take Column 2 out/u);
   });
 });

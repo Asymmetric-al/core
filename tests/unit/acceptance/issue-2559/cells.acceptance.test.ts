@@ -637,6 +637,22 @@ describe("refused headers", () => {
     ["PPT No", "passport"],
     ["PPT #", "passport"],
     ["Psprt", "passport"],
+    ["bankaccountnumber", "bank_account"],
+    ["BANKACCOUNTNUMBER", "bank_account"],
+    ["bankaccountno", "bank_account"],
+    ["bankacctno", "bank_account"],
+    ["bankacctnum", "bank_account"],
+    ["checkingaccountnumber", "bank_account"],
+    ["savingsaccountnumber", "bank_account"],
+    ["bankroutingnumber", "bank_account"],
+    ["socialinsurancenumber", "sin"],
+    ["ssnlast4", "ssn"],
+    ["SIN/NAS", "sin"],
+    ["SIN / NAS", "sin"],
+    ["SIN NAS", "sin"],
+    ["Last 4 of Social", "ssn"],
+    ["Last 4 social", "ssn"],
+    ["Last 4 digits of Social", "ssn"],
     [
       `${"Tell us about your trip. ".repeat(30)}What is your passport number?`,
       "passport",
@@ -777,6 +793,9 @@ describe("refused headers", () => {
     "Welcome card number",
     "Guest card #",
     "Sin teléfono",
+    "SIN Employee",
+    "Institution",
+    "Institution Number",
     "Route #",
     "Since",
     "Single",
@@ -1058,6 +1077,9 @@ describe("rule 1: the headings of a file are judged together", () => {
     ],
     [["Name", "Account number", "SSN"], [], [FREE, FREE, "ssn"]],
     [["Name", "Account manager", "Bank"], [], [FREE, FREE, FREE]],
+    [["Institution Number", "Account Number"], [], [FREE, BANK]],
+    [["Institution", "Account Number"], [], [FREE, FREE]],
+    [["Account number"], [["Prayer partners, for J. Banks", ""]], [FREE]],
   ] as const)(
     "judges account headings: %j below %j",
     (header, above, kinds) => {
@@ -1093,6 +1115,16 @@ describe("rule 1: the headings of a file are judged together", () => {
     [["Amex", "Card Code"], [], [FREE, "card_security_code"]],
     [["Visa", "Verification Code"], [], [FREE, "card_security_code"]],
     [["Name", "CID"], [["", "Mastercard"]], [FREE, "card_security_code"]],
+    ...["CID", "CVD", "Card Code", "Verification Code"].map(
+      (code) =>
+        [
+          ["Name", "Credit Card", "Exp", code, "City"],
+          [],
+          [FREE, FREE, FREE, "card_security_code", FREE],
+        ] as const,
+    ),
+    [["Debit cards", "CID"], [], [FREE, "card_security_code"]],
+    [["Gift card", "CID"], [], [FREE, FREE]],
     [["Name", "CID", "SSN", "Bank"], [], [FREE, FREE, "ssn", FREE]],
     [["Name", "Gift 2025", "SSN"], [], [FREE, FREE, "ssn"]],
   ] as const)(
@@ -1185,6 +1217,26 @@ describe("rule 3: the first rows hide long numbers", () => {
     ],
     [["Bank account 123"], ["Ann"], ["Ann"]],
     [
+      ["Name", "Visa", "CID"],
+      ["Ann", "739"],
+      ["Ann", "•••"],
+    ],
+    [
+      ["Name", "Credit Card", "Verification Code"],
+      ["Ann", "739"],
+      ["Ann", "•••"],
+    ],
+    [
+      ["Name", "Credit Card"],
+      ["Total 2025", "739"],
+      ["Total 2025", "739"],
+    ],
+    [
+      ["Name", "CID"],
+      ["Ann", "739"],
+      ["Ann", "739"],
+    ],
+    [
       ["Name", "Shoe"],
       ["Ann", "123"],
       ["Ann", "123"],
@@ -1206,6 +1258,14 @@ describe("rule 3: the first rows hide long numbers", () => {
     expect(hideLongNumbers([["Name", "Shoe"], ["CFGHJK1T2"]])[1]).toEqual([
       "CFGHJK1T2",
     ]);
+  });
+
+  it.each([
+    ["NL91ABNA0417164300", "••••••••••••••••••"],
+    ["GB29 NWBK 6016 1331 9268 19", "•••• •••• •••• •••• •••• ••"],
+    ["Flat 2", "Flat 2"],
+  ])("hides %s as %s beside the name of a bank account", (cell, shown) => {
+    expect(hideLongNumbers([["Name", "IBAN"], [cell]])[1]).toEqual([shown]);
   });
 
   it("keeps no heading with that many digits, at the same two thresholds", () => {
@@ -1241,9 +1301,9 @@ describe("the version of the rules", () => {
       { version: CELL_RULES_VERSION, digest: digest.digest("hex") },
       "A rule file changed. Raise CELL_RULES_VERSION, so that plans made with the old reading are checked again, and write the new digest here.",
     ).toEqual({
-      version: "1",
+      version: "2",
       digest:
-        "b593b84865d3d636e35785d3590ed1405a7fcea433fdea587ac82c9126301029",
+        "ed22c2a69a042e1c52382db84049af3d9699ab49d73c77bb66dc67e6fd1f0445",
     });
   });
 });

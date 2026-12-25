@@ -456,15 +456,19 @@ export function createImportHandlers({
         throw refusal("search_hidden");
       }
 
-      const page = await queries.readRows(asked, {
-        ...Object.fromEntries([
-          ...searchParams,
-          ...(search === null ? [] : [["search", search] as const]),
-        ]),
-        importId,
-        planRevision: Number(searchParams.get("planRevision")),
-        afterRow: afterRowOf(asked.request),
-      });
+      const page = await queries.readRows(
+        asked,
+        {
+          ...Object.fromEntries([
+            ...searchParams,
+            ...(search === null ? [] : [["search", search] as const]),
+          ]),
+          importId,
+          planRevision: Number(searchParams.get("planRevision")),
+          afterRow: afterRowOf(asked.request),
+        },
+        { hidden },
+      );
 
       requireAccepted(page);
 

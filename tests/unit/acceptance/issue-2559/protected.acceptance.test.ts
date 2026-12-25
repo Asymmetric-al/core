@@ -84,7 +84,7 @@ describe("a row that does not line up with the others", () => {
     });
 
     const nextStep =
-      "Put text that holds a comma in quotation marks, or take the protected column out of your file.";
+      "Take SSN out of your file, or put text that holds a separator in quotation marks.";
 
     expect(read).toMatchObject({
       rows: [
@@ -124,6 +124,68 @@ describe("a row that does not line up with the others", () => {
     expect(JSON.stringify([read, problems, world.matched])).not.toMatch(
       /hidden-0007|Okoro|Lindqvist|900000007/u,
     );
+  });
+
+  it.each([
+    [
+      "all of them",
+      "Name,SSN,Passport no\nAna",
+      1,
+      "Take SSN and Passport no out of your file, or",
+    ],
+    [
+      "one with a doubtful value",
+      `Name,Order\nAna,${CARD}\nBen`,
+      1,
+      "Take Order out of your file, or",
+    ],
+    [
+      "one refused for the names near it",
+      "Name,Bank name,Account number\nAna",
+      1,
+      "Rename Account number in your file, or",
+    ],
+    [
+      "one refused for the name above it",
+      "Who,SSN\nName,Reference\nAna",
+      2,
+      "Rename the heading above Reference in your file, or",
+    ],
+    [
+      "each in its own way",
+      "Name,IBAN,CVV,Account number,\nAna,1,2,3,4\nBen",
+      1,
+      "Take IBAN and CVV out of your file and rename Account number and Column 5, or",
+    ],
+  ])("names the protected columns: %s", async (_, content, row, wayOn) => {
+    const world = await stagedImport();
+    const record = await toColumns(world, content, row);
+    const { mapping } = await shownImport(world, record.id);
+
+    const confirmed = saved(
+      await confirmWith(
+        world,
+        record,
+        matchedWith(
+          {},
+          mapping.columns.map(({ header }) =>
+            header === "Name" ? "name" : null,
+          ),
+        ),
+      ),
+    );
+
+    const { id } = await checkRows(world, target(confirmed));
+
+    const read = await world.queries.readRows(world.caller(), {
+      importId: id,
+      planRevision: 1,
+      group: "needs_fixing",
+    });
+
+    const nextStep = `${wayOn} put text that holds a separator in quotation marks.`;
+
+    expect(read).toMatchObject({ rows: [{ problems: [{ nextStep }] }] });
   });
 
   it("gives no example of a date while a value can lie under another name", async () => {
@@ -268,7 +330,7 @@ describe("rule 1: a column that the headings around it refuse", () => {
       1,
       3,
       "Names near this column say that it holds bank account numbers.",
-      "Leave it out, or give the column another name in your file.",
+      "If it holds something else, give the column another name in your file.",
     ],
     [
       "above",
@@ -276,7 +338,7 @@ describe("rule 1: a column that the headings around it refuse", () => {
       2,
       2,
       "A row above says that this column holds Social Security numbers.",
-      "Leave it out, or take that row out of your file.",
+      "Choose that row if it names your columns, or take it out of your file.",
     ],
     [
       "name",
@@ -337,6 +399,33 @@ describe("rule 1: a column that the headings around it refuse", () => {
     await expect(
       confirmWith(world, record, matchedWith({}, ["name", "reference", null])),
     ).resolves.toMatchObject({ code: "column_refused" });
+  });
+
+  it("counts names above that hide a number in the chosen row", async () => {
+    const world = await stagedImport();
+    const { id } = await toColumns(world, "Name,CVV\nAna,739\nBen,740", 2);
+    const { mapping } = await shownImport(world, id);
+
+    expect(mapping.columns.map(({ header }) => header)).toEqual([
+      "Ana",
+      "Column 2",
+    ]);
+  });
+
+  it("counts a name in the first of many rows above", async () => {
+    const world = await stagedImport();
+
+    const { id } = await toColumns(
+      world,
+      ["Who,SSN", "a,b", "c,d", "e,f", "g,h", "Name,Reference", "Ann,x"].join(
+        "\n",
+      ),
+      6,
+    );
+
+    const { mapping } = await shownImport(world, id);
+
+    expect(mapping.columns[1]?.refused).toBeDefined();
   });
 
   it("is one of the rows that the page offers", async () => {

@@ -31,6 +31,11 @@ const isPassportNumber = (cell: string) => {
   return PASSPORT_NUMBERS.some((written) => written.test(text));
 };
 
+const isIban = (cell: string) =>
+  /^[a-z]{2}\d{2}[a-z\d]{11,30}$/iu.test(
+    plainText(cell).replaceAll(/[\s\p{Pd}]/gu, ""),
+  );
+
 export function createNumberTest(
   kinds: ReadonlySet<IdentifierHeader | undefined>,
 ): (cell: string) => boolean {
@@ -45,7 +50,8 @@ export function createNumberTest(
       (digitsIn(text) >= fewest &&
         !/\p{L}/u.test(text) &&
         !isWrittenDate(text)) ||
-      (kinds.has("passport") && isPassportNumber(text))
+      (kinds.has("passport") && isPassportNumber(text)) ||
+      (kinds.has("bank_account") && isIban(text))
     );
   };
 }
@@ -81,15 +87,13 @@ export function refusedColumns(
 
   const around = [...names, ...rows.flatMap(({ headings }) => headings)];
 
-  const firstIn = (
-    headings: readonly Heading[],
-    bare: NonNullable<Heading["bare"]>,
-  ) => headings.map(GIVES[bare]).find((kind) => kind !== undefined);
+  const nearestFor = (bare: NonNullable<Heading["bare"]>) =>
+    around.map(GIVES[bare]).find((kind) => kind !== undefined);
 
   const nearest = {
-    account: firstIn(around, "account"),
-    card_code: firstIn(around, "card_code"),
-    other: firstIn(around, "other"),
+    account: nearestFor("account"),
+    card_code: nearestFor("card_code"),
+    other: nearestFor("other"),
   };
 
   return names.map(({ kind, bare }, index) => {
@@ -108,8 +112,7 @@ export function refusedColumns(
     const isLong = digitsIn(header[index] ?? "") >= LONG_NUMBER;
 
     const taken = bare ?? (isLong ? "other" : undefined);
-    const own = rows.flatMap(({ headings }) => headings[index] ?? []);
-    const found = taken && (firstIn(own, taken) ?? nearest[taken]);
+    const found = taken && nearest[taken];
 
     return found && { kind: found, because: "around" };
   });
@@ -121,14 +124,18 @@ function createHide(rows: Rows): Hide {
   const headings = rows.flatMap((cells) => cells.map(readHeading));
   const hasPassport = headings.some(({ kind }) => kind === "passport");
 
-  const isNamed = headings.some(
-    ({ kind, isBankName }) => kind !== undefined || isBankName,
-  );
+  const hasBank = headings.some(({ isBankName }) => isBankName);
+
+  const isNamed =
+    hasBank ||
+    headings.some(({ kind }) => kind !== undefined) ||
+    (headings.some(({ bare }) => bare === "card_code") &&
+      headings.some(({ isCardName }) => isCardName));
 
   const fewest = isNamed ? LONG_NUMBER_NEAR_A_NAME : LONG_NUMBER;
 
   return (cell) => {
-    if (hasPassport && isPassportNumber(cell)) {
+    if ((hasPassport && isPassportNumber(cell)) || (hasBank && isIban(cell))) {
       return plainText(cell).replaceAll(/[\p{L}\d]/gu, "•");
     }
 
