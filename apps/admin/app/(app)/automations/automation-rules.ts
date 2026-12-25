@@ -49,19 +49,16 @@ export function automationRepairNote(
     return null;
   }
 
-  const where =
-    "Rules can't be edited in Mission Control; they are saved through the automations API.";
-
   if (rule.actions.length === 0) {
     return {
       problem: "Marked active but switched off, and it has no actions to run.",
-      nextStep: `${where} Whoever set this rule up there needs to add an action to it.`,
+      nextStep: "Ask whoever set up this rule to add an action.",
     };
   }
 
   return {
     problem: "Marked active but switched off, so it does not run.",
-    nextStep: `${where} Whoever set this rule up there needs to save it as paused.`,
+    nextStep: "Ask whoever set up this rule to save it as paused.",
   };
 }
 
