@@ -9,7 +9,42 @@
 --            it is the refund the gift already shows without the provider's ID.
 --   abandon  ends it without a change to the gift, only where the database finds in its own
 --            rows that the message can't hide money: Core holds the same or something later,
---            the payment never belonged to Core, or the message says that no money moved.
+--            the payment never belonged to Core, or the message says that no money moved
+--            and Giving can't record that itself.
+--
+-- A settled message stays checked against what comes later, so that Core ends where it
+-- would have ended without the decision:
+--   A payment gets its gift after all. private.return_settled_messages gives the messages
+--   settled as "outside Core" back to Giving in the same transaction, in the state in which
+--   Giving had left them, and reopens their case. Giving's own work then takes them up as
+--   it takes up any message that waited for its payment.
+--   An older message about the same refund or dispute arrives. private.settled_final_message
+--   finds the settled one, and private.claim_deferred_event ends the older one without a
+--   change, or puts it on the list when it speaks of other refunds as well.
+--
+-- Names of a payment. private.payment_known_to_core reads those marked "in". Begin list
+--   in  public.donations.stripe_payment_intent_id: a gift of either format
+--   in  public.donations.stripe_charge_id: an earlier gift may be known by its charge only
+--   in  public.staged_gifts.stripe_payment_intent_id: a gift under review
+--   in  public.staged_gifts.stripe_charge_id: an earlier gift under review
+--   in  public.pledge_charge_attempts.stripe_payment_intent_id: an earlier monthly payment
+--   in  public.payment_observations.payment_object_id: a payment Giving recorded
+--   in  public.gift_disputes.payment_intent_id: a dispute on a gift
+--   in  private.legacy_refund_effects.payment_intent: a refund of an earlier gift
+--   in  public.donation_saga_outbox.stripe_payment_intent_id: a payment Core asked for
+--   in  public.donation_saga_outbox.provider_object_id: a payment Core asked for
+--   in  public.donation_saga_outbox.request_params: a payment Core refunded or canceled
+--   in  public.parked_provider_resolutions.payment_object_id: only when a person adopted it
+--   in  public.payment_event_cases.payment_object_id: only when the case has a gift, or says more than that Core knows no gift
+--   in  public.stripe_connect_events.raw_payload: a payment with Core's mark, or a monthly one that still waits
+--   in  public.stripe_raw_events.payment_intent_id: the earlier record of messages
+--   in  public.stripe_raw_events.charge_id: the earlier record of messages
+--   in  private.ended_payment_handoffs.payment_intent: unless it repeats a case without a gift
+--   out public.stripe_raw_events.raw_payload: its two columns above name the payment
+--   out public.payment_event_cases.provider_object: repeats the payment of its own row
+--   out public.contribution_refund_attempts.provider_reference_id: names a refund, on a gift that names the payment
+--   out private.provider_comparison_seen.payment_intent: every payment on the account, also those from outside Core
+-- End list
 --
 -- private.stopped_provider_message decides both what the list shows and what the command
 -- accepts, so they can't differ. It runs as its owner because tenant_guard doesn't see
@@ -94,6 +129,9 @@ BEGIN
        WHEN 'failed' THEN r.state='failed' WHEN 'canceled' THEN r.state='failed'
        ELSE r.state<>'pending' OR coalesce(last_told>=e.event_created_at,false) END) THEN RETURN 'already_recorded'; END IF;
  END IF;
+ IF told NOT IN ('failed','canceled') AND private.settled_final_message(e.tenant_id,e.provider_account_id,e.livemode,refund,e.event_created_at) IS NOT NULL THEN
+   RETURN 'settled_otherwise';
+ END IF;
  IF p_item->>'currency'<>d.currency THEN RETURN 'other_currency'; END IF;
  IF d.intake_format<>'line_based' THEN RETURN 'earlier_gift'; END IF;
  SELECT s.id INTO stage FROM public.staged_gifts s WHERE s.tenant_id=e.tenant_id AND s.donation_id=p_donation;
@@ -131,12 +169,22 @@ END $$;
 
 -- Whether a payment ever had to do with Core: a gift of either format, a payment Core asked
 -- for or recorded, or a monthly payment whose message still waits for a person.
-CREATE FUNCTION private.payment_known_to_core(p_tenant_id uuid, p_account text, p_livemode boolean, p_payment text)
+CREATE FUNCTION private.payment_known_to_core(p_tenant_id uuid, p_account text, p_livemode boolean, p_payment text, p_charge text)
 RETURNS boolean
 LANGUAGE sql STABLE SET search_path = ''
 AS $$
- SELECT EXISTS (SELECT 1 FROM public.donations v WHERE v.tenant_id=p_tenant_id AND v.stripe_payment_intent_id=p_payment)
-  OR EXISTS (SELECT 1 FROM public.staged_gifts v WHERE v.tenant_id=p_tenant_id AND v.stripe_payment_intent_id=p_payment)
+ SELECT EXISTS (SELECT 1 FROM public.donations v WHERE v.tenant_id=p_tenant_id
+    AND (v.stripe_payment_intent_id=p_payment OR v.stripe_charge_id=p_charge))
+  OR EXISTS (SELECT 1 FROM public.staged_gifts v WHERE v.tenant_id=p_tenant_id
+    AND (v.stripe_payment_intent_id=p_payment OR v.stripe_charge_id=p_charge))
+  OR EXISTS (SELECT 1 FROM public.stripe_raw_events v WHERE (v.tenant_id=p_tenant_id OR v.tenant_id IS NULL)
+    AND (v.payment_intent_id=p_payment OR v.charge_id=p_charge))
+  OR EXISTS (SELECT 1 FROM public.payment_event_cases v WHERE v.tenant_id=p_tenant_id AND v.payment_object_id=p_payment
+    AND (v.donation_id IS NOT NULL OR v.kind NOT IN
+      ('unmatched_payment','effect_missing_in_core','refund_missing_in_core','dispute_missing_in_core')))
+  OR EXISTS (SELECT 1 FROM private.ended_payment_handoffs v WHERE v.tenant_id=p_tenant_id AND v.payment_intent=p_payment
+    AND NOT EXISTS (SELECT 1 FROM public.payment_event_cases c WHERE c.tenant_id=p_tenant_id
+      AND c.payment_object_id=p_payment AND c.donation_id IS NULL AND c.kind='unmatched_payment'))
   OR EXISTS (SELECT 1 FROM public.pledge_charge_attempts v WHERE v.tenant_id=p_tenant_id AND v.stripe_payment_intent_id=p_payment)
   OR EXISTS (SELECT 1 FROM public.payment_observations v WHERE v.tenant_id=p_tenant_id AND v.payment_object_id=p_payment)
   OR EXISTS (SELECT 1 FROM public.gift_disputes v WHERE v.tenant_id=p_tenant_id AND v.payment_intent_id=p_payment)
@@ -157,6 +205,48 @@ AS $$
     WHERE c.tenant_id=p_tenant_id AND strpos(v.raw_payload::text,p_payment)>0)
 $$;
 
+-- The settled message that already told how one refund or dispute ended without money
+-- leaving. An older message about it can't change that end, whatever its amount.
+CREATE FUNCTION private.settled_final_message(p_tenant_id uuid, p_account text, p_livemode boolean, p_reference text, p_told_at timestamptz)
+RETURNS uuid
+LANGUAGE sql STABLE SET search_path = ''
+AS $$
+ SELECT v.id FROM public.parked_provider_resolutions r
+  JOIN public.stripe_connect_events v ON v.tenant_id=r.tenant_id AND v.id=r.item_id
+  WHERE r.tenant_id=p_tenant_id AND r.item_kind='event' AND r.outcome='abandoned'
+    AND r.provider_account_ref=p_account AND r.livemode=p_livemode
+    AND v.processing_status='ignored' AND v.processing_outcome->>'settled_as'='no_money_moved'
+    AND v.raw_payload#>>'{data,object,id}'=p_reference AND v.event_created_at>=p_told_at
+  ORDER BY v.event_created_at DESC,v.id LIMIT 1
+$$;
+
+-- Ends the tasks of a message once nothing on them is left to do.
+CREATE FUNCTION private.finish_message_tasks(p_tenant_id uuid, p_event_id uuid, p_donation_id uuid, p_description text)
+RETURNS void
+LANGUAGE plpgsql SET search_path = ''
+AS $$
+DECLARE v_task record;
+BEGIN
+ FOR v_task IN SELECT t.id FROM public.mission_control_tasks t WHERE t.tenant_id=p_tenant_id AND t.status IN ('open','in_progress')
+     AND EXISTS (SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=t.tenant_id AND l.task_id=t.id
+       AND l.record_type='stripe_connect_event' AND l.record_id=p_event_id::text) ORDER BY t.id FOR NO KEY UPDATE OF t LOOP
+   CONTINUE WHEN EXISTS (SELECT 1 FROM public.mission_control_task_links l
+     JOIN public.stripe_connect_events v ON v.tenant_id=l.tenant_id AND v.id::text=l.record_id
+     WHERE l.tenant_id=p_tenant_id AND l.task_id=v_task.id AND l.record_type='stripe_connect_event'
+       AND v.processing_status NOT IN ('processed','ignored'));
+   CONTINUE WHEN EXISTS (SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=p_tenant_id
+     AND f.donation_id=p_donation_id AND f.state='pending');
+   -- Core still waits for the end of a dispute it holds. That task stays, but no longer
+   -- as a message nobody recorded.
+   UPDATE public.mission_control_tasks t SET issue_type='payment_dispute',updated_at=now()
+    WHERE t.tenant_id=p_tenant_id AND t.id=v_task.id AND EXISTS (SELECT 1 FROM public.gift_disputes c
+      WHERE c.tenant_id=p_tenant_id AND c.donation_id=p_donation_id AND c.status IN ('open','warning'));
+   CONTINUE WHEN FOUND;
+   UPDATE public.mission_control_tasks t SET status='completed',completed_at=now(),updated_at=now(),description=p_description
+    WHERE t.tenant_id=p_tenant_id AND t.id=v_task.id;
+ END LOOP;
+END $$;
+
 -- What a person may see of a stopped refund or dispute message, and what the database lets
 -- them decide. NULL when Giving hasn't given up on it. "seen" names everything the decision
 -- rests on; the command compares it under the lock.
@@ -168,7 +258,7 @@ DECLARE
  e public.stripe_connect_events%ROWTYPE; obj jsonb; d record; r private.gift_refunds%ROWTYPE; c public.gift_disputes%ROWTYPE;
  is_dispute boolean; is_charge boolean; pi text; reference text; told text; amount_key text; v_amount bigint; v_currency text; valid boolean;
  cause text; settle text; core jsonb; items jsonb; item jsonb; found_cause text; unidentified integer:=0; target jsonb;
- cash_open bigint; may_identify boolean:=false; may_retry boolean; recorded_at timestamptz; result jsonb; stage uuid;
+ cash_open bigint; may_identify boolean:=false; may_retry boolean; request_open boolean; recorded_at timestamptz; result jsonb; stage uuid;
 BEGIN
  IF p_tenant_id IS NULL OR p_tenant_id::text IS DISTINCT FROM pg_catalog.current_setting('app.current_tenant_id',true) THEN
    RAISE EXCEPTION 'stopped_provider_message: another organization is entered' USING ERRCODE='42501';
@@ -223,7 +313,9 @@ BEGIN
    ELSIF stage IS NULL THEN cause:='payment_not_recorded';
    ELSIF told IN ('open','lost') AND v_amount>private.available_dispute_cents(p_tenant_id,d.id,reference,NULL,NULL) THEN cause:='above_balance';
    ELSE cause:='ready'; END IF;
-   IF settle IS NULL AND valid AND told IN ('won','closed') AND e.event_type<>'charge.dispute.funds_withdrawn' AND c.id IS NULL
+   -- What Giving can record, it records. A person settles only the end of a case that
+   -- Giving can never record.
+   IF settle IS NULL AND valid AND told IN ('won','closed') AND cause NOT IN ('ready','payment_not_recorded','no_gift') AND e.event_type<>'charge.dispute.funds_withdrawn' AND c.id IS NULL
       AND NOT EXISTS (SELECT 1 FROM public.stripe_connect_events o WHERE o.tenant_id=p_tenant_id AND o.provider_account_id=e.provider_account_id
         AND o.livemode=e.livemode AND o.id<>e.id AND o.processing_status NOT IN ('processed','ignored') AND o.event_type LIKE 'charge.dispute.%'
         AND o.raw_payload#>>'{data,object,id}'=reference
@@ -285,6 +377,7 @@ BEGIN
      ELSIF cause='refund_unidentified' THEN unidentified:=1; target:=obj; END IF;
    END IF;
    IF settle IS NULL AND valid AND told='failed' AND r.refund_id IS NULL AND core IS NULL
+      AND cause NOT IN ('ready','payment_not_recorded','no_gift')
       AND NOT coalesce(obj->'metadata' ? 'asym_operation',false)
       AND NOT EXISTS (SELECT 1 FROM public.donations v WHERE v.tenant_id=p_tenant_id AND reference=ANY(v.stripe_refund_ids))
       AND NOT EXISTS (SELECT 1 FROM public.contribution_refund_attempts a WHERE a.tenant_id=p_tenant_id AND a.donation_id=d.id
@@ -302,9 +395,15 @@ BEGIN
  END IF;
 
  IF settle IS NULL AND valid AND d.id IS NULL AND e.processing_status='deferred' AND e.processing_outcome->>'reason'='unmatched_payment'
+    AND e.processing_outcome->>'awaiting_stage' IS NOT DISTINCT FROM 'true' AND NOT e.processing_outcome ? 'recovery_attempt'
     AND NOT coalesce(obj->'metadata' ? 'asym_operation' OR obj->'metadata' ? 'asym_intake',false)
-    AND NOT private.payment_known_to_core(p_tenant_id,e.provider_account_id,e.livemode,pi) THEN
-   settle:='outside_core';
+    AND NOT private.payment_known_to_core(p_tenant_id,e.provider_account_id,e.livemode,pi,
+      CASE WHEN is_charge THEN reference ELSE obj->>'charge' END) THEN
+   -- The answer to one of these requests may name this very payment.
+   request_open:=EXISTS (SELECT 1 FROM public.donation_saga_outbox o WHERE o.tenant_id=p_tenant_id AND o.kind='provider_request'
+     AND o.request_kind='create_payment' AND o.provider_account_ref=e.provider_account_id AND o.livemode=e.livemode
+     AND o.first_sent_at IS NOT NULL AND o.status IN ('sending','retry_wait','parked'));
+   IF NOT request_open THEN settle:='outside_core'; END IF;
  END IF;
  IF e.processing_status='dead_letter' AND settle IS NULL AND cause='ready' THEN cause:='not_read'; END IF;
 
@@ -329,7 +428,7 @@ BEGIN
  result:=jsonb_strip_nulls(jsonb_build_object(
    'what',CASE WHEN is_dispute THEN 'dispute' WHEN is_charge THEN 'refund_total' ELSE 'refund' END,
    'told',told,'toldAt',e.event_created_at,'testMode',NOT e.livemode,'cause',cause,'settle',settle,
-   'canRetry',may_retry,'canIdentify',may_identify,'amount',v_amount,'currency',v_currency,'core',core,
+   'canRetry',may_retry,'canIdentify',may_identify,'requestOpen',CASE WHEN request_open THEN true END,'amount',v_amount,'currency',v_currency,'core',core,
    'giftAmount',d.amount,'giftCurrency',d.currency,
    -- What was paid never changes in Core. Correcting the gift helps only where a person
    -- entered less than that.
@@ -349,7 +448,7 @@ LANGUAGE plpgsql SET search_path = ''
 AS $$
 DECLARE
  e record; prior record; message jsonb; decided text:=CASE p_action WHEN 'retry' THEN 'retried' ELSE 'abandoned' END;
- pi text; v_task record;
+ pi text;
 BEGIN
  IF p_action NOT IN ('retry','abandon') OR jsonb_typeof(p_choice) IS DISTINCT FROM 'object'
     OR p_choice-ARRAY['seen','as','identify']<>'{}'::jsonb OR (p_choice->>'seen' ~ '^[0-9a-f]{64}$') IS NOT TRUE
@@ -360,7 +459,7 @@ BEGIN
    RAISE EXCEPTION 'read_committed_required' USING ERRCODE='25001';
  END IF;
  -- The command holds the event, as Giving's own work does first.
- SELECT v.id,v.provider_account_id,v.livemode,v.event_type,v.processing_status,v.process_attempts,v.raw_payload INTO STRICT e
+ SELECT v.id,v.provider_account_id,v.livemode,v.event_type,v.processing_status,v.process_attempts,v.processing_outcome,v.raw_payload INTO STRICT e
    FROM public.stripe_connect_events v WHERE v.tenant_id=ctx.tenant_id AND v.id=p_event_id;
  IF NOT (e.event_type LIKE 'refund.%' OR e.event_type LIKE 'charge.refund%' OR e.event_type LIKE 'charge.dispute.%') THEN
    RAISE EXCEPTION 'Only a retry is available' USING ERRCODE='22023';
@@ -393,6 +492,12 @@ BEGIN
    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
      e.provider_account_id||e.livemode::text||(e.raw_payload#>>'{data,object,id}'),2681));
  END IF;
+ IF p_action='abandon' AND pi IS NOT NULL THEN
+   -- The last lock, shared only with private.return_settled_messages: the payment gets its
+   -- gift either before this reads whether Core knows it, or after this has committed.
+   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+     ctx.tenant_id::text||':'||e.provider_account_id||':'||e.livemode::text||':'||pi,3702));
+ END IF;
  message:=private.stopped_provider_message(ctx.tenant_id,p_event_id);
  IF message IS NULL OR e.process_attempts<>p_generation OR message->>'seen'<>p_choice->>'seen' THEN
    RAISE EXCEPTION 'Message changed' USING ERRCODE='55000',HINT='PARKED_GENERATION_CHANGED';
@@ -408,18 +513,19 @@ BEGIN
  END IF;
 
  INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
-   source_donation_id,evidence_event_id,provider_account_ref,livemode)
+   source_donation_id,evidence_event_id,provider_account_ref,livemode,payment_object_id)
  VALUES(ctx.tenant_id,'event',p_event_id,p_generation,decided,p_reason,ctx.actor_id,ctx.assignment_id,
    (SELECT d.id FROM public.donations d WHERE d.tenant_id=ctx.tenant_id AND d.id=(message->>'donation')::uuid),
-   p_event_id,e.provider_account_id,e.livemode);
+   p_event_id,e.provider_account_id,e.livemode,message->>'payment');
  INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
  VALUES(ctx.tenant_id,ctx.actor_id,'parked_provider_work_resolved','event',p_event_id::text,
    jsonb_build_object('outcome',decided,'generation',p_generation,'assignment_id',ctx.assignment_id));
 
  IF p_action='retry' THEN
    IF e.processing_status='dead_letter' THEN
+     -- Reading the message takes one attempt, and Giving's own work on it the next.
      UPDATE public.stripe_connect_events v SET processing_status='failed',dead_letter_at=NULL,
-       max_attempts=greatest(v.max_attempts,v.process_attempts+1),next_attempt_at=clock_timestamp(),updated_at=clock_timestamp()
+       max_attempts=greatest(v.max_attempts,v.process_attempts+2),next_attempt_at=clock_timestamp(),updated_at=clock_timestamp()
       WHERE v.tenant_id=ctx.tenant_id AND v.id=p_event_id;
    ELSE
      UPDATE public.stripe_connect_events v SET max_attempts=greatest(v.max_attempts,v.process_attempts+1),
@@ -446,41 +552,109 @@ BEGIN
      'settled_as',message->>'settle','settled_generation',p_generation,'awaiting_stage',false)
   WHERE v.tenant_id=ctx.tenant_id AND v.id=p_event_id;
  IF message->>'settle'='outside_core' THEN
-   UPDATE public.payment_event_cases c SET resolution='dismissed',resolution_reason=p_reason,resolved_by=ctx.actor_id,
+   UPDATE public.payment_event_cases c SET resolution='dismissed',resolution_reason='A person settled the message of this payment as one from outside Core',resolved_by=ctx.actor_id,
      resolved_assignment_id=ctx.assignment_id,resolved_at=clock_timestamp(),
-     resolution_details=jsonb_build_object('evidence_event_id',p_event_id,'donation_id',NULL)
+     resolution_details=jsonb_build_object('evidence_event_id',p_event_id,'donation_id',NULL,'settled_event_id',p_event_id)
     FROM public.stripe_connect_events a WHERE c.tenant_id=ctx.tenant_id AND c.kind='unmatched_payment' AND c.provenance='event'
+      -- Only the case of the message. The payment's own case stays: a person may still adopt it.
+      AND c.id=(e.processing_outcome->>'case_id')::uuid
       AND c.payment_object_id=pi AND c.resolved_at IS NULL AND a.tenant_id=c.tenant_id AND a.id=c.event_id
-      AND a.provider_account_id=e.provider_account_id AND a.livemode=e.livemode;
+      AND a.provider_account_id=e.provider_account_id AND a.livemode=e.livemode
+      -- Another message about this payment still waits on the same case.
+      AND NOT EXISTS (SELECT 1 FROM public.stripe_connect_events o WHERE o.tenant_id=c.tenant_id AND o.processing_status='deferred'
+        AND o.processing_outcome->>'case_id'=c.id::text);
  END IF;
- FOR v_task IN SELECT t.id FROM public.mission_control_tasks t WHERE t.tenant_id=ctx.tenant_id AND t.status IN ('open','in_progress')
-     AND EXISTS (SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=t.tenant_id AND l.task_id=t.id
-       AND l.record_type='stripe_connect_event' AND l.record_id=p_event_id::text) ORDER BY t.id FOR NO KEY UPDATE OF t LOOP
-   CONTINUE WHEN EXISTS (SELECT 1 FROM public.mission_control_task_links l
-     JOIN public.stripe_connect_events v ON v.tenant_id=l.tenant_id AND v.id::text=l.record_id
-     WHERE l.tenant_id=ctx.tenant_id AND l.task_id=v_task.id AND l.record_type='stripe_connect_event'
-       AND v.processing_status NOT IN ('processed','ignored'));
-   CONTINUE WHEN EXISTS (SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=ctx.tenant_id
-     AND f.donation_id=(message->>'donation')::uuid AND f.state='pending');
-   -- Core still waits for the end of a dispute it holds. That task stays, but no longer
-   -- as a message nobody recorded.
-   UPDATE public.mission_control_tasks t SET issue_type='payment_dispute',updated_at=now()
-    WHERE t.tenant_id=ctx.tenant_id AND t.id=v_task.id AND EXISTS (SELECT 1 FROM public.gift_disputes c
-      WHERE c.tenant_id=ctx.tenant_id AND c.donation_id=(message->>'donation')::uuid AND c.status IN ('open','warning'));
-   CONTINUE WHEN FOUND;
-   UPDATE public.mission_control_tasks t SET status='completed',completed_at=now(),updated_at=now(),
-     description='A person settled the message of the payment provider without a change to a gift.'
-    WHERE t.tenant_id=ctx.tenant_id AND t.id=v_task.id;
- END LOOP;
+ PERFORM private.finish_message_tasks(ctx.tenant_id,p_event_id,(message->>'donation')::uuid,
+   'A person settled the message of the payment provider without a change to a gift.');
  RETURN jsonb_build_object('outcome','abandoned','settledAs',message->>'settle','replayed',false);
 END $$;
 
+-- A payment gets its gift, by its own message or because a person adopted it. Messages
+-- settled as "outside Core" for that payment were settled on a wrong ground: they wait
+-- for Giving again, as if nobody had decided, on the one open case of the payment. The
+-- decision itself stays on record. next_attempt_at keeps the order in which they stopped.
+CREATE FUNCTION private.return_settled_messages()
+RETURNS trigger
+LANGUAGE plpgsql SET search_path = ''
+AS $$
+DECLARE settled record; v_case uuid; v_task uuid;
+BEGIN
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+   NEW.tenant_id::text||':'||NEW.provider_account_ref||':'||NEW.livemode::text||':'||NEW.stripe_payment_intent_id,3702));
+ FOR settled IN SELECT v.id,(v.processing_outcome->>'task_id')::uuid AS task,(v.processing_outcome->>'case_id')::uuid AS parked
+     FROM public.parked_provider_resolutions r
+     JOIN public.stripe_connect_events v ON v.tenant_id=r.tenant_id AND v.id=r.item_id
+     WHERE r.tenant_id=NEW.tenant_id AND r.item_kind='event' AND r.outcome='abandoned' AND r.payment_object_id=NEW.stripe_payment_intent_id
+       AND r.provider_account_ref=NEW.provider_account_ref AND r.livemode=NEW.livemode
+       AND v.processing_status='ignored' AND v.processing_outcome->>'settled_as'='outside_core'
+     ORDER BY v.id FOR NO KEY UPDATE OF v LOOP
+   IF v_case IS NULL THEN
+     SELECT c.id,t.id INTO v_case,v_task FROM public.payment_event_cases c
+       JOIN public.stripe_connect_events a ON a.tenant_id=c.tenant_id AND a.id=c.event_id
+       JOIN public.mission_control_task_links l ON l.tenant_id=c.tenant_id AND l.record_type='payment_event_case'
+         AND l.record_id=c.id::text AND l.relationship='deferred_payment_unmatched'
+       JOIN public.mission_control_tasks t ON t.tenant_id=l.tenant_id AND t.id=l.task_id
+      WHERE c.tenant_id=NEW.tenant_id AND c.kind='unmatched_payment' AND c.payment_object_id=NEW.stripe_payment_intent_id
+        AND c.resolved_at IS NULL AND a.provider_account_id=NEW.provider_account_ref AND a.livemode=NEW.livemode
+        AND t.status IN ('open','in_progress')
+      ORDER BY t.created_at,t.id LIMIT 1;
+     IF v_case IS NULL THEN
+       v_case:=settled.parked; v_task:=settled.task;
+       UPDATE public.payment_event_cases c SET resolution=NULL,resolution_reason=NULL,resolved_by=NULL,resolved_assignment_id=NULL,
+         resolved_at=NULL,resolution_details=NULL
+        WHERE c.tenant_id=NEW.tenant_id AND c.id=v_case AND c.resolution='dismissed' AND c.resolution_details ? 'settled_event_id';
+       UPDATE public.mission_control_tasks t SET status='open',completed_at=NULL,updated_at=now(),
+         description='Core has the payment now. Giving takes this message up again.'
+        WHERE t.tenant_id=NEW.tenant_id AND t.id=v_task AND t.status NOT IN ('open','in_progress');
+     END IF;
+   END IF;
+   INSERT INTO public.mission_control_task_links(tenant_id,task_id,record_type,record_id,relationship)
+   SELECT NEW.tenant_id,v_task,'stripe_connect_event',settled.id::text,'payment_event_deferred'
+    WHERE NOT EXISTS (SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=NEW.tenant_id AND l.task_id=v_task
+      AND l.record_type='stripe_connect_event' AND l.record_id=settled.id::text);
+   UPDATE public.stripe_connect_events v SET processing_status='deferred',updated_at=clock_timestamp(),
+     processing_outcome=(v.processing_outcome-ARRAY['settled_as','settled_generation'])
+       ||jsonb_build_object('outcome','needs_review','awaiting_stage',true,'case_id',v_case,'task_id',v_task)
+    WHERE v.tenant_id=NEW.tenant_id AND v.id=settled.id;
+ END LOOP;
+ RETURN NULL;
+END $$;
+
+CREATE TRIGGER return_settled_messages AFTER INSERT OR UPDATE OF stripe_payment_intent_id ON public.donations
+ FOR EACH ROW WHEN (NEW.stripe_payment_intent_id IS NOT NULL AND NEW.intake_format='line_based')
+ EXECUTE FUNCTION private.return_settled_messages();
+
+-- Giving records a message at last that it once couldn't read. The task about that ends with it.
+CREATE FUNCTION private.finish_dead_letter_task()
+RETURNS trigger
+LANGUAGE plpgsql SET search_path = ''
+AS $$
+BEGIN
+ UPDATE public.mission_control_tasks t SET status='completed',completed_at=now(),updated_at=now(),
+   description='A new try recorded the message of the payment provider.'
+  WHERE t.tenant_id=NEW.tenant_id AND t.status IN ('open','in_progress') AND t.issue_type='provider_event_dead_letter'
+    AND EXISTS (SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=t.tenant_id AND l.task_id=t.id
+      AND l.record_type='stripe_connect_event' AND l.record_id=NEW.id::text AND l.relationship='dead_lettered_event');
+ RETURN NULL;
+END $$;
+
+CREATE TRIGGER finish_dead_letter_task AFTER UPDATE OF processing_status ON public.stripe_connect_events
+ FOR EACH ROW WHEN (NEW.processing_status='processed' AND OLD.processing_status<>'processed'
+   AND (NEW.event_type LIKE 'charge.refund%' OR NEW.event_type LIKE 'refund.%' OR NEW.event_type LIKE 'charge.dispute.%'))
+ EXECUTE FUNCTION private.finish_dead_letter_task();
+
+REVOKE ALL ON FUNCTION private.settled_final_message(uuid,text,boolean,text,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.finish_message_tasks(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.finish_dead_letter_task() FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.return_settled_messages() FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.provider_message_stopped(public.stripe_connect_events) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.stopped_provider_messages(uuid,timestamptz,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.refund_message_cause(public.stripe_connect_events,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION private.payment_known_to_core(uuid,text,boolean,text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.payment_known_to_core(uuid,text,boolean,text,text) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.stopped_provider_message(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.decide_provider_message(tenant_guard.command_context,uuid,integer,text,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.settled_final_message(uuid,text,boolean,text,timestamptz) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.finish_message_tasks(uuid,uuid,uuid,text) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.provider_message_stopped(public.stripe_connect_events) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.stopped_provider_messages(uuid,timestamptz,uuid,integer) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.stopped_provider_message(uuid,uuid) TO tenant_guard;
@@ -521,6 +695,34 @@ BEGIN
       'giftAmount',CASE WHEN 'amount'=ANY(v.fields) THEN stopped.message->'giftAmount' END,
       'giftCurrency',CASE WHEN 'currency'=ANY(v.fields) THEN stopped.message->'giftCurrency' END)) END,
    'donationId',coalesce(o.donation_id,c.donation_id),$new$),
+  ('private.payment_event_cases_rules()',
+   $old$  IF OLD.resolved_at IS NOT NULL AND (NEW IS NOT DISTINCT FROM OLD) IS NOT TRUE THEN$old$,
+   $new$  -- A case that only fell with a settled message opens again when its payment gets a gift.
+  IF OLD.resolution = 'dismissed' AND OLD.resolution_details ? 'settled_event_id' AND NEW.resolved_at IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  IF OLD.resolved_at IS NOT NULL AND (NEW IS NOT DISTINCT FROM OLD) IS NOT TRUE THEN$new$),
+  ('private.claim_deferred_event(uuid,uuid,text)',
+   $old$ pi:=e.raw_payload#>>'{data,object,payment_intent}';
+ IF recovery$old$,
+   $new$ -- A person settled a later message that already told how this refund or dispute ended.
+ IF EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.raw_payload#>'{data,object,refunds,data}')='array'
+      THEN e.raw_payload#>'{data,object,refunds,data}' ELSE jsonb_build_array(e.raw_payload#>'{data,object}') END) m
+     WHERE coalesce(m->>'status','') NOT IN ('failed','canceled')
+       AND private.settled_final_message(p_tenant,e.provider_account_id,e.livemode,m->>'id',e.event_created_at) IS NOT NULL) THEN
+   IF e.event_type='charge.refunded' THEN RETURN terminal||private.stop_deferred_event(p_tenant,p_event,false); END IF;
+   UPDATE public.stripe_connect_events v SET processing_status='ignored',processed_at=clock_timestamp(),updated_at=clock_timestamp(),
+     processing_outcome=v.processing_outcome||jsonb_build_object('outcome','settled_by_later_message','awaiting_stage',false,
+       'reconciled_by',private.settled_final_message(p_tenant,e.provider_account_id,e.livemode,e.raw_payload#>>'{data,object,id}',e.event_created_at))
+    WHERE v.tenant_id=p_tenant AND v.id=p_event;
+   PERFORM private.finish_message_tasks(p_tenant,p_event,(e.processing_outcome->>'donation_id')::uuid,
+     'A later message, settled by a person, already told how this ended. Nothing changed on a gift.');
+   RETURN terminal;
+ END IF;
+
+ pi:=e.raw_payload#>>'{data,object,payment_intent}';
+ IF recovery$new$),
   ('private.reviewed_open_dispute_events(uuid,uuid)',
    $old$   AND e.processing_outcome->>'outcome'='needs_review' AND e.event_type LIKE 'charge.dispute.%'$old$,
    $new$   AND (e.processing_outcome->>'outcome'='needs_review' OR e.processing_outcome ? 'review_retry') AND e.event_type LIKE 'charge.dispute.%'$new$),

@@ -425,7 +425,8 @@ describe.skipIf(!ADMIN_URL)(
             {
               kind: "unmatched_payment",
               resolution: "dismissed",
-              resolution_reason: "Checked with the provider",
+              resolution_reason:
+                "A person settled the message of this payment as one from outside Core",
               resolved_by: finance.user,
             },
           ]);

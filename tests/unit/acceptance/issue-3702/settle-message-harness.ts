@@ -458,7 +458,7 @@ export function settleKit(db: pg.Client) {
   ) {
     const found = readRowId(
       (
-        await db.query(
+        await c.query(
           "select id from public.payment_event_cases where tenant_id=$1 and event_id=$2 and resolved_at is null",
           [side.tenant, payment],
         )

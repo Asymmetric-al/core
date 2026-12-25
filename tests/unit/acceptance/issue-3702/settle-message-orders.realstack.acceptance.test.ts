@@ -199,6 +199,7 @@ async function explore(
       await existingDonor(db, A, { name: "Order Donor", email });
       const known = new Map<string, Ends>();
       let settled = 0;
+      let paid = "";
 
       const json = async (sql: string) =>
         JSON.stringify((await db.query(sql, [A.tenant])).rows[0]);
@@ -234,10 +235,28 @@ async function explore(
 
         const { id } = await storeEvent(db, A, { pi, amount: 10_000 });
         await kit.takePayment(id);
+        paid = id;
+      }
 
-        if (life.payment === "adoption") {
-          await kit.adopt(finance, A, id, 10_000);
+      async function take(step: string) {
+        if (step === "payment") {
+          await pay();
+        } else if (step === "adoption") {
+          await kit.adopt(finance, A, paid, 10_000);
+        } else {
+          await db.query("select pg_temp.deliver($1,$2,$3,$4,$5,$6)", [
+            A.tenant,
+            A.account,
+            pi,
+            life.kind,
+            step,
+            100 * (life.told.indexOf(step) + 1),
+          ]);
+
+          return;
         }
+
+        await db.query("select pg_temp.post($1)", [A.tenant]);
       }
 
       const offered = async () =>
@@ -304,22 +323,13 @@ async function explore(
           await branch(async () => {
             await settleAll(chosen);
 
-            for (const next of left) {
-              const after = await branch(async () => {
-                if (next === "payment") {
-                  await pay();
-                  await db.query("select pg_temp.post($1)", [A.tenant]);
-                } else {
-                  await db.query("select pg_temp.deliver($1,$2,$3,$4,$5,$6)", [
-                    A.tenant,
-                    A.account,
-                    pi,
-                    life.kind,
-                    next,
-                    100 * (life.told.indexOf(next) + 1),
-                  ]);
-                }
+            const possible = left.filter(
+              (step) => step !== "adoption" || !left.includes("payment"),
+            );
 
+            for (const next of possible) {
+              const after = await branch(async () => {
+                await take(next);
                 await db.query("select pg_temp.work($1)", [A.tenant]);
 
                 return await onwards(left.filter((other) => other !== next));
@@ -353,7 +363,11 @@ async function explore(
         return found;
       }
 
-      const orders = await onwards(["payment", ...life.told]);
+      const orders = await onwards([
+        "payment",
+        ...(life.payment === "adoption" ? ["adoption"] : []),
+        ...life.told,
+      ]);
 
       return { orders, settled };
     });
