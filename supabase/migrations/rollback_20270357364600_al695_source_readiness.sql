@@ -14,7 +14,10 @@ SET LOCAL lock_timeout = '5s';
 
 DROP FUNCTION public.posted_gifts_contract_due(INTEGER);
 DROP FUNCTION public.check_posted_gifts_contract(UUID);
+
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.check_posted_gifts_contract(UUID, UUID);
+RESET ROLE;
 
 REVOKE EXECUTE ON FUNCTION private.record_accounting_source_readiness(
   UUID, UUID, TEXT, BIGINT, BOOLEAN, TEXT, INTEGER, BOOLEAN, TEXT[], TEXT, TIMESTAMPTZ, TIMESTAMPTZ, TEXT, TEXT
