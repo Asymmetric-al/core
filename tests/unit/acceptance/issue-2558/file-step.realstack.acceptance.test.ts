@@ -19,6 +19,7 @@ import {
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { describeFileStep } from "./file-scenarios";
+import { describeTogether } from "./together-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -58,10 +59,13 @@ describe.skipIf(!ADMIN_URL)("#2558 the File step on a real database", () => {
     await db.end();
   });
 
-  describeFileStep("the shared scenarios", async () => {
+  const makeWorld = async () => {
     const world = await realWorld(db, { commits: true });
     worlds.push(world);
 
     return world;
-  });
+  };
+
+  describeFileStep("the shared scenarios", makeWorld);
+  describeTogether("the shared scenarios with add only", makeWorld);
 });
