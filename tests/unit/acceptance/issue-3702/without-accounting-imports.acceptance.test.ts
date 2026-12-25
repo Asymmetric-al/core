@@ -10,6 +10,8 @@ import { WHAT_TO_DO_ABOUT_AN_IMPORT } from "./accounting-names";
 const ALLOWED = {
   "apps/admin/lib/proxy-pipeline.ts imports @asym/api/admin/accounting/connection-return":
     "The proxy sends a person who comes back from QuickBooks or Xero without a session to the Accounting page. It compares one address and reads no data.",
+  "packages/api/src/command-registry/index.ts imports ./accounting":
+    "The list of everything that can be done and read in Core also lists what accounting offers. It holds descriptions: it asks accounting nothing and reads no data.",
 };
 
 describe("AL-3702: no other part of Core imports the Accounting area or asks its address (an address or a function name put together at run time is not seen here)", () => {
