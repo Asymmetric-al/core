@@ -3924,9 +3924,13 @@ asks for it once in every pass. The run counts as failed until it can be read,
 and `payouts_complete_until` stays where it is. A balance movement that can't be
 read is different: the balance stops before its page, because `complete_until`
 promises that nothing is missing. `last_failure_object_id` names the object.
+While the balance of an account is stopped, its payouts wait too. If Stripe
+refuses the cursor of the balance itself, the account stays on that page. The
+way out is a change of the code. Never edit the checkpoint.
 
-`unread_payouts` also names a payout Core keeps and Stripe no longer knows, with
-the class `missing`. That is no failure of the run. Core asks again after an
+`unread_payouts` also names a payout that Core kept, or named as unread before,
+and that Stripe no longer knows, with the class `missing`. That is no failure of
+the run. Core asks again after an
 hour, two, four and so on up to 30 days, or sooner when an event names it.
 
 An account whose access is lost or whose binding is disconnected is no failure

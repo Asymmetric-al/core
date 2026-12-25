@@ -22,7 +22,7 @@
 --    account sooner" and "read this payout again"; no amount is taken from one.
 --
 -- One pass reads the balance to its end, then the list of payouts, then by its ID
--- every payout that is still open or was named by an event and was not on that list.
+-- every payout that is still open or was named by an event.
 -- The bounds of a pass are fixed when it starts and end five minutes earlier, so new
 -- activity cannot move its pages. The first pass has no lower bound. A later one
 -- begins three days before complete_until, and for payouts 35 days before the end of
@@ -34,9 +34,9 @@
 -- where they are. When a whole payout stage fails, the pass ends there, and the next
 -- one reads the balance first. A balance movement is never gone past, because
 -- complete_until promises that none is missing: its page is asked again.
--- A kept payout the provider no longer knows is named in unread_payouts as missing and
--- asked again after one hour, two, four and so on up to 30 days, or sooner when an
--- event names it. It holds nothing back.
+-- A payout Core kept, or named as unread before, that the provider no longer knows is
+-- named in unread_payouts as missing and asked again after one hour, two, four and so
+-- on up to 30 days, or sooner when an event names it. It holds nothing back.
 --
 -- What is not kept: the provider's description, names, addresses, card or bank
 -- digits, metadata, statement text and trace value. A page that carries any field but
@@ -134,7 +134,7 @@ COMMENT ON COLUMN private.settlement_accounts.complete_until IS
 COMMENT ON COLUMN private.settlement_accounts.payouts_complete_until IS
   'Every payout created before this moment is kept. It moves only when a pass ends and no payout is unread.';
 COMMENT ON COLUMN private.settlement_accounts.unread_payouts IS
-  'The payouts Core asked for and could not read, by payout ID. class missing: Core keeps the payout and the provider no longer knows it. Any other class says why the read failed. since: the first answer of this class. asked_at: the last one. tries: how many in a row. ask_after: when a missing one is asked again.';
+  'The payouts Core asked for and could not read, by payout ID. class missing: Core kept the payout, or named it as unread before, and the provider no longer knows it. Any other class says why the read failed. since: when Core first asked and got this class. asked_at: when it last asked. tries: how many in a row, without one an event brought forward. ask_after: when a missing one is asked again.';
 
 CREATE TABLE private.processor_payouts (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -228,7 +228,8 @@ ALTER TABLE private.settlement_accounts FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.settlement_accounts
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT SELECT, INSERT, UPDATE ON TABLE private.settlement_accounts TO tenant_guard;
-GRANT SELECT (tenant_id, provider_account_id, livemode, last_read_at, lease_until, hints_read_until)
+GRANT SELECT (tenant_id, provider_account_id, livemode, last_read_at, lease_until, hints_read_until,
+              last_failure_at, last_failure_class)
   ON TABLE private.settlement_accounts TO service_role;
 CREATE POLICY tenant_guard_isolation ON private.settlement_accounts
   FOR ALL TO tenant_guard
@@ -365,9 +366,10 @@ AS $$
 $$;
 
 -- The next payouts to read by their ID: still open, named by an event since the last
--- complete pass, or not read before, and not on the list this pass has read. Ten
--- minutes of overlap keep an event whose transaction committed late. None is asked
--- twice in one pass, and a missing one not before its time, unless an event names it.
+-- complete pass, or not read before. One that was also on the list of this pass is
+-- read once more, because only that shows one the list left out. Ten minutes of overlap
+-- keep an event whose transaction committed late. An unread one is asked once in a
+-- pass, and a missing one not before its time, unless an event names it.
 CREATE FUNCTION private.settlement_payouts_to_read(
   p_account_id UUID, p_after TEXT, p_unread JSONB)
 RETURNS TEXT[]
@@ -409,16 +411,9 @@ AS $$
        WHERE s.id = p_account_id
          AND c.payout_id ~ '^po_[A-Za-z0-9_]{1,250}$'
          AND (p_after IS NULL OR c.payout_id COLLATE "C" > p_after COLLATE "C")
-         AND CASE WHEN u.asked_at IS NULL THEN NOT EXISTS (
-               SELECT 1 FROM private.processor_payouts AS listed
-                WHERE listed.settlement_account_id = s.id
-                  AND listed.payout_id = c.payout_id
-                  AND listed.provider_created_at < s.pass_until
-                  AND (s.payouts_from IS NULL OR listed.provider_created_at >= s.payouts_from)
-             )
-             ELSE u.asked_at < s.pass_started_at
+         AND (u.asked_at IS NULL OR u.asked_at < s.pass_started_at
               AND (u.ask_after IS NULL OR u.ask_after <= s.pass_started_at
-                   OR c.named_at > u.asked_at) END
+                   OR c.named_at > u.asked_at))
        GROUP BY c.payout_id
        ORDER BY c.payout_id COLLATE "C"
        LIMIT 10
@@ -426,10 +421,11 @@ AS $$
 $$;
 
 -- The unread payouts after a page: what it answered goes, what it could not read is
--- named, and so is a kept payout the provider no longer knows. A payout Core never
--- kept and the provider does not know leaves no trace.
+-- named, and so is a payout the provider no longer knows, if Core kept it or named it
+-- before. An ID that was never answered otherwise leaves no trace. p_asked is when the
+-- page was handed out, so that an event since then counts as newer.
 CREATE FUNCTION private.settlement_unread_payouts(
-  p_account_id UUID, p_unread JSONB, p_items JSONB, p_missing JSONB, p_now TIMESTAMPTZ)
+  p_account_id UUID, p_unread JSONB, p_items JSONB, p_missing JSONB, p_asked TIMESTAMPTZ)
 RETURNS JSONB
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
@@ -437,7 +433,7 @@ AS $$
     SELECT i.item ->> 'id' AS payout_id, i.item ->> 'unread' AS class
       FROM pg_catalog.jsonb_array_elements(p_items) AS i(item)
      UNION ALL
-    SELECT m.payout_id, CASE WHEN EXISTS (
+    SELECT m.payout_id, CASE WHEN p_unread ? m.payout_id OR EXISTS (
              SELECT 1 FROM private.processor_payouts AS p
               WHERE p.settlement_account_id = p_account_id AND p.payout_id = m.payout_id
            ) THEN 'missing' END
@@ -450,10 +446,10 @@ AS $$
        WHERE NOT EXISTS (SELECT 1 FROM answered AS a WHERE a.payout_id = o.payout_id)
        UNION ALL
       SELECT a.payout_id, pg_catalog.jsonb_build_object(
-               'class', a.class, 'since', COALESCE(same.entry -> 'since', pg_catalog.to_jsonb(p_now)),
-               'asked_at', p_now, 'tries', t.tries,
+               'class', a.class, 'since', COALESCE(same.entry -> 'since', pg_catalog.to_jsonb(p_asked)),
+               'asked_at', p_asked, 'tries', t.tries,
                'ask_after', CASE WHEN a.class = 'missing' THEN
-                 p_now + LEAST(INTERVAL '30 days',
+                 p_asked + LEAST(INTERVAL '30 days',
                    INTERVAL '1 hour' * pg_catalog.power(2, LEAST(t.tries, 11) - 1)) END)
         FROM answered AS a
         LEFT JOIN LATERAL (
@@ -461,7 +457,9 @@ AS $$
            WHERE p_unread #>> ARRAY[a.payout_id, 'class'] = a.class
         ) AS same ON TRUE
         CROSS JOIN LATERAL (
-          SELECT COALESCE((same.entry ->> 'tries')::INTEGER, 0) + 1 AS tries
+          SELECT COALESCE((same.entry ->> 'tries')::INTEGER, 0)
+                 + CASE WHEN (same.entry ->> 'ask_after')::TIMESTAMPTZ > p_asked
+                        THEN 0 ELSE 1 END AS tries
         ) AS t
        WHERE a.class IS NOT NULL
     ) AS e
@@ -983,7 +981,8 @@ BEGIN
      WHERE NOT i.item ? 'unread';
     v_state.unread_payouts := private.settlement_unread_payouts(v_state.id,
       v_state.unread_payouts, v_items,
-      CASE v_stage WHEN 'payout_reads' THEN p_page -> 'missing' ELSE '[]'::JSONB END, v_now);
+      CASE v_stage WHEN 'payout_reads' THEN p_page -> 'missing' ELSE '[]'::JSONB END,
+      GREATEST(v_state.last_read_at, v_state.last_page_at));
     SELECT i.item ->> 'id', i.item ->> 'unread' INTO v_bad, v_class
       FROM pg_catalog.jsonb_array_elements(v_items) WITH ORDINALITY AS i(item, place)
      WHERE i.item ? 'unread' ORDER BY i.place LIMIT 1;
@@ -1116,7 +1115,8 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 -- The accounts that waited longest. An event about a payout counts as one hour of
--- waiting more, so it brings its account forward and never starves another.
+-- waiting more, so it brings its account forward and never starves another. It does not
+-- when the last read of the account ended with a refusal by the provider.
 CREATE FUNCTION public.settlement_due_work(p_limit INTEGER)
 RETURNS TABLE (id UUID, tenant_id UUID)
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
@@ -1131,7 +1131,9 @@ BEGIN ATOMIC
                   AND e.livemode = a.livemode
                   AND e.event_type LIKE 'payout.%'
                   AND e.received_at > s.hints_read_until
-             ) AS hinted
+             ) AND (s.last_failure_at >= s.last_read_at
+                    AND s.last_failure_class IN ('access_lost', 'access_refused', 'key_refused')
+               ) IS NOT TRUE AS hinted
         FROM public.payment_provider_accounts AS a
         JOIN public.tenants AS t ON t.id = a.tenant_id AND t.status = 'active'
         LEFT JOIN private.settlement_accounts AS s

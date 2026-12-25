@@ -280,7 +280,14 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
           const found = open.find((p) => path.endsWith(p.id));
 
-          if (!found || (found.id === bad && status === "paid")) {
+          if (!found) {
+            throw Object.assign(new Error(DONOR), {
+              statusCode: 404,
+              code: "resource_missing",
+            });
+          }
+
+          if (found.id === bad && status === "paid") {
             throw Object.assign(new Error(DONOR), { statusCode: 400 });
           }
 
