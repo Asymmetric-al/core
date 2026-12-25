@@ -1320,6 +1320,7 @@ describe("AL-2671 FR-73: the import screen explains itself", () => {
         .getAllByRole("table")
         .map((table) => table.getAttribute("aria-label")),
     ).toEqual(["What the file holds"]);
+    expect(screen.queryByText(/This import was reversed/)).toBeNull();
   });
 });
 

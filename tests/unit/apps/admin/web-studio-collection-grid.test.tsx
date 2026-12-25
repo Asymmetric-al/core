@@ -1168,6 +1168,117 @@ describe("NativeCollectionGrid", () => {
     }
   });
 
+  it("keeps the checkbox, copy button and heading a person is on while names load", async () => {
+    const id = "5b0c2a52-8f1e-4d0f-9a51-6f3e2b1c0a01";
+    const people = Promise.withResolvers<Response>();
+    const organizations = Promise.withResolvers<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.startsWith("/api/admin/missionaries")
+          ? people.promise
+          : organizations.promise,
+      ),
+    );
+
+    const fields = [
+      { name: "title", type: "text", label: "Title" },
+      { name: "missionaryId", type: "text", label: "Missionary ID" },
+      {
+        name: "tenant",
+        type: "relationship",
+        relationTo: "tenants",
+        label: "Tenant",
+      },
+    ];
+
+    try {
+      const view = setup({
+        docs: [{ id: 1, title: "Grace - Give", missionaryId: id }],
+        totalDocs: 1,
+        fields,
+        query: {
+          sort: "title",
+          page: 1,
+          limit: 10,
+          where: { or: [{ and: [{ tenant: { equals: "2" } }] }] },
+        },
+      });
+
+      fixture.columns = [
+        column("title", "Title", "text", true),
+        column("missionaryId", "Missionary ID", "text", true),
+      ];
+      view.rerender(
+        <PagePublicationContext
+          value={{
+            status: "ready",
+            states: { "1": "public" },
+            visibility: { "1": "shown" },
+          }}
+        >
+          <NativeCollectionGrid
+            title="Giving Pages"
+            useAsTitle="title"
+            hasDrafts
+            listPath="/web-studio/collections/missionary-giving-pages"
+            fields={fields}
+            bulk={pagesBulk}
+          />
+        </PagePublicationContext>,
+      );
+
+      const controls = () =>
+        new Map([
+          [
+            "row",
+            screen.getByRole("checkbox", { name: "Select Grace - Give" }),
+          ],
+          ["all", screen.getByRole("checkbox", { name: /^Select all/ })],
+          [
+            "copy",
+            screen.getByRole("button", { name: `Copy Missionary ID ${id}` }),
+          ],
+          ["heading", screen.getByRole("button", { name: /^Missionary/ })],
+          ["title", screen.getByRole("button", { name: "Title" })],
+          ["status", screen.getByText("Public")],
+        ]);
+
+      const before = controls();
+
+      const replaced = () =>
+        [...controls()].flatMap(([name, control]) =>
+          control === before.get(name) ? [] : [name],
+        );
+
+      before.get("row")?.focus();
+      people.resolve(
+        Response.json({
+          missionaries: [{ id, profile: { full_name: "Grace Okafor" } }],
+        }),
+      );
+      await screen.findByText("Grace Okafor");
+      expect(before.get("heading")?.textContent).toBe("Missionary");
+      expect(replaced()).toEqual([]);
+
+      organizations.resolve(
+        Response.json({
+          docs: [
+            { id: 1, name: "First Tenant" },
+            { id: 2, name: "Second Tenant" },
+          ],
+        }),
+      );
+
+      const panel = screen.getByRole("group", { name: "Filter giving pages" });
+      await waitFor(() => expect(panel.textContent).toContain("Second Tenant"));
+      expect(replaced()).toEqual([]);
+      expect(document.activeElement).toBe(before.get("row"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("acts on documents selected in the grouped tables with the same bulk bar", () => {
     // Payload's grouped tables select through the same SelectionProvider.
     fixture.selected = new Map([[2, true]]);
