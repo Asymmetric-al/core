@@ -63,6 +63,10 @@ afterEach(() => {
   getQueryClient().clear();
 });
 
+function requestUrl(input: RequestInfo | URL) {
+  return input instanceof Request ? input.url : input.toString();
+}
+
 function renderPanel() {
   return render(
     <QueryProvider>
@@ -351,5 +355,310 @@ describe("Eve model-policy catalog window (ISM-49)", () => {
       screen.findByText("No model-policy versions have been drafted."),
     ).resolves.toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Roll back/ })).toBeNull();
+  });
+
+  const draftOf = (version: number): EveModelPolicyRecord => ({
+    ...activePolicy,
+    id: `policy-v${version}`,
+    evalStatus: "not_evaluated",
+    status: "draft",
+    version,
+  });
+
+  const newerDrafts = Array.from({ length: 30 }, (_, index) =>
+    draftOf(33 - index),
+  );
+
+  const catalog = {
+    ...view,
+    nextBeforeVersion: 4,
+    policies: newerDrafts,
+  };
+
+  const showOlder = () =>
+    screen.findByRole("button", { name: "Show older versions" });
+
+  const olderReads = (
+    calls: [input: RequestInfo | URL, init?: RequestInit][],
+    cursor: number,
+  ) =>
+    calls.filter(([input]) =>
+      requestUrl(input).endsWith(`?beforeVersion=${cursor}`),
+    );
+
+  const patchedBody = (
+    calls: [input: RequestInfo | URL, init?: RequestInit][],
+  ) => {
+    const patch = calls.find(([, init]) => init?.method === "PATCH");
+
+    return z
+      .strictObject({
+        action: z.string(),
+        expectedActivePolicyId: z.string().optional(),
+        policyId: z.string(),
+      })
+      .parse(JSON.parse(z.string().parse(patch?.[1]?.body)));
+  };
+
+  it("offers no older versions when the catalog holds them all", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response(view)),
+    );
+    renderPanel();
+
+    await expect(screen.findByText("Policy v1")).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Show older versions" }),
+    ).toBeNull();
+  });
+
+  it("pages to an older eval-passed version and activates that same version", async () => {
+    const olderPassed: EveModelPolicyRecord = {
+      ...draftOf(2),
+      evalStatus: "passed",
+      status: "evaluated",
+    };
+
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "PATCH") {
+          return Response.json({
+            ...catalog,
+            activePolicy: { ...olderPassed, status: "active" },
+            mutation: { action: "activate" },
+            requestId: "request-3",
+          });
+        }
+
+        if (requestUrl(input).endsWith("?beforeVersion=4")) {
+          return Response.json({
+            nextBeforeVersion: 3,
+            policies: [draftOf(3)],
+            requestId: "request-2",
+          });
+        }
+
+        if (requestUrl(input).endsWith("?beforeVersion=3")) {
+          return Response.json({
+            policies: [olderPassed, { ...activePolicy, status: "retired" }],
+            requestId: "request-2",
+          });
+        }
+
+        return response(catalog);
+      },
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel();
+
+    fireEvent.click(await showOlder());
+    await expect(screen.findByText("Policy v3")).resolves.toBeTruthy();
+    fireEvent.click(await showOlder());
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Activate eval-passed policy: Policy v2",
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm activation" }),
+    );
+    await waitFor(() =>
+      expect(patchedBody(fetchMock.mock.calls)).toEqual({
+        action: "activate",
+        expectedActivePolicyId: "policy-1",
+        policyId: "policy-v2",
+      }),
+    );
+    await expect(
+      screen.findByText("Active policy v2 is eval-passed"),
+    ).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Show older versions" }),
+    ).toBeNull();
+    await waitFor(() => {
+      expect(olderReads(fetchMock.mock.calls, 4)).toHaveLength(2);
+      expect(olderReads(fetchMock.mock.calls, 3)).toHaveLength(2);
+    });
+  });
+
+  it("evaluates an older draft and shows its new state", async () => {
+    let evaluated = false;
+
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "PATCH") {
+          evaluated = true;
+
+          return Response.json({
+            ...catalog,
+            mutation: { action: "evaluate" },
+            requestId: "request-3",
+          });
+        }
+
+        if (requestUrl(input).endsWith("?beforeVersion=4")) {
+          return Response.json({
+            policies: [
+              evaluated
+                ? { ...draftOf(2), evalStatus: "passed", status: "evaluated" }
+                : draftOf(2),
+            ],
+            requestId: "request-2",
+          });
+        }
+
+        return response(catalog);
+      },
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel();
+
+    fireEvent.click(await showOlder());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Run policy eval: Policy v2" }),
+    );
+    await expect(
+      screen.findByRole("button", {
+        name: "Activate eval-passed policy: Policy v2",
+      }),
+    ).resolves.toBeTruthy();
+    expect(patchedBody(fetchMock.mock.calls)).toEqual({
+      action: "evaluate",
+      policyId: "policy-v2",
+    });
+  });
+
+  it("can retry a failed first page of older versions", async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, _init?: RequestInit) => {
+        if (!requestUrl(input).endsWith("?beforeVersion=4")) {
+          return response(catalog);
+        }
+
+        return olderReads(fetchMock.mock.calls, 4).length === 1
+          ? Response.json({ error: "temporarily unavailable" }, { status: 503 })
+          : Response.json({ policies: [draftOf(2)], requestId: "retry" });
+      },
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel();
+    fireEvent.click(await showOlder());
+    await expect(
+      screen.findByText("Could not load older versions"),
+    ).resolves.toBeTruthy();
+    fireEvent.click(await showOlder());
+    await expect(screen.findByText("Policy v2")).resolves.toBeTruthy();
+    expect(olderReads(fetchMock.mock.calls, 4)).toHaveLength(2);
+    expect(screen.queryByText("Could not load older versions")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Show older versions" }),
+    ).toBeNull();
+  });
+
+  it("can read older versions again when they fail to refresh after an update", async () => {
+    let evaluated = false;
+
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "PATCH") {
+          evaluated = true;
+
+          return Response.json({
+            ...catalog,
+            mutation: { action: "evaluate" },
+            requestId: "request-3",
+          });
+        }
+
+        if (!requestUrl(input).endsWith("?beforeVersion=4")) {
+          return response(catalog);
+        }
+
+        if (olderReads(fetchMock.mock.calls, 4).length === 2) {
+          return Response.json(
+            { error: "temporarily unavailable" },
+            { status: 503 },
+          );
+        }
+
+        return Response.json({
+          policies: [
+            evaluated
+              ? { ...draftOf(2), evalStatus: "passed", status: "evaluated" }
+              : draftOf(2),
+          ],
+          requestId: "request-2",
+        });
+      },
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel();
+    fireEvent.click(await showOlder());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Run policy eval: Policy v2" }),
+    );
+    await expect(
+      screen.findByText("Could not load older versions"),
+    ).resolves.toBeTruthy();
+    fireEvent.click(await showOlder());
+    await expect(
+      screen.findByRole("button", {
+        name: "Activate eval-passed policy: Policy v2",
+      }),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText("Could not load older versions")).toBeNull();
+  });
+
+  it("moves an older active policy to its own place, once and still active, when its page loads", async () => {
+    const olderActive: EveModelPolicyRecord = {
+      ...draftOf(2),
+      evalStatus: "passed",
+      previousPolicyId: "policy-v1",
+      status: "active",
+    };
+
+    const reportedErrors = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, _init?: RequestInit) =>
+        requestUrl(input).endsWith("?beforeVersion=4")
+          ? Response.json({
+              policies: [
+                draftOf(3),
+                { ...olderActive, status: "evaluated" },
+                draftOf(1),
+              ],
+              requestId: "request-2",
+            })
+          : response({ ...catalog, activePolicy: olderActive }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    renderPanel();
+
+    const older = await showOlder();
+    expect(listedVersions()).toHaveLength(31);
+    expect(listedVersions().at(-1)).toBe("Policy v2");
+
+    fireEvent.click(older);
+    await expect(screen.findByText("Policy v1")).resolves.toBeTruthy();
+    expect(listedVersions()).toHaveLength(33);
+    expect(listedVersions().slice(-3)).toEqual([
+      "Policy v3",
+      "Policy v2",
+      "Policy v1",
+    ]);
+    expect(
+      screen.getAllByRole("button", { name: "Roll back: Policy v2" }),
+    ).toHaveLength(1);
+    expect(reportedErrors).not.toHaveBeenCalled();
+    reportedErrors.mockRestore();
   });
 });

@@ -3,6 +3,7 @@ import { administrator } from "./admin/organization-funds-fixture";
 import { z } from "zod";
 import { createEveModelPolicyRoutes } from "../../../../packages/api/src/eve/model-policy/route";
 import { canManageEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/permissions";
+import { createDefaultEveModelPolicy as defaultPolicyDocument } from "../../../../packages/api/src/eve/model-policy/schema";
 import {
   createEveModelPolicyDraft,
   evaluateEveModelPolicyDraft,
@@ -53,20 +54,39 @@ async function catalog(url: URL, call: Request) {
     return Response.json(error ?? data, { status: error === null ? 200 : 403 });
   }
 
-  if (url.pathname !== "/rest/v1/rpc/read_eve_model_policy_catalog") {
+  const name = url.pathname.slice("/rest/v1/rpc/".length);
+
+  if (
+    name !== "read_eve_model_policy_catalog" &&
+    name !== "read_eve_model_policy_versions"
+  ) {
     throw new Error(`Unexpected model policy command ${url.pathname}`);
   }
 
-  const { data, error } = await loadPoliciesMock(
-    "read_eve_model_policy_catalog",
-    args,
-  );
+  const { data, error } = await loadPoliciesMock(name, args);
 
   return Response.json(error ?? data, { status: error === null ? 200 : 400 });
 }
 
+function policyRow(version: number) {
+  return {
+    id: `00000000-0000-4000-8000-${String(version).padStart(12, "0")}`,
+    version,
+    status: "draft",
+    previous_policy_id: null,
+    policy: defaultPolicyDocument(),
+    policy_hash: "a".repeat(64),
+    eval_status: "not_evaluated",
+    eval_summary: null,
+    evaluated_at: null,
+    activated_at: null,
+    created_by_profile_id: "00000000-0000-4000-8000-000000000003",
+    created_at: "2026-07-17T11:00:00.000Z",
+  };
+}
+
 /** A signed-in request: it carries the Supabase session cookie (review WC3). */
-function request(method = "GET", body?: unknown): NextRequest {
+function request(method = "GET", body?: unknown, search = ""): NextRequest {
   const headers = new Headers({
     cookie: eveCookie(administrator.userId),
     "x-asym-role-class": "staff",
@@ -77,7 +97,7 @@ function request(method = "GET", body?: unknown): NextRequest {
   }
 
   return new NextRequest(
-    "https://admin.example.test/api/admin/eve/model-policy",
+    `https://admin.example.test/api/admin/eve/model-policy${search}`,
     {
       method,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -115,7 +135,7 @@ describe("Eve model-policy admin route", () => {
     expect(response.status).toBe(200);
     expect(loadPoliciesMock).toHaveBeenCalledExactlyOnceWith(
       "read_eve_model_policy_catalog",
-      { p_tenant_id: administrator.tenantId, p_limit: 30 },
+      { p_tenant_id: administrator.tenantId, p_limit: 31 },
     );
     expect(operatorRpcMock).toHaveBeenCalledExactlyOnceWith(
       "platform_operator_session",
@@ -132,6 +152,68 @@ describe("Eve model-policy admin route", () => {
       requestId,
     });
   });
+
+  it("names where older versions start when the catalog has more than one page (ISM-49)", async () => {
+    const rows = Array.from({ length: 31 }, (_, index) =>
+      policyRow(33 - index),
+    );
+
+    loadPoliciesMock.mockResolvedValue({
+      data: { policies: rows, budget_overrides: [] },
+      error: null,
+    });
+
+    const response = await GET(request());
+
+    const body = z
+      .object({
+        nextBeforeVersion: z.number(),
+        policies: z.array(z.object({ version: z.number() })),
+      })
+      .parse(await response.json());
+
+    expect(body.policies.map(({ version }) => version)).toEqual(
+      rows.slice(0, 30).map(({ version }) => version),
+    );
+    expect(body.nextBeforeVersion).toBe(4);
+  });
+
+  it("reads one page of older versions by keyset, operator-checked (ISM-49)", async () => {
+    loadPoliciesMock.mockResolvedValue({
+      data: [3, 2, 1].map(policyRow),
+      error: null,
+    });
+
+    const response = await GET(request("GET", undefined, "?beforeVersion=4"));
+
+    expect(response.status).toBe(200);
+    expect(operatorRpcMock).toHaveBeenCalledOnce();
+    expect(loadPoliciesMock).toHaveBeenCalledExactlyOnceWith(
+      "read_eve_model_policy_versions",
+      { p_tenant_id: administrator.tenantId, p_before_version: 4, p_limit: 31 },
+    );
+
+    const body = z
+      .strictObject({
+        policies: z.array(z.object({ version: z.number() })),
+        requestId: z.string(),
+      })
+      .parse(await response.json());
+
+    expect(body.policies.map(({ version }) => version)).toEqual([3, 2, 1]);
+  });
+
+  it.each(["", "0", "-1", "x", "1.5", "1e2", "9999999999"])(
+    "refuses the older-versions cursor %j with 400 (ISM-49)",
+    async (cursor) => {
+      const response = await GET(
+        request("GET", undefined, `?beforeVersion=${cursor}`),
+      );
+
+      expect(response.status).toBe(400);
+      expect(loadPoliciesMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("creates a valid platform policy draft", async () => {
     const { createDefaultEveModelPolicy } =

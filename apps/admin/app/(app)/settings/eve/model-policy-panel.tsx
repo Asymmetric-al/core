@@ -8,6 +8,7 @@ import {
 import {
   eveModelPolicyAnswerSchema,
   eveModelPolicyReceiptSchema,
+  eveModelPolicyVersionsAnswerSchema,
 } from "@asym/api/eve/model-policy/answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -53,7 +54,12 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
@@ -65,6 +71,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { runDetached } from "../../_lib/route-guards";
 import { EveUnavailableSections, useEveSectionReady } from "./section-states";
 
 import type { EveModelPolicyAnswer } from "@asym/api/eve/model-policy/answer";
@@ -133,7 +140,27 @@ function allowanceOf(mutation: EveModelPolicyMutation | undefined) {
 
 const MODEL_POLICY_QUERY_KEY = ["admin", "eve", "model-policy"] as const;
 
+const OLDER_MODEL_POLICIES_QUERY_KEY = [
+  ...MODEL_POLICY_QUERY_KEY,
+  "older",
+] as const;
+
 const MODEL_POLICY_PATH = "/api/admin/eve/model-policy";
+
+function loadOlderEveModelPolicies(beforeVersion: number) {
+  return readRoute(
+    () =>
+      ownApiFetch(`${MODEL_POLICY_PATH}?beforeVersion=${beforeVersion}`, {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
+    eveModelPolicyVersionsAnswerSchema,
+    {
+      refused: "Could not load older model-policy versions.",
+      unread: unreadAnswer("older model-policy versions"),
+    },
+  );
+}
 
 function loadEveModelPolicy(): Promise<EveModelPolicyResponse> {
   return readRoute(
@@ -508,15 +535,19 @@ function EveModelPolicyActiveAlert({
   );
 }
 
-function withOlderActivePolicyLast({
+function withActivePolicy({
   activePolicy,
   policies,
 }: Pick<EveModelPolicyAdminView, "activePolicy" | "policies">) {
-  if (!activePolicy || policies.some(({ id }) => id === activePolicy.id)) {
+  if (!activePolicy) {
     return policies;
   }
 
-  return [...policies, activePolicy];
+  return policies.some(({ id }) => id === activePolicy.id)
+    ? policies.map((policy) =>
+        policy.id === activePolicy.id ? activePolicy : policy,
+      )
+    : [...policies, activePolicy];
 }
 
 function EveModelPolicyVersionList({
@@ -555,6 +586,81 @@ function EveModelPolicyVersionList({
         />
       ))}
     </ul>
+  );
+}
+
+function EveModelPolicyVersions({
+  data,
+  isPending,
+  onMutate,
+}: {
+  data: EveModelPolicyAdminView;
+  isPending: boolean;
+  onMutate: (mutation: EveModelPolicyMutation) => void;
+}) {
+  const [showOlder, setShowOlder] = useState(false);
+  const { nextBeforeVersion } = data;
+
+  const older = useInfiniteQuery({
+    queryKey: [...OLDER_MODEL_POLICIES_QUERY_KEY, nextBeforeVersion],
+    queryFn: ({ pageParam }) => loadOlderEveModelPolicies(pageParam),
+    initialPageParam: nextBeforeVersion ?? 0,
+    getNextPageParam: (page) => page.nextBeforeVersion,
+    enabled: showOlder && nextBeforeVersion !== undefined,
+    retry: false,
+  });
+
+  const policies = withActivePolicy({
+    activePolicy: data.activePolicy,
+    policies: [
+      ...data.policies,
+      ...(older.data?.pages.flatMap((page) => page.policies) ?? []),
+    ],
+  });
+
+  const canShowOlder =
+    nextBeforeVersion !== undefined &&
+    (!older.data || older.hasNextPage || older.isError);
+
+  const readOlder = () => {
+    if (!showOlder) {
+      setShowOlder(true);
+    } else if (older.hasNextPage && !older.isRefetchError) {
+      runDetached(older.fetchNextPage());
+    } else {
+      runDetached(older.refetch());
+    }
+  };
+
+  return (
+    <>
+      <EveModelPolicyVersionList
+        activePolicyId={data.activePolicy?.id}
+        canManage={data.canManage}
+        isPending={isPending}
+        onMutate={onMutate}
+        policies={policies}
+      />
+      {older.isError ? (
+        <Alert variant="destructive" className="mt-2">
+          <AlertTriangle aria-hidden="true" className="size-4" />
+          <AlertTitle>Could not load older versions</AlertTitle>
+          <AlertDescription>{older.error.message}</AlertDescription>
+        </Alert>
+      ) : null}
+      {canShowOlder ? (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-2"
+          disabled={older.isFetching}
+          focusableWhenDisabled
+          onClick={readOlder}
+        >
+          Show older versions
+        </Button>
+      ) : null}
+    </>
   );
 }
 
@@ -1033,12 +1139,10 @@ function EveModelPolicyLoadedView({
               (allowance) => allowance.policyId === data.activePolicy?.id,
             )}
           />
-          <EveModelPolicyVersionList
-            activePolicyId={data.activePolicy?.id}
-            canManage={data.canManage}
+          <EveModelPolicyVersions
+            data={data}
             isPending={mutation.isPending}
             onMutate={(nextMutation) => mutation.mutate(nextMutation)}
-            policies={withOlderActivePolicyLast(data)}
           />
         </CardContent>
       </Card>
@@ -1105,11 +1209,19 @@ export function EveModelPolicyPanel() {
   const reread = useRereadAfterUnknown(MODEL_POLICY_QUERY_KEY, query);
   const unresolved = useUnresolvedGrants("model");
 
+  const rereadOlder = () =>
+    runDetached(
+      queryClient.invalidateQueries({
+        queryKey: OLDER_MODEL_POLICIES_QUERY_KEY,
+      }),
+    );
+
   const mutation = useMutation({
     mutationFn: mutateEveModelPolicy,
     onSuccess(data, variables) {
       setDraftError(undefined);
       queryClient.setQueryData(MODEL_POLICY_QUERY_KEY, data);
+      rereadOlder();
       const allowance = allowanceOf(variables);
 
       if (allowance) {
@@ -1118,6 +1230,7 @@ export function EveModelPolicyPanel() {
     },
     onError(error, variables) {
       reread.afterWriteError(error);
+      rereadOlder();
       const allowance = allowanceOf(variables);
 
       if (allowance && error instanceof RefusedWrite) {
