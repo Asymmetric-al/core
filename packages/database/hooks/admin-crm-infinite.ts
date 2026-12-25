@@ -301,8 +301,11 @@ export function useAdminCrmRecordsInfiniteGrid(
     await refetchRecords();
   }, [refetchRecords]);
 
+  const isUpdating =
+    infiniteQuery.isPlaceholderData || columnFilters !== debouncedFilters;
+
   const loadMore = () => {
-    if (hasNextPage && !isFetchingNextPage && !isRefetching) {
+    if (hasNextPage && !isFetchingNextPage && !isRefetching && !isUpdating) {
       runDetached(fetchNextPage());
     }
   };
@@ -314,6 +317,7 @@ export function useAdminCrmRecordsInfiniteGrid(
     isError: failure.blocking !== null,
     isFetchingMore: isFetchingNextPage,
     isLoading: infiniteQuery.isPending && shownGrid.rows.length === 0,
+    isUpdating,
     listKey,
     loadMore,
     onFiltersChange: setColumnFilters,

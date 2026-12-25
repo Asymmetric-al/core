@@ -383,6 +383,8 @@ export function useAdminCrmRelationshipsGrid() {
     hasMore: hasNextPage,
     isFetchingMore: isFetchingNextPage,
     isLoading: relationshipsQuery.isPending,
+    isUpdating:
+      relationshipsQuery.isPlaceholderData || search !== debouncedSearch,
     listKey,
     loadMore,
     missing: firstPage?.missing ?? [],

@@ -251,6 +251,7 @@ export function useAdminCrmNotesGrid() {
     hasMore: hasNextPage,
     isFetchingMore: isFetchingNextPage,
     isLoading: notesQuery.isPending,
+    isUpdating: notesQuery.isPlaceholderData || search !== debouncedSearch,
     listKey,
     loadMore,
     missing: firstPage?.missing ?? [],

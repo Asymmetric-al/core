@@ -2417,6 +2417,147 @@ describe("CRM records workspace", () => {
     ).resolves.toBeTruthy();
   });
 
+  it.each(["table", "board"])(
+    "says the records are updating on the %s while new filters settle over the previous rows (ISM-05)",
+    async (view) => {
+      route.search = `view=${view}`;
+      seed(gridState({ hasMore: true }));
+      renderWorkspace();
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("button", {
+            name: /^Record person \d+/,
+            hidden: true,
+          }),
+        ).toHaveLength(60),
+      );
+
+      const held = Promise.withResolvers<Response>();
+      onTestFinished(() =>
+        held.resolve(
+          Response.json({ rows: [], hasMore: false, nextCursor: null }),
+        ),
+      );
+      transport.mockImplementation(async (path: string) => {
+        if (
+          path.startsWith("/api/admin/crm/records?") &&
+          !path.includes("after=")
+        ) {
+          recordRequests(path);
+
+          return held.promise;
+        }
+
+        if (
+          path === "/api/admin/crm/table-preferences?tableId=crm.giftHistory"
+        ) {
+          return Response.json({
+            tableId: "crm.giftHistory",
+            schemaVersion: 1,
+            user: null,
+            tenantDefault: null,
+          });
+        }
+
+        if (
+          path ===
+          "/api/admin/crm/table-preferences/views?tableId=crm.giftHistory"
+        ) {
+          return Response.json({ tableId: "crm.giftHistory", views: [] });
+        }
+
+        throw new Error(`Unexpected CRM request: ${path}`);
+      });
+
+      const searchBox = screen.getByRole("searchbox", {
+        name: "Search CRM records",
+      });
+
+      fireEvent.change(searchBox, { target: { value: "zzz" } });
+      await screen.findByText("Updating records…");
+
+      const statuses = screen.getAllByText("Updating records…");
+
+      expect(statuses.length).toBeGreaterThan(0);
+      expect(statuses[0]?.getAttribute("role")).toBe("status");
+      expect(screen.queryByText(/^60 loaded$/)).toBeNull();
+
+      const refreshButtons = screen.getAllByRole("button", {
+        name: /Refresh$/,
+      });
+
+      for (const button of refreshButtons) {
+        expect(button.hasAttribute("disabled")).toBe(true);
+      }
+    },
+  );
+
+  it("does not say there are no records while clearing a search that found none (ISM-05)", async () => {
+    seed(
+      gridState({
+        rows: [],
+        columnFilters: [{ id: "displayName", value: "zzz" }],
+      }),
+    );
+    renderWorkspace();
+    await screen.findByText("No matching records");
+
+    const searchBox = screen.getByRole("searchbox", {
+      name: "Search CRM records",
+    });
+
+    const held = Promise.withResolvers<Response>();
+    onTestFinished(() =>
+      held.resolve(
+        Response.json({
+          rows: SIXTY_ROWS,
+          hasMore: false,
+          nextCursor: null,
+        }),
+      ),
+    );
+    transport.mockImplementation(async (path: string) => {
+      if (path.startsWith("/api/admin/crm/records?")) {
+        recordRequests(path);
+
+        return held.promise;
+      }
+
+      if (path === "/api/admin/crm/table-preferences?tableId=crm.giftHistory") {
+        return Response.json({
+          tableId: "crm.giftHistory",
+          schemaVersion: 1,
+          user: null,
+          tenantDefault: null,
+        });
+      }
+
+      if (
+        path ===
+        "/api/admin/crm/table-preferences/views?tableId=crm.giftHistory"
+      ) {
+        return Response.json({ tableId: "crm.giftHistory", views: [] });
+      }
+
+      throw new Error(`Unexpected CRM request: ${path}`);
+    });
+
+    client.removeQueries({
+      queryKey: ["admin", "crm", "records", "infinite"],
+    });
+    fireEvent.change(searchBox, { target: { value: "" } });
+
+    await waitFor(() =>
+      expect(screen.queryByText("No matching records")).toBeNull(),
+    );
+    expect(screen.queryByText("No CRM records")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Donors appear here after their first gift or import.",
+      ),
+    ).toBeNull();
+  });
+
   it("starts at the first record and can load more after a sort returns the same rows mid-load", async () => {
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
     seed(gridState({ hasMore: true }));
