@@ -165,6 +165,10 @@ function held(message: ParkedProviderMessage): string {
     return `Core asked for this refund${sum}.${elsewhere(message)}`;
   }
 
+  if (message.what === "refund_total" && core.state === "failed") {
+    return `Core holds these refunds. One of them failed after this message.${amount ? ` Still paid back: ${amount}.` : ""}`;
+  }
+
   if (message.what === "refund_total") {
     return `Core holds as paid back for this payment${sum}.`;
   }

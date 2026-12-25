@@ -324,6 +324,29 @@ test("lets a person say that a refund is the one the gift shows", async () => {
   ]);
 });
 
+test("says that a refund of a total failed later, before a person settles the total", async () => {
+  request.mockResolvedValue(
+    Response.json({
+      items: [
+        row({
+          what: "refund_total",
+          told: "succeeded",
+          cause: "already_recorded",
+          settle: "already_recorded",
+          core: { state: "failed", amount: 0, currency: "usd", sameGift: true },
+        }),
+      ],
+      next: null,
+    }),
+  );
+  const text = (await show().findByRole("listitem")).textContent ?? "";
+
+  expect(text).toContain(
+    "Core holds these refunds. One of them failed after this message. Still paid back: $0.00.",
+  );
+  expect(text).not.toContain("Core holds nothing of it");
+});
+
 test("shows both sides when Core holds another amount, and offers no settling", async () => {
   request.mockResolvedValue(
     Response.json({

@@ -363,21 +363,27 @@ BEGIN
        END IF;
      END LOOP;
      -- The message names what the payment had refunded by then. Its own list explains that
-     -- total, or the refunds that were made by then do.
+     -- total, or the refunds that were made by then do. One that failed later still counts
+     -- in it, but only when a message had called it paid by then.
      IF cause IS NULL AND ((jsonb_array_length(items)>0 AND obj#>'{refunds,has_more}' IS DISTINCT FROM 'true'::jsonb
           AND (SELECT count(*)=count(DISTINCT m->>'id') AND sum((m->>'amount')::bigint) FILTER (WHERE m->>'status'='succeeded')=v_amount
                  FROM jsonb_array_elements(items) m))
         OR (SELECT sum(f.amount)=v_amount AND min(f.currency)=v_currency AND max(f.currency)=v_currency FROM private.gift_refunds f
              WHERE f.tenant_id=p_tenant_id AND f.donation_id=d.id AND f.account=e.provider_account_id AND f.livemode=e.livemode
-               AND f.state='confirmed' AND EXISTS (
+               AND (f.state='confirmed' OR (f.state='failed' AND EXISTS (SELECT 1 FROM public.stripe_connect_events l
+                 WHERE l.tenant_id=f.tenant_id AND l.id=f.last_event_id AND l.event_created_at>e.event_created_at))) AND EXISTS (
                  SELECT 1 FROM public.stripe_connect_events l
                  CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN l.event_type='charge.refunded' THEN
                      CASE WHEN jsonb_typeof(l.raw_payload#>'{data,object,refunds,data}')='array' THEN l.raw_payload#>'{data,object,refunds,data}' ELSE '[]'::jsonb END
                    ELSE jsonb_build_array(l.raw_payload#>'{data,object}') END) m
                   WHERE l.tenant_id=f.tenant_id AND l.id IN (f.first_event_id,f.last_event_id,f.signed_success_event_id) AND m->>'id'=f.refund_id
-                    AND (l.event_created_at<=e.event_created_at OR (jsonb_typeof(m->'created')='number' AND m->>'created' ~ '^[0-9]{1,12}$'
+                    AND ((l.event_created_at<=e.event_created_at AND (f.state='confirmed' OR m->>'status'='succeeded'))
+                      OR (f.state='confirmed' AND jsonb_typeof(m->'created')='number' AND m->>'created' ~ '^[0-9]{1,12}$'
                       AND (m->>'created')::bigint<=extract(epoch FROM e.event_created_at)))))) IS TRUE THEN
        cause:='already_recorded'; settle:='already_recorded';
+       IF coalesce((core->>'amount')::bigint,0)<v_amount THEN
+         core:=jsonb_build_object('state','failed','amount',coalesce((core->>'amount')::bigint,0),'currency',v_currency,'sameGift',true);
+       END IF;
      END IF;
      cause:=coalesce(cause,'total_incomplete');
    END IF;
@@ -389,6 +395,9 @@ BEGIN
      FROM private.legacy_refund_effects f WHERE f.tenant_id=p_tenant_id AND f.refund_id=reference ORDER BY f.donation_id LIMIT 1); END IF;
    IF core IS NULL THEN core:=(SELECT jsonb_build_object('state','asked','amount',max(a.requested_amount),'currency',d.currency,'sameGift',bool_and(a.donation_id IS NOT DISTINCT FROM d.id))
      FROM public.contribution_refund_attempts a WHERE a.tenant_id=p_tenant_id AND a.provider_reference_id=reference HAVING count(*)>0); END IF;
+   -- Money the gift shows as paid back without the provider's ID may be this refund.
+   IF core IS NULL THEN core:=(SELECT jsonb_build_object('state','unidentified','amount',u.unidentified,'currency',d.currency,'sameGift',true)
+     FROM private.unposted_refund_cash(p_tenant_id,d.id,NULL,NULL) u WHERE u.unidentified>0); END IF;
    IF NOT valid THEN cause:='incomplete';
      SELECT l.event_created_at INTO recorded_at FROM public.stripe_connect_events l WHERE l.tenant_id=p_tenant_id AND l.id=r.last_event_id;
      IF r.state IN ('confirmed','failed') AND recorded_at>=e.event_created_at
@@ -744,6 +753,10 @@ BEGIN
   ('private.unposted_refund_cash(uuid,uuid,text,uuid)',
    $old$OR e.processing_outcome?'unidentified_refund')$old$,
    $new$OR e.processing_outcome?'unidentified_refund' OR e.processing_outcome?'review_retry')$new$),
+  -- A refund that ended without money still asks for a review, but holds none of the gift.
+  ('private.unposted_refund_cash(uuid,uuid,text,uuid)',
+   $old$max((item->>'amount')::bigint) AS amount$old$,
+   $new$max(CASE WHEN item->>'status' IN ('failed','canceled') THEN 0 ELSE (item->>'amount')::bigint END) AS amount$new$),
   ('private.retry_identified_refunds()',
    $old$     next_attempt_at=pg_catalog.clock_timestamp()$old$,
    $new$     next_attempt_at=pg_catalog.clock_timestamp(),
