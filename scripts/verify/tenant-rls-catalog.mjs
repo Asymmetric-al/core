@@ -247,6 +247,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.staff_donor_recipient_anonymity(p_donor_ids uuid[])",
   "public.staff_filtered_contributions(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[])",
   "public.staff_gift_command_history(p_donation_id uuid, p_actions text[], p_limit integer)",
+  "public.staff_gift_list(p_fund_ids uuid[], p_missionary_ids uuid[], p_receipt_statuses text[], p_donation_ids uuid[], p_statuses text[], p_donation_types text[], p_payment_methods text[], p_sources text[], p_gift_date_from date, p_gift_date_to date, p_amount_min numeric, p_amount_max numeric, p_anonymous_only boolean, p_search_pattern text, p_search_donor_ids uuid[], p_sort text, p_descending boolean, p_after_value text, p_after_id uuid, p_limit integer)",
   "public.staff_gift_receipt_attempt(p_staged_gift_id uuid, p_attempt_id uuid, p_parent_id uuid)",
   "public.staff_gift_commitment(p_donation_id uuid)",
   "public.staff_giving_months(p_from_month date, p_to_month date)",

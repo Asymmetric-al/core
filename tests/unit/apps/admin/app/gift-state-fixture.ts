@@ -18,6 +18,7 @@ export interface GiftStateFacts {
   posted?: boolean;
   dispute?: SharedContributionDispute;
   intakeFormat?: string | null;
+  recordedOutsideAsym?: boolean;
   giver?: Partial<ReturnType<typeof shownGiver>>;
 }
 
@@ -33,6 +34,7 @@ export function giftWithState({
   posted = false,
   dispute,
   intakeFormat = "line_based",
+  recordedOutsideAsym,
   giver,
 }: GiftStateFacts): ContributionGridRow {
   return buildContributionGridRow({
@@ -64,6 +66,7 @@ export function giftWithState({
       refund_amount: refunded,
       source: "online",
       intake_format: intakeFormat,
+      recorded_outside_asym: recordedOutsideAsym,
       created_at: GIFT_STARTED,
       updated_at: GIFT_STARTED,
     },
@@ -105,4 +108,10 @@ export const POSTED = {
   staged: "posted",
   stagedDate: "2026-12-21",
   posted: true,
+};
+
+export const IMPORTED = {
+  posted: true,
+  stagedDate: "2026-12-21",
+  recordedOutsideAsym: true,
 };

@@ -25,6 +25,11 @@ import {
   contributionGiverColumnsSchema,
   contributionGiverFromColumns,
 } from "../contribution-shared/giver-visibility";
+import {
+  isGiftListMissing,
+  POSTED_ONLY_GIFT_COLUMNS,
+  postedOnlyGiftColumnsSchema,
+} from "../contribution-shared/posted-only-gifts";
 import { loadStaffPostedContributionRows } from "../contribution-shared/posted-rows";
 import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
 import { loadCrmMissionaryLabels } from "../crm/member-labels";
@@ -510,18 +515,29 @@ async function loadContributionHolds(
 const DETAIL_DONATION_COLUMNS =
   "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, stripe_refund_ids, refunded_at, refund_amount, source, created_at, updated_at, intake_format, provider_account_ref, livemode";
 
+const SESSION_DETAIL_COLUMNS = `${DETAIL_DONATION_COLUMNS}, has_provider_charge, ${CONTRIBUTION_GIVER_COLUMNS}`;
+
 async function readDetailDonation(
   input: ContributionDetailReadInput,
   reader: TableReader,
 ) {
   if (input.sessionClient) {
+    const args = { p_donation_ids: [input.contributionId] };
+
+    const gift = await input.sessionClient
+      .rpc("staff_gift_list", args)
+      .select(`${SESSION_DETAIL_COLUMNS}, ${POSTED_ONLY_GIFT_COLUMNS}`)
+      .eq("tenant_id", input.tenantId)
+      .eq("id", input.contributionId)
+      .single();
+
+    if (!isGiftListMissing(gift.error)) {
+      return gift;
+    }
+
     return await input.sessionClient
-      .rpc("staff_contribution_list", {
-        p_donation_ids: [input.contributionId],
-      })
-      .select(
-        `${DETAIL_DONATION_COLUMNS}, has_provider_charge, ${CONTRIBUTION_GIVER_COLUMNS}`,
-      )
+      .rpc("staff_contribution_list", args)
+      .select(SESSION_DETAIL_COLUMNS)
       .eq("tenant_id", input.tenantId)
       .eq("id", input.contributionId)
       .single();
@@ -573,6 +589,9 @@ async function loadContributionOperationDetail(
   }
 
   const donation = normalizeDonation(donationResult.data);
+
+  const origin = postedOnlyGiftColumnsSchema.parse(donationResult.data);
+  const postedOnly = origin.posted_only === true;
 
   const giver = detailGiverOf(
     input,
@@ -676,7 +695,8 @@ async function loadContributionOperationDetail(
 
   const isPostedLineBasedGift =
     isLineBasedGift &&
-    (stagedGift?.status === "posted" ||
+    (postedOnly ||
+      stagedGift?.status === "posted" ||
       Boolean(
         await findPostedGiftId({
           supabaseAdmin: reader,
@@ -856,6 +876,8 @@ async function loadContributionOperationDetail(
     commitmentLinked: giftCommitment?.linked,
     isLineBasedGift,
     isPostedLineBasedGift,
+    postedOnly,
+    recordedOutsideAsym: origin.recorded_outside_asym === true,
   });
 }
 

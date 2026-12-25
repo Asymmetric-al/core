@@ -168,6 +168,8 @@ export interface ContributionDetailInput {
   commitmentLinked?: boolean;
   isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
+  postedOnly?: boolean;
+  recordedOutsideAsym?: boolean;
   lineBasedRefundApprovalBlock?: LineBasedRefundApprovalBlock;
 }
 
@@ -258,6 +260,7 @@ export interface ContributionDetail {
   actionAvailability: ContributionActionAvailability[];
   isLineBasedGift: boolean;
   isPostedLineBasedGift: boolean;
+  postedOnly?: true;
   /** Original donation truth — never mutated by corrections (ADR-CD-004). */
   original: {
     amountCents: number;
@@ -608,6 +611,7 @@ export function buildContributionDetail(
     refundBasis: { originalAmountCents: donation.amount },
     amountNetOfRefunds: Boolean(input.postedLines?.length),
     isPosted: isPostedLineBasedGift,
+    recordedOutsideAsym: input.recordedOutsideAsym,
     donation: {
       id: donation.id,
       donor_id: donation.donorId,
@@ -788,6 +792,7 @@ export function buildContributionDetail(
     }),
     isLineBasedGift,
     isPostedLineBasedGift,
+    ...(input.postedOnly && { postedOnly: true as const }),
     tasks: [],
     batches: [],
     donorVisible: {

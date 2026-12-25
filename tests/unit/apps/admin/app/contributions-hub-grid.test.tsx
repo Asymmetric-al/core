@@ -570,7 +570,7 @@ describe("Contributions hub grid", () => {
     expect(screen.getByText("Kenji Nakamura")).toBeTruthy();
   });
 
-  it("explains why an imported gift can count toward a fund with no listed contributions", async () => {
+  it("lists an imported gift that counts toward a fund, and says so when no listed gift does", async () => {
     const tables = givingTables();
 
     const gifts = await buildOrganizationFundGifts({
@@ -596,8 +596,8 @@ describe("Contributions hub grid", () => {
     expect(gifts).toMatchObject({
       giftCount: 1,
       netGivingCents: 2500,
-      donationIds: [],
-      completeness: { complete: false },
+      donationIds: [POSTED_ORG_GIFT],
+      completeness: { complete: true },
     });
 
     const scope = {
@@ -609,6 +609,12 @@ describe("Contributions hub grid", () => {
       errorStatus: null,
       onRefresh: vi.fn(),
     };
+
+    const imported = makeMobileContribution({ id: POSTED_ORG_GIFT });
+
+    expect(scopeContributionsToFund([...rows, imported], scope)).toEqual([
+      imported,
+    ]);
 
     const listed = scopeContributionsToFund(rows, scope);
     render(
@@ -622,7 +628,7 @@ describe("Contributions hub grid", () => {
     expect(filter.textContent).toContain("$25.00 net giving in 1 gift");
     expect(filter.textContent).toContain("Showing 0 of 1 gift");
     expect(filter.textContent).not.toContain("older than");
-    expect(filter.textContent).toMatch(/imported gifts.*total.*list/i);
+    expect(filter.textContent).not.toMatch(/imported gifts|incomplete/i);
     renderHub(listed, { hasFundGifts: gifts.giftCount > 0 });
     expect(screen.queryByText("No contributions yet")).toBeNull();
     expect(screen.getByText("No contributions to list")).toBeTruthy();

@@ -890,8 +890,10 @@ function RequestForm({
 
 export function PostedGiftApprovalPanel({
   donationId,
+  postedOnly = false,
 }: {
   donationId: string;
+  postedOnly?: boolean;
 }) {
   const scope = useDocumentScope();
   const heading = useId();
@@ -903,6 +905,7 @@ export function PostedGiftApprovalPanel({
     scope?.userId,
     scope?.assignmentId,
     donationId,
+    postedOnly,
   ];
 
   const refreshGift = async () => {
@@ -917,7 +920,7 @@ export function PostedGiftApprovalPanel({
     retry: false,
     queryFn: async ({ signal }): Promise<PostedChangesView | null> => {
       const response = await ownApiFetch(
-        `${endpoint}?donationId=${encodeURIComponent(donationId)}`,
+        `${endpoint}?${postedOnly ? "giftId" : "donationId"}=${encodeURIComponent(donationId)}`,
         { signal },
       );
 

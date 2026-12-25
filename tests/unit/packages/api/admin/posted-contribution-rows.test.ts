@@ -293,7 +293,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
   let read: typeof fetch;
 
   const staff = staffRequests("contribution-session", async (url, request) => {
-    if (url.pathname === "/rest/v1/rpc/staff_contribution_list") {
+    if (url.pathname === "/rest/v1/rpc/staff_gift_list") {
       if (url.searchParams.get("or") !== `(${COUNTED_INTAKE_FILTER})`) {
         throw new Error("Unexpected intake filter");
       }

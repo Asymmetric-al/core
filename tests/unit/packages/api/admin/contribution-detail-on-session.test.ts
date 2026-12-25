@@ -297,13 +297,42 @@ const HOLD_ROW = {
   resolution_reason: null,
 };
 
-function installSession(forList = false) {
+const databaseWithoutGiftList = (url: URL) => {
+  const name = url.pathname.split("/").at(-1);
+
+  if (name === "staff_gift_list") {
+    return Response.json(
+      { code: "PGRST202", message: "No such function" },
+      { status: 404 },
+    );
+  }
+
+  if (name === "staff_contribution_list") {
+    expect(url.searchParams.get("select")).not.toMatch(
+      /posted_only|recorded_outside_asym/,
+    );
+    url.pathname = "/rest/v1/rpc/staff_gift_list";
+  }
+
+  return null;
+};
+
+function installSession(
+  forList = false,
+  refuse: (url: URL) => Response | null = () => null,
+) {
   const rejected: unknown[] = [];
 
   const session = callerFetch(
     staff,
     async (url, request) => {
-      if (url.pathname === "/rest/v1/rpc/staff_contribution_list" && forList) {
+      const refused = refuse(url);
+
+      if (refused) {
+        return refused;
+      }
+
+      if (url.pathname === "/rest/v1/rpc/staff_gift_list" && forList) {
         expect(url.searchParams.get("or")).toContain(
           "status.in.(processing,completed,failed,refunded)",
         );
@@ -334,8 +363,8 @@ function installSession(forList = false) {
   return rejected;
 }
 
-async function detailOf(id: string) {
-  const rejected = installSession();
+async function detailOf(id: string, refuse?: (url: URL) => Response | null) {
+  const rejected = installSession(false, refuse);
 
   const response = await GET(
     new NextRequest(
@@ -427,8 +456,8 @@ async function readReceiptDetail() {
   };
 }
 
-async function bulkPlan() {
-  const rejected = installSession(true);
+async function listedGifts(refuse?: (url: URL) => Response | null) {
+  const rejected = installSession(true, refuse);
 
   const response = await listContributions(
     new NextRequest("https://admin.example.test/api/admin/contributions", {
@@ -446,8 +475,10 @@ async function bulkPlan() {
 
   expect(rows.map((row) => row.id)).toEqual([GIFT]);
 
-  return planBulkReceipt(rows);
+  return rows;
 }
+
+const bulkPlan = async () => planBulkReceipt(await listedGifts());
 
 describe("admin/contribution-operations GET: the gift detail on the caller's session", () => {
   beforeEach(() => {
@@ -770,6 +801,20 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
         ),
       ),
     ).toEqual([]);
+  });
+
+  it("still lists and opens a gift on a database that has no staff_gift_list yet", async () => {
+    activeSession = suppressedGiftSession();
+
+    const [listed] = await listedGifts(databaseWithoutGiftList);
+    const detail = await detailOf(GIFT, databaseWithoutGiftList);
+    const { contribution } = contributionDetailAnswerSchema.parse(detail.body);
+
+    expect(detail.status).toBe(200);
+    expect(contribution.shared.amountCents).toBe(5175);
+    expect(listed?.shared.amountCents).toBe(5175);
+    expect(listed?.shared).not.toHaveProperty("recordedOutsideAsym");
+    expect(contribution).not.toHaveProperty("postedOnly");
   });
 
   it("reads a posted gift's lines through the staff posted-row reader on the session, and its fee-cover line raises no designation issue though the fee-cover fund is hidden from the session", async () => {
