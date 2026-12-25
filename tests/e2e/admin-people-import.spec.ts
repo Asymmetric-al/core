@@ -704,7 +704,9 @@ test("sets the rules of each column with the keyboard, and plans by them", async
   );
   await checkEachLook(page, "columns-filled");
 
-  await press(page, step(page, "File").getByRole("button"));
+  await press(page, step(page, "Columns").getByRole("button"), "ArrowLeft");
+  await expect(step(page, "File").getByRole("button")).toBeFocused();
+  await page.keyboard.press("Enter");
 
   const report = page.getByRole("region", { name: "IDs that need fixing" });
 
@@ -712,6 +714,9 @@ test("sets the rules of each column with the keyboard, and plans by them", async
     "Row 3 holds an ID that lost its leading zeros: the full IDs have 5 digits.",
   );
   await checkEachLook(page, "file");
-  await press(page, step(page, "Columns").getByRole("button"));
+  await press(page, step(page, "File").getByRole("button"), "ArrowRight");
+  await expect(step(page, "Columns").getByRole("button")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Confirm your columns")).toBeVisible();
   expect(imports().failures).toEqual([]);
 });
