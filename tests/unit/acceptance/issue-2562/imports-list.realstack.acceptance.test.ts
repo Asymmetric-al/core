@@ -163,7 +163,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     });
   });
 
-  it.each([
+  it.each<Arguments>([
     { p_page: 0 },
     { p_page: null },
     { p_page_size: 0 },

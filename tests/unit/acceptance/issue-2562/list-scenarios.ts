@@ -10,9 +10,6 @@ import { stage, turnOn } from "../issue-2557/harness";
 import { NAMES } from "./list-world";
 import type { ListWorld } from "./list-world";
 
-const FIRST = "00000000-0000-4000-8000-00000000000a";
-const SECOND = "00000000-0000-4000-8000-00000000000b";
-
 const names = ({ imports }: ListAnswer) => imports.map(({ name }) => name);
 
 export function describeImportsList(open: () => Promise<ListWorld>) {
@@ -68,11 +65,22 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
 
     it("orders imports of the same moment by their ID, on every page", async () => {
       const { seed, show } = await opened();
-      await seed({ id: FIRST }, { id: SECOND });
 
-      const { imports } = await show();
+      const ids = Array.from(
+        { length: 11 },
+        (_value, index) =>
+          `00000000-0000-4000-8000-${String(index + 10).padStart(12, "0")}`,
+      );
 
-      expect(imports.map(({ id }) => id)).toEqual([SECOND, FIRST]);
+      await seed(...ids.map((id) => ({ id })));
+
+      const pages = [await show("?size=10"), await show("?size=10&page=2")].map(
+        ({ imports }) => imports.map(({ id }) => id),
+      );
+
+      const newestFirst = ids.toReversed();
+
+      expect(pages).toEqual([newestFirst.slice(0, 10), newestFirst.slice(10)]);
     });
 
     it("leaves Practice runs and imports of other owners out of rows, total and filters", async () => {
@@ -223,6 +231,43 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
       expect(
         pages.flatMap(names).every((name) => name.startsWith("Failed")),
       ).toBe(true);
+    });
+
+    it("narrows by each filter alone", async () => {
+      const { seed, show, starter } = await opened();
+
+      await seed(
+        { name: "Plain", at: "2026-11-04T03:00:00Z" },
+        { name: "Kind", at: "2026-11-04T02:00:00Z", kind: "gift_file" },
+        {
+          name: "Status",
+          at: "2026-11-04T01:00:00Z",
+          status: "done",
+          rows: 1,
+          added: 1,
+        },
+        { name: "Person", at: "2026-11-04T00:00:00Z", by: "colleague" },
+        { name: "Late", at: "2026-11-09T03:00:00Z" },
+        { name: "Early", at: "2026-10-09T03:00:00Z" },
+      );
+
+      const found = await Promise.all(
+        [
+          "kind=gift_file",
+          "status=done",
+          `person=${starter("colleague")}`,
+          "from=2026-11-05",
+          "to=2026-10-31",
+        ].map(async (filter) => names(await show(filter))),
+      );
+
+      expect(found).toEqual([
+        ["Kind"],
+        ["Status"],
+        ["Person"],
+        ["Late"],
+        ["Early"],
+      ]);
     });
 
     it("combines kind, status, person and dates", async () => {
