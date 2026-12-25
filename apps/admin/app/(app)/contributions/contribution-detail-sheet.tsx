@@ -78,6 +78,7 @@ import {
   ContributionDisputeState,
   ContributionReceiptStatus,
   ContributionStatusBadge,
+  RecordedOutsideAsymBadge,
 } from "./contribution-status";
 import { formatPaymentMethod } from "./data";
 import { GiftDeductibilityPanel } from "./gift-deductibility-panel";
@@ -327,6 +328,7 @@ interface ContributionDetailSheetProps {
     providerRecurrenceWithoutAgreement: boolean;
   };
   postedChangeIntakeId?: string | null;
+  postedOnly?: boolean;
   deductibilityIntakeId?: string | null;
   detailRevision?: string | null;
   receiptFileVisible?: boolean;
@@ -677,6 +679,9 @@ function ContributionDonorSummary({
                 <ContributionDisputeState shared={contribution.shared} />
               </>
             )}
+            <RecordedOutsideAsymBadge
+              shown={contribution.shared.recordedOutsideAsym}
+            />
             <Badge variant="outline">{contribution.type}</Badge>
           </div>
         </div>
@@ -1547,8 +1552,7 @@ function getContributionDetailWorkflow(
   const receiptEntry = availabilityByAction?.get("resend_receipt") ?? null;
   const refundEntry = availabilityByAction?.get("refund") ?? null;
 
-  const missingStagedGiftWorkflow =
-    Boolean(availabilityByAction) && !stagedGiftId;
+  const withoutStagedGift = Boolean(availabilityByAction) && !stagedGiftId;
 
   const blockedWorkflowEntries = availabilityByAction
     ? [approveEntry, receiptEntry].filter(
@@ -1568,9 +1572,7 @@ function getContributionDetailWorkflow(
       ? refundEntry
       : null;
 
-  const shownWorkflowEntries = missingStagedGiftWorkflow
-    ? []
-    : blockedWorkflowEntries;
+  const shownWorkflowEntries = withoutStagedGift ? [] : blockedWorkflowEntries;
 
   const visibleBlockedEntries = [
     ...shownWorkflowEntries,
@@ -1611,7 +1613,8 @@ function getContributionDetailWorkflow(
   );
 
   return {
-    missingStagedGiftWorkflow,
+    missingStagedGiftWorkflow:
+      withoutStagedGift && !contribution.shared.recordedOutsideAsym,
     canSendReceipt,
     receiptActionPending,
     canApproveGift,
@@ -1641,6 +1644,7 @@ export function ContributionDetailSheet({
   providerProof,
   recurring,
   postedChangeIntakeId,
+  postedOnly = false,
   deductibilityIntakeId,
   detailRevision,
   receiptFileVisible = false,
@@ -1813,6 +1817,7 @@ export function ContributionDetailSheet({
           <PostedGiftApprovalPanel
             key={postedChangeIntakeId}
             donationId={postedChangeIntakeId}
+            postedOnly={postedOnly}
           />
         )}
 
