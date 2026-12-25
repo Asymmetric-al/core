@@ -2,7 +2,7 @@
 
 | Function                                                                    | Security | EXECUTE grantees (exact)               |
 | --------------------------------------------------------------------------- | -------- | -------------------------------------- |
-| `private.keep_processor_payouts(uuid, uuid, jsonb, text)`                   | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| `private.keep_processor_payouts(uuid, uuid, jsonb)`                         | INVOKER  | `postgres` (owner), `tenant_guard`     |
 | `private.keep_settlement_components(uuid, uuid, jsonb, text)`               | INVOKER  | `postgres` (owner), `tenant_guard`     |
 | `private.settlement_catalog_version()`                                      | INVOKER  | `postgres` (owner)                     |
 | `private.settlement_component_class(text, text)`                            | INVOKER  | `postgres` (owner)                     |

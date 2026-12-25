@@ -242,7 +242,9 @@ async function readNext(
     return {
       account,
       stage: next.stage,
-      request_id: answers.find((a) => a.requestId)?.requestId ?? null,
+      request_ids: Object.fromEntries(
+        answers.flatMap((a) => (a.item ? [[a.id, a.requestId]] : [])),
+      ),
       items: answers.flatMap((a) => (a.item ? [a.item] : [])),
       missing: answers.flatMap((a) => (a.item ? [] : [a.id])),
     };

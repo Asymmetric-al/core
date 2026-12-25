@@ -659,8 +659,10 @@ BEGIN
   RETURN v_kept;
 END $$;
 
+-- Each item names the request that answered for it: a page of a list has one for all,
+-- payouts read by their IDs have one each.
 CREATE FUNCTION private.keep_processor_payouts(
-  p_tenant_id UUID, p_account_id UUID, p_items JSONB, p_request_id TEXT)
+  p_tenant_id UUID, p_account_id UUID, p_items JSONB)
 RETURNS INTEGER
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
@@ -676,7 +678,7 @@ BEGIN
          i.currency, i.status, i.automatic, i.method, i.type, i.source_type,
          i.reconciliation_status, i.created_at, i.arrival_at, i.balance_transaction,
          i.failure_balance_transaction, i.original_payout, i.reversed_by, i.failure_code,
-         i.destination, i.sha256, p_request_id, pg_catalog.clock_timestamp()
+         i.destination, i.sha256, i.request_id, pg_catalog.clock_timestamp()
     FROM (
       SELECT x.*,
              pg_catalog.to_timestamp(x.created::DOUBLE PRECISION) AS created_at,
@@ -686,7 +688,7 @@ BEGIN
           type TEXT, source_type TEXT, reconciliation_status TEXT, created BIGINT,
           arrival_date BIGINT, balance_transaction TEXT, failure_balance_transaction TEXT,
           original_payout TEXT, reversed_by TEXT, failure_code TEXT, destination TEXT,
-          sha256 TEXT)
+          sha256 TEXT, request_id TEXT)
     ) AS i
     LEFT JOIN LATERAL (
       SELECT p.* FROM private.processor_payouts AS p
@@ -720,7 +722,7 @@ REVOKE ALL ON FUNCTION
   private.settlement_payout_ok(JSONB),
   private.settlement_unread_payout_ok(JSONB, BOOLEAN),
   private.keep_settlement_components(UUID, UUID, JSONB, TEXT),
-  private.keep_processor_payouts(UUID, UUID, JSONB, TEXT)
+  private.keep_processor_payouts(UUID, UUID, JSONB)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION
   private.settlement_organization_active(UUID),
@@ -732,7 +734,7 @@ GRANT EXECUTE ON FUNCTION
   private.settlement_payout_ok(JSONB),
   private.settlement_unread_payout_ok(JSONB, BOOLEAN),
   private.keep_settlement_components(UUID, UUID, JSONB, TEXT),
-  private.keep_processor_payouts(UUID, UUID, JSONB, TEXT)
+  private.keep_processor_payouts(UUID, UUID, JSONB)
   TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
@@ -872,8 +874,9 @@ BEGIN
       AND pg_catalog.jsonb_typeof(p_page -> 'account') = 'string'
       AND pg_catalog.jsonb_typeof(p_page -> 'stage') = 'string'
       AND pg_catalog.jsonb_typeof(v_items) = 'array'
-      AND (pg_catalog.jsonb_typeof(p_page -> 'request_id') = 'null'
-        OR p_page ->> 'request_id' ~ '^req_[A-Za-z0-9_]{1,250}$')) IS NOT TRUE THEN
+      AND CASE WHEN p_page ->> 'stage' = 'payout_reads' THEN NOT p_page ? 'request_id'
+        ELSE pg_catalog.jsonb_typeof(p_page -> 'request_id') = 'null'
+          OR p_page ->> 'request_id' ~ '^req_[A-Za-z0-9_]{1,250}$' END) IS NOT TRUE THEN
     RAISE EXCEPTION 'settlement_page_malformed' USING ERRCODE = '22023',
       DETAIL = 'A page names its account, its stage, its items and its request or null.';
   END IF;
@@ -917,6 +920,21 @@ BEGIN
            ) AS asked) IS DISTINCT FROM v_state.pass_payouts THEN
       RAISE EXCEPTION 'settlement_page_unasked' USING ERRCODE = '22023',
         DETAIL = 'The answer names exactly the payouts that were asked for.';
+    END IF;
+    IF (CASE WHEN pg_catalog.jsonb_typeof(p_page -> 'request_ids') = 'object' THEN (
+         SELECT pg_catalog.array_agg(r.id ORDER BY r.id COLLATE "C")
+           FROM pg_catalog.jsonb_each(p_page -> 'request_ids') AS r(id, request)
+          WHERE pg_catalog.jsonb_typeof(r.request) = 'null'
+             OR (pg_catalog.jsonb_typeof(r.request) = 'string'
+               AND r.request #>> '{}' ~ '^req_[A-Za-z0-9_]{1,250}$')
+       ) IS DISTINCT FROM (
+         SELECT pg_catalog.array_agg(i.item ->> 'id' ORDER BY i.item ->> 'id' COLLATE "C")
+           FROM pg_catalog.jsonb_array_elements(v_items) AS i(item)
+       ) OR (
+         SELECT pg_catalog.count(*) FROM pg_catalog.jsonb_object_keys(p_page -> 'request_ids')
+       ) <> pg_catalog.jsonb_array_length(v_items) ELSE TRUE END) THEN
+      RAISE EXCEPTION 'settlement_page_malformed' USING ERRCODE = '22023',
+        DETAIL = 'Each payout read by its ID names its own request or null.';
     END IF;
   ELSE
     v_from := CASE v_stage WHEN 'balance' THEN v_state.balance_from ELSE v_state.payouts_from END;
@@ -975,7 +993,9 @@ BEGIN
       p_tenant_id, v_state.id, v_items, p_page ->> 'request_id');
   ELSE
     SELECT private.keep_processor_payouts(p_tenant_id, v_state.id,
-             COALESCE(pg_catalog.jsonb_agg(i.item), '[]'::JSONB), p_page ->> 'request_id')
+             COALESCE(pg_catalog.jsonb_agg(i.item || pg_catalog.jsonb_build_object('request_id',
+               CASE v_stage WHEN 'payout_reads' THEN p_page -> 'request_ids' -> (i.item ->> 'id')
+                            ELSE p_page -> 'request_id' END)), '[]'::JSONB))
       INTO v_kept
       FROM pg_catalog.jsonb_array_elements(v_items) AS i(item)
      WHERE NOT i.item ? 'unread';

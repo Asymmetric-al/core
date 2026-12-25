@@ -237,7 +237,12 @@ export function answerOf(account: string, next: Next, provider: Provider) {
     return {
       account,
       stage: next.stage,
-      request_id: "req_test",
+      request_ids: Object.fromEntries(
+        found.map((p): [string, string | null] => [
+          p.id,
+          "unread" in p ? null : `req_${p.id}`,
+        ]),
+      ),
       items: found,
       missing: next.payouts.filter((id) => !found.some((p) => p.id === id)),
     };

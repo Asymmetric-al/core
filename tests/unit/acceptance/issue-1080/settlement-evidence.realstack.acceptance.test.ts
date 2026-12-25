@@ -314,6 +314,122 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ).toMatchObject([{ status: "paid" }, { status: "failed" }]);
     });
 
+    const readByID = async (payouts: ReturnType<typeof payout>[]) => {
+      const provider = { components: [], payouts };
+      await readAll(db, id, A.account, provider);
+      let answer = await start(db, id);
+      const { ticket } = answer;
+
+      while (nextOf(answer).stage !== "payout_reads") {
+        answer = await record(
+          db,
+          id,
+          ticket,
+          answerOf(A.account, nextOf(answer), provider),
+        );
+      }
+
+      return { ticket, next: nextOf(answer) };
+    };
+
+    const openPayout = () =>
+      payout({ created: nowSeconds() - 60 * DAY, status: "pending" });
+
+    it("keeps with each payout the request that answered for it", async () => {
+      const open = [openPayout(), openPayout(), openPayout()];
+      const { ticket, next } = await readByID(open);
+      const paid = open.map((p) => ({ ...p, status: "paid" }));
+      const [first, second, third] = paid.map((p) => p.id);
+
+      const answered = answerOf(A.account, next, {
+        components: [],
+        payouts: paid,
+      });
+
+      await expect(
+        record(db, id, ticket, {
+          ...answered,
+          request_ids: {
+            [`${first}`]: "req_first",
+            [`${second}`]: null,
+            [`${third}`]: "req_third",
+          },
+        }),
+      ).resolves.toMatchObject({ outcome: "kept", kept: 3 });
+
+      const rows = await kept(db, "processor_payouts", A.tenant);
+      expect(
+        Object.fromEntries(
+          rows
+            .filter((row) => row.status === "paid")
+            .map((row) => [row.payout_id, row.provider_request_id]),
+        ),
+      ).toStrictEqual({
+        [`${first}`]: "req_first",
+        [`${second}`]: null,
+        [`${third}`]: "req_third",
+      });
+      expect(
+        rows
+          .filter((row) => row.status === "pending")
+          .map((row) => row.provider_request_id),
+      ).toStrictEqual(["req_test", "req_test", "req_test"]);
+    });
+
+    it.each<[string, (id: string) => JsonObject]>([
+      ["no requests at all", () => ({})],
+      ["one request for all of them", () => ({ request_id: "req_test" })],
+      ["a list", () => ({ request_ids: ["req_test"] })],
+      ["a payout without its request", () => ({ request_ids: {} })],
+      [
+        "a request for a payout that isn't in the answer",
+        (payoutId) => ({
+          request_ids: { [payoutId]: "req_test", po_other: "req_other" },
+        }),
+      ],
+      [
+        "something else beside the payouts of the answer",
+        (payoutId) => ({
+          request_ids: { [payoutId]: "req_test", note: "Ann Donor" },
+        }),
+      ],
+      [
+        "a request that has another form",
+        (payoutId) => ({ request_ids: { [payoutId]: "Ann Donor" } }),
+      ],
+      [
+        "a request that is no text",
+        (payoutId) => ({ request_ids: { [payoutId]: 7 } }),
+      ],
+      [
+        "both ways at once",
+        (payoutId) => ({
+          request_id: "req_test",
+          request_ids: { [payoutId]: "req_test" },
+        }),
+      ],
+    ])("refuses payouts read by their IDs with %s", async (_what, requests) => {
+      const open = openPayout();
+      const { ticket, next } = await readByID([open]);
+      const before = await kept(db, "processor_payouts", A.tenant);
+
+      await expect(
+        record(db, id, ticket, {
+          account: A.account,
+          stage: next.stage,
+          items: [{ ...open, status: "paid" }],
+          missing: [],
+          ...requests(open.id),
+        }),
+      ).resolves.toMatchObject({
+        refused: "22023",
+        message: "settlement_page_malformed",
+      });
+      await expect(
+        kept(db, "processor_payouts", A.tenant),
+      ).resolves.toStrictEqual(before);
+    });
+
     it("reads more open payouts than one page holds, ten at a time, and ends", async () => {
       const open = Array.from({ length: 23 }, () =>
         payout({ created: nowSeconds() - 60 * DAY, status: "pending" }),
@@ -571,7 +687,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         record(db, id, ticket, {
           account: A.account,
           stage: "payout_reads",
-          request_id: null,
+          request_ids: {},
           items: [payout()],
           missing: [],
         }),

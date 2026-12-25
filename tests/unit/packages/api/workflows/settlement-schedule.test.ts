@@ -161,7 +161,7 @@ describe("the settlement schedule", () => {
       {
         account: "acct_one",
         stage: "payout_reads",
-        request_id: "req_a",
+        request_ids: { po_a: "req_a" },
         items: [{ id: "po_a" }],
         missing: ["po_b"],
       },
@@ -385,7 +385,7 @@ describe("the settlement schedule", () => {
           throw error;
         }
 
-        return { item: { id }, requestId: "req_1" };
+        return { item: { id }, requestId: `req_for_${id}` };
       }, why);
 
       await expect(result).resolves.toMatchObject({
@@ -397,7 +397,7 @@ describe("the settlement schedule", () => {
       ).toStrictEqual({
         account: "acct_1",
         stage: "payout_reads",
-        request_id: "req_1",
+        request_ids: { po_a: "req_for_po_a", po_b: null, po_c: "req_for_po_c" },
         items: [
           { id: "po_a" },
           { id: "po_b", created: null, unread: why },

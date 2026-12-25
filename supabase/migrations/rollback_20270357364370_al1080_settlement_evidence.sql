@@ -31,7 +31,7 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION private.keep_settlement_components(UUID, UUID, JSONB, TEXT);
-DROP FUNCTION private.keep_processor_payouts(UUID, UUID, JSONB, TEXT);
+DROP FUNCTION private.keep_processor_payouts(UUID, UUID, JSONB);
 DROP FUNCTION private.settlement_component_ok(JSONB);
 DROP FUNCTION private.settlement_payout_ok(JSONB);
 DROP FUNCTION private.settlement_unread_payout_ok(JSONB, BOOLEAN);
