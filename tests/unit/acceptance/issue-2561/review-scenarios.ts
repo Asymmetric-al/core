@@ -1099,7 +1099,14 @@ export function describeReview(
               id: left?.decision?.id,
               choice: "leave_out",
               label: "Leave out",
+              yours: false,
             },
+          });
+
+          await expect(
+            s.commands.decideRow(colleague, oneRow(id, 2, "add_as_new", seen)),
+          ).resolves.toMatchObject({
+            present: { id: left?.decision?.id, yours: true },
           });
         }
 

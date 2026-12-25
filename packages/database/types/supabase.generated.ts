@@ -8219,6 +8219,76 @@ export type Database = {
         };
         Relationships: [];
       };
+      imports_migration_held_rows: {
+        Row: {
+          environment: string;
+          held_at: string;
+          import_id: string;
+          plan_revision: number;
+          prepared_by: string;
+          record_id: string;
+          record_revision: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          state: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          held_at?: string;
+          import_id: string;
+          plan_revision: number;
+          prepared_by: string;
+          record_id: string;
+          record_revision: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          state: string;
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          held_at?: string;
+          import_id?: string;
+          plan_revision?: number;
+          prepared_by?: string;
+          record_id?: string;
+          record_revision?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number?: number;
+          state?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_held_rows_row_fkey";
+            columns: [
+              "tenant_id",
+              "environment",
+              "import_id",
+              "plan_revision",
+              "row_number",
+            ];
+            isOneToOne: true;
+            referencedRelation: "imports_migration_staged_rows";
+            referencedColumns: [
+              "tenant_id",
+              "environment",
+              "import_id",
+              "plan_revision",
+              "row_number",
+            ];
+          },
+          {
+            foreignKeyName: "imports_migration_held_rows_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_import_steps: {
         Row: {
           actor_id: string;
@@ -19291,6 +19361,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      close_monthly_follow_up: {
+        Args: {
+          p_item: string | null;
+          p_last_seen_at: string | null;
+          p_outcome: string | null;
+          p_reason: string | null;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       close_organization_fund: {
         Args: {
           p_fund_id: string | null;
@@ -20056,6 +20136,10 @@ export type Database = {
           user_id: string;
         }[];
       };
+      current_user_in_suspended_organization: {
+        Args: { p_role: string | null };
+        Returns: boolean;
+      };
       current_user_memberships: {
         Args: { target_tenant: string };
         Returns: {
@@ -20065,6 +20149,10 @@ export type Database = {
           staff_role: string;
           tenant_id: string;
         }[];
+      };
+      current_user_never_staff: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
       };
       current_user_organizations: {
         Args: Record<PropertyKey, never>;

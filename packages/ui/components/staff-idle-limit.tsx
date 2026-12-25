@@ -6,7 +6,11 @@ import { runSessionEndCleanups } from "@asym/auth/client-session";
 import { signOutOnServer } from "@asym/auth/client-signout";
 import { reloadDocument } from "@asym/database/document-reload";
 import { requestDocumentReload } from "@asym/database/document-reload-claim";
-import { retireDocumentScope } from "@asym/database/document-scope";
+import {
+  checkSessionPerson,
+  isDocumentScopeRetired,
+  retireDocumentScope,
+} from "@asym/database/document-scope";
 import { holdTypedPage } from "@asym/database/held-page";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
@@ -201,13 +205,19 @@ function warningDescription(
     : `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out after 60 minutes without activity.`;
 }
 
+const WITHOUT_LIMIT: StaffDeadlines = {
+  idleEndsAt: "9999-12-31T23:59:59.999Z",
+  endsAt: null,
+  checkedAt: "1970-01-01T00:00:00.000Z",
+};
+
 const kept = new WeakMap<
   StaffDeadlines,
   { deadlines: StaffDeadlines; anchor: Anchor }
 >();
 
 export function StaffIdleLimit({
-  deadlines,
+  deadlines: limit,
   appName,
   holdTypedWork = false,
   signOutOperation = signOutOnServer,
@@ -216,9 +226,11 @@ export function StaffIdleLimit({
   holdTypedWork?: boolean;
   signOutOperation?: typeof signOutOnServer;
   requestReload?: typeof requestDocumentReload;
-  deadlines: StaffDeadlines;
+  deadlines: StaffDeadlines | null;
   appName: string;
 }) {
+  const deadlines = limit ?? WITHOUT_LIMIT;
+
   const hydrating = useSyncExternalStore(
     subscribeNever,
     () => false,
@@ -257,8 +269,11 @@ export function StaffIdleLimit({
     message: string | null;
   } | null>(null);
 
-  const [status, setStatus] = useState<SessionStatus>("live");
-  const session = useRef<SessionStatus>("live");
+  const [status, setStatus] = useState<SessionStatus>(
+    start.deadlines === WITHOUT_LIMIT ? "unrestricted" : "live",
+  );
+
+  const session = useRef(status);
   const concealment = useRef<HTMLSpanElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const focusBeforeWarning = useRef<HTMLElement | null>(null);
@@ -435,10 +450,12 @@ export function StaffIdleLimit({
         }
 
         const body: unknown = await response.json();
+        checkSessionPerson();
 
         if (
           !mounted.current ||
           signal?.aborted ||
+          isDocumentScopeRetired() ||
           sessionHoldsBegun() !== holdsBegun ||
           session.current === "ended" ||
           session.current === "unrestricted"

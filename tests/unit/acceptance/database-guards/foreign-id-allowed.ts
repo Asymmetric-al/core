@@ -169,6 +169,7 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "authz.staff_read()",
       "public.caller_has_donor_history()",
       "public.caller_is_platform_operator()",
+      "public.current_user_never_staff()",
       "public.donor_own_news_opt_out()",
     ],
   ],
@@ -207,7 +208,10 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
   ],
   [
     "Answers only while the caller's organization is suspended, and both seeded organizations are active",
-    ["public.current_user_suspended_donor_assignments()"],
+    [
+      "public.current_user_in_suspended_organization(text)",
+      "public.current_user_suspended_donor_assignments()",
+    ],
   ],
   [
     "Reads platform-wide Eve settings, which belong to no organization",
