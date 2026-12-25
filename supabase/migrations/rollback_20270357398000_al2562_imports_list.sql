@@ -1,0 +1,13 @@
+-- Rollback of 20270357398000_al2562_imports_list.sql.
+-- It removes a read only: no import is changed or lost. Roll the application back
+-- first, because the Imports list calls this function.
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL search_path = '';
+
+DROP FUNCTION public.read_data_imports(uuid, boolean, text, text, uuid, date, date, integer, integer);
+DROP FUNCTION tenant_guard.read_data_imports(uuid, boolean, text, text, uuid, date, date, integer, integer);
+
+NOTIFY pgrst, 'reload schema';
+COMMIT;

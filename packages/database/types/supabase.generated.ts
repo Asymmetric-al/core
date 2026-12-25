@@ -23029,6 +23029,20 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_data_imports: {
+        Args: {
+          p_from: string | null;
+          p_kind: string | null;
+          p_needs_attention: boolean | null;
+          p_page: number | null;
+          p_page_size: number | null;
+          p_started_by: string | null;
+          p_status: string | null;
+          p_tenant_id: string;
+          p_to: string | null;
+        };
+        Returns: Json;
+      };
       read_eve_approval_policy_catalog_for_session: {
         Args: { p_tenant_id: string };
         Returns: Json;
