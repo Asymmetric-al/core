@@ -111,7 +111,8 @@ Phase 30 owns the schema and extends it through `schemaVersion`.
 A row is `proposed` with its effects, or `needs_correction` with its problems and
 no effects:
 
-- `conflicting_value`: two columns give one single-value field different values.
+- `conflicting_value`: two columns give one single-value field different values, or
+  read the same text as different dates or with different countries.
 - `extra_cell`: the row has data beyond the last header column.
 - `merged_cell`: one email or phone cell holds more than one address or number.
   For a phone, that is two or more parts of at least seven digits, or one run of

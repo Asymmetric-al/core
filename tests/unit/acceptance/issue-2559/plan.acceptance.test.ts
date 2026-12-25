@@ -236,6 +236,29 @@ describe("dates", () => {
     expect(problemsIn(rows)).toEqual([[], ["date_not_read"]]);
   });
 
+  it("stops a row whose two columns read the same text as different dates", async () => {
+    const content = fileOf([
+      ["Born", "Birthday"],
+      ["01/02/2024", "01/02/2024"],
+      ["03/03/2024", "03/03/2024"],
+      ["25/12/2019", "25/12/2019"],
+    ]);
+
+    const rows = await rowsOf(content, [
+      ["born", { dateFormat: "day_first" }],
+      ["born", { dateFormat: "month_first" }],
+    ]);
+
+    expect(problemsIn(rows)).toEqual([
+      ["conflicting_value", "conflicting_value"],
+      [],
+      ["date_not_read"],
+    ]);
+    expect(rows[1]?.effects).toEqual([
+      { field: "born", column: 1, value: "03/03/2024", date: "2024-03-03" },
+    ]);
+  });
+
   it("never pads a partial date, and lets it go to a text field", async () => {
     const content = fileOf([["Born"], ["1998"], ["May 2003"]]);
 
