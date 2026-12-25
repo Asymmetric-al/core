@@ -92,7 +92,7 @@ function stubCreateFetch(
         [
           "/api/cms/web-studio/sites",
           "/api/admin/missionaries?limit=200&offset=0",
-          "/api/admin/funds?limit=200",
+          "/api/admin/funds?limit=200&offset=0",
         ].includes(url)) ||
       (method === "POST" && url === "/api/cms/web-studio/create-from-template")
     ) {
