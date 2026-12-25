@@ -177,15 +177,15 @@ describe("#2087 the cost of a hostile file", () => {
   it("gives other work a turn while it checks a stored picture", async () => {
     const chunks = 24;
 
-    const bytes = workbook({
-      added: [
+    const bytes = zip(
+      [
+        ...membersOf(),
         {
           path: "xl/media/large.bin",
           content: Buffer.alloc(chunks * 524_288),
-          stored: true,
         },
-      ],
-    });
+      ].map((member) => ({ ...member, stored: true })),
+    );
 
     let reading = true;
     let turns = 0;
@@ -355,9 +355,10 @@ describe("#2087 the cost of a hostile file", () => {
       );
 
     const profile = profileWith({}, { maxRowBytes: 5015 });
+    const smaller = profileWith({}, { maxRowBytes: 5014 });
 
     await expect(codeOf(cells(5, 1000), profile)).resolves.toBe("read");
-    await expect(codeOf(cells(6, 1000), profile)).resolves.toBe("row_exceeded");
+    await expect(codeOf(cells(5, 1000), smaller)).resolves.toBe("row_exceeded");
     await expect(codeOf(cells(1, 32_768))).resolves.toBe("read");
     await expect(codeOf(cells(1, 32_769))).resolves.toBe("cell_exceeded");
   });

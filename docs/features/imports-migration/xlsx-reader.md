@@ -41,24 +41,56 @@ rows that were already given.
 A value is text, exactly as the file has it. Nothing is trimmed, rounded or
 calculated.
 
-| In the file                | Value                                                    | Mark                                                      |
-| -------------------------- | -------------------------------------------------------- | --------------------------------------------------------- |
-| Shared or inline text      | The text. Rich text is joined, phonetic text is left out |                                                           |
-| Number                     | The characters in the file, such as `1.23E+17`           |                                                           |
-| Number with a date format  | ISO text: `2024-01-31` or `2024-01-31T18:00:00`          | `date`, with the `stored` number and `read: true`         |
-| A date that does not exist | The stored number                                        | `date`, with `read: false`                                |
-| Time or duration           | The stored number                                        | `date`, with `read: false`                                |
-| Boolean                    | `TRUE` or `FALSE`                                        |                                                           |
-| Error                      | The error, such as `#N/A`                                | `error`                                                   |
-| Formula                    | `=` and the text of the formula. Never calculated        | `formula`, with the saved `value` and what it is: `saved` |
-| Covered by a merged cell   | Empty. Only the first cell of the range keeps its value  |                                                           |
+| In the file                               | Value                                                    | Mark                                                      |
+| ----------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------- |
+| Shared or inline text                     | The text. Rich text is joined, phonetic text is left out |                                                           |
+| Number                                    | The characters in the file, such as `1.23E+17`           |                                                           |
+| Number with a date format                 | ISO text: `2024-01-31` or `2024-01-31T18:00:00`          | `date`, with the `stored` number and `read: true`         |
+| A date that does not exist                | The stored number                                        | `date`, with `read: false`                                |
+| Time or duration                          | The stored number                                        | `date`, with `read: false`                                |
+| Number whose format changes its digits    | The characters in the file                               | `digits`, see below                                       |
+| Boolean                                   | `TRUE` or `FALSE`                                        |                                                           |
+| Error                                     | The error, such as `#N/A`                                | `error`                                                   |
+| Formula                                   | `=` and the text of the formula. Never calculated        | `formula`, with the saved `value` and what it is: `saved` |
+| Calculated by the formula of another cell | `=`. The file has no formula text for it                 | `formula`, as above                                       |
+| Covered by a merged cell                  | Empty. Only the first cell of the range keeps its value  |                                                           |
 
 - Dates follow the workbook's 1900 or 1904 system. In the 1900 system, day 60
   (29 February 1900) never existed.
 - `saved` is `value`, `error` or `missing`. A saved date is ISO text too. A cell that
   shares the formula of another cell can have only `=` as its text, because the file
   stores the formula once.
+- An array formula or a data table is stored in one cell and fills an area. **Every
+  filled cell of that area is marked as a formula**, wherever it lies in the area, and
+  counts in `formulaCells`. An area without a valid range, or one that does not hold its
+  own cell, is refused.
 - `_xHHHH_` escapes are read back to their character.
+
+### Digits that a person sees otherwise
+
+Excel shows the stored `2134` as `02134` when the cell has the format `00000`. The value
+stays `2134`, as the file has it. The cell gets the mark `digits`, so that the page can
+say that the person saw something else. A formula cell gets it for its saved value.
+
+A cell is marked when its number format has one of these:
+
+- More zeros before the decimal point than the number has digits: `00000` on `2134`,
+  not on `12345`. A single zero, as in `0.00`, never counts.
+- Other characters between the digits, such as `000-00-0000`, or a fraction, `# ?/?`.
+  A comma, a point, a space and an apostrophe group digits and do not count.
+- A percent sign: `0.5` is shown as `50%`.
+
+`#,##0.00`, `0.00`, currency and accounting formats give no mark.
+
+The rule looks at every section of a format, also the one for negative numbers. So
+`[<=99999]00000;00000-0000` marks a five-digit code that looks the same. It does **not**
+find:
+
+- Rounding: `0` shows `5.7` as `6`.
+- Scaling by a comma at the end: `0,` shows `1234` as `1`.
+- Text around the digits, such as `"+44 "0`, or a format that hides the number.
+- Separators that the format leaves out, or a column that is too narrow.
+- Formats that only a Thai Excel numbers itself, except percent and fractions.
 
 ## Ignored content
 
@@ -74,19 +106,33 @@ any other, and nothing says that they were hidden.
 Every limit comes from the caller's profile. Without `workbook`, or with a limit
 that is not a positive whole number, the reader throws a `TypeError`.
 
-| Limit                                      | What counts                                                                        | Code                 |
-| ------------------------------------------ | ---------------------------------------------------------------------------------- | -------------------- |
-| `workbook.maxFileBytes`                    | The bytes of the file, while they arrive                                           | `file_too_large`     |
-| `workbook.maxMembers`                      | The files in the archive                                                           | `members_exceeded`   |
-| `workbook.maxExpandedBytes`                | The bytes that really come out, over all members                                   | `expansion_exceeded` |
-| `workbook.maxExpansionRatio`               | Those bytes divided by the size of the file                                        | `ratio_exceeded`     |
-| `workbook.maxHeldBytes`                    | What stays in memory: shared strings, styles, merged ranges and the lists of parts | `tables_exceeded`    |
-| `workbook.maxRowBytes`                     | The text of one row, with repeated shared strings counted each time                | `row_exceeded`       |
-| `workbook.maxXmlDepth`, `maxXmlAttributes` | Elements inside each other, attributes of one element                              | `xml_unsafe`         |
-| `maxRows`                                  | Nonblank rows below the header row                                                 | `rows_exceeded`      |
-| `maxSlots`                                 | Every cell that the file writes, **in all worksheets**, also an empty one          | `slots_exceeded`     |
-| `maxCellBytes`                             | One cell, shared string or formula in UTF-8 bytes                                  | `cell_exceeded`      |
-| `maxColumns`                               | The column number of a cell                                                        | `columns_exceeded`   |
+| Limit                                      | What counts                                                                                                                       | Code                 |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `workbook.maxFileBytes`                    | The bytes of the file, while they arrive                                                                                          | `file_too_large`     |
+| `workbook.maxMembers`                      | The files in the archive                                                                                                          | `members_exceeded`   |
+| `workbook.maxExpandedBytes`                | The bytes that really come out, over all members                                                                                  | `expansion_exceeded` |
+| `workbook.maxExpansionRatio`               | Those bytes divided by the size of the file                                                                                       | `ratio_exceeded`     |
+| `workbook.maxHeldBytes`                    | What stays in memory: shared strings, styles, merged ranges and the lists of parts                                                | `tables_exceeded`    |
+| `workbook.maxRowBytes`                     | The text of one row, with repeated shared strings counted each time                                                               | `row_exceeded`       |
+| `workbook.maxXmlDepth`, `maxXmlAttributes` | Elements inside each other, attributes of one element                                                                             | `xml_unsafe`         |
+| `workbook.maxXmlPrefixes`                  | Namespace prefixes that are known at one place                                                                                    | `xml_unsafe`         |
+| `workbook.maxNameLength`                   | The length of a content type, a relationship or the name of a part. A longer name of a file in the archive gives `archive_unsafe` | `xml_unsafe`         |
+| `workbook.maxFormatLength`                 | The length of a number format                                                                                                     | `xml_unsafe`         |
+| `workbook.maxMergedAreas`                  | Merged ranges of the chosen sheet                                                                                                 | `tables_exceeded`    |
+| `workbook.maxFormulaAreas`                 | Areas of array formulas and data tables of more than one cell, in all worksheets                                                  | `tables_exceeded`    |
+| `workbook.maxFilledSlots`                  | Empty cells that the reader adds: gaps, and what a row needs to be as wide as the header                                          | `slots_exceeded`     |
+| `workbook.maxTextBytes`                    | All text of the chosen sheet, with repeated shared strings counted each time, also in blank rows                                  | `text_exceeded`      |
+| `maxRows`                                  | Nonblank rows below the header row                                                                                                | `rows_exceeded`      |
+| `maxSlots`                                 | Every cell that the file writes, **in all worksheets**, also an empty one                                                         | `slots_exceeded`     |
+| `maxCellBytes`                             | One cell, shared string or formula in UTF-8 bytes                                                                                 | `cell_exceeded`      |
+| `maxColumns`                               | The column number of a cell                                                                                                       | `columns_exceeded`   |
+
+- Excel allows 255 characters in a number format. Set `maxFormatLength` to at least 255.
+  The length here is counted after XML entities are read.
+- `maxFilledSlots` is apart from `maxSlots`, because #2087 counts only the cells that the
+  file writes: a cell that is absent counts nothing there.
+- A row of blanks is dropped before it is made as wide as the header. The other rows keep
+  Excel's numbers.
 
 The shared strings are one table in memory. When it does not fit in `maxHeldBytes`,
 the file is refused. It is never cut and never goes to disk.
@@ -124,6 +170,9 @@ Excel does not write such a file, and two programs could read it differently.
 | A sheet outside the archive                                                   | `workbook_damaged`          | Yes               |
 | A part that is missing, or two sheets that are one part                       | `workbook_damaged`          | Our choice        |
 | Cells or rows twice or out of order, an unknown type or style                 | `workbook_damaged`          | Our choice        |
+| An element inside a value or a text, or a second `sheetData`                  | `workbook_damaged`          | Our choice        |
+| A ZIP field that gives a member a second, other name                          | `archive_unsafe`            | Our choice        |
+| Areas of formulas that overlap or have no valid range                         | `workbook_damaged`          | Our choice        |
 | Merged ranges that overlap                                                    | `workbook_damaged`          | Our choice        |
 | A sheet number that the workbook does not have, or a chart sheet              | `sheet_unknown`             | Yes               |
 | A header row that is missing or blank                                         | `columns_unresolved`        | Same as text      |
@@ -144,6 +193,10 @@ An error holds only its code: no name, no value and no place in the file.
 
 Measured figures are in the [qualification record](parser-qualification.md#xlsx-reader).
 
+After every 64 KB of XML, and after every group of rows, the reader gives other work in
+the process a turn, for stored and compressed members alike. One block still takes
+processor time that nothing can interrupt.
+
 The reader asks for the next block only when the caller asks for more. A caller stops
 it by leaving the `for await` loop. A source that fails passes its own error on.
 
@@ -151,6 +204,7 @@ it by leaving the `for await` loop. A source that fails passes its own error on.
 
 - Custody and the File safety check, before the reader.
 - The words for each code, and telling the person about ignored content, hidden sheets,
-  formulas and dates that could not be read.
-- A plan. `planInParts` takes only a text reading today.
+  formulas, dates that could not be read, and cells with the mark `digits`.
+- A plan. `planInParts` takes only a text reading today. The precision warnings of the
+  text import, such as `4.15555E+09` or `94105.0`, are made there, not in this reader.
 - An `AbortSignal`, and running outside a request (R13-b).

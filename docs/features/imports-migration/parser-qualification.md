@@ -35,6 +35,11 @@ engineering choice under Q11.
 `saxes` is pinned to exactly 6.0.0, in `packages/lib` only. A full XLSX library was not
 taken: its formula, link and entity code would all need a check of its own.
 
+**saxes gets no more fixes.** Its repository is archived on GitHub, and 6.0.0 is from 7
+November 2021. On 25 December 2026 neither GitHub's advisory database nor OSV had an
+advisory for it or for `xmlchars`. If a fault is found, we carry the fix ourselves or change the
+parser. Only `packages/lib/import/xlsx/xml.ts` imports it.
+
 ### What we changed around saxes
 
 - **Entities.** The parser looks a name up in a plain object, so `&constructor;` and
@@ -72,6 +77,9 @@ taken: its formula, link and entity code would all need a check of its own.
 - **Files of other programs.** No workbook saved by Excel, Google Sheets, LibreOffice or
   Numbers has been read. #2087 asks for one small sample of each under
   `tests/fixtures/xlsx/`.
+- **Worker thread.** The reader runs in the thread of its caller and gives other work a turn
+  after every 64 KB of XML. Whether it runs in a worker thread is decided with the page
+  (#2564).
 - **Capacity.** The figures come from one busy machine and one kind of file. #2352
   measures the worst admitted files, cancellation and other organizations' work before
   XLSX is switched on.
