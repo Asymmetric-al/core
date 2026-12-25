@@ -427,7 +427,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("isn't said for a payment without a gift in another currency, or for one told since the opening", async () => {
+      it("isn't said for a payment without a gift in another currency, and nothing waits for one that began since the opening", async () => {
         await inTx(db, async () => {
           const org = await ready();
           await withoutGift(org, { ...waiting, currency: "eur" });
@@ -439,10 +439,7 @@ describe.skipIf(!ADMIN_URL)(
             [],
           );
           await saved(db, org, simple(org.fund), { attested: true });
-          await expect(opening(org)).resolves.toMatchObject({
-            outcome: "refused",
-            reason: "gift_changes_unfinished",
-          });
+          await expect(opening(org)).resolves.toMatchObject(APPLIED);
         });
       });
 

@@ -159,8 +159,10 @@ and 6.1.
       Refuse an opening while the former books hold anything dated on or after its
       date. Prove that gift history imported after the opening gets no release and is
       booked no second time. Let a person settle a refund or dispute message that
-      Giving will never work off, with a reason and an audit row: until then an
-      opening waits for it, and nobody can end that wait by hand. Decide before any
+      Giving will never work off, and a refund or dispute that Core still has as open
+      because the provider's last message never came, with a reason and an audit row:
+      until then an opening waits for it, and nobody can end that wait by hand. A
+      dismissed difference changes nothing in what Core has recorded. Decide before any
       books can start what happens to a gift, a refund or a dispute that Giving is
       writing at the moment of the approval: Giving takes no lock that the approval
       could wait for, so the approval doesn't see it.

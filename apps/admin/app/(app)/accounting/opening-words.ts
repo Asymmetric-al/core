@@ -73,7 +73,7 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
   gifts_on_one_line:
     "This line names more than one gift with an open dispute, so it counts for none of them. Name one gift on each line.",
   gift_change_unfinished:
-    "Asym hasn’t finished recording a refund or a dispute of this gift. Until it has, what is left of the gift isn’t certain, so this line can’t be complete.",
+    "A refund or a dispute of this gift isn’t finished. Until it is, what is left of the gift isn’t certain, so this line can’t be complete.",
   lines_missing: "Add the balances.",
   fund_unbalanced: "Debits and credits must be equal within this fund.",
   closing_unbalanced:

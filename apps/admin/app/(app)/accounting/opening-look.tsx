@@ -314,16 +314,10 @@ export function OpenDisputes({
                 {dispute.reference === null ? (
                   <>
                     The payment provider reported a dispute of such a payment.
-                    Asym keeps looking for its gift. If it finds none, it waits
-                    under “Review parked payments” in{" "}
-                    <Link
-                      href="/contributions"
-                      className="underline underline-offset-4"
-                    >
-                      Contributions
-                    </Link>
-                    . These books can open once Asym has recorded the dispute,
-                    or with an opening date after the day the dispute ended.
+                    Asym keeps looking for its gift. These books can open once
+                    Asym has recorded the dispute. If the payment was taken
+                    outside Asym, they can open only with an opening date after
+                    the day the dispute ended.
                   </>
                 ) : (
                   <>

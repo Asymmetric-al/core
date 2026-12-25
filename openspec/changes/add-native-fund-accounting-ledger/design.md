@@ -117,10 +117,11 @@ the day of the inquiry. A refund counts from the day its money left, and while t
 provider hasn't finished it, the opening waits. The opening also waits for a
 difference in a refund or a dispute that the comparison with the provider found,
 until staff settle it. No organization starts Native books before a person can
-settle a provider message that Core could not finish recording, with a reason and an
-audit row (task 6.2), because such a message about a gift from before the opening
-stops the opening. So does a dispute of a payment that Core has no gift for, while
-the provider held its money at the opening.
+settle two things with a reason and an audit row (task 6.2), because both can stop an
+opening for good: a provider message that Core could not finish recording, and a
+refund or a dispute whose last message never came. A dispute of a payment that Core
+has no gift for stops the opening while the provider held its money at the opening. A
+refund of such a payment does so only until Giving gives up looking for the gift.
 
 ## Security and privacy
 

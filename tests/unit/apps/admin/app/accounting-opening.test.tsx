@@ -2280,16 +2280,11 @@ describe("AL-3702: what the page says about an opening", () => {
     await focused(/^Payments Asym can’t match to a gift/u);
     expect(view.getByText("Amount not known yet")).toBeTruthy();
     expect(
-      view.getByText(/it waits under “Review parked payments” in/u),
-    ).toBeTruthy();
-    expect(
       view.getByText(
-        /once Asym has recorded the dispute, or with an opening date after the day the dispute ended\./u,
+        /once Asym has recorded the dispute\. If the payment was taken outside Asym, they can open only with an opening date after the day the dispute ended\./u,
       ),
     ).toBeTruthy();
-    expect(
-      view.getByRole("link", { name: "Contributions" }).getAttribute("href"),
-    ).toMatch(/\/contributions$/u);
+    expect(view.queryByText(/Review parked payments/u)).toBeNull();
     expect(view.queryByText(/dispute of this gift/u)).toBeNull();
     expect(view.queryByText(/null/u)).toBeNull();
   });
@@ -2359,7 +2354,7 @@ describe("AL-3702: what the page says about an opening", () => {
     const view = await opening();
     expect(
       view.getAllByText(
-        /Asym hasn’t finished recording a refund or a dispute of this gift/u,
+        /A refund or a dispute of this gift isn’t finished\. Until it is/u,
       ).length,
     ).toBeGreaterThan(0);
   });
@@ -2376,7 +2371,7 @@ describe("AL-3702: what the page says about an opening", () => {
     const view = await opening();
     expect(
       view.getByText(
-        "A refund or a dispute isn’t finished: the payment provider is still working on it, or Asym hasn’t recorded it yet. These books can open once that is done. If it needs a person, it waits under “Review parked payments” in Contributions.",
+        "A refund or a dispute isn’t finished: the payment provider is still working on it, or Asym hasn’t recorded it yet. These books can open once that is done. If Asym found a difference with the provider, someone with the right to use provider actions can settle it under “Review parked payments” in Contributions. Asym can’t settle anything else by hand yet.",
       ),
     ).toBeTruthy();
   });

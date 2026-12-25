@@ -45,15 +45,22 @@
 --    a message since the opening that Giving hasn't worked off, a refund the provider
 --    hasn't finished, and what the comparison with the provider found about either, until
 --    staff settle that case. The last two have no day, so they count as new. A line that
---    names the gift of such a change is not complete, whatever its day. Nobody can settle
---    by hand yet a message that Giving can't record: that command belongs to 6.2.
+--    names the gift of such a change is not complete, whatever its day. A refund of a
+--    payment that Core has no gift for stops counting when Giving gives up looking for
+--    the gift: no books of Core can hold it. Nobody can settle two things by hand yet,
+--    and that command belongs to 6.2: a message that Giving can't record, and a refund or
+--    a dispute whose last message never came. Staff can dismiss what the comparison found
+--    about the second, but Core then still has the refund as waiting or the dispute as
+--    open, so the refund stops the opening and the dispute asks for its receivable.
 --    What counts is the day something happened (private.gift_change_happened_at), not
 --    the day Core wrote it down: a refund of December that Core works off in January
 --    belongs to December. A refund counts from the day its money left, a dispute from the
 --    day it began to hold money, and its end from the day the provider decided it. The
 --    provider's messages say these days (private.gift_refund_made_at,
---    private.gift_dispute_days), in whatever order Giving worked them off;
---    20270357365200 finds them.
+--    private.gift_refund_failed_at, private.gift_dispute_days), in whatever order Giving
+--    worked them off; 20270357365200 finds them. Where Core asked the provider for a
+--    refund, its answer counts like a message. A refund whose money left and came back is
+--    a change also when only the message that it came back names the money.
 -- 10. The package has to carry each gift with an open dispute, as the specification asks:
 --    a receivable by gift and Fund. private.native_package_disputes(...) answers how much,
 --    and both the refusal and the list on the page read it. The disputes of one gift are
@@ -68,9 +75,9 @@
 --    A line that names two such gifts counts for none. A dispute from before the opening
 --    that Giving hasn't finished recording stops the opening until it has. One about a
 --    payment that Core has no gift for does so only while the provider held its money at
---    the opening. An inquiry holds no money and stops nothing: it counts from the day it
---    became a dispute. The share of a
---    Fund that serves one worker, or of a line given directly to a missionary, can't be
+--    the opening, whenever Core heard of it (private.provider_dispute_days). An inquiry
+--    holds no money and stops nothing: it counts from the day it became a dispute. The
+--    share of a Fund that serves one worker, or of a line given directly to a missionary, can't be
 --    carried yet (fund_of_one_worker).
 --    accounting_gift_disputes, accounting_gift_changes_since and
 --    accounting_gift_changes_unfinished are STABLE on purpose: all of them read the
@@ -334,28 +341,55 @@ GRANT EXECUTE ON FUNCTION private.accounting_gifts_held(UUID, UUID, DATE, DATE) 
 COMMENT ON FUNCTION private.accounting_gifts_held(UUID, UUID, DATE, DATE) IS
   'Whether Core holds a gift for a Legal Entity, posted or not, dated from the first day and before the second one. NULL leaves that side open (AL-3702).';
 
-CREATE FUNCTION private.gift_dispute_days(p_dispute public.gift_disputes)
-RETURNS TABLE (opened_at TIMESTAMPTZ, lost_at TIMESTAMPTZ, changed_at TIMESTAMPTZ)
+CREATE FUNCTION private.provider_time(p_seconds JSONB)
+RETURNS TIMESTAMPTZ
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN pg_catalog.jsonb_typeof(p_seconds) = 'number'
+     AND p_seconds #>> '{}' ~ '^[1-9][0-9]{0,10}$'
+    THEN pg_catalog.to_timestamp((p_seconds #>> '{}')::DOUBLE PRECISION)
+  END;
+$$;
+
+ALTER FUNCTION private.provider_time(JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.provider_time(JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION private.provider_time(JSONB) IS
+  'A time as the payment provider writes it, in whole seconds, or NULL when it is none (AL-3702).';
+
+CREATE FUNCTION private.provider_dispute_days(
+  p_tenant_id UUID,
+  p_account TEXT,
+  p_livemode BOOLEAN,
+  p_dispute_id TEXT
+)
+RETURNS TABLE (
+  opened_at TIMESTAMPTZ,
+  lost_at TIMESTAMPTZ,
+  won_at TIMESTAMPTZ,
+  called_off_at TIMESTAMPTZ
+)
 LANGUAGE sql
 STABLE
 SECURITY INVOKER
 ROWS 1
 SET search_path = ''
 AS $$
-  -- An inquiry holds no money. When it becomes a dispute, it keeps its ID and the day the
-  -- provider gave it, so it counts from the first message that called it a dispute. Any
-  -- other dispute began when the provider says. The first message that says how it ended
-  -- gives that day: the case keeps the day of the one that Giving worked off first.
-  SELECT CASE WHEN t.disputed_at IS NOT NULL OR p_dispute.status NOT IN ('warning', 'closed')
-           THEN LEAST(CASE WHEN NOT t.was_inquiry THEN t.made_at END,
-                      t.disputed_at, p_dispute.observed_at)
-         END,
-         COALESCE(t.lost_at, CASE WHEN p_dispute.status = 'lost' THEN p_dispute.observed_at END),
-         COALESCE(CASE p_dispute.status
-                    WHEN 'lost' THEN t.lost_at
-                    WHEN 'won' THEN t.won_at
-                    WHEN 'closed' THEN t.called_off_at
-                  END, p_dispute.observed_at)
+  -- A dispute holds money from the day the provider took it out of the balance. Without
+  -- that, it began on the day the provider gave it. An inquiry holds no money. When it
+  -- becomes a dispute, it keeps its ID and that day, so it counts from the first message
+  -- that called it a dispute. The first message that says how it ended gives that day.
+  SELECT CASE
+           WHEN t.taken_at IS NOT NULL THEN t.taken_at
+           WHEN t.disputed_at IS NULL OR t.was_inquiry THEN t.disputed_at
+           ELSE LEAST(t.made_at, t.disputed_at)
+         END, t.lost_at, t.won_at, t.called_off_at
     FROM (
       SELECT COALESCE(pg_catalog.bool_or(m.status IN (
                'warning_needs_response', 'warning_under_review', 'warning_closed')), FALSE) AS was_inquiry,
@@ -364,23 +398,54 @@ AS $$
              pg_catalog.min(m.told_at) FILTER (WHERE m.status = 'lost') AS lost_at,
              pg_catalog.min(m.told_at) FILTER (WHERE m.status = 'won') AS won_at,
              pg_catalog.min(m.told_at) FILTER (WHERE m.status = 'prevented') AS called_off_at,
-             pg_catalog.min(CASE
-               WHEN pg_catalog.jsonb_typeof(m.told -> 'created') = 'number'
-                AND m.told ->> 'created' ~ '^[1-9][0-9]{0,10}$'
-               THEN pg_catalog.to_timestamp((m.told ->> 'created')::DOUBLE PRECISION)
-             END) AS made_at
+             pg_catalog.min(private.provider_time(m.told -> 'created')) AS made_at,
+             pg_catalog.min((
+               SELECT pg_catalog.min(private.provider_time(b.change -> 'created'))
+                 FROM pg_catalog.jsonb_array_elements(
+                   CASE WHEN pg_catalog.jsonb_typeof(m.told -> 'balance_transactions') = 'array'
+                     THEN m.told -> 'balance_transactions' ELSE '[]'::JSONB END) AS b(change)
+                WHERE pg_catalog.jsonb_typeof(b.change -> 'amount') = 'number'
+                  AND b.change ->> 'amount' LIKE '-%')) AS taken_at
         FROM (
           SELECT e.raw_payload #> '{data,object}' AS told,
                  e.raw_payload #>> '{data,object,status}' AS status,
                  e.event_created_at AS told_at
             FROM public.stripe_connect_events AS e
-           WHERE e.tenant_id = p_dispute.tenant_id
-             AND e.provider_account_id = p_dispute.provider_account_ref
-             AND e.livemode = p_dispute.livemode
+           WHERE e.tenant_id = p_tenant_id
+             AND e.provider_account_id = p_account
+             AND e.livemode = p_livemode
              AND e.event_type LIKE 'charge.dispute.%'
-             AND e.raw_payload #>> '{data,object,id}' = p_dispute.dispute_id
+             AND e.raw_payload #>> '{data,object,id}' = p_dispute_id
         ) AS m
     ) AS t;
+$$;
+
+ALTER FUNCTION private.provider_dispute_days(UUID, TEXT, BOOLEAN, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.provider_dispute_days(UUID, TEXT, BOOLEAN, TEXT)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION private.provider_dispute_days(UUID, TEXT, BOOLEAN, TEXT) IS
+  'What the messages of the payment provider say about a dispute, whether Giving has recorded it or not: when it began to hold money (NULL when it never did, as an inquiry), and when it was lost, won or called off (AL-3702).';
+
+CREATE FUNCTION private.gift_dispute_days(p_dispute public.gift_disputes)
+RETURNS TABLE (opened_at TIMESTAMPTZ, lost_at TIMESTAMPTZ, changed_at TIMESTAMPTZ)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+ROWS 1
+SET search_path = ''
+AS $$
+  -- Where no message says it, the day Giving noted counts.
+  SELECT COALESCE(t.opened_at, CASE WHEN p_dispute.status NOT IN ('warning', 'closed')
+           THEN p_dispute.observed_at END),
+         COALESCE(t.lost_at, CASE WHEN p_dispute.status = 'lost' THEN p_dispute.observed_at END),
+         COALESCE(CASE p_dispute.status
+                    WHEN 'lost' THEN t.lost_at
+                    WHEN 'won' THEN t.won_at
+                    WHEN 'closed' THEN t.called_off_at
+                  END, p_dispute.observed_at)
+    FROM private.provider_dispute_days(p_dispute.tenant_id, p_dispute.provider_account_ref,
+      p_dispute.livemode, p_dispute.dispute_id) AS t;
 $$;
 
 ALTER FUNCTION private.gift_dispute_days(public.gift_disputes) OWNER TO postgres;
@@ -448,6 +513,57 @@ GRANT EXECUTE ON FUNCTION private.accounting_gift_disputes(UUID, UUID) TO tenant
 COMMENT ON FUNCTION private.accounting_gift_disputes(UUID, UUID) IS
   'The disputes Core knows of on the gifts of a Legal Entity that hold or held money: open, lost, won, or closed when the provider called it off, with the days they began to hold it and became what they are in its time zone (AL-3702).';
 
+CREATE FUNCTION private.gift_refund_answers(p_refund private.gift_refunds)
+RETURNS TABLE (told_at TIMESTAMPTZ, made_at TIMESTAMPTZ, status TEXT, has_left BOOLEAN)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  -- The money of a refund has left when the provider says it succeeded or names the
+  -- change of the balance, also in the message that it failed after that. A refund found
+  -- by asking the provider has no message, only the answer kept with the request of staff.
+  SELECT m.told_at, private.provider_time(m.refund -> 'created'), m.refund ->> 'status',
+         (m.refund ->> 'status' = 'succeeded'
+           OR m.refund ->> 'balance_transaction' IS NOT NULL
+           OR m.refund ->> 'failure_balance_transaction' IS NOT NULL) IS TRUE
+    FROM (
+      SELECT e.raw_payload #> '{data,object}' AS refund, e.event_created_at AS told_at
+        FROM public.stripe_connect_events AS e
+       WHERE e.tenant_id = p_refund.tenant_id
+         AND e.provider_account_id = p_refund.account
+         AND e.livemode = p_refund.livemode
+         AND (e.event_type LIKE 'refund.%' OR e.event_type LIKE 'charge.refund%')
+         AND e.raw_payload #>> '{data,object,id}' = p_refund.refund_id
+      UNION ALL
+      SELECT l.refund, e.event_created_at
+        FROM public.stripe_connect_events AS e
+       CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
+         CASE WHEN pg_catalog.jsonb_typeof(e.raw_payload #> '{data,object,refunds,data}') = 'array'
+           THEN e.raw_payload #> '{data,object,refunds,data}'
+           ELSE '[]'::JSONB END) AS l(refund)
+       WHERE e.tenant_id = p_refund.tenant_id
+         AND e.id IN (p_refund.first_event_id, p_refund.last_event_id,
+                      p_refund.signed_success_event_id)
+         AND e.event_type = 'charge.refunded'
+         AND l.refund ->> 'id' = p_refund.refund_id
+      UNION ALL
+      SELECT v.read_answer -> 'refund', (v.read_answer ->> 'observed_at')::TIMESTAMPTZ
+        FROM private.posted_refund_reservations AS v
+       WHERE v.tenant_id = p_refund.tenant_id
+         AND v.donation_id = p_refund.donation_id
+         AND v.refund_id = p_refund.refund_id
+         AND v.read_answer #>> '{refund,id}' = p_refund.refund_id
+    ) AS m;
+$$;
+
+ALTER FUNCTION private.gift_refund_answers(private.gift_refunds) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.gift_refund_answers(private.gift_refunds)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION private.gift_refund_answers(private.gift_refunds) IS
+  'What the payment provider said of a refund, one row each time: when it said so, when it made the refund, what became of it, and whether the money had left by then (AL-3702).';
+
 CREATE FUNCTION private.gift_refund_made_at(p_refund private.gift_refunds)
 RETURNS TIMESTAMPTZ
 LANGUAGE sql
@@ -455,54 +571,16 @@ STABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  -- The money of a refund has left when the provider says it succeeded or names the
-  -- change of the balance. Until then a refund can wait for weeks, as when the balance is
-  -- too low. One that waited counts from the first message that says the money had left.
-  -- Any other counts from the day the provider made it or, without that, from the first
-  -- message that spoke of it. A refund found by asking the provider has no message, only
-  -- the answer kept with the request of staff.
-  SELECT CASE WHEN pg_catalog.bool_and(o.has_left)
-           THEN LEAST(pg_catalog.min(o.made_at), pg_catalog.min(o.told_at))
-           ELSE pg_catalog.min(o.told_at) FILTER (WHERE o.has_left)
+  -- Until its money has left, a refund can wait for weeks, as when the balance is too
+  -- low. One that waited counts from the first message that says the money had left. Any
+  -- other counts from the day the provider made it or, without that, from the first
+  -- message that spoke of it.
+  SELECT CASE WHEN pg_catalog.bool_and(a.has_left)
+           THEN LEAST(pg_catalog.min(a.made_at), pg_catalog.min(a.told_at))
+           ELSE pg_catalog.min(a.told_at) FILTER (WHERE a.has_left)
          END
-    FROM (
-      SELECT m.told_at,
-             (m.refund ->> 'status' = 'succeeded'
-               OR m.refund ->> 'balance_transaction' IS NOT NULL) IS TRUE AS has_left,
-             CASE
-               WHEN pg_catalog.jsonb_typeof(m.refund -> 'created') = 'number'
-                AND m.refund ->> 'created' ~ '^[1-9][0-9]{0,10}$'
-               THEN pg_catalog.to_timestamp((m.refund ->> 'created')::DOUBLE PRECISION)
-             END AS made_at
-        FROM (
-          SELECT e.raw_payload #> '{data,object}' AS refund, e.event_created_at AS told_at
-            FROM public.stripe_connect_events AS e
-           WHERE e.tenant_id = p_refund.tenant_id
-             AND e.provider_account_id = p_refund.account
-             AND e.livemode = p_refund.livemode
-             AND (e.event_type LIKE 'refund.%' OR e.event_type LIKE 'charge.refund%')
-             AND e.raw_payload #>> '{data,object,id}' = p_refund.refund_id
-          UNION ALL
-          SELECT l.refund, e.event_created_at
-            FROM public.stripe_connect_events AS e
-           CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(
-             CASE WHEN pg_catalog.jsonb_typeof(e.raw_payload #> '{data,object,refunds,data}') = 'array'
-               THEN e.raw_payload #> '{data,object,refunds,data}'
-               ELSE '[]'::JSONB END) AS l(refund)
-           WHERE e.tenant_id = p_refund.tenant_id
-             AND e.id IN (p_refund.first_event_id, p_refund.last_event_id)
-             AND e.event_type = 'charge.refunded'
-             AND l.refund ->> 'id' = p_refund.refund_id
-          UNION ALL
-          SELECT v.read_answer -> 'refund', NULL
-            FROM private.posted_refund_reservations AS v
-           WHERE p_refund.first_event_id IS NULL
-             AND v.tenant_id = p_refund.tenant_id
-             AND v.donation_id = p_refund.donation_id
-             AND v.refund_id = p_refund.refund_id
-        ) AS m
-       WHERE m.refund ->> 'status' IN ('pending', 'requires_action', 'succeeded')
-    ) AS o;
+    FROM private.gift_refund_answers(p_refund) AS a
+   WHERE a.has_left OR a.status IN ('pending', 'requires_action');
 $$;
 
 ALTER FUNCTION private.gift_refund_made_at(private.gift_refunds) OWNER TO postgres;
@@ -511,6 +589,25 @@ REVOKE ALL ON FUNCTION private.gift_refund_made_at(private.gift_refunds)
 
 COMMENT ON FUNCTION private.gift_refund_made_at(private.gift_refunds) IS
   'When the payment provider took the money of a refund, or NULL when it never said that it had. Not when Core heard of it (AL-3702).';
+
+CREATE FUNCTION private.gift_refund_failed_at(p_refund private.gift_refunds)
+RETURNS TIMESTAMPTZ
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.min(a.told_at)
+    FROM private.gift_refund_answers(p_refund) AS a
+   WHERE p_refund.state = 'failed' AND a.status IN ('failed', 'canceled');
+$$;
+
+ALTER FUNCTION private.gift_refund_failed_at(private.gift_refunds) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.gift_refund_failed_at(private.gift_refunds)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION private.gift_refund_failed_at(private.gift_refunds) IS
+  'When the payment provider first said that a refund had failed, or NULL while it has not (AL-3702).';
 
 CREATE FUNCTION private.gift_change_happened_at(p_entry public.posted_gift_entries)
 RETURNS TIMESTAMPTZ
@@ -525,9 +622,7 @@ AS $$
     WHEN p_entry.entry_kind IN ('refund_reversal', 'refund_reinstatement') THEN (
       SELECT CASE p_entry.entry_kind
                WHEN 'refund_reversal' THEN private.gift_refund_made_at(r)
-               ELSE (SELECT e.event_created_at FROM public.stripe_connect_events AS e
-                      WHERE e.tenant_id = r.tenant_id AND e.id = r.last_event_id
-                        AND r.state = 'failed')
+               ELSE private.gift_refund_failed_at(r)
              END
         FROM public.posted_gifts AS g
         JOIN private.gift_refunds AS r
@@ -623,12 +718,11 @@ BEGIN
              FROM private.gift_refunds AS r
              JOIN public.donations AS d
                ON d.tenant_id = r.tenant_id AND d.id = r.donation_id
-             JOIN public.stripe_connect_events AS e
-               ON e.tenant_id = r.tenant_id AND e.id = r.last_event_id
             WHERE r.tenant_id = p_tenant_id
               AND r.state = 'failed'
               AND COALESCE(d.legal_entity_id, p_legal_entity_id) = p_legal_entity_id
-              AND (e.event_created_at AT TIME ZONE v_zone)::DATE >= p_from
+              AND (COALESCE(private.gift_refund_failed_at(r), pg_catalog.now())
+                    AT TIME ZONE v_zone)::DATE >= p_from
               AND private.gift_refund_made_at(r) IS NOT NULL
          ) OR EXISTS (
            -- Staff refunded a gift that isn't posted, and no message about it came yet.
@@ -747,25 +841,27 @@ BEGIN
       -- the entity of its gift, else to that of its payment account, else to every one. It
       -- is finished as well when Giving has recorded the same or something later of that
       -- refund or dispute. A closed review of it proves nothing: Giving closes them itself.
+      -- A refund that waits has no day until another message says how it ended.
       -- An inquiry holds no money. A dispute of a payment that Core has no gift for touches
-      -- no gift, so only the money counts that the provider holds: until a message says how
-      -- the dispute ended.
+      -- no gift, so only the money counts that the provider holds: from the day it took it
+      -- until the day it said how the dispute ended.
       SELECT d.id,
-             CASE WHEN o.told ->> 'status' IN ('pending', 'requires_action') THEN NULL
-               ELSE (e.event_created_at AT TIME ZONE v_zone)::DATE END,
+             CASE
+               WHEN n.is_alone THEN (n.opened_at AT TIME ZONE v_zone)::DATE
+               WHEN o.told ->> 'status' IN ('pending', 'requires_action') AND NOT EXISTS (
+                 SELECT 1 FROM public.stripe_connect_events AS l
+                  WHERE l.tenant_id = e.tenant_id
+                    AND l.provider_account_id = e.provider_account_id
+                    AND l.livemode = e.livemode
+                    AND (l.event_type LIKE 'refund.%' OR l.event_type LIKE 'charge.refund%')
+                    AND l.raw_payload #>> '{data,object,id}' = o.told ->> 'id'
+                    AND l.raw_payload #>> '{data,object,status}'
+                        IN ('succeeded', 'failed', 'canceled')) THEN NULL
+               ELSE (e.event_created_at AT TIME ZONE v_zone)::DATE
+             END,
              CASE WHEN e.event_type LIKE 'charge.dispute.%' THEN 'dispute' ELSE 'refund' END,
              o.told ->> 'currency',
-             CASE WHEN d.id IS NULL AND e.event_type LIKE 'charge.dispute.%' THEN (
-               SELECT (pg_catalog.min(l.event_created_at) AT TIME ZONE v_zone)::DATE
-                 FROM public.stripe_connect_events AS l
-                WHERE l.tenant_id = e.tenant_id
-                  AND l.provider_account_id = e.provider_account_id
-                  AND l.livemode = e.livemode
-                  AND l.event_type LIKE 'charge.dispute.%'
-                  AND l.raw_payload #>> '{data,object,id}' = o.told ->> 'id'
-                  AND l.raw_payload #>> '{data,object,status}' IN ('lost', 'won', 'prevented')
-                  AND l.event_created_at >= e.event_created_at)
-             END
+             (n.ended_at AT TIME ZONE v_zone)::DATE
         FROM public.stripe_connect_events AS e
        CROSS JOIN LATERAL (SELECT e.raw_payload #> '{data,object}' AS told) AS o
         LEFT JOIN public.donations AS d
@@ -777,6 +873,13 @@ BEGIN
           ON a.tenant_id = e.tenant_id
          AND a.provider_account_id = e.provider_account_id
          AND a.livemode = e.livemode
+        LEFT JOIN LATERAL (
+          SELECT TRUE AS is_alone, t.opened_at,
+                 LEAST(t.lost_at, t.won_at, t.called_off_at) AS ended_at
+            FROM private.provider_dispute_days(
+              e.tenant_id, e.provider_account_id, e.livemode, o.told ->> 'id') AS t
+           WHERE d.id IS NULL AND e.event_type LIKE 'charge.dispute.%'
+        ) AS n ON TRUE
        WHERE e.tenant_id = p_tenant_id
          AND e.processing_status NOT IN ('processed', 'ignored')
          AND (e.event_type LIKE 'charge.refund%' OR e.event_type LIKE 'refund.%'
@@ -785,6 +888,10 @@ BEGIN
            'warning_needs_response', 'warning_under_review', 'warning_closed')
          AND COALESCE(d.legal_entity_id, a.legal_entity_id, p_legal_entity_id)
              = p_legal_entity_id
+         AND NOT (n.is_alone IS TRUE AND n.opened_at IS NULL)
+         -- Giving has looked long enough for the gift of this refund. No books can hold it.
+         AND NOT (d.id IS NULL AND n.is_alone IS NULL
+                  AND e.processing_outcome ->> 'reason' IS NOT DISTINCT FROM 'unmatched_payment')
          AND NOT EXISTS (
            SELECT 1 FROM private.gift_refunds AS r
              LEFT JOIN public.stripe_connect_events AS l
@@ -806,21 +913,33 @@ BEGIN
               AND c.dispute_id = o.told ->> 'id'
               AND c.observed_at >= e.event_created_at)
          -- charge.refunded names no refund, only what the payment had refunded by then.
-         -- When the refunds confirmed by then make up that total, none is missing.
-         AND NOT (e.event_type = 'charge.refunded' AND COALESCE((
-           SELECT pg_catalog.to_jsonb(pg_catalog.sum(r.amount)) = o.told -> 'amount_refunded'
-             FROM private.gift_refunds AS r
-            WHERE r.tenant_id = e.tenant_id
-              AND r.donation_id = d.id
-              AND r.account = e.provider_account_id
-              AND r.livemode = e.livemode
-              AND r.currency = o.told ->> 'currency'
-              AND r.state = 'confirmed'
-              AND EXISTS (
-                SELECT 1 FROM public.stripe_connect_events AS l
-                 WHERE l.tenant_id = r.tenant_id
-                   AND l.id IN (r.last_event_id, r.signed_success_event_id)
-                   AND l.event_created_at <= e.event_created_at)), FALSE))
+         -- When the refunds Giving knows of that time make up that total, none is missing,
+         -- whatever became of them since. A total with those that still waited then counts
+         -- as well as one without them.
+         AND NOT (e.event_type = 'charge.refunded' AND EXISTS (
+           SELECT 1
+             FROM (
+               SELECT pg_catalog.sum(r.amount) AS known,
+                      pg_catalog.sum(r.amount) FILTER (WHERE w.had_left) AS gone
+                 FROM private.gift_refunds AS r
+                CROSS JOIN LATERAL (
+                  SELECT pg_catalog.min(LEAST(q.made_at, q.told_at)) AS made_at,
+                         pg_catalog.bool_or(q.has_left AND q.told_at <= e.event_created_at)
+                           AS had_left,
+                         pg_catalog.bool_or(q.status IN ('failed', 'canceled')
+                           AND q.told_at <= e.event_created_at) AS had_failed
+                    FROM private.gift_refund_answers(r) AS q
+                ) AS w
+                WHERE r.tenant_id = e.tenant_id
+                  AND r.donation_id = d.id
+                  AND r.account = e.provider_account_id
+                  AND r.livemode = e.livemode
+                  AND r.currency = o.told ->> 'currency'
+                  AND w.made_at <= e.event_created_at
+                  AND w.had_failed IS NOT TRUE
+             ) AS x
+            WHERE o.told -> 'amount_refunded'
+                  IN (pg_catalog.to_jsonb(x.known), pg_catalog.to_jsonb(x.gone))))
       ) AS u
       LEFT JOIN public.donations AS d
         ON d.tenant_id = p_tenant_id AND d.id = u.id
@@ -835,7 +954,7 @@ REVOKE ALL ON FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID)
 GRANT EXECUTE ON FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID) TO tenant_guard;
 
 COMMENT ON FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID) IS
-  'The refunds and disputes Core knows of for a Legal Entity and has not finished recording: which of the two, the gift with its date, NULL when Core has none for the payment, the currency of the gift or else of the message, NULL when unknown, and the day in its time zone, NULL when nobody knows it. ended_on: the day from which the provider holds no money for a dispute that Core has no gift for (AL-3702).';
+  'The refunds and disputes Core knows of for a Legal Entity and has not finished recording: which of the two, the gift with its date, NULL when Core has none for the payment, the currency of the gift or else of the message, NULL when unknown, and the day in its time zone, NULL when nobody knows it. For a dispute that Core has no gift for, that is the day the provider took the money, and ended_on the day from which it holds none (AL-3702).';
 
 CREATE FUNCTION private.accounting_gifts_left(
   p_tenant_id UUID,
@@ -1301,9 +1420,9 @@ AS $$
        AND c.opened_on < a.opening_date
      GROUP BY c.donation_id, c.posted_gift_id, c.gift_date, a.opening_date
   ), unrecorded AS MATERIALIZED (
-    -- A message since the opening stops the approval by itself. One about a payment that
-    -- Core has no gift for counts too, unless the dispute was over before the opening:
-    -- the gift can only be older than its dispute.
+    -- A message since the opening stops the approval by itself. A dispute of a payment
+    -- that Core has no gift for counts here alone, while the provider held its money at
+    -- the opening: the gift can only be older than its dispute.
     SELECT DISTINCT u.donation_id, u.posted_gift_id, u.gift_date, TRUE AS waits
       FROM asked AS a
      CROSS JOIN private.accounting_gift_changes_unfinished(
@@ -1790,7 +1909,10 @@ AS $$
                  AND EXISTS (
                    SELECT 1 FROM private.accounting_gift_changes_unfinished(
                      p_tenant_id, p_legal_entity_id) AS u
-                    WHERE COALESCE(u.told_on >= p.opening_date, TRUE))
+                    WHERE COALESCE(u.told_on >= p.opening_date, TRUE)
+                      -- Without a gift it counts only in the package, by who holds the money.
+                      AND NOT (u.kind = 'dispute' AND u.donation_id IS NULL
+                               AND u.told_on IS NOT NULL))
              THEN 'gift_changes_unfinished' END,
            CASE WHEN pg_catalog.jsonb_exists(p.content::JSONB -> 'answers', 'package')
                  AND private.accounting_gift_changes_since(
