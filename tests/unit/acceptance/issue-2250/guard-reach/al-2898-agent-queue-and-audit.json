@@ -1,6 +1,11 @@
 {
   "reasons": [
-    "AL-2898 (20270357364649): private.name_agent_for_audit writes three settings for the rest of the transaction: the agent, its token and its owner's login. The trigger audit_logs_fill_agent copies them into the audit rows of that transaction. It is a postgres-owned SECURITY INVOKER function with an empty search path; it reads and proves nothing, and only the guard may execute it. Nothing calls it yet. The guard gains no privilege on a table."
+    "AL-2898 (20270357364649): private.name_agent_for_audit writes three settings for the rest of the transaction: the agent, its token and its owner's login. The trigger audit_logs_fill_agent copies them into the audit rows of that transaction. It is a postgres-owned SECURITY INVOKER function with an empty search path; it reads and proves nothing, and only the guard may execute it. Nothing calls it yet. The guard gains no privilege on a table.",
+    "AL-2898 (20270357364649): private.hold_agent_work_for_organization and private.hold_agent_work_for_members each take a transaction advisory lock on one organization's queue alone, as private.hold_agent_work does for stop_agent, so a command that needs the organization's row or memberships alone is not passed by overlapping requests of agents. They read nothing, are postgres-owned SECURITY INVOKER functions with an empty search path, and only the guard may execute them."
   ],
-  "entries": ["private.name_agent_for_audit(uuid,uuid,uuid) EXECUTE"]
+  "entries": [
+    "private.hold_agent_work_for_members(uuid) EXECUTE",
+    "private.hold_agent_work_for_organization(uuid) EXECUTE",
+    "private.name_agent_for_audit(uuid,uuid,uuid) EXECUTE"
+  ]
 }

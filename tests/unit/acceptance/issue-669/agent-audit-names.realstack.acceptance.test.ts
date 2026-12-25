@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { readRows } from "../issue-2681/postgres-result";
+import { readRows, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -31,6 +31,31 @@ const RECORD =
 const BY_HAND = `INSERT INTO public.audit_logs
     (tenant_id, action, resource_type, acted_by_agent, token_id, human_owner_id)
   VALUES ($1, 'al2898.tried', 'task', gen_random_uuid(), gen_random_uuid(), gen_random_uuid())`;
+
+const FOR_MEMBERS =
+  "  PERFORM private.hold_agent_work_for_members(v_ctx.tenant_id);\n";
+
+const ADDED = [
+  [
+    "private.lock_tenant(uuid)",
+    "  SELECT private.hold_agent_work_for_organization(p_tenant_id);\n",
+  ],
+  ["tenant_guard.revoke_membership(uuid,uuid,text)", FOR_MEMBERS],
+  [
+    "tenant_guard.set_assignment_legal_entity(uuid,uuid,text,uuid,boolean,text)",
+    FOR_MEMBERS,
+  ],
+  [
+    "tenant_guard.change_membership_role(uuid,uuid,text,text,boolean,text,timestamp with time zone)",
+    `
+           OR (m.role = v_role
+               AND m.staff_role IS NOT DISTINCT FROM v_staff
+               AND m.user_id = (SELECT t.user_id
+                                  FROM authz.memberships AS t
+                                 WHERE t.tenant_id = v_ctx.tenant_id
+                                   AND t.id = p_membership_id))`,
+  ],
+] as const;
 
 const NOBODY = { agent: null, token: null, owner: null };
 
@@ -224,6 +249,18 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
+        await expect(
+          one(
+            db,
+            `SELECT tgenabled::text AS enabled, pg_get_triggerdef(oid) AS text
+               FROM pg_trigger
+              WHERE tgrelid = 'public.audit_logs'::regclass AND tgname = 'audit_logs_fill_agent'`,
+          ),
+        ).resolves.toEqual({
+          enabled: "O",
+          text: "CREATE TRIGGER audit_logs_fill_agent BEFORE INSERT ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION private.fill_audit_agent()",
+        });
+
         const { agent, token, owner } = agentOf();
         await expect(
           asCaller(db, admin, NAME, [agent, token, owner]),
@@ -251,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
                     obj_description(p.oid, 'pg_proc') AS comment
                FROM pg_proc AS p
               WHERE p.prosrc ~ 'agent_work|app\\.agent_id'
-                 OR p.oid::regprocedure::text ~ '^(private\\.lock_tenant|tenant_guard\\.(revoke_membership|set_assignment_legal_entity|lock_live_agent))\\('
+                 OR p.oid::regprocedure::text ~ '^(private\\.lock_tenant|tenant_guard\\.(change_membership_role|revoke_membership|set_assignment_legal_entity|lock_live_agent))\\('
               ORDER BY 1`,
           );
 
@@ -271,11 +308,27 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(changed).toEqual([
           "private.fill_audit_agent()",
+          "private.hold_agent_work_for_members(uuid)",
+          "private.hold_agent_work_for_organization(uuid)",
           "private.lock_tenant(uuid)",
           "private.name_agent_for_audit(uuid,uuid,uuid)",
+          "private.share_agent_work(uuid)",
+          "tenant_guard.change_membership_role(uuid,uuid,text,text,boolean,text,timestamp with time zone)",
           "tenant_guard.revoke_membership(uuid,uuid,text)",
           "tenant_guard.set_assignment_legal_entity(uuid,uuid,text,uuid,boolean,text)",
         ]);
+
+        for (const [called, added] of ADDED) {
+          const text = readText(
+            after.find((entry) => entry.name === called)?.text,
+          );
+
+          expect(text.split(added)).toHaveLength(2);
+          expect(text.replace(added, "")).toBe(
+            before.find((entry) => entry.name === called)?.text,
+          );
+        }
+
         expect(
           before.map(({ name: called, owner, grants }) => [
             called,

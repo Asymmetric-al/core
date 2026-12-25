@@ -26,6 +26,9 @@ import {
   organization,
 } from "./nhi-harness";
 
+const TRY_TO_RECORD =
+  "INSERT INTO public.audit_logs (tenant_id, action, resource_type) VALUES ($1, 'al2310.tried', 'task')";
+
 const COLUMNS = ["acted_by_agent", "human_owner_id", "token_id"];
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -52,11 +55,7 @@ describe.skipIf(!ADMIN_URL)(
         agent.owner,
       ]);
 
-      return await attempt(
-        db,
-        "INSERT INTO public.audit_logs (tenant_id, action, resource_type) VALUES ($1, 'al2310.tried', 'task')",
-        [tenant],
-      );
+      return await attempt(db, TRY_TO_RECORD, [tenant]);
     };
 
     it("adds three empty columns without a default, a key or a check", async () => {
@@ -202,6 +201,14 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await enterAs(db, "tenant_guard", north.tenant);
+        await expect(
+          attempt(db, TRY_TO_RECORD, [south.tenant]),
+        ).resolves.toMatchObject({
+          code: "42501",
+          message: expect.stringContaining(
+            "new row violates row-level security policy",
+          ),
+        });
         await expect(auditOf(north.tenant, agent)).resolves.toMatchObject({
           ok: true,
         });

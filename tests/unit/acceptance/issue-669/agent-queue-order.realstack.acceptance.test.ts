@@ -8,27 +8,39 @@ const WRITES =
   /(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?authz\.(?:memberships|assignment_legal_entity_grants)\b/i;
 
 const LOCKS_MEMBERS =
-  /from\s+authz\.memberships\b[^;]*?\bfor\s+(?:no\s+key\s+)?update\b/i;
+  /\b(?:from|join)\s+authz\.memberships\b[^;]*?\bfor\s+(?:no\s+key\s+)?update\b/i;
 
-const QUEUE = /private\.(?:hold_agent_work|lock_tenant)\s*\(/;
+const NEEDS_ORGANIZATION =
+  /\b(?:from|join)\s+public\.tenants\b[^;]*?\bfor\s+(?:no\s+key\s+)?update\b|\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?public\.tenants\b/i;
+
+const QUEUES = {
+  organization:
+    /private\.(?:hold_agent_work_for_organization|lock_tenant)\s*\(/,
+  members: /private\.hold_agent_work_for_members\s*\(/,
+  agent: /private\.hold_agent_work\s*\(/,
+};
 
 const FIRST_LOCK =
-  /\bfor\s+(?:no\s+key\s+)?(?:update|share)\b|private\.share_lock_tenant\s*\(|tenant_guard\.lock_live_assignment\s*\(|pg_advisory_xact_lock/i;
+  /\bfor\s+(?:no\s+key\s+)?(?:update|share)\b|\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?[a-z_]+\.[a-z_]+|private\.share_lock_tenant\s*\(|tenant_guard\.lock_live_assignment\s*\(|pg_advisory_xact_lock/i;
 
-const QUEUED = [
-  "tenant_guard.accept_membership_invitation(text,text)",
-  "tenant_guard.change_membership_role(uuid,uuid,text,text,boolean,text,timestamp with time zone)",
-  "tenant_guard.invite_member(uuid,text,text,text,boolean,text)",
-  "tenant_guard.invite_worker(uuid,text,uuid,text,text,text,text,uuid,text)",
-  "tenant_guard.revoke_membership(uuid,uuid,text)",
-  "tenant_guard.revoke_membership_invitation(uuid,uuid,text)",
-  "tenant_guard.set_assignment_legal_entity(uuid,uuid,text,uuid,boolean,text)",
-  "tenant_guard.set_own_member_care(uuid,boolean,text)",
-];
+const QUEUED = {
+  "tenant_guard.accept_membership_invitation(text,text)": "organization",
+  "tenant_guard.change_membership_role(uuid,uuid,text,text,boolean,text,timestamp with time zone)":
+    "organization",
+  "tenant_guard.invite_member(uuid,text,text,text,boolean,text)":
+    "organization",
+  "tenant_guard.invite_worker(uuid,text,uuid,text,text,text,text,uuid,text)":
+    "organization",
+  "tenant_guard.revoke_membership(uuid,uuid,text)": "members",
+  "tenant_guard.revoke_membership_invitation(uuid,uuid,text)": "organization",
+  "tenant_guard.set_assignment_legal_entity(uuid,uuid,text,uuid,boolean,text)":
+    "members",
+  "tenant_guard.set_own_member_care(uuid,boolean,text)": "organization",
+} as const satisfies Record<string, keyof typeof QUEUES>;
 
 const NOT_QUEUED = {
   "platform.operator_handoff_target(uuid,uuid,text,text)":
-    "shares memberships and locks only an invitation alone",
+    "shares memberships; the organization, which it locks alone, is in the list below",
   "private.give_staff_their_only_legal_entity()":
     "a trigger that only gives an entity",
   "private.grant_linked_donor_membership(uuid,uuid,uuid)":
@@ -36,6 +48,30 @@ const NOT_QUEUED = {
   "tenant_guard.redeem_account_claim(uuid,text)":
     "locks the caller's own memberships and changes only the donor's",
 };
+
+const ORGANIZATION_ALONE = {
+  "platform.issue_admin_invitation(uuid,text,text,text)":
+    "an operator's; no queue yet",
+  "platform.operator_handoff_target(uuid,uuid,text,text)":
+    "an operator's, for issue_operator_handoff; no queue yet",
+  "platform.provision_tenant(text,text,text,text,text,text,text)":
+    "makes the organization, so nobody works in it yet",
+  "platform.set_tenant_status(uuid,text,text)":
+    "takes tenant_status alone; closing an active organization has no queue yet, so suspend first",
+  "private.lock_tenant(uuid)": "takes the organization's queue",
+  "private.set_tenant_deductibility_default(uuid,text)":
+    "takes the organization's queue through private.lock_tenant",
+  "attach_backfilled_donor_avatar(uuid,uuid,uuid,uuid,text)":
+    "a backfill for the service key alone; no queue yet",
+};
+
+const AGENT_COMMANDS = {
+  "tenant_guard.make_agent(uuid,uuid,text,text[],timestamp with time zone)":
+    "agent",
+  "tenant_guard.set_agent_rights(uuid,uuid,text[],timestamp with time zone,timestamp with time zone)":
+    "agent",
+  "tenant_guard.stop_agent(uuid,uuid,text)": "agent",
+} as const satisfies Record<string, keyof typeof QUEUES>;
 
 const CALLERS_OF_LOCK_TENANT = [
   "private.set_tenant_deductibility_default(uuid,text)",
@@ -65,7 +101,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const { rows } = await db.query(
         `SELECT p.oid::regprocedure::text AS name,
-                regexp_replace(p.prosrc, '--[^\\n]*', '', 'g') AS body
+                regexp_replace(COALESCE(pg_get_function_sqlbody(p.oid), p.prosrc), '--[^\\n]*', '', 'g') AS body
            FROM pg_proc AS p
            JOIN pg_namespace AS n ON n.oid = p.pronamespace
           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
@@ -85,7 +121,9 @@ describe.skipIf(!ADMIN_URL)(
     it("knows every function that changes a membership or its entities, or locks a membership alone", () => {
       expect(
         named((body) => WRITES.test(body) || LOCKS_MEMBERS.test(body)),
-      ).toEqual([...QUEUED, ...Object.keys(NOT_QUEUED)].toSorted());
+      ).toEqual(
+        [...Object.keys(QUEUED), ...Object.keys(NOT_QUEUED)].toSorted(),
+      );
     });
 
     it("knows every caller of private.lock_tenant, none of which may open to an agent as it is", () => {
@@ -94,27 +132,71 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it.each([...new Set([...QUEUED, ...CALLERS_OF_LOCK_TENANT])])(
-      "%s takes the queue before every other lock",
-      (name) => {
-        const body = bodies.get(name) ?? "";
-        const queue = body.search(QUEUE);
-        const lock = body.search(FIRST_LOCK);
-        expect(queue).toBeGreaterThan(-1);
-        expect(lock === -1 || queue < lock).toBe(true);
-      },
-    );
+    it("knows every function that changes the organization's row or locks it alone", () => {
+      expect(named((body) => NEEDS_ORGANIZATION.test(body))).toEqual(
+        Object.keys(ORGANIZATION_ALONE).toSorted(),
+      );
+    });
 
-    it("private.lock_tenant takes the queue before the organization's status queue and row", () => {
-      const body = bodies.get("private.lock_tenant(uuid)") ?? "";
-      const queue = body.indexOf("private.hold_agent_work(");
-      expect(queue).toBeGreaterThan(-1);
-      expect(queue).toBeLessThan(body.search(FIRST_LOCK));
+    it("knows every function that takes a queue alone, each its own one", () => {
+      const taken = Object.fromEntries(
+        [...bodies].flatMap(([name, body]) => {
+          const queues = Object.entries(QUEUES).flatMap(([queue, call]) =>
+            call.test(body) ? [queue] : [],
+          );
+
+          return queues.length > 0 ? [[name, queues.join(" and ")]] : [];
+        }),
+      );
+
+      expect(taken).toEqual({
+        ...QUEUED,
+        ...AGENT_COMMANDS,
+        ...Object.fromEntries(
+          CALLERS_OF_LOCK_TENANT.map((name) => [name, "organization"]),
+        ),
+        "private.lock_tenant(uuid)": "organization",
+      });
+    });
+
+    it.each([
+      ...new Set([
+        ...Object.keys(QUEUED),
+        ...Object.keys(AGENT_COMMANDS),
+        ...CALLERS_OF_LOCK_TENANT,
+        "private.lock_tenant(uuid)",
+      ]),
+    ])("%s takes its queue before every other lock and every write", (name) => {
+      const body = bodies.get(name) ?? "";
+
+      const queue = Math.min(
+        ...Object.values(QUEUES)
+          .map((call) => body.search(call))
+          .filter((place) => place > -1),
+      );
+
+      const lock = body.search(FIRST_LOCK);
+      expect(queue).toBeLessThan(Number.POSITIVE_INFINITY);
+      expect(lock === -1 || queue < lock).toBe(true);
+    });
+
+    it("an agent's request shares the three queues in the order of the rows", () => {
+      const body = bodies.get("private.share_agent_work(uuid)") ?? "";
+
+      expect(
+        [...body.matchAll(/xact_lock_shared\(\s*[^']*'(?<key>\w+):'/g)].map(
+          ({ groups }) => groups?.key,
+        ),
+      ).toEqual([
+        "agent_work_organization",
+        "agent_work_members",
+        "agent_work",
+      ]);
     });
 
     it("the trigger that ends an owner's agents stays out of the queue", () => {
       expect(bodies.get("private.stop_agents_of_ended_owner()")).not.toMatch(
-        /agent_work/,
+        /agent_work|lock_tenant/,
       );
     });
   },

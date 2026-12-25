@@ -20,7 +20,6 @@ export type People = { tenant: string; anna: Staff; ben: Staff };
 export type QueuedCommand = {
   name: string;
   prepare: (db: pg.Client, people: People) => Promise<Work<Attempt>>;
-  withoutHosts?: string;
 };
 
 const asBen =
@@ -86,6 +85,11 @@ export const WITHDRAW_ENTITIES: QueuedCommand = {
   },
 };
 
+const GIVE_ENTITIES: QueuedCommand = {
+  name: "set_assignment_legal_entity, giving,",
+  prepare: async (_db, people) => scope(people, true),
+};
+
 export const INVITE: QueuedCommand = {
   name: "invite_member",
   prepare: async (_db, people) =>
@@ -98,13 +102,21 @@ export const INVITE: QueuedCommand = {
 
 const CREATE_INVITATION: QueuedCommand = {
   name: "create_member_invitation",
-  withoutHosts: "55000",
-  prepare: async (_db, people) =>
-    asBen(
+  prepare: async (db, people) => {
+    await db.query(
+      `INSERT INTO public.tenant_email_settings
+         (tenant_id, is_connected, domain_authenticated, resend_api_key_encrypted, default_from_email, default_from_name)
+       VALUES ($1, true, true, 'fixture-key', 'noreply@example.org', 'Agents at work')
+       ON CONFLICT (tenant_id) DO NOTHING`,
+      [people.tenant],
+    );
+
+    return asBen(
       people,
       "SELECT public.create_member_invitation($1, $2, 'staff', 'finance', false, 'Joins the team', gen_random_uuid()) AS r",
       [uniqueEmail("created")],
-    ),
+    );
+  },
 };
 
 const OWN_CARE: QueuedCommand = {
@@ -179,6 +191,7 @@ export const COMMANDS = [
   REVOKE,
   CHANGE_ROLE,
   WITHDRAW_ENTITIES,
+  GIVE_ENTITIES,
   INVITE,
   CREATE_INVITATION,
   OWN_CARE,
@@ -187,3 +200,16 @@ export const COMMANDS = [
   ACCEPT_INVITATION,
   DEDUCTIBILITY,
 ];
+
+export const STOP: QueuedCommand = {
+  name: "stop_agent",
+  prepare: async (db, people) => {
+    const { id } = await one(
+      db,
+      "SELECT id FROM authz.service_accounts WHERE tenant_id = $1",
+      [people.tenant],
+    );
+
+    return asBen(people, "SELECT public.stop_agent($1, $2, NULL) AS r", [id]);
+  },
+};
