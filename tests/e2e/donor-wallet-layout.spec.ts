@@ -711,6 +711,7 @@ for (const { width, theme, text } of [
                   : [
                       {
                         groupId: NEXT_ID,
+                        startedFrom: GIFT_ID,
                         startedOn: startedAgain.started_on,
                         state: notKnownYet ? "unconfirmed" : startedAgain.state,
                         targets: [FUND_ID],
@@ -872,7 +873,7 @@ for (const { width, theme, text } of [
     await page.keyboard.press("Enter");
     await expect(
       page.getByText(
-        "You already started this gift again on Jan 20, 2027, and it is running.",
+        "This gift, or one linked to it, was started again on Jan 20, 2027, and that gift is running.",
       ),
     ).toBeVisible();
     await expect(give).toHaveCount(0);
@@ -896,7 +897,7 @@ for (const { width, theme, text } of [
     await page.keyboard.press("Enter");
     await expect(
       page.getByText(
-        "A new gift was started from this one on Jan 20, 2027, and its first payment isn't confirmed yet.",
+        "A new gift was started from this one, or from one linked to it, on Jan 20, 2027, and its first payment isn't confirmed yet.",
       ),
     ).toBeVisible();
     await checkLayout("first payment not known");

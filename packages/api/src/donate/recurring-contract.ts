@@ -253,7 +253,13 @@ export const RecurringRestartTerms = z.discriminatedUnion("state", [
     cover_fees: z.boolean(),
     was_anonymous: z.boolean(),
     had_final_date: z.boolean(),
-    restarted_as: z.array(startedAgain.extend({ targets: z.array(z.uuid()) })),
+    restarted_as: z.array(
+      startedAgain.extend({
+        started_from: z.uuid(),
+        state: z.enum(["running", "unconfirmed"]),
+        targets: z.array(z.uuid()),
+      }),
+    ),
     destinations: z
       .array(
         z.union([

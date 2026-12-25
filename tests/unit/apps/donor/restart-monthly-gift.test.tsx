@@ -159,7 +159,7 @@ test("says why a stopped gift that the provider hasn't confirmed as closed can't
 
   await expect(
     screen.findByText(
-      "The payment provider hasn’t confirmed that this gift is fully closed, so you can’t start it again.",
+      "The payment provider hasn’t confirmed that this gift, or one linked to it by a restart, is fully closed, so you can’t start it again. You can still set up a new monthly gift from the giving page.",
     ),
   ).resolves.toBeTruthy();
   expect(restartLink()).toBeNull();

@@ -79,8 +79,9 @@ export function RestartOffer({ gift }: { gift: Detail }) {
   if (gift.restart !== "ready") {
     return (
       <p>
-        The payment provider hasn’t confirmed that this gift is fully closed, so
-        you can’t start it again.
+        The payment provider hasn’t confirmed that this gift, or one linked to
+        it by a restart, is fully closed, so you can’t start it again. You can
+        still set up a new monthly gift from the giving page.
       </p>
     );
   }

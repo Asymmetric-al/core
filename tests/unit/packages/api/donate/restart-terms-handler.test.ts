@@ -29,6 +29,7 @@ const ready = {
   restarted_as: [
     {
       group_id: followerId,
+      started_from: groupId,
       started_on: "2027-01-22",
       state: "running",
       targets: [fundId],
@@ -86,6 +87,7 @@ test("suggests what the old gift's own records say", async () => {
     restartedAs: [
       {
         groupId: followerId,
+        startedFrom: groupId,
         startedOn: "2027-01-22",
         state: "running",
         targets: [fundId],

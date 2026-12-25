@@ -7654,6 +7654,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
 
   const running = {
     groupId: NEXT,
+    startedFrom: OLD,
     startedOn: "2027-04-22",
     state: "running",
     targets: [FUND],
@@ -7816,7 +7817,10 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
   it.each([
     ["running", /still running/],
     ["stopping", /A stop for this gift hasn't been confirmed yet/],
-    ["unresolved", /hasn't confirmed that this gift is fully closed/],
+    [
+      "unresolved",
+      /hasn't confirmed that this gift, or one linked to it by a restart, is fully closed/,
+    ],
   ])("offers no form while the old gift is %s", async (state, words) => {
     answers({ state, groupId: OLD });
     open();
@@ -7964,7 +7968,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
 
     await expect(
       screen.findByText(
-        /You already started this gift again on Apr 22, 2027, and it is running/,
+        /This gift, or one linked to it, was started again on Apr 22, 2027, and that gift is running/,
       ),
     ).resolves.toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
@@ -7997,7 +8001,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
 
     await expect(
       screen.findByText(
-        /A new gift was started from this one on Apr 22, 2027, and its first payment isn't confirmed yet/,
+        /A new gift was started from this one, or from one linked to it, on Apr 22, 2027, and its first payment isn't confirmed yet/,
       ),
     ).resolves.toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
@@ -8015,6 +8019,20 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     expect(submissions()[0]?.body).toMatchObject({
       restart: { groupId: OLD, known: [NEXT] },
     });
+  });
+
+  it("looks for an open gift where it was started, which can be another gift of the family", async () => {
+    answers({
+      ...terms,
+      restartedAs: [{ ...begun, startedFrom: WORKER }],
+    });
+    open();
+
+    const link = await screen.findByRole("link", {
+      name: "Look at it in your monthly gifts",
+    });
+
+    expect(link.getAttribute("href")).toMatch(new RegExp(`#.*${WORKER}$`));
   });
 
   it("asks on the second device when the first one has begun a gift, and takes no payment", async () => {
@@ -8054,6 +8072,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     await screen.findByText("Your gift was received.");
     expect(submissions()).toHaveLength(2);
     expect(submissions()[1]?.body.key).toBe(submissions()[0]?.body.key);
+    expect(submissions()[1]?.body.restart).toEqual({ groupId: OLD, known: [] });
   });
 
   it("asks when the lost request never began a gift and another device did", async () => {
@@ -8090,7 +8109,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     });
   });
 
-  it.each(["stopped", "running"])(
+  it.each(["over", "running"])(
     "begins a new gift in another tab once the paid one is %s",
     async (state) => {
       onTestFinished(await setupCheckoutSessionSignal());
@@ -8103,7 +8122,10 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       getQueryClient().clear();
       window.sessionStorage.clear();
 
-      answers({ ...terms, restartedAs: [{ ...running, state }] });
+      answers({
+        ...terms,
+        restartedAs: state === "running" ? [running] : [],
+      });
       donateAnswers = [
         {
           status: 200,
@@ -8159,7 +8181,9 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     await screen.findByText("Your gift was received.");
 
     comeBack();
-    await screen.findByText(/You already started this gift again/);
+    await screen.findByText(
+      /This gift, or one linked to it, was started again/,
+    );
     fireEvent.click(
       screen.getByRole("button", { name: "Start another monthly gift" }),
     );
@@ -8426,7 +8450,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       screen.findByRole("button", { name: "Start another monthly gift" }),
     ).resolves.toBeTruthy();
     expect(document.activeElement?.textContent).toMatch(
-      /^You already started this gift again/,
+      /^This gift, or one linked to it, was started again/,
     );
     expect(stripe.confirms).toHaveLength(0);
     expect(asked()).toHaveLength(2);
@@ -8460,13 +8484,13 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       screen.getByRole("button", { name: "Start another monthly gift" }),
     );
     await expect(
-      screen.findByText(/You already started this gift again/),
+      screen.findByText(/This gift, or one linked to it, was started again/),
     ).resolves.toBeTruthy();
     first.unmount();
     newPage();
     getQueryClient().clear();
 
-    answers({ ...terms, restartedAs: [{ ...running, state: "stopped" }] });
+    answers(terms);
     donateAnswers = [
       {
         status: 200,
@@ -8507,7 +8531,9 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
   it("reads the gifts again when the donor comes back to the page", async () => {
     answers({ ...terms, restartedAs: [running] }, terms);
     open();
-    await screen.findByText(/You already started this gift again/);
+    await screen.findByText(
+      /This gift, or one linked to it, was started again/,
+    );
 
     fireEvent(
       window,
@@ -8525,7 +8551,9 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     await give();
 
     await expect(
-      screen.findByText(/hasn't confirmed that this gift is fully closed/),
+      screen.findByText(
+        /hasn't confirmed that this gift, or one linked to it by a restart, is fully closed/,
+      ),
     ).resolves.toBeTruthy();
     expect(stripe.confirms).toHaveLength(0);
   });

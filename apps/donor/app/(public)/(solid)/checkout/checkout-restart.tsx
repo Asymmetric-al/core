@@ -294,13 +294,11 @@ function OtherDestination({ onChoose }: { onChoose: () => void }) {
 
 function StartedBefore({
   gifts,
-  oldGroupId,
   focus,
   onAnother,
   onOther,
 }: {
   gifts: Ready["restartedAs"];
-  oldGroupId: string;
   focus: boolean;
   onAnother: () => void;
   onOther: (() => void) | null;
@@ -323,7 +321,7 @@ function StartedBefore({
               <TenantLink
                 className={LINK}
                 aria-describedby={sentenceId}
-                href={`${MONTHLY_GIFTS}#${monthlyGiftAnchor(running ? gift.groupId : oldGroupId)}`}
+                href={`${MONTHLY_GIFTS}#${monthlyGiftAnchor(running ? gift.groupId : gift.startedFrom)}`}
               >
                 {running ? RESTART_WORDS.seeRunning : RESTART_WORDS.seeBegun}
               </TenantLink>
@@ -543,8 +541,8 @@ function RestartSteps({
     );
   }
 
-  const earlier = terms.restartedAs.filter(
-    (gift) => gift.state !== "stopped" && gift.targets.includes(target.id),
+  const earlier = terms.restartedAs.filter((gift) =>
+    gift.targets.includes(target.id),
   );
 
   const toAskAbout = ownUnfinished.includes(target.id)
@@ -558,7 +556,6 @@ function RestartSteps({
     return (
       <StartedBefore
         gifts={earlier}
-        oldGroupId={terms.groupId}
         focus={moved}
         onOther={several ? chooseOther : null}
         onAnother={() => {

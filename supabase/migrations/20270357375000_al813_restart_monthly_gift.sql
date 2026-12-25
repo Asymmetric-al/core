@@ -12,19 +12,26 @@
 --    the locks of the binding, the gift and its cohort, in the order every
 --    recurring command takes them, so a stop, or an answer that is being
 --    recorded, is seen first.
--- 3. A second gift for a destination that runs again, or whose first payment is
---    not known yet, needs the donor's word (Phase 25 RC17): the request names
---    the gifts the donor was shown. They are no part of the request's digest,
---    so a repeated request still finds the gift it began. A gift whose first
---    payment is known to have failed does not count.
+--    Every gift that hangs together with it through pred_group_id is its
+--    family, and a stopped one there that is not over holds back all of them.
+--    The walk needs no guard against a circle: the link is written once, when a
+--    gift begins, and names an older gift.
+-- 3. A second gift for a destination to which a gift of the family runs, or for
+--    which its first payment is not known yet, needs the donor's word (Phase 25
+--    RC17): the request names the gifts the donor was shown. They are no part of
+--    the request's digest, so a repeated request still finds the gift it began.
+--    A gift whose first payment is known to have failed does not count. The
+--    command locks the first gift of the family, so two restarts from different
+--    gifts of it wait for each other.
 -- 4. public.recurring_restart_terms (service_role, for the checkout) returns
 --    the suggestion: each destination with its amount as it was in force when
 --    the gift stopped, or none where an amount change of before has no answer.
 --    A destination that takes no gift has no ID there. A gift that is not the
 --    login's own, is only matched by email or does not exist gives one and the
 --    same refusal.
--- 5. The donor's and the staff's lists name the gift before and the gifts
---    after. Staff see the link only when they may see the giver of both.
+-- 5. The donor's and the staff's lists name the gift directly before and the
+--    gifts directly after. Staff see the link only when they may see the giver
+--    of both.
 -- 6. private.recurring_schedule_facts: a pause that the donor shortened says
 --    while its new end is not confirmed, and a skip under a pause without an
 --    answer is uncertain, no longer confirmed.
@@ -94,14 +101,15 @@ AS $$
      WHERE g.tenant_id = p_tenant AND g.id = p_group AND a.user_id = p_user_id AND NOT g.needs_proof);
 $$;
 
--- ready: the provider reports every subscription of the gift as over, and no
--- operation can leave something that collects (Phase 25 RC17). unresolved: Core
--- calls the gift stopped, but one of the two is not known. The operations named
--- below only change or read one subscription by its ID, and the provider refuses
--- such a change of one that is over, so in no state can they bring it back. Any
--- other kind counts until it has an answer, a cancellation too. One that was never sent, because the
--- account was lost, does not. Null for a gift that never started.
-CREATE FUNCTION private.recurring_restart_state(p_tenant uuid, p_group uuid)
+-- One gift by itself. ready: the provider reports every subscription of it as
+-- over, and no operation can leave something that collects (Phase 25 RC17).
+-- unresolved: Core calls the gift stopped, but one of the two is not known. The
+-- operations named below only change or read one subscription by its ID, and the
+-- provider refuses such a change of one that is over, so in no state can they
+-- bring it back. Any other kind counts until it has an answer, a cancellation
+-- too. One that was never sent, because the account was lost, does not. Null for
+-- a gift that never started.
+CREATE FUNCTION private.recurring_gift_restart_state(p_tenant uuid, p_group uuid)
 RETURNS text LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
   SELECT CASE
@@ -114,14 +122,60 @@ AS $$
              AND (c.ctrl_state = 'quarantined'
                   OR (l.id IS NOT NULL AND (l.p_status IN ('canceled', 'incomplete_expired')) IS NOT TRUE)))
         OR EXISTS (
-          SELECT FROM public.recurring_provider_ops AS o
-           WHERE o.tenant_id = g.tenant_id AND o.group_id = g.id
+          SELECT FROM public.recurring_cohorts AS c
+            JOIN public.recurring_provider_ops AS o ON o.tenant_id = c.tenant_id AND o.cohort_id = c.id
+           WHERE c.tenant_id = g.tenant_id AND c.group_id = g.id
              AND (o.unknown_out OR o.status IN ('queued', 'sending', 'retry_wait'))
              AND o.request_kind NOT IN ('update_item_amount', 'set_payment_method',
                'skip_occurrence', 'pause_collection', 'resume_collection', 'check_collection'))
         THEN 'unresolved' ELSE 'ready' END END
     FROM public.recurring_groups AS g
    WHERE g.tenant_id = p_tenant AND g.id = p_group;
+$$;
+
+-- The first gift of a family: the one that follows no other.
+CREATE FUNCTION private.recurring_restart_root(p_tenant uuid, p_group uuid)
+RETURNS uuid LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+  WITH RECURSIVE before AS (
+    SELECT g.id, g.pred_group_id
+      FROM public.recurring_groups AS g
+     WHERE g.tenant_id = p_tenant AND g.id = p_group
+    UNION ALL
+    SELECT b.id, b.pred_group_id
+      FROM before AS g
+      JOIN public.recurring_groups AS b ON b.tenant_id = p_tenant AND b.id = g.pred_group_id
+  )
+  SELECT g.id FROM before AS g WHERE g.pred_group_id IS NULL;
+$$;
+
+-- Every other gift that hangs together with this one, in whatever state, so
+-- that a failed start in between does not end the walk.
+CREATE FUNCTION private.recurring_restart_family(p_tenant uuid, p_group uuid)
+RETURNS TABLE (group_id uuid)
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+  WITH RECURSIVE family AS (
+    SELECT private.recurring_restart_root(p_tenant, p_group) AS id
+    UNION ALL
+    SELECT n.id
+      FROM family AS f
+      JOIN public.recurring_groups AS n ON n.tenant_id = p_tenant AND n.pred_group_id = f.id
+  )
+  SELECT f.id FROM family AS f WHERE f.id <> p_group;
+$$;
+
+-- Whether a gift can be started again. The lists, the checkout's suggestion and
+-- the command ask this one. A stopped gift of the family that is not over could
+-- still collect beside the new gift, so it holds this one back too.
+CREATE FUNCTION private.recurring_restart_state(p_tenant uuid, p_group uuid)
+RETURNS text LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT CASE WHEN own.state = 'ready' AND EXISTS (
+             SELECT FROM private.recurring_restart_family(p_tenant, p_group) AS f
+              WHERE private.recurring_gift_restart_state(p_tenant, f.group_id) = 'unresolved')
+           THEN 'unresolved' ELSE own.state END
+    FROM (SELECT private.recurring_gift_restart_state(p_tenant, p_group) AS state) AS own;
 $$;
 
 CREATE FUNCTION private.recurring_stopped_on(p_tenant uuid, p_group uuid)
@@ -136,13 +190,13 @@ AS $$
    LIMIT 1;
 $$;
 
--- The gifts begun from a stopped one. unconfirmed: no first payment is known
--- yet. One whose start failed is no successor.
-CREATE FUNCTION private.recurring_successors(p_tenant uuid, p_group uuid)
-RETURNS TABLE (group_id uuid, donor_id uuid, is_anonymous boolean, started_on date, state text, targets uuid[])
+-- These gifts, without one whose start failed. unconfirmed: no first payment is
+-- known yet.
+CREATE FUNCTION private.recurring_begun_gifts(p_tenant uuid, p_groups uuid[])
+RETURNS TABLE (group_id uuid, pred_group_id uuid, donor_id uuid, is_anonymous boolean, started_on date, state text, targets uuid[])
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
-  SELECT s.id, s.donor_id, s.is_anonymous,
+  SELECT s.id, s.pred_group_id, s.donor_id, s.is_anonymous,
          (SELECT pg_catalog.min(e.anchor_date)
             FROM public.recurring_cohorts AS c
             JOIN public.recurring_schedule_epochs AS e ON e.tenant_id = c.tenant_id AND e.cohort_id = c.id
@@ -157,11 +211,12 @@ AS $$
                 WHERE l.tenant_id = s.tenant_id AND l.group_id = s.id AND NOT l.is_fee_cover
                 ORDER BY l.line_num)
     FROM public.recurring_groups AS s
-   WHERE s.tenant_id = p_tenant AND s.pred_group_id = p_group
+   WHERE s.tenant_id = p_tenant AND s.id = ANY (p_groups)
      AND NOT s.needs_proof AND s.commitment_status <> 'not_started'
      AND NOT (s.commitment_status = 'pending' AND EXISTS (
-       SELECT FROM public.recurring_provider_ops AS o
-        WHERE o.tenant_id = s.tenant_id AND o.group_id = s.id AND o.request_kind = 'create_subscription'
+       SELECT FROM public.recurring_cohorts AS c
+         JOIN public.recurring_provider_ops AS o ON o.tenant_id = c.tenant_id AND o.cohort_id = c.id
+        WHERE c.tenant_id = s.tenant_id AND c.group_id = s.id AND o.request_kind = 'create_subscription'
           AND o.status IN ('refused', 'dead_letter', 'abandoned') AND NOT o.unknown_out))
    ORDER BY s.created_at, s.id;
 $$;
@@ -181,7 +236,9 @@ AS $$
     'restarted_as', (
       SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
                'group_id', s.group_id, 'started_on', s.started_on, 'state', s.state)), '[]'::jsonb)
-        FROM private.recurring_successors(p_tenant, p_group) AS s
+        FROM private.recurring_begun_gifts(p_tenant, ARRAY(
+               SELECT n.id FROM public.recurring_groups AS n
+                WHERE n.tenant_id = p_tenant AND n.pred_group_id = p_group)) AS s
        WHERE p_donor IS NOT NULL
          -- The giver is recorded with the first payment.
          AND (s.donor_id = p_donor OR (s.donor_id IS NULL AND s.state <> 'stopped'))
@@ -236,22 +293,30 @@ $$;
 
 -- Lock the stopped gift that a new one names, and prove once more that it is
 -- the login's own, that its stop is proven, and that the donor knows of every
--- gift that already runs for the same destination.
+-- gift of this family that already runs, or may, for the same destination. The
+-- first gift of the family is locked before it, and the family is read after.
 CREATE FUNCTION private.lock_restarted_gift(p_tenant uuid, p_user_id uuid, p_restart jsonb, p_lines jsonb)
 RETURNS uuid LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
 DECLARE
   v_group uuid;
+  v_root uuid;
   v_state text;
 BEGIN
   IF p_restart ->> 'group_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
     v_group := (p_restart ->> 'group_id')::uuid;
   END IF;
   IF private.recurring_gift_is_own(p_tenant, p_user_id, v_group) THEN
+    v_root := private.recurring_restart_root(p_tenant, v_group);
     PERFORM b.id FROM public.payment_account_bindings AS b
-      JOIN public.recurring_groups AS g ON g.tenant_id = b.tenant_id AND g.binding_id = b.id
-     WHERE g.tenant_id = p_tenant AND g.id = v_group
+     WHERE b.tenant_id = p_tenant
+       AND b.id IN (SELECT g.binding_id FROM public.recurring_groups AS g
+                     WHERE g.tenant_id = p_tenant AND g.id IN (v_root, v_group))
+     ORDER BY b.id
        FOR SHARE OF b;
+    PERFORM g.id FROM public.recurring_groups AS g
+     WHERE g.tenant_id = p_tenant AND g.id = v_root
+       FOR NO KEY UPDATE OF g;
     PERFORM g.id FROM public.recurring_groups AS g
      WHERE g.tenant_id = p_tenant AND g.id = v_group
        FOR NO KEY UPDATE OF g;
@@ -270,7 +335,8 @@ BEGIN
     RAISE EXCEPTION 'restart_not_ready' USING ERRCODE = '55000';
   END IF;
   IF EXISTS (
-    SELECT FROM private.recurring_successors(p_tenant, v_group) AS s
+    SELECT FROM private.recurring_begun_gifts(p_tenant, ARRAY(
+             SELECT f.group_id FROM private.recurring_restart_family(p_tenant, v_group) AS f)) AS s
      WHERE s.state IN ('running', 'unconfirmed')
        AND NOT COALESCE(p_restart -> 'known' ? s.group_id::text, false)
        AND EXISTS (
@@ -504,16 +570,22 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION private.recurring_gift_is_own(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION private.recurring_gift_restart_state(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION private.recurring_restart_root(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION private.recurring_restart_family(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.recurring_restart_state(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.recurring_stopped_on(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-REVOKE ALL ON FUNCTION private.recurring_successors(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION private.recurring_begun_gifts(uuid, uuid[]) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.recurring_restart_history(uuid, uuid, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.recurring_restart_lines(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.lock_restarted_gift(uuid, uuid, jsonb, jsonb) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION private.recurring_gift_is_own(uuid, uuid, uuid) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.recurring_gift_restart_state(uuid, uuid) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.recurring_restart_root(uuid, uuid) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.recurring_restart_family(uuid, uuid) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.recurring_restart_state(uuid, uuid) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.recurring_stopped_on(uuid, uuid) TO tenant_guard;
-GRANT EXECUTE ON FUNCTION private.recurring_successors(uuid, uuid) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.recurring_begun_gifts(uuid, uuid[]) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.recurring_restart_history(uuid, uuid, uuid, boolean) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.recurring_restart_lines(uuid, uuid) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.lock_restarted_gift(uuid, uuid, jsonb, jsonb) TO tenant_guard;
@@ -1032,12 +1104,14 @@ BEGIN
              SELECT FROM public.recurring_schedule_epochs AS n
               WHERE n.tenant_id = e.tenant_id AND n.cohort_id = e.cohort_id AND n.epoch_num > e.epoch_num)),
       'destinations', v_destinations,
+      -- The gifts that the command asks about.
       'restarted_as', (
-        SELECT COALESCE(pg_catalog.jsonb_agg(h.gift || pg_catalog.jsonb_build_object('targets', ARRAY(
-                 SELECT x.id FROM pg_catalog.unnest(s.targets) AS x(id) WHERE x.id = ANY (v_open))) ORDER BY h.n), '[]'::jsonb)
-          FROM pg_catalog.jsonb_array_elements(
-                 private.recurring_restart_history(p_tenant_id, g.id, g.donor_id, true) -> 'restarted_as') WITH ORDINALITY AS h(gift, n)
-          JOIN private.recurring_successors(p_tenant_id, g.id) AS s ON s.group_id = (h.gift ->> 'group_id')::uuid))
+        SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                 'group_id', s.group_id, 'started_from', s.pred_group_id, 'started_on', s.started_on, 'state', s.state,
+                 'targets', ARRAY(SELECT x.id FROM pg_catalog.unnest(s.targets) AS x(id) WHERE x.id = ANY (v_open)))), '[]'::jsonb)
+          FROM private.recurring_begun_gifts(p_tenant_id, ARRAY(
+                 SELECT f.group_id FROM private.recurring_restart_family(p_tenant_id, g.id) AS f)) AS s
+         WHERE s.state IN ('running', 'unconfirmed')))
     INTO v_answer
     FROM public.recurring_groups AS g
    WHERE g.tenant_id = p_tenant_id AND g.id = p_group;

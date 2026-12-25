@@ -189,8 +189,9 @@ const restartSchema = z.discriminatedUnion("state", [
     restartedAs: z.array(
       z.object({
         groupId: z.uuid(),
+        startedFrom: z.uuid(),
         startedOn: z.iso.date(),
-        state: z.enum(["running", "stopped", "unconfirmed"]),
+        state: z.enum(["running", "unconfirmed"]),
         targets: z.array(z.uuid()),
       }),
     ),

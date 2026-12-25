@@ -672,11 +672,14 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION private.lock_restarted_gift(uuid, uuid, jsonb, jsonb);
-DROP FUNCTION private.recurring_restart_history(uuid, uuid, uuid, boolean);
-DROP FUNCTION private.recurring_successors(uuid, uuid);
 DROP FUNCTION private.recurring_restart_lines(uuid, uuid);
+DROP FUNCTION private.recurring_restart_history(uuid, uuid, uuid, boolean);
+DROP FUNCTION private.recurring_begun_gifts(uuid, uuid[]);
 DROP FUNCTION private.recurring_stopped_on(uuid, uuid);
 DROP FUNCTION private.recurring_restart_state(uuid, uuid);
+DROP FUNCTION private.recurring_restart_family(uuid, uuid);
+DROP FUNCTION private.recurring_restart_root(uuid, uuid);
+DROP FUNCTION private.recurring_gift_restart_state(uuid, uuid);
 DROP FUNCTION private.recurring_gift_is_own(uuid, uuid, uuid);
 
 DROP TRIGGER recurring_groups_pred_sealed ON public.recurring_groups;

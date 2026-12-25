@@ -124,7 +124,7 @@ export const RESTART_WORDS = {
     stopping:
       "A stop for this gift hasn't been confirmed yet. You can start it again after that.",
     unresolved:
-      "The payment provider hasn't confirmed that this gift is fully closed, so you can't start it again.",
+      "The payment provider hasn't confirmed that this gift, or one linked to it by a restart, is fully closed, so you can't start it again. You can still set up a new monthly gift from the giving page.",
   },
   seeGifts: "See your monthly gifts",
   seeRunning: "See the running gift",
@@ -141,12 +141,12 @@ export const RESTART_WORDS = {
   oneAtATime: (count: number) =>
     `Your earlier gift had ${count} destinations. Start them again one at a time: each becomes its own monthly gift with its own payment.`,
   runningAlready: (day: string) =>
-    `You already started this gift again on ${day}, and it is running.`,
+    `This gift, or one linked to it, was started again on ${day}, and that gift is running.`,
   startedAgain: (day: string) => `Started again on ${day}.`,
   startedUnconfirmed: (day: string) =>
     `Started again on ${day}, but its first payment isn't confirmed.`,
   begunBefore: (day: string) =>
-    `A new gift was started from this one on ${day}, and its first payment isn't confirmed yet. If you paid then, check your card or bank statement before you give.`,
+    `A new gift was started from this one, or from one linked to it, on ${day}, and its first payment isn't confirmed yet. If you paid then, check your card or bank statement before you give.`,
   seeBegun: "Look at it in your monthly gifts",
   newGift: (day: string) =>
     `This is a new monthly gift. The one that stopped on ${day} stays stopped and is never charged again.`,

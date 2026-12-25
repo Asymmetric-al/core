@@ -37,6 +37,7 @@ function termsOf(terms: RecurringRestartTermsRow) {
     hadFinalDate: terms.had_final_date,
     restartedAs: terms.restarted_as.map((gift) => ({
       groupId: gift.group_id,
+      startedFrom: gift.started_from,
       startedOn: gift.started_on,
       state: gift.state,
       targets: gift.targets,
