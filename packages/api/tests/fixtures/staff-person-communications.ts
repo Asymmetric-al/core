@@ -1,5 +1,6 @@
 import type { JsonObject } from "@asym/database/types";
-import type { ActiveAssignment } from "@asym/auth/principal";
+
+import type { PortalAssignment } from "../../src/projection/portal";
 
 const SHOWN_FIELDS = [
   "kind",
@@ -24,7 +25,7 @@ export function communicationPolicyRows(): JsonObject[] {
   }));
 }
 
-export function staffAssignment(tenantId: string): ActiveAssignment {
+export function staffAssignment(tenantId: string): PortalAssignment {
   return {
     assignmentId: "assignment-1",
     userId: "staff-1",
