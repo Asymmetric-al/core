@@ -59,16 +59,16 @@ parser. Only `packages/lib/import/xlsx/xml.ts` imports it.
   other rows.
 - Every value that `@asym/lib/xlsx` writes comes back, character for character.
 - **Memory**, `measure-memory.mts` in that folder, six columns, Node 24.22.3, 25
-  December 2026, on a busy shared machine (load about 200 on 22 threads). "Held" is after
+  December 2026, on a busy shared machine (load about 150 on 22 threads). "Held" is after
   garbage collection and includes the file itself.
 
   | Workbook                             | File    | Held    | Peak of the process | Processor time |
   | ------------------------------------ | ------- | ------- | ------------------- | -------------- |
-  | 100,000 rows, text in the cells      | 3.1 MB  | 25.6 MB | 243 MB              | 8 seconds      |
-  | 1,000,000 rows, text in the cells    | 31.2 MB | 56.5 MB | 327 MB              | 85 seconds     |
-  | 100,000 rows, 600,000 shared strings | 2.5 MB  | 45.5 MB | 367 MB              | 7 seconds      |
+  | 100,000 rows, text in the cells      | 3.1 MB  | 28.8 MB | 234 MB              | 9 seconds      |
+  | 1,000,000 rows, text in the cells    | 31.2 MB | 58.5 MB | 311 MB              | 84 seconds     |
+  | 100,000 rows, 600,000 shared strings | 2.5 MB  | 41.5 MB | 306 MB              | 7 seconds      |
 
-  The 1,000,000 rows took 240 seconds on the clock. The shared strings of a workbook are
+  The 1,000,000 rows took 218 seconds on the clock. The shared strings of a workbook are
   held, so memory grows with them up to `maxHeldBytes`. The peak of the last line includes
   making the workbook.
 
