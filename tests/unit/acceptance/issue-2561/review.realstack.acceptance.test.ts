@@ -734,6 +734,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_first_position: 1,
         p_rows: [2],
         p_upload_id: randomUUID(),
+        p_read_revision: 1,
         p_profile_id: "staff-import",
         p_profile_version: "2",
         p_from_byte: 0,

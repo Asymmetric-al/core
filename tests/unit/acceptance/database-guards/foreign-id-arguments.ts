@@ -216,6 +216,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "archive_pdf_template.template_id": "public.pdf_templates",
     "worker_records.assignment_id": "public.missionaries",
     "admit_donor_avatar_finalize.asset_id": "donor photo",
+    "read_data_import_header.import_id": "import with a read file",
+    "read_data_import_header.upload_id": "read import file",
     "admit_own_media_finalize.asset_id": "missionary photo",
     "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
     "confirm_bank_evidence.replaces_observation_id":

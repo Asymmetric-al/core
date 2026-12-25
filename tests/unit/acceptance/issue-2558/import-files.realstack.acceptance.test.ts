@@ -1418,6 +1418,9 @@ describe.skipIf(!ADMIN_URL)("#2558 two at the same moment", () => {
   });
 
   afterEach(async () => {
+    await first.query("rollback");
+    await second.query("rollback");
+
     for (const world of worlds.splice(0)) {
       await removeWorld(db, world);
     }
