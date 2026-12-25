@@ -120,4 +120,41 @@ describe("Labels report", () => {
 
     expect(chart.textContent).toBe("No activity in this range");
   });
+
+  it.each([
+    [
+      "shows no window notice for a whole answer",
+      { truncated: false, limit: 2000 },
+      0,
+    ],
+    ["shows no window notice for an older server's answer", {}, 0],
+    [
+      "says the figures cover only the window the server cut",
+      { truncated: true, limit: 2000 },
+      1,
+    ],
+  ])("%s", async (_, window, notices) => {
+    const { client, wrapper, fetchSupport } = supportQueries();
+
+    for (const key of [keys.teams, keys.labels, keys.businessHours]) {
+      client.setQueryData(key, []);
+    }
+
+    fetchSupport.mockResolvedValueOnce(
+      Response.json({ conversations: [], messages: [], ...window }),
+    );
+    render(
+      <NuqsTestingAdapter>
+        <LabelsReport />
+      </NuqsTestingAdapter>,
+      { wrapper },
+    );
+    await screen.findByRole("heading", { name: "Conversations per label" });
+
+    expect(
+      screen.queryAllByText(
+        "This report counts only the 2,000 most recently updated conversations",
+      ),
+    ).toHaveLength(notices);
+  });
 });

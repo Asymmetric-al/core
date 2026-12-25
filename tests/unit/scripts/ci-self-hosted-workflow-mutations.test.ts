@@ -419,6 +419,7 @@ const ciGateRun = (jobs: WorkflowJobs, overrides: Record<string, string>) =>
       build: "success",
       "affected-tests": "success",
       "affected-database": "success",
+      "affected-cms": "success",
       "test-unit": "success",
       "acceptance-tests": "success",
       ...overrides,
@@ -1437,6 +1438,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       typecheck: "success",
       affected: "skipped",
       database: "success",
+      cms: "success",
       unit: "success",
       build: "success",
       acceptance: "success",
@@ -3239,6 +3241,7 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
         typecheck: "success",
         affected: "skipped",
         database: "success",
+        cms: "success",
         unit: "success",
         build: "success",
         acceptance: "success",
@@ -4135,6 +4138,7 @@ describe.each(PROGRAM_SHARDS)(
 describe("AL-2671: a fork-reachable job holds the workflow token only as the pinned service pull credentials", () => {
   const PASSWORD = `          password: \${{ github.token }}\n`;
   const USERNAME = `          username: \${{ github.actor }}\n`;
+  const SERVICE_JOB_COUNT = MIGRATION_JOBS.length + 4;
 
   const SECRET_FINDING =
     "job-level keys reference secrets in a fork-reachable job";
@@ -4159,7 +4163,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           PASSWORD,
           `          password: \${{ secrets.GHCR_TOKEN }}\n`,
-          MIGRATION_JOBS.length + 3,
+          SERVICE_JOB_COUNT,
         ),
     ],
     [
@@ -4169,7 +4173,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           USERNAME,
           `          username: \${{ secrets.GHCR_USER }}\n`,
-          MIGRATION_JOBS.length + 3,
+          SERVICE_JOB_COUNT,
         ),
     ],
     [
@@ -4179,7 +4183,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           PASSWORD,
           `${PASSWORD}          registry: \${{ github.token }}\n`,
-          MIGRATION_JOBS.length + 3,
+          SERVICE_JOB_COUNT,
         ),
     ],
     [
@@ -4189,7 +4193,7 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
           text,
           "          POSTGRES_DB: asymmetrical_test\n",
           `          POSTGRES_DB: asymmetrical_test\n          GHCR_TOKEN: \${{ github.token }}\n`,
-          MIGRATION_JOBS.length + 3,
+          SERVICE_JOB_COUNT,
         ),
     ],
   ])("rejects %s", (_, edit) => {

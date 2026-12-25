@@ -44,7 +44,7 @@ function renderRule(element: ReactElement) {
   client.setQueryData(keys.agents, []);
   client.setQueryData(keys.teams, []);
   client.setQueryData(keys.macros, []);
-  client.setQueryData(keys.conversations, []);
+  client.setQueryData(keys.conversations, { conversations: [] });
   render(element, { wrapper });
 
   return fetchSupport;

@@ -9,7 +9,6 @@ import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
@@ -49,8 +48,7 @@ async function ClaimState() {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
-          Sign in to the account you want your giving history on, then ask for
-          the link here.
+          Sign in with the email address you used to give.
         </p>
         <div>
           <Link
@@ -68,8 +66,9 @@ async function ClaimState() {
     return (
       <div className="flex flex-col items-start gap-4">
         <p className="text-sm text-muted-foreground">
-          Open this page from your organization’s website: follow its Donor
-          Portal link, then come back here.
+          Open this page from your organization’s website. At the bottom of the
+          site, select Donor Portal under Giving. If you can’t find it, ask the
+          organization for its portal link.
         </p>
         <SwitchAccountButton />
       </div>
@@ -141,11 +140,6 @@ export default function AccountClaimPage() {
               Add your giving history
             </h1>
           </CardTitle>
-          <CardDescription>
-            If this organization keeps a record of your gifts under your
-            account’s email address, we’ll email you a link that adds it to your
-            account.
-          </CardDescription>
         </CardHeader>
         <CardContent>
           <Suspense fallback={<ClaimStateSkeleton />}>

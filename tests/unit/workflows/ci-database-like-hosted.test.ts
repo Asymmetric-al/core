@@ -41,8 +41,8 @@ const postgresServices = readdirSync(".github/workflows")
   });
 
 describe("FR-26: every Postgres CI starts for migrations and tests sorts and folds text like hosted (ICU en-US, en_US.UTF-8)", () => {
-  it("initializes each of the fourteen workflow services with the hosted locale, so every database on it, template0 included, is ICU en-US", () => {
-    expect(postgresServices.map(({ at }) => at)).toHaveLength(14);
+  it("initializes each of the sixteen workflow services with the hosted locale, so every database on it, template0 included, is ICU en-US", () => {
+    expect(postgresServices.map(({ at }) => at)).toHaveLength(16);
     expect(
       postgresServices
         .filter(({ initdb }) => initdb !== HOSTED_LIKE_INITDB_ARGS)

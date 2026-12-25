@@ -1,7 +1,8 @@
 import { getAuthContext, requireAuth } from "@asym/auth/context";
+import { endedByTimeLimit } from "@asym/auth/staff-session";
 
 import { toErrorResponse } from "../shared/http-errors";
-import { answerEndedStaffSession, readStaffSessionOf } from "./activity";
+import { answerReachedTimeLimit, readStaffSessionOf } from "./activity";
 import { noStoreJson } from "./sign-in-answers";
 
 const unavailable = () => noStoreJson({ code: "SESSION_UNAVAILABLE" }, 503);
@@ -20,18 +21,18 @@ export async function GET(request: Request) {
     }
 
     if (context.assignmentDenial === "session_ended") {
-      return await answerEndedStaffSession(request);
+      return await answerReachedTimeLimit(request);
     }
 
     if (context.scopeRefused) {
-      const { state } = await readStaffSessionOf(request);
+      const staffSession = await readStaffSessionOf(request);
 
-      if (state === "unavailable") {
+      if (staffSession.state === "unavailable") {
         return unavailable();
       }
 
-      if (state === "expired") {
-        return await answerEndedStaffSession(request);
+      if (endedByTimeLimit(staffSession)) {
+        return await answerReachedTimeLimit(request);
       }
     }
 

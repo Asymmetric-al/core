@@ -509,4 +509,68 @@ describe("Care profile page", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByDisplayValue("Words about b")).toBeNull();
   });
+
+  it("keeps each details label on one line and moves a long value below it instead", async () => {
+    await renderProfile();
+
+    const details = screen.getByRole("region", { name: "Details" });
+
+    for (const label of ["Contact schedule", "Local time", "Last contact"]) {
+      const term = within(details).getByText(label);
+      expect(term.tagName).toBe("DT");
+      expect(term.className).toContain("shrink-0");
+      expect(term.className).toContain("whitespace-nowrap");
+      expect(term.parentElement?.className).toContain("flex-wrap");
+      expect(term.nextElementSibling?.className).toContain("ml-auto");
+    }
+  });
+
+  it("keeps numbers with their units and the working-hours phrase together", async () => {
+    const NBSP = "\u00A0";
+
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-12-21T19:00:00Z"),
+    });
+
+    try {
+      await renderProfile({
+        ...detail,
+        requirements: [
+          {
+            id: "r1",
+            personnelId: PERSON.id,
+            activityType: "In-Person Visit",
+            intervalDays: 90,
+          },
+        ],
+      });
+
+      const details = screen.getByRole("region", { name: "Details" });
+      expect(details.textContent).toContain(`every 90${NBSP}days`);
+      expect(details.textContent).toContain(
+        `outside${NBSP}working${NBSP}hours`,
+      );
+
+      const healthSignals = screen.getByRole("region", {
+        name: "Health signals",
+      });
+
+      expect(healthSignals.textContent).toContain(
+        `scores out${NBSP}of${NBSP}100.`,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the default check-in interval with its unit", async () => {
+    const NBSP = "\u00A0";
+    await renderProfile();
+
+    const details = screen.getByRole("region", { name: "Details" });
+    expect(details.textContent).toContain(
+      `Check-in every 30${NBSP}days (default)`,
+    );
+  });
 });

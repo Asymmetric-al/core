@@ -9,8 +9,7 @@ type Asked = "idle" | "sending" | "received" | "refused";
 
 const ANSWERS: Record<Exclude<Asked, "idle">, string> = {
   sending: "Sending your request…",
-  received:
-    "Request received. If this address has giving history here, we’ve sent it a link. It works for one hour, signed in to this account.",
+  received: "Request received. Check your inbox and spam folder.",
   refused:
     "We couldn’t take your request. Reload this page and try again in a few minutes.",
 };
@@ -37,8 +36,9 @@ export function ClaimRequest() {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
-        The link goes to your account’s email address. It works once, in this
-        browser, while you’re signed in to this account.
+        If this organization has gifts on file for your account’s email address,
+        we’ll send a one-time link there. Open it in this browser within one
+        hour while signed in to this account.
       </p>
       <div>
         <Button

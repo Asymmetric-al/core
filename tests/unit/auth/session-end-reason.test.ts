@@ -84,6 +84,8 @@ const gate = createAuthMiddleware({
   webStudio: { readCookie: async () => ({ kind: "absent" }) },
 });
 
+const LIMIT_REACHED = { state: "expired", reason: "time_limit" };
+
 let staffSession = "expired";
 let signOutStatus = 204;
 let endedAtProvider: string[] | null = null;
@@ -127,7 +129,9 @@ beforeEach(() => {
       }
 
       if (url.includes("/rest/v1/rpc/check_staff_session")) {
-        return Response.json({ state: staffSession });
+        return Response.json(
+          staffSession === "expired" ? LIMIT_REACHED : { state: staffSession },
+        );
       }
 
       throw new Error(`Unexpected request: ${url}`);

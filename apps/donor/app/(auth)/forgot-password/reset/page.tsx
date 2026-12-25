@@ -7,7 +7,7 @@ import { hostLeafMetadata } from "@/lib/core-metadata";
 
 export async function generateMetadata(): Promise<Metadata> {
   return await hostLeafMetadata({
-    title: "Choose a new password",
+    title: "Reset your password",
     description: "Finish resetting your donor portal password.",
   });
 }
