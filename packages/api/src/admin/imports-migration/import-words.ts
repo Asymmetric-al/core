@@ -66,6 +66,9 @@ export const GROUP_WORDS: Readonly<Record<ReviewGroup, string>> = {
   held: "Held for review",
 };
 
+export const HELD_ROW_WORDS =
+  "Held for review: someone who can see the matching records will review these rows. Nothing has changed for them.";
+
 export const REASON_WORDS: Readonly<
   Record<MatchReason, { readonly happened: string; readonly nextStep: string }>
 > = {

@@ -24,6 +24,7 @@ export const RECORDS = [
   "plan_revisions",
   "staged_rows",
   "plan_decisions",
+  "held_rows",
   "row_outcomes",
 ].map((name) => `public.imports_migration_${name}`);
 
@@ -186,6 +187,17 @@ export async function addBatch(
   return id;
 }
 
+const holdsSchema = z.array(
+  z.object({
+    plan_revision: z.number(),
+    row_number: z.number(),
+    record_id: z.string(),
+    record_revision: z.string(),
+    state: z.string(),
+    prepared_by: z.string(),
+  }),
+);
+
 const outcomesSchema = z.array(
   z.object({
     row_number: z.number(),
@@ -236,11 +248,12 @@ export async function realWorld(
     [[...staff.values()].map(({ user }) => user)],
   );
 
+  const profileSchema = z.array(
+    z.object({ user_id: z.string(), id: z.string() }),
+  );
+
   const people = new Map(
-    z
-      .array(z.object({ user_id: z.string(), id: z.string() }))
-      .parse(profiles)
-      .map(({ user_id: user, id }) => [user, id]),
+    profileSchema.parse(profiles).map(({ user_id: user, id }) => [user, id]),
   );
 
   const rpc = async (caller: Caller, name: string, args: Arguments) => {
@@ -293,6 +306,30 @@ export async function realWorld(
     assignmentOf: (tenant) => assignmentOf(staffOf(tenant)),
     addColleague: async (tenant) =>
       assignmentOf(await addMember(db, tenant, { admin: true })),
+    replaceStaff: async (tenant) => {
+      const member = await addMember(db, tenant, { admin: true });
+
+      const { rows } = await db.query(
+        "select user_id, id from public.profiles where user_id = $1",
+        [member.user],
+      );
+
+      for (const { user_id: user, id } of profileSchema.parse(rows)) {
+        people.set(user, id);
+      }
+
+      staff.set(tenant, member);
+    },
+    heldRows: async (importId) => {
+      const { rows } = await db.query(
+        `select plan_revision, row_number, record_id, record_revision, state, prepared_by
+           from public.imports_migration_held_rows
+          where import_id = $1 order by plan_revision, row_number`,
+        [importId],
+      );
+
+      return holdsSchema.parse(rows);
+    },
     trail: async () => {
       const { rows } = await db.query(
         `select tenant_id, target, revision, was_on, is_on, operator_id, monitor_id, checked_gates

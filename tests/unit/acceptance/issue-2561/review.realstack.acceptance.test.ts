@@ -788,7 +788,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         const said = JSON.stringify(answer);
 
         for (const fact of [
-          ...[7, 8, 9, 10, 11].map((row) =>
+          ...[7, 8, 9, 10, 11, 13].map((row) =>
             recordIdOf(personName(KIND_NAMES[row - 2] ?? "Fresh", row)),
           ),
           "shared_mailbox",
