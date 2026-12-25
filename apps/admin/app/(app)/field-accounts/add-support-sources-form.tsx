@@ -251,19 +251,21 @@ export function AddSupportSourcesForm({
         Add to {label}
       </h4>
       <SaveProblem failure={error} />
-      <Field className="sm:max-w-sm">
-        <FieldLabel htmlFor={`${id}-search`}>
-          Find a missionary or fund
-        </FieldLabel>
-        <Input
-          id={`${id}-search`}
-          type="search"
-          autoComplete="off"
-          maxLength={200}
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-        />
-      </Field>
+      <div className="sm:max-w-sm">
+        <Field>
+          <FieldLabel htmlFor={`${id}-search`}>
+            Find a missionary or fund
+          </FieldLabel>
+          <Input
+            id={`${id}-search`}
+            type="search"
+            autoComplete="off"
+            maxLength={200}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </Field>
+      </div>
       <SourcesReading
         reading={reading}
         none={

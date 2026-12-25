@@ -15,7 +15,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@asym/ui/components/shadcn/collapsible";
-import { ChevronDown, Plus } from "lucide-react";
+import { ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { AddSupportSourcesForm } from "./add-support-sources-form";
@@ -58,11 +58,15 @@ function StopCounting({
         }
       }}
     >
-      <AlertDialogContent className="wrap-anywhere">
+      <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Stop counting {name} here?</AlertDialogTitle>
+          <AlertDialogTitle>
+            <span className="wrap-anywhere">Stop counting {name} here?</span>
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            {`Gifts from now on won’t count for any support assignment. Earlier gifts still count for ${label}. ${NOT_COUNTED_YET}`}
+            <span className="wrap-anywhere">
+              {`Gifts from now on won’t count for any support assignment. Earlier gifts still count for ${label}. ${NOT_COUNTED_YET}`}
+            </span>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <SaveProblem failure={error} />
@@ -203,17 +207,22 @@ export function SupportSources({
   assignment: SupportAssignment;
   canChange: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+
   return (
-    <Collapsible className="min-w-0 basis-full">
-      <CollapsibleTrigger
-        render={<Button variant="outline" size="sm" className="group" />}
-      >
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="min-w-0 basis-full"
+    >
+      <CollapsibleTrigger render={<Button variant="outline" size="sm" />}>
         Gifts that count here
         <span className="sr-only">, {assignment.label}</span>
-        <ChevronDown
-          aria-hidden="true"
-          className="group-data-panel-open:rotate-180"
-        />
+        {open ? (
+          <ChevronUp aria-hidden="true" />
+        ) : (
+          <ChevronDown aria-hidden="true" />
+        )}
       </CollapsibleTrigger>
       <CollapsibleContent>
         <CountedHere assignment={assignment} canChange={canChange} />
