@@ -304,7 +304,7 @@ test("R04: follow-ups require the loaded populated fixture, disclosure and actua
       "Follow-ups raised by Mission Control. Open the linked record to resolve the underlying issue. Team to-dos are no longer available here.",
     ),
     text(
-      "Showing up to 100 most recently seen open follow-ups. Counts below cover this list; older items may not be shown. Retired issues are excluded.",
+      "Counts below cover the follow-ups listed here. Retired issues are excluded.",
     ),
     text(
       "Receipt email bounced for Priscilla Adeyemi ($75.00, Okafor Family Support).",

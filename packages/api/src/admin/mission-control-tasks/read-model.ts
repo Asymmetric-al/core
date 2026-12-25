@@ -216,15 +216,19 @@ export function mapGiftUnderReview(
 export function mergeGiftsUnderReview(
   items: readonly NeedsAttentionItem[],
   gifts: readonly NeedsAttentionItem[],
-): NeedsAttentionItem[] {
+) {
   const named = new Set(items.map((item) => item.contributionId));
 
   const waiting = gifts.filter((gift) => !named.has(gift.contributionId));
   const placesLeft = Math.max(0, NEEDS_ATTENTION_LIMIT - items.length);
 
-  return [...items, ...waiting.slice(0, placesLeft)].sort(
-    (left, right) => Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt),
-  );
+  return {
+    items: [...items, ...waiting.slice(0, placesLeft)].sort(
+      (left, right) =>
+        Date.parse(right.lastSeenAt) - Date.parse(left.lastSeenAt),
+    ),
+    hasMore: waiting.length > placesLeft,
+  };
 }
 
 export function buildNeedsAttentionGroups(

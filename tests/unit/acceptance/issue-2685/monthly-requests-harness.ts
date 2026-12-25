@@ -34,7 +34,17 @@ export const NOT_PERFORMED = {
   errorCode: "setup_unavailable",
 } as const;
 
-export async function readAttention(db: Client, who: Staff) {
+function orderAndLimit(asked: URLSearchParams) {
+  const order = asked.get("order") ?? "";
+  const limit = Number(asked.get("limit"));
+
+  expect(order).toMatch(/^[a-z_]+\.(asc|desc)(,[a-z_]+\.(asc|desc))*$/);
+  expect(limit).toBeGreaterThan(0);
+
+  return `ORDER BY ${order.replaceAll(".", " ")} LIMIT ${limit}`;
+}
+
+export async function listAttention(db: Client, who: Staff) {
   const sessionClient = createClient<Database>("http://127.0.0.1", "fixture", {
     accessToken: async () => null,
     global: {
@@ -54,7 +64,8 @@ export async function readAttention(db: Client, who: Staff) {
           `SELECT id, task_id, issue_type, urgency, status, summary, dedupe_key,
                     first_seen_at::text, last_seen_at::text, details
                FROM public.mission_control_attention_items
-              WHERE tenant_id=$1 AND status='open'`,
+              WHERE tenant_id=$1 AND status='open'
+              ${orderAndLimit(asked.searchParams)}`,
           [who.tenant],
         );
 
@@ -65,12 +76,14 @@ export async function readAttention(db: Client, who: Staff) {
     },
   });
 
-  return (
-    await listContributionNeedsAttention({
-      sessionClient,
-      tenantId: who.tenant,
-    })
-  ).items;
+  return await listContributionNeedsAttention({
+    sessionClient,
+    tenantId: who.tenant,
+  });
+}
+
+export async function readAttention(db: Client, who: Staff) {
+  return (await listAttention(db, who)).items;
 }
 
 export async function donorStops(db: Client, gift: Gift, revision = 1) {
