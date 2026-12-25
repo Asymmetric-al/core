@@ -73,7 +73,10 @@ export type FileDropZoneWords = {
   remove: string;
   chosen: (fileName: string) => string;
   removed: (fileName: string) => string;
-  refused: (refusals: readonly FileRefusal[]) => string;
+  refused: (
+    refusals: readonly FileRefusal[],
+    isAnotherTaken: boolean,
+  ) => string;
 };
 
 type TransferStatus = {
@@ -87,7 +90,7 @@ type Attempt = {
   file: File;
   progress: FileTransferProgress;
   controller: AbortController;
-  disconnected: boolean;
+  disconnected: string | null;
 };
 
 const STATUS_ICONS = {
@@ -143,7 +146,7 @@ function useFileTransfer(
       file,
       progress: from,
       controller: new AbortController(),
-      disconnected: false,
+      disconnected: null,
     };
 
     const isCurrent = () =>
@@ -171,18 +174,23 @@ function useFileTransfer(
           running.progress = progress;
           show("moving", words.moving(progress));
 
-          if (running.disconnected) {
-            running.disconnected = false;
+          if (running.disconnected !== null) {
+            running.disconnected = null;
             announce(words.reconnected(progress));
           }
         },
         onConnectionLost: () => {
-          if (!isCurrent() || running.disconnected) {
+          if (!isCurrent()) {
             return;
           }
 
-          running.disconnected = true;
           const text = words.disconnected(running.progress);
+
+          if (running.disconnected === text) {
+            return;
+          }
+
+          running.disconnected = text;
           show("disconnected", text);
           announce(text);
         },
@@ -331,6 +339,7 @@ export function FileDropZone({
   const announce = useStatusAnnouncer();
   const { status, start, resume, stop } = useFileTransfer(transfer, announce);
   const [file, setFile] = useState<File | null>(null);
+  const isTaken = useRef(false);
   const [refusal, setRefusal] = useState({ turn: 0, text: "" });
 
   const changeFile = (next: File | null) => {
@@ -362,6 +371,10 @@ export function FileDropZone({
       name={name}
       announcement={() => null}
       onValueChange={([next]) => {
+        isTaken.current = next !== undefined;
+        queueMicrotask(() => {
+          isTaken.current = false;
+        });
         changeFile(next ?? null);
       }}
       onReject={(rejected) => {
@@ -371,6 +384,7 @@ export function FileDropZone({
             fileSize: refused.size,
             reasons,
           })),
+          isTaken.current,
         );
 
         setRefusal(({ turn }) => ({ turn: turn + 1, text }));

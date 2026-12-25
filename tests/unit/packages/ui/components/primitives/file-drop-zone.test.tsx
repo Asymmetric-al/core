@@ -458,6 +458,42 @@ describe("FileDropZone sending a file through its port", () => {
     expect(spoken).toEqual(["people.csv picked", "Line dropped at 0 of 10"]);
   });
 
+  it("says and shows another reason for the break as soon as it is another one", async () => {
+    const { port, attempt } = controlledPort();
+    let reason = "Server busy";
+    mount({
+      transfer: {
+        port,
+        words: { ...TRANSFER_WORDS, disconnected: () => reason },
+      },
+    });
+    await pick(closedFile("people.csv"));
+    await act(async () => {
+      attempt(0).onConnectionLost();
+    });
+    await pass(5000);
+    reason = "No network";
+    await act(async () => {
+      attempt(0).onConnectionLost();
+      attempt(0).onConnectionLost();
+    });
+    await pass(5000);
+
+    expect(screen.getAllByText("No network")).not.toEqual([]);
+    expect(screen.queryByText("Server busy")).toBeNull();
+    expect(spoken).toEqual(["people.csv picked", "Server busy", "No network"]);
+  });
+
+  it("tells the words of a refusal whether another file was taken with it", async () => {
+    const refused = vi.fn(() => "Refused");
+    mount({ words: { ...WORDS, refused } });
+    const photo = closedFile("photo.png", "image/png");
+    await drop(photo, closedFile("people.csv"));
+    expect(refused).toHaveBeenLastCalledWith(expect.any(Array), true);
+    await drop(photo);
+    expect(refused).toHaveBeenLastCalledWith(expect.any(Array), false);
+  });
+
   it("keeps the file and its progress after a failure, and goes on with the same file when asked", async () => {
     const { port, attempts, attempt } = controlledPort();
     mount(sending(port));
