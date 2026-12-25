@@ -690,6 +690,19 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
         await ended(low.id, "explained");
       }));
 
+    it("doesn't touch an ended total that never needed the failed refund", () =>
+      inTx(db, async () => {
+        const f = await charged();
+        const other = reference("re");
+        await refund(f, reference("re"), "succeeded", 1);
+        await refund(f, other, "pending", 1, { amount: 1000 });
+        const { id } = await total(f, 4000, 3);
+        await ended(id, "explained");
+        const before = await kit.event(id);
+        await refund(f, other, "failed", 2, { amount: 1000 });
+        await expect(kit.event(id)).resolves.toEqual(before);
+      }));
+
     it("leaves a total settled that was told before the failure", () =>
       inTx(db, async () => {
         const { f, id, sent } = await hidden(true);
