@@ -1424,7 +1424,7 @@ describe.skipIf(!ADMIN_URL)(
           .replace(/^COMMIT;$/mu, "");
 
       const FILE = "20270357360000_al3702_reports.sql";
-      const SPLIT = "20270357364910_al2898_report_split.sql";
+      const SPLIT = "20270357364648_al2898_report_split.sql";
 
       await inTx(db, async () => {
         const functions = async () =>

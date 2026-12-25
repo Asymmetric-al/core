@@ -29,7 +29,7 @@
 -- SQLSTATE 42723 (duplicate_function) and changes nothing. Whether the file has
 -- committed:
 -- SELECT to_regprocedure('private.accounting_legal_entity_of(uuid,uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270357364910_al2898_report_split.sql.
+-- Down: rollback_20270357364648_al2898_report_split.sql.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

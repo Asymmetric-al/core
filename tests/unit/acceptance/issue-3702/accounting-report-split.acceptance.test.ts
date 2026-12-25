@@ -21,7 +21,7 @@ const bodiesOf = (file: string) =>
     ),
   ]);
 
-const SPLIT = bodiesOf("20270357364910_al2898_report_split.sql");
+const SPLIT = bodiesOf("20270357364648_al2898_report_split.sql");
 
 const REPORTS = bodiesOf("20270357360000_al3702_reports.sql");
 

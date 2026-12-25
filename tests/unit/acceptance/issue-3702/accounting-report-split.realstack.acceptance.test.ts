@@ -35,7 +35,7 @@ import {
 import { callReports } from "./accounting-reports-harness";
 import { addDonor, postGift } from "./native-books-harness";
 
-const FILE = "20270357364910_al2898_report_split.sql";
+const FILE = "20270357364648_al2898_report_split.sql";
 
 const migration = (name: string) =>
   readFileSync(
