@@ -294,7 +294,7 @@ export async function planInParts(
       : stagedColumns(summary, inputs.mapping, mapped, findings.found);
 
   if (staged === "refused" || staged === "doubtful") {
-    return { ok: false, code: "columns_protected" };
+    return { ok: false, code: "columns_unresolved", isProtected: true };
   }
 
   if (!(staged instanceof Object)) {

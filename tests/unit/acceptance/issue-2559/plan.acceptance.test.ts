@@ -119,7 +119,12 @@ const problemsIn = (rows: readonly ImportPlanRow[]) =>
   rows.map(({ problems }) => problems.map(({ code }) => code));
 
 const WAITS = { ok: false, code: "columns_unresolved" };
-const PROTECTED = { ok: false, code: "columns_protected" };
+
+const PROTECTED = {
+  ok: false,
+  code: "columns_unresolved",
+  isProtected: true,
+};
 
 describe("cells stay the text of the file", () => {
   it("plans IDs, long numbers, ZIP+4 codes and phone numbers unchanged", async () => {

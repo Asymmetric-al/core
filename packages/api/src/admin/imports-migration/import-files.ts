@@ -20,7 +20,6 @@ import {
   readTextInParts,
 } from "@asym/lib/import/text";
 import type {
-  ImportProtectedColumns,
   ImportStagedPlanReview,
   ImportTextErrorCode,
   ImportTextOptions,
@@ -48,13 +47,10 @@ const READER_CODES = {
   cell_exceeded: "file_over_limits",
   columns_exceeded: "file_over_limits",
   columns_unresolved: "columns_not_confirmed",
-  columns_protected: "files_read_in_another_way",
   review_stale: "changed_elsewhere",
-} as const satisfies Readonly<
-  Record<ImportProtectedColumns["code"] | ImportTextErrorCode, OutcomeCode>
->;
+} as const satisfies Readonly<Record<ImportTextErrorCode, OutcomeCode>>;
 
-export const readerRefusal = (code: keyof typeof READER_CODES): Refused =>
+export const readerRefusal = (code: ImportTextErrorCode): Refused =>
   refuse(READER_CODES[code]);
 
 const targetFields = (fields: readonly PeopleField[]) =>

@@ -316,7 +316,12 @@ async function stageFile(
   );
 
   if (!planned.ok) {
-    return { stopped: readerRefusal(planned.code).code };
+    return {
+      stopped:
+        "isProtected" in planned
+          ? "files_read_in_another_way"
+          : readerRefusal(planned.code).code,
+    };
   }
 
   const { plan, rows } = planned.value;

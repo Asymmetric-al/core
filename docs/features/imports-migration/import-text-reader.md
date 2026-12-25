@@ -234,7 +234,7 @@ Hide values. Owners of a later step that changes a cell (#2567): check a changed
 cell again, although its column has a reason.
 
 A matched column that is refused or doubtful when the file is planned gives
-`columns_protected`: the rules changed after the columns were confirmed. The person
+`columns_unresolved` with `isProtected`: the rules changed after the columns were confirmed. The person
 chooses the row of names again.
 
 **Rows of a file with a protected column.** A refused column, or a doubtful one without a

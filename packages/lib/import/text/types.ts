@@ -200,9 +200,9 @@ export interface ImportStagedPlan extends ImportPlanInputs {
   readonly rowCount: number;
 }
 
-export interface ImportProtectedColumns {
-  readonly ok: false;
-  readonly code: "columns_protected";
+export interface ImportProtectedColumns extends ImportTextFailure {
+  readonly code: "columns_unresolved";
+  readonly isProtected: true;
 }
 
 export interface ImportPlanInParts {

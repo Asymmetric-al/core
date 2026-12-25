@@ -299,17 +299,14 @@ describe("rule 1: a column that the headings around it refuse", () => {
         refused: { happened, nextStep },
       });
       expect(mapping.columns[column - 1]?.doubt).toBeUndefined();
-      expect(mapping.columns.filter(({ refused }) => refused)).toHaveLength(
-        content.includes("Routing") ? 2 : 1,
-      );
+      expect(mapping.columns.filter(({ refused }) => refused)).toHaveLength(1);
       expect(JSON.stringify([cells.sentColumns, mapping])).not.toMatch(
         /hidden|12345678/u,
       );
 
-      for (const rules of [
-        {},
-        { override: { reason: REASON } },
-      ] satisfies Rules[]) {
+      const attempts: readonly Rules[] = [{}, { override: { reason: REASON } }];
+
+      for (const rules of attempts) {
         await expect(
           confirmWith(world, record, [
             ...matchedWith(
