@@ -47,6 +47,10 @@ import {
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const REPORTS = T("sweep_class_reports");
 
+const holdSchema = z.object({
+  data: z.object({ hold: z.object({ id: z.string() }) }),
+});
+
 describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   const other = new pg.Client({ connectionString: ADMIN_URL });
@@ -402,6 +406,39 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
       await expect(logOf(db, id)).resolves.toEqual([]);
     });
   });
+
+  it.each(["placed", "released"])(
+    "lets no hold be %s by a person whose assignment ends at that moment",
+    async (change) => {
+      const world = await setup();
+      const member = world.staffOf(world.A);
+      await db.query("begin");
+      const placed = await placeAs(db, world);
+      await db.query("commit");
+
+      await other.query("begin");
+      await other.query(
+        "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
+        [member.assignment],
+      );
+      await db.query("begin");
+
+      const changing =
+        change === "placed"
+          ? placeAs(db, world)
+          : callAs(db, member, "release_import_legal_hold", {
+              p_tenant_id: world.A,
+              p_operation_id: randomUUID(),
+              p_hold_id: holdSchema.parse(placed).data.hold.id,
+              p_reason: "matter_ended",
+            });
+
+      await expect(waits(changing)).resolves.toBe("waits");
+      await other.query("commit");
+      await expect(changing).resolves.toMatchObject({ code: "42501" });
+      await db.query("commit");
+    },
+  );
 
   it("lets the first importer claim no purge while a Legal hold is being placed", async () => {
     const world = await setup();
