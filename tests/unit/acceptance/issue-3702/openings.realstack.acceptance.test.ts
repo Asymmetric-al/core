@@ -530,7 +530,7 @@ describe.skipIf(!ADMIN_URL)(
       it.each([
         ["accounting_gift_disputes", "$1, $2"],
         ["accounting_gift_changes_since", "$1, $2, DATE '2026-01-01'"],
-        ["accounting_gift_changes_unfinished", "$1, $2, DATE '2026-01-01'"],
+        ["accounting_gift_changes_unfinished", "$1, $2"],
         ["accounting_gifts_left", "$1, $2, DATE '2026-01-01', NULL"],
       ])(
         "answers %s only for the organization that is entered",

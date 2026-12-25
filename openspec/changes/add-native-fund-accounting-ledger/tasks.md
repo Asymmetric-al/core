@@ -158,7 +158,9 @@ and 6.1.
       after the opening date that Giving posted before the opening was approved.
       Refuse an opening while the former books hold anything dated on or after its
       date. Prove that gift history imported after the opening gets no release and is
-      booked no second time.
+      booked no second time. Let a person settle a refund or dispute message that
+      Giving will never work off, with a reason and an audit row: until then an
+      opening waits for it, and nobody can end that wait by hand.
 - [ ] 6.3 Add manual and reversing entries, with a preview. Book a gift in kind once,
       by an entry that names it. Record a promise as a journal entry with a
       workpaper. Add the two entries that move a posted gift's amount: from its

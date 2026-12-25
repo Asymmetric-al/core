@@ -51,6 +51,7 @@ export const OPENING_FINDINGS = [
   "gift_repeated",
   "gift_amount_too_large",
   "gift_owed_too_much",
+  "gift_change_unfinished",
   "lines_missing",
   "fund_unbalanced",
   "closing_unbalanced",

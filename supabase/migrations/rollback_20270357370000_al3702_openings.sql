@@ -1423,7 +1423,7 @@ DROP FUNCTION private.native_package_attestation(TEXT);
 DROP FUNCTION private.native_books_path_refusal(UUID, UUID, BOOLEAN);
 DROP FUNCTION private.native_entry_request_within(JSONB, INTEGER);
 DROP FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[]);
-DROP FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID, DATE);
+DROP FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID);
 DROP FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE);
 DROP FUNCTION private.gift_change_happened_at(public.posted_gift_entries);
 DROP FUNCTION private.gift_refund_made_at(private.gift_refunds);

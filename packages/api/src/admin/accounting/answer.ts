@@ -357,7 +357,7 @@ export const BOOKS_REFUSED: Record<BooksRefusal, string> = {
   gifts_since_opening:
     "Asym holds gifts dated on or after the opening date. It can’t open these books until it can add those gifts to them.",
   gift_changes_unfinished:
-    "Asym knows of a refund or a dispute since the opening date that isn’t finished yet. Finish it first: open Contributions, and look under “Needs attention” for its payment review.",
+    "Asym knows of a refund or a dispute that it hasn’t finished recording. These books can open once it has.",
   gift_changes_since_opening:
     "A gift from before the opening date was refunded, disputed or changed on or after that date. Asym can’t open these books until it can add such changes to them.",
   second_person_needed:

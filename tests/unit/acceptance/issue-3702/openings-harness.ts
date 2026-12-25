@@ -465,6 +465,33 @@ export function givingKit(db: Client) {
     return { id: object.id, event: event.id, outcome };
   }
 
+  async function chargeRefunded(
+    side: Side,
+    { pi }: Pick<Stage, "pi">,
+    cents: number,
+    at: string,
+  ) {
+    const event = await storeEvent(db, side, {
+      type: "charge.refunded",
+      created: secondsAt(at),
+      payload: (base) => ({
+        ...base,
+        data: {
+          object: {
+            id: `ch_${randomUUID().replaceAll("-", "")}`,
+            object: "charge",
+            amount_refunded: cents,
+            currency: "usd",
+            livemode: false,
+            payment_intent: pi,
+          },
+        },
+      }),
+    });
+
+    return await workedOff("refund", event.id);
+  }
+
   const refund = (org: Side, { pi }: Pick<Stage, "pi">, told: Told) =>
     heard(org, "refund", pi, told);
 
@@ -494,7 +521,15 @@ export function givingKit(db: Client) {
     );
   }
 
-  return { ...kit, given, posted: postedAt, refund, dispute, refundByStaff };
+  return {
+    ...kit,
+    given,
+    posted: postedAt,
+    chargeRefunded,
+    refund,
+    dispute,
+    refundByStaff,
+  };
 }
 
 export const BANK = "1000";

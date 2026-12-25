@@ -66,6 +66,8 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
     "This is more than what was left of the gift in this fund before the opening.",
   gift_owed_too_much:
     "Together with another line, more is owed on this gift in this fund than was left of it before the opening.",
+  gift_change_unfinished:
+    "Asym hasn’t finished recording a refund or a dispute of this gift. Until it has, what is left of the gift isn’t certain, so this line can’t be complete.",
   lines_missing: "Add the balances.",
   fund_unbalanced: "Debits and credits must be equal within this fund.",
   closing_unbalanced:

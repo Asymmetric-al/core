@@ -305,7 +305,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("a refund or a dispute that isn't on a gift", () => {
       it.each([
-        ["pending", FIRST_MOMENT, CHANGED],
+        ["pending", FIRST_MOMENT, UNFINISHED],
         ["pending", LAST_MOMENT_BEFORE, APPLIED],
         ["succeeded", FIRST_MOMENT, CHANGED],
         ["succeeded", LAST_MOMENT_BEFORE, APPLIED],
@@ -490,7 +490,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it.each(["refund", "dispute"] as const)(
-        "waits for a %s that needs a person, until staff close its payment review",
+        "waits for a %s that Giving couldn't record, also when Giving closes its review",
         async (kind) => {
           await inTx(db, async () => {
             const { org, stage } = await withGift();
@@ -509,10 +509,80 @@ describe.skipIf(!ADMIN_URL)(
                 WHERE e.id = $1 AND t.id = (e.processing_outcome ->> 'task_id')::uuid`,
               [event],
             );
-            await expect(opening(org)).resolves.toMatchObject(APPLIED);
+            await expect(opening(org)).resolves.toEqual(UNFINISHED);
           });
         },
       );
+
+      it("doesn't wait for an old attempt that Asym gave up on", async () => {
+        await inTx(db, async () => {
+          const { org } = await ready();
+          const stage = await giving.given(org, GIVEN);
+          await started(org, stage.donation);
+          await expect(opening(org)).resolves.toEqual(UNFINISHED);
+          await role(db, "service_role");
+
+          const noted = await attempt(
+            db,
+            `select to_jsonb(public.note_contribution_refund_recovery(
+               a.tenant_id, a.id, a.updated_at, 'Nobody knows how it ended.', true)) r
+               from public.contribution_refund_attempts a where a.donation_id = $1`,
+            [stage.donation],
+          );
+
+          await role(db, null);
+          expect(noted.ok, noted.message).toBe(true);
+          await db.query("SAVEPOINT given_up");
+          await expect(opening(org)).resolves.toMatchObject(APPLIED);
+          await db.query("ROLLBACK TO SAVEPOINT given_up");
+          await giving.refund(org, stage, {
+            status: "succeeded",
+            cents: 3000,
+            at: FIRST_MOMENT,
+            worked: false,
+          });
+          await expect(opening(org)).resolves.toEqual(UNFINISHED);
+        });
+      });
+
+      it("finishes a message about the whole charge only once the refunds Asym recorded by then make up its total", async () => {
+        await inTx(db, async () => {
+          const { org, stage } = await withGift();
+          const succeeded = { status: "succeeded", at: FIRST_MOMENT };
+          await giving.refund(org, stage, { ...succeeded, cents: 3000 });
+          await expect(opening(org)).resolves.toMatchObject(CHANGED);
+
+          const charged = async (cents: number, at: string) => {
+            await expect(
+              giving.chargeRefunded(org, stage, cents, at),
+            ).resolves.toBe("waiting_for_evidence");
+          };
+
+          await db.query("SAVEPOINT uncharged");
+          await charged(3000, FIRST_MOMENT);
+          await expect(opening(org)).resolves.toMatchObject(CHANGED);
+          await giving.refund(org, stage, {
+            status: "succeeded",
+            cents: 2000,
+            at: LATER,
+          });
+          await charged(5000, LATER);
+          await expect(opening(org)).resolves.toMatchObject(CHANGED);
+          await db.query("ROLLBACK TO SAVEPOINT uncharged");
+          await charged(5000, FIRST_MOMENT);
+          await expect(opening(org)).resolves.toEqual(UNFINISHED);
+          await giving.refund(org, stage, {
+            status: "succeeded",
+            cents: 2000,
+            at: LATER,
+          });
+          await expect(opening(org)).resolves.toEqual(UNFINISHED);
+          await db.query("ROLLBACK TO SAVEPOINT uncharged");
+          await giving.refund(org, stage, { ...succeeded, cents: 2000 });
+          await charged(5000, FIRST_MOMENT);
+          await expect(opening(org)).resolves.toMatchObject(CHANGED);
+        });
+      });
 
       it("doesn't wait for an earlier message once Asym has recorded that refund", async () => {
         await inTx(db, async () => {
@@ -717,6 +787,41 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toEqual([]);
         });
       });
+
+      it.each([
+        ["refund", "succeeded", false],
+        ["refund", "pending", true],
+        ["dispute", "needs_response", false],
+      ] as const)(
+        "says that a %s that is %s isn't finished on a gift that a line names, whatever its day",
+        async (kind, status, worked) => {
+          await inTx(db, async () => {
+            const { org, stage, gift } = await withGift();
+            const { gift: other } = await giving.posted(org, GIVEN);
+
+            const naming = async (gift_id: string) =>
+              await findingsOf(db, org, [
+                carried(BANK, org.fund, 100),
+                carried(DUE, org.fund, -100, { gift_id }),
+              ]);
+
+            await expect(naming(gift)).resolves.toEqual([]);
+            await giving[kind](org, stage, {
+              status,
+              cents: 10_000,
+              at: LAST_MOMENT_BEFORE,
+              worked,
+            });
+            await expect(naming(gift)).resolves.toEqual([
+              { reason: "gift_change_unfinished", line: 2 },
+            ]);
+            await expect(naming(stage.donation)).resolves.toEqual([
+              { reason: "gift_change_unfinished", line: 2 },
+            ]);
+            await expect(naming(other)).resolves.toEqual([]);
+          });
+        },
+      );
 
       it("takes nothing off for a refund since the opening, and owes nothing on a gift that went back in full", async () => {
         await inTx(db, async () => {

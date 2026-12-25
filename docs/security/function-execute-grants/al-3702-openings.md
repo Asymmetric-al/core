@@ -3,7 +3,7 @@
 | Function                                                             | Security | EXECUTE grantees (exact)                |
 | -------------------------------------------------------------------- | -------- | --------------------------------------- |
 | `private.accounting_gift_changes_since(uuid, uuid, date)`            | DEFINER  | `postgres` (owner), `tenant_guard`      |
-| `private.accounting_gift_changes_unfinished(uuid, uuid, date)`       | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_gift_changes_unfinished(uuid, uuid)`             | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_gift_disputes(uuid, uuid)`                       | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_gifts_held(uuid, uuid, date, date)`              | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_gifts_left(uuid, uuid, date, uuid[])`            | DEFINER  | `postgres` (owner), `tenant_guard`      |
@@ -34,7 +34,7 @@ The last three are the file commands of the private file store for the kind `ope
 
 No request role reads `private.accounting_opening_files`, the service role included. Its rows never change and are never removed, for every role.
 
-`private.accounting_gifts_held` answers yes or no: whether the entered organization holds a gift for one Legal Entity in a range of dates. It and `private.accounting_earlier_activity`, which now asks it, never say which gift. `private.accounting_gift_changes_since` answers yes or no in the same way: whether a refund, a dispute or another change of a gift happened on or after a day. `private.accounting_gift_changes_unfinished` answers yes or no too: whether Core knows of a refund that staff started, or of a message about a refund or a dispute since that day, and has not finished it. All of these, and the two below, read the entered organization only and refuse another one.
+`private.accounting_gifts_held` answers yes or no: whether the entered organization holds a gift for one Legal Entity in a range of dates. It and `private.accounting_earlier_activity`, which now asks it, never say which gift. `private.accounting_gift_changes_since` answers yes or no in the same way: whether a refund, a dispute or another change of a gift happened on or after a day. `private.accounting_gift_changes_unfinished` lists the refunds and disputes that Core knows of and has not finished recording: the ID of the gift and a day, nothing else. All of these, and the two below, read the entered organization only and refuse another one.
 
 `private.accounting_gifts_left` gives what is left of earlier gifts by Fund, and `private.accounting_gift_disputes` the disputes on them: IDs, dates, states and amounts, no donor, no worker and nothing of a provider. `read_opening_package` shows a part of both. The reasons, references and labels a person writes leave the database only through `read_opening_package`; no audit row and no error holds them. A Fund that serves one worker comes back without its name.
 

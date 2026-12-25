@@ -1877,7 +1877,20 @@ describe("AL-3702: what the page says about an opening", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("says where staff finish a refund that Asym hasn't finished", async () => {
+  it("says at the line that a refund or dispute of its gift isn't finished", async () => {
+    keep({ lines: [{ ...BANK, giftId: GIFT }] });
+    world.review = {
+      findings: [finding("gift_change_unfinished", { line: 1 })],
+    };
+    const view = await opening();
+    expect(
+      view.getAllByText(
+        /Asym hasn’t finished recording a refund or a dispute of this gift/u,
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("says that the books wait for a refund that Asym hasn't finished recording", async () => {
     keep(COMPLETE, { attested: true });
     const now = booksNow();
     world.books = {
@@ -1887,9 +1900,11 @@ describe("AL-3702: what the page says about an opening", () => {
       })),
     };
     const view = await opening();
-    expect(view.getByText(/payment review/u).textContent).toBe(
-      BOOKS_REFUSED.gift_changes_unfinished,
-    );
+    expect(
+      view.getByText(
+        "Asym knows of a refund or a dispute that it hasn’t finished recording. These books can open once it has.",
+      ),
+    ).toBeTruthy();
   });
 
   it("puts what belongs to the whole opening first, and never leaves it out", async () => {
