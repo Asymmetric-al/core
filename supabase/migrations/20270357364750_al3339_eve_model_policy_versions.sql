@@ -23,7 +23,7 @@
 -- read-only check is true:
 --   SELECT pg_catalog.to_regprocedure('public.read_eve_model_policy_versions(uuid,integer,integer)') IS NOT NULL;
 --
--- Down: rollback_20270357369000_al3339_eve_model_policy_versions.sql.
+-- Down: rollback_20270357364750_al3339_eve_model_policy_versions.sql.
 
 BEGIN;
 

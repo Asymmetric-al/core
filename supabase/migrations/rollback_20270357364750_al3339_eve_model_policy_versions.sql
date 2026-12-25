@@ -1,4 +1,4 @@
--- Rollback of 20270357369000_al3339_eve_model_policy_versions.sql: drops the read of
+-- Rollback of 20270357364750_al3339_eve_model_policy_versions.sql: drops the read of
 -- Eve model-policy versions older than the catalog. It writes no row.
 --
 -- Roll the application back first. While a release that calls
