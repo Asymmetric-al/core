@@ -53,7 +53,7 @@ export interface MissionControlAutomationSummary {
   integrationHealthBacked: boolean;
 }
 
-export interface MissionControlAutomationsResponse {
+interface MissionControlAutomationsResponse {
   automationRules: MissionControlAutomationRuleDto[];
   summary: MissionControlAutomationSummary;
 }

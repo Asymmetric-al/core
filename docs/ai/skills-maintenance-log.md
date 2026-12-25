@@ -1,6 +1,21 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
+
+## Live skill tests in every T3 Code agent — 2026-12-25
+
+Ran `chart-integrity`, `impeccable` and `heydamir-unslop` in Claude Code,
+Codex, Cursor, Antigravity and OpenCode, and fixed the Core guidance they
+showed to be missing (AL-3800). Upstream text and pins are unchanged.
+
+- `impeccable`: what to do when a world is locked, when to stop, which engine
+  messages to ignore, and why agents never run plain `login` (it also installs
+  skills). It restores the limit on sending data out that the 4.13.20 refresh
+  dropped from the overlay.
+- `heydamir-unslop`: output goes to `.tmp/unslop/`.
+- `rechart`: points to `chart-integrity`, and its example has a value axis.
+- Routing: what to do when a user names an explicit-only skill in plain words,
+  and `rechart` with `chart-integrity` over Claude Code's `dataviz`.
 
 ## Unslop and Impeccable refresh — 2026-12-24
 
