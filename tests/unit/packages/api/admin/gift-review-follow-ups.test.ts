@@ -223,6 +223,7 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
         contributionId: "gift-a",
         donorId: null,
         destination: null,
+        answers: [],
         firstSeenAt: hour(1),
         lastSeenAt: hour(2),
       },
