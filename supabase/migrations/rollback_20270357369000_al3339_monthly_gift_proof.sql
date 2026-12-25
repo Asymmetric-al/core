@@ -7,7 +7,17 @@
 -- purpose auth_monthly_gift_proof may exist; every other record passes them as before. A gift
 -- already proven stays proven. Links already sent stay in public.protected_action_links; the
 -- older application has no page for their kind and refuses them, and they end within 30
--- minutes. 20270357369000 can run again after this file.
+-- minutes.
+--
+-- Locks, in this order, until COMMIT: ACCESS EXCLUSIVE on tenant_guard.mail_gateway_anchors,
+-- which live mail reads, then on private.recurring_proofs. Dropping that table removes its
+-- foreign keys, so it also takes ACCESS EXCLUSIVE on public.tenants, auth.users and
+-- public.recurring_groups: every sign-in and every request waits until this file commits.
+-- Nothing is scanned. Run it in a quiet period. Each wait ends after five seconds (55P03), and
+-- a deadlock (40P01) also changes nothing: run the file again.
+--
+-- 20270357369000 can run again after this file. It adds the three wider checks again as NOT
+-- VALID, so run 20270357369100 again after it.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

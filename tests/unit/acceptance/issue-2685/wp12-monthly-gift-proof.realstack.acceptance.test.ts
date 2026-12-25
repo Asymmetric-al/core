@@ -71,6 +71,8 @@ describe.skipIf(!ADMIN_URL)(
       options: {
         intakeEmail?: (mailbox: string) => string;
         actor?: "none" | "self" | "other";
+        actorEmail?: (mailbox: string) => string;
+        actorConfirmed?: boolean;
       } = {},
     ): Promise<Scene> {
       const fx = await seedTwoTenants(db);
@@ -98,6 +100,7 @@ describe.skipIf(!ADMIN_URL)(
           : null;
 
       const actor = options.actor === "self" ? owner.user : stranger;
+      const actorEmail = options.actorEmail?.(owner.email) ?? owner.email;
       await db.query(
         `insert into public.recurring_intake_contacts
           (group_id,tenant_id,email,first_name,last_name,actor_user_id,actor_email,email_confirmed)
@@ -107,8 +110,8 @@ describe.skipIf(!ADMIN_URL)(
           A.tenant,
           options.intakeEmail?.(owner.email) ?? owner.email.toUpperCase(),
           actor,
-          actor ? owner.email : null,
-          actor !== null,
+          actor ? actorEmail : null,
+          actor !== null && options.actorConfirmed !== false,
         ],
       );
 
@@ -258,6 +261,32 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    async function linkStatus(link: Link) {
+      await role(db, null);
+
+      return readColumn(
+        (
+          await db.query(
+            "select status from public.protected_action_links where selector=$1",
+            [link.selector],
+          )
+        ).rows[0],
+        "status",
+      );
+    }
+
+    async function moveAndMoveBack(s: Scene) {
+      await role(db, null);
+      await db.query(
+        "update public.donors set email='moved-' || email where id=$1",
+        [s.donor],
+      );
+      await db.query("update public.donors set email=$2 where id=$1", [
+        s.donor,
+        s.mailbox,
+      ]);
+    }
+
     async function issued(s: Scene) {
       await coreDonorName();
       expect((await request(s.login, s.group)).rows).toEqual([
@@ -349,12 +378,22 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    const ENTERED_ELSEWHERE = () => `entered-${randomUUID()}@example.test`;
+
     it.each([
       [
         "an intake address that is not the donor's",
         { intakeEmail: () => `other-${randomUUID()}@example.test` },
       ],
       ["an intake actor who is another login", { actor: "other" as const }],
+      [
+        "an unconfirmed intake actor who entered another address",
+        {
+          actor: "self" as const,
+          actorConfirmed: false,
+          intakeEmail: ENTERED_ELSEWHERE,
+        },
+      ],
     ])(
       "fails closed at the request for %s, naming no address or reason",
       (_case, options) =>
@@ -367,15 +406,42 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("accepts the giver's own confirmed sign-in as the intake actor", () =>
+    it.each([
+      [
+        "the giver's own confirmed sign-in address over the one they entered",
+        { actor: "self" as const, intakeEmail: ENTERED_ELSEWHERE },
+      ],
+      [
+        "the address the giver entered over their own unconfirmed sign-in address",
+        {
+          actor: "self" as const,
+          actorConfirmed: false,
+          actorEmail: ENTERED_ELSEWHERE,
+        },
+      ],
+    ])("takes as the attribution mailbox %s", (_case, options) =>
       inTx(db, async () => {
-        const s = await awaitingProof({ actor: "self" });
+        const s = await awaitingProof(options);
         const link = await issued(s);
+        expect(link.answer).toMatchObject({ issued: true, email: s.mailbox });
         await press(link);
         expect((await redeem(s.login, link)).rows).toEqual([{ r: PROVEN }]);
-      }));
+      }),
+    );
 
     const NOT_REQUESTED = { requested: false };
+
+    const REVOKE_ASSIGNMENT =
+      "update authz.memberships set is_active=false, revoked_at=now() where user_id=(select user_id from public.account_links al join public.donors d on d.party_id=al.party_id where d.id=$1)";
+
+    const MAKE_OPERATOR =
+      "insert into authz.platform_operators (user_id,added_by,reason) select al.user_id,'Monthly proof suite','Refusal test' from public.account_links al join public.donors d on d.party_id=al.party_id where d.id=$1";
+
+    const SUSPEND_ORGANIZATION =
+      "update public.tenants set status='suspended' where id=(select tenant_id from public.donors where id=$1)";
+
+    const REMOVE_ACCOUNT_LINK =
+      "delete from public.account_links where party_id=(select party_id from public.donors where id=$1)";
 
     it.each([
       [
@@ -398,16 +464,24 @@ describe.skipIf(!ADMIN_URL)(
       ],
       [
         "the login lost its account link",
-        "delete from public.account_links where party_id=(select party_id from public.donors where id=$1)",
+        REMOVE_ACCOUNT_LINK,
         "P0002",
         REFUSED,
       ],
+      ["the donor assignment was revoked", REVOKE_ASSIGNMENT, "42501", "42501"],
       [
-        "the donor assignment was revoked",
-        "update authz.memberships set is_active=false, revoked_at=now() where user_id=(select user_id from public.account_links al join public.donors d on d.party_id=al.party_id where d.id=$1)",
-        "42501",
-        "42501",
+        "the login's address is no longer confirmed",
+        "update auth.users set email_confirmed_at=null where id=(select user_id from public.account_links al join public.donors d on d.party_id=al.party_id where d.id=$1)",
+        NOT_REQUESTED,
+        REFUSED,
       ],
+      [
+        "the login became a platform operator",
+        MAKE_OPERATOR,
+        NOT_REQUESTED,
+        REFUSED,
+      ],
+      ["the organization is suspended", SUSPEND_ORGANIZATION, "42501", "42501"],
     ])(
       "refuses the request and the redemption when %s",
       (_case, change, asked, redeemed) =>
@@ -426,19 +500,106 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each([
+      [
+        "the request is over ten minutes old",
+        "update private.recurring_proofs set created_at=clock_timestamp()-interval '10 minutes 1 second' where donor_id=$1",
+        "pending",
+      ],
+      ["the donor assignment was revoked", REVOKE_ASSIGNMENT, "ended"],
+      ["the login lost its account link", REMOVE_ACCOUNT_LINK, "ended"],
+      ["the login became a platform operator", MAKE_OPERATOR, "ended"],
+      ["the organization is suspended", SUSPEND_ORGANIZATION, "pending"],
+    ])("issues no link when, after the request, %s", (_case, change, status) =>
+      inTx(db, async () => {
+        const s = await awaitingProof();
+        await coreDonorName();
+        await expect(request(s.login, s.group).then(answerOf)).resolves.toEqual(
+          { requested: true },
+        );
+        await db.query(change, [s.donor]);
+        expect((await issue(s.login.user, s)).answer).toMatchObject({
+          issued: false,
+        });
+        await expect(proofs(s)).resolves.toEqual([{ status, tokened: false }]);
+      }),
+    );
+
+    it("issues no link when, after the request, the donor's address moved and moved back", () =>
+      inTx(db, async () => {
+        const s = await awaitingProof();
+        await coreDonorName();
+        await expect(request(s.login, s.group).then(answerOf)).resolves.toEqual(
+          { requested: true },
+        );
+        await moveAndMoveBack(s);
+        expect((await issue(s.login.user, s)).answer).toMatchObject({
+          issued: false,
+        });
+        await expect(proofs(s)).resolves.toEqual([
+          { status: "ended", tokened: false },
+        ]);
+      }));
+
+    it("still issues the link for a request nine minutes old", () =>
+      inTx(db, async () => {
+        const s = await awaitingProof();
+        await coreDonorName();
+        await expect(request(s.login, s.group).then(answerOf)).resolves.toEqual(
+          { requested: true },
+        );
+        await db.query(
+          "update private.recurring_proofs set created_at=clock_timestamp()-interval '9 minutes' where group_id=$1",
+          [s.group],
+        );
+        expect((await issue(s.login.user, s)).answer).toMatchObject({
+          issued: true,
+        });
+      }));
+
+    it("issues no link when the service names another organization than the gift's, and keeps the request", () =>
+      inTx(db, async () => {
+        const s = await awaitingProof();
+        await coreDonorName();
+        await expect(request(s.login, s.group).then(answerOf)).resolves.toEqual(
+          { requested: true },
+        );
+        expect((await issue(s.login.user, { ...s, A: s.fx.B })).answer).toEqual(
+          { issued: false },
+        );
+        await expect(proofs(s)).resolves.toEqual([
+          { status: "pending", tokened: false },
+        ]);
+        expect((await issue(s.login.user, s)).answer).toMatchObject({
+          issued: true,
+        });
+      }));
+
+    it("keeps a link usable by its own login after another login tried it", () =>
+      inTx(db, async () => {
+        const s = await awaitingProof();
+        const other = await person(db, s.A, { link: true, donor: true });
+        const otherLogin = await donorLogin(s.A, other.user);
+        const link = await press(await issued(s));
+        await expect(redeem(otherLogin, link).then(answerOf)).resolves.toEqual(
+          REFUSED,
+        );
+        await expect(proofs(s)).resolves.toEqual([
+          { status: "issued", tokened: true },
+        ]);
+        await expect(linkStatus(link)).resolves.toBe("redeemed");
+        await expect(needsProof(s)).resolves.toBe(true);
+        await expect(redeem(s.login, link).then(answerOf)).resolves.toEqual(
+          PROVEN,
+        );
+        await expect(needsProof(s)).resolves.toBe(false);
+      }));
+
     it("refuses an address that moved and moved back, because its revision changed", () =>
       inTx(db, async () => {
         const s = await awaitingProof();
         const link = await press(await issued(s));
-        await role(db, null);
-        await db.query(
-          "update public.donors set email='moved-' || email where id=$1",
-          [s.donor],
-        );
-        await db.query("update public.donors set email=$2 where id=$1", [
-          s.donor,
-          s.mailbox,
-        ]);
+        await moveAndMoveBack(s);
         expect((await redeem(s.login, link)).rows).toEqual([{ r: REFUSED }]);
         await expect(proofs(s)).resolves.toEqual([
           { status: "ended", tokened: false },
@@ -584,6 +745,9 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual(REFUSED);
         await expect(
           redeem(s.login, { ...link, selector: secret() }).then(answerOf),
+        ).resolves.toEqual(REFUSED);
+        await expect(
+          redeem(s.login, { ...link, token: secret() }).then(answerOf),
         ).resolves.toEqual(REFUSED);
         await expect(epoch()).resolves.toEqual([{ epoch: 0 }]);
         await expect(needsProof(s)).resolves.toBe(true);

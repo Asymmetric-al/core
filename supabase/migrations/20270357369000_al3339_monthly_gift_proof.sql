@@ -12,8 +12,8 @@
 -- its account link and a live donor assignment, and not a platform operator; the donor must
 -- not be archived and its address must still be that mailbox, at the same revision; the
 -- login's confirmed address must be that mailbox, held by no other login; and an intake
--- actor must be that login. A failure answers only a refusal. The caller never names an
--- address.
+-- actor must be that login. The organization must be active, also when the link is issued. A
+-- failure answers only a refusal. The caller never names an address.
 --
 -- Adds:
 -- 1. private.recurring_proofs: one row for each request. It holds digests of the mailbox
@@ -44,10 +44,12 @@
 -- The two functions with later changes are patched from the definition in the database, so
 -- those changes stay. Owners, attributes and grants do not change.
 --
--- Locks, in this order, until COMMIT: SHARE ROW EXCLUSIVE on public.tenants, auth.users and
--- public.recurring_groups for the new foreign keys, then ACCESS EXCLUSIVE on
--- public.email_send_logs, then on public.communication_events. Live mail writes the last two
--- in that order (20270312030000). Nothing is scanned. Wait at most five seconds for each.
+-- Locks, until COMMIT: ACCESS EXCLUSIVE on tenant_guard.mail_gateway_anchors, then on
+-- public.email_send_logs, then on public.communication_events. Live mail takes the three in
+-- that order: the anchored gateway reads the view (20261229010000), then writes the record,
+-- whose trigger writes the history (20270312030000). Before them, SHARE ROW EXCLUSIVE on
+-- public.tenants, auth.users and public.recurring_groups for the new foreign keys. Nothing is
+-- scanned. Wait at most five seconds for each.
 --
 -- The running release calls none of the new commands, and every mail record it writes passes
 -- the new checks.
@@ -110,6 +112,7 @@ CREATE TABLE private.recurring_proofs (
 );
 CREATE INDEX recurring_proofs_group ON private.recurring_proofs (tenant_id, group_id, created_at);
 CREATE INDEX recurring_proofs_user ON private.recurring_proofs (tenant_id, user_id, created_at);
+CREATE INDEX idx_recurring_proofs_user_id ON private.recurring_proofs (user_id);
 ALTER TABLE private.recurring_proofs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.recurring_proofs FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON private.recurring_proofs FROM PUBLIC, anon, authenticated, service_role;
@@ -180,6 +183,21 @@ END;
 $$;
 REVOKE ALL ON FUNCTION private.recurring_proof_target(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.recurring_proof_target(uuid, uuid, uuid) TO tenant_guard;
+
+-- Live mail reads this view before it writes the mail record, so replace the view first.
+CREATE OR REPLACE VIEW tenant_guard.mail_gateway_anchors (tenant_id, id, kind, purpose) AS
+  SELECT g.tenant_id, g.id, 'staged_gift'::text, 'receipt'::text FROM public.staged_gifts AS g
+  UNION ALL SELECT s.tenant_id,s.id,'receipt_snapshot','updated_receipt' FROM public.contribution_receipt_snapshots AS s
+  UNION ALL SELECT e.tenant_id,e.id,'operation_audit_event','correction_notice' FROM public.contribution_operation_audit_events AS e
+  UNION ALL SELECT r.tenant_id,r.id,'correction_request','approval_notice' FROM public.contribution_correction_requests AS r
+  UNION ALL SELECT n.tenant_id,n.id,'operator_notification','operator_notification' FROM public.eve_notification_records AS n
+  UNION ALL SELECT r.tenant_id,r.id,'test_request','test_send' FROM private.mail_test_requests AS r
+  UNION ALL SELECT i.tenant_id,i.id,'auth_request','auth_invitation' FROM public.membership_invitations AS i
+  UNION ALL SELECT l.tenant_id,l.id,'auth_request','auth_' || l.kind FROM public.protected_action_links AS l
+    WHERE l.kind IN ('registration','recovery','account_claim','monthly_gift_proof','address_change_current','address_change_new')
+  UNION ALL SELECT c.tenant_id,c.id,'address_change','auth_address_changed' FROM private.login_address_changes AS c
+  UNION ALL SELECT m.tenant_id,m.id,'membership',side.purpose FROM authz.memberships AS m
+    CROSS JOIN (VALUES ('auth_address_change_current'),('auth_address_change_new')) AS side(purpose);
 
 ALTER TABLE public.email_send_logs
   DROP CONSTRAINT email_send_logs_purpose_check,
@@ -261,20 +279,6 @@ BEGIN
   END IF;
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;
-
-CREATE OR REPLACE VIEW tenant_guard.mail_gateway_anchors (tenant_id, id, kind, purpose) AS
-  SELECT g.tenant_id, g.id, 'staged_gift'::text, 'receipt'::text FROM public.staged_gifts AS g
-  UNION ALL SELECT s.tenant_id,s.id,'receipt_snapshot','updated_receipt' FROM public.contribution_receipt_snapshots AS s
-  UNION ALL SELECT e.tenant_id,e.id,'operation_audit_event','correction_notice' FROM public.contribution_operation_audit_events AS e
-  UNION ALL SELECT r.tenant_id,r.id,'correction_request','approval_notice' FROM public.contribution_correction_requests AS r
-  UNION ALL SELECT n.tenant_id,n.id,'operator_notification','operator_notification' FROM public.eve_notification_records AS n
-  UNION ALL SELECT r.tenant_id,r.id,'test_request','test_send' FROM private.mail_test_requests AS r
-  UNION ALL SELECT i.tenant_id,i.id,'auth_request','auth_invitation' FROM public.membership_invitations AS i
-  UNION ALL SELECT l.tenant_id,l.id,'auth_request','auth_' || l.kind FROM public.protected_action_links AS l
-    WHERE l.kind IN ('registration','recovery','account_claim','monthly_gift_proof','address_change_current','address_change_new')
-  UNION ALL SELECT c.tenant_id,c.id,'address_change','auth_address_changed' FROM private.login_address_changes AS c
-  UNION ALL SELECT m.tenant_id,m.id,'membership',side.purpose FROM authz.memberships AS m
-    CROSS JOIN (VALUES ('auth_address_change_current'),('auth_address_change_new')) AS side(purpose);
 
 -- Keep the effective receipt follow-up locks installed by 20270121010000.
 DO $edit$
@@ -385,6 +389,9 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   v_refused := pg_catalog.jsonb_build_object('issued', false, 'tenant_id', tenant_guard.current_tenant_id());
+  IF private.share_lock_tenant(p_tenant_id) IS DISTINCT FROM 'active' THEN
+    RETURN v_refused;
+  END IF;
   v_host := private.protected_link_host(p_tenant_id, 0, 'donor_account');
   IF v_host IS NULL OR p_user_id IS NULL OR p_group_id IS NULL OR p_selector IS NULL
      OR p_verifier_digest IS NULL OR p_sealed_credential IS NULL OR p_token_sha256 IS NULL
