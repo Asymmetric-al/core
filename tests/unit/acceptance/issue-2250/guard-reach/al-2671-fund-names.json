@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-2671 (20270357365200): creating a fund, changing its name or public note and showing it publicly run as tenant_guard and refuse a text with the name of a worker whose name the organization withholds. private.refuse_worker_name_in_fund makes that check: a postgres-owned SECURITY DEFINER function with an empty search path that refuses a tenant other than the one the guard set and raises or returns nothing, so the guard never reads the withheld names."
+    "AL-2671 (20270357365400): creating a fund, changing its name or public note and showing it publicly run as tenant_guard and refuse a text with the name of a worker whose name the organization withholds. private.refuse_worker_name_in_fund makes that check: a postgres-owned SECURITY DEFINER function with an empty search path that refuses a tenant other than the one the guard set and raises or returns nothing, so the guard never reads the withheld names."
   ],
   "entries": ["private.refuse_worker_name_in_fund(uuid,text,text) EXECUTE"]
 }

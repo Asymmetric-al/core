@@ -9,7 +9,7 @@
 | `tenant_guard.update_organization_fund(uuid, uuid, text, text, text, boolean)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.set_organization_fund_visibility(uuid, uuid, text, text)`        | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270357365200_al2671_fund_names.sql` adds one list of the names an
+Migration `20270357365400_al2671_fund_names.sql` adds one list of the names an
 organization withholds, which only its owner may execute, and two functions that
 read it. `private.refuse_worker_name_in_fund` refuses a tenant other than the one
 the guard set and raises or returns nothing, so `tenant_guard` never reads the
