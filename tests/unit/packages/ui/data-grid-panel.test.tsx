@@ -13,6 +13,7 @@ import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   DataGridPanel,
+  DataGridRefreshNotice,
   DataGridRowPrimary,
   DataGridSearch,
   DataGridSelectionBar,
@@ -895,6 +896,160 @@ describe("DataGridPanel", () => {
     ).toBe(true);
   });
 
+  describe("asking for more rows at the end of a virtual table", () => {
+    const FIRST_PAGE = makePeople(50);
+    const TWO_PAGES = makePeople(100);
+
+    function virtualGrid(onFetchMore: () => void) {
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
+        480,
+      );
+
+      const element = (
+        data: Person[],
+        isFetchingMore = false,
+        list: Pick<
+          NonNullable<DataGridPanelProps<Person>["virtual"]>,
+          "listKey" | "dataUpdatedAt"
+        > = {},
+      ) => (
+        <Grid
+          data={data}
+          virtual={{
+            height: 480,
+            estimateSize: 48,
+            hasMore: true,
+            isFetchingMore,
+            onFetchMore,
+            ...list,
+          }}
+        />
+      );
+
+      const { container, rerender } = render(
+        element(FIRST_PAGE, false, { listKey: "newest", dataUpdatedAt: 1 }),
+      );
+
+      const scroller = container.querySelector('div[style*="overflow: auto"]');
+
+      assert.isNotNull(scroller);
+
+      return {
+        show: (...next: Parameters<typeof element>) =>
+          rerender(element(...next)),
+        scrollTo: (row: number) =>
+          fireEvent.scroll(scroller, { target: { scrollTop: row * 48 } }),
+        scrollTop: () => scroller.scrollTop,
+      };
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("asks again after the rows are replaced by as many different rows", () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+
+      expect(onFetchMore).not.toHaveBeenCalled();
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.scrollTo(0);
+      grid.show(TWO_PAGES.slice(50));
+      expect(onFetchMore).toHaveBeenCalledOnce();
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks again when a longer list returns to the same first page", () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+
+      grid.scrollTo(40);
+      grid.show(FIRST_PAGE, true);
+      grid.show(TWO_PAGES);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.scrollTo(0);
+      grid.show(FIRST_PAGE);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not ask in a loop after the next page fails", () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+
+      const list = { listKey: "newest", dataUpdatedAt: 1 };
+
+      grid.scrollTo(40);
+      grid.show(FIRST_PAGE, true, list);
+      grid.show([...FIRST_PAGE], false, list);
+      grid.scrollTo(39);
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+    });
+
+    it("asks again once a refresh answers with the same rows after a failed page", () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+      const failed = { listKey: "newest", dataUpdatedAt: 1 };
+      const refreshed = { listKey: "newest", dataUpdatedAt: 2 };
+
+      grid.scrollTo(40);
+      grid.show(FIRST_PAGE, true, failed);
+      grid.show(FIRST_PAGE, false, failed);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.show(FIRST_PAGE, false, refreshed);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
+      expect(grid.scrollTop()).toBe(40 * 48);
+
+      grid.show(FIRST_PAGE, true, refreshed);
+      grid.show(FIRST_PAGE, false, refreshed);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
+    });
+
+    it("starts a new list at its first row and waits for a scroll before asking for more", () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+      const oldest = { listKey: "oldest", dataUpdatedAt: 2 };
+
+      grid.scrollTo(40);
+      grid.show(TWO_PAGES, false, { listKey: "newest", dataUpdatedAt: 1 });
+      grid.scrollTo(60);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.show(TWO_PAGES.slice(50), false, oldest);
+      expect(grid.scrollTop()).toBe(0);
+      grid.show(TWO_PAGES.slice(50), false, oldest);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.scrollTo(0);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks for more when a new list is scrolled straight back to the same place", async () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.show(FIRST_PAGE, false, { listKey: "oldest", dataUpdatedAt: 2 });
+      await act(async () => {});
+      expect(grid.scrollTop()).toBe(0);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("names the region from a visible heading when labelledBy is given", () => {
     render(
       <>
@@ -919,6 +1074,22 @@ describe("DataGridPanel", () => {
     unmount();
     render(<Grid footer={<p>3 people</p>} />);
     expect(container()?.className).toContain("border-b");
+  });
+});
+
+describe("DataGridRefreshNotice", () => {
+  it.each([
+    ["keeps the grid's side padding by default", undefined, "px-4"],
+    ["drops that padding outside a grid", "px-0", "px-0"],
+  ])("%s", (_, className, padding) => {
+    const { container } = render(
+      <DataGridRefreshNotice
+        className={className}
+        error={{ message: "These rows may be out of date." }}
+      />,
+    );
+
+    expect(container.firstElementChild?.className).toBe(padding);
   });
 });
 

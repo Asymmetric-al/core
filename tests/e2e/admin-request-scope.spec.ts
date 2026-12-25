@@ -378,6 +378,9 @@ test("care data loaded, a switch to the finance assignment, then a late care res
     tenantPath(DEMO, "/care/directory/care-02", "member_care"),
   );
   await held;
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Care profile" }),
+  ).toBeVisible();
 
   // The switch to the finance assignment loads a new document.
   const loadsBeforeSwitch = documents.length;

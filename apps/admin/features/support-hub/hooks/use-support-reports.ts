@@ -6,7 +6,12 @@ import * as React from "react";
 
 import { useReportScope } from "./use-report-scope";
 import { useSupportBusinessHours } from "./use-support-inbox-settings";
-import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import {
+  readSupportLoad,
+  readTruncatedAt,
+  useSupportReadOptions,
+} from "./use-support-read";
+import { supportApiGet } from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 import { buildReportSeries } from "../lib/report-aggregations";
@@ -18,6 +23,8 @@ interface UseSupportReportsReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
+  isStale: boolean;
+  truncatedAt: number | null;
   refetch: () => Promise<SupportReadOutcome[]>;
 }
 
@@ -56,8 +63,10 @@ export function useSupportReport(
     ),
     queryFn: async () =>
       await supportApiGet("/api/admin/support/reports", supportReportsAnswer),
-    ...supportApiQueryDefaults,
+    ...useSupportReadOptions(supportHubQueryKeys.reportsAll),
   });
+
+  const report = readSupportLoad(query);
 
   const businessHours = useSupportBusinessHours();
 
@@ -68,8 +77,8 @@ export function useSupportReport(
       null;
 
     return buildReportSeries(request, {
-      conversations: query.data?.conversations ?? [],
-      messages: query.data?.messages ?? [],
+      conversations: report.data?.conversations ?? [],
+      messages: report.data?.messages ?? [],
       labels: labels.data ?? [],
       businessHours: defaultBiz,
       now: options.now,
@@ -78,8 +87,8 @@ export function useSupportReport(
     businessHours.data,
     labels.data,
     options.now,
-    query.data?.conversations,
-    query.data?.messages,
+    report.data?.conversations,
+    report.data?.messages,
     request,
   ]);
 
@@ -88,24 +97,20 @@ export function useSupportReport(
       ? [labels, businessHours, source]
       : [labels, businessHours];
 
-  const isLoading =
-    query.isLoading ||
-    !selected ||
-    dependencies.some((dependency) => dependency.isLoading);
+  const reads = [report, ...dependencies];
 
-  const isReady =
-    query.isSuccess &&
-    selected &&
-    dependencies.every((dependency) => dependency.isReady);
+  const isLoading = !selected || reads.some((read) => read.isLoading);
+  const isReady = selected && reads.every((read) => read.isReady);
+  const isError = unavailable || reads.some((read) => read.isError);
 
-  const isError =
-    query.isError ||
-    unavailable ||
-    dependencies.some((dependency) => dependency.isError);
+  const isStale =
+    isError &&
+    !unavailable &&
+    reads.every((read) => !read.isError || read.isStale);
 
   const refetch = async () =>
     await Promise.all([
-      ...(query.isError ? [query.refetch()] : []),
+      ...(report.isError ? [report.refetch()] : []),
       ...dependencies.flatMap((dependency) =>
         dependency.isError || (unavailable && dependency === source)
           ? [dependency.refetch()]
@@ -113,5 +118,13 @@ export function useSupportReport(
       ),
     ]);
 
-  return { data, isLoading, isReady, isError, refetch };
+  return {
+    data,
+    isLoading,
+    isReady,
+    isError,
+    isStale,
+    truncatedAt: readTruncatedAt(report.data),
+    refetch,
+  };
 }

@@ -1,15 +1,22 @@
-import {
-  PageHeaderSkeleton,
-  TableSkeleton,
-} from "@/features/mission-control/components/patterns/skeletons";
+import { PageShell } from "@asym/ui/components/primitives/page-shell";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+
+import { CareOverviewPlaceholders } from "./overview-skeleton";
 
 export default function Loading() {
   return (
-    <div className="flex h-full flex-col">
-      <PageHeaderSkeleton />
-      <div className="flex-1 p-6 lg:p-8">
-        <TableSkeleton />
+    <PageShell
+      title="Member Care"
+      description="Loading care needs, follow-ups and recent activity…"
+      density="compact"
+      actions={<Skeleton className="h-8 w-36" />}
+    >
+      <span role="status" className="sr-only">
+        Loading Member Care…
+      </span>
+      <div className="flex flex-col gap-6">
+        <CareOverviewPlaceholders />
       </div>
-    </div>
+    </PageShell>
   );
 }

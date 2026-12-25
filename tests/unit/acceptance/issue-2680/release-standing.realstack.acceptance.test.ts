@@ -343,6 +343,102 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("AL-2671 FR-180: says giving is off on a page whose link opens checkout for a person or a fund while checkout takes no gift for them, however the link is written", async () => {
+      await aside(async () => {
+        const fund = `/checkout?fund_id=${id.funds.open}`;
+        const person = `/checkout?missionary_id=${id.workers.ok}`;
+        const button = (buttonHref: string) => ({ blocks: [{ buttonHref }] });
+
+        const nobody = id.workers.dnp;
+        const noFund = randomUUID();
+
+        const publishEach = async (links: Record<string, string>) => {
+          const releases: Record<string, string> = {};
+
+          for (const [name, query] of Object.entries(links)) {
+            releases[name] = await publish(`/give-${name}`, {
+              body: button(`/checkout?${query}`),
+            });
+          }
+
+          return releases;
+        };
+
+        const toFund = {
+          ...(await publishEach({
+            "other-name": `fund_id=${id.funds.open}&worker_id=${nobody}&WorkerId=${nobody}`,
+            "no-person": `missionary_id=somebody&workerId=${nobody}&fund_id=${id.funds.open}`,
+            "first-fund": `fund_id=${id.funds.open}&fund_id=${noFund}&fund_id=${id.funds.closed}`,
+            "coded-fund": `fund%5Fid=+${id.funds.open.toUpperCase()}%20#give`,
+          })),
+          button: await publish("/give-button", { body: button(fund) }),
+          hero: await publish("/give-hero", {
+            body: { blocks: [{ primaryCtaHref: `${fund}&amount=50` }] },
+          }),
+          address: await publish("/give-address", {
+            body: button(`HTTPS://${id.hosts.a}${fund}`),
+          }),
+          text: await publish("/give-text", {
+            body: { root: { children: [{ fields: { url: fund } }] } },
+          }),
+        };
+
+        const toPerson = {
+          ...(await publishEach({
+            "first-name": `workerId=${nobody}&missionary_id=${id.workers.ok}`,
+            "second-name": `missionary_id=&workerId=${id.workers.ok}&worker_id=${nobody}`,
+            "first-person": `missionary_id=${id.workers.ok}&missionary_id=${nobody}&missionary_id=${randomUUID()}`,
+          })),
+          button: await publish("/give-person", { body: button(person) }),
+          both: await publish("/give-both", {
+            body: button(`${fund}&workerId=${id.workers.ok}`),
+          }),
+        };
+
+        const other = {
+          words: await publish("/give-named", { body: { title: fund } }),
+          partner: await publish("/give-partner", {
+            body: button(`https://partner.example${fund}`),
+          }),
+          ...(await publishEach({
+            "unread-name": `worker_id=${nobody}&fundId=${noFund}`,
+            "no-ids": "missionary_id=somebody&fund_id=something",
+          })),
+          empty: await publish("/give-anyone", { body: button("/checkout") }),
+          page: await publish("/give-read", {
+            body: button(`/team/checkout?fund_id=${id.funds.open}`),
+          }),
+        };
+
+        const check = async (open: { fund: boolean; person: boolean }) => {
+          for (const [pages, off] of [
+            [toFund, !open.fund],
+            [toPerson, !open.person],
+            [other, false],
+          ] as const) {
+            for (const [name, release] of Object.entries(pages)) {
+              await expect(standingOf(release), name).resolves.toEqual({
+                release_id: release,
+                served: true,
+                fund_unavailable: false,
+                giving_list_empty: false,
+                subject_giving_off: off,
+              });
+            }
+          }
+        };
+
+        await check({ fund: false, person: false });
+        await connectPayments();
+        await check({ fund: true, person: true });
+        await db.query(
+          "update public.funds set legal_entity_id = $2 where id = $1",
+          [id.funds.open, await entityWithoutPayments()],
+        );
+        await check({ fund: false, person: true });
+      });
+    });
+
     it.each([
       ["a person nobody reviewed", "/w-unreviewed"],
       ["a person who may not be published", "/w-dnp"],
