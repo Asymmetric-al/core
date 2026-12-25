@@ -17,6 +17,10 @@ import {
 import type { Json, Tables, TablesUpdate } from "@asym/database/types";
 import { z } from "zod";
 
+import {
+  READ_ALL_PAGE_SIZE,
+  readAllPages,
+} from "../../../shared/read-all-pages";
 import { SupportCannedResponseError } from "../canned-response-error";
 import {
   getSupportHubRequestSessionClient,
@@ -270,6 +274,19 @@ async function readList<TRow>(
   return data ?? [];
 }
 
+async function readEveryRow<TRow>(
+  page: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: TRow[] | null; error: DbErrorLike }>,
+  operation: string,
+): Promise<TRow[]> {
+  return await readAllPages(async (from, to) => ({
+    data: await readList(page(from, to), operation),
+    error: null,
+  }));
+}
+
 async function readSingle<TData>(
   query: PromiseLike<{ data: TData; error: DbErrorLike }>,
   operation: string,
@@ -515,16 +532,37 @@ async function tenantSnapshot(): Promise<TenantSnapshot> {
   const { scope, supabase } = tenantScope();
 
   const [labelRows, agentRows, teamRows] = await Promise.all([
-    readList(
-      supabase.from("support_labels").select("*").eq("tenant_id", scope),
+    readEveryRow(
+      (from, to) =>
+        supabase
+          .from("support_labels")
+          .select("*")
+          .eq("tenant_id", scope)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
       "support_labels.select",
     ),
-    readList(
-      supabase.from("support_agents").select("*").eq("tenant_id", scope),
+    readEveryRow(
+      (from, to) =>
+        supabase
+          .from("support_agents")
+          .select("*")
+          .eq("tenant_id", scope)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
       "support_agents.select",
     ),
-    readList(
-      supabase.from("support_teams").select("*").eq("tenant_id", scope),
+    readEveryRow(
+      (from, to) =>
+        supabase
+          .from("support_teams")
+          .select("*")
+          .eq("tenant_id", scope)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
       "support_teams.select",
     ),
   ]);
@@ -540,15 +578,27 @@ async function conversationLabelsById(): Promise<Map<string, SupportLabel[]>> {
   const { scope, supabase } = tenantScope();
 
   const [joins, labels] = await Promise.all([
-    readList(
-      supabase
-        .from("support_conversation_labels")
-        .select("*")
-        .eq("tenant_id", scope),
+    readEveryRow(
+      (from, to) =>
+        supabase
+          .from("support_conversation_labels")
+          .select("*")
+          .eq("tenant_id", scope)
+          .order("created_at", { ascending: true })
+          .order("conversation_id", { ascending: true })
+          .order("label_id", { ascending: true })
+          .range(from, to),
       "support_conversation_labels.select",
     ),
-    readList(
-      supabase.from("support_labels").select("*").eq("tenant_id", scope),
+    readEveryRow(
+      (from, to) =>
+        supabase
+          .from("support_labels")
+          .select("*")
+          .eq("tenant_id", scope)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
       "support_labels.select",
     ),
   ]);
@@ -564,6 +614,11 @@ async function conversationLabelsById(): Promise<Map<string, SupportLabel[]>> {
     }
 
     const current = byConversation.get(join.conversation_id) ?? [];
+
+    if (current.includes(label)) {
+      continue;
+    }
+
     current.push(label);
     byConversation.set(join.conversation_id, current);
   }
@@ -788,41 +843,75 @@ async function updateConversationById(
   );
 }
 
+const SUPPORT_CONVERSATIONS_LIST_CAP = 2000;
+
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
   conversations: {
     count: countConversations,
     async list(filter: SupportConversationFilter) {
       const { scope, supabase } = tenantScope();
 
-      let query = supabase
-        .from("support_conversations")
-        .select("*")
-        .eq("tenant_id", scope)
-        .order("updated_at", { ascending: false });
+      const conversationPage = (from: number, to: number) => {
+        let query = supabase
+          .from("support_conversations")
+          .select("*")
+          .eq("tenant_id", scope);
 
-      if (filter.inboxId) {
-        query = query.eq("inbox_id", filter.inboxId);
+        if (filter.inboxId) {
+          query = query.eq("inbox_id", filter.inboxId);
+        }
+
+        if (filter.status && filter.status !== "all") {
+          query = query.eq("status", filter.status);
+        }
+
+        if (filter.assigneeAgentId !== undefined) {
+          query =
+            filter.assigneeAgentId === null
+              ? query.is("assignee_agent_id", null)
+              : query.eq("assignee_agent_id", filter.assigneeAgentId);
+        }
+
+        return query
+          .order("updated_at", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to);
+      };
+
+      const rowsById = new Map<string, Tables<"support_conversations">>();
+      let received = 0;
+
+      while (received <= SUPPORT_CONVERSATIONS_LIST_CAP) {
+        const page = await readList(
+          conversationPage(
+            received,
+            Math.min(
+              received + READ_ALL_PAGE_SIZE,
+              SUPPORT_CONVERSATIONS_LIST_CAP + 1,
+            ) - 1,
+          ),
+          "support_conversations.select",
+        );
+
+        if (page.length === 0) {
+          break;
+        }
+
+        received += page.length;
+
+        for (const row of page) {
+          if (!rowsById.has(row.id)) {
+            rowsById.set(row.id, row);
+          }
+        }
       }
 
-      if (filter.status && filter.status !== "all") {
-        query = query.eq("status", filter.status);
-      }
-
-      if (filter.assigneeAgentId !== undefined) {
-        query =
-          filter.assigneeAgentId === null
-            ? query.is("assignee_agent_id", null)
-            : query.eq("assignee_agent_id", filter.assigneeAgentId);
-      }
-
-      const SUPPORT_CONVERSATIONS_LIST_CAP = 2000;
-
-      const rows = await readList(
-        query.limit(SUPPORT_CONVERSATIONS_LIST_CAP),
-        "support_conversations.select",
+      const rows = [...rowsById.values()].slice(
+        0,
+        SUPPORT_CONVERSATIONS_LIST_CAP,
       );
 
-      if (rows.length === SUPPORT_CONVERSATIONS_LIST_CAP) {
+      if (received > SUPPORT_CONVERSATIONS_LIST_CAP) {
         console.warn(
           "support-hub: support_conversations list hit row cap; results may be truncated before in-memory filters.",
         );
@@ -891,6 +980,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
             .eq("tenant_id", scope)
             .eq("conversation_id", conversationId)
             .order("posted_at", { ascending: false })
+            .order("id", { ascending: false })
             .range(offset, offset + pageSize - 1),
           "support_messages.select",
         );
@@ -914,12 +1004,16 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
       for (let i = 0; i < messageIds.length; i += 100) {
         const chunk = messageIds.slice(i, i + 100);
 
-        const chunkRows = await readList(
-          client()
-            .from("support_message_attachments")
-            .select("*")
-            .eq("tenant_id", tenantId())
-            .in("message_id", chunk),
+        const chunkRows = await readEveryRow(
+          (from, to) =>
+            client()
+              .from("support_message_attachments")
+              .select("*")
+              .eq("tenant_id", tenantId())
+              .in("message_id", chunk)
+              .order("created_at", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, to),
           "support_message_attachments.select",
         );
 
@@ -956,13 +1050,13 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         SupportMessage["inboundAttachmentStatus"]
       >();
 
-      if (inboundEmailIds.length > 0) {
+      for (let i = 0; i < inboundEmailIds.length; i += 100) {
         const inboundRows = await readList(
           client()
             .from("email_inbound_messages")
             .select("id, attachment_retrieval_status")
             .eq("tenant_id", tenantId())
-            .in("id", inboundEmailIds),
+            .in("id", inboundEmailIds.slice(i, i + 100)),
           "email_inbound_messages.attachment_status",
         );
 
@@ -1138,8 +1232,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase.from("support_labels").select("*").eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_labels")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_labels.select",
       );
 
@@ -1187,8 +1288,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase.from("support_macros").select("*").eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_macros")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_macros.select",
       );
 
@@ -1254,11 +1362,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase
-          .from("support_canned_responses")
-          .select("*")
-          .eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_canned_responses")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_canned_responses.select",
       );
 
@@ -1307,8 +1419,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase.from("support_saved_views").select("*").eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_saved_views")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_saved_views.select",
       );
 
@@ -1400,8 +1519,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase.from("support_inboxes").select("*").eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_inboxes")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_inboxes.select",
       );
 
@@ -1412,11 +1538,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase
-          .from("support_inbox_settings")
-          .select("*")
-          .eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_inbox_settings")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_inbox_settings.select",
       );
 
@@ -1464,8 +1594,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase.from("support_agents").select("*").eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_agents")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_agents.select",
       );
 
@@ -1479,8 +1616,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase.from("support_teams").select("*").eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_teams")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_teams.select",
       );
 
@@ -1528,11 +1672,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase
-          .from("support_business_hours")
-          .select("*")
-          .eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_business_hours")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_business_hours.select",
       );
 
@@ -1588,11 +1736,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase
-          .from("support_sla_policies")
-          .select("*")
-          .eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_sla_policies")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_sla_policies.select",
       );
 
@@ -1669,8 +1821,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase.from("support_signatures").select("*").eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_signatures")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_signatures.select",
       );
 
@@ -1771,11 +1930,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase
-          .from("support_automation_rules")
-          .select("*")
-          .eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_automation_rules")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_automation_rules.select",
       );
 
@@ -1825,11 +1988,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async list() {
       const { scope, supabase } = tenantScope();
 
-      const rows = await readList(
-        supabase
-          .from("support_notification_preferences")
-          .select("*")
-          .eq("tenant_id", scope),
+      const rows = await readEveryRow(
+        (from, to) =>
+          supabase
+            .from("support_notification_preferences")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
         "support_notification_preferences.select",
       );
 

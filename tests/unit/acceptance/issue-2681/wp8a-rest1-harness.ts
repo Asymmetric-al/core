@@ -46,6 +46,7 @@ export function requiredFixture<T>(value: T | null | undefined): T {
 const pgFailure = z.object({
   code: z.string().optional(),
   message: z.string().optional(),
+  hint: z.string().optional(),
 });
 
 export function readFailure(error: unknown) {

@@ -38,7 +38,7 @@ import {
 } from "@payloadcms/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ExternalLink, Settings2 } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { z } from "zod";
 
@@ -53,6 +53,11 @@ import {
 
 import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
+import {
+  DocumentPageData,
+  DocumentTextRecord,
+  NO_DOCUMENT_TEXT,
+} from "./document-page-data";
 import { DocumentPinToggle } from "./document-pin-toggle";
 import {
   DocumentPreviewLinks,
@@ -106,13 +111,14 @@ import type {
   JsonBodyObject,
   JsonBodyValue,
 } from "../../../../../../lib/value-guards";
+import type { DocumentText } from "./document-page-data";
 import type { NativeDocumentStateTone } from "./editor-state";
 import type {
   WebStudioCollectionConfig,
   WebStudioCollectionSlug,
 } from "../../config";
 import type { DocumentViewClientProps } from "payload";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 const workspacePreferenceSchema = z.object({
   inspectorOpen: z.boolean().catch(true),
@@ -915,6 +921,7 @@ function NoPayloadPublishButton() {
  * nothing in Payload's bar.
  */
 function NativeDocumentFormBridge({
+  documentTextRef,
   model,
   previewSupported,
   publishTarget,
@@ -925,6 +932,7 @@ function NativeDocumentFormBridge({
   stripStateTarget,
   studioConfig,
 }: {
+  documentTextRef: RefObject<DocumentText>;
   model: NativeCollectionEditModel;
   previewSupported: boolean;
   publishTarget: HTMLSpanElement | null;
@@ -1061,6 +1069,16 @@ function NativeDocumentFormBridge({
 
   return (
     <>
+      <DocumentTextRecord
+        isSending={
+          processing ||
+          backgroundProcessing ||
+          (saveStatus?.inFlight.size ?? 0) > 0
+        }
+        savedAt={updatedAt}
+        saveKey={saveKey}
+        textRef={documentTextRef}
+      />
       <DocumentLeaveGuard
         isUnsaved={modified}
         payloadAsksOnLinks={!studioConfig.hasDrafts}
@@ -1199,6 +1217,7 @@ export function NativeCollectionEditView({
   );
 
   usePopupTriggerRoles(payloadEditRoot);
+  const documentTextRef = useRef(NO_DOCUMENT_TEXT);
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
   const previewSupported = studioConfig.previewMode !== "none";
@@ -1386,6 +1405,7 @@ export function NativeCollectionEditView({
                 {...props}
                 BeforeDocumentControls={
                   <NativeDocumentFormBridge
+                    documentTextRef={documentTextRef}
                     model={model}
                     previewSupported={previewSupported}
                     publishTarget={publishTarget}
@@ -1406,6 +1426,7 @@ export function NativeCollectionEditView({
                 PublishButton={<NoPayloadPublishButton />}
                 UnpublishButton={<NoPayloadPublishButton />}
               />
+              <DocumentPageData textRef={documentTextRef} />
             </div>
             {workspace.inspectorOpen ? (
               <NativeCollectionInspector

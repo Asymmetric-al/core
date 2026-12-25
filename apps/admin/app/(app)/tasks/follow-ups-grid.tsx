@@ -78,7 +78,19 @@ function FirstFlagged({ item }: { item: MissionControlNeedsAttentionItem }) {
 
 type ListedFollowUp = MissionControlNeedsAttentionItem & { closeName: string };
 
-type CloseFollowUp = (item: MissionControlNeedsAttentionItem) => void;
+interface ClosingFollowUp {
+  item: MissionControlNeedsAttentionItem;
+  after: string[];
+}
+
+function closingFrom(
+  row: { id: string; original: ListedFollowUp },
+  rows: readonly { id: string }[],
+): ClosingFollowUp {
+  const ids = rows.map(({ id }) => id);
+
+  return { item: row.original, after: ids.slice(ids.indexOf(row.id) + 1) };
+}
 
 function withCloseNames(
   items: MissionControlNeedsAttentionItem[],
@@ -126,7 +138,7 @@ function FollowUpAction({
   onClose,
 }: {
   item: ListedFollowUp;
-  onClose: CloseFollowUp;
+  onClose: () => void;
 }) {
   return (
     <div
@@ -140,7 +152,7 @@ function FollowUpAction({
           variant="outline"
           size="sm"
           aria-label={item.closeName}
-          onClick={() => onClose(item)}
+          onClick={onClose}
         >
           Close follow-up
         </Button>
@@ -150,7 +162,7 @@ function FollowUpAction({
 }
 
 const columnsFor = (
-  onClose: CloseFollowUp,
+  onClose: (closing: ClosingFollowUp) => void,
 ): DataGridColumnDef<ListedFollowUp>[] => [
   {
     id: "summary",
@@ -193,7 +205,12 @@ const columnsFor = (
   {
     id: "action",
     header: "Next step",
-    cell: ({ row }) => <FollowUpAction item={row.original} onClose={onClose} />,
+    cell: ({ row, table }) => (
+      <FollowUpAction
+        item={row.original}
+        onClose={() => onClose(closingFrom(row, table.getRowModel().rows))}
+      />
+    ),
     enableSorting: false,
     size: 300,
     meta: { headerTitle: "Next step" },
@@ -213,8 +230,7 @@ export function FollowUpsGrid({
 }) {
   const [search, setSearch] = useState("");
 
-  const [closing, setClosing] =
-    useState<MissionControlNeedsAttentionItem | null>(null);
+  const [closing, setClosing] = useState<ClosingFollowUp | null>(null);
 
   const columns = useMemo(() => columnsFor(setClosing), []);
 
@@ -241,13 +257,11 @@ export function FollowUpsGrid({
     onSortingChange: setSorting,
   });
 
-  const focusAfter = (id: string, closed: boolean) => {
-    const ids = table.getRowModel().rows.map((row) => row.id);
-    const candidates = closed ? ids.slice(ids.indexOf(id) + 1) : [id];
-
+  const focusAfter = ({ item, after }: ClosingFollowUp, closed: boolean) => {
     const target =
-      candidates.map(controlOf).find((control) => control !== null) ??
-      heading.current;
+      (closed ? after : [item.id])
+        .map(controlOf)
+        .find((control) => control !== null) ?? heading.current;
 
     target?.scrollIntoView({ block: "nearest" });
 
@@ -273,7 +287,12 @@ export function FollowUpsGrid({
                 {row.original.issueLabel} · First flagged{" "}
                 <FirstFlagged item={row.original} />
               </ItemDescription>
-              <FollowUpAction item={row.original} onClose={setClosing} />
+              <FollowUpAction
+                item={row.original}
+                onClose={() =>
+                  setClosing(closingFrom(row, table.getRowModel().rows))
+                }
+              />
             </ItemContent>
           </Item>
         )}
@@ -320,10 +339,12 @@ export function FollowUpsGrid({
       />
       {closing ? (
         <CloseFollowUpDialog
-          item={items.find((item) => item.id === closing.id) ?? closing}
+          item={
+            items.find((item) => item.id === closing.item.id) ?? closing.item
+          }
           reload={reload}
           refreshError={refreshError}
-          focusAfter={(closed) => focusAfter(closing.id, closed)}
+          focusAfter={(closed) => focusAfter(closing, closed)}
           onClose={() => setClosing(null)}
         />
       ) : null}

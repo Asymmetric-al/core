@@ -1,3 +1,4 @@
+import { DATE_FORMATS } from "@asym/lib/import/cells";
 import { z } from "zod";
 
 export const REQUEST_FILE_BYTES = 4_000_000;
@@ -15,6 +16,10 @@ const count = z.int().nonnegative();
 const row = z.int().positive();
 
 export const separatorSchema = z.enum([",", ";", "\t"]);
+
+export type ImportColumnAnswer = NonNullable<
+  NonNullable<ImportAnswer["prepared"]>["mapping"]
+>["columns"][number];
 
 export type Separator = z.output<typeof separatorSchema>;
 
@@ -37,10 +42,28 @@ export const savedAnswer = z.object({ importId: z.guid(), revision: row });
 
 export type SavedAnswer = z.output<typeof savedAnswer>;
 
+const adviceSchema = z.object({ happened: z.string(), nextStep: z.string() });
+
+const dateFormatSchema = z.enum(DATE_FORMATS);
+
+const reasonSchema = z.object({
+  reason: z.string().nullable(),
+  at: z.string(),
+  yours: z.boolean(),
+});
+
+const columnRulesSchema = z.object({
+  dateFormat: dateFormatSchema.optional(),
+  country: z.string().optional(),
+  blankTokens: z.array(z.string()).optional(),
+  override: reasonSchema.optional(),
+});
+
 const mappingSchema = z.object({
   headerRow: row,
   separator: separatorSchema,
   confirmed: z.boolean(),
+  fileId: z.string().optional(),
   columns: z.array(
     z.object({
       column: row,
@@ -49,6 +72,27 @@ const mappingSchema = z.object({
       proposed: z.string().nullable(),
       field: z.string().nullable(),
       fromAddressService: z.boolean().optional(),
+      kind: z.string().optional(),
+      refused: adviceSchema.optional(),
+      doubt: adviceSchema.optional(),
+      dates: z
+        .object({
+          proposed: dateFormatSchema.nullable(),
+          readable: count,
+          differs: z.boolean(),
+          choices: z.array(
+            z.object({
+              format: dateFormatSchema,
+              label: z.string(),
+              cell: z.string().nullable(),
+              reads: z.string().nullable(),
+              unread: count,
+            }),
+          ),
+        })
+        .optional(),
+      blankTokens: z.array(z.string()).optional(),
+      rules: columnRulesSchema.optional(),
     }),
   ),
 });
@@ -70,8 +114,6 @@ const offeredSchema = z.object({
 });
 
 const decisionSchema = offeredSchema.extend({ id: row });
-
-const adviceSchema = z.object({ happened: z.string(), nextStep: z.string() });
 
 export const importAnswer = z.object({
   id: z.guid(),
@@ -103,6 +145,9 @@ export const importAnswer = z.object({
       needsFixing: count,
     })
     .nullable(),
+  overrides: z
+    .array(reasonSchema.extend({ column: row, header: z.string().nullable() }))
+    .optional(),
   outcomes: z.object({
     written: count,
     notWritten: count,
@@ -113,6 +158,7 @@ export const importAnswer = z.object({
   }),
   confirm: z.string().nullable(),
   notice: z.string().nullable(),
+  filing: z.boolean().optional(),
   prepared: z
     .object({
       file: z.object({ name: z.string().nullable() }).nullable(),
@@ -125,6 +171,23 @@ export const importAnswer = z.object({
           address: z.boolean(),
         }),
       ),
+      sources: z
+        .object({
+          fields: z.array(z.string()),
+          known: z.array(z.object({ id: z.guid(), label: z.string() })),
+          chosen: z.guid().nullable(),
+        })
+        .optional(),
+      idReport: z
+        .array(
+          z.object({
+            column: row,
+            header: z.string().nullable(),
+            problems: z.array(adviceSchema),
+          }),
+        )
+        .optional(),
+      country: z.string().optional(),
     })
     .nullable(),
 });
@@ -177,6 +240,7 @@ export const rowsAnswer = z.object({
       match: z
         .object({ record: z.string(), how: z.string().nullable() })
         .nullable(),
+      fits: z.string().optional(),
       changes: z
         .array(
           z.object({
@@ -224,6 +288,7 @@ export const outcomesAnswer = z.object({
       happened: z.string(),
       nextStep: z.string().nullable(),
       notes: z.array(z.string()),
+      duplicate: adviceSchema.extend({ path: z.string() }).optional(),
     }),
   ),
   nextAfterRow: row.nullable(),

@@ -3,7 +3,7 @@
 ## Why
 
 Core's Oxlint policy already enforces 34 JSX accessibility rules in first-party
-TSX and JSX across the four apps, shared packages and tests. The former
+TSX and JSX across the three apps, shared packages and tests. The former
 six-rule Next.js ESLint inventory no longer describes the lint gate.
 
 Two gaps remain. Wrappers can hide native markup from static rules, and a

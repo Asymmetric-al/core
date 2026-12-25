@@ -161,6 +161,8 @@ export function knownPeople(s: Pick<Stage, "answers" | "crm" | "offer">) {
   };
 }
 
+export const PHONE_RULES = { rules: { country: "US" } } as const;
+
 export const csv = (rows: readonly Readonly<Record<string, string>>[]) => {
   const keys = FIELDS.filter(({ key }) => rows.some((row) => key in row));
 
@@ -169,6 +171,10 @@ export const csv = (rows: readonly Readonly<Record<string, string>>[]) => {
       keys.map(({ label }) => label).join(","),
       ...rows.map((row) => keys.map(({ key }) => row[key] ?? "").join(",")),
     ].join("\n"),
-    columns: keys.map(({ key }, index) => ({ column: index + 1, field: key })),
+    columns: keys.map(({ key, kind }, index) => ({
+      column: index + 1,
+      field: key,
+      ...(kind === "phone" && PHONE_RULES),
+    })),
   };
 };

@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
       args: import("@asym/database/types").JsonObject,
     ) => Promise<{
       data: object | null;
-      error: { code: string; message: string } | null;
+      error: { code: string; message: string; hint?: string } | null;
     }>
   >(),
   eqCalls: new Array<[string, unknown]>(),
@@ -318,6 +318,34 @@ test("answers 404 when the command finds no location in the caller's tenant", as
   );
 
   expect(deleted.status).toBe(404);
+});
+
+test("says that the linked record was not found when the command refuses a link", async () => {
+  mocks.sessionRpc.mockResolvedValue({
+    data: null,
+    error: {
+      code: "22023",
+      hint: "linked_record_not_found",
+      message: "The linked record was not found.",
+    },
+  });
+
+  const response = await POST(
+    jsonRequest("POST", {
+      title: "Base",
+      type: "missionary",
+      linked_id: "66666666-6666-4666-8666-666666666666",
+      lat: 1,
+      lng: 2,
+      status: "draft",
+    }),
+  );
+
+  expect(response.status).toBe(400);
+  await expect(response.json()).resolves.toMatchObject({
+    error:
+      "The linked record was not found. Choose another one and save again.",
+  });
 });
 
 const seededLocationId = "95000000-0000-0000-0000-000000000001";

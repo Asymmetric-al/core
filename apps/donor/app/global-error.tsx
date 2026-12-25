@@ -8,11 +8,13 @@ import { useEffect } from "react";
 
 export default function GlobalError({
   error,
-  reset,
+  retry,
 }: {
-  error: Error & { digest?: string };
-  reset: () => void;
+  error: (Error & { digest?: string }) | null | undefined;
+  retry: () => void;
 }) {
+  const digest = error instanceof Error && error.digest ? error.digest : null;
+
   useEffect(() => {
     Sentry.captureException(error);
     console.error(error);
@@ -27,19 +29,13 @@ export default function GlobalError({
             <p className="mb-3 text-sm font-medium text-muted-foreground">
               Give Hope
             </p>
-            <h1 className="mb-3 text-3xl font-semibold">
-              Something went wrong
-            </h1>
-            <p className="m-0 text-sm text-muted-foreground">
-              We could not load this page. Try again, or return home if the
-              problem continues.
-            </p>
-            {error.digest ? (
+            <h1 className="text-3xl font-semibold">This page couldn’t load</h1>
+            {digest ? (
               <p className="mt-5 text-xs text-muted-foreground">
-                Reference: {error.digest}
+                Reference: {digest}
               </p>
             ) : null}
-            <Button type="button" onClick={() => reset()} className="mt-6">
+            <Button type="button" onClick={retry} className="mt-6">
               Try again
             </Button>
           </section>

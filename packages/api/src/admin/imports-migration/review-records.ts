@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { ImportReview } from "../../identity/tenant-guard";
 import { changesSchema } from "./import-job-records";
-import { MATCH_REASONS, ROW_REASONS } from "./import-owners";
+import { DUPLICATE_KINDS, MATCH_REASONS, ROW_REASONS } from "./import-owners";
 import { answered, problemSchema, savedSchema } from "./import-records";
 import type { ProblemCode, RowOutcome, Saved } from "./import-records";
 import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
@@ -35,7 +35,7 @@ const reviewRowSchema = matchSchema.extend({
   decision: z.enum(ROW_CHOICES).nullable(),
   decision_id: z.int().positive().nullable(),
   decided_by_viewer: z.boolean().nullable(),
-  outcome_code: z.enum(ROW_REASONS).catch("owner_refused").nullable(),
+  outcome_code: z.enum(ROW_REASONS).catch("changed_since_check").nullable(),
   household_rows: z.int().nonnegative(),
 });
 
@@ -62,6 +62,27 @@ const reviewRecordsSchema = z.object({
 export type ReviewRecord = z.output<
   typeof reviewRecordsSchema
 >["records"][number];
+
+const duplicatesSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  plan_revision: z.int().positive().nullable(),
+  waiting: z.boolean(),
+  fitted: z.array(
+    z.object({ row: z.int().positive(), record_ids: z.array(z.guid()) }),
+  ),
+  rows: z.array(
+    z.object({
+      row: z.int().positive(),
+      added_record_id: z.guid(),
+      duplicate_id: z.guid(),
+      duplicate_kind: z.enum(DUPLICATE_KINDS),
+      other_record_id: z.guid(),
+    }),
+  ),
+});
+
+export type FiledDuplicate = z.output<typeof duplicatesSchema>["rows"][number];
 
 const decidedSchema = savedSchema.extend({
   tenant_id: z.guid(),
@@ -143,6 +164,17 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
             p_plan_revision: wanted.planRevision,
             p_group: wanted.group ?? null,
             p_outcome: wanted.outcome ?? null,
+          }),
+        ),
+      ),
+
+    readDuplicates: async (importId: string, rows: readonly number[]) =>
+      own(
+        answered(
+          duplicatesSchema,
+          await review.readDuplicates({
+            p_import_id: importId,
+            p_rows: [...rows],
           }),
         ),
       ),

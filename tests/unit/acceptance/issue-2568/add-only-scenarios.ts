@@ -22,7 +22,7 @@ import {
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
-import { csv, FIELDS, idOf, knownPeople } from "./known-people";
+import { csv, FIELDS, idOf, knownPeople, PHONE_RULES } from "./known-people";
 
 const A_DAY: unknown = expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -386,7 +386,11 @@ export function describeAddOnly(
                   ),
                   columns: [
                     ...columns,
-                    { column: columns.length + 1, field: "phone_2" },
+                    {
+                      column: columns.length + 1,
+                      field: "phone_2",
+                      ...PHONE_RULES,
+                    },
                   ],
                 }),
               ),
@@ -427,7 +431,11 @@ export function describeAddOnly(
               await s.commands.confirmColumns(s.caller(), {
                 ...target(mapped),
                 columns: ["first_name", "phone", "phone", "phone_first"].map(
-                  (field, index) => ({ column: index + 1, field }),
+                  (field, index) => ({
+                    column: index + 1,
+                    field,
+                    ...(field === "phone" && PHONE_RULES),
+                  }),
                 ),
               }),
             ),
@@ -1543,7 +1551,7 @@ export function describeAddOnly(
         ]);
       });
 
-      it.each(["person_exists", "email_taken"] as const)(
+      it.each(["changed_since_check", "email_taken"] as const)(
         "a new person refused as %s has a note about their restriction, only for who may see the file",
         async (code) => {
           s.answers.next = () => ({ outcome: "refused", code });

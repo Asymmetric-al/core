@@ -47,19 +47,27 @@ function contacts(
     "GET /auth/v1/user",
     "GET /rest/v1/profiles",
     "POST /rest/v1/rpc/current_user_assignments",
-    "GET /rest/v1/support_contacts",
   ]);
+
+  let contactReads = 0;
 
   const respond = callerFetch(administrator, async (url) => {
     if (
       url.pathname !== "/rest/v1/support_contacts" ||
       url.searchParams.get("tenant_id") !== `eq.${administrator.tenantId}` ||
-      url.searchParams.get("order") !== "last_seen_at.desc"
+      url.searchParams.get("order") !== "id.asc"
     ) {
       throw new Error("Unexpected contact query");
     }
 
-    return Response.json(rows);
+    contactReads += 1;
+    const after = url.searchParams.get("id") ?? "gt.";
+
+    return Response.json(
+      rows
+        .filter((row) => `gt.${row.id}` > after)
+        .toSorted((a, b) => (a.id < b.id ? -1 : 1)),
+    );
   });
 
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://admin.invalid");
@@ -71,7 +79,10 @@ function contacts(
     const key = `${request.method} ${url.pathname}`;
 
     try {
-      if (url.origin !== "https://admin.invalid" || !allowed.delete(key)) {
+      if (
+        url.origin !== "https://admin.invalid" ||
+        (!allowed.delete(key) && key !== "GET /rest/v1/support_contacts")
+      ) {
         throw new Error(`Unexpected request ${key}`);
       }
 
@@ -88,6 +99,7 @@ function contacts(
     vi.unstubAllEnvs();
     expect(unexpected, unexpected.join(",")).toEqual([]);
     expect([...allowed]).toEqual([]);
+    expect(contactReads).toBe(2);
   });
 }
 

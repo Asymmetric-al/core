@@ -10,9 +10,9 @@ import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import { columnUseOf, hasAddress, unclearFlags } from "./column-use";
 import type { ColumnUse } from "./column-use";
+import { contentKey } from "./content-key";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { holdRows } from "./hold-rule";
-import type { HoldOwners } from "./hold-rule";
 import {
   openCleanFile,
   optionsOf,
@@ -21,6 +21,8 @@ import {
   readerRefusal,
   reviewOf,
 } from "./import-files";
+import { createImportMatcher } from "./import-matcher";
+import type { ImportMatch, MatchOwners } from "./import-matcher";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type {
   ImportOwners,
@@ -36,16 +38,22 @@ import type {
   PlanSource,
   RecordedRow,
 } from "./import-plan-records";
+import { LIVE_IMPORT_SOURCES } from "./import-sources";
+import type { ImportSources } from "./import-sources";
 import { runImportsStep } from "./job-step";
+import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import {
   decidedByPerson,
   groupRow,
+  hasBoundId,
   isWrittenAsNew,
   recordOf,
 } from "./plan-groups";
 import type { GroupedRow } from "./plan-groups";
 import { changesToMake } from "./row-writes";
+import { sourceFields } from "./source-names";
+import type { KnownSource } from "./source-namespaces";
 import { storedPlan } from "./stored-plan";
 import { checkTarget, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
@@ -53,9 +61,11 @@ import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
 export interface ImportPlanJobPorts {
   readonly owners?:
-    | (HoldOwners &
-        Pick<ImportOwners, "custody" | "match" | "peopleFields" | "validate">)
+    | (MatchOwners &
+        Pick<ImportOwners, "custody" | "peopleFields" | "validate">)
     | undefined;
+  readonly sources?: ImportSources;
+  readonly match?: ImportMatch | undefined;
   readonly access?: AccessPorts;
   readonly registry?: ActivationRegistry;
   readonly telemetry?: TelemetryPorts;
@@ -70,6 +80,8 @@ const recordSchema = z.object({
   revision: z.string().min(1),
 });
 
+const stoppedSchema = z.object({ stopped: outcomeCode });
+
 const matchAnswers = z.array(
   z.discriminatedUnion("match", [
     z.object({ match: z.literal("none") }),
@@ -81,7 +93,9 @@ const matchAnswers = z.array(
     z.object({
       match: z.literal("uncertain"),
       reason: z.enum(MATCH_REASONS),
+      by: z.literal("source_id").optional(),
       record: recordSchema.optional(),
+      fitted: z.array(z.guid()).optional(),
     }),
     z.object({ match: z.literal("left_out") }),
   ]),
@@ -166,16 +180,6 @@ async function* keptAlive(
 const digestOf = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
-const contentKey = ({ effects }: ImportPlanRow, use: ColumnUse) =>
-  digestOf(
-    JSON.stringify([
-      ...effects.map(({ field, value }) => [field, value]),
-      ...(hasAddress(use, effects)
-        ? [{ fromAddressService: use.fromAddressService }]
-        : []),
-    ]),
-  );
-
 const bringsServiceAddress = (
   use: ColumnUse,
   effects: Parameters<typeof hasAddress>[1],
@@ -199,35 +203,44 @@ const inOrder = <Answer>(
 };
 
 const valuesOf = ({ effects }: ChunkRow) =>
-  effects.map(({ field, value }) => ({ field, value }));
+  effects.map(({ column: _, ...value }) => value);
 
 interface ChunkToGroup {
   readonly source: PlanSource;
+  readonly namespace: KnownSource | undefined;
   readonly rows: readonly ChunkRow[];
 }
 
 async function groupRows(
   owners: PlanOwners,
+  matcher: { readonly match: ImportMatch },
   question: { readonly actingPerson: AccessSubject; readonly importId: string },
-  { source, rows }: ChunkToGroup,
+  { source, namespace, rows }: ChunkToGroup,
   keep: () => Promise<void>,
-): Promise<readonly RecordedRow[]> {
+): Promise<readonly RecordedRow[] | { readonly stopped: OutcomeCode }> {
   if (rows.length === 0) {
     return [];
   }
 
+  const answers = await matcher.match({
+    ...question,
+    source: namespace,
+    people: rows.map((staged) => ({
+      row: staged.row,
+      sourceId: staged.source_id ?? undefined,
+      values: valuesOf(staged),
+    })),
+  });
+
+  const stopped = stoppedSchema.safeParse(answers).data;
+
+  if (stopped !== undefined) {
+    return stopped;
+  }
+
   const matches: ReadonlyMap<number, MatchAnswer> = inOrder(
     rows,
-    matchAnswers.parse(
-      await owners.match({
-        ...question,
-        people: rows.map((staged) => ({
-          row: staged.row,
-          sourceId: staged.source_id ?? undefined,
-          values: valuesOf(staged),
-        })),
-      }),
-    ),
+    matchAnswers.parse(answers),
   );
 
   await keep();
@@ -264,9 +277,13 @@ async function groupRows(
           ),
     );
 
+  const idFields = free.some(({ match }) => hasBoundId(match))
+    ? sourceFields(await owners.peopleFields(question.actingPerson))
+    : [];
+
   const asNew = await validated(
     free.flatMap(({ staged, match }) =>
-      isWrittenAsNew(match)
+      isWrittenAsNew(match) && !hasBoundId(match)
         ? [{ row: staged.row, values: valuesOf(staged) }]
         : [],
     ),
@@ -290,10 +307,8 @@ async function groupRows(
     const unclear = unclearFlags(source.use, staged.effects);
 
     const checked = (
-      answers: ReadonlyMap<number, ValidationAnswer>,
+      answer: ValidationAnswer | undefined,
     ): ValidationAnswer | undefined => {
-      const answer = answers.get(staged.row);
-
       if (answer === undefined || unclear.length === 0) {
         return answer;
       }
@@ -323,8 +338,12 @@ async function groupRows(
         : answer;
 
     const group = groupRow(match, {
-      asNew: checked(asNew),
-      asMatch: toMake(staged, checked(asMatch)),
+      asNew: checked(
+        hasBoundId(match)
+          ? { outcome: "refused", fields: idFields }
+          : asNew.get(staged.row),
+      ),
+      asMatch: toMake(staged, checked(asMatch.get(staged.row))),
     });
 
     return bringsServiceAddress(source.use, staged.effects)
@@ -392,7 +411,12 @@ async function stageFile(
   );
 
   if (!planned.ok) {
-    return { stopped: readerRefusal(planned.code).code };
+    return {
+      stopped:
+        "isProtected" in planned
+          ? "files_read_in_another_way"
+          : readerRefusal(planned.code).code,
+    };
   }
 
   const { plan, rows } = planned.value;
@@ -464,6 +488,8 @@ async function stageFile(
 
 export function createImportPlanJob({
   owners = LIVE_IMPORT_OWNERS,
+  sources = LIVE_IMPORT_SOURCES,
+  match = owners && createImportMatcher({ owners, sources }),
   access,
   registry,
   telemetry,
@@ -561,7 +587,7 @@ export function createImportPlanJob({
       return await runImportsStep(
         facts,
         async () => {
-          if (owners === undefined) {
+          if (owners === undefined || match === undefined) {
             throw new Error("people_import_not_ready");
           }
 
@@ -610,12 +636,27 @@ export function createImportPlanJob({
             return NOTHING_LEFT;
           }
 
+          const named = chunk.rows.some(({ source_id: id }) => id !== null)
+            ? await usable(work, await records.readSources())
+            : { source: undefined };
+
+          if (named === undefined) {
+            return NOTHING_LEFT;
+          }
+
           const grouped = await groupRows(
             owners,
+            { match },
             { actingPerson, importId: work.subject.id },
-            chunk,
+            { ...chunk, namespace: named.source },
             keep,
           );
+
+          if ("stopped" in grouped) {
+            await usable(work, await records.stop(grouped.stopped));
+
+            return NOTHING_LEFT;
+          }
 
           if (
             grouped.length > 0 &&

@@ -109,8 +109,8 @@ function SaveViewForm({
           {editingView ? "Edit saved view" : "Save current filter"}
         </DialogTitle>
         <DialogDescription>
-          Saved views capture the current view, status, label, assignee, and
-          search so the team can return to the same slice with one click.
+          {editingView ? "Saving also replaces its filters with" : "Saves"} the
+          inbox’s current view, layout, status, labels, assignee, and search.
         </DialogDescription>
       </DialogHeader>
       {/* `contents` keeps the dialog's grid spacing between body and footer. */}

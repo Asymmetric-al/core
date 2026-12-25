@@ -45,7 +45,7 @@ export type NoteCommandClient =
         args: CreateCrmNoteCommandArgs,
       ) => PromiseLike<{
         data: Json;
-        error: { message?: string; code?: string } | null;
+        error: { message?: string; code?: string; hint?: string } | null;
       }>;
     };
 
@@ -104,7 +104,18 @@ const COMMAND_REFUSALS = new Map<string, readonly [number, string]>([
   ],
 ]);
 
-function commandRefusal(error: { message?: string; code?: string }): Error {
+function commandRefusal(error: {
+  message?: string;
+  code?: string;
+  hint?: string;
+}): Error {
+  if (error.hint === "linked_record_not_found") {
+    return new ApiHttpError(
+      400,
+      "The note was not saved because its linked record was not found. Reload the page and try again.",
+    );
+  }
+
   if (error.code === "42501") {
     return new ApiHttpError(
       403,

@@ -49,7 +49,7 @@ export function useMissionaryTaskForm(options: {
   onFoundSaved: (stored: Task) => void;
   onSaved: () => void;
   attemptRef: RefObject<CommandAttempt | null>;
-  profileId?: string;
+  canSave: boolean;
   setOpen?: (open: boolean) => void;
   task?: Task | null;
 }) {
@@ -64,7 +64,7 @@ export function useMissionaryTaskForm(options: {
     onFoundSaved,
     onSaved,
     attemptRef,
-    profileId,
+    canSave,
     setOpen,
     task,
   } = options;
@@ -118,9 +118,7 @@ export function useMissionaryTaskForm(options: {
       onChange: taskSchema,
     },
     onSubmit: async ({ value, formApi }) => {
-      if (!profileId) {
-        toast.error("Not authenticated");
-
+      if (!canSave) {
         return;
       }
 

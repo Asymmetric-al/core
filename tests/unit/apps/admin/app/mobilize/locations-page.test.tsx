@@ -479,6 +479,38 @@ test("preserves a failed save and lets the same draft retry", async () => {
   await waitFor(() => expect(close).toHaveBeenCalledWith(false));
 });
 
+test("a document Escape dismisses only the delete confirmation and keeps the location draft", async () => {
+  render(<LocationsPage />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Edit Amazon Medical Center" }),
+  );
+  const editor = await screen.findByRole("dialog", { name: "Edit location" });
+  const title = within(editor).getByLabelText("Title");
+  assert.instanceOf(title, HTMLInputElement);
+  fireEvent.change(title, { target: { value: "Revised title" } });
+
+  const trigger = within(editor).getByRole("button", {
+    name: "Delete location",
+  });
+
+  trigger.focus();
+  fireEvent.click(trigger);
+
+  const confirm = await screen.findByRole("alertdialog", {
+    name: "Delete Amazon Medical Center?",
+  });
+
+  const cancel = within(confirm).getByRole("button", { name: "Cancel" });
+  await waitFor(() => expect(document.activeElement).toBe(cancel));
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByRole("dialog", { name: "Edit location" })).toBe(editor);
+  expect(title.value).toBe("Revised title");
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(remove).not.toHaveBeenCalled();
+  expect(upsert).not.toHaveBeenCalled();
+});
+
 test("keeps a failed delete confirmation open for retry", async () => {
   remove.mockRejectedValueOnce(new Error("Delete failed"));
   render(<LocationsPage />);

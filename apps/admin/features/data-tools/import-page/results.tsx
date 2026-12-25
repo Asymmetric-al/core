@@ -4,6 +4,7 @@ import {
   RESULT_WORDS,
   rowsFinished,
 } from "@asym/api/admin/imports-migration/import-words";
+import { TenantLink } from "@asym/auth/tenant-navigation";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Progress } from "@asym/ui/components/shadcn/progress";
@@ -27,6 +28,8 @@ function OutcomeList({
   title: string;
   count: number;
 }) {
+  const id = useId();
+
   const pages = useRowPages({
     queryKey: [...importKey(view.id, view.hidden), "outcomes", outcome, count],
     read: async (afterRow, signal) =>
@@ -39,7 +42,7 @@ function OutcomeList({
       pages={pages}
       rows={pages.data?.pages.flatMap(({ rows }) => rows) ?? []}
     >
-      {({ happened, nextStep, notes }) => (
+      {({ row, happened, nextStep, notes, duplicate }) => (
         <>
           <p>
             {happened}
@@ -52,6 +55,18 @@ function OutcomeList({
               {note}
             </p>
           ))}
+          {duplicate === undefined ? null : (
+            <p>
+              <span id={`${id}-${row}`}>{duplicate.happened}</span>{" "}
+              <TenantLink
+                href={duplicate.path}
+                aria-describedby={`${id}-${row}`}
+                className="rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                {duplicate.nextStep}
+              </TenantLink>
+            </p>
+          )}
         </>
       )}
     </RowList>

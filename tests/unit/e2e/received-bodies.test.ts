@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   bodyFromPageCopy,
+  copyFetchBodies,
   trackOpenDocument,
 } from "../../e2e/helpers/received-bodies";
 
@@ -60,6 +61,126 @@ describe("a body the page copied", () => {
     expect(
       bodyFromPageCopy(response, copy({ text: '0:{"items":[]}' })),
     ).toEqual({ ...response, text: '0:{"items":[]}' });
+  });
+});
+
+describe("the copies a page keeps of what it fetched", () => {
+  const HEADS = "http://127.0.0.1/web-studio/api/web-studio/heads";
+  const BODY = '{"docs":[{"title":"Alpha"}]}';
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function pageWithServer() {
+    const headers = Promise.withResolvers<undefined>();
+    const rest = Promise.withResolvers<undefined>();
+    const asked: string[] = [];
+
+    const answer = async (signal: AbortSignal | null | undefined) => {
+      await headers.promise;
+      signal?.throwIfAborted();
+
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          signal?.addEventListener("abort", () =>
+            controller.error(signal.reason),
+          );
+        },
+        async pull(controller) {
+          await rest.promise;
+
+          if (!signal?.aborted) {
+            controller.enqueue(new TextEncoder().encode(BODY));
+            controller.close();
+          }
+        },
+      });
+
+      return new Response(body, { status: 503 });
+    };
+
+    const page = {
+      fetch: (input: string, init?: RequestInit) => {
+        asked.push(input);
+
+        const stopped = Promise.withResolvers<never>();
+        init?.signal?.addEventListener("abort", () =>
+          stopped.reject(init.signal?.reason),
+        );
+
+        return Promise.race([answer(init?.signal), stopped.promise]);
+      },
+    };
+
+    vi.stubGlobal("window", page);
+    copyFetchBodies();
+
+    return {
+      asked,
+      sendHeaders: () => headers.resolve(undefined),
+      sendRest: () => rest.resolve(undefined),
+    };
+  }
+
+  const wholeCopy: unknown = expect.objectContaining({
+    method: "GET",
+    status: 503,
+    text: BODY,
+    done: true,
+  });
+
+  it("hold the whole body of a call the page cancelled while its answer was on the way", async () => {
+    const server = pageWithServer();
+    const cancel = new AbortController();
+    const call = window.fetch(HEADS, { signal: cancel.signal });
+    cancel.abort();
+
+    await expect(call).rejects.toBe(cancel.signal.reason);
+    expect(window.__asymAwaiting).toBe(1);
+
+    server.sendHeaders();
+    server.sendRest();
+
+    await vi.waitFor(() => expect(window.__asymReceived).toEqual([wholeCopy]));
+    expect(window.__asymAwaiting).toBe(0);
+  });
+
+  it("hold the whole body of a call the page cancelled between its headers and its body, which the page itself never gets", async () => {
+    const server = pageWithServer();
+    const cancel = new AbortController();
+    server.sendHeaders();
+    const answered = await window.fetch(HEADS, { signal: cancel.signal });
+    const read = answered.text();
+    cancel.abort();
+    server.sendRest();
+
+    await expect(read).rejects.toBe(cancel.signal.reason);
+    await vi.waitFor(() => expect(window.__asymReceived).toEqual([wholeCopy]));
+  });
+
+  it("leave an answer the page did not cancel as it was", async () => {
+    const server = pageWithServer();
+    server.sendHeaders();
+    server.sendRest();
+
+    const answered = await window.fetch(HEADS, {
+      signal: new AbortController().signal,
+    });
+
+    expect(answered.status).toBe(503);
+    await expect(answered.text()).resolves.toBe(BODY);
+    await vi.waitFor(() => expect(window.__asymReceived).toEqual([wholeCopy]));
+  });
+
+  it("stay empty for a call cancelled before it was sent", async () => {
+    const server = pageWithServer();
+    const signal = AbortSignal.abort();
+
+    await expect(window.fetch(HEADS, { signal })).rejects.toBe(signal.reason);
+    expect(server.asked).toEqual([]);
+    expect(window.__asymReceived).toEqual([]);
+    expect(window.__asymAwaiting).toBe(0);
   });
 });
 

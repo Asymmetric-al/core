@@ -6,10 +6,22 @@ import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
-import { openImportChunk, readImportJob } from "./import-job-records";
-import type { ImportChunkRows, RowOutcome } from "./import-job-records";
+import { protectedAmong } from "./hold-rule";
+import type { ProtectionOwners } from "./hold-rule";
+import {
+  duplicateAnswers,
+  openImportChunk,
+  readImportJob,
+} from "./import-job-records";
+import type {
+  ImportChunkRecords,
+  ImportChunkRows,
+  RowOutcome,
+} from "./import-job-records";
 import { LIVE_IMPORT_OWNERS, PERSON_REFUSALS } from "./import-owners";
 import type { ImportOwners } from "./import-owners";
+import { LIVE_IMPORT_SOURCES, openSource } from "./import-sources";
+import type { ImportSources } from "./import-sources";
 import { runImportsStep } from "./job-step";
 import { fillInRow, finishAddedRow } from "./row-writer";
 import type { FillInOwners, WrittenRow } from "./row-writer";
@@ -20,18 +32,36 @@ import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
 export interface PeopleImportJobPorts {
   readonly owners?:
-    | (FillInOwners & Pick<ImportOwners, "addPerson">)
+    | (FillInOwners &
+        Pick<ImportOwners, "addPerson" | "fileDuplicates"> &
+        ProtectionOwners)
     | undefined;
+  readonly sources?: ImportSources;
   readonly access?: AccessPorts;
   readonly registry?: ActivationRegistry;
   readonly telemetry?: TelemetryPorts;
 }
 
+type ChunkRow = ImportChunkRows["rows"][number];
+
+type OpenSource = ReturnType<typeof openSource>;
+
+interface RowToWrite {
+  readonly row: ChunkRow;
+  readonly source: OpenSource | undefined;
+  readonly sourceId: string | undefined;
+  readonly separateFrom: readonly string[];
+  readonly isProtected: boolean;
+}
+
+const identityOf = (importId: string, row: number) =>
+  `import/${importId}/row/${row}`;
+
 const personAnswer = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("added"), personId: z.guid() }),
   z.object({
     outcome: z.literal("refused"),
-    code: z.enum(PERSON_REFUSALS).catch("owner_refused"),
+    code: z.enum(PERSON_REFUSALS).catch("changed_since_check"),
   }),
   z.object({ outcome: z.literal("authority_lost") }),
 ]);
@@ -85,6 +115,7 @@ function countsOf(outcomes: readonly RowOutcome[]) {
 
 export function createPeopleImportJob({
   owners = LIVE_IMPORT_OWNERS,
+  sources = LIVE_IMPORT_SOURCES,
   access,
   registry,
   telemetry,
@@ -98,11 +129,29 @@ export function createPeopleImportJob({
 
   const reports = createTelemetry(telemetry);
 
+  const bindingOf = async (
+    { importId }: ReturnType<typeof factsOf>,
+    { tenantId, personId: actorId }: AccessSubject,
+    source: OpenSource | undefined,
+    sourceId: string,
+  ) => {
+    const prepared = await source?.prepare(
+      { tenantId, actorId, runId: importId },
+      sourceId,
+    );
+
+    if (prepared?.outcome !== "prepared") {
+      throw new Error("unexpected_failure");
+    }
+
+    return prepared.binding;
+  };
+
   const addRow = async (
     facts: ReturnType<typeof factsOf>,
     actingPerson: AccessSubject,
     chunk: ImportChunkRows,
-    row: ImportChunkRows["rows"][number],
+    writing: RowToWrite,
   ): Promise<WrittenRow> =>
     await runImportsStep(
       facts,
@@ -112,6 +161,7 @@ export function createPeopleImportJob({
         }
 
         const { importId } = facts;
+        const { row, source, sourceId, separateFrom, isProtected } = writing;
         const { ordinal, effects } = row;
 
         const origin = { kind: "import", importId, row: ordinal } as const;
@@ -126,16 +176,28 @@ export function createPeopleImportJob({
           return await fillInRow(owners, write, chunk, row);
         }
 
+        if (isProtected) {
+          return {
+            outcome: { row: ordinal, reasonCode: "changed_since_check" },
+            isLost: false,
+          };
+        }
+
         const answer = personAnswer.parse(
           await owners.addPerson({
             actingPerson,
-            identity: `import/${importId}/row/${ordinal}`,
+            identity: identityOf(importId, ordinal),
             origin,
             values: personValues(chunk.use, effects),
             restrictions: ownPortWrites(chunk.use, {
               effects,
               householdRows: row.household_rows,
             }).restrictions,
+            binding:
+              sourceId === undefined
+                ? undefined
+                : await bindingOf(facts, actingPerson, source, sourceId),
+            separateFrom,
           }),
         );
 
@@ -157,6 +219,7 @@ export function createPeopleImportJob({
     work: ActingWork,
     actingPerson: AccessSubject,
     chunk: ImportChunkRows,
+    rows: readonly RowToWrite[],
   ) => {
     const facts = factsOf(work, actingPerson);
     const outcomes: RowOutcome[] = [];
@@ -164,7 +227,7 @@ export function createPeopleImportJob({
     let renewedAt = Date.now();
 
     try {
-      for (const row of chunk.rows) {
+      for (const row of rows) {
         if (Date.now() - renewedAt >= renewAfter) {
           await work.renew();
           renewedAt = Date.now();
@@ -190,6 +253,121 @@ export function createPeopleImportJob({
     }
 
     return { outcomes, isLost: false, failure: undefined };
+  };
+
+  const readSourcesOf = async (
+    work: ActingWork,
+    actingPerson: AccessSubject,
+    records: ImportChunkRecords,
+    rows: readonly ChunkRow[],
+  ): Promise<readonly RowToWrite[] | "authority_lost"> => {
+    if (rows.length === 0) {
+      return [];
+    }
+
+    const facts = factsOf(work, actingPerson);
+
+    const found = await usable(
+      work,
+      await runImportsStep(facts, records.readSources, telemetry),
+    );
+
+    if (found === "authority_lost") {
+      return found;
+    }
+
+    const source = found.source && openSource(sources, found.source);
+    const known = new Map(found.rows.map((each) => [each.row, each]));
+
+    const guarded = await runImportsStep(
+      facts,
+      async () => {
+        if (owners === undefined) {
+          throw new Error("people_import_not_ready");
+        }
+
+        return await protectedAmong(owners, actingPerson, [
+          ...new Set(found.rows.flatMap((each) => each.separate_from ?? [])),
+        ]);
+      },
+      telemetry,
+    );
+
+    return rows.map((row) => {
+      const its = known.get(row.ordinal);
+
+      if (its === undefined && row.planned === "new") {
+        throw new Error("unexpected_failure");
+      }
+
+      const separateFrom = its?.separate_from ?? [];
+
+      return {
+        row,
+        source,
+        sourceId: its?.source_id ?? undefined,
+        separateFrom,
+        isProtected: separateFrom.some((id) => guarded.has(id)),
+      };
+    });
+  };
+
+  const fileDuplicates = async (
+    work: ActingWork,
+    actingPerson: AccessSubject,
+    records: ImportChunkRecords,
+  ): Promise<{ readonly more: boolean } | "authority_lost"> => {
+    const facts = factsOf(work, actingPerson);
+
+    const unfiled = await usable(
+      work,
+      await runImportsStep(facts, records.readUnfiled, telemetry),
+    );
+
+    if (unfiled === "authority_lost" || unfiled.rows.length === 0) {
+      return unfiled;
+    }
+
+    const recorded = await usable(
+      work,
+      await runImportsStep(
+        facts,
+        async () => {
+          if (owners === undefined) {
+            throw new Error("people_import_not_ready");
+          }
+
+          const answers = duplicateAnswers.parse(
+            await owners.fileDuplicates({
+              actingPerson,
+              importId: facts.importId,
+              people: unfiled.rows.map((added) => ({
+                identity: `${identityOf(facts.importId, added.row)}/duplicate`,
+                row: added.row,
+                personId: added.added_record_id,
+                matchedId: added.matched_id ?? undefined,
+                reason: added.reason_code,
+              })),
+            }),
+          );
+
+          if (answers.length !== unfiled.rows.length) {
+            throw new Error("unexpected_failure");
+          }
+
+          return await records.recordFiled(
+            unfiled.rows.flatMap(({ row }, index) => {
+              const answer = answers[index];
+
+              return answer === undefined ? [] : [{ row, answer }];
+            }),
+          );
+        },
+        telemetry,
+      ),
+    );
+
+    return recorded === "authority_lost" ? recorded : unfiled;
   };
 
   return {
@@ -261,10 +439,17 @@ export function createPeopleImportJob({
         return lost;
       }
 
+      const rows = await readSourcesOf(work, actingPerson, records, chunk.rows);
+
+      if (rows === "authority_lost") {
+        return lost;
+      }
+
       const { outcomes, isLost, failure } = await addRows(
         work,
         actingPerson,
         chunk,
+        rows,
       );
 
       let isFinished = false;
@@ -303,9 +488,15 @@ export function createPeopleImportJob({
         return lost;
       }
 
+      if (!isFinished && work.offset + work.chunkSize < chunk.row_count) {
+        return { result: counts, hasNext: true };
+      }
+
+      const filed = await fileDuplicates(work, actingPerson, records);
+
       return {
         result: counts,
-        hasNext: !isFinished && work.offset + work.chunkSize < chunk.row_count,
+        hasNext: filed !== "authority_lost" && filed.more,
       };
     }),
   };

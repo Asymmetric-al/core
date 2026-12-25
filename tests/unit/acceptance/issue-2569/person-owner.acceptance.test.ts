@@ -1,0 +1,129 @@
+import { randomUUID } from "node:crypto";
+
+import { prepareSourceBinding } from "../../../../packages/api/src/admin/imports-migration/source-bindings";
+import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { ownerDoubles } from "../issue-2557/harness";
+import { boundSources, directory } from "./people";
+import {
+  describePersonContract,
+  OTHER_SYSTEM,
+  SYSTEM,
+} from "./person-contract";
+
+describePersonContract("#2569 the double of the People owner", () => {
+  const bindings = boundSources();
+  const doubles = ownerDoubles(bindings.owners);
+  const known = directory(doubles);
+  const { id: namespaceId, namespace } = bindings.addNamespace(bindings.A);
+  const elsewhere = bindings.addNamespace(bindings.B);
+
+  const systems = new Map([
+    [SYSTEM, namespaceId],
+    [
+      OTHER_SYSTEM,
+      bindings.addNamespace(bindings.A, { sourceSystem: OTHER_SYSTEM }).id,
+    ],
+  ]);
+
+  const memberOf = (tenantId: string) => ({
+    tenantId: identifier(tenantId),
+    personId: identifier(randomUUID()),
+  });
+
+  const source = (sourceId: string) => ({
+    namespace,
+    recordFamily: "person",
+    sourceId,
+  });
+
+  return {
+    owner: doubles.owners,
+    subject: memberOf(bindings.A),
+    elsewhere: memberOf(bindings.B),
+    prepare: async (
+      { tenantId, personId: actorId },
+      sourceId,
+      runId,
+      sourceSystem = SYSTEM,
+    ) => {
+      const prepared = await prepareSourceBinding(
+        bindings,
+        { tenantId, actorId, runId },
+        {
+          namespaceId:
+            tenantId === bindings.A
+              ? (systems.get(sourceSystem) ?? "")
+              : elsewhere.id,
+          recordFamily: "person",
+          sourceId,
+          bindingRole: "person_1",
+        },
+      );
+
+      if (prepared.outcome === "refused") {
+        throw new Error(prepared.code);
+      }
+
+      return prepared.binding;
+    },
+    people: async () => await Promise.resolve(doubles.living()),
+    bindings: async () =>
+      await Promise.resolve(
+        bindings
+          .saved()
+          .map(
+            ({
+              namespace: { sourceSystem },
+              recordFamily,
+              sourceId,
+              bindingRole,
+              target,
+              actorId,
+              runId,
+            }) => ({
+              sourceSystem,
+              recordFamily,
+              sourceId,
+              bindingRole,
+              personId: target.id,
+              actorId,
+              runId,
+            }),
+          ),
+      ),
+    addKnown: async (firstName, email) =>
+      await Promise.resolve(known.add(firstName, email)),
+    shareMailbox: async (email) => {
+      await Promise.resolve();
+      known.share(email);
+    },
+    bind: async (sourceId, personId) => {
+      await bindings.owners.bindingCommand.record({
+        ...source(sourceId),
+        bindingRole: "person_1",
+        target: { kind: "person", id: personId },
+        actorId: randomUUID(),
+        runId: randomUUID(),
+      });
+    },
+    eraseSource: async (sourceId) => {
+      await Promise.resolve();
+      bindings.erase(source(sourceId));
+    },
+    erasePerson: async (personId) => {
+      await Promise.resolve();
+      doubles.erase(personId);
+      bindings.eraseTarget(bindings.A, { kind: "person", id: personId });
+    },
+    breakNextBinding: () => {
+      bindings.breakNextBinding();
+    },
+    breakNextPerson: () => {
+      doubles.breakNextPerson();
+    },
+    endAuthority: async () => {
+      await Promise.resolve();
+      doubles.answers.next = () => ({ outcome: "authority_lost" });
+    },
+  };
+});

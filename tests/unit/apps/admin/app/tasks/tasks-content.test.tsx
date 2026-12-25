@@ -160,8 +160,40 @@ test("shows real follow-ups with gift and donor links and no sample board", () =
   expect(screen.getByText(/when a record is linked/i)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "New task" })).toBeNull();
   expect(screen.queryByText("Sample tasks")).toBeNull();
-  expect(screen.getByText(/up to 100/i)).toBeTruthy();
 });
+
+test.each([true, false, undefined])(
+  "says when more follow-ups are open than it lists: %s",
+  (hasMore) => {
+    client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, {
+      items: [
+        {
+          id: "receipt",
+          summary: "Receipt failed",
+          issueLabel: "Receipt",
+          urgency: "critical",
+          contributionId: "gift",
+          donorId: null,
+          firstSeenAt: "2026-11-01T00:00:00Z",
+        },
+      ],
+      groups: [],
+      hasMore,
+    });
+    showFollowUps();
+
+    expect(
+      screen.getByText(
+        /Counts below cover the follow-ups listed here\. Retired issues are excluded\./,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryAllByText(
+        /More follow-ups are open than are listed here\. The most urgent and the oldest waiting receipts are listed first; others appear as these are resolved\./,
+      ),
+    ).toHaveLength(hasMore ? 1 : 0);
+  },
+);
 
 test("counts the list once and keeps urgency totals independent of search", () => {
   const items = ["critical", "high", "high", "normal"].map((urgency, i) => ({

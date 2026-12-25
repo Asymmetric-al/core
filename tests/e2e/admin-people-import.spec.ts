@@ -3,11 +3,16 @@ import { expect as baseExpect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { FILE } from "../unit/acceptance/issue-2557/harness";
+import { CARD, FIELDS } from "../unit/acceptance/issue-2559/harness";
 import { fileOf, knownPeople } from "../unit/acceptance/issue-2561/people";
 import {
   csv as addressFile,
   knownPeople as peopleInAsym,
 } from "../unit/acceptance/issue-2568/known-people";
+import {
+  FIELDS as FIELDS_WITH_ID,
+  fileOf as fileWithIds,
+} from "../unit/acceptance/issue-2569/people";
 import { openAs } from "./helpers/data-tools";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { csv, manyPeople, serveImports } from "./helpers/people-import";
@@ -267,7 +272,7 @@ for (const width of [1280, 320]) {
     expect(page.url()).toBe(address);
     await check(page);
 
-    imports().refuseNext("person_exists");
+    imports().refuseNext("changed_since_check");
     await imports().finish();
 
     await expect(
@@ -278,7 +283,9 @@ for (const width of [1280, 320]) {
     await expect(page.getByRole("status").getByText(/3 of 3/)).toHaveCount(1);
     await expect(
       page.getByRole("list", { name: "Not added" }).getByRole("listitem"),
-    ).toContainText("This person is already in Asym.");
+    ).toContainText(
+      "Something changed after the check, so this row wasn't added.",
+    );
     await press(page, button(page, "Show each row"));
     await expect(
       page
@@ -633,4 +640,249 @@ test("hides the values of the file, its name and the name of the import", async 
   }
 
   await check(page);
+});
+
+for (const width of [1280, 320]) {
+  test(`names the system of the IDs and links a possible duplicate with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await page.setViewportSize({ width, height: 800 });
+    const known = knownPeople(imports());
+    imports().offer(FIELDS_WITH_ID);
+    const secret = "D-4711-private";
+    const addresses: string[] = [];
+    page.on("request", (request) => {
+      addresses.push(request.url());
+    });
+
+    const content = fileWithIds(
+      `Fresh2x,Reyes,fresh@example.org,${secret}`,
+      "Mailbox3x,Okoro,mailbox@example.org,",
+    );
+
+    await startImport(page);
+    await giveFile(page, "people.csv", content);
+    await chooseColumns(page);
+    await press(page, button(page, "Check the rows"));
+
+    const name = page.getByRole("textbox", { name: "Name of the system" });
+    await expect(name).toBeFocused();
+    await expect(page.getByText("Enter the name of the system.")).toBeVisible();
+    await checkEachWidth(page, width);
+    await name.fill("SiteStacker");
+    await press(page, button(page, "Check the rows"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+
+    await press(page, page.getByRole("link", { name: /^Needs your decision/ }));
+    await press(
+      page,
+      page.getByRole("button", { name: /^Add as a new person/ }).first(),
+    );
+    await press(
+      page,
+      page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Add as a new person" }),
+    );
+    await expect(groupCount(page, "New")).toHaveText("New2");
+    await press(page, button(page, "Add 2 people"));
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finish();
+    await expect(counted(page, "Added")).toHaveText("2");
+    await press(page, button(page, "Show each row"));
+
+    const link = page.getByRole("link", { name: "Look at both records" });
+    await expect(link).toHaveCount(1);
+    await expect(link).toHaveAttribute("href", /\/duplicates\/[0-9a-f-]+$/);
+    await tabTo(page, link);
+    await checkEachWidth(page, width);
+
+    known.hide("Mailbox3x");
+    await page.reload();
+    await press(page, button(page, "Show each row"));
+    await expect(
+      page
+        .getByRole("list", { name: "Added", exact: true })
+        .getByRole("listitem"),
+    ).toHaveCount(1);
+    await expect(link).toHaveCount(0);
+    await expect(counted(page, "Added")).toHaveText("2");
+    expect(addresses.join(" ")).not.toContain(secret);
+    expect(imports().failures).toEqual([]);
+
+    await startImport(page);
+    await giveFile(page, "people.csv", content);
+    await chooseColumns(page);
+    await expect(
+      page.getByRole("radio", { name: "Sitestacker" }),
+    ).not.toBeChecked();
+    await checkEachWidth(page, width);
+  });
+}
+
+const CELLS = [
+  "Contact ID,Name,Birthday,Phone,ZIP,Gets mail,Reference,SSN",
+  "00123,Ana Reyes,03/04/2019,555 010 0199,02134-1000,No,A-1,900-12-3456",
+  `456,Ben Okoro,05/06/2020,+44 20 7946 0018,00501,Yes,${CARD},900-23-4567`,
+  "00789,Cora Lindqvist,N/A,555 010 0142,30301,No,A-3,900-34-5678",
+].join("\n");
+
+const column = (page: Page, name: string) =>
+  page.locator("[data-column]").filter({ has: page.getByText(name).first() });
+
+async function picture(page: Page, name: string) {
+  const folder = process.env.PEOPLE_IMPORT_PICTURES;
+
+  if (folder !== undefined) {
+    await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true });
+  }
+}
+
+async function checkEachLook(page: Page, name: string) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.evaluate((isDark) => {
+      document.documentElement.classList.toggle("dark", isDark);
+    }, colorScheme === "dark");
+
+    for (const width of [1280, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await check(page);
+      await picture(page, `${name}-${width}-${colorScheme}`);
+    }
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const root = page.locator("html");
+    await root.evaluate((html) => {
+      html.style.fontSize = "200%";
+    });
+    await check(page);
+    await picture(page, `${name}-200-${colorScheme}`);
+    await root.evaluate((html) => {
+      html.style.fontSize = "";
+    });
+  }
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.evaluate(() => {
+    document.documentElement.classList.remove("dark");
+  });
+}
+
+test("sets the rules of each column with the keyboard, and plans by them", async ({
+  page,
+}) => {
+  test.setTimeout(480_000);
+  imports().offer(FIELDS);
+  await startImport(page);
+  await giveFile(page, "people.csv", CELLS);
+  await expect(page.getByText(CARD)).toHaveCount(0);
+  await expect(page.getByText("900-12-3456")).toHaveCount(0);
+  await page.getByRole("radio", { name: "Row 1", exact: true }).click();
+  await button(page, "Use this row").click();
+  await expect(heading(page, "Confirm your columns")).toBeFocused();
+  await expect(step(page, "File")).toContainText("Needs fixing");
+  await expect(
+    page.getByText("This column's name says it holds Social Security numbers."),
+  ).toBeVisible();
+
+  for (const name of [
+    "Contact ID",
+    "Name",
+    "Birthday",
+    "Phone",
+    "ZIP",
+    "Gets mail",
+  ]) {
+    await press(
+      page,
+      page.getByRole("radio", { name: `Use as ${name}`, exact: true }),
+      "Space",
+    );
+  }
+
+  const reference = column(page, "Reference");
+
+  await press(
+    page,
+    reference.getByRole("radio", { name: "This is something else" }),
+    "Space",
+  );
+  await expect(
+    reference.getByText("Row 3 holds a value that looks like a card number."),
+  ).toBeVisible();
+
+  await press(page, button(page, "Check the rows"));
+  await expect(page.getByRole("radio", { name: "Day first" })).toBeFocused();
+  await expect(
+    page.getByText("03/04/2019 is read as 3 April 2019"),
+  ).toBeVisible();
+  await checkEachLook(page, "columns");
+  await press(page, page.getByRole("radio", { name: "Day first" }), "Space");
+
+  await press(page, button(page, "Check the rows"));
+
+  const country = page.getByRole("combobox", {
+    name: /^Country of these phone numbers/,
+  });
+
+  await expect(country).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Keny");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(country).toContainText("Kenya");
+  await expect(country).toBeFocused();
+
+  await press(page, button(page, "Check the rows"));
+
+  const reason = page.getByRole("textbox", { name: "Why it's something else" });
+
+  await expect(reason).toBeFocused();
+  await page.keyboard.type("Our own order numbers");
+
+  const birthday = column(page, "Birthday");
+
+  await press(
+    page,
+    birthday.getByRole("button", { name: "Treat as blank", exact: true }),
+  );
+  await press(
+    page,
+    birthday.getByRole("checkbox", { name: "N/A", exact: true }),
+    "Space",
+  );
+  await checkEachLook(page, "columns-filled");
+
+  const hide = page.getByRole("switch", { name: "Hide values" });
+
+  await hide.click();
+  await expect(reference.getByText("Reason hidden")).toBeVisible();
+  expect(await page.content()).not.toContain("Our own order numbers");
+  await expect(page.getByRole("radio", { name: "Day first" })).toBeChecked();
+  await expect(
+    birthday.getByRole("button", { name: "Treat as blank: 1 chosen" }),
+  ).toBeVisible();
+  await checkEachLook(page, "columns-hidden");
+  await hide.click();
+  await expect(reason).toHaveValue("Our own order numbers");
+  await expect(country).toContainText("Kenya");
+
+  await press(page, step(page, "Columns").getByRole("button"), "ArrowLeft");
+  await expect(step(page, "File").getByRole("button")).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  const report = page.getByRole("region", { name: "IDs that need fixing" });
+
+  await expect(report).toContainText(
+    "Row 3 holds an ID that lost its leading zeros: the full IDs have 5 digits.",
+  );
+  await checkEachLook(page, "file");
+  await press(page, step(page, "File").getByRole("button"), "ArrowRight");
+  await expect(step(page, "Columns").getByRole("button")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Confirm your columns")).toBeVisible();
+  expect(imports().failures).toEqual([]);
 });

@@ -47,7 +47,6 @@ jobs:
       # Required by @asym/env when an oracle imports a package that loads env.
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
       NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
-      ORACLE_GAPS_CONTEXTS: "3"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -400,6 +400,7 @@ export function ContributionsWorkspace({
               isLoadingOlder={isLoadingOlder}
               loadIssue={loadIssue}
               needsAttentionGroups={needsAttentionGroups}
+              needsAttentionHasMore={needsAttentionQuery.data?.hasMore === true}
               needsAttentionFailed={needsAttentionFailed}
               onRetryNeedsAttention={() => {
                 runDetached(needsAttentionQuery.refetch());

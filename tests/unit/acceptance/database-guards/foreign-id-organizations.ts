@@ -694,6 +694,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       content: importPlan,
       content_sha256: createHash("sha256").update(importPlan).digest("hex"),
     }),
+    "public.imports_migration_row_duplicates": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      row_number: rows.get("public.imports_migration_row_outcomes")?.row_number,
+    }),
     "public.imports_migration_row_outcomes": ({ rows }) => ({
       ...runEvidence,
       import_id: rows.get("public.imports_migration_imports")?.id,
@@ -711,6 +716,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       plan_revision: 1,
       planned: "new",
       content: JSON.stringify({ ordinal: 1, disposition: "proposed" }),
+    }),
+    "public.imports_migration_sweep_findings": ({ rows }) => ({
+      ...runEvidence,
+      run_id: rows.get("public.imports_migration_sweep_runs")?.id,
+      source: "imports",
+      artifact_class: "run_staging",
+      answer: "no_longer_due",
+    }),
+    "public.imports_migration_sweep_runs": () => ({
+      ...runEvidence,
+      sweep_cadence: "daily",
+      from_place: 1,
+      to_place: 1,
     }),
     "public.imports_migration_switch_changes": ({ marker, operator }) => ({
       ...runEvidence,

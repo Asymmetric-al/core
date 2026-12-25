@@ -11,6 +11,7 @@ import {
   SEARCH_HEADER,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
+  ImportColumnAnswer,
   RefusalAnswer,
   RowsAnswer,
   Separator,
@@ -69,6 +70,8 @@ const change = async (
     CHANGE_FAILED,
   );
 
+export type ImportSource = { readonly id: string } | { readonly name: string };
+
 type Body = Readonly<
   Record<
     string,
@@ -77,7 +80,8 @@ type Body = Readonly<
     | boolean
     | null
     | undefined
-    | readonly { readonly column: number; readonly field: string | null }[]
+    | readonly ColumnChoice[]
+    | ImportSource
   >
 >;
 
@@ -95,9 +99,19 @@ export interface Edit {
   readonly expectedRevision: number;
 }
 
+type ShownRules = NonNullable<ImportColumnAnswer["rules"]>;
+
+export interface GivenRules extends Omit<ShownRules, "override"> {
+  readonly override?:
+    | { readonly reason: string }
+    | { readonly kept: true }
+    | undefined;
+}
+
 export interface ColumnChoice {
   readonly column: number;
   readonly field: string | null;
+  readonly rules?: GivenRules;
 }
 
 export const readKinds = async (signal: AbortSignal) =>
@@ -227,12 +241,14 @@ export const confirmHeaderRow = async (
 export const confirmColumns = async (
   { importId, ...edit }: Edit,
   columns: readonly ColumnChoice[],
+  source: ImportSource | undefined,
   addressService: boolean | undefined,
 ) =>
   await post(`${importRoute(importId)}/columns`, {
     ...edit,
     columns,
     addressService,
+    ...(source !== undefined && { source }),
   });
 
 export const checkRows = async ({ importId, ...edit }: Edit) =>

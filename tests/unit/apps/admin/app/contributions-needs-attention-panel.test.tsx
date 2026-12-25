@@ -176,7 +176,26 @@ describe("Contributions needs attention panel", () => {
     expect(title.className.split(" ")).not.toContain("truncate");
   });
 
-  it("says when the open issues reached the read limit, so the count is not read as the whole queue", () => {
+  it("says when more issues are open than it lists, so the count is not read as the whole queue", () => {
+    render(
+      <ContributionNeedsAttentionPanel
+        groups={[
+          group("critical:receipt_failed", "Receipt", 60, "critical"),
+          group("high:correction_review", "Correction review", 40, "high"),
+        ]}
+        hasMore
+        onOpenContribution={vi.fn<() => void>()}
+      />,
+    );
+    expect(screen.getByText("100+ items")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "More follow-ups are open than are listed here. The most urgent and the oldest waiting receipts are listed first; others appear as these are resolved.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("gives the exact count when everything open is listed, also for a hundred", () => {
     render(
       <ContributionNeedsAttentionPanel
         groups={[
@@ -186,23 +205,8 @@ describe("Contributions needs attention panel", () => {
         onOpenContribution={vi.fn<() => void>()}
       />,
     );
-    expect(screen.getByText("100+ items")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "Shows up to 100 recent issues and the 100 oldest waiting receipts; there may be more.",
-      ),
-    ).toBeTruthy();
-  });
-
-  it("gives the exact count under the read limit", () => {
-    render(
-      <ContributionNeedsAttentionPanel
-        groups={[group("critical:receipt_failed", "Receipt", 2, "critical")]}
-        onOpenContribution={vi.fn<() => void>()}
-      />,
-    );
-    expect(screen.getAllByText("2 items").length).toBeGreaterThan(0);
-    expect(screen.queryByText(/there may be more/)).toBeNull();
+    expect(screen.getByText("100 items")).toBeTruthy();
+    expect(screen.queryByText(/More follow-ups are open/)).toBeNull();
   });
 
   it("opens the donor when a follow-up has no gift, and says when it has neither", () => {

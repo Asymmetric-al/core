@@ -5,7 +5,12 @@ import { z } from "zod";
 
 import type { JobAuthority } from "./acting-person";
 import { columnUseSchema } from "./column-use";
-import { answered } from "./import-job-records";
+import {
+  answered,
+  readChunkSources,
+  sourcesSchema,
+  valueSchema,
+} from "./import-job-records";
 import type { Anchor, Reply } from "./import-job-records";
 import { FILE_TYPES, mappingSchema } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
@@ -14,8 +19,6 @@ import { identifier } from "./telemetry";
 
 const count = z.int().nonnegative();
 const row = z.int().positive();
-
-const valueSchema = z.object({ field: z.string(), value: z.string() });
 
 const replacedSchema = z.object({ outcome: z.literal("replaced") });
 
@@ -127,6 +130,7 @@ function storedRow({ staged, group }: RecordedRow): Json {
     reason_code: group.planned === "needs_decision" ? group.reason : null,
     record_id: record?.id ?? null,
     record_revision: record?.revision ?? null,
+    fitted_record_ids: "fitted" in group ? [...group.fitted] : null,
     matched_by: "by" in group ? group.by : null,
     match_planned: matched?.matchPlanned ?? null,
     changes: matched?.changes.map((change) => ({ ...change })) ?? null,
@@ -210,6 +214,13 @@ export function openPlanChunk(
       planAnswer(sourceSchema, await readChunk(), tenantId),
 
     readRows: async () => planAnswer(rowsSchema, await readChunk(), tenantId),
+
+    readSources: async () =>
+      planAnswer(
+        sourcesSchema,
+        await readChunkSources(client, anchor),
+        tenantId,
+      ),
 
     open: async (content: string) =>
       planAnswer(

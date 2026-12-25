@@ -87,11 +87,15 @@ describe("#2568 what an import can say to the owner of People", () => {
       | "auditRestrictedMatches"
       | "custody"
       | "deceasedAmong"
+      | "duplicateLinks"
+      | "fileDuplicates"
       | "fillInPerson"
+      | "findPeople"
       | "keepOptInEvidence"
-      | "match"
+      | "ministryCountry"
       | "peopleFields"
       | "restrictPerson"
+      | "revisionsOf"
       | "sightOf"
       | "staffAmong"
       | "validate"
@@ -118,7 +122,7 @@ describe("#2568 what an import can say to the owner of People", () => {
       Write | "household" | "personId" | "revision"
     >();
     expectTypeOf<keyof ImportedPerson>().toEqualTypeOf<
-      Write | "restrictions" | "values"
+      Write | "binding" | "restrictions" | "separateFrom" | "values"
     >();
     expectTypeOf<
       keyof Extract<PersonAddition, { add: "empty_field" }>

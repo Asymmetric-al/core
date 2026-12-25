@@ -49,6 +49,7 @@ export function createFundDirectoryGet(readAuth: typeof getAuthContext) {
         .select("id, name, description, missionary_id, tenant_id")
         .is("system_purpose", null)
         .order("name", { ascending: true })
+        .order("id", { ascending: true })
         .range(offset, offset + limit - 1);
 
       query = query.eq("tenant_id", ctx.tenantId);

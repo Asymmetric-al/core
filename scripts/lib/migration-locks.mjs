@@ -154,6 +154,12 @@ export const LARGE_TABLES = Object.freeze({
     "one row per file row that is held for review in a checked import plan",
   "public.imports_migration_row_outcomes":
     "one row per file row an import has dealt with, kept as run evidence",
+  "public.imports_migration_sweep_runs":
+    "one row per organization and day, kept as evidence of the retention sweep",
+  "public.imports_migration_sweep_findings":
+    "one row per change of what the retention sweep answers for an import, kept as evidence",
+  "public.imports_migration_row_duplicates":
+    "one row per person an import added after an uncertain match, kept as run evidence",
 });
 
 export const LOCK_KINDS = Object.freeze({

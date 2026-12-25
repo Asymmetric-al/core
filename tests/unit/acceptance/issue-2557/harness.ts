@@ -9,11 +9,16 @@ import type {
 } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import type {
   CustodyVerdict,
+  DuplicateAnswer,
+  DuplicateLink,
+  DuplicateQuestion,
   FileUpload,
   ImportedPerson,
   ImportOwners,
   MatchAnswer,
   PersonAnswer,
+  PersonFound,
+  PersonToFind,
   PersonToMatch,
   PersonToValidate,
   PeopleField,
@@ -21,12 +26,18 @@ import type {
   RestrictedMatch,
   ValidationAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type { ImportMatch } from "../../../../packages/api/src/admin/imports-migration/import-matcher";
 import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
 import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-migration/import-plan-job";
 import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { Saved } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import type { ImportSources } from "../../../../packages/api/src/admin/imports-migration/import-sources";
 import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
-import type { Refused } from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
+import type {
+  OwnerPorts,
+  Refused,
+  SourceRecord,
+} from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
 import {
   identifier,
   sendJob,
@@ -99,6 +110,13 @@ export interface StoredHold {
   readonly prepared_by: string;
 }
 
+export interface StoredDuplicate {
+  readonly row_number: number;
+  readonly duplicate_id: string | null;
+  readonly duplicate_kind: string | null;
+  readonly other_record_id: string | null;
+}
+
 export interface World extends SwitchWorld {
   readonly work: WorkflowWorld;
   readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
@@ -110,6 +128,9 @@ export interface World extends SwitchWorld {
   readonly replaceStaff: (tenantId: string) => Promise<void>;
   readonly endAssignment: (tenantId: string) => Promise<void>;
   readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
+  readonly duplicates: (
+    importId: string,
+  ) => Promise<readonly StoredDuplicate[]>;
   readonly recorded: () => Promise<Json>;
   readonly startFirstImporter: (tenantId: string) => Promise<void>;
 }
@@ -125,7 +146,16 @@ export async function* bodyOf(content: string | Uint8Array) {
 
 interface OwnerAnswers {
   next?: ((person: ImportedPerson) => PersonAnswer | undefined) | undefined;
+  matchesNow?: ((person: ImportedPerson) => readonly string[]) | undefined;
   match?: ((person: PersonToMatch) => MatchAnswer) | undefined;
+  find?: ((person: PersonToFind) => PersonFound) | undefined;
+  revision?: ((recordId: string) => string | null) | undefined;
+  file?:
+    | ((
+        person: DuplicateQuestion["people"][number],
+      ) => DuplicateAnswer | undefined)
+    | undefined;
+  link?: ((duplicateId: string, viewer: string) => DuplicateLink) | undefined;
   validate?: ((person: PersonToValidate) => ValidationAnswer) | undefined;
   sight?: ((recordId: string, viewer: string) => RecordSight) | undefined;
   staff?: ((recordId: string) => boolean) | undefined;
@@ -133,7 +163,12 @@ interface OwnerAnswers {
   audit?: ((matches: readonly RestrictedMatch[]) => void) | undefined;
 }
 
-export function ownerDoubles() {
+const CHANGED = {
+  outcome: "refused",
+  code: "changed_since_check",
+} as const;
+
+export function ownerDoubles(bound?: OwnerPorts) {
   const files = new Map<string, Uint8Array>();
   const byOperation = new Map<string, string>();
   const calls: string[] = [];
@@ -143,7 +178,14 @@ export function ownerDoubles() {
   let catalogRevision = "catalog-1";
   const asked: ImportedPerson[] = [];
   const people = new Map<string, string>();
+  const cameFrom = new Map<string, ImportedPerson>();
+  const broken: boolean[] = [];
+  const erased = new Set<string>();
+  let writing: Promise<unknown> = Promise.resolve();
   const matched: PersonToMatch[] = [];
+  const searched: PersonToFind[] = [];
+  const filed: DuplicateQuestion[] = [];
+  const duplicates = new Map<string, DuplicateAnswer>();
   const validated: PersonToValidate[] = [];
   const reported: RestrictedMatch[] = [];
   const counted = new Map<string, RestrictedMatch>();
@@ -198,6 +240,84 @@ export function ownerDoubles() {
     },
   };
 
+  const matchDouble: ImportMatch = async ({ people: wanted }) => {
+    matched.push(...wanted);
+    await Promise.resolve();
+
+    return wanted.map((person) => answers.match?.(person) ?? { match: "none" });
+  };
+
+  const isTaken = async (source: SourceRecord) =>
+    bound !== undefined &&
+    ((await bound.tombstones.isErased(source)) ||
+      (await bound.bindingLookup.bySource(source)).length > 0);
+
+  const isAnotherRow = (person: ImportedPerson, id: string) => {
+    const other = cameFrom.get(id);
+
+    return (
+      person.binding !== undefined &&
+      other?.binding !== undefined &&
+      other.origin.importId === person.origin.importId &&
+      other.binding.sourceId !== person.binding.sourceId
+    );
+  };
+
+  const isKnownNow = (person: ImportedPerson) =>
+    (answers.matchesNow?.(person) ?? []).some(
+      (id) => !person.separateFrom.includes(id) && !isAnotherRow(person, id),
+    );
+
+  const writePerson = async (person: ImportedPerson): Promise<PersonAnswer> => {
+    asked.push(person);
+
+    const given = answers.next?.(person);
+
+    if (given !== undefined) {
+      return given;
+    }
+
+    const { actingPerson, identity, binding } = person;
+    const known = `${actingPerson.tenantId}/${identity}`;
+    const before = people.get(known);
+
+    if (before !== undefined) {
+      return erased.has(before)
+        ? CHANGED
+        : { outcome: "added", personId: before };
+    }
+
+    if (
+      (binding !== undefined && (await isTaken(binding))) ||
+      isKnownNow(person)
+    ) {
+      return CHANGED;
+    }
+
+    if (broken.shift() === true) {
+      throw new Error("cannot write the person");
+    }
+
+    const personId = randomUUID();
+
+    if (binding !== undefined) {
+      if (bound === undefined) {
+        throw new Error("No owner of bindings");
+      }
+
+      await bound.bindingCommand.record({
+        ...binding,
+        target: { kind: "person", id: personId },
+      });
+    }
+
+    people.set(known, personId);
+    cameFrom.set(personId, person);
+    crm.add(personId, person);
+
+    return { outcome: "added", personId };
+  };
+
   const owners: ImportOwners = {
     custody,
     peopleFields: async () =>
@@ -206,12 +326,19 @@ export function ownerDoubles() {
         policyRevision,
         fields,
       }),
-    match: async ({ people: wanted }) => {
-      matched.push(...wanted);
+    findPeople: async ({ people: wanted }) => {
+      searched.push(...wanted);
       await Promise.resolve();
 
       return wanted.map(
-        (person) => answers.match?.(person) ?? { match: "none" },
+        (person) => answers.find?.(person) ?? { found: "nobody" },
+      );
+    },
+    revisionsOf: async ({ recordIds }) => {
+      await Promise.resolve();
+
+      return recordIds.map((id) =>
+        answers.revision === undefined ? "r1" : answers.revision(id),
       );
     },
     validate: async ({ people: wanted }) => {
@@ -256,37 +383,71 @@ export function ownerDoubles() {
       });
     },
     addPerson: async (person) => {
-      asked.push(person);
+      const answer = writing.then(async () => await writePerson(person));
+      writing = answer.catch(() => undefined);
+
+      return await answer;
+    },
+    fileDuplicates: async (question) => {
+      filed.push(question);
       await Promise.resolve();
 
-      const given = answers.next?.(person);
+      return question.people.map((person) => {
+        const known = duplicates.get(person.identity);
 
-      if (given !== undefined) {
-        return given;
-      }
+        if (known !== undefined) {
+          return known;
+        }
 
-      const known = `${person.actingPerson.tenantId}/${person.identity}`;
-      const personId = people.get(known) ?? randomUUID();
-      people.set(known, personId);
+        const answer = answers.file?.(person) ?? {
+          outcome: "filed",
+          duplicateId: randomUUID(),
+          kind: "possible_duplicate",
+          otherId: person.matchedId ?? randomUUID(),
+        };
 
-      crm.add(personId, person);
+        duplicates.set(person.identity, answer);
 
-      return { outcome: "added", personId };
+        return answer;
+      });
+    },
+    duplicateLinks: async ({ personId }, duplicateIds) => {
+      await Promise.resolve();
+
+      return duplicateIds.map(
+        (id) =>
+          answers.link?.(id, personId) ?? {
+            sight: "seen",
+            path: `/duplicates/${id}`,
+          },
+      );
     },
     ...crm.ports,
   };
 
   return {
     owners,
+    match: matchDouble,
     calls,
     asked,
     matched,
+    searched,
+    filed,
+    duplicates,
     validated,
     reported,
     counted,
     people,
     crm,
     answers,
+    isErased: (personId: string) => erased.has(personId),
+    living: () => [...people.values()].filter((id) => !erased.has(id)),
+    erase(personId: string) {
+      erased.add(personId);
+    },
+    breakNextPerson() {
+      broken.push(true);
+    },
     say(verdict: CustodyVerdict["state"]) {
       state = verdict;
     },
@@ -308,9 +469,13 @@ const EVERY_KEY: readonly DataToolsKey[] = [
   "imports.run",
 ];
 
-export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
+export function stage(
+  world: World,
+  held: readonly DataToolsKey[] = EVERY_KEY,
+  bound?: { readonly sources: ImportSources; readonly owners: OwnerPorts },
+) {
   const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
-  const doubles = ownerDoubles();
+  const doubles = ownerDoubles(bound?.owners);
   const { A } = world;
 
   const subjectOf = (tenantId: string) => ({
@@ -359,6 +524,9 @@ export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
 
   const planJob = createImportPlanJob({
     owners: doubles.owners,
+    ...(bound === undefined
+      ? { match: doubles.match }
+      : { sources: bound.sources }),
     access: module12.ports,
     registry: REGISTRY,
   });
@@ -491,6 +659,7 @@ export async function toReview(
   content: string = FILE,
   headerRow = 2,
   columns: Json[] = MATCHES,
+  source?: Json,
 ) {
   const mapped = await toColumns(world, content, headerRow);
 
@@ -498,6 +667,7 @@ export async function toReview(
     await world.commands.confirmColumns(world.caller(), {
       ...target(mapped),
       columns,
+      ...(source !== undefined && { source }),
     }),
   );
 

@@ -271,6 +271,7 @@ export function inertIdentifierProblems(file: string, text: string): string[] {
 const BINDING_FUNCTIONS = new Set([
   "recordSourceBinding",
   "lookUpSource",
+  "findBoundPeople",
   "lookUpMoneyReference",
   "readProvenance",
 ]);

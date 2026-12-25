@@ -5,7 +5,9 @@ import { z } from "zod";
 import { columnUseSchema } from "./column-use";
 import { DATA_TOOLS_KEYS } from "./data-tools-levels";
 import type { JobAuthority } from "./acting-person";
-import type { RowReason } from "./import-owners";
+import { DUPLICATE_KINDS, MATCH_REASONS } from "./import-owners";
+import type { DuplicateAnswer, RowReason } from "./import-owners";
+import { namespaceOf, namespaceSchema } from "./source-namespaces";
 import { identifier } from "./telemetry";
 
 const LEASE_LOST_CODE = "55000";
@@ -15,6 +17,13 @@ const count = z.int().nonnegative();
 const row = z.int().positive();
 
 const needSchema = z.strictObject({ key: z.enum(DATA_TOOLS_KEYS) });
+
+export const valueSchema = z.object({
+  field: z.string(),
+  value: z.string(),
+  date: z.string().optional(),
+  country: z.string().optional(),
+});
 
 const jobSchema = z.object({
   outcome: z.literal("found"),
@@ -38,7 +47,7 @@ export const changesSchema = z.array(
 
 const contentSchema = z.object({
   ordinal: row,
-  effects: z.array(z.object({ field: z.string(), value: z.string() })),
+  effects: z.array(valueSchema),
   household_rows: count,
 });
 
@@ -61,6 +70,63 @@ const rowsSchema = z.object({
     ]),
   ),
 });
+
+export const sourcesSchema = z
+  .object({
+    outcome: z.literal("found"),
+    tenant_id: z.guid(),
+    namespace: namespaceSchema.nullable(),
+    rows: z.array(
+      z.object({
+        row,
+        source_id: z.string().min(1).nullable(),
+        separate_from: z.array(z.guid()).nullable(),
+      }),
+    ),
+  })
+  .refine(
+    ({ tenant_id: tenantId, namespace }) =>
+      namespace === null || namespace.tenant_id === tenantId,
+  )
+  .transform(({ tenant_id: tenantId, namespace, rows }) => ({
+    tenant_id: tenantId,
+    source:
+      namespace === null
+        ? undefined
+        : { id: namespace.id, namespace: namespaceOf(namespace) },
+    rows,
+  }));
+
+const unfiledSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  more: z.boolean(),
+  rows: z.array(
+    z.object({
+      row,
+      added_record_id: z.guid(),
+      matched_id: z.guid().nullable(),
+      reason_code: z.enum(MATCH_REASONS).catch("uncertain_match"),
+    }),
+  ),
+});
+
+const filedSchema = z.object({
+  outcome: z.literal("recorded"),
+  tenant_id: z.guid(),
+});
+
+export const duplicateAnswers = z.array(
+  z.discriminatedUnion("outcome", [
+    z.object({
+      outcome: z.literal("filed"),
+      duplicateId: z.guid(),
+      kind: z.enum(DUPLICATE_KINDS),
+      otherId: z.guid(),
+    }),
+    z.object({ outcome: z.literal("nothing_to_file") }),
+  ]),
+);
 
 const recordedSchema = z.object({
   outcome: z.literal("recorded"),
@@ -193,14 +259,23 @@ export async function readImportJob(
   };
 }
 
-export function openImportChunk(
+type HeldAnchor = Anchor & { readonly fencingToken: number };
+
+export const readChunkSources = async (
   client: RpcClient,
-  {
-    tenantId,
-    dispatchRequestId,
-    fencingToken,
-  }: Anchor & { readonly fencingToken: number },
-) {
+  { dispatchRequestId, fencingToken }: HeldAnchor,
+) =>
+  await client.rpc(
+    "read_import_chunk_sources",
+    rpcArgs("read_import_chunk_sources", {
+      p_dispatch_request_id: dispatchRequestId,
+      p_fencing_token: fencingToken,
+    }),
+  );
+
+export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
+  const { tenantId, dispatchRequestId, fencingToken } = anchor;
+
   const held = {
     p_dispatch_request_id: dispatchRequestId,
     p_fencing_token: fencingToken,
@@ -213,6 +288,44 @@ export function openImportChunk(
         await client.rpc(
           "read_import_chunk",
           rpcArgs("read_import_chunk", held),
+        ),
+        tenantId,
+      ),
+
+    readSources: async () =>
+      answered(sourcesSchema, await readChunkSources(client, anchor), tenantId),
+
+    readUnfiled: async () =>
+      answered(
+        unfiledSchema,
+        await client.rpc(
+          "read_import_unfiled_duplicates",
+          rpcArgs("read_import_unfiled_duplicates", held),
+        ),
+        tenantId,
+      ),
+
+    recordFiled: async (
+      filed: readonly {
+        readonly row: number;
+        readonly answer: DuplicateAnswer;
+      }[],
+    ) =>
+      answered(
+        filedSchema,
+        await client.rpc(
+          "record_import_duplicates",
+          rpcArgs("record_import_duplicates", {
+            ...held,
+            p_duplicates: filed.map(({ row: rowNumber, answer }) => ({
+              row_number: rowNumber,
+              duplicate_id:
+                answer.outcome === "filed" ? answer.duplicateId : null,
+              duplicate_kind: answer.outcome === "filed" ? answer.kind : null,
+              other_record_id:
+                answer.outcome === "filed" ? answer.otherId : null,
+            })),
+          }),
         ),
         tenantId,
       ),

@@ -1,3 +1,4 @@
+import { filledCells, HEADER_ROWS_OFFERED, refusedColumns } from "../cells";
 import { blocksInParts, blocksOf, firstBlock } from "./blocks";
 import type { TextBlock } from "./blocks";
 import { createDecoder } from "./encoding";
@@ -183,6 +184,7 @@ function createRowReader(
 ) {
   const readRecords = createRecordReader(separator, target.bounds);
   const filled = new Set<number>();
+  const above: (readonly string[])[] = [];
   let header: ImportTextRow | undefined;
   let rowCount = 0;
   let widest = 0;
@@ -211,6 +213,13 @@ function createRowReader(
         }
 
         if (record.ordinal < headerRow) {
+          if (
+            above.length < HEADER_ROWS_OFFERED &&
+            filledCells(record.cells) > 0
+          ) {
+            above.push(record.cells);
+          }
+
           continue;
         }
 
@@ -248,6 +257,14 @@ function createRowReader(
           ? Array.from({ length: widest }, () => "")
           : header.cells;
 
+      const refused = refusedColumns(names, above).map((column, index) =>
+        column?.because === "around" &&
+        isBlank(names[index] ?? "") &&
+        !filled.has(index)
+          ? undefined
+          : column,
+      );
+
       return {
         ok: true,
         value: {
@@ -262,6 +279,7 @@ function createRowReader(
             ordinal: index + 1,
             header: cell,
             empty: !filled.has(index),
+            ...(refused[index] && { refused: refused[index] }),
           })),
           rowCount,
         },
