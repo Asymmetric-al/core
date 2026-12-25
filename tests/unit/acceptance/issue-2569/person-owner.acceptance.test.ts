@@ -91,6 +91,14 @@ describePersonContract("#2569 the double of the People owner", () => {
             }),
           ),
       ),
+    knownOf: async (personId) => {
+      const { details, restrictions } = doubles.crm.personOf(personId);
+
+      return await Promise.resolve({
+        details: details.length,
+        restrictions: restrictions.size,
+      });
+    },
     addKnown: async (firstName, email) =>
       await Promise.resolve(known.add(firstName, email)),
     shareMailbox: async (email) => {

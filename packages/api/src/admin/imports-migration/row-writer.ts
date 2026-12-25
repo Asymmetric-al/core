@@ -12,6 +12,7 @@ import type {
   HouseholdMember,
   ImportOwners,
   ImportWrite,
+  PersonFilledIn,
   PersonRefusal,
   RowReason,
 } from "./import-owners";
@@ -32,9 +33,13 @@ export interface WrittenRow {
 
 type ChunkRow = ImportChunkRows["rows"][number];
 
-type MatchedRow = Exclude<ChunkRow, { planned: "new" }>;
+export type MatchedRow = Exclude<ChunkRow, { planned: "new" }>;
 
-const refusal = z.enum(PERSON_REFUSALS).catch("owner_refused");
+type BoundWrite = ImportWrite & Pick<PersonFilledIn, "binding">;
+
+const CHANGED = "changed_since_check";
+
+const refusal = z.enum(PERSON_REFUSALS).catch(CHANGED);
 
 const additionAnswer = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("added") }),
@@ -54,9 +59,7 @@ const fillInAnswer = z.discriminatedUnion("outcome", [
     fields: z.array(
       z.object({
         field: z.string(),
-        did: z
-          .enum([...ADDITION_RESULTS, ...PERSON_REFUSALS])
-          .catch("owner_refused"),
+        did: z.enum([...ADDITION_RESULTS, ...PERSON_REFUSALS]).catch(CHANGED),
       }),
     ),
   }),
@@ -129,7 +132,7 @@ async function addEach(
 
 const restricting = (
   owners: Pick<AdditionOwners, "restrictPerson">,
-  write: ImportWrite,
+  write: BoundWrite,
   personId: string,
   { restrictions }: RowWrites,
 ) =>
@@ -184,6 +187,17 @@ const reasonOf = (progress: Progress): RowReason | undefined => {
   return isLost ? "row_unfinished" : code;
 };
 
+const refusedStop = ({
+  wrote,
+  code,
+}: ReturnType<Progress["now"]>): RowReason => {
+  if (wrote) {
+    return "restriction_partly_saved";
+  }
+
+  return code === CHANGED ? CHANGED : "restriction_not_saved";
+};
+
 export async function finishAddedRow(
   owners: Omit<AdditionOwners, "restrictPerson">,
   write: ImportWrite,
@@ -233,7 +247,7 @@ function matchedOutcome(
 
 export async function fillInRow(
   owners: FillInOwners,
-  write: ImportWrite,
+  bound: BoundWrite,
   { use, confirmed_on: today }: ImportChunkRows,
   row: MatchedRow,
 ): Promise<WrittenRow> {
@@ -248,7 +262,7 @@ export async function fillInRow(
 
   const additions = personAdditions(use, effects, changes, today);
 
-  await addEach(progress, restricting(owners, write, personId, writes));
+  await addEach(progress, restricting(owners, bound, personId, writes));
 
   const stops = progress.now();
 
@@ -257,18 +271,21 @@ export async function fillInRow(
       outcome: {
         row: ordinal,
         matched: "not_filled_in",
-        reasonCode: stops.wrote
-          ? "restriction_partly_saved"
-          : "restriction_not_saved",
+        reasonCode: refusedStop(stops),
       },
       isLost: false,
     };
   }
 
-  if (additions.length > 0 && !progress.now().isLost) {
+  const bindsAlone =
+    bound.binding !== undefined && writes.restrictions.length === 0;
+
+  let isChanged = false;
+
+  if ((additions.length > 0 || bindsAlone) && !stops.isLost) {
     const answer = fillInAnswer.parse(
       await owners.fillInPerson({
-        ...write,
+        ...bound,
         record: { id: personId, revision: row.record_revision },
         additions,
       }),
@@ -278,6 +295,7 @@ export async function fillInRow(
       progress.lost();
     } else if (answer.outcome === "refused") {
       progress.refused(answer.code);
+      isChanged = answer.code === CHANGED;
     } else {
       if (
         !isEqualSet(
@@ -302,15 +320,19 @@ export async function fillInRow(
     return { outcome: undefined, isLost: true };
   }
 
-  await addEach(
-    progress,
-    evidenceAndHousehold(
-      owners,
-      write,
-      { personId, revision: row.record_revision },
-      writes,
-    ),
-  );
+  if (!isChanged) {
+    const { binding: _, ...write } = bound;
+
+    await addEach(
+      progress,
+      evidenceAndHousehold(
+        owners,
+        write,
+        { personId, revision: row.record_revision },
+        writes,
+      ),
+    );
+  }
 
   const { wrote, isLost } = progress.now();
   const matched = matchedOutcome(progress, row.planned);

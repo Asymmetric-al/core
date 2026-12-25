@@ -191,7 +191,7 @@ export function ownerDoubles(bound?: OwnerPorts) {
   const counted = new Map<string, RestrictedMatch>();
 
   const answers: OwnerAnswers = {};
-  const crm = createPeopleOwner();
+  const crm = createPeopleOwner(bound);
 
   const custody: ImportOwners["custody"] = {
     store: async ({ tenantId, operationId, body }: FileUpload) => {
@@ -444,6 +444,7 @@ export function ownerDoubles(bound?: OwnerPorts) {
     living: () => [...people.values()].filter((id) => !erased.has(id)),
     erase(personId: string) {
       erased.add(personId);
+      crm.gone.add(personId);
     },
     breakNextPerson() {
       broken.push(true);

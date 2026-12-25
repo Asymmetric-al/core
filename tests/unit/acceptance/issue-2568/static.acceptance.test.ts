@@ -109,11 +109,11 @@ describe("#2568 what an import can say to the owner of People", () => {
     type Write = "actingPerson" | "identity" | "origin";
 
     expectTypeOf<keyof PersonFilledIn>().toEqualTypeOf<
-      Write | "additions" | "record"
+      Write | "additions" | "binding" | "record"
     >();
     expectTypeOf<keyof AboutPerson>().toEqualTypeOf<Write | "personId">();
     expectTypeOf<keyof PersonRestricted>().toEqualTypeOf<
-      Write | "personId" | "restriction"
+      Write | "binding" | "personId" | "restriction"
     >();
     expectTypeOf<keyof OptInEvidence>().toEqualTypeOf<
       Write | "given" | "personId"

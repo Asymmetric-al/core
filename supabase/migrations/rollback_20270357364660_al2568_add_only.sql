@@ -451,6 +451,81 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_chunk_sources(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_kind text;
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  SELECT r.subject_type
+    INTO v_kind
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id
+     AND r.tenant_id = p_tenant_id;
+
+  IF v_kind = 'import_plan' THEN
+    v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+  ELSE
+    v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+  END IF;
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+  v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'namespace', (
+      SELECT pg_catalog.jsonb_build_object(
+               'id', n.id, 'tenant_id', n.tenant_id, 'environment', n.environment,
+               'source_system', n.source_system, 'installation', n.installation, 'mode', n.mode)
+        FROM public.imports_migration_source_namespaces AS n
+       WHERE n.tenant_id = v_import.tenant_id
+         AND n.environment = v_import.environment
+         AND n.id = v_import.source_namespace_id),
+    'rows', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'row', s.row_number, 'source_id', s.file_source_id,
+                 'separate_from', CASE WHEN s.decision = 'add_as_new' THEN s.fitted_record_ids END)
+               ORDER BY s.position), '[]'::jsonb)
+        FROM public.imports_migration_staged_rows AS s
+       WHERE v_kind = 'import'
+         AND s.tenant_id = v_import.tenant_id
+         AND s.environment = v_import.environment
+         AND s.import_id = v_import.id
+         AND s.plan_revision = v_import.plan_revision
+         AND s.position > v_from
+         AND s.position <= v_from + v_lease.chunk_size
+         AND s.planned = 'new'
+         AND NOT EXISTS (
+           SELECT FROM public.imports_migration_row_outcomes AS o
+            WHERE o.tenant_id = s.tenant_id
+              AND o.environment = s.environment
+              AND o.import_id = s.import_id
+              AND o.row_number = s.row_number)));
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.record_import_outcomes(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,

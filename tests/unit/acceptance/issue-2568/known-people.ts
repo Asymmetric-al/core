@@ -43,6 +43,7 @@ export const FIELDS: readonly PeopleField[] = [
   field("no_mail", "No mail", "restriction"),
   field("no_contact", "No contact", "restriction"),
   field("opted_in", "Opt-in date", "opt_in_date"),
+  field("donor", "Donor ID", "source_id"),
 ];
 
 const KIND_OF = new Map(FIELDS.map(({ key, kind }) => [key, kind]));
@@ -96,13 +97,19 @@ export function knownPeople(s: Pick<Stage, "answers" | "crm" | "offer">) {
 
     const person = crm.personOf(record.id);
 
+    const has = (key: string, value: string) =>
+      person.fields.get(key)?.value === value ||
+      person.details.some(
+        (detail) => detail.field === key && detail.values.includes(value),
+      );
+
     return {
       outcome: "accepted",
       changes: values.flatMap(({ field: key, value }): FieldChange[] => {
         const kind = KIND_OF.get(key);
         const now = person.fields.get(key)?.value ?? "";
 
-        if (key === "first_name" || NOT_SHOWN.has(kind)) {
+        if (key === "first_name" || NOT_SHOWN.has(kind) || has(key, value)) {
           return [];
         }
 
@@ -134,6 +141,7 @@ export function knownPeople(s: Pick<Stage, "answers" | "crm" | "offer">) {
         };
 
   return {
+    knows: (name: string) => known.has(name),
     know: (name: string, values: Readonly<Record<string, string>> = {}) => {
       known.add(name);
       const person = crm.personOf(idOf(name));

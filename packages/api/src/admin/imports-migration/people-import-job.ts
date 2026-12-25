@@ -172,15 +172,25 @@ export function createPeopleImportJob({
           origin,
         };
 
-        if (row.planned !== "new") {
-          return await fillInRow(owners, write, chunk, row);
-        }
-
         if (isProtected) {
+          const reasonCode = "changed_since_check";
+
           return {
-            outcome: { row: ordinal, reasonCode: "changed_since_check" },
+            outcome:
+              row.planned === "new"
+                ? { row: ordinal, reasonCode }
+                : { row: ordinal, matched: "not_filled_in", reasonCode },
             isLost: false,
           };
+        }
+
+        const binding =
+          sourceId === undefined
+            ? undefined
+            : await bindingOf(facts, actingPerson, source, sourceId);
+
+        if (row.planned !== "new") {
+          return await fillInRow(owners, { ...write, binding }, chunk, row);
         }
 
         const answer = personAnswer.parse(
@@ -193,10 +203,7 @@ export function createPeopleImportJob({
               effects,
               householdRows: row.household_rows,
             }).restrictions,
-            binding:
-              sourceId === undefined
-                ? undefined
-                : await bindingOf(facts, actingPerson, source, sourceId),
+            binding,
             separateFrom,
           }),
         );
@@ -279,6 +286,24 @@ export function createPeopleImportJob({
     const source = found.source && openSource(sources, found.source);
     const known = new Map(found.rows.map((each) => [each.row, each]));
 
+    const asked = rows.map((row) => {
+      const its = known.get(row.ordinal);
+
+      if (its === undefined) {
+        throw new Error("unexpected_failure");
+      }
+
+      const separateFrom = its.separate_from ?? [];
+
+      return {
+        row,
+        source,
+        sourceId: its.source_id ?? undefined,
+        separateFrom,
+        people: row.planned === "new" ? separateFrom : [row.record_id],
+      };
+    });
+
     const guarded = await runImportsStep(
       facts,
       async () => {
@@ -287,29 +312,16 @@ export function createPeopleImportJob({
         }
 
         return await protectedAmong(owners, actingPerson, [
-          ...new Set(found.rows.flatMap((each) => each.separate_from ?? [])),
+          ...new Set(asked.flatMap(({ people }) => people)),
         ]);
       },
       telemetry,
     );
 
-    return rows.map((row) => {
-      const its = known.get(row.ordinal);
-
-      if (its === undefined && row.planned === "new") {
-        throw new Error("unexpected_failure");
-      }
-
-      const separateFrom = its?.separate_from ?? [];
-
-      return {
-        row,
-        source,
-        sourceId: its?.source_id ?? undefined,
-        separateFrom,
-        isProtected: separateFrom.some((id) => guarded.has(id)),
-      };
-    });
+    return asked.map(({ people, ...writing }) => ({
+      ...writing,
+      isProtected: people.some((id) => guarded.has(id)),
+    }));
   };
 
   const fileDuplicates = async (
@@ -337,30 +349,40 @@ export function createPeopleImportJob({
             throw new Error("people_import_not_ready");
           }
 
-          const answers = duplicateAnswers.parse(
-            await owners.fileDuplicates({
-              actingPerson,
-              importId: facts.importId,
-              people: unfiled.rows.map((added) => ({
-                identity: `${identityOf(facts.importId, added.row)}/duplicate`,
-                row: added.row,
-                personId: added.added_record_id,
-                matchedId: added.matched_id ?? undefined,
-                reason: added.reason_code,
-              })),
-            }),
+          const fitted = unfiled.rows.filter(
+            ({ reason_code: reason }) => reason !== "address_from_service",
           );
 
-          if (answers.length !== unfiled.rows.length) {
+          const answers =
+            fitted.length === 0
+              ? []
+              : duplicateAnswers.parse(
+                  await owners.fileDuplicates({
+                    actingPerson,
+                    importId: facts.importId,
+                    people: fitted.map((added) => ({
+                      identity: `${identityOf(facts.importId, added.row)}/duplicate`,
+                      row: added.row,
+                      personId: added.added_record_id,
+                      matchedId: added.matched_id ?? undefined,
+                      reason: added.reason_code,
+                    })),
+                  }),
+                );
+
+          if (answers.length !== fitted.length) {
             throw new Error("unexpected_failure");
           }
 
-          return await records.recordFiled(
-            unfiled.rows.flatMap(({ row }, index) => {
-              const answer = answers[index];
+          const answerOf = new Map(
+            fitted.map(({ row }, index) => [row, answers[index]]),
+          );
 
-              return answer === undefined ? [] : [{ row, answer }];
-            }),
+          return await records.recordFiled(
+            unfiled.rows.map(({ row }) => ({
+              row,
+              answer: answerOf.get(row) ?? { outcome: "nothing_to_file" },
+            })),
           );
         },
         telemetry,

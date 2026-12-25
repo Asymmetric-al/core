@@ -36,6 +36,7 @@ import {
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { describeAddOnly } from "./add-only-scenarios";
+import { describeBound } from "./bound-scenarios";
 import { csv, idOf, knownPeople } from "./known-people";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -89,6 +90,8 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
   });
 
   describeAddOnly("the shared scenarios", makeWorld);
+
+  describeBound("everybody the import writes to is known again", makeWorld);
 
   const FILE_ROWS: readonly Readonly<Record<string, string>>[] = [
     { first_name: "New", employer: "North", phone: "1", household: "H1" },

@@ -13,6 +13,11 @@ import type {
   PersonValue,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 
+import type {
+  OwnerPorts,
+  UntargetedBinding,
+} from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
+
 export interface Detail {
   readonly field: string;
   readonly values: readonly string[];
@@ -64,7 +69,12 @@ const setMain = ({ details }: Person, field: string) => {
 
 const versionOf = (revision: string) => Number(revision.replace("r", ""));
 
-export function createPeopleOwner() {
+const CHANGED = {
+  outcome: "refused",
+  code: "changed_since_check",
+} as const;
+
+export function createPeopleOwner(bound?: Pick<OwnerPorts, "bindingCommand">) {
   const people = new Map<string, Person>();
   const asked: Asked[] = [];
   const outbox: string[] = [];
@@ -214,6 +224,26 @@ export function createPeopleOwner() {
     }
   };
 
+  const isBound = async (
+    binding: UntargetedBinding | undefined,
+    id: string,
+  ): Promise<boolean> => {
+    if (binding === undefined) {
+      return true;
+    }
+
+    if (bound === undefined) {
+      throw new Error("No owner of bindings");
+    }
+
+    const { outcome } = await bound.bindingCommand.record({
+      ...binding,
+      target: { kind: "person", id },
+    });
+
+    return outcome === "recorded" || outcome === "existing";
+  };
+
   const once = async <Answer>(
     answered: Map<string, Answer>,
     call: Asked,
@@ -238,13 +268,17 @@ export function createPeopleOwner() {
     const id = "record" in request ? request.record.id : request.personId;
 
     if (gone.has(id)) {
-      return { outcome: "refused", code: "owner_refused" };
+      return CHANGED;
     }
 
     const given = hooks.answer?.(call);
 
     if (given !== undefined) {
       return given;
+    }
+
+    if ("binding" in request && !(await isBound(request.binding, id))) {
+      return CHANGED;
     }
 
     const answer = write();

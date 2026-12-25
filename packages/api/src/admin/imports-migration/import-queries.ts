@@ -688,7 +688,12 @@ const unsavedRestrictions = (
   outcome: RowOutcome,
   fields: KnownFields,
 ) => {
-  if (outcome !== "not_added" || !FOUND_IN_ASYM.has(code)) {
+  const isUnwritten =
+    outcome === "not_added"
+      ? FOUND_IN_ASYM.has(code)
+      : outcome === "not_filled_in" && code === "changed_since_check";
+
+  if (!isUnwritten) {
     return [];
   }
 

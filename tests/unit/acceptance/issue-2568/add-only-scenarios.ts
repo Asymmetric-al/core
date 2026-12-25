@@ -42,6 +42,20 @@ const chunkSchema = z
 
 type Row = Readonly<Record<string, string>>;
 
+const another = <Known extends object>(known: Known, other: Row): Known => ({
+  ...known,
+  ...other,
+});
+
+const ANOTHER_REFUSAL = another(
+  { outcome: "refused", code: "owner_refused" } as const,
+  { code: "person_erased" },
+);
+
+const ANOTHER_ANSWER = another({ did: "owner_refused" } as const, {
+  did: "person_erased",
+});
+
 const refused = (code: string) => ({ outcome: "refused", code });
 
 const failingOnce = (
@@ -1547,7 +1561,60 @@ export function describeAddOnly(
           restrictions: new Set(),
         });
         await expect(stored(id)).resolves.toEqual([
-          [2, "not_filled_in", "restriction_not_saved"],
+          [2, "not_filled_in", "changed_since_check"],
+        ]);
+        await expect(outcomesOf(id, "not_filled_in")).resolves.toMatchObject({
+          rows: [
+            {
+              notes: ["Your file says yes under No mail. We didn't save that."],
+            },
+          ],
+        });
+      });
+
+      it.each([
+        ["restrictPerson", { no_mail: "yes", opted_in: "2021-04-01" }],
+        ["fillInPerson", { phone: "555-0199", opted_in: "2021-04-01" }],
+        ["keepOptInEvidence", { opted_in: "2021-04-01" }],
+        ["addToHousehold", { household: "H1", second: "Bo" }],
+      ] as const)(
+        "an answer of %s we don't know reads as a change since the check, and nothing else is written",
+        async (port, cells) => {
+          const ana = people.know("Ana");
+
+          s.crm.hooks.answer = (asked) =>
+            asked.port === port ? ANOTHER_REFUSAL : undefined;
+
+          const id = await imported([{ first_name: "Ana", ...cells }]);
+
+          expect(s.crm.asked.map((asked) => asked.port)).toEqual([port]);
+          expect(s.crm.personOf(ana)).toMatchObject({
+            details: [],
+            evidence: [],
+            restrictions: new Set(),
+            households: new Set(),
+          });
+          await expect(stored(id)).resolves.toEqual([
+            [2, "not_filled_in", "changed_since_check"],
+          ]);
+        },
+      );
+
+      it("an answer about one field we don't know reads as a change since the check", async () => {
+        people.know("Ana");
+        const { id } = await plan([{ first_name: "Ana", phone: "555-0199" }]);
+
+        await run(id, world.work, {
+          ...s.owners,
+          fillInPerson: async () =>
+            await Promise.resolve({
+              outcome: "answered",
+              fields: [{ field: "phone", ...ANOTHER_ANSWER }],
+            }),
+        });
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", "changed_since_check"],
         ]);
       });
 

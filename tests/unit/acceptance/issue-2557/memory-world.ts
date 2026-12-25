@@ -743,13 +743,12 @@ export function memoryWorld(
         stored,
         planned.flatMap(
           ({
-            planned: group,
             content: { ordinal },
             source_id: sourceId,
             decision,
             fitted_record_ids: fitted,
           }) =>
-            group !== "new" || outcomes.has(ordinal)
+            outcomes.has(ordinal)
               ? []
               : [
                   {

@@ -137,6 +137,7 @@ export type PersonAddition =
     };
 
 export interface PersonFilledIn extends ImportWrite {
+  readonly binding: UntargetedBinding | undefined;
   readonly record: RecordVersion;
   readonly additions: readonly PersonAddition[];
 }
@@ -167,6 +168,7 @@ export interface AboutPerson extends ImportWrite {
 }
 
 export interface PersonRestricted extends AboutPerson {
+  readonly binding: UntargetedBinding | undefined;
   readonly restriction: string;
 }
 
