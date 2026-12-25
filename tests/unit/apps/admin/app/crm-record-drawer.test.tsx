@@ -2243,7 +2243,6 @@ describe("CRM gift history rows", () => {
           },
         ]),
       ),
-      fundNames: new Map(funds.map((fund) => [fund.id, fund.name])),
       missionaries: new Map([
         ["worker-grace", "Grace Ndlovu"],
         ["worker-unlinked", null],

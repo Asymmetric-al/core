@@ -70,7 +70,6 @@ export type MissionaryPortalSnapshot = {
     pausedSupport?: SupportBeside;
     uncollectedSupport?: SupportBeside;
     percentFunded?: number | null;
-    activeDonorCount?: number;
     giftCount?: number;
     lastGiftAt?: string | null;
   } | null;
@@ -184,7 +183,6 @@ const missionaryPortalSnapshotSchema: z.ZodType<MissionaryPortalSnapshot> =
         pausedSupport: supportBesideSchema.optional(),
         uncollectedSupport: supportBesideSchema.optional(),
         percentFunded: z.number().nullish(),
-        activeDonorCount: z.number().optional(),
         giftCount: z.number().optional(),
         lastGiftAt: z.string().nullish(),
       })

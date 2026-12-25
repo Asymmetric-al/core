@@ -40,6 +40,7 @@ import {
 import {
   Field,
   FieldContent,
+  FieldDescription,
   FieldError,
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
@@ -594,6 +595,8 @@ export function ResendDisconnectedView({
   const noticeTitle = CONNECTION_NOTICE_TITLES[connectionStatus];
 
   const resendCredentialFieldId = "resend-api-key";
+  const keyHelpId = `${resendCredentialFieldId}-help`;
+  const keyErrorId = `${resendCredentialFieldId}-error`;
 
   const handleConnectSubmit = () => {
     if (connectHeld) {
@@ -614,43 +617,21 @@ export function ResendDisconnectedView({
       <Card>
         <CardHeader>
           <CardTitle>
-            <span className="flex items-center gap-2">
+            <h2 className="flex items-center gap-2">
               <Key className="size-5 text-muted-foreground" />
-              {onCancelReconnect ? "Reconnect Resend" : "Connect Resend"}
-            </span>
+              {onCancelReconnect
+                ? "Reconnect Resend"
+                : "API key and sender defaults"}
+            </h2>
           </CardTitle>
-          <CardDescription>
-            {onCancelReconnect
-              ? "Enter the key for the saved sender. Your current connection stays active until the new key is verified."
-              : "Enter your Resend API key and sender defaults to get started."}
-          </CardDescription>
+          {onCancelReconnect && (
+            <CardDescription>
+              Enter the key for the saved sender. Your current connection stays
+              active until the new key is verified.
+            </CardDescription>
+          )}
         </CardHeader>
         <CardContent className="space-y-6">
-          <Alert variant="info">
-            <Info className="size-4" />
-            <AlertTitle>Getting your API key</AlertTitle>
-            <AlertDescription>
-              <ol className="mt-2 list-inside list-decimal space-y-1">
-                <li>
-                  Open{" "}
-                  <a
-                    className="font-medium underline"
-                    href="https://resend.com/api-keys"
-                    rel="noopener noreferrer"
-                    target="_blank"
-                  >
-                    Resend API Keys
-                  </a>
-                </li>
-                <li>
-                  Use a sending key for outbound email, or a full-access key to
-                  verify the domain and recover recent replies.
-                </li>
-                <li>Copy the generated key (starts with re_).</li>
-              </ol>
-            </AlertDescription>
-          </Alert>
-
           <form.Field name="apiKey">
             {(field) => {
               const errors = getRenderableErrors(field);
@@ -667,8 +648,8 @@ export function ResendDisconnectedView({
                         aria-invalid={errors.length > 0}
                         aria-describedby={
                           errors.length > 0
-                            ? `${resendCredentialFieldId}-error`
-                            : undefined
+                            ? `${keyErrorId} ${keyHelpId}`
+                            : keyHelpId
                         }
                         onBlur={field.handleBlur}
                         onChange={(event) =>
@@ -694,10 +675,21 @@ export function ResendDisconnectedView({
                         </InputGroupButton>
                       </InputGroupAddon>
                     </InputGroup>
-                    <FieldError
-                      id={`${resendCredentialFieldId}-error`}
-                      errors={errors}
-                    />
+                    <FieldDescription id={keyHelpId}>
+                      Open{" "}
+                      <a
+                        href="https://resend.com/api-keys"
+                        rel="noopener noreferrer"
+                        target="_blank"
+                      >
+                        Resend API keys{" "}
+                        <span className="sr-only">(opens in a new tab)</span>
+                      </a>{" "}
+                      to copy a key starting with re_. Use a sending key for
+                      outbound email or a full-access key to verify your domain
+                      and recover recent replies.
+                    </FieldDescription>
+                    <FieldError id={keyErrorId} errors={errors} />
                   </FieldContent>
                 </Field>
               );
@@ -711,7 +703,7 @@ export function ResendDisconnectedView({
                   inputClassName=""
                   label={
                     <>
-                      From Email <span className="text-destructive">*</span>
+                      From email <span className="text-destructive">*</span>
                     </>
                   }
                   placeholder="hello@yourdomain.com"
@@ -725,7 +717,7 @@ export function ResendDisconnectedView({
                 <field.TextField
                   label={
                     <>
-                      From Name <span className="text-destructive">*</span>
+                      From name <span className="text-destructive">*</span>
                     </>
                   }
                   placeholder="Your organization"
@@ -737,7 +729,7 @@ export function ResendDisconnectedView({
           <form.AppField name="replyToEmail">
             {(field) => (
               <field.TextField
-                label="Reply-To Email (optional)"
+                label="Reply-to email (optional)"
                 placeholder="support@yourdomain.com"
                 type="email"
               />

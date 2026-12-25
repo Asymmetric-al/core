@@ -378,7 +378,15 @@ export function describeChartCoverage(report: LoadedReport | null): string {
   const funds = report?.totals.rowCount ?? 0;
 
   if (funds > TOP_FUNDS) {
-    const top = `Top ${TOP_FUNDS} of ${funds.toLocaleString("en-US")} ${plural} by net giving`;
+    const count = funds.toLocaleString("en-US");
+
+    if (reportCurrencyNotice(report) !== null) {
+      return report?.rowsTruncated
+        ? `Showing ${TOP_FUNDS} of ${count} ${plural}.`
+        : `Showing ${TOP_FUNDS} of ${count} ${plural}. Every ${singular} is listed below.`;
+    }
+
+    const top = `Top ${TOP_FUNDS} of ${count} ${plural} by net giving`;
 
     return report?.rowsTruncated
       ? `${top}.`

@@ -105,6 +105,8 @@ export {
   sharedReviewReasonSummary,
   SHARED_GIFT_STATUS_LABELS,
   SHARED_NO_GIFT_DATE_LABEL,
+  SHARED_NO_RECEIPT_FROM_ASYM_LABEL,
+  SHARED_RECORDED_OUTSIDE_ASYM_LABEL,
 } from "./gift-state-labels";
 
 export {

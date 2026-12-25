@@ -120,7 +120,7 @@ export function ConversationLabelMenu({
       {/* The popup defaults to the anchor's width, too narrow for the icon
           trigger, and its contract only allows w-full: the wrapper sets it. */}
       <ComboboxContent aria-label="Edit labels" align="end" className="w-full">
-        <div className="w-64 max-w-full">
+        <div className="flex min-h-0 w-64 max-w-full flex-col">
           <div className="p-2 pb-0">
             <InputGroup>
               <InputGroupAddon>

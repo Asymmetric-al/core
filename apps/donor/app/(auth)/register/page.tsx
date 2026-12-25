@@ -34,13 +34,15 @@ export default async function RegisterPage({
     new Request("http://localhost/register", { headers: await headers() }),
   );
 
+  const enabled = !closed && entry !== null;
+
   return (
     <RegisterScreen
       appId="donor"
-      enabled={!closed && entry !== null}
+      enabled={enabled}
       disabledNote={closed ? undefined : START_FROM_WEBSITE}
-      title="Create Donor Account"
-      subtitle="Create your donor account to access the portal"
+      title={closed ? "Registration unavailable" : "Create donor account"}
+      subtitle={enabled ? "Request a link by email to set your password." : ""}
       loginHref={hrefWithNext("/login", nextPath)}
       nextPath={nextPath}
     />

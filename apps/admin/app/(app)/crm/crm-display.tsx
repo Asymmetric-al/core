@@ -194,6 +194,7 @@ export const CRM_STATUS_OPTIONS = [
   { label: "At risk", value: "at_risk" },
   { label: "Lapsed", value: "lapsed" },
   { label: "Inactive", value: "inactive" },
+  { label: "Archived", value: "archived" },
 ];
 
 const LIFECYCLE_BADGE_VARIANT = new Map<string, BadgeVariant>([
