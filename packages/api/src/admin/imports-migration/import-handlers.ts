@@ -225,6 +225,7 @@ function shownImport(
         : whatChanged.map((changed) => ({ ...changed })),
     confirm: view.confirm ?? null,
     accessEnds: view.accessEnds ?? null,
+    confirmUnchecked: view.confirmUnchecked,
     notice: view.notice ?? null,
     prepared:
       prepared === undefined

@@ -89,6 +89,7 @@ export const importWith = (
   outcomes: { written: 0, notWritten: 0 },
   whatChanged: null,
   confirm: null,
+  confirmUnchecked: false,
   accessEnds: null,
   notice: null,
   prepared: PREPARED,

@@ -5,16 +5,50 @@ import {
   groupChanged,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 
-const MOMENT = new Date("2026-12-03T22:00:00.000Z");
-
 describe("#2571 the words", () => {
   it.each([
-    ["America/New_York", "3 December 2026, 5:00 PM Eastern Time"],
-    ["Asia/Bangkok", "4 December 2026, 5:00 AM Indochina Time"],
-    ["Etc/UTC", "3 December 2026, 10:00 PM Coordinated Universal Time"],
-    ["Mars/Base", "3 December 2026, 10:00 PM Coordinated Universal Time"],
-  ])("name the date, the time and the zone in %s", (zone, moment) => {
-    expect(accessEnds(MOMENT, zone)).toBe(
+    [
+      "America/New_York",
+      "2026-07-03T21:00:00.000Z",
+      "3 July 2026, 5:00 PM Eastern Daylight Time",
+    ],
+    [
+      "America/New_York",
+      "2026-12-03T22:00:00.000Z",
+      "3 December 2026, 5:00 PM Eastern Standard Time",
+    ],
+    [
+      "America/New_York",
+      "2026-11-01T05:30:00.000Z",
+      "1 November 2026, 1:30 AM Eastern Daylight Time",
+    ],
+    [
+      "America/New_York",
+      "2026-11-01T06:30:00.000Z",
+      "1 November 2026, 1:30 AM Eastern Standard Time",
+    ],
+    [
+      "Asia/Bangkok",
+      "2026-12-03T22:00:00.000Z",
+      "4 December 2026, 5:00 AM Indochina Time",
+    ],
+    [
+      "Antarctica/Troll",
+      "2026-07-03T21:00:00.000Z",
+      "3 July 2026, 11:00 PM GMT+02:00",
+    ],
+    [
+      "Etc/UTC",
+      "2026-12-03T22:00:00.000Z",
+      "3 December 2026, 10:00 PM Coordinated Universal Time",
+    ],
+    [
+      "Mars/Base",
+      "2026-12-03T22:00:00.000Z",
+      "3 December 2026, 10:00 PM Coordinated Universal Time",
+    ],
+  ])("name the date, the time and the zone in %s at %s", (zone, at, moment) => {
+    expect(accessEnds(new Date(at), zone)).toBe(
       `Your access to start imports ends on ${moment}.`,
     );
   });

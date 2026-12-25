@@ -112,6 +112,7 @@ export const importAnswer = z.object({
     )
     .nullable(),
   confirm: z.string().nullable(),
+  confirmUnchecked: z.boolean(),
   accessEnds: z.string().nullable(),
   notice: z.string().nullable(),
   prepared: z

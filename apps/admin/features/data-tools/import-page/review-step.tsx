@@ -14,7 +14,7 @@ import { GroupLink } from "./group-link";
 import { GroupRows } from "./group-rows";
 import { confirmImport } from "./import-api";
 import type { RowGroup } from "./import-api";
-import { SubmitButton } from "./parts";
+import { SubmitButton, TryAgain } from "./parts";
 import type { ReviewAddress } from "./review-address";
 import type { StepProps } from "./step-props";
 import type { Decisions } from "./use-decisions";
@@ -30,10 +30,12 @@ function NoConfirm({
   view,
   plan,
   onOpen,
+  readImportAgain,
 }: {
   view: ImportAnswer;
   plan: Plan;
   onOpen: ((group: RowGroup) => void) | undefined;
+  readImportAgain: () => Promise<object>;
 }) {
   const inTheWay = IN_THE_WAY.flatMap(([group, words]) => {
     const rows = view.groups.find((each) => each.group === group)?.rows ?? 0;
@@ -63,6 +65,15 @@ function NoConfirm({
             </li>
           ))}
         </ul>
+      </div>
+    );
+  }
+
+  if (view.confirmUnchecked) {
+    return (
+      <div className="text-sm">
+        <p className="font-medium">{REVIEW_WORDS.runUnchecked}</p>
+        <TryAgain query={{ refetch: readImportAgain }} />
       </div>
     );
   }
@@ -132,6 +143,7 @@ export function ReviewStep({
   onCheck: () => void;
   onReplace: () => void;
 }) {
+  const ends = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [opened, setOpened] = useState<RowGroup | null>(null);
   const mayOpen = view.prepared !== null;
@@ -182,10 +194,17 @@ export function ReviewStep({
         onOpen={open}
       />
       {view.confirm === null ? (
-        <NoConfirm view={view} plan={plan} onOpen={open} />
+        <NoConfirm
+          view={view}
+          plan={plan}
+          onOpen={open}
+          readImportAgain={readImportAgain}
+        />
       ) : null}
       {view.accessEnds === null ? null : (
-        <p className="text-sm">{view.accessEnds}</p>
+        <p id={ends} className="text-sm">
+          {view.accessEnds}
+        </p>
       )}
       <div className="flex flex-wrap gap-3">
         {view.confirm === null ? null : (
@@ -212,6 +231,7 @@ export function ReviewStep({
             <SubmitButton
               busy={waits}
               busyText={busy ? REVIEW_WORDS.starting : undefined}
+              describedBy={view.accessEnds === null ? undefined : ends}
             >
               {view.confirm}
             </SubmitButton>

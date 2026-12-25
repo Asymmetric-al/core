@@ -121,10 +121,12 @@ export function Choice({
 export function SubmitButton({
   busy,
   busyText,
+  describedBy,
   children,
 }: {
   busy: boolean;
   busyText?: string;
+  describedBy?: string;
   children: string;
 }) {
   return (
@@ -132,6 +134,7 @@ export function SubmitButton({
       type="submit"
       className="self-start"
       aria-disabled={busy ? true : undefined}
+      aria-describedby={describedBy}
     >
       {busy ? (busyText ?? children) : children}
     </Button>

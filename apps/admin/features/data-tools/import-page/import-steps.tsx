@@ -233,13 +233,24 @@ const startedCheck = (
 ): answer is ConfirmedAnswer =>
   answer !== undefined && "started" in answer && !answer.started;
 
+function waitsForNewCheck(
+  answer: StepAnswer | undefined,
+  { plan, revision }: ImportAnswer,
+): boolean {
+  if (!startedCheck(answer) || revision > answer.revision) {
+    return false;
+  }
+
+  return plan === null || revision < answer.revision;
+}
+
 function builtFrom(view: ImportAnswer, place: Place): string {
   if (view.confirmed) {
     return place;
   }
 
   return place === "review"
-    ? `${view.plan?.revision}/${view.hidden}`
+    ? `${view.plan?.revision}/${view.hidden}/${view.confirm !== null}`
     : `${view.revision}`;
 }
 
@@ -285,6 +296,7 @@ function useNewPlan({ check, plan }: ImportAnswer, onReplaced: () => void) {
 
 function OpenImport({
   view,
+  isRefreshed,
   counted,
   hold,
   refresh,
@@ -292,6 +304,7 @@ function OpenImport({
   readImportAgain,
 }: {
   view: ImportAnswer;
+  isRefreshed: boolean;
   counted: boolean;
   hold: () => void;
   refresh: () => Promise<void>;
@@ -308,6 +321,7 @@ function OpenImport({
   const change = useImportChange<StepAnswer>({
     onSaved: async (answer) => {
       if (startedCheck(answer)) {
+        announce("");
         announce(REVIEW_WORDS.newCheck);
       }
 
@@ -335,7 +349,8 @@ function OpenImport({
   };
 
   const { prepared, plan } = view;
-  const outOfDate = refusalOf(change.error)?.code === "check_out_of_date";
+  const refusedWith = refusalOf(change.error)?.code;
+  const outOfDate = refusedWith === "check_out_of_date";
 
   const step = {
     view,
@@ -364,9 +379,15 @@ function OpenImport({
 
   const check = checkOf(view);
 
-  const needsNewCheck =
-    startedCheck(change.data) &&
-    (plan === null || view.revision < change.data.revision);
+  const problemNextStep = () => {
+    if (outOfDate && prepared === null) {
+      return REVIEW_WORDS.askToCheck;
+    }
+
+    return refusedWith === "changed_elsewhere" && isRefreshed
+      ? PAGE_WORDS.showsLatest
+      : undefined;
+  };
 
   return (
     <>
@@ -398,7 +419,7 @@ function OpenImport({
             mapping={prepared.mapping}
           />
         ) : null}
-        {place === "review" && needsNewCheck ? (
+        {place === "review" && waitsForNewCheck(change.data, view) ? (
           <p className="text-sm font-medium">{REVIEW_WORDS.newCheck}</p>
         ) : null}
         {place === "review" && check !== null ? (
@@ -430,9 +451,7 @@ function OpenImport({
         <Problem
           error={change.error}
           otherwise={changeProblem(change.error)}
-          nextStep={
-            outOfDate && prepared === null ? REVIEW_WORDS.askToCheck : undefined
-          }
+          nextStep={problemNextStep()}
         />
       </Section>
     </>
@@ -498,6 +517,7 @@ export function ImportSteps({
       ) : (
         <OpenImport
           view={view}
+          isRefreshed={found.error === null}
           counted={turn >= needed}
           hold={() => {
             setNeeded(Number.POSITIVE_INFINITY);

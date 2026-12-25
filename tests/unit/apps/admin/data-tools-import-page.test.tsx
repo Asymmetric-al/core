@@ -51,6 +51,7 @@ const DRAFT: ImportAnswer = {
   whatChanged: null,
   confirm: null,
   accessEnds: null,
+  confirmUnchecked: false,
   notice: null,
   prepared: { file: null, mapping: null, fields: FIELDS },
 };

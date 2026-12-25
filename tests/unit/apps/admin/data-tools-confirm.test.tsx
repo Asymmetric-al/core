@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,6 +10,7 @@ import {
   importWith,
   openReview,
   pass,
+  PREPARED,
   press,
   readAgain,
   refuse,
@@ -27,6 +28,14 @@ const NEW_CHECK =
 
 const ENDS =
   "Your access to start imports ends on 30 June 2027, 5:00 PM Indochina Time.";
+
+const LATEST =
+  "This page now shows the latest version. Look at it before you go on.";
+
+const REFRESH = "Refresh the page to see the latest version.";
+
+const reviewHeading = () =>
+  screen.getByRole("heading", { name: "Review and import" });
 
 const ready = (changes: Parameters<typeof importWith>[1] = {}) =>
   importWith({ new: 2 }, { confirm: "Add 2 people", ...changes });
@@ -76,6 +85,9 @@ describe("#2571 pressing Confirm", () => {
     await press(button("Add 2 people"));
 
     expect(screen.queryByRole("button", { name: "Add 2 people" })).toBeNull();
+    expect(document.activeElement).toBe(button("Add 1 person"));
+    expect(screen.getByText(LATEST)).toBeDefined();
+    expect(screen.queryByText(REFRESH)).toBeNull();
     server.on("POST confirm", () => answer({ ...saved(9), started: true }));
     await press(button("Add 1 person"));
 
@@ -103,9 +115,7 @@ describe("#2571 pressing Confirm", () => {
       screen.getByText("We're checking your rows. You can leave this page."),
     ).toBeDefined();
     expect(server.spoken).toContain(NEW_CHECK);
-    expect(document.activeElement).toBe(
-      screen.getByRole("heading", { name: "Review and import" }),
-    );
+    expect(document.activeElement).toBe(reviewHeading());
 
     server.shows(
       ready({
@@ -154,7 +164,198 @@ describe("#2571 pressing Confirm", () => {
   });
 });
 
+describe("#2571 when the page behind a press changed", () => {
+  it.each([
+    [
+      "a colleague left out the last new row",
+      "changed_elsewhere",
+      importWith({ left_out: 2 }, { revision: 8 }),
+      "This file has no rows to add.",
+    ],
+    [
+      "the person may no longer start imports",
+      "access_refused",
+      ready({ confirm: null, revision: 8 }),
+      "You don't have permission to start this import.",
+    ],
+  ] as const)(
+    "keeps the focus in the review when the button goes away because %s",
+    async (_why, code, next, says) => {
+      server.shows(ready());
+      server.on("POST confirm", () => {
+        server.shows(next);
+
+        return refuse(code);
+      });
+      await openReview(server);
+      const confirm = button("Add 2 people");
+      confirm.focus();
+      expect(document.activeElement).toBe(confirm);
+      await press(confirm);
+
+      expect(screen.getByText(says)).toBeDefined();
+      expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+      expect(document.activeElement).toBe(reviewHeading());
+    },
+  );
+
+  it("asks to refresh the page only when the import couldn't be read again", async () => {
+    server.shows(ready());
+    server.on("POST confirm", () => {
+      server.on("GET", () => refuse("temporarily_unavailable"));
+
+      return refuse("changed_elsewhere");
+    });
+    await openReview(server);
+    await press(button("Add 2 people"));
+    await pass(10_000);
+
+    expect(screen.getByText(REFRESH)).toBeDefined();
+    expect(screen.queryByText(LATEST)).toBeNull();
+  });
+
+  const columnsToConfirm = (revision: number) =>
+    importWith(
+      {},
+      {
+        status: { code: "draft", label: "Draft" },
+        groups: [],
+        plan: null,
+        revision,
+        prepared: {
+          ...PREPARED,
+          mapping: PREPARED.mapping && {
+            ...PREPARED.mapping,
+            confirmed: false,
+            columns: PREPARED.mapping.columns.map((column) => ({
+              ...column,
+              field: null,
+            })),
+          },
+        },
+      },
+    );
+
+  const rowToChoose = (revision: number) =>
+    importWith(
+      {},
+      {
+        status: { code: "draft", label: "Draft" },
+        groups: [],
+        plan: null,
+        revision,
+        prepared: { ...PREPARED, mapping: null },
+      },
+    );
+
+  it.each([
+    [
+      "columns",
+      columnsToConfirm,
+      "POST columns",
+      "Use as Email",
+      "Check the rows",
+    ],
+    ["file", rowToChoose, "POST header-row", /^Row 1/, "Use this row"],
+  ] as const)(
+    "says on the %s step that it already shows the latest version",
+    async (_step, view, address, choice, name) => {
+      server.on("GET file", () =>
+        Response.json({
+          separator: ",",
+          rows: [{ row: 1, cells: ["Email"], count: 1 }],
+        }),
+      );
+      server.shows(view(7));
+      server.on(address, () => {
+        server.shows(view(8));
+
+        return refuse("changed_elsewhere");
+      });
+      await openReview(server);
+      fireEvent.click(screen.getByRole("radio", { name: choice }));
+      await press(button(name));
+
+      expect(server.askedFor(address)).toHaveLength(1);
+      expect(screen.getByText(LATEST)).toBeDefined();
+      expect(screen.queryByText(REFRESH)).toBeNull();
+    },
+  );
+
+  const newCheckFor = (revision: number) => {
+    server.on("POST confirm", () => {
+      server.shows({ ...checking(true), revision });
+
+      return answer({ ...saved(revision), started: false });
+    });
+  };
+
+  const checkedAgain = async (revision: number, plan: number) => {
+    server.shows(
+      ready({
+        revision,
+        plan: { revision: plan, rows: 2, new: 2, needsFixing: 0 },
+      }),
+    );
+    await pass(5000);
+  };
+
+  it("announces each new check, also the second one in a visit", async () => {
+    server.shows(ready());
+    await openReview(server);
+
+    for (const [revision, plan] of [
+      [8, 3],
+      [10, 4],
+    ] as const) {
+      newCheckFor(revision);
+      await press(button("Add 2 people"));
+      await pass(3000);
+      await checkedAgain(revision + 1, plan);
+      await pass(3000);
+    }
+
+    expect(server.spoken.filter((text) => text === NEW_CHECK)).toHaveLength(2);
+  });
+
+  it("says nothing about a press of mine when a colleague checks the rows later", async () => {
+    server.shows(ready());
+    newCheckFor(8);
+    await openReview(server);
+    await press(button("Add 2 people"));
+
+    expect(screen.getByText(NEW_CHECK, { selector: "p" })).toBeDefined();
+    await checkedAgain(9, 3);
+    server.shows({ ...checking(true), revision: 10 });
+    await readAgain();
+
+    expect(
+      screen.getByText("We're checking your rows. You can leave this page."),
+    ).toBeDefined();
+    expect(screen.queryByText(NEW_CHECK, { selector: "p" })).toBeNull();
+  });
+});
+
 describe("#2571 what the review adds", () => {
+  it("says that the permission couldn't be checked, and asks again", async () => {
+    server.shows(ready({ confirm: null, confirmUnchecked: true }));
+    await openReview(server);
+
+    expect(
+      screen.getByText("We couldn't check if you may start this import."),
+    ).toBeDefined();
+    expect(
+      screen.queryByText("You don't have permission to start this import."),
+    ).toBeNull();
+
+    server.shows(ready());
+    await press(button("Try again"));
+
+    expect(button("Add 2 people")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(reviewHeading());
+  });
+
   it("says to a person who may only prepare which permission is missing, with no Confirm", async () => {
     server.shows(ready({ confirm: null }));
     await openReview(server);
@@ -204,10 +405,17 @@ describe("#2571 what the review adds", () => {
     expect(
       said.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Add 2 people", description: ENDS }),
+    ).toBe(confirm);
 
     server.shows(ready({ accessEnds: null }));
     await readAgain();
 
     expect(screen.queryByText(ENDS)).toBeNull();
+    expect(button("Add 2 people")).toBe(confirm);
+    expect(
+      screen.queryByRole("button", { name: "Add 2 people", description: /\S/ }),
+    ).toBeNull();
   });
 });

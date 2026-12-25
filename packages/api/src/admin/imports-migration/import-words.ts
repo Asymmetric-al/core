@@ -227,6 +227,7 @@ export const REVIEW_WORDS = {
   notYet: "You can't start this import yet.",
   noRun: "You don't have permission to start this import.",
   noRunNextStep: "Ask a person who may start imports.",
+  runUnchecked: "We couldn't check if you may start this import.",
   starting: "Starting this import…",
   checkAgain: "Check the rows again",
   showMore: "Show more rows",
@@ -284,6 +285,8 @@ export const PAGE_WORDS = {
   tryAgain: "Try again",
   notKnown: "We didn't get an answer. Try again: nothing happens twice.",
   notDone: "We couldn't do this.",
+  showsLatest:
+    "This page now shows the latest version. Look at it before you go on.",
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
 
@@ -398,14 +401,12 @@ function zoneNamed(timeZone: string): string {
 }
 
 function zoneName(moment: Date, timeZone: string): string {
-  const named = (timeZoneName: "long" | "longGeneric") =>
-    new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName })
-      .formatToParts(moment)
-      .find(({ type }) => type === "timeZoneName")?.value ?? timeZone;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    timeZoneName: "long",
+  }).formatToParts(moment);
 
-  const generic = named("longGeneric");
-
-  return generic.startsWith("GMT") ? named("long") : generic;
+  return parts.find(({ type }) => type === "timeZoneName")?.value ?? timeZone;
 }
 
 function momentIn(moment: Date, timeZone: string): string {

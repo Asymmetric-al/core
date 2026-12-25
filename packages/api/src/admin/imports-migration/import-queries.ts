@@ -146,6 +146,7 @@ export interface ImportView {
     | undefined;
   readonly confirm: string | undefined;
   readonly accessEnds: string | undefined;
+  readonly confirmUnchecked: boolean;
   readonly notice: string | undefined;
   readonly prepared:
     | {
@@ -672,6 +673,8 @@ export function createImportQueries({
           mayStart && mayRun.endsAt !== null
             ? accessEnds(mayRun.endsAt, found.time_zone)
             : undefined,
+        confirmUnchecked:
+          mayRun?.allowed === false && mayRun.reason !== "not_held",
         notice: noticeOf(record),
         prepared: (await holds(subject, "imports.prepare"))
           ? {
