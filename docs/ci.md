@@ -839,7 +839,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
 
 - `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify` on a disposable database on the same server.
 - Four jobs cover every `*.realstack.acceptance.test.ts` in issues 2670 through 2689 and the other feature-issue real-stack directories. Issue 2681 holds nearly half the test time, so it is divided. `migrate-program-1` runs the 2681 files that do not start with `w`. `migrate-program-2` runs issues 2674 through 2679. `migrate-program-3` runs issues 2670 through 2673 and the 2681 files that start with `w`. `migrate-program-4` runs issue 2680, issues 2682 through 2689 and the feature-issue directories (`669`, `694`, `1041`, `1047`, `1055`, `1086`, `1090`, `1133`, `2070`, `2145`, `2147`, `3581`, `3702`). The suite of issue 2683 there also starts Postgres containers: it restores the job's migrated and seeded database into a new server. A new file joins a job automatically. Files sharing one database run serially. The disk inventory test requires each real-database file in exactly one blocking step.
-- The split follows measured test time. On 25 December 2026 the per-file medians of six passing merge-queue runs totaled 68.4 test minutes across the three former shards (25.6, 30.2 and 22.9 minutes total, max 32.8), making `migrate-program-2` the slowest required job in the queue. Splitting into four shards projects 16.9, 17.4, 17.6 and 16.5 test minutes (about 19 to 20 minutes each with ~2.7 minutes of setup), putting the growing feature-issue directories on the lightest shard. When one job again takes far longer than the others, measure per file and move a whole pattern.
+- The split follows measured test time. On 25 December 2026, across six passing merge-queue runs, the three former shards took whole-job medians of 25.6, 30.2 and 22.9 minutes (max 32.8 in that six-run sample; 34.6 over 15 runs), making `migrate-program-2` the slowest required job in the queue. Per-file test medians totaled 68.4 minutes across all 494 files (plus about 3.4 minutes of setup and Vitest import overhead per job). Splitting into four shards projects 16.9, 17.4, 17.6 and 16.5 test minutes (roughly 20 to 21 minutes total per shard), moving the growing feature-issue directories off `migrate-program-2` onto `migrate-program-4`. When one job again takes far longer than the others, measure per file and move a whole pattern.
 
 ### `smoke` (needs: `migrate`)
 
@@ -935,8 +935,8 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
 
 ### Service container images
 
-- Thirteen jobs run one `postgres` service each: the six database jobs, `smoke`, `test-e2e-smoke`
-  and `test-e2e` here, `api-contract` (`api-contract.yml`), `local-supabase`
+- Fourteen jobs run one `postgres` service each: the six database jobs, `smoke`, `test-e2e-smoke`
+  and `test-e2e` here, `affected-database` (`ci.yml`), `api-contract` (`api-contract.yml`), `local-supabase`
   (`local-supabase.yml`), `preview-database` (`qa-smoke-preview-deploy.yml`)
   and `release-database` (`release.yml`). Each pulls
   `ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24`,
@@ -962,9 +962,9 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   `tests/unit/workflows/ci-image-pulls.test.ts` fails if that order or the
   logout changes, or if `stack.mjs` pulls.
 - _Fork pull requests:_ a job's services start before its first step. Nine of
-  the thirteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
+  the fourteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
   `local-supabase` and `api-contract`. Each pulls its service image and then
-  fails at its first step, "Reject fork pull requests". `test-e2e-smoke` and
+  fails at its first step, "Reject fork pull requests". `affected-database`, `test-e2e-smoke` and
   `test-e2e` skip forks in their job condition; `preview-database` needs the
   preview `deploy` job, which skips a fork's pull request; `release-database`
   never runs on a pull request. GitHub turns every write permission of a
