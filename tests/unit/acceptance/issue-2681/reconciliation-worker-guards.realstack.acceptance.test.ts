@@ -97,6 +97,8 @@ const REPLACED = [
   "private.parked_case_snapshot(uuid,uuid,text,boolean)",
 ];
 
+const ADOPTION = "20270357369000_al3339_parked_payment_adoption.sql";
+
 const FORWARD = "20270203010000_al2681_reconciliation_worker_guards.sql";
 
 const ROLLBACK =
@@ -112,6 +114,7 @@ const CHAIN = [
     "rollback_20270198010000_al2681_reconciliation_recovery.sql",
   ],
   [FORWARD, ROLLBACK],
+  [ADOPTION, `rollback_${ADOPTION}`],
 ] as const;
 
 const migration = (name: string) =>
@@ -670,6 +673,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(async () => {
         const forward = await catalog();
 
+        await db.query(migration(`rollback_${ADOPTION}`));
         await db.query(migration(ROLLBACK));
 
         const restored = await catalog();
@@ -694,6 +698,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query(migration(FORWARD));
+        await db.query(migration(ADOPTION));
         await expect(catalog()).resolves.toEqual(forward);
       }));
 

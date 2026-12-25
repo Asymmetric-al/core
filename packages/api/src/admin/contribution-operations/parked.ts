@@ -108,6 +108,16 @@ function response(
       );
     }
 
+    if (
+      error.code === "55000" &&
+      error.hint === "PARKED_PAYMENT_AWAITS_INVOICE"
+    ) {
+      throw new ApiHttpError(
+        409,
+        "This payment belongs to an invoice, so it cannot be recorded as a one-time gift. The gift is recorded when Core processes the invoice.",
+      );
+    }
+
     if (error.code === "P0002") {
       throw new ApiHttpError(404, "Item or evidence unavailable.");
     }

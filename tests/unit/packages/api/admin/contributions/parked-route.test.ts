@@ -176,7 +176,7 @@ describe("parked provider command routes", () => {
     },
   );
 
-  it("answers an adoption refused for a payment the provider reported canceled with its own 409, and any other 55000 with the generic one", async () => {
+  it("answers an adoption refused for a canceled payment or one that belongs to an invoice with its own 409, and any other 55000 with the generic one", async () => {
     const adopt = () =>
       parkedPOST(
         new NextRequest(endpoint, {
@@ -206,6 +206,10 @@ describe("parked provider command routes", () => {
       [
         "PARKED_PAYMENT_CANCELED",
         "The provider reported this payment as canceled, so nothing was posted. Check it, then dismiss the case with a reason.",
+      ],
+      [
+        "PARKED_PAYMENT_AWAITS_INVOICE",
+        "This payment belongs to an invoice, so it cannot be recorded as a one-time gift. The gift is recorded when Core processes the invoice.",
       ],
       [
         null,

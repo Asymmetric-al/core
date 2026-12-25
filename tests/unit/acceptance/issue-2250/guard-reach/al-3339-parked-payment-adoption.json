@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-3339 ISM-02: the entered tenant asks whether a payment on its own account belongs to an invoice before it reports, adopts or applies that payment."
+  ],
+  "entries": ["private.payment_awaits_invoice(uuid,text,boolean,text) EXECUTE"]
+}

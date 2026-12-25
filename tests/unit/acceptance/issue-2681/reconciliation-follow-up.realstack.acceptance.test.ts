@@ -138,6 +138,8 @@ const PATCHED = [
   "tenant_guard.money_apply_payment_event(uuid)",
 ];
 
+const ADOPTION = "20270357369000_al3339_parked_payment_adoption.sql";
+
 const migration = (name: string) =>
   readFileSync(
     path.resolve(process.cwd(), "supabase/migrations", name),
@@ -1218,6 +1220,7 @@ describe.skipIf(!ADMIN_URL)(
         const cases = await casesOf(A.tenant);
         expect(cases).toHaveLength(1);
 
+        await db.query(migration(`rollback_${ADOPTION}`));
         await db.query(
           migration(
             "rollback_20270203010000_al2681_reconciliation_worker_guards.sql",
@@ -1271,6 +1274,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           migration("20270203010000_al2681_reconciliation_worker_guards.sql"),
         );
+        await db.query(migration(ADOPTION));
         await expect(catalog()).resolves.toEqual(forward);
       }));
   },

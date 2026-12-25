@@ -2434,6 +2434,228 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    type Renewal = { id: string; reference?: string | null; paidAgo?: number };
+
+    async function compareRenewal(side: Side, renewal: Renewal) {
+      const [account] = await rows(
+        "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND NOT livemode",
+        [side.tenant],
+      );
+
+      const now = Math.floor(Date.now() / 1000);
+
+      const page = {
+        payments: [
+          {
+            id: renewal.id,
+            object: "payment_intent",
+            status: "succeeded",
+            amount: 7000,
+            amount_received: 7000,
+            currency: "usd",
+            livemode: false,
+            created: now - 7200,
+            paid_at: now - (renewal.paidAgo ?? 7200),
+            invoice_reference: renewal.reference,
+          },
+        ],
+        complete: true,
+        next_cursor: null,
+        listed_at: now,
+      };
+
+      expect(
+        outcomeOf(
+          await asService(
+            "SELECT public.compare_provider_payments($1, $2::jsonb) AS r",
+            [readRowId(account), JSON.stringify(page)],
+          ),
+        ),
+      ).toMatchObject({ outcome: "compared", compared: 1 });
+
+      return await rows(
+        `SELECT id, kind FROM public.payment_event_cases
+          WHERE tenant_id = $1 AND payment_object_id = $2 AND resolved_at IS NULL ORDER BY created_at, id`,
+        [side.tenant, renewal.id],
+      );
+    }
+
+    async function paymentEvent(side: Side, pi: string, reference?: string) {
+      const stored = await storeEvent(db, side, {
+        type: "payment_intent.succeeded",
+        pi,
+        amount: 7000,
+        payload: (e) => {
+          if (reference) {
+            readRow(readRow(e.data).object).payment_details = {
+              order_reference: reference,
+            };
+          }
+
+          return e;
+        },
+      });
+
+      return { id: stored.id, outcome: await work(db, stored.id) };
+    }
+
+    const adoptOneTime = (
+      admin: Staff,
+      side: Side,
+      id: string,
+      event: string | null,
+    ) =>
+      asCaller(
+        db,
+        admin,
+        "SELECT public.resolve_parked_provider_work('event_case', $1, 0, 'adopt', 'Checked provider payment', true, $2, $3) AS r",
+        [id, event, JSON.stringify([{ fund_id: side.fund, amount: 7000 }])],
+      );
+
+    const awaitsInvoice = {
+      ok: false,
+      code: "55000",
+      message: "This payment belongs to an invoice",
+    };
+
+    it.each(["not seen", "open"] as const)(
+      "a renewal whose payment arrives before its invoice (%s) cannot be adopted as a one-time gift, and the late invoice books one monthly gift",
+      (known) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const c = await commitment(A, { status: "active" });
+          const invoice = invoiceObject(c, { cycle: 1 });
+          const pi = sid("pi");
+          const admin = await staff(db, A, "admin");
+
+          if (known === "open") {
+            await invoiceEvent(A, "invoice.finalized", invoice);
+          }
+
+          const event = await paymentEvent(A, pi, invoice.id);
+          expect(event.outcome).toMatchObject({
+            outcome: "handled_by_invoice",
+          });
+
+          await expect(
+            compareRenewal(A, { id: pi, paidAgo: 60 }),
+          ).resolves.toEqual([]);
+
+          const cases = await compareRenewal(A, { id: pi });
+          expect(cases).toMatchObject([{ kind: "effect_missing_in_core" }]);
+          await expect(compareRenewal(A, { id: pi })).resolves.toEqual(cases);
+
+          await expect(
+            adoptOneTime(admin, A, readRowId(cases[0]), event.id),
+          ).resolves.toMatchObject(awaitsInvoice);
+          await expect(giftsOf(A)).resolves.toEqual([]);
+
+          await expect(
+            invoiceEvent(
+              A,
+              "invoice.paid",
+              { ...invoice, amount_paid: 7000 },
+              paymentsOf(invoice.id, pi),
+            ),
+          ).resolves.toMatchObject({ outcome: "applied" });
+          await expect(giftsOf(A)).resolves.toMatchObject([
+            { is_recurring: true, pi },
+          ]);
+        }),
+    );
+
+    it("a listing that names the invoice protects the payment when no payment event names it, and a later payment event opens no case", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const pi = sid("pi");
+        const invoice = sid("in");
+        const admin = await staff(db, A, "admin");
+
+        const cases = await compareRenewal(A, { id: pi });
+        expect(cases).toMatchObject([{ kind: "unmatched_payment" }]);
+
+        await expect(
+          compareRenewal(A, { id: pi, reference: invoice }),
+        ).resolves.toEqual(cases);
+        await expect(
+          adoptOneTime(admin, A, readRowId(cases[0]), null),
+        ).resolves.toMatchObject(awaitsInvoice);
+
+        const event = await paymentEvent(A, pi);
+        expect(event.outcome).toMatchObject({ outcome: "handled_by_invoice" });
+        await expect(
+          adoptOneTime(admin, A, readRowId(cases[0]), event.id),
+        ).resolves.toMatchObject(awaitsInvoice);
+
+        const queue = outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.parked_provider_work(null, null, 50) AS r",
+          ),
+        );
+
+        expect(queue.items).toMatchObject([{ id: cases[0]?.id }]);
+        expect(JSON.stringify(queue.items)).not.toContain("evidenceStatus");
+
+        await expect(compareRenewal(B, { id: pi })).resolves.toMatchObject([
+          { kind: "unmatched_payment" },
+        ]);
+      }));
+
+    it("a payment whose paid invoice is not a monthly gift can still be adopted", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { status: "active" });
+        const invoice = invoiceObject(c, { cycle: 1, sub: sid("sub") });
+        const pi = sid("pi");
+        const admin = await staff(db, A, "admin");
+        const event = await paymentEvent(A, pi, invoice.id);
+
+        await expect(
+          invoiceEvent(
+            A,
+            "invoice.paid",
+            { ...invoice, amount_paid: 7000 },
+            paymentsOf(invoice.id, pi),
+          ),
+        ).resolves.toMatchObject({ outcome: "not_recurring" });
+
+        const cases = await compareRenewal(A, { id: pi });
+        expect(cases).toMatchObject([{ kind: "unmatched_payment" }]);
+        await expect(
+          adoptOneTime(admin, A, readRowId(cases[0]), event.id),
+        ).resolves.toMatchObject({ ok: true });
+        await expect(giftsOf(A)).resolves.toMatchObject([
+          { is_recurring: false, pi },
+        ]);
+      }));
+
+    it("a renewal waiting for staff in its own invoice case gets no second case and no one-time adoption", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const c = await commitment(A, { status: "active" });
+        const pi = sid("pi");
+        const admin = await staff(db, A, "admin");
+        const opened = await compareRenewal(A, { id: pi });
+        const invoice = invoiceObject(c, { cycle: 1, due: 6000 });
+
+        await invoiceEvent(
+          A,
+          "invoice.paid",
+          { ...invoice, amount_paid: 6000 },
+          paymentsOf(invoice.id, pi),
+        );
+        await expect(casesOf(A)).resolves.toHaveLength(1);
+        await expect(compareRenewal(A, { id: pi })).resolves.toEqual(opened);
+
+        const event = await paymentEvent(A, pi);
+        await expect(
+          adoptOneTime(admin, A, readRowId(opened[0]), event.id),
+        ).resolves.toMatchObject(awaitsInvoice);
+        await expect(giftsOf(A)).resolves.toEqual([]);
+      }));
+
     it("a refunded renewal and a disputed renewal each find their gift, and a renewal's payment raises no unmatched-payment task", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);

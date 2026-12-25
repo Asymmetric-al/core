@@ -128,6 +128,8 @@ const GUARDED = [
   "tenant_guard.compare_provider_reversals(uuid,uuid,jsonb)",
 ];
 
+const ADOPTION = "20270357369000_al3339_parked_payment_adoption.sql";
+
 const FORWARD = "20270198010000_al2681_reconciliation_recovery.sql";
 const ROLLBACK = "rollback_20270198010000_al2681_reconciliation_recovery.sql";
 
@@ -1809,6 +1811,7 @@ describe.skipIf(!ADMIN_URL)(
           "payment_event_cases_one_open_comparison_per_object",
         ]);
 
+        await db.query(migration(`rollback_${ADOPTION}`));
         await db.query(migration(LATER_ROLLBACK));
         await db.query(migration(ROLLBACK));
 
@@ -1860,6 +1863,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(migration(FORWARD));
         await db.query(migration(LATER_FORWARD));
+        await db.query(migration(ADOPTION));
         await expect(catalog()).resolves.toEqual(forward);
         await expect(indexes()).resolves.toEqual([
           "payment_event_cases_one_open_comparison_per_object",
