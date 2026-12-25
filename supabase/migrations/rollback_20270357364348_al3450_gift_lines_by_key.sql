@@ -1,11 +1,31 @@
 -- Rollback of 20270357364348_al3450_gift_lines_by_key.sql: puts the
--- bodies of 20270357364342_al2671_r66_imported_gift_corrections.sql back.
+-- bodies of 20270357364342_al2671_r66_imported_gift_corrections.sql back,
+-- and with them the settings before it (staff_posted_contribution_rows without
+-- jit = off). It stops if the bodies in force are not those 20270357364348 wrote.
 --
 -- Roll it back in either order with the application: both bodies answer the
 -- same rows.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $check$
+BEGIN
+  IF (SELECT pg_catalog.md5(p.prosrc)
+        FROM pg_catalog.pg_proc AS p
+       WHERE p.oid = pg_catalog.to_regprocedure('public.line_based_gift_lines(uuid,uuid[])'))
+     IS DISTINCT FROM '68c8a55fe1eeb0aef59495fdb19c4f39' THEN
+    RAISE EXCEPTION 'Unexpected definition of public.line_based_gift_lines(uuid,uuid[])';
+  END IF;
+
+  IF (SELECT pg_catalog.md5(p.prosrc)
+        FROM pg_catalog.pg_proc AS p
+       WHERE p.oid = pg_catalog.to_regprocedure('public.staff_posted_contribution_rows(uuid,uuid[])'))
+     IS DISTINCT FROM 'a6584ed613b73bff92e2ebe524e1c0b9' THEN
+    RAISE EXCEPTION 'Unexpected definition of public.staff_posted_contribution_rows(uuid,uuid[])';
+  END IF;
+END
+$check$;
 
 CREATE OR REPLACE FUNCTION public.line_based_gift_lines(p_tenant_id uuid, p_donation_ids uuid[])
 RETURNS TABLE(

@@ -13,12 +13,15 @@
 -- The merge queue once counted 3,003 rows read for one page. It logged the
 -- count, not the plan: that this plan caused it is inferred from reproducing it.
 --
--- Now every read of a gift, its staged gift, its intake row and their lines is
--- a LATERAL subquery for one gift. That includes the gifts without an intake row
--- that 20270357364342_al2671_r66_imported_gift_corrections.sql added, which are
--- asked for by their own id. LIMIT or OFFSET 0 keeps the planner from merging a
+-- Now the reads of a gift, its staged gift and its intake row, and the reads of
+-- their lines in line_based_gift_lines, are LATERAL subqueries for one gift. That
+-- includes the gifts without an intake row that
+-- 20270357364342_al2671_r66_imported_gift_corrections.sql added, which are asked
+-- for by their own id. LIMIT or OFFSET 0 keeps the planner from merging a
 -- subquery into a join over the organization's rows. Each LIMIT 1 is on a unique
--- key or asks only whether a row exists, so it leaves nothing out.
+-- key or asks only whether a row exists, so it leaves nothing out. In
+-- staff_posted_contribution_rows, correction_cents and line_count stay the
+-- correlated subqueries they were, keyed by posted_gift_id.
 --
 -- The condition amount > 0 is always true (posted_gifts_amount_check). No index
 -- holds the amount, so a read through any index led by tenant_id, not only the
@@ -27,10 +30,20 @@
 -- costs more than the unique key of the one gift, so the planner takes the key.
 -- Below about 1.5 the index paths cost the same and it can take either.
 --
+-- staged_gifts has no index on (tenant_id, donation_id), only a unique one on
+-- donation_id. An average of up to about 1.5 waiting gifts per organization can
+-- still make the planner read an index led by tenant_id there. Above that, and
+-- measured from 2, it takes the unique key.
+--
+-- staff_posted_contribution_rows now sets jit = off, as line_based_gift_lines
+-- does since 20270357356500. Without the organization's statistics the LATERAL
+-- plan has a higher estimated cost, above jit_above_cost, and compiling it took
+-- far longer than running it.
+--
 -- The bodies are the ones in force with only these reads changed, and the file
 -- stops if the ones in force are not those. Rows, signatures, owners, grants,
--- SECURITY DEFINER, search_path and planner settings stay the same. No table or
--- index changes.
+-- SECURITY DEFINER, search_path and every other setting stay the same. No table
+-- or index changes.
 --
 -- Locks: functions take catalog locks only.
 --
@@ -99,7 +112,7 @@ AS $function$
          WHERE p.tenant_id = p_tenant_id
            AND p.donation_id = r.donation_id
            -- Always true. No index holds the amount, so reading the whole
-           -- organization through one costs more than this one gift (see the header).
+           -- organization through one costs more than this one gift.
            AND p.amount > 0
          LIMIT 1
       ) AS g
@@ -271,6 +284,7 @@ STABLE
 PARALLEL UNSAFE
 SECURITY DEFINER
 SET search_path = ''
+SET jit = off
 AS $function$
   WITH caller AS MATERIALIZED (
     SELECT authz.current_tenant_id() AS tenant_id,
@@ -303,7 +317,7 @@ AS $function$
          WHERE p.tenant_id = c.tenant_id
            AND p.donation_id = asked.id
            -- Always true. No index holds the amount, so reading the whole
-           -- organization through one costs more than this one gift (see the header).
+           -- organization through one costs more than this one gift.
            AND p.amount > 0
          LIMIT 1
       ) AS g
