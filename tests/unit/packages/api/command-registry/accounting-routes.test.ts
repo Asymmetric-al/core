@@ -4,12 +4,14 @@ import { staffRequests, staffRpc } from "../admin/staff-requests";
 import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { POST } from "../../../../../packages/api/src/admin/accounting/periods";
 import {
   GAPS,
   GET,
 } from "../../../../../packages/api/src/admin/accounting/reports";
+import { COMMAND_REGISTRY } from "../../../../../packages/api/src/command-registry";
 import { administrator } from "../admin/organization-funds-fixture";
 import { CLOSING, LAST_MONTH, MONTHS, RECORDED } from "./accounting-answers";
 import type { Handler, Recorded } from "./accounting-answers";
@@ -32,7 +34,7 @@ const read =
     );
 
     for (const [name, value] of Object.entries(given)) {
-      url.searchParams.set(name, String(value));
+      url.searchParams.set(name, z.string().parse(value));
     }
 
     return await handler(new NextRequest(url, { headers: staff.headers() }));
@@ -52,6 +54,16 @@ const ROUTES: Record<Handler, (given: JsonObject) => Promise<Response>> = {
         },
       ),
     ),
+};
+
+const entryNamed = (name: Handler) => {
+  const entry = COMMAND_REGISTRY.find((candidate) => candidate.name === name);
+
+  if (!entry) {
+    throw new Error(`No entry ${name}`);
+  }
+
+  return entry;
 };
 
 const bodyOf = async (response: Response) =>
@@ -74,6 +86,7 @@ describe("AL-2898: the three routes behind the first entries answer as they did 
 
       const response = await ROUTES[handler](given);
 
+      expect(entryNamed(handler).input.safeParse(given).success).toBe(true);
       expect(rpc).toHaveBeenCalledOnce();
       await expect(bodyOf(response)).resolves.toBe(body);
       expect(response.status).toBe(status);
@@ -91,6 +104,7 @@ describe("AL-2898: the three routes behind the first entries answer as they did 
   ] as const)(
     "%s refuses what its input doesn't take, before any database call: %o",
     async (handler, given, status) => {
+      expect(entryNamed(handler).input.safeParse(given).success).toBe(false);
       expect((await ROUTES[handler](given)).status).toBe(status);
       expect(rpc).not.toHaveBeenCalled();
     },
@@ -101,12 +115,23 @@ describe("AL-2898: the three routes behind the first entries answer as they did 
     ["accounting.report_gaps.read", LAST_MONTH],
     ["accounting.month.change", CLOSING],
   ] as const)(
-    "%s stops staff without the right before a session opens",
+    "%s asks for the right and the membership of its entry, before a session opens",
     async (handler, given) => {
-      staff.select({ ...finance, staffRole: "development" });
       const sessions = scopedClient.mock.calls.length;
+      const { capability, roleClasses } = entryNamed(handler);
 
-      expect((await ROUTES[handler](given)).status).toBe(403);
+      staff.select({ ...finance, staffRole: "development" });
+      await expect(
+        ROUTES[handler](given).then((response) => response.json()),
+      ).resolves.toMatchObject({ error: `Forbidden: requires ${capability}` });
+
+      staff.select({ ...finance, role: "missionary", staffRole: null });
+      await expect(
+        ROUTES[handler](given).then((response) => response.json()),
+      ).resolves.toMatchObject({
+        error: `Forbidden: requires a ${roleClasses.join(" or ")} membership`,
+      });
+
       expect(scopedClient).toHaveBeenCalledTimes(sessions);
     },
   );
