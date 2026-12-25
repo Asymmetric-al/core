@@ -1,4 +1,4 @@
-## AL-3702 the kind of this database, asked by imports and by accounting
+## AL-3702 the kind of environment this database is, asked by imports and by accounting
 
 | Function                            | Security | EXECUTE grantees (exact)           |
 | ----------------------------------- | -------- | ---------------------------------- |
