@@ -131,6 +131,8 @@ export const LARGE_TABLES = Object.freeze({
   "public.follows": "one row per donor following a worker",
   "public.missionary_tasks":
     "the workers' tasks, rows added about each donor over time",
+  "private.ministry_update_create_keys":
+    "one row per created ministry update, kept until the update is deleted",
   "public.pledge_charge_attempts":
     "one row per charge attempt of every recurring pledge",
   "public.recurring_groups": "one row per recurring gift a donor sets up",

@@ -35,10 +35,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regclass('private.ministry_update_create_keys') IS NOT NULL AND pg_catalog.to_regprocedure('public.create_ministry_update(uuid,uuid,text,text,jsonb,text,text,boolean)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357369000.
+-- Version: 20270357365500.
 --
 -- Grants: docs/security/function-execute-grants/al-3339-ministry-update-create-key.md.
--- Down: rollback_20270357369000_al3339_ministry_update_create_key.sql, only after the build
+-- Down: rollback_20270357365500_al3339_ministry_update_create_key.sql, only after the build
 -- that calls create_ministry_update is rolled back.
 
 BEGIN;

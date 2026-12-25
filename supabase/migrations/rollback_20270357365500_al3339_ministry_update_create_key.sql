@@ -1,4 +1,4 @@
--- Rollback of 20270357369000_al3339_ministry_update_create_key.sql.
+-- Rollback of 20270357365500_al3339_ministry_update_create_key.sql.
 --
 -- Roll the app back first: a build that calls create_ministry_update cannot save a
 -- new update without it. This drops the two functions and the key table. Only keys
