@@ -18,7 +18,7 @@ import { z } from "zod";
 
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
-import { asService, LEDGER } from "../issue-2547/database-world";
+import { LEDGER } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
 import {
   checkRows,
@@ -35,6 +35,7 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
+import { age, countOf, sweeping } from "../issue-2555/sweep-world";
 import { describeAddOnly } from "./add-only-scenarios";
 import { describeBound } from "./bound-scenarios";
 import { csv, idOf, knownPeople } from "./known-people";
@@ -100,8 +101,8 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
     { first_name: "Kept", employer: "North" },
   ];
 
-  const importing = async () => {
-    const world = await makeWorld();
+  const importing = async (given?: RealWorld) => {
+    const world = given ?? (await makeWorld());
     await turnOn(world);
     const s = stage(world);
     const people = knownPeople(s);
@@ -136,7 +137,7 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
     s.planBox.events.splice(0);
 
     const { rows } = await db.query(
-      `select id from ${LEDGER} where subject_id = $1 order by created_at desc limit 1`,
+      `select id from ${LEDGER} where subject_id = $1 and subject_type = 'import'`,
       [id],
     );
 
@@ -157,10 +158,11 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
 
     return {
       world,
+      s,
       id,
-      read: async () => await asService(db, "read_import_chunk", held),
+      read: async () => await world.work.rpc("read_import_chunk", held),
       record: async (...outcomes: JsonObject[]) =>
-        await asService(db, "record_import_outcomes", {
+        await world.work.rpc("record_import_outcomes", {
           ...held,
           p_outcomes: outcomes,
         }),
@@ -265,6 +267,70 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
       .parse(dataOf(await read()));
 
     expect(rows.map(({ ordinal }) => ordinal)).toEqual([2, 4]);
+  });
+
+  const codeWithin = async (sql: string, values: unknown[]) => {
+    await db.query("savepoint attempt");
+
+    try {
+      await db.query(sql, values);
+
+      return "";
+    } catch (error) {
+      return codeOf(error);
+    } finally {
+      await db.query("rollback to savepoint attempt");
+    }
+  };
+
+  it("shows the same counts after the retention sweep took the rows, and can still be renamed", async () => {
+    await db.query("begin");
+
+    try {
+      const world = await realWorld(db);
+      const { s, id, record } = await importing(world);
+
+      await record(
+        added(2),
+        { row_number: 3, outcome: "kept" },
+        { row_number: 4, outcome: "not_filled_in", reason_code: "email_taken" },
+      );
+
+      const shown = async () => {
+        const found = await s.queries.readImport(s.caller(), id);
+
+        return "groups" in found
+          ? { groups: found.groups, outcomes: found.outcomes, plan: found.plan }
+          : found;
+      };
+
+      const before = { counts: await countsOf(id), shown: await shown() };
+
+      expect(before.shown).toMatchObject({
+        outcomes: { written: 1, notFilledIn: 1, kept: 1, allKept: 2 },
+      });
+
+      const sweeps = sweeping(db, world);
+      await sweeps.startDeleting("run_staging");
+      await age(db, id, 31);
+      await sweeps.sweep();
+
+      await expect(countOf(db, ROWS, "import_id = $1", [id])).resolves.toBe(0);
+      await db.query(`update ${IMPORTS} set name = 'Renamed' where id = $1`, [
+        id,
+      ]);
+      await expect(
+        codeWithin(
+          `update ${IMPORTS} set kept_outcome_count = 2 where id = $1`,
+          [id],
+        ),
+      ).resolves.toBe("23514");
+      expect({ counts: await countsOf(id), shown: await shown() }).toEqual(
+        before,
+      );
+    } finally {
+      await db.query("rollback");
+    }
   });
 
   it("takes only an outcome that fits the group of the row", async () => {

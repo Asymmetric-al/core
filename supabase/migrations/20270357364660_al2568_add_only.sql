@@ -12,6 +12,8 @@
 --    filled in and were kept; and incomplete_count, the rows of which a part was refused.
 --    The plan's own counts stay fixed, so the groups always add up to the rows of the file:
 --    a reader takes the moved rows from one group and adds them to the other.
+--    The trigger compares the counts with the outcomes when the import ends, not later: the
+--    Retention sweep deletes the stored rows, and a finished import keeps its counts.
 -- 3. public.imports_migration_staged_rows.household_key: a digest of the household ID of
 --    the row, to count how many people of the file share it. A household is never of one.
 -- 4. confirm_data_import accepts a plan without a new person when it fills somebody in.
@@ -241,6 +243,7 @@ BEGIN
   END IF;
 
   IF NEW.status IN ('done', 'needs_attention')
+     AND OLD.status NOT IN ('done', 'needs_attention')
      AND (NEW.written_count, NEW.not_written_count, NEW.filled_in_count, NEW.not_filled_in_count,
           NEW.kept_outcome_count, NEW.moved_to_kept_count, NEW.incomplete_count) <> (
        SELECT pg_catalog.count(*) FILTER (WHERE o.outcome = 'added'),
