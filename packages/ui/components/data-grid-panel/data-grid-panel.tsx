@@ -222,11 +222,13 @@ function DataGridPanelErrorState({ error }: { error: DataGridPanelError }) {
 
 export function DataGridRefreshNotice({
   error,
+  className,
 }: {
   error: DataGridPanelError;
+  className?: string;
 }) {
   return (
-    <div className="px-4">
+    <div className={cn("px-4", className)}>
       <Alert variant="destructive">
         <AlertCircle aria-hidden="true" />
         <AlertTitle>{error.title ?? "Couldn't refresh records"}</AlertTitle>

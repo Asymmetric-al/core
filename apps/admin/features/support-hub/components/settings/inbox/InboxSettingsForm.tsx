@@ -51,7 +51,7 @@ function InboxDefaultSelection({
         noun={noun}
         isLoading={loadState.isLoading}
         isError={loadState.isError}
-        itemCount={loadState.isError ? 0 : options.length}
+        itemCount={options.length}
         onRetry={loadState.refetch}
       >
         <SearchableSelect
