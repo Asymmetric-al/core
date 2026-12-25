@@ -1693,6 +1693,8 @@ describe("CRM record owner", () => {
 
     const grid = {
       hasIncompleteRows: false as const,
+      dataUpdatedAt: 0,
+      listKey: "list",
       isError: false,
       isLoading: false,
       isFetchingMore: false,

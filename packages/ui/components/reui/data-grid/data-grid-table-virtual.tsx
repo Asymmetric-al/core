@@ -4,7 +4,15 @@
 "use no memo";
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
@@ -317,6 +325,8 @@ interface DataGridTableVirtualProps<TData extends object> {
   isFetchingMore?: boolean;
   hasMore?: boolean;
   fetchMoreOffset?: number;
+  listKey?: string;
+  dataUpdatedAt?: number;
   virtualizerOptions?: DataGridTableVirtualizerOptions<TData>;
 }
 
@@ -675,6 +685,8 @@ function DataGridTableVirtual<TData extends object>({
   isFetchingMore = false,
   hasMore,
   fetchMoreOffset = 0,
+  listKey,
+  dataUpdatedAt,
   virtualizerOptions,
 }: DataGridTableVirtualProps<TData>) {
   const { i18n, table, props } = useDataGrid<TData>();
@@ -839,6 +851,7 @@ function DataGridTableVirtual<TData extends object>({
     ? virtualizer.getVirtualItems()
     : [];
   const totalSize = isVirtualizationEnabled ? virtualizer.getTotalSize() : 0;
+  const virtualScrollOffset = virtualizer.scrollOffset ?? 0;
   const measureRowRef =
     isVirtualizationEnabled && customMeasureElement
       ? virtualizer.measureElement
@@ -856,11 +869,14 @@ function DataGridTableVirtual<TData extends object>({
   const lastScrollRequestRef = useRef<DataGridTableVirtualScrollRequest | null>(
     null,
   );
-  // Latch onFetchMore per row count: virtualItems gets a new identity every
-  // scroll frame, so without it the effect fires duplicate page requests
-  // before the consumer flips isFetchingMore, and loops at end-of-data when
-  // hasMore is never set.
-  const fetchMoreFiredAtCountRef = useRef<number | null>(null);
+  const fetchMoreRowsKey = JSON.stringify([
+    listKey,
+    dataUpdatedAt,
+    centerRows.length,
+    centerRows.at(-1)?.id,
+  ]);
+  const shownListKeyRef = useRef(listKey);
+  const fetchMoreFiredForRowsRef = useRef<string | null>(null);
   const lastColumnScrollRequestRef =
     useRef<DataGridTableColumnScrollRequest | null>(null);
 
@@ -1018,7 +1034,22 @@ function DataGridTableVirtual<TData extends object>({
     viewportElements.containerElement,
   ]);
 
+  useLayoutEffect(() => {
+    if (shownListKeyRef.current === listKey) return;
+
+    shownListKeyRef.current = listKey;
+    const scrollElement = resolveScrollElement();
+    if (!scrollElement || scrollElement.scrollTop === 0) return;
+
+    scrollElement.scrollTop = 0;
+    queueMicrotask(() => scrollElement.dispatchEvent(new Event("scroll")));
+  }, [listKey, resolveScrollElement]);
+
   useEffect(() => {
+    if (fetchMoreFiredForRowsRef.current !== fetchMoreRowsKey) {
+      fetchMoreFiredForRowsRef.current = null;
+    }
+
     if (
       !isVirtualizationEnabled ||
       !isInfiniteMode ||
@@ -1031,21 +1062,27 @@ function DataGridTableVirtual<TData extends object>({
     const lastItem = virtualItems[virtualItems.length - 1];
     if (!lastItem) return;
 
-    if (fetchMoreFiredAtCountRef.current === centerRows.length) return;
+    if (fetchMoreFiredForRowsRef.current !== null) return;
+
+    const scrollTop = resolveScrollElement()?.scrollTop ?? 0;
+    if (scrollTop < virtualScrollOffset - 1) return;
 
     if (lastItem.index >= centerRows.length - 1 - resolvedFetchMoreOffset) {
-      fetchMoreFiredAtCountRef.current = centerRows.length;
+      fetchMoreFiredForRowsRef.current = fetchMoreRowsKey;
       onFetchMore?.();
     }
   }, [
     centerRows.length,
+    fetchMoreRowsKey,
     hasMore,
     isFetchingMore,
     isInfiniteMode,
     isVirtualizationEnabled,
     onFetchMore,
+    resolveScrollElement,
     resolvedFetchMoreOffset,
     virtualItems,
+    virtualScrollOffset,
   ]);
 
   // The header re-renders only when its real inputs move: the table
