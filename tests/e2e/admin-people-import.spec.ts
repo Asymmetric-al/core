@@ -620,6 +620,92 @@ for (const width of [1280, 320]) {
   });
 }
 
+const EVERY_QUESTION = [
+  "Export of May,,,,",
+  "First name,Donor ID,Opt-in date,Phone,Street",
+  "Ana,00123,03/04/2019,555-0199,New Street 1",
+  "Ben,00456,05/06/2020,555-0101,New Street 2",
+].join("\n");
+
+for (const width of [1280, 320]) {
+  test(`asks one thing after the other about one file with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await page.setViewportSize({ width, height: 800 });
+    peopleInAsym(imports());
+
+    await startImport(page);
+    await tabTo(page, button(page, "Choose a file"));
+    const chooser = page.waitForEvent("filechooser");
+    await page.keyboard.press("Enter");
+    await (await chooser).setFiles(csv("people.csv", EVERY_QUESTION));
+
+    await expect(heading(page, "Which row names your columns?")).toBeFocused();
+    await tabTo(page, page.getByRole("radio", { name: "Row 1", exact: true }));
+    await page.keyboard.press("ArrowDown");
+    await press(page, button(page, "Use this row"));
+    await expect(heading(page, "Confirm your columns")).toBeFocused();
+
+    for (const field of [
+      "First name",
+      "Donor ID",
+      "Opt-in date",
+      "Phone",
+      "Street",
+    ]) {
+      await press(
+        page,
+        page.getByRole("radio", { name: `Use as ${field}`, exact: true }),
+        "Space",
+      );
+    }
+
+    await press(page, button(page, "Check the rows"));
+    const dayFirst = page.getByRole("radio", { name: "Day first" });
+    await expect(dayFirst).toBeVisible();
+    await expect(
+      page.getByText("03/04/2019 is read as 3 April 2019"),
+    ).toBeVisible();
+    await expect(column(page, "Opt-in date").locator(":focus")).toHaveCount(1);
+    await press(page, dayFirst, "Space");
+
+    await press(page, button(page, "Check the rows"));
+
+    const country = page.getByRole("combobox", {
+      name: /^Country of these phone numbers/,
+    });
+
+    await expect(country).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("United States");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(country).toContainText("United States");
+
+    await press(page, button(page, "Check the rows"));
+
+    const addresses = page.getByRole("radiogroup", {
+      name: "Do these addresses come from a change-of-address service?",
+    });
+
+    await expect(addresses.getByRole("radio").first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+
+    await press(page, button(page, "Check the rows"));
+    const system = page.getByRole("textbox", { name: "Name of the system" });
+    await expect(system).toBeFocused();
+    await checkEachWidth(page, width);
+    await page.keyboard.type("SiteStacker");
+
+    await press(page, button(page, "Check the rows"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(groupCount(page, "New")).toHaveText("New2");
+    await check(page);
+    expect(imports().failures).toEqual([]);
+  });
+}
+
 test("repeats a Confirm whose answer was lost, and shows each finished part", async ({
   page,
 }) => {
