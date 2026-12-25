@@ -734,12 +734,12 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
       for (const table of ["settlement_components", "processor_payouts"]) {
         for (const sql of [
-          `UPDATE private.${table} SET amount = 1`,
+          `UPDATE private.${table} SET recorded_at = recorded_at`,
           `DELETE FROM private.${table}`,
           `TRUNCATE private.${table}`,
         ]) {
           await db.query("SAVEPOINT change");
-          await expect(db.query(sql)).rejects.toThrow(/./);
+          await expect(db.query(sql)).rejects.toThrow("posted_fact_immutable");
           await db.query("ROLLBACK TO SAVEPOINT change");
         }
 
