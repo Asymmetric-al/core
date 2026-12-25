@@ -5,6 +5,7 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import dynamic from "next/dynamic";
 import { useId } from "react";
 
+import { useReportPeriodLabel } from "../../hooks/use-report-period-label";
 import { reportTrendChartForm } from "../../lib/report-chart-form";
 
 import type { SupportReportSeries } from "../../types";
@@ -39,26 +40,21 @@ const LineChartContent = dynamic(
     ]);
 
     function LineChartInner({
-      series,
+      data,
       title,
     }: {
-      series: SupportReportSeries;
+      data: { label: string; value: number }[];
       title: string;
     }) {
       const gradientId = `support-line-${useId().replaceAll(":", "")}`;
 
-      if (series.buckets.length === 0) {
+      if (data.length === 0) {
         return (
           <div className="flex h-70 items-center justify-center text-xs text-muted-foreground">
-            No activity in the selected window.
+            No activity in this range
           </div>
         );
       }
-
-      const data = series.buckets.map((bucket) => ({
-        label: bucket.label,
-        value: bucket.value,
-      }));
 
       const config = { value: { label: title, color: "var(--chart-1)" } };
 
@@ -180,12 +176,19 @@ export function ReportLineChart({
   onRetry,
   note,
 }: ReportLineChartProps) {
+  const formatLabel = useReportPeriodLabel(series.request?.groupBy);
+
+  const data = series.buckets.map((bucket) => ({
+    label: formatLabel(bucket),
+    value: bucket.value,
+  }));
+
   return (
     <ChartCard
       title={title}
       description={description}
       headingLevel={2}
-      summary={series.buckets
+      summary={data
         .map(
           (bucket) =>
             `${bucket.label}: ${bucket.value} ${series.unit === "count" ? title.toLowerCase() : series.unit}.`,
@@ -198,7 +201,7 @@ export function ReportLineChart({
       emptyMessage="No activity in this range"
       onRetry={onRetry}
     >
-      <LineChartContent series={series} title={title} />
+      <LineChartContent data={data} title={title} />
     </ChartCard>
   );
 }

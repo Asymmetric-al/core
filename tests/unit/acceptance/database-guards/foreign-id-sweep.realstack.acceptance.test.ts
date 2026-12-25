@@ -66,7 +66,7 @@ const listedEntries = () => [
   ...[...GHOST_DIFF_ALLOWLIST].flatMap(([name, differences]) =>
     differences.map(
       ({ argument, answer }) =>
-        `GHOST_DIFF_ALLOWLIST ${name} ${argument} ${answer}`,
+        `GHOST_DIFF_ALLOWLIST ${name} ${argument} ${String(answer)}`,
     ),
   ),
 ];
@@ -195,11 +195,14 @@ describe.skipIf(!ADMIN_URL)(
 
       const audited = (GHOST_DIFF_ALLOWLIST.get(name) ?? []).filter(
         ({ argument, answer }) =>
-          sentForeign(argument) && foreign.answer.startsWith(answer),
+          sentForeign(argument) &&
+          [answer].flat().some((text) => foreign.answer.startsWith(text)),
       );
 
       for (const { argument, answer } of audited) {
-        exercised.add(`GHOST_DIFF_ALLOWLIST ${name} ${argument} ${answer}`);
+        exercised.add(
+          `GHOST_DIFF_ALLOWLIST ${name} ${argument} ${String(answer)}`,
+        );
       }
 
       if (audited.length === 0) {
