@@ -119,12 +119,12 @@ BEGIN
 
   IF v_in_name THEN
     RAISE EXCEPTION 'This fund name cannot be used. Choose one without a person''s name.'
-      USING ERRCODE = '23514', HINT = 'fund_name_unavailable';
+      USING ERRCODE = '23514';
   END IF;
 
   IF v_in_note THEN
     RAISE EXCEPTION 'This public note cannot be used. Write one without a person''s name.'
-      USING ERRCODE = '23514', HINT = 'fund_public_note_unavailable';
+      USING ERRCODE = '23514';
   END IF;
 END;
 $function$;

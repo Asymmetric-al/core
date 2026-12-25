@@ -326,17 +326,17 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
   it.each([
     [
-      "fund_name_unavailable",
+      "a fund name",
       "This fund name cannot be used. Choose one without a person's name.",
     ],
     [
-      "fund_public_note_unavailable",
+      "a public note",
       "This public note cannot be used. Write one without a person's name.",
     ],
   ])(
     "AL-2671: POST and PATCH send the database's sentence for %s",
-    async (hint, message) => {
-      const refused = { data: null, error: { code: "23514", hint, message } };
+    async (_text, message) => {
+      const refused = { data: null, error: { code: "23514", message } };
       const { transport } = makeRpcClient(refused, refused);
 
       const created = await createFund(

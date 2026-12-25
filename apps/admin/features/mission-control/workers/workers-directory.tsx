@@ -201,10 +201,7 @@ function ReviewFilter({
 export function WorkersDirectory() {
   const { capabilities } = useMC();
   const canChange = capabilities.includes(SAFETY_CAPABILITY);
-  const asked = workerViewOf(useSearchParams().get("review"));
-
-  const view =
-    (asked === "alias" || asked === "funds") && !canChange ? "all" : asked;
+  const view = workerViewOf(useSearchParams().get("review"), canChange);
 
   const columns = useMemo(() => workerColumns(view), [view]);
   const workers = useWorkers();

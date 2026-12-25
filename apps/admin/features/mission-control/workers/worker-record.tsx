@@ -45,7 +45,12 @@ const BACK_LABELS: Record<WorkerView, string> = {
 };
 
 function BackToWorkers() {
-  const view = workerViewOf(useSearchParams().get("review"));
+  const { capabilities } = useMC();
+
+  const view = workerViewOf(
+    useSearchParams().get("review"),
+    capabilities.includes(SAFETY_CAPABILITY),
+  );
 
   return (
     <Link

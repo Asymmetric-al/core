@@ -11,6 +11,7 @@ import {
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { touchTargetSizes } from "../../../../helpers/coarse-touch-target";
 import { WorkersDirectory } from "../../../../../../apps/admin/features/mission-control/workers/workers-directory";
 import type {
   FundName,
@@ -205,11 +206,46 @@ describe("AL-2671: staff see which funds show a worker's withheld name", () => {
     ).toBe("page");
   });
 
+  it("says what is wrong before what to do", async () => {
+    page.search = "review=funds";
+    page.capabilities = [SAFETY, MANAGE_FUNDS];
+    show();
+
+    const text = await screen.findByText(
+      /^These funds show the withheld name of a worker/,
+    );
+
+    expect(text.textContent).toBe(
+      "These funds show the withheld name of a worker in the fund’s name or public note. Staff and donors see it. The public sees it too when the fund is listed or has a direct link. Change the name or the note in Funds. A purpose-restricted fund that has received a gift keeps its name. Close it and open another.",
+    );
+  });
+
+  it("keeps the funds apart and gives each worker link a 44px touch target", async () => {
+    page.search = "review=funds";
+    page.funds = [fund(1), fund(2)];
+    const { container } = show();
+
+    const list = await screen.findByRole("list", {
+      name: "Funds that show a worker’s withheld name",
+    });
+
+    expect(list.className).toMatch(/(^| )gap-[23]( |$)/);
+
+    for (const link of within(list).getAllByRole("link")) {
+      const sizes = await touchTargetSizes(link, container);
+      expect(sizes.coarse.minHeight).toBeGreaterThanOrEqual(44);
+      expect(sizes.coarse.minWidth).toBeGreaterThanOrEqual(44);
+      expect(sizes.fine.minHeight).toBeGreaterThanOrEqual(24);
+    }
+  });
+
   it("names who can change a fund when the reader cannot", async () => {
     page.search = "review=funds";
     show();
     await expect(
-      screen.findByText(/Ask someone who manages funds to change them\./),
+      screen.findByText(
+        /Ask someone who manages funds to change the name or the note\./,
+      ),
     ).resolves.toBeTruthy();
     expect(screen.queryByRole("link", { name: "Funds" })).toBeNull();
   });

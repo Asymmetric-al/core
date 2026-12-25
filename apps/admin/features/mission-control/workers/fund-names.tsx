@@ -31,6 +31,8 @@ const VISIBILITY_LABELS: Record<FundName["visibility"], string> = {
 const LINK_STYLE =
   "rounded-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring";
 
+const WORKER_LINK_STYLE = `${LINK_STYLE} inline-flex min-h-6 items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11`;
+
 function placeOf({ inName, inPublicNote }: FundName) {
   if (inName && inPublicNote) {
     return "In the name and the public note";
@@ -84,23 +86,27 @@ export function FundNamesList({
   return (
     <div className="flex flex-col gap-4">
       <p className="max-w-prose text-sm text-muted-foreground">
-        Staff and donors see these texts as they are. The public sees them too
-        when the fund is listed or has a direct link. Core does not change them.{" "}
+        These funds show the withheld name of a worker in the fund’s name or
+        public note. Staff and donors see it. The public sees it too when the
+        fund is listed or has a direct link.{" "}
         {capabilities.includes(FUNDS_CAPABILITY) ? (
           <>
-            Change them in{" "}
+            Change the name or the note in{" "}
             <Link href="/settings/funds" className={LINK_STYLE}>
               Funds
             </Link>
             .
           </>
         ) : (
-          "Ask someone who manages funds to change them."
+          "Ask someone who manages funds to change the name or the note."
         )}{" "}
         A purpose-restricted fund that has received a gift keeps its name. Close
         it and open another.
       </p>
-      <ItemGroup aria-label="Funds that show a worker’s withheld name">
+      <ItemGroup
+        aria-label="Funds that show a worker’s withheld name"
+        className="gap-2"
+      >
         {funds.map((fund) => (
           <Item key={fund.id} role="listitem" size="sm" variant="outline">
             <ItemContent className="min-w-0 gap-2">
@@ -119,7 +125,7 @@ export function FundNamesList({
                   <Link
                     key={id}
                     href={workersHref("all", id)}
-                    className={LINK_STYLE}
+                    className={WORKER_LINK_STYLE}
                   >
                     {names.get(id) ?? "Open worker"}
                   </Link>
