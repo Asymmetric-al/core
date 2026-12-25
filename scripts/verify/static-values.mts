@@ -8,6 +8,7 @@ export type Value =
   | { kind: "known"; value: Known }
   | { kind: "list"; items: readonly Value[] }
   | { kind: "settings" }
+  | { kind: "truth"; value: boolean }
   | { kind: "unknown" };
 
 type Bindings = ReadonlyMap<ts.Node, Value>;
@@ -31,7 +32,7 @@ const LITERALS = new Map<ts.SyntaxKind, Known>([
 ]);
 
 export function truth(value: Value): boolean | undefined {
-  if (value.kind === "known") {
+  if (value.kind === "known" || value.kind === "truth") {
     return Boolean(value.value);
   }
 
@@ -360,11 +361,13 @@ export class Evaluator {
 
       const other = right();
 
-      return truth(other) === decides ? other : UNKNOWN;
+      return truth(other) === decides
+        ? { kind: "truth", value: decides }
+        : UNKNOWN;
     }
 
     if (operator === ts.SyntaxKind.QuestionQuestionToken) {
-      if (left.kind === "unknown") {
+      if (left.kind === "unknown" || (left.kind === "truth" && !left.value)) {
         return UNKNOWN;
       }
 

@@ -844,6 +844,39 @@ describe("a test that every CI run skips is reported (AL-3618)", () => {
     ).toEqual([skipped(SPEC, 2, 1, "PROOF")]);
   });
 
+  it.each([
+    ['process.env.PROOF || "fallback"', 'value === "fallback"'],
+    ['process.env.PROOF || "fallback"', 'value !== "live"'],
+    ["process.env.PROOF || true", "value === true"],
+    ['process.env.PROOF && ""', 'value === ""'],
+    ["process.env.PROOF && null", "value === null"],
+    ['process.env.PROOF && ""', 'value?.trim() === ""'],
+    ["process.env.PROOF && null", '(value ?? "none") === "none"'],
+    ['process.env.PROOF || ["a"]', "value.length === 1"],
+  ])(
+    "does not take one side of %s for its value when CI sets the setting: %s",
+    (value, condition) => {
+      const spec = `const value = ${value};\ntest.skip(${condition}, "opt-in");\ntest("pays", run);`;
+
+      expect(
+        skipsOf(withSpec(spec, `${STEP}        env:\n          PROOF: "1"\n`)),
+      ).toEqual([]);
+    },
+  );
+
+  it.each([
+    'process.env.PROOF || "always"',
+    '!(process.env.PROOF && "")',
+    '(process.env.PROOF || "always") ?? false',
+    '(process.env.PROOF || "always") && true',
+  ])("reports a skip that holds whatever CI sets: %s", (condition) => {
+    const spec = `test.skip(${condition}, "off");\ntest("pays", run);`;
+
+    expect(
+      skipsOf(withSpec(spec, `${STEP}        env:\n          PROOF: "1"\n`)),
+    ).toEqual([skipped(SPEC, 1, 1)]);
+  });
+
   it("does not count a setting that only a later step of its job passes on", () => {
     expect(
       skipsOf({
