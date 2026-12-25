@@ -184,7 +184,11 @@ export function sweeping(
   const calls: string[] = [];
   const telemetry = recordedTelemetry();
   const box = outbox();
-  const job = createRetentionSweepJob(telemetry.ports, { storage });
+
+  const job = createRetentionSweepJob(telemetry.ports, {
+    storedFiles: storage,
+  });
+
   const operator = signedIn(world.backend, "operator");
   const listeners: ((name: string) => Promise<void>)[] = [];
 

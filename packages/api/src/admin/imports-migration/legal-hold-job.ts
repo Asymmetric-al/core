@@ -9,7 +9,7 @@ const LEASE_SECONDS = 300;
 
 export function createLegalHoldJob(
   telemetry?: TelemetryPorts,
-  { storage }: Pick<RetentionPorts, "storage"> = LIVE_RETENTION_PORTS,
+  { storedFiles }: Pick<RetentionPorts, "storedFiles"> = LIVE_RETENTION_PORTS,
 ): ChunkJob {
   return {
     subjectType: "import_legal_hold",
@@ -23,7 +23,11 @@ export function createLegalHoldJob(
       }),
 
     processChunk: async (work) => {
-      const { lastPage } = await settleStorageHolds(work, storage, telemetry);
+      const { lastPage } = await settleStorageHolds(
+        work,
+        storedFiles,
+        telemetry,
+      );
 
       return { result: {}, hasNext: !lastPage };
     },

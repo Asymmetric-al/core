@@ -45,11 +45,11 @@ describe("#2555 a stored file", () => {
 
   it("is never confirmed while no storage service is delivered", async () => {
     expect(LIVE_RETENTION_PORTS).toEqual({
-      storage: undefined,
+      storedFiles: undefined,
       hosting: undefined,
     });
     await expect(
-      deleteStoredFile(LIVE_RETENTION_PORTS.storage, file),
+      deleteStoredFile(LIVE_RETENTION_PORTS.storedFiles, file),
     ).resolves.toBe("not_confirmed");
   });
 });

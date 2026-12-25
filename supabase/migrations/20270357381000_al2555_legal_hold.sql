@@ -9,8 +9,8 @@
 -- 3. public.imports_migration_storage_holds: each step of the hold on a stored file. The storage service
 --    gets its own reference for each one, so removing an old one can't undo a newer one. A file counts as
 --    covered only after the storage service has confirmed it.
--- 4. The purge of the first importer (20270258010000) also stops under a hold on the ministry: its list of
---    due batches, its claim and its deletion read it where they read held.
+-- 4. The purge of the first importer (20270258010000) also stops under a hold on the ministry: its claim and
+--    its deletion read it where they read held.
 --
 -- Asym's legal role has no way in yet: tenant_guard.place_legal_hold_as and release_legal_hold_as know
 -- asym_legal, and only tests call them with it until Phase 12 delivers that identity.
@@ -750,39 +750,77 @@ BEGIN
 END;
 $$;
 
--- The view and the two functions of the first importer's purge are those of 20270258010000 with the hold
--- on the ministry added next to held.
-CREATE OR REPLACE VIEW tenant_guard.import_purge_due AS
-  SELECT b.id, b.tenant_id, b.state, b.purge_at, b.purge_problem,
-         b.purge_tried_at,
-         (
-           SELECT pg_catalog.max(o.purge_tried_at)
-             FROM private.import_batches AS o
-            WHERE o.tenant_id = b.tenant_id
-         ) AS tenant_tried_at
-    FROM private.import_batches AS b
-   WHERE b.purged_at IS NULL
-     AND NOT b.held
-     AND NOT EXISTS (
-       SELECT FROM public.imports_migration_legal_holds AS h
-        WHERE h.tenant_id = b.tenant_id
-          AND h.scope = 'ministry'
-          AND NOT EXISTS (
-            SELECT FROM public.imports_migration_legal_hold_releases AS r
-             WHERE r.tenant_id = h.tenant_id
-               AND r.environment = h.environment
-               AND r.hold_id = h.id))
-     AND (
-       b.state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
-       OR (b.state = 'paused' AND b.phase = 'validate')
-     )
-     AND b.purge_at <= pg_catalog.clock_timestamp()
-     AND (b.lease_until IS NULL OR b.lease_until <= pg_catalog.clock_timestamp())
-     AND (
-       b.purge_problem IS NULL
-       OR b.purge_tried_at IS NULL
-       OR b.purge_tried_at <= pg_catalog.clock_timestamp() - INTERVAL '1 hour'
-     );
+-- The three functions of the first importer's purge are those of 20270258010000 with the hold on the ministry
+-- added. The claim refuses with a code of its own, so that the wrapper passes over the whole ministry: its
+-- batches would come first every time and leave no try for the others. The view of the due batches does not
+-- read the hold, because it runs as its owner and a table of Phase 30 is read only inside the entered tenant.
+-- So public.report_import_purge() still names the batches of a ministry under a hold.
+CREATE OR REPLACE FUNCTION public.claim_import_purge()
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+PARALLEL UNSAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_batch_id UUID;
+  v_tenant_id UUID;
+  v_claim JSONB;
+  v_passed UUID[];
+  v_held UUID[];
+BEGIN
+  IF (SELECT m.deletes FROM tenant_guard.import_purge_mode AS m) IS NOT TRUE THEN
+    RETURN NULL;
+  END IF;
+
+  v_passed := ARRAY[]::UUID[];
+  v_held := ARRAY[]::UUID[];
+
+  WHILE pg_catalog.cardinality(v_passed) < 10 LOOP
+    SELECT d.id
+      INTO v_batch_id
+      FROM tenant_guard.import_purge_due AS d
+     WHERE d.id <> ALL (v_passed)
+       AND d.tenant_id <> ALL (v_held)
+     ORDER BY d.tenant_tried_at ASC NULLS FIRST,
+              d.purge_tried_at ASC NULLS FIRST,
+              d.purge_at ASC,
+              d.id ASC
+     LIMIT 1;
+
+    IF v_batch_id IS NULL THEN
+      RETURN NULL;
+    END IF;
+
+    SELECT b.tenant_id
+      INTO v_tenant_id
+      FROM tenant_guard.import_batch_anchors AS b
+     WHERE b.id = v_batch_id;
+
+    IF v_tenant_id IS NULL THEN
+      RETURN NULL;
+    END IF;
+
+    BEGIN
+      v_claim := tenant_guard.claim_import_purge(v_tenant_id, v_batch_id);
+
+      IF v_claim IS NULL THEN
+        RAISE EXCEPTION 'import_purge_passed' USING ERRCODE = 'P2671';
+      END IF;
+
+      RETURN v_claim;
+    EXCEPTION
+      WHEN SQLSTATE 'P2671' THEN
+        v_passed := v_passed || v_batch_id;
+      WHEN SQLSTATE 'P2555' THEN
+        v_held := v_held || v_tenant_id;
+    END;
+  END LOOP;
+
+  RETURN NULL;
+END;
+$$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -1096,7 +1134,6 @@ BEGIN
 
   IF v_batch.purged_at IS NOT NULL
      OR v_batch.held
-     OR tenant_guard.ministry_is_held(p_tenant_id)
      OR NOT (
        v_batch.state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
        OR (v_batch.state = 'paused' AND v_batch.phase = 'validate')
@@ -1110,6 +1147,10 @@ BEGIN
        AND v_batch.purge_tried_at > v_now - INTERVAL '1 hour'
      ) THEN
     RETURN NULL;
+  END IF;
+
+  IF tenant_guard.ministry_is_held(p_tenant_id) THEN
+    RAISE EXCEPTION 'import_purge_ministry_held' USING ERRCODE = 'P2555';
   END IF;
 
   v_attempt := v_batch.attempt + 1;
@@ -1368,8 +1409,8 @@ DECLARE
   v_environment text;
   v_file record;
   v_id uuid;
-  v_seen integer := 0;
-  v_work jsonb := '[]'::jsonb;
+  v_seen integer;
+  v_work jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   PERFORM tenant_guard.hold_storage_hold_job(p_tenant_id, p_dispatch_request_id, p_fencing_token);
@@ -1379,6 +1420,8 @@ BEGIN
   END IF;
 
   v_environment := private.imports_environment();
+  v_seen := 0;
+  v_work := '[]'::jsonb;
   PERFORM tenant_guard.lock_legal_holds(p_tenant_id, true);
 
   FOR v_file IN

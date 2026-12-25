@@ -17,12 +17,12 @@ export interface HostingRecord {
 }
 
 export interface RetentionPorts {
-  readonly storage: RetentionStorage | undefined;
+  readonly storedFiles: RetentionStorage | undefined;
   readonly hosting: HostingRecord | undefined;
 }
 
 export const LIVE_RETENTION_PORTS: RetentionPorts = {
-  storage: undefined,
+  storedFiles: undefined,
   hosting: undefined,
 };
 

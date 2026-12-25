@@ -165,7 +165,7 @@ describe("#2555 who may place, release and list a Legal hold", () => {
 
   it("refuses every other right, a right in another ministry, and one that has ended", async () => {
     const importer = randomUUID();
-    phase12.grant(importer, "imports.commit", { tenantId: A });
+    phase12.grant(importer, "imports.run", { tenantId: A });
     phase12.grant(importer, "imports.prepare", { tenantId: A });
     const elsewhere = randomUUID();
     phase12.grant(elsewhere, "imports.switch", { tenantId: B });

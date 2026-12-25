@@ -14,7 +14,7 @@ const LEASE_SECONDS = 300;
 
 export function createRetentionSweepJob(
   telemetry?: TelemetryPorts,
-  { storage }: Pick<RetentionPorts, "storage"> = LIVE_RETENTION_PORTS,
+  { storedFiles }: Pick<RetentionPorts, "storedFiles"> = LIVE_RETENTION_PORTS,
 ): ChunkJob {
   const reports = createTelemetry(telemetry);
 
@@ -77,7 +77,7 @@ export function createRetentionSweepJob(
         heldCount: page.kept,
       });
 
-      const files = await settleStorageHolds(work, storage, telemetry);
+      const files = await settleStorageHolds(work, storedFiles, telemetry);
       const isLast = page.last_page && files.lastPage;
 
       if (isLast) {

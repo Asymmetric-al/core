@@ -82,28 +82,67 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE VIEW tenant_guard.import_purge_due AS
-  SELECT b.id, b.tenant_id, b.state, b.purge_at, b.purge_problem,
-         b.purge_tried_at,
-         (
-           SELECT pg_catalog.max(o.purge_tried_at)
-             FROM private.import_batches AS o
-            WHERE o.tenant_id = b.tenant_id
-         ) AS tenant_tried_at
-    FROM private.import_batches AS b
-   WHERE b.purged_at IS NULL
-     AND NOT b.held
-     AND (
-       b.state IN ('uploading', 'ready', 'rejected', 'committed', 'reversed', 'stopped')
-       OR (b.state = 'paused' AND b.phase = 'validate')
-     )
-     AND b.purge_at <= pg_catalog.clock_timestamp()
-     AND (b.lease_until IS NULL OR b.lease_until <= pg_catalog.clock_timestamp())
-     AND (
-       b.purge_problem IS NULL
-       OR b.purge_tried_at IS NULL
-       OR b.purge_tried_at <= pg_catalog.clock_timestamp() - INTERVAL '1 hour'
-     );
+CREATE OR REPLACE FUNCTION public.claim_import_purge()
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+PARALLEL UNSAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_batch_id UUID;
+  v_tenant_id UUID;
+  v_claim JSONB;
+  v_passed UUID[];
+BEGIN
+  IF (SELECT m.deletes FROM tenant_guard.import_purge_mode AS m) IS NOT TRUE THEN
+    RETURN NULL;
+  END IF;
+
+  v_passed := ARRAY[]::UUID[];
+
+  FOR v_try IN 1..10 LOOP
+    SELECT d.id
+      INTO v_batch_id
+      FROM tenant_guard.import_purge_due AS d
+     WHERE d.id <> ALL (v_passed)
+     ORDER BY d.tenant_tried_at ASC NULLS FIRST,
+              d.purge_tried_at ASC NULLS FIRST,
+              d.purge_at ASC,
+              d.id ASC
+     LIMIT 1;
+
+    IF v_batch_id IS NULL THEN
+      RETURN NULL;
+    END IF;
+
+    SELECT b.tenant_id
+      INTO v_tenant_id
+      FROM tenant_guard.import_batch_anchors AS b
+     WHERE b.id = v_batch_id;
+
+    IF v_tenant_id IS NULL THEN
+      RETURN NULL;
+    END IF;
+
+    BEGIN
+      v_claim := tenant_guard.claim_import_purge(v_tenant_id, v_batch_id);
+
+      IF v_claim IS NULL THEN
+        RAISE EXCEPTION 'import_purge_passed' USING ERRCODE = 'P2671';
+      END IF;
+
+      RETURN v_claim;
+    EXCEPTION
+      WHEN SQLSTATE 'P2671' THEN
+        v_passed := v_passed || v_batch_id;
+    END;
+  END LOOP;
+
+  RETURN NULL;
+END;
+$$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;

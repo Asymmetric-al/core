@@ -357,12 +357,14 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
         Object.values(deletion(id)).slice(0, 4),
       );
 
+      await db.query("begin");
       const placing = placeAs(db, world, id);
       await expect(waits(placing)).resolves.toBe("waits");
       await other.query("commit");
       await expect(placing).resolves.toMatchObject({
         data: { outcome: "recorded", hold: { partly_deleted: 1 } },
       });
+      await db.query("commit");
       await expect(
         asService(db, "delete_import_sweep_artifact", deletion(id)),
       ).resolves.toMatchObject({ data: { outcome: "kept" } });
@@ -423,7 +425,7 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
 
     await expect(waits(claiming)).resolves.toBe("waits");
     await other.query("commit");
-    await expect(claiming).resolves.toMatchObject({ rows: [{ claim: null }] });
+    await expect(claiming).rejects.toMatchObject({ code: "P2555" });
   });
 
   it("gives two workers one sweep, and two scans one request", async () => {

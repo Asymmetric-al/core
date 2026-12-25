@@ -320,7 +320,7 @@ describe("#2555 the sweep job", () => {
 
     const run = async () =>
       await createRetentionSweepJob(chunk.telemetry.ports, {
-        storage,
+        storedFiles: storage,
       }).processChunk({
         ...work,
         subject: { type: "import_sweep", id: "daily:2027-03-01T00:00Z" },
@@ -481,7 +481,7 @@ describe("#2555 the job of a Legal hold", () => {
 
     const run = async () =>
       await createLegalHoldJob(chunk.telemetry.ports, {
-        storage,
+        storedFiles: storage,
       }).processChunk({
         ...work,
         subject: { type: "import_legal_hold", id: randomUUID() },

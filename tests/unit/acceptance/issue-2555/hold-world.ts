@@ -35,7 +35,10 @@ export function holding(
   storage?: RetentionStorage,
 ) {
   const dataTools = dataToolsModule({ ownerGroups: {}, now: new Date() });
-  const job = createLegalHoldJob(sweeps.telemetry.ports, { storage });
+
+  const job = createLegalHoldJob(sweeps.telemetry.ports, {
+    storedFiles: storage,
+  });
 
   const as = (tenantId: string) => {
     const personId = world.personOf(tenantId);

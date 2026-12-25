@@ -8502,6 +8502,109 @@ export type Database = {
           },
         ];
       };
+      imports_migration_legal_hold_releases: {
+        Row: {
+          environment: string;
+          hold_id: string;
+          operation_id: string;
+          reason_code: string;
+          released_as: string;
+          released_at: string;
+          released_by: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          hold_id: string;
+          operation_id: string;
+          reason_code: string;
+          released_as: string;
+          released_at?: string;
+          released_by: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          hold_id?: string;
+          operation_id?: string;
+          reason_code?: string;
+          released_as?: string;
+          released_at?: string;
+          released_by?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_legal_hold_releases_hold_fkey";
+            columns: ["tenant_id", "environment", "hold_id"];
+            isOneToOne: true;
+            referencedRelation: "imports_migration_legal_holds";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
+          {
+            foreignKeyName: "imports_migration_legal_hold_releases_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      imports_migration_legal_holds: {
+        Row: {
+          environment: string;
+          id: string;
+          import_id: string | null;
+          placed_as: string;
+          placed_at: string;
+          placed_by: string;
+          reason_code: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          review_on: string;
+          scope: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          id: string;
+          import_id?: string | null;
+          placed_as: string;
+          placed_at?: string;
+          placed_by: string;
+          reason_code: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          review_on: string;
+          scope: string;
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          id?: string;
+          import_id?: string | null;
+          placed_as?: string;
+          placed_at?: string;
+          placed_by?: string;
+          reason_code?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          review_on?: string;
+          scope?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_legal_holds_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_mapping_versions: {
         Row: {
           columns: NonNullable<Json>;
@@ -8893,6 +8996,48 @@ export type Database = {
           },
           {
             foreignKeyName: "imports_migration_staged_rows_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      imports_migration_storage_holds: {
+        Row: {
+          environment: string;
+          file_id: string;
+          id: string;
+          import_id: string;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          step: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          file_id: string;
+          id: string;
+          import_id: string;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          step: string;
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          file_id?: string;
+          id?: string;
+          import_id?: string;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          step?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_storage_holds_tenant_id_fkey";
             columns: ["tenant_id"];
             isOneToOne: false;
             referencedRelation: "tenants";
@@ -21470,6 +21615,7 @@ export type Database = {
         Args: { p_limit: number | null; p_now: string | null };
         Returns: Json;
       };
+      list_import_legal_holds: { Args: { p_tenant_id: string }; Returns: Json };
       list_payment_legal_entities: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -22690,6 +22836,26 @@ export type Database = {
         };
         Returns: Json;
       };
+      place_import_legal_hold: {
+        Args: {
+          p_import_id: string | null;
+          p_operation_id: string | null;
+          p_reason: string | null;
+          p_review_on: string | null;
+          p_scope: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      plan_import_storage_holds: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+          p_limit: number | null;
+          p_offset: number | null;
+        };
+        Returns: Json;
+      };
       platform_activate_eve_model_policy: {
         Args: {
           p_audit_id: string | null;
@@ -23687,6 +23853,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_import_storage_hold: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+          p_step: string | null;
+          p_storage_hold_id: string | null;
+        };
+        Returns: Json;
+      };
       record_imports_gate_evidence: {
         Args: {
           p_evidence_reference: string | null;
@@ -23913,6 +24088,15 @@ export type Database = {
         Args: {
           p_artifact_id: string | null;
           p_deletion_started_at?: string | null;
+        };
+        Returns: Json;
+      };
+      release_import_legal_hold: {
+        Args: {
+          p_hold_id: string | null;
+          p_operation_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };

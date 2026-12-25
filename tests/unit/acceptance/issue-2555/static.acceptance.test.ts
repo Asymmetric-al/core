@@ -179,10 +179,10 @@ describe("#2555 migration and CI", () => {
     expect(holds).toContain(`rollback_${HOLDS}`);
     expect(tables).toHaveLength(3);
     expect(created).toHaveLength(20);
-    expect(replaced.map(([, name]) => name).sort()).toEqual([
+    expect(replaced.map(([, name = ""]) => name).toSorted()).toEqual([
+      "public.claim_import_purge",
       "tenant_guard.claim_import_purge",
       "tenant_guard.delete_import_sweep_artifact",
-      "tenant_guard.import_purge_due",
       "tenant_guard.purge_import_chunk",
       "tenant_guard.report_import_sweep_page",
       "tenant_guard.sweep_answers",

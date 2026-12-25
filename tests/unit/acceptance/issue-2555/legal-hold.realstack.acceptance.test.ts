@@ -635,12 +635,14 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
     it("goes through more files than fit on a page, each once", async () => {
       const { world, holds, double } = await setup();
       const id = await due(world);
-      await db.query(
-        `insert into ${T("imports")} (tenant_id, environment, id, kind, name, created_by, file_id, file_name, file_type, file_bytes, retention_class, status)
+      await editing(db, ["imports"], async () => {
+        await db.query(
+          `insert into ${T("imports")} (tenant_id, environment, id, kind, name, created_by, file_id, file_name, file_type, file_bytes, retention_class, status)
          select tenant_id, environment, gen_random_uuid(), kind, 'x', created_by, gen_random_uuid(), file_name, file_type, file_bytes, 'import_draft', 'checking_file'
            from ${T("imports")}, generate_series(1, 120) where id = $1`,
-        [id],
-      );
+          [id],
+        );
+      });
       await holds.work(await holds.place());
 
       expect(double.storage.applyHold).toHaveBeenCalledTimes(121);
@@ -681,8 +683,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
   });
 
   describe("the purge of the first importer", () => {
-    const batch = async (world: Awaited<ReturnType<typeof realWorld>>) => {
-      const id = await addBatch(db, world.staffOf(world.A), {
+    const batch = async (
+      world: Awaited<ReturnType<typeof realWorld>>,
+      tenantId = world.A,
+    ) => {
+      const id = await addBatch(db, world.staffOf(tenantId), {
         state: "committed",
         phase: null,
       });
@@ -703,28 +708,51 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
 
       await db.query("reset role");
 
-      return rows;
+      return z.array(z.record(z.string(), z.json())).parse(rows);
     };
 
-    const DUE = "select id from tenant_guard.import_purge_due where id = $1";
     const CLAIM = "select tenant_guard.claim_import_purge($1, $2) as claim";
     const CHUNK = "select tenant_guard.purge_import_chunk($1, $2, $3, null)";
 
-    it("neither lists nor claims a batch while a hold on the ministry stands", async () => {
+    const refusedClaim = async (tenantId: string, batchId: string) => {
+      await db.query("select set_config('app.current_tenant_id', '', true)");
+      await db.query("set local role service_role");
+      const code = await refusal(CLAIM, [tenantId, batchId]);
+      await db.query("reset role");
+
+      return code;
+    };
+
+    it("claims no batch while a hold on the ministry stands", async () => {
       const { world, holds } = await setup();
       const id = await batch(world);
-      await expect(ask(DUE, [id])).resolves.toHaveLength(1);
-
       const { id: holdId } = holdOf(await holds.place());
-      await expect(ask(DUE, [id])).resolves.toEqual([]);
-      await expect(ask(CLAIM, [world.A, id])).resolves.toEqual([
-        { claim: null },
-      ]);
+      await expect(refusedClaim(world.A, id)).resolves.toBe("P2555");
 
       await holds.release(holdId);
-      await expect(ask(DUE, [id])).resolves.toHaveLength(1);
       await expect(ask(CLAIM, [world.A, id])).resolves.toMatchObject([
         { claim: { batch_id: id } },
+      ]);
+    });
+
+    it("passes over a ministry under a hold, however many batches it has, and goes on with the next", async () => {
+      const { world, holds } = await setup();
+      await db.query("update private.import_purge_settings set deletes = true");
+      await db.query(
+        "update private.import_batches set held = true where not held",
+      );
+
+      for (let made = 0; made < 12; made += 1) {
+        await batch(world);
+      }
+
+      const NEXT = "select public.claim_import_purge() as claim";
+      await holds.place();
+      await expect(ask(NEXT, [])).resolves.toEqual([{ claim: null }]);
+
+      const other = await batch(world, world.B);
+      await expect(ask(NEXT, [])).resolves.toMatchObject([
+        { claim: { batch_id: other } },
       ]);
     });
 
@@ -765,7 +793,6 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       await holds.placeOn(imported);
       await holds.as(world.B).place();
 
-      await expect(ask(DUE, [id])).resolves.toHaveLength(1);
       await expect(ask(CLAIM, [world.A, id])).resolves.toMatchObject([
         { claim: { batch_id: id } },
       ]);

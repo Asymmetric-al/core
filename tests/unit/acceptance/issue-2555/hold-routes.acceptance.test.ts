@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Json, JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   GET as listHolds,
@@ -94,7 +95,7 @@ describe("#2555 the Legal hold routes", () => {
     offlineCaller(async (_url, request) => {
       calls.push({
         name: new URL(request.url).pathname.split("/").at(-1) ?? "",
-        args: await request.json(),
+        args: z.json().parse(await request.json()),
       });
 
       return Response.json(answer);
