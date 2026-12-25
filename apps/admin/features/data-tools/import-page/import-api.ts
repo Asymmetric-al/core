@@ -1,6 +1,5 @@
 import {
   decidedAnswer,
-  FILE_HEADERS,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
@@ -9,6 +8,7 @@ import {
   rowsAnswer,
   savedAnswer,
   SEARCH_HEADER,
+  uploadAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
   RefusalAnswer,
@@ -59,16 +59,6 @@ const CHANGE_FAILED = {
   unknown: PAGE_WORDS.notKnown,
 } as const;
 
-const change = async (
-  address: string,
-  init: Pick<RequestInit, "body" | "headers">,
-) =>
-  await writeRoute(
-    () => ownApiFetch(address, { ...init, method: "POST" }),
-    savedAnswer,
-    CHANGE_FAILED,
-  );
-
 type Body = Readonly<
   Record<
     string,
@@ -85,7 +75,11 @@ const jsonOf = (body: Body) => ({
 });
 
 const post = async (address: string, body: Body) =>
-  await change(address, jsonOf(body));
+  await writeRoute(
+    () => ownApiFetch(address, { ...jsonOf(body), method: "POST" }),
+    savedAnswer,
+    CHANGE_FAILED,
+  );
 
 export interface Edit {
   readonly importId: string;
@@ -190,21 +184,69 @@ export const readOutcomes = async (
 export const startImport = async (kind: string, operationId: string) =>
   await post(`${ROUTE}/imports`, { kind, operationId });
 
-export const sendFile = async (
-  { importId, operationId, expectedRevision }: Edit,
+const fileRoute = (
+  importId: string,
+  query: Readonly<Record<string, string>> = {},
+) => `${importRoute(importId)}/file?${new URLSearchParams(query)}`;
+
+export const startUpload = async (
+  { importId, ...edit }: Edit,
   file: File,
+  signal: AbortSignal,
 ) =>
-  await change(
-    `${importRoute(importId)}/file?${new URLSearchParams({ operationId, expectedRevision: `${expectedRevision}` })}`,
-    {
-      headers: {
-        "content-type": "application/octet-stream",
-        [FILE_HEADERS.name]: encodeURIComponent(file.name),
-        [FILE_HEADERS.size]: `${file.size}`,
-      },
-      body: file,
-    },
+  await writeRoute(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/file`, {
+        ...jsonOf({ ...edit, fileName: file.name, sizeBytes: file.size }),
+        method: "POST",
+        signal,
+      }),
+    uploadAnswer,
+    CHANGE_FAILED,
   );
+
+export const sendPart = async (
+  importId: string,
+  uploadId: string,
+  from: number,
+  part: Blob,
+  signal: AbortSignal,
+) =>
+  await writeRoute(
+    () =>
+      ownApiFetch(fileRoute(importId, { uploadId, from: `${from}` }), {
+        method: "PUT",
+        headers: { "content-type": "application/octet-stream" },
+        body: part,
+        signal,
+      }),
+    uploadAnswer,
+    CHANGE_FAILED,
+  );
+
+export const cancelUpload = async (importId: string, uploadId: string) =>
+  await writeRoute(
+    () => ownApiFetch(fileRoute(importId, { uploadId }), { method: "DELETE" }),
+    savedAnswer,
+    CHANGE_FAILED,
+  );
+
+export const readFileAgain = async (
+  importId: string,
+  operationId: string,
+  uploadId: string,
+  separator?: Separator,
+) => {
+  const again = { operationId, uploadId };
+
+  return await post(
+    `${importRoute(importId)}/file/read`,
+    separator === undefined ? again : { ...again, separator },
+  );
+};
+
+export const confirmLetters = async (importId: string, uploadId: string) =>
+  await post(`${importRoute(importId)}/file/letters`, { uploadId });
 
 export const confirmHeaderRow = async (
   { importId, ...edit }: Edit,

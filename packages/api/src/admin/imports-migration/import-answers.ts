@@ -82,6 +82,7 @@ const fileSchema = z.object({
     "waiting",
     "reading",
     "read",
+    "separator_needed",
     "stopped",
     "refused",
     "infected",

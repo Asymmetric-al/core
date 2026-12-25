@@ -122,6 +122,7 @@ export interface FileView {
     | "waiting"
     | "reading"
     | "read"
+    | "separator_needed"
     | "stopped"
     | "refused"
     | "infected";
@@ -316,6 +317,14 @@ function stateOf(
       advice: outcomeAdvice(
         state === "infected" ? "file_infected" : "file_not_safe",
       ),
+      readAgain: false,
+    };
+  }
+
+  if (stopped === "separator_needed") {
+    return {
+      state: stopped,
+      advice: outcomeAdvice(stopped),
       readAgain: false,
     };
   }

@@ -24,6 +24,8 @@ import type { ReviewGroup } from "../../../../packages/api/src/admin/imports-mig
 import { runDetached } from "../../../../packages/database/detached";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 
+import { readFile } from "./file-fixture";
+
 export const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 
 export type Row = RowsAnswer["rows"][number];
@@ -39,7 +41,7 @@ const FIELDS = [{ key: "email", label: "Email", required: false }];
 export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 
 export const PREPARED: Prepared = {
-  file: { name: "people.csv" },
+  file: readFile(),
   fields: FIELDS,
   mapping: {
     headerRow: 1,
