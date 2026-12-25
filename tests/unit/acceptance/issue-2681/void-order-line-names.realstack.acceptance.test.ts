@@ -352,6 +352,18 @@ describe.skipIf(!ADMIN_URL)(
         await expect(kit.firstPosting(gift)).resolves.toEqual(posted);
       }));
 
+    it("a void alone lowers the donor's year, and is not counted as a refund", () =>
+      inTx(db, async () => {
+        const { A, stage, gift } = await postedWithFee();
+        const donor = await kit.login(A, stage.giver.id);
+        await expect(
+          addEntry(A, gift, 1, "void", -2000, "voided"),
+        ).resolves.toMatchObject({ ok: true });
+        await expect(yearOf(donor, gift)).resolves.toEqual([
+          { gross: 9000, refunded: 0 },
+        ]);
+      }));
+
     it("refuses a void or a write-off that takes a line below zero, on a fee line, after a refund, and after an older refund that named no line", () =>
       inTx(db, async () => {
         const { A, admin, stage, gift } = await postedWithFee();
