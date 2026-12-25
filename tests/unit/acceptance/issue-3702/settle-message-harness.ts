@@ -185,8 +185,9 @@ export function settleKit(db: pg.Client) {
     options: { created?: number; livemode?: boolean } = {},
   ) {
     const id = await send(f, type, object, options);
+    const { outcome } = await run(id);
 
-    return { id, ...(await run(id)) };
+    return { id, outcome };
   }
 
   const refund = (
@@ -233,7 +234,7 @@ export function settleKit(db: pg.Client) {
   }
 
   async function exhaust(
-    sent: { id: string; outcome?: unknown },
+    sent: Awaited<ReturnType<typeof deliver>>,
     outcome: string,
   ) {
     expect(sent.outcome).toBe("waiting_for_evidence");

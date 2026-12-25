@@ -766,12 +766,12 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it.each([
-      ["needs_response", "lost", undefined],
-      ["lost", "needs_response", "already_recorded"],
-      ["needs_response", "won", undefined],
+      ["needs_response", "lost", "can't be settled", undefined],
+      ["lost", "needs_response", "settles as recorded", "already_recorded"],
+      ["needs_response", "won", "can't be settled", undefined],
     ] as const)(
-      "with a dispute held as %s, a later %s message settles as %s",
-      (first, told, settle) =>
+      "with a dispute held as %s, a later %s message %s",
+      (first, told, _, settle) =>
         inTx(db, async () => {
           const f = await kit.gift();
           const id = reference("dp");
