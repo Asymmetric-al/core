@@ -12,7 +12,7 @@ import { useEffect, useRef } from "react";
 
 import { listKey, readImports } from "../import-page/import-api";
 import { Problem, TryAgain } from "../import-page/parts";
-import { ImportsTable } from "./imports-table";
+import { ImportsRows } from "./imports-rows";
 import { useListAddress } from "./list-address";
 import { ListFilters } from "./list-filters";
 import { NoImports, NoMatch } from "./no-imports";
@@ -86,7 +86,7 @@ export function ImportsList() {
       ) : null}
       {!isLoading && data?.total === 0 ? <NoMatch onClear={clear} /> : null}
       {!isLoading && data !== undefined && data.total > 0 ? (
-        <ImportsTable
+        <ImportsRows
           list={data}
           onTurn={(next) => {
             summary.current?.focus();

@@ -56,8 +56,6 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  c_kinds CONSTANT text[] := ARRAY['people_import', 'gift_file', 'switch_run'];
-  c_attention CONSTANT text[] := ARRAY['needs_attention'];
   v_ctx tenant_guard.command_context;
   v_zone text;
   v_answer jsonb;
@@ -83,7 +81,7 @@ BEGIN
       FROM public.imports_migration_imports AS i
      WHERE i.tenant_id = v_ctx.tenant_id
        AND i.environment = private.imports_environment()
-       AND i.kind = ANY (c_kinds)
+       AND i.kind IN ('people_import', 'gift_file', 'switch_run')
   ), starters AS MATERIALIZED (
     SELECT s.created_by AS id,
            NULLIF(private.profile_display_name(s.created_by), s.created_by::text) AS name
@@ -91,7 +89,7 @@ BEGIN
   ), matched AS MATERIALIZED (
     SELECT l.*
       FROM listed AS l
-     WHERE (NOT p_needs_attention OR l.status = ANY (c_attention))
+     WHERE (NOT p_needs_attention OR l.status IN ('needs_attention'))
        AND (p_kind IS NULL OR l.kind = p_kind)
        AND (p_status IS NULL OR l.status = p_status)
        AND (p_started_by IS NULL

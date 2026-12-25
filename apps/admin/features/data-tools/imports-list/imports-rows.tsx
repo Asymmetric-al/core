@@ -130,7 +130,7 @@ function ImportCard({ listed }: { listed: ListedImport }) {
   );
 }
 
-export function ImportsTable({
+export function ImportsRows({
   list: { imports, total, page, pageSize },
   onTurn,
 }: {
