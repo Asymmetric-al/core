@@ -149,7 +149,7 @@ SET search_path = ''
 AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    IF NEW.state <> 'receiving' OR NEW.received_bytes <> 0 OR NEW.import_id IS NULL THEN
+    IF NEW.state <> 'receiving' OR NEW.received_bytes <> 0 THEN
       RAISE EXCEPTION 'imports_migration_upload_starts_empty' USING ERRCODE = '23514';
     END IF;
 

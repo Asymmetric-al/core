@@ -992,6 +992,24 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("leaves nothing of what a file says in a row without an import, whoever takes it away", async () => {
+      const { world, member, importId } = await opened();
+      const { session, request } = await finishedIn(ask, member, importId);
+      await read(world, request);
+
+      await db.query(`update ${UPLOADS} set import_id = null where id = $1`, [
+        session.p_upload_id,
+      ]);
+
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+        import_id: null,
+        file_sha256: DIGEST,
+        row_count: 3,
+        samples: null,
+        header_reads: null,
+      });
+    });
+
     it("gives an upload to no other import, and stores none without one", async () => {
       const { member, importId } = await opened();
       const session = await startIn(ask, member, importId);

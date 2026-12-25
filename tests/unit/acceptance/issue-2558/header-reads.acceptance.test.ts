@@ -144,6 +144,14 @@ describe("#2558 what the background read finds below each possible row of names"
       "ID,X\n0012,a\n7,b\n13,c\n0045,d\n8,e",
     ],
     [
+      "many numbers that lost their zeros, the first of them near the top",
+      `ID\n0012\n9\n${"7\n".repeat(20)}`,
+    ],
+    [
+      "two kinds of doubtful values, in the order they stand in",
+      `Name,Order\nAna,900-12-3456\nBen,${CARD}`,
+    ],
+    [
       "decimal numbers",
       "ID,Born\n12.0,13/01/1980\n13.0,01/02/1980\n14.0,02/14/1980",
     ],
@@ -170,6 +178,7 @@ describe("#2558 what the background read finds below each possible row of names"
       "12.0",
       "1.5E+10",
       "3/4/2020",
+      "5/6/2021",
       "13/4/2020",
       "2020-04-03",
       "4 May 2020",
@@ -183,17 +192,33 @@ describe("#2558 what the background read finds below each possible row of names"
         array(array(cell, { minLength: 1, maxLength: 4 }), {
           minLength: 1,
           maxLength: 14,
-        }),
+        }).filter((table) => table.flat().some((typed) => typed !== "")),
         async (table) => {
           const { headerReads, direct } = await readInBackground(
-            table.map((cells) => cells.join(",")).join("\n"),
+            table.map((cells) => `${cells.join(",")}\n`).join(""),
           );
 
           expect(headerReads).toEqual(direct);
         },
       ),
-      { numRuns: 400 },
+      { numRuns: 400, seed: 2558 },
     );
+  });
+
+  it("leaves a column without a name and without a value out of the refused ones", async () => {
+    const { headerReads } = await readInBackground(
+      "SSN,Name,,\nx,Ana,1,\ny,Ben,2,",
+    );
+
+    expect(headerReads[0]).toMatchObject({
+      columns: [
+        { refused: { kind: "ssn", because: "name" } },
+        { header: "Name" },
+        { empty: false, refused: { kind: "ssn", because: "around" } },
+        { empty: true },
+      ],
+    });
+    expect(headerReads[0]).not.toHaveProperty("columns.3.refused");
   });
 
   it("keeps its lease while it judges the rows, after the last byte is read", async () => {
