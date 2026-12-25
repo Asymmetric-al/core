@@ -74,6 +74,9 @@ const SUSPENDED_DONOR_ROWS =
 
 const RESOLVE = "POST /rest/v1/rpc/resolve_command_assignment";
 
+const SUSPENDED_WORK_ROWS =
+  "POST /rest/v1/rpc/current_user_in_suspended_organization";
+
 function memberOf(...rows: HeldRow[]): Visitor {
   return { session: "accepted", rows };
 }
@@ -106,15 +109,21 @@ describe.each([
   ...[...CORE_ADDRESSES, ORGANIZATION_NAME].map((where) => ({
     ...DONOR,
     ...where,
+    membershipRead: SUSPENDED_DONOR_ROWS,
   })),
-  { ...MISSIONARY, ...ORGANIZATION_NAME },
-  { ...STAFF, ...ORGANIZATION_NAME },
+  ...[MISSIONARY, STAFF].flatMap((surface) => [
+    ...CORE_ADDRESSES.map((where) => ({
+      ...surface,
+      ...where,
+      membershipRead: SUSPENDED_WORK_ROWS,
+    })),
+    { ...surface, ...ORGANIZATION_NAME, membershipRead: RESOLVE },
+  ]),
 ])(
-  "the no-access page of $surface on $address during a suspension",
-  ({ at, address: _address, ...surface }) => {
+  "the no-access page of $surface on $address during a suspension (AL-2671, FR-75, FR-130)",
+  ({ at, address: _address, membershipRead, ...surface }) => {
     const { role } = surface;
     const { TOLD, GENERAL } = texts(surface);
-    const membershipRead = role === "donor" ? SUSPENDED_DONOR_ROWS : RESOLVE;
 
     const shown = async (visitor: Visitor) =>
       await shownOn(surface, { ...at, ...visitor });
@@ -233,29 +242,63 @@ describe.each(
     CORE_ADDRESSES.map((where) => ({ ...surface, ...where })),
   ),
 )(
-  "FR-130: the no-access page of $surface on $address, which names no organization to ask about",
+  "the no-access page of $surface on $address, which names no organization (AL-2671, FR-130)",
   ({ at, address: _address, ...surface }) => {
     const { role } = surface;
-    const { GENERAL } = texts(surface);
+    const { TOLD, GENERAL } = texts(surface);
+    const otherRole = role === "staff" ? "missionary" : "staff";
 
-    it.each([
-      ["a suspended organization", [{ tenantId: SUSPENDED, role }]],
-      [
-        "a suspended organization and an active one",
-        [
-          { tenantId: SUSPENDED, role },
-          { tenantId: ACTIVE, role },
-        ],
-      ],
-    ] satisfies [string, HeldRow[]][])(
-      "keeps the general text for a member of %s, and reads no profile and no organization",
-      async (_case, rows) => {
+    const shown = async (visitor: Visitor) =>
+      await shownOn(surface, { ...at, ...visitor });
+
+    it("keeps the general text for a member of a suspended organization whom an active one still admits, and asks no further", async () => {
+      await expect(
+        shown(
+          memberOf({ tenantId: SUSPENDED, role }, { tenantId: ACTIVE, role }),
+        ),
+      ).resolves.toEqual(GENERAL);
+      expect(pages.reads).toEqual([USER, ACTIVE_ROWS]);
+    });
+
+    it("tells a member of two suspended organizations", async () => {
+      await expect(
+        shown(
+          memberOf(
+            { tenantId: SUSPENDED, role },
+            { tenantId: OTHER_SUSPENDED, role },
+          ),
+        ),
+      ).resolves.toEqual(TOLD);
+    });
+
+    it.each([otherRole, "donor"] as const)(
+      "keeps the general text for a person who is only a %s of the suspended organization",
+      async (held) => {
         await expect(
-          shownOn(surface, { ...at, ...memberOf(...rows) }),
+          shown(memberOf({ tenantId: SUSPENDED, role: held })),
         ).resolves.toEqual(GENERAL);
-        expect(pages.reads).toEqual([USER, ACTIVE_ROWS]);
       },
     );
+
+    it("keeps the general text when the person's own membership has ended, though they are still a donor there", async () => {
+      await expect(
+        shown(
+          memberOf(
+            { tenantId: SUSPENDED, role, revoked: true },
+            { tenantId: SUSPENDED, role: "donor" },
+          ),
+        ),
+      ).resolves.toEqual(GENERAL);
+    });
+
+    it("keeps the general text when the database asks for a new staff sign-in first", async () => {
+      await expect(
+        shown({
+          ...memberOf({ tenantId: SUSPENDED, role }),
+          staffProofDue: true,
+        }),
+      ).resolves.toEqual(GENERAL);
+    });
   },
 );
 

@@ -30,6 +30,7 @@ import {
   columnName,
   CORRECT_FOR_CHOICE,
   GROUP_WORDS,
+  HELD_ROW_WORDS,
   IMPORT_WORDS,
   KEPT_WORDS,
   KIND_WORDS,
@@ -172,6 +173,7 @@ export interface RowView {
         readonly nextStep: string;
       }
     | undefined;
+  readonly notice: string | undefined;
   readonly match:
     | { readonly record: string; readonly how: string | undefined }
     | undefined;
@@ -396,6 +398,7 @@ function rowView(
       : [],
     reason:
       reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
+    notice: row.group === "held" ? HELD_ROW_WORDS : undefined,
     match: matchOf(row, sights),
     changes: seesCells
       ? changesOf(row, sights, (field) => labels.get(field) ?? field)
