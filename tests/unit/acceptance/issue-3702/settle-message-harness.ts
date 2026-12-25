@@ -20,6 +20,7 @@ import {
   seedTwoTenants,
   staff,
   storeEvent,
+  work,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side } from "../issue-2681/wp8a-rest2a-harness";
 import {
@@ -51,6 +52,26 @@ export type StoppedItem = z.infer<typeof item>;
 
 export const reference = (prefix: "re" | "dp" | "ch") =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
+
+export const answerOf = (answer: {
+  ok: boolean;
+  message?: string;
+  rows: unknown[];
+}) => {
+  expect(answer.ok, answer.message).toBe(true);
+
+  return readCommand(answer.rows[0]);
+};
+
+const giftFund = async (db: pg.Client, side: Side) =>
+  readRowId(
+    (
+      await db.query(
+        "select id from public.funds where tenant_id=$1 and is_active and not is_reserved_fee_cover order by id limit 1",
+        [side.tenant],
+      )
+    ).rows[0],
+  );
 
 export function settleKit(db: pg.Client) {
   const deferred = deferredFixtures(db);
@@ -419,6 +440,45 @@ export function settleKit(db: pg.Client) {
     );
   }
 
+  async function takePayment(id: string) {
+    await db.query(
+      "update public.stripe_connect_events set max_attempts=1 where id=$1",
+      [id],
+    );
+
+    return await work(db, id);
+  }
+
+  async function adopt(
+    who: Staff,
+    side: Side,
+    payment: string,
+    amount: number,
+    c: pg.Client = db,
+  ) {
+    const found = readRowId(
+      (
+        await db.query(
+          "select id from public.payment_event_cases where tenant_id=$1 and event_id=$2 and resolved_at is null",
+          [side.tenant, payment],
+        )
+      ).rows[0],
+    );
+
+    const lines = JSON.stringify([
+      { fund_id: await giftFund(db, side), amount },
+    ]);
+
+    return answerOf(
+      await asCaller(
+        c,
+        who,
+        "select public.resolve_parked_provider_work('event_case',$1,0,'adopt','It is a gift',true,$2,$3::jsonb) r",
+        [found, payment, lines],
+      ),
+    );
+  }
+
   const caseRows = async (side: Side) =>
     readRows(
       (
@@ -463,6 +523,8 @@ export function settleKit(db: pg.Client) {
     exhaust,
     lastAttempt,
     deadLetter,
+    takePayment,
+    adopt,
     items,
     row,
     stopped,
@@ -481,13 +543,3 @@ export function settleKit(db: pg.Client) {
     readInteger,
   };
 }
-
-export const answerOf = (answer: {
-  ok: boolean;
-  message?: string;
-  rows: unknown[];
-}) => {
-  expect(answer.ok, answer.message).toBe(true);
-
-  return readCommand(answer.rows[0]);
-};
