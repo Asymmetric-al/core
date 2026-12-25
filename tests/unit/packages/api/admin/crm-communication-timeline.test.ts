@@ -170,6 +170,7 @@ describe("AL-561: recorded messages on the CRM person's timeline", () => {
       "Stopped by Core: The address is on the do-not-send list",
     ],
     ["stopped_by_mail_service", null, "Stopped by the mail service"],
+    ["stopped", null, "Stopped before delivery"],
     ["queued", null, "No result recorded yet"],
     ["sent", null, "Sent"],
     ["delayed", null, "Delivery delayed"],

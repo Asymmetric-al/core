@@ -14,6 +14,7 @@ import {
 import { z } from "zod";
 
 import { migrationBody } from "../issue-2674/harness";
+import { postingKit } from "./donor-giving-posting-harness";
 import { readRow, readRowId, readText } from "./postgres-result";
 import { givingKit } from "./staff-report-kit";
 import {
@@ -112,6 +113,7 @@ describe.skipIf(!ADMIN_URL)(
     let fundraiser: Staff;
 
     const kit = givingKit(db);
+    const posting = postingKit(db);
 
     async function giver(side: Side): Promise<Giver> {
       const donor = await kit.donor(side, { name: "Ada Giver" });
@@ -217,11 +219,12 @@ describe.skipIf(!ADMIN_URL)(
       minutes: number,
       change: Record<string, Json> = {},
       anonymous = false,
+      gift?: string,
     ) {
       const isReceipt = purpose === "receipt";
 
       const source = isReceipt
-        ? await stagedGift(side, { anonymous })
+        ? (gift ?? (await stagedGift(side, { anonymous })))
         : randomUUID();
 
       const { id } = await call("public.mail_delivery_open($1, $2)", [
@@ -439,6 +442,63 @@ describe.skipIf(!ADMIN_URL)(
       await expect(read(finance)).resolves.toHaveLength(1);
     });
 
+    it.each([false, true])(
+      "follows a correction of a posted gift that was given with anonymous %s",
+      async (given) => {
+        const { A, admin } = await posting.world();
+        const person = await posting.giver(A);
+        a = { ...A, donor: person.id, email: person.email };
+        finance = await staff(db, a, "finance");
+        fundraiser = await staff(db, a, "development");
+        await posting.directCorrections(admin);
+
+        const stage = await posting.stage(A, admin, {
+          giver: person,
+          anonymous: given,
+        });
+
+        await open(a, "receipt", 2, {}, given, stage.stageId);
+        await record({ kind: "correction_notice", status: "sent" });
+        const { posted_gift_id: gift } = await posting.approve(stage);
+
+        const both = ["correction_notice sent", "receipt queued"];
+
+        const expectShown = async (anonymous: boolean) => {
+          await expect(summary(finance)).resolves.toEqual(both);
+          await expect(summary(fundraiser)).resolves.toEqual(
+            anonymous ? [] : both,
+          );
+        };
+
+        await expectShown(given);
+
+        for (const anonymous of [!given, given]) {
+          await posting.correct(admin, gift, "anonymity_correction", {
+            anonymous,
+          });
+          await expectShown(anonymous);
+        }
+      },
+    );
+
+    it("follows a correction of an imported gift", async () => {
+      await record({ kind: "correction_notice" });
+
+      const gift = await kit.gift(a, a.donor, "2026-02-01", [{ cents: 5000 }], {
+        imported: true,
+      });
+
+      await expect(read(fundraiser)).resolves.toHaveLength(1);
+
+      for (const anonymous of [true, false]) {
+        await kit.succeed(a, finance, gift, "anonymity_correction", {
+          anonymous,
+        });
+        await expect(read(fundraiser)).resolves.toHaveLength(anonymous ? 0 : 1);
+        await expect(read(finance)).resolves.toHaveLength(1);
+      }
+    });
+
     it("applies the limit after leaving lines out", async () => {
       const hidden = await stagedGift(a, { anonymous: true });
       const known = await stagedGift(a);
@@ -487,7 +547,8 @@ describe.skipIf(!ADMIN_URL)(
         "stopped_by_mail_service",
         null,
       ],
-      ["suppressed", null, undefined, "stopped_by_mail_service", null],
+      ["suppressed", null, undefined, "stopped", null],
+      ["suppressed", null, { snapshot_version: 1 }, "stopped", null],
       ["queued", null, undefined, "queued", null],
       ["sent", null, undefined, "sent", null],
       ["delayed", null, undefined, "delayed", null],

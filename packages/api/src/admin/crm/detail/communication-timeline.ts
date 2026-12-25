@@ -32,6 +32,7 @@ const OUTCOMES = {
   conflict: "Reports disagree",
   stopped_by_core: "Stopped by Core",
   stopped_by_mail_service: "Stopped by the mail service",
+  stopped: "Stopped before delivery",
   queued: "No result recorded yet",
   sent: "Sent",
   delayed: "Delivery delayed",

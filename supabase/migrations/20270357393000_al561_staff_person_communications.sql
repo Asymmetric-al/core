@@ -26,9 +26,12 @@
 -- private.staff_communication_outcome (new, IMMUTABLE, EXECUTE for no API role)
 -- words what became of a message. A contradiction comes first, because such a
 -- row is neither delivered nor failed. Then a refusal by Core, then the stored
--- status. The reason Core stopped a mail is read from snapshot_version 1 only.
--- Account mail gives no reason, because the gate does not read the person's
--- contact choices for it.
+-- status. The mail service is named only when the snapshot proves that Core had
+-- allowed the mail. Without that proof a suppressed mail is only 'stopped'. The
+-- reason Core stopped a mail is read from snapshot_version 1 only. Account mail
+-- gives no reason. The gate checks only the do-not-send list for it, and the
+-- address it checked is the login's or a newly typed one, which may not be the
+-- one on this record.
 --
 -- communication_timeline_staff is the derived record type of this answer: 40
 -- baseline rows in public.field_policies. Six fields are visible to Mission
@@ -71,7 +74,9 @@ AS $function$
   SELECT CASE
            WHEN p_conflict IS NOT NULL THEN 'conflict'
            WHEN s.stopped THEN 'stopped_by_core'
-           WHEN p_status = 'suppressed' THEN 'stopped_by_mail_service'
+           WHEN p_status = 'suppressed' AND p_snapshot -> 'allowed' = 'true'::jsonb
+             THEN 'stopped_by_mail_service'
+           WHEN p_status = 'suppressed' THEN 'stopped'
            WHEN p_status IN ('queued', 'sent', 'delayed', 'delivered', 'bounced', 'failed', 'not_sent')
              THEN p_status
            ELSE 'unknown'
