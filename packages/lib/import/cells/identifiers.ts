@@ -24,7 +24,7 @@ const SSN =
   /(?<!\d|\d[\p{Pd}\u2212])\d{3}[\p{Pd}\u2212]\d{2}[\p{Pd}\u2212]\d{4}(?!\d|[\p{Pd}\u2212]\d)/u;
 
 const SPACED_SSN =
-  /(?<![\d+]|[\d+][\s\p{Pd}\u2212]{1,3})\d{3}(\s|\s?[\p{Pd}\u2212]\s?)\d{2}\1\d{4}(?!\d|[\p{Pd}\u2212]\d)/u;
+  /(?<![\d+]|[\d+][\s\p{Pd}\u2212]{1,3})\d{3}(?:\s|\s?[\p{Pd}\u2212]\s?)\d{2}(?:\s|\s?[\p{Pd}\u2212]\s?)\d{4}(?!\d|[\p{Pd}\u2212]\d)/u;
 
 const NAMED_SSN =
   /(?:ssns?|social\s?security)(?:\s?(?:numbers?|nums?|no|nr|is)){0,2}[\s.:#=\p{Pd}]{0,4}\d{9}(?!\d)/iu;

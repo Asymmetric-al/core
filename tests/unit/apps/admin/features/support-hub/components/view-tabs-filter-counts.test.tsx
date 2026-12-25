@@ -29,7 +29,7 @@ function viewTabs(conversations: SupportConversation[]) {
       avatarUrl: null,
     },
   ]);
-  client.setQueryData(keys.conversations, conversations);
+  client.setQueryData(keys.conversations, { conversations });
 
   return staffWrapper;
 }

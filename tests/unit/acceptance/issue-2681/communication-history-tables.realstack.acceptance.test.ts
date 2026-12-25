@@ -815,14 +815,18 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SELECT tenant_guard.enter($1::uuid)", [A.tenant]);
 
         const events = await db.query(
-          "SELECT id FROM public.communication_events",
+          `SELECT id, support_message_id FROM public.communication_events
+            ORDER BY support_message_id NULLS FIRST`,
         );
 
         const relations = await db.query(
           "SELECT event_id FROM public.communication_event_relations",
         );
 
-        expect(events.rows).toEqual([{ id: own }]);
+        expect(events.rows).toEqual([
+          { id: own, support_message_id: null },
+          expect.objectContaining({ support_message_id: A.message }),
+        ]);
         expect(relations.rows).toEqual([{ event_id: own }]);
 
         await recorded(

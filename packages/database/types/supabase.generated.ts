@@ -23953,6 +23953,23 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_settlement_failure: {
+        Args: {
+          p_account_id: string | null;
+          p_class: string | null;
+          p_object_id: string | null;
+          p_ticket: string | null;
+        };
+        Returns: Json;
+      };
+      record_settlement_page: {
+        Args: {
+          p_account_id: string | null;
+          p_page: Json | null;
+          p_ticket: string | null;
+        };
+        Returns: Json;
+      };
       record_staff_proof: {
         Args: {
           p_method: string | null;
@@ -25065,6 +25082,13 @@ export type Database = {
         };
         Returns: undefined;
       };
+      settlement_due_work: {
+        Args: { p_limit: number | null };
+        Returns: {
+          id: string;
+          tenant_id: string;
+        }[];
+      };
       signed_in_gift_for_fund: {
         Args: {
           p_fund_id: string | null;
@@ -25407,6 +25431,18 @@ export type Database = {
           missionary_count: number;
         }[];
       };
+      staff_monthly_gifts: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          commitment_status: string;
+          created_at: string;
+          currency: string;
+          donor_id: string;
+          group_id: string;
+          monthly_cents: number;
+          needs_proof: boolean;
+        }[];
+      };
       staff_organization_funds_awaiting_review: {
         Args: Record<PropertyKey, never>;
         Returns: Json;
@@ -25729,6 +25765,10 @@ export type Database = {
           p_reason: string | null;
           p_request_id: string | null;
         };
+        Returns: Json;
+      };
+      start_settlement_read: {
+        Args: { p_account_id: string | null };
         Returns: Json;
       };
       stash_protected_landing_session: {

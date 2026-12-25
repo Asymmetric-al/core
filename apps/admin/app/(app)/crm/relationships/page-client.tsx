@@ -142,15 +142,23 @@ const CRM_RELATIONSHIPS_SUMMARY_ID = "crm-relationships-summary";
 
 const RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH = 1250;
 
-/**
- * Detail for the commitments figure: how many active pledges it covers, and
- * how many have no schedule that converts to a monthly amount.
- */
 export function describeActivePledges(
   pledgeCount: number,
   unknownFrequencyCount: number,
+  monthlyGiftCount = 0,
 ): string {
-  const active = `${pledgeCount} active ${pledgeCount === 1 ? "pledge" : "pledges"}`;
+  const pledges = pledgeCount - monthlyGiftCount;
+
+  const active = [
+    monthlyGiftCount > 0
+      ? `${monthlyGiftCount} active monthly ${monthlyGiftCount === 1 ? "gift" : "gifts"}`
+      : null,
+    pledges > 0 || monthlyGiftCount === 0
+      ? `${pledges} active ${pledges === 1 ? "pledge" : "pledges"}`
+      : null,
+  ]
+    .filter((part) => part !== null)
+    .join(" and ");
 
   return unknownFrequencyCount > 0
     ? `${active}, ${unknownFrequencyCount} with no monthly schedule left out`
@@ -219,6 +227,7 @@ function CrmRelationshipsMetrics({
     ? describeActivePledges(
         commitments.pledgeCount,
         commitments.unknownFrequencyCount,
+        commitments.monthlyGiftCount,
       )
     : null;
 
@@ -292,7 +301,8 @@ function CrmRelationshipsSourceBadges({
           <p>
             Commitments are a read-only summary. Contributions holds the full
             gift records. We convert only active pledges with known schedules to
-            monthly totals for each currency.
+            monthly totals for each currency. A monthly gift counts until it has
+            ended, also while it is paused, past due or being stopped.
           </p>
           <p>
             Member Care records stay in Member Care and are never listed or
@@ -416,7 +426,7 @@ function CrmRelationshipsEmptyState({ filtered }: { filtered: boolean }) {
         <EmptyDescription>
           {filtered
             ? "No relationship records match this search or type."
-            : "Relationships appear as donors, households and pledges are recorded."}
+            : "Relationships appear as donors, households, monthly gifts and pledges are recorded."}
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
@@ -617,10 +627,12 @@ export default function CrmRelationshipsPageClient() {
   const {
     clearDomains,
     configured,
+    dataUpdatedAt,
     domains,
     hasMore,
     isFetchingMore,
     isLoading,
+    listKey,
     loadMore,
     missing,
     mode,
@@ -850,6 +862,8 @@ export default function CrmRelationshipsPageClient() {
               hasMore,
               isFetchingMore,
               loadMore,
+              listKey,
+              dataUpdatedAt,
               noun: ["relationship", "relationships"],
               allowance: virtualAllowance,
               // The summary strip, a wrapping toolbar and the sources footer

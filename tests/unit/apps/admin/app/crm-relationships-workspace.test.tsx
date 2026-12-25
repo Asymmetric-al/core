@@ -1330,6 +1330,38 @@ describe("CRM relationships workspace", () => {
     ).toBeTruthy();
   });
 
+  it.each([
+    [{ pledgeCount: 3, monthlyGiftCount: 3 }, "3 active monthly gifts"],
+    [
+      { pledgeCount: 2, monthlyGiftCount: 1 },
+      "1 active monthly gift and 1 active pledge",
+    ],
+    [{ pledgeCount: 2, monthlyGiftCount: 0 }, "2 active pledges"],
+    [{ pledgeCount: 0, monthlyGiftCount: 0 }, "0 active pledges"],
+  ])("names monthly gifts apart from old pledges: %o", (counts, detail) => {
+    seed(
+      relationshipsState({
+        report: {
+          ...report,
+          activeCommitments: {
+            monthlyByCurrency: [
+              { currency: "USD", monthlyCents: 10_000, pledgeCount: 2 },
+            ],
+            unknownFrequencyCount: 0,
+            ...counts,
+          },
+        },
+      }),
+    );
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+    expect(
+      within(
+        screen.getByRole("region", { name: "Relationship summary" }),
+      ).getByText(detail),
+    ).toBeTruthy();
+  });
+
   it("counts a lone missionary as one person", () => {
     seed(
       relationshipsState({
@@ -1394,5 +1426,35 @@ describe("CRM relationships workspace", () => {
     expect(document.body.textContent).not.toMatch(
       /care activity|care entries|unless you have care access/i,
     );
+  });
+
+  it("starts at the first relationship and can load more after a sort returns the same rows mid-load", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
+    transport.mockReturnValueOnce(Promise.withResolvers<Response>().promise);
+    seed(relationshipsState({ hasMore: true }));
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+    const table = screen.getByRole("table");
+    const scroller = table.closest('div[style*="overflow: auto"]');
+    assert.isNotNull(scroller);
+
+    const nextPages = () =>
+      transport.mock.calls.filter(([path]) => path.includes("after="));
+
+    const scrollToEnd = () =>
+      fireEvent.scroll(scroller, { target: { scrollTop: 100_000 } });
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(1);
+
+    const header = within(table).getByRole("button", { name: /^Relationship/ });
+    header.focus();
+    fireEvent.click(header);
+    await waitFor(() => expect(scroller.scrollTop).toBe(0));
+    expect(document.activeElement).toBe(header);
+    expect(nextPages()).toHaveLength(1);
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(2);
   });
 });

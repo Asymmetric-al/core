@@ -9,6 +9,7 @@ import {
   supportMessagesAnswerFor,
   supportMessageWriteAnswer,
   supportNotificationPreferencesListAnswer,
+  supportReportsAnswer,
   supportSavedViewsAnswer,
 } from "@asym/api/admin/support-hub/answers";
 import {
@@ -16,7 +17,9 @@ import {
   RETIRED_SCOPE_REASON,
   SCOPE_REFUSED_HEADER,
 } from "@asym/database/request-scope-headers";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { isTransientLoadFailure } from "@asym/database/load-failure";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
 import { supportSession } from "../../support-session";
 
 import {
@@ -221,6 +224,54 @@ describe("Support Hub reads", () => {
 
     expect(error).toBeInstanceOf(SupportApiError);
     expect(isSupportNotFoundError(error)).toBe(false);
+  });
+
+  it.each([
+    [
+      "a dropped connection",
+      0,
+      TypeError,
+      async () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+    [
+      "an unreadable answer",
+      200,
+      ZodError,
+      async () => new Response("<html></html>"),
+    ],
+  ])(
+    "carries what broke on %s, so loaded rows are kept",
+    async (_, status, cause, answer) => {
+      vi.stubGlobal("fetch", vi.fn(answer));
+
+      const error = await supportApiGet(
+        "/api/admin/support/conversations",
+        supportConversationsAnswer,
+      ).catch((error_: unknown) => error_);
+
+      assert.instanceOf(error, SupportApiError);
+      expect(error.status).toBe(status);
+      expect(error.cause).toBeInstanceOf(cause);
+      expect(isTransientLoadFailure(error)).toBe(true);
+    },
+  );
+
+  it.each([
+    ["with", { truncated: true, limit: 2000 }],
+    ["without", {}],
+  ])("reads both lists %s the window fields", (_, window) => {
+    expect(
+      supportConversationsAnswer.parse({ conversations: [], ...window }),
+    ).toEqual({ conversations: [], ...window });
+    expect(
+      supportReportsAnswer.parse({
+        conversations: [],
+        messages: [],
+        ...window,
+      }),
+    ).toEqual({ conversations: [], messages: [], ...window });
   });
 
   it("keeps the missing-conversation state for the route's own 404, never for a 404 page that is not the route's (red: any 404 said the conversation was missing)", async () => {

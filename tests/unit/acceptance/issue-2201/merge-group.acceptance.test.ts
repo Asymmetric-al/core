@@ -42,7 +42,7 @@ function requiredJob(index: W.WorkflowJobs, id: string) {
   return job;
 }
 
-const OUT = { requested: "true", database: "false" };
+const OUT = { requested: "true", database: "false", cms: "false" };
 const TRIGGERS = ["merge_group", "pull_request", "push", "workflow_dispatch"];
 
 /** Jobs reading secrets.* that run under merge_group (criterion 9). */
@@ -194,7 +194,7 @@ describe("#2201 criteria 9-12: threat-model invariants pinned at b17ce79e", () =
       { contents: "read", packages: "read" },
     ]);
     expect(ids((j) => Boolean(j.permissions))).toBe(
-      "shadscan-report affected-database ci-gate-comment",
+      "shadscan-report affected-database affected-cms ci-gate-comment",
     );
     expect(ids((j) => Boolean(j.environment))).toBe("");
     // Amended by AL-2674: test-e2e runs hermetically on placeholder Supabase
