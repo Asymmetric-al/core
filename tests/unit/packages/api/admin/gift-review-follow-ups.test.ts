@@ -22,14 +22,10 @@ const STAFF_READABLE_COLUMNS = new Set([
 
 const PAGING = new Set(["select", "order", "limit", "offset", "or"]);
 
-const GIFT_JOIN = /,donations!staged_gifts_donation_id_fkey!inner\([a-z_,]+\)$/;
-
 function unreadableStagedColumns(params: URLSearchParams) {
   return [
-    ...(params.get("select") ?? "").replace(GIFT_JOIN, "").split(","),
-    ...[...params.keys()].filter(
-      (key) => !PAGING.has(key) && !key.startsWith("donations."),
-    ),
+    ...(params.get("select") ?? "").split(","),
+    ...[...params.keys()].filter((key) => !PAGING.has(key)),
   ].filter((column) => !STAFF_READABLE_COLUMNS.has(column));
 }
 
@@ -123,6 +119,29 @@ function followUps(
 
     reads.push(pathname);
 
+    if (pathname === "/rest/v1/donations") {
+      if (failure.gifts) {
+        return Response.json({ message: failure.gifts }, { status: 500 });
+      }
+
+      const ids = new Set(
+        searchParams
+          .get("id")
+          ?.replaceAll(/^in\.\(|\)$/g, "")
+          .split(","),
+      );
+
+      return Response.json(
+        stagedRows.flatMap((row) =>
+          ids.has(row.donation_id) &&
+          equals("tenant_id", row.tenant_id) &&
+          equals("intake_format", row.intake_format)
+            ? [{ id: row.donation_id }]
+            : [],
+        ),
+      );
+    }
+
     if (pathname !== "/rest/v1/staged_gifts") {
       throw new Error(`Unexpected read ${pathname}`);
     }
@@ -157,8 +176,6 @@ function followUps(
 
     const idDirection = searchParams.get("order")?.includes("id.desc") ? -1 : 1;
 
-    const isJoined = GIFT_JOIN.test(searchParams.get("select") ?? "");
-
     const answer = Response.json(
       stagedRows
         .filter(
@@ -167,9 +184,6 @@ function followUps(
             equals("status", row.status) &&
             (searchParams.get("fund_id") !== "is.null" ||
               row.fund_id === null) &&
-            (!isJoined ||
-              (equals("donations.tenant_id", row.tenant_id) &&
-                equals("donations.intake_format", row.intake_format))) &&
             (!cursor ||
               row.updated_at < String(cursor[1]) ||
               (row.updated_at === cursor[2] && row.id > String(cursor[3]))),
@@ -452,29 +466,26 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
     expect(ids).not.toContain("staged:oldest");
   });
 
-  it.each([
-    ["a fund", "fund-1"],
-    ["no fund", null],
-  ])(
-    "hundreds of older gifts that name %s cost one read together",
-    async (_, fund_id) => {
-      const queue = followUps([
-        ...Array.from({ length: 300 }, (_unused, index) =>
-          staged(`older${index}`, {
-            intake_format: "legacy_header",
-            fund_id,
-            updated_at: hour(9),
-          }),
-        ),
-        staged("waiting"),
-      ]);
+  it("older gifts that name a fund cost no further read", async () => {
+    const queue = followUps([
+      ...Array.from({ length: 300 }, (_, index) =>
+        staged(`older${index}`, {
+          intake_format: "legacy_header",
+          fund_id: "fund-1",
+          updated_at: hour(9),
+        }),
+      ),
+      staged("waiting"),
+    ]);
 
-      expect((await queue.read()).items.map((item) => item.id)).toEqual([
-        "staged:waiting",
-      ]);
-      expect(queue.reads).toEqual(["/rest/v1/staged_gifts"]);
-    },
-  );
+    expect((await queue.read()).items.map((item) => item.id)).toEqual([
+      "staged:waiting",
+    ]);
+    expect(queue.reads).toEqual([
+      "/rest/v1/staged_gifts",
+      "/rest/v1/donations",
+    ]);
+  });
 
   it("nothing waiting needs one read of the staged gifts", async () => {
     const queue = followUps([]);
@@ -483,9 +494,12 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
     expect(queue.reads).toEqual(["/rest/v1/staged_gifts"]);
   });
 
-  it("a failed read is an error, never an empty queue", async () => {
-    await expect(
-      followUps([staged("a")], [], { staged: "timeout" }).read(),
-    ).rejects.toThrow("timeout");
-  });
+  it.each(["staged", "gifts"])(
+    "a failed read of %s is an error, never an empty queue",
+    async (read) => {
+      await expect(
+        followUps([staged("a")], [], { [read]: "timeout" }).read(),
+      ).rejects.toThrow("timeout");
+    },
+  );
 });

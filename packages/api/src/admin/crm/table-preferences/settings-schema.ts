@@ -14,11 +14,8 @@ export const crmViewSettingsLayerSchema: z.ZodType<CrmViewSettingsLayer> =
       .optional(),
     filtersSort: z
       .object({
-        sortField: z
-          .enum(["giftDate", "amountCents"])
-          .optional()
-          .catch(undefined),
-        sortDirection: z.enum(["asc", "desc"]).optional().catch(undefined),
+        sortField: z.enum(["giftDate", "amountCents"]).optional(),
+        sortDirection: z.enum(["asc", "desc"]).optional(),
         paymentStatus: z
           .enum(CRM_GIFT_HISTORY_PAYMENT_FILTERS)
           .optional()
@@ -30,8 +27,7 @@ export const crmViewSettingsLayerSchema: z.ZodType<CrmViewSettingsLayer> =
             "receipt_affected",
             "pending_correction",
           ])
-          .optional()
-          .catch(undefined),
+          .optional(),
       })
       .nullable()
       .optional(),

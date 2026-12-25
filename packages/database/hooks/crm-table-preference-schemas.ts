@@ -20,11 +20,8 @@ const crmViewSettingsLayerSchema = z.looseObject({
     .optional(),
   filtersSort: z
     .looseObject({
-      sortField: z
-        .enum(["giftDate", "amountCents"])
-        .optional()
-        .catch(undefined),
-      sortDirection: z.enum(["asc", "desc"]).optional().catch(undefined),
+      sortField: z.enum(["giftDate", "amountCents"]).optional(),
+      sortDirection: z.enum(["asc", "desc"]).optional(),
       paymentStatus: z
         .enum(CRM_GIFT_HISTORY_PAYMENT_FILTERS)
         .optional()
@@ -36,8 +33,7 @@ const crmViewSettingsLayerSchema = z.looseObject({
           "receipt_affected",
           "pending_correction",
         ])
-        .optional()
-        .catch(undefined),
+        .optional(),
     })
     .nullable()
     .optional(),

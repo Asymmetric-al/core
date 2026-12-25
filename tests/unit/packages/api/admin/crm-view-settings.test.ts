@@ -80,53 +80,51 @@ describe("admin/crm/table-preferences/view-settings", () => {
       issue: "needs_attention",
     } as const;
 
-    const laterRow = (field: string) => ({
+    const laterRow = {
       actionId: "amount_correction",
       schemaVersion: 1,
       settings: {
         columns: { designation: false },
-        filtersSort: { ...known, [field]: "from-a-later-release" },
+        filtersSort: { ...known, paymentStatus: "from-a-later-release" },
       },
+    };
+
+    it("an unknown payment filter falls back alone, for the person, the organization default and the server's own read", () => {
+      const row = laterRow;
+
+      const answer = crmTablePreferencesResponseSchema.parse({
+        tableId: "crm.giftHistory",
+        schemaVersion: 1,
+        user: row,
+        tenantDefault: row,
+      });
+
+      const layers = [
+        answer.user?.settings,
+        answer.tenantDefault?.settings,
+        crmViewSettingsLayerSchema.parse(row.settings),
+      ];
+
+      expect(answer.user?.actionId).toBe("amount_correction");
+      expect(
+        layers.map(
+          (layer) =>
+            resolveCrmGiftHistoryViewSettings({
+              user: layer ?? null,
+              tenantDefault: null,
+            }).settings,
+        ),
+      ).toEqual(
+        layers.map(() => ({
+          columns: { designation: false, statusLine: true },
+          filtersSort: {
+            ...known,
+            paymentStatus:
+              CRM_GIFT_HISTORY_SYSTEM_VIEW_SETTINGS.filtersSort.paymentStatus,
+          },
+        })),
+      );
     });
-
-    it.each(["sortField", "sortDirection", "paymentStatus", "issue"] as const)(
-      "an unknown %s falls back alone, for the person, the organization default and the server's own read",
-      (field) => {
-        const row = laterRow(field);
-
-        const answer = crmTablePreferencesResponseSchema.parse({
-          tableId: "crm.giftHistory",
-          schemaVersion: 1,
-          user: row,
-          tenantDefault: row,
-        });
-
-        const layers = [
-          answer.user?.settings,
-          answer.tenantDefault?.settings,
-          crmViewSettingsLayerSchema.parse(row.settings),
-        ];
-
-        expect(answer.user?.actionId).toBe("amount_correction");
-        expect(
-          layers.map(
-            (layer) =>
-              resolveCrmGiftHistoryViewSettings({
-                user: layer ?? null,
-                tenantDefault: null,
-              }).settings,
-          ),
-        ).toEqual(
-          layers.map(() => ({
-            columns: { designation: false, statusLine: true },
-            filtersSort: {
-              ...known,
-              [field]: CRM_GIFT_HISTORY_SYSTEM_VIEW_SETTINGS.filtersSort[field],
-            },
-          })),
-        );
-      },
-    );
 
     it("a saved view that holds one stays in the list with the others", () => {
       const view = (id: string, settings: unknown) => ({
@@ -143,7 +141,7 @@ describe("admin/crm/table-preferences/view-settings", () => {
           .parse({
             tableId: "crm.giftHistory",
             views: [
-              view("later", laterRow("paymentStatus").settings),
+              view("later", laterRow.settings),
               view("plain", { filtersSort: known }),
             ],
           })
