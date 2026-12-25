@@ -177,7 +177,7 @@ async function picture(page: Page, name: string) {
     html.style.fontSize = "200%";
   });
 
-  for (const width of [1280, 390]) {
+  for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 800 });
     await take(`${width}-large-text`);
   }
@@ -725,6 +725,7 @@ test("asks what separates the values, and reads the file again with the answer",
   await expect(page.getByRole("region", { name: "First rows" })).toContainText(
     "Ana",
   );
+  await picture(page, "other-separator");
   await press(page, button(page, "Read the file with this separator"));
   await expect(page.getByRole("radio", { name: "Row 1" })).toBeVisible();
   await expect(

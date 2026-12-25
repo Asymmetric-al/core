@@ -12,6 +12,11 @@ import type { PreparedFile, PreparedStepProps } from "./step-props";
 const isUnderWay = ({ state }: PreparedFile) =>
   state === "waiting" || state === "reading";
 
+const hasNotice = (file: PreparedFile) =>
+  file.advice !== null &&
+  !isUnderWay(file) &&
+  file.state !== "separator_needed";
+
 function useFileNews(file: PreparedFile) {
   const announce = useStatusAnnouncer();
   const { id, state, advice } = file;
@@ -21,14 +26,14 @@ function useFileNews(file: PreparedFile) {
     const before = known.current;
     known.current = { id, state };
 
-    if (before.id === id && before.state !== state) {
+    if (before.id === id && before.state !== state && !hasNotice(file)) {
       announce(
         advice === null
           ? FILE_WORDS.wasRead
           : `${advice.happened} ${advice.nextStep}`,
       );
     }
-  }, [advice, announce, id, state]);
+  }, [advice, announce, file, id, state]);
 }
 
 function FileNews({
@@ -121,8 +126,7 @@ export function FileStep({
           }}
         />
       )}
-      {(state === "read" && letters === null) ||
-      state === "separator_needed" ? (
+      {(state === "read" && letters === null) || file.otherSeparator ? (
         <HeaderRow key={`${file.id}/${separator}`} {...step} file={file} />
       ) : null}
     </div>

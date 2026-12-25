@@ -1,5 +1,6 @@
 import {
   decidedAnswer,
+  ENDS_THE_UPLOAD,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
@@ -15,7 +16,10 @@ import type {
   RowsAnswer,
   Separator,
 } from "@asym/api/admin/imports-migration/import-answers";
-import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
+import {
+  PAGE_WORDS,
+  SIGNED_OUT,
+} from "@asym/api/admin/imports-migration/import-words";
 import { ownApiFetch } from "@asym/database/own-api";
 import type { z } from "zod";
 
@@ -209,7 +213,7 @@ export const sendPart = async (
   importId: string,
   uploadId: string,
   from: number,
-  part: Blob,
+  part: BufferSource,
   signal: AbortSignal,
 ) =>
   await writeRoute(
@@ -277,7 +281,27 @@ export const confirmImport = async (
 export const isOutage = (error: Error): boolean =>
   !(error instanceof RefusedWriteError) || error.status >= 500;
 
-export const refusalOf = (error: Error | null): RefusalAnswer | undefined =>
-  error instanceof RefusedWriteError
-    ? refusalAnswer.safeParse(error.payload).data
-    : undefined;
+const SIGN_IN_NEEDED: RefusalAnswer = {
+  error: SIGNED_OUT.happened,
+  code: "sign_in_needed",
+  nextStep: SIGNED_OUT.nextStep,
+};
+
+export function refusalOf(error: Error | null): RefusalAnswer | undefined {
+  if (!(error instanceof RefusedWriteError)) {
+    return undefined;
+  }
+
+  return (
+    refusalAnswer.safeParse(error.payload).data ??
+    (error.status === 401 ? SIGN_IN_NEEDED : undefined)
+  );
+}
+
+const ENDING: ReadonlySet<string | undefined> = new Set([
+  ...ENDS_THE_UPLOAD,
+  "import_not_found",
+]);
+
+export const endsTheUpload = (error: Error): boolean =>
+  ENDING.has(refusalOf(error)?.code);

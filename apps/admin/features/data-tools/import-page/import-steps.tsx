@@ -2,6 +2,7 @@
 
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
+  ARRIVED_BEFORE_CANCEL,
   COLUMN_WORDS,
   FILE_WORDS,
   PAGE_WORDS,
@@ -365,6 +366,7 @@ function OpenImport({
   }>();
 
   const [sendingAt, setSendingAt] = useState<number>();
+  const [arrivedLate, setArrivedLate] = useState(false);
   const [savedTurn, setSavedTurn] = useState(0);
   const isBehind = turn < savedTurn;
 
@@ -374,8 +376,16 @@ function OpenImport({
     setSavedTurn(next);
   };
 
+  const forgetSending = () => {
+    setSendingAt(undefined);
+    setArrivedLate(false);
+  };
+
   const change = useImportChange({
-    onSaved: loadSaved,
+    onSaved: async () => {
+      forgetSending();
+      await loadSaved();
+    },
     onOutOfDate: refresh,
   });
 
@@ -393,7 +403,7 @@ function OpenImport({
 
   const pick = (next: Place) => {
     change.reset();
-    setSendingAt(undefined);
+    forgetSending();
     decisions.leave();
     setPicked({ place: next, revision: view.revision });
   };
@@ -430,6 +440,10 @@ function OpenImport({
   const file = prepared?.file ?? null;
   const shown = isBehind ? undefined : place;
 
+  const wasStopped = sendingAt !== undefined && sendingAt !== view.revision;
+  const stopped = wasStopped ? SENDING_STOPPED : undefined;
+  const sendingNews = arrivedLate ? ARRIVED_BEFORE_CANCEL : stopped;
+
   return (
     <>
       {isBehind ? null : (
@@ -450,10 +464,10 @@ function OpenImport({
         built={isBehind ? PAGE_WORDS.saved : builtFrom(view, place)}
       >
         {isBehind ? <p role="status">{PAGE_WORDS.saved}</p> : null}
-        {sendingAt === undefined || sendingAt === view.revision ? null : (
+        {STEP_OF[place] !== "file" || sendingNews === undefined ? null : (
           <Notice
-            title={SENDING_STOPPED.happened}
-            nextStep={SENDING_STOPPED.nextStep}
+            title={sendingNews.happened}
+            nextStep={sendingNews.nextStep}
           />
         )}
         {shown === "choose" && prepared !== null ? (
@@ -464,8 +478,12 @@ function OpenImport({
               setSendingAt(isSending ? view.revision : undefined);
             }}
             onArrived={() => {
-              setSendingAt(undefined);
+              forgetSending();
               runDetached(loadSaved());
+            }}
+            onArrivedBeforeCancel={() => {
+              setArrivedLate(true);
+              runDetached(refresh());
             }}
             onRefused={(error) => {
               if (refusalOf(error)?.code === "changed_elsewhere") {
@@ -538,6 +556,8 @@ export function ImportSteps({
 }) {
   const client = useQueryClient();
   const [needed, setNeeded] = useState(0);
+  const page = useRef<HTMLDivElement>(null);
+  const asked = useRef(false);
 
   const found = useQuery({
     queryKey: importKey(importId, hidden),
@@ -546,6 +566,18 @@ export function ImportSteps({
     gcTime: 0,
     refetchInterval: ({ state }) => pollEvery(state.data?.view, state.error),
   });
+
+  const isBroken = found.error !== null;
+
+  useEffect(() => {
+    if (!isBroken && asked.current) {
+      asked.current = false;
+
+      if (document.activeElement === document.body) {
+        page.current?.querySelector<HTMLElement>("h3")?.focus();
+      }
+    }
+  }, [isBroken]);
 
   if (found.isPending) {
     return (
@@ -570,7 +602,7 @@ export function ImportSteps({
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={page} className="flex flex-col gap-6">
       <div className="flex flex-wrap gap-2">
         <Badge variant="outline">{view.kind}</Badge>
         <StatusBadge status={view.status} />
@@ -580,7 +612,14 @@ export function ImportSteps({
           title={PAGE_WORDS.notRefreshed}
           nextStep={PAGE_WORDS.notRefreshedNote}
         >
-          <TryAgain query={found} />
+          <TryAgain
+            query={{
+              refetch: async () => {
+                asked.current = true;
+                await found.refetch();
+              },
+            }}
+          />
         </Notice>
       )}
       {view.prepared === null && view.plan === null ? (

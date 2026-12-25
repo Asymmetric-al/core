@@ -61,6 +61,7 @@ export function FileLetters({
       <p className="text-muted-foreground">{FILE_WORDS.lettersWrong}</p>
       <Button
         type="button"
+        size="multiline"
         className="self-start"
         aria-disabled={busy ? true : undefined}
         onClick={() => {

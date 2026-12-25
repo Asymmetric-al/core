@@ -1,6 +1,7 @@
 import { FILE_EXTENSIONS } from "@asym/api/admin/imports-migration/import-answers";
 import {
   FILE_WORDS,
+  PAGE_WORDS,
   sentOf,
   sizeLimit,
 } from "@asym/api/admin/imports-migration/import-words";
@@ -16,10 +17,13 @@ import type {
   FileTransferProgress,
   FileTransferWords,
 } from "@asym/ui/components/primitives/file-drop-zone";
-import { useState } from "react";
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
+import { useEffect, useState } from "react";
 
-import { createFileUploads } from "./file-uploads";
+import { createFileUploads, FileNotReadAnyMoreError } from "./file-uploads";
 import { refusalOf } from "./import-api";
+
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import type { StepProps } from "./step-props";
 
 const checkSize = (sizeBytes: number) =>
@@ -38,6 +42,10 @@ const isReadable = ({ fileName }: FileRefusal) =>
 
 function refusedText(refusals: readonly FileRefusal[]): string {
   const [refusal] = refusals;
+
+  if (refusal?.reasons.includes("too-many-files")) {
+    return FILE_WORDS.oneFile;
+  }
 
   if (refusal === undefined || !isReadable(refusal)) {
     return FILE_WORDS.notReadable;
@@ -66,16 +74,38 @@ const sent = ({ receivedBytes, totalBytes }: FileTransferProgress) =>
   sentOf(receivedBytes, totalBytes);
 
 function failedText(cause: unknown): string {
+  if (cause instanceof FileNotReadAnyMoreError) {
+    return FILE_WORDS.notReadAnyMore;
+  }
+
   const refusal = cause instanceof Error ? refusalOf(cause) : undefined;
 
-  return refusal === undefined
-    ? FILE_WORDS.notSent
-    : `${refusal.error} ${refusal.nextStep}`;
+  if (refusal !== undefined) {
+    return `${refusal.error} ${refusal.nextStep}`;
+  }
+
+  return isUnknownOutcome(cause) ? FILE_WORDS.notSent : PAGE_WORDS.notDone;
+}
+
+function resumeText(cause: unknown): string | null {
+  if (cause instanceof FileNotReadAnyMoreError) {
+    return null;
+  }
+
+  const code = cause instanceof Error ? refusalOf(cause)?.code : undefined;
+
+  if (code === "file_too_large" || code === "import_not_found") {
+    return null;
+  }
+
+  return code === "changed_elsewhere" || code === "file_incomplete"
+    ? FILE_WORDS.sendAgain
+    : FILE_WORDS.continue;
 }
 
 const TRANSFER_WORDS: FileTransferWords = {
   progressLabel: FILE_WORDS.sending,
-  resume: FILE_WORDS.continue,
+  resume: resumeText,
   moving: (progress) => `${sent(progress)} ${FILE_WORDS.keepOpen}`,
   disconnected: () => FILE_WORDS.connectionLost,
   reconnected: () => FILE_WORDS.connectionBack,
@@ -87,10 +117,12 @@ export function ChooseFile({
   view,
   onSending,
   onArrived,
+  onArrivedBeforeCancel,
   onRefused,
 }: Pick<StepProps, "view"> & {
   onSending: (isSending: boolean) => void;
   onArrived: () => void;
+  onArrivedBeforeCancel: () => void;
   onRefused: (error: Error) => void;
 }) {
   const [uploads] = useState(() =>
@@ -98,9 +130,12 @@ export function ChooseFile({
       importId: view.id,
       revision: view.revision,
       onArrived,
+      onArrivedBeforeCancel,
       onRefused,
     }),
   );
+
+  useEffect(() => registerUnsavedWork(uploads.isSending), [uploads]);
 
   return (
     <div className="max-w-xl">

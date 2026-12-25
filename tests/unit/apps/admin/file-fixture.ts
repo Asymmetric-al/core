@@ -6,6 +6,7 @@ export const readFile = (changes: Partial<FileAnswer> = {}): FileAnswer => ({
   state: "read",
   advice: null,
   readAgain: false,
+  otherSeparator: false,
   separator: ",",
   summary: {
     rows: 5,

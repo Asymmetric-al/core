@@ -29,7 +29,7 @@ import {
   readFileStart,
   refusalOf,
 } from "./import-api";
-import { Choice, Problem, SubmitButton, TryAgain } from "./parts";
+import { Choice, Notice, Problem, SubmitButton, TryAgain } from "./parts";
 import { askAgain } from "./polling";
 import type { PreparedFile, PreparedStepProps } from "./step-props";
 
@@ -61,6 +61,8 @@ export function HeaderRow({
   const { mapping } = prepared;
   const [chosen, setChosen] = useState<Separator | null>(file.separator);
 
+  const [tried, setTried] = useState<Separator | null>(file.separator);
+
   const [headerRow, setHeaderRow] = useState(
     mapping?.separator === file.separator ? mapping?.headerRow : undefined,
   );
@@ -76,17 +78,24 @@ export function HeaderRow({
       chosen,
     ],
     queryFn: async ({ signal }) => await readFileStart(view.id, chosen, signal),
-    placeholderData: keepPreviousData,
+    placeholderData: view.hidden ? undefined : keepPreviousData,
     gcTime: 0,
     retry: askAgain,
     refetchInterval: ({ state }) =>
       isBeingChecked(state.error) ? CHECK_AGAIN_MS : false,
   });
 
+  if (tried === null && chosen === null && start.data?.separator) {
+    setTried(start.data.separator);
+  }
+
   const separator = chosen ?? start.data?.separator ?? null;
   const beingChecked = isBeingChecked(start.error);
   const found = start.isError ? undefined : start.data?.rows;
-  const isOther = separator !== null && separator !== file.separator;
+  const known = file.state === "stopped" ? tried : file.separator;
+  const isOther = separator !== null && separator !== known;
+  const hasRows = found !== undefined && found.length > 0;
+  const isUnread = refusalOf(start.error)?.code === "file_over_limits";
   const headerAt = found?.findIndex(({ row }) => row === headerRow) ?? -1;
 
   return (
@@ -101,13 +110,17 @@ export function HeaderRow({
           {FILE_WORDS.checking}
         </p>
       ) : (
-        <Problem error={start.error} otherwise={PAGE_WORDS.notLoaded}>
+        <Problem
+          error={isUnread ? null : start.error}
+          otherwise={PAGE_WORDS.notLoaded}
+        >
           {start.error !== null && isOutage(start.error) ? (
             <TryAgain query={start} />
           ) : null}
         </Problem>
       )}
-      {beingChecked || (found === undefined && chosen === null) ? null : (
+      {beingChecked ||
+      (found === undefined && chosen === null && !isUnread) ? null : (
         <form
           className="flex flex-col gap-6"
           onSubmit={(event) => {
@@ -118,6 +131,10 @@ export function HeaderRow({
             }
 
             if (isOther) {
+              if (!hasRows) {
+                return;
+              }
+
               change({
                 same: `separator/${file.id}/${separator}`,
                 carryOut: async (operationId) =>
@@ -160,13 +177,14 @@ export function HeaderRow({
             <FieldLegend id={`${id}-separator`} variant="label">
               {FILE_WORDS.separator}
             </FieldLegend>
-            <FieldDescription>
+            <FieldDescription id={`${id}-separator-note`}>
               {separator === null
                 ? FILE_WORDS.separatorUnknown
                 : FILE_WORDS.separatorNote}
             </FieldDescription>
             <RadioGroup
               aria-labelledby={`${id}-separator`}
+              aria-describedby={`${id}-separator-note`}
               value={separator}
               onValueChange={(value: string) => {
                 setChosen(separatorSchema.parse(value));
@@ -182,6 +200,12 @@ export function HeaderRow({
               </div>
             </RadioGroup>
           </FieldSet>
+          {isUnread && chosen !== null && isOther ? (
+            <Notice
+              title={FILE_WORDS.separatorWrong}
+              nextStep={FILE_WORDS.separatorWrongNextStep}
+            />
+          ) : null}
           {found?.length === 0 && separator !== null ? (
             <div role="status" className="text-sm">
               <p className="font-medium">{FILE_WORDS.noRows}</p>
@@ -190,29 +214,27 @@ export function HeaderRow({
               </p>
             </div>
           ) : null}
-          {isOther ? (
+          {isOther && hasRows ? (
             <>
-              {found === undefined || found.length === 0 ? null : (
-                <section
-                  aria-label={FILE_WORDS.firstRows}
-                  className="flex flex-col gap-2 text-sm"
-                >
-                  <h4 className="font-medium">{FILE_WORDS.firstRows}</h4>
-                  <ul className="flex flex-col gap-1 text-muted-foreground">
-                    {found.map((each) => (
-                      <li key={each.row} className="line-clamp-2 wrap-anywhere">
-                        {startOf(each)}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
+              <section
+                aria-label={FILE_WORDS.firstRows}
+                className="flex flex-col gap-2 text-sm"
+              >
+                <h4 className="font-medium">{FILE_WORDS.firstRows}</h4>
+                <ul className="flex flex-col gap-1 text-muted-foreground">
+                  {found.map((each) => (
+                    <li key={each.row} className="line-clamp-2 wrap-anywhere">
+                      {startOf(each)}
+                    </li>
+                  ))}
+                </ul>
+              </section>
               <SubmitButton busy={busy}>
                 {FILE_WORDS.otherSeparator}
               </SubmitButton>
             </>
           ) : null}
-          {isOther || found === undefined || found.length === 0 ? null : (
+          {isOther || !hasRows || file.state === "stopped" ? null : (
             <>
               <FieldSet className="gap-3">
                 <FieldLegend id={`${id}-rows`} variant="label">

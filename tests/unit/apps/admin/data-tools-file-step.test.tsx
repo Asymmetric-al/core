@@ -17,6 +17,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import { hasUnsavedWork } from "../../../../packages/database/unsaved-work";
 import { PART_BYTES } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import type {
   FileAnswer,
@@ -81,6 +82,8 @@ const startOf = z.object({
   sizeBytes: z.number(),
 });
 
+const sentPart = z.object({ byteLength: z.number() });
+
 interface Asked {
   readonly address: string;
   readonly from: number | undefined;
@@ -106,7 +109,7 @@ const uploaded = () =>
   });
 
 const takePart = (body: BodyInit | null | undefined) => {
-  received += body instanceof Blob ? body.size : 0;
+  received += sentPart.parse(body).byteLength;
 
   if (received === SIZE) {
     view = withFile(WAITING);
@@ -118,6 +121,14 @@ const takePart = (body: BodyInit | null | undefined) => {
 const once = (address: string, ...replies: Reply[]) => {
   next.set(address, replies);
 };
+
+const always = (address: string, reply: Reply) => {
+  once(address, ...Array.from({ length: 100 }, () => reply));
+};
+
+const broken = () => new Response(null, { status: 503 });
+
+const says = (text: string) => spoken.filter((each) => each.startsWith(text));
 
 const offline = () => {
   throw new Error("offline");
@@ -146,7 +157,10 @@ const press = async (name: string) => {
 };
 
 const give = async (size = SIZE, name = "families.csv") => {
-  const file = new File([new Uint8Array(size)], name);
+  await giveFile(new File([new Uint8Array(size)], name));
+};
+
+const giveFile = async (file: File) => {
   const input = document.querySelector('input[type="file"]');
   fireEvent.change(input ?? document.body, { target: { files: [file] } });
   await pass();
@@ -278,6 +292,27 @@ describe("#2558 before a file is chosen", () => {
   });
 });
 
+describe("#2558 two files at once", () => {
+  it("says that it takes one file, not that it can't read the type", async () => {
+    await open();
+
+    const files = ["one.csv", "two.csv"].map(
+      (name) => new File(["Name\nAna"], name),
+    );
+
+    fireEvent.change(
+      document.querySelector('input[type="file"]') ?? document.body,
+      { target: { files } },
+    );
+    await pass();
+
+    expect(
+      screen.getByText("We take one file at a time. Only the first was taken."),
+    ).toBeDefined();
+    expect(screen.queryByText(/^We can't read this type/)).toBeNull();
+  });
+});
+
 describe("#2558 sending a file", () => {
   it("sends it in parts, one after the other, and shows the import when it is whole", async () => {
     await open();
@@ -364,24 +399,207 @@ describe("#2558 sending a file", () => {
     expect(heading("Your file")).not.toBeNull();
   });
 
-  it("keeps the session of a person who has to sign in again", async () => {
+  it.each([
+    ["our own", () => refuse("sign_in_needed")],
+    [
+      "an ended session",
+      () =>
+        Response.json(
+          { code: "SESSION_EXPIRED", error: "Sign in again." },
+          { status: 401 },
+        ),
+    ],
+    [
+      "a missing session",
+      () =>
+        Response.json(
+          {
+            code: "SESSION_REQUIRED",
+            error: "A Supabase session is required.",
+          },
+          { status: 401 },
+        ),
+    ],
+    [
+      "no person",
+      () => Response.json({ error: "Unauthorized" }, { status: 401 }),
+    ],
+  ])(
+    "keeps the session of a person who has to sign in again, told by %s",
+    async (_name, answer) => {
+      await open();
+      once("PUT file", answer);
+      await give();
+
+      expect(
+        screen.getByText("You're signed out. Sign in again."),
+      ).toBeDefined();
+      expect(hasUnsavedWork()).toBe(true);
+      await press("Continue sending");
+      expect(new Set(operations()).size).toBe(1);
+      expect(heading("Your file")).not.toBeNull();
+      expect(hasUnsavedWork()).toBe(false);
+    },
+  );
+
+  it("keeps the session after a refusal it doesn't know, and speaks of no lost connection", async () => {
     await open();
-    once("PUT file", () => refuse("sign_in_needed"));
+    once("PUT file", () =>
+      Response.json({ error: "Too many requests" }, { status: 429 }),
+    );
     await give();
 
-    expect(screen.getByText("You're signed out. Sign in again.")).toBeDefined();
+    expect(screen.getByText("We couldn't do this.")).toBeDefined();
+    expect(says("We lost the connection")).toEqual([]);
     await press("Continue sending");
     expect(new Set(operations()).size).toBe(1);
     expect(heading("Your file")).not.toBeNull();
+  });
+
+  it("gives up when only the parts fail, and says so once", async () => {
+    await open();
+    always("PUT file", broken);
+    await give();
+    await pass(120_000);
+
+    expect(requests("PUT file")).toHaveLength(7);
+    expect(
+      screen.getAllByText(/^We lost the connection for too long\./),
+    ).not.toEqual([]);
+    expect(says("We lost the connection.")).toHaveLength(1);
+    expect(says("The connection is back.")).toEqual([]);
+  });
+
+  it("gives up when no part gets the file any further", async () => {
+    await open();
+    always("PUT file", uploaded);
+    await give();
+    await pass(120_000);
+
+    expect(requests("PUT file")).toHaveLength(7);
+    expect(
+      screen.getAllByText(/^We lost the connection for too long\./),
+    ).not.toEqual([]);
+  });
+
+  it("goes on when the store is back after two failures", async () => {
+    await open();
+    once("PUT file", broken, broken);
+    await give();
+    await pass(10_000);
+
+    expect(says("We lost the connection.")).toHaveLength(1);
+    expect(says("The connection is back.")).toHaveLength(1);
+    expect(heading("Your file")).not.toBeNull();
+  });
+
+  it("asks for the file again when the browser can't read it any more", async () => {
+    const file = new File([new Uint8Array(SIZE)], "families.csv");
+    const whole = file.slice.bind(file);
+    vi.spyOn(file, "slice").mockImplementation((from, to) => {
+      const part = whole(from, to);
+
+      if (from !== 0) {
+        vi.spyOn(part, "arrayBuffer").mockRejectedValue(
+          new DOMException("changed", "NotReadableError"),
+        );
+      }
+
+      return part;
+    });
+    await open();
+    await giveFile(file);
+    await pass(10_000);
+
+    expect(
+      screen.getAllByText("We can't read this file any more. Choose it again."),
+    ).not.toEqual([]);
+    expect(requests("PUT file")).toHaveLength(1);
+    expect(requests("DELETE file")).toHaveLength(1);
+    expect(says("We lost the connection")).toEqual([]);
+    expect(
+      screen.queryByRole("button", { name: "Continue sending" }),
+    ).toBeNull();
   });
 
   it("begins again when the server gave the upload up", async () => {
     await open();
     once("PUT file", () => refuse("file_incomplete"));
     await give();
-    await press("Continue sending");
+    expect(
+      screen.queryByRole("button", { name: "Continue sending" }),
+    ).toBeNull();
+    await press("Send it again from the start");
 
     expect(new Set(operations()).size).toBe(2);
+  });
+
+  it("offers no second try for a file that is too large", async () => {
+    await open();
+    once("PUT file", () => refuse("file_too_large"));
+    await give();
+
+    expect(
+      screen.getByText(/^This file is larger than we can take\./),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: /send/i })).toBeNull();
+  });
+
+  it("shows the file that arrived before Cancel, and says so", async () => {
+    once("PUT file", async () => await new Promise<Response>(() => {}));
+    once("DELETE file", () => {
+      view = withFile({ ...WAITING, name: "families.csv" });
+
+      return refuse("changed_elsewhere");
+    });
+    await open();
+    await give();
+    await press("Cancel");
+    await pass();
+
+    expect(heading("Your file")).not.toBeNull();
+    expect(screen.getByText("families.csv")).toBeDefined();
+    expect(
+      screen.getByText("Your file had already arrived when you stopped it."),
+    ).toBeDefined();
+  });
+
+  it("speaks of the stopped sending on the File step only, and until the next save", async () => {
+    const columns = {
+      headerRow: 1,
+      separator: ",",
+      confirmed: false,
+      columns: [],
+    } as const;
+
+    await open();
+    once("PUT file", () => {
+      view = withFile();
+
+      return refuse("changed_elsewhere");
+    });
+    await give();
+    expect(screen.getByText(/^This import changed, so we/)).toBeDefined();
+
+    once("POST header-row", () => {
+      view = withFile(
+        {},
+        {
+          revision: 5,
+          prepared: { file: readFile(), mapping: columns, fields: [] },
+        },
+      );
+
+      return Response.json({ importId: ID, revision: 5 });
+    });
+    fireEvent.click(screen.getByRole("radio", { name: "Row 2" }));
+    await press("Use this row");
+    expect(heading("Confirm your columns")).not.toBeNull();
+    expect(screen.queryByText(/^This import changed, so we/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^File/ }));
+    await pass();
+    expect(screen.queryByText(/^This import changed, so we/)).toBeNull();
   });
 
   it("stops on Cancel, tells the server and keeps the focus", async () => {
@@ -461,7 +679,7 @@ describe("#2558 sending a file", () => {
     once("PUT file", async () => {
       await last.promise;
 
-      return takePart(new Blob([new Uint8Array(PART_BYTES)]));
+      return takePart(new Uint8Array(PART_BYTES));
     });
     await open();
     await give();
@@ -607,5 +825,145 @@ describe("#2558 a file that is there", () => {
         z.object({ separator: z.string() }).parse(JSON.parse(body)),
       ),
     ).toEqual([{ separator: ";" }]);
+  });
+
+  it.each([
+    [
+      "infected",
+      {
+        happened: OUTCOMES.file_infected.reason,
+        nextStep: OUTCOMES.file_infected.nextStep,
+      },
+    ],
+    ["stopped", FILE_STATE_WORDS.asleep],
+  ] as const)(
+    "says a change to %s in its notice only",
+    async (state, advice) => {
+      view = withFile(WAITING);
+      await open();
+      view = withFile({ ...WAITING, state, advice });
+      await pass(15_000);
+
+      expect(
+        screen.getByText(advice.happened).closest('[role="alert"]'),
+      ).not.toBeNull();
+      expect(says(advice.happened)).toEqual([]);
+    },
+  );
+
+  it("shows no value of the former answer once values are hidden", async () => {
+    view = withFile();
+    await open();
+    expect(screen.getByText("First name | Email")).toBeDefined();
+
+    once("GET file", async () => await new Promise<Response>(() => {}));
+    view = { ...withFile({ name: null }), hidden: true };
+    await pass(10_000);
+
+    expect(screen.queryByText("First name | Email")).toBeNull();
+    expect(screen.queryByText("Export of 1 May")).toBeNull();
+  });
+
+  it.each([
+    ["can't be read with it", () => refuse("file_over_limits")],
+    ["are not there", () => Response.json({ separator: ";", rows: [] })],
+  ])(
+    "offers no other separator when the first rows %s",
+    async (_name, answer) => {
+      view = withFile();
+      await open();
+      once("GET file", answer);
+      fireEvent.click(screen.getByRole("radio", { name: "Semicolon" }));
+      await pass();
+
+      expect(
+        screen.queryByRole("button", {
+          name: "Read the file with this separator",
+        }),
+      ).toBeNull();
+      expect(screen.getByRole("radio", { name: "Comma" })).toBeDefined();
+      expect(screen.queryByText(/^Split the file/)).toBeNull();
+    },
+  );
+
+  it.each([";", null] as const)(
+    "lets another separator be chosen after a read stopped (stored: %s)",
+    async (stored) => {
+      view = withFile({
+        ...WAITING,
+        state: "stopped",
+        advice: FILE_STATE_WORDS.tooMuch,
+        otherSeparator: true,
+        separator: stored,
+      });
+      once("GET file", () =>
+        Response.json({
+          separator: ";",
+          rows: [{ row: 1, cells: ["a"], count: 1 }],
+        }),
+      );
+      await open();
+
+      const name = "Read the file with this separator";
+      expect(screen.getByText(FILE_STATE_WORDS.tooMuch.nextStep)).toBeDefined();
+      expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(screen.queryByRole("radio", { name: "Row 1" })).toBeNull();
+
+      fireEvent.click(screen.getByRole("radio", { name: "Comma" }));
+      await pass();
+      await press(name);
+      expect(
+        requests("POST file/read").map(({ body }) =>
+          z.object({ separator: z.string() }).parse(JSON.parse(body)),
+        ),
+      ).toEqual([{ separator: "," }]);
+    },
+  );
+
+  it("lets another separator be chosen when not even the first rows can be read", async () => {
+    view = withFile({
+      ...WAITING,
+      state: "stopped",
+      advice: FILE_STATE_WORDS.tooMuch,
+      otherSeparator: true,
+    });
+    once("GET file", () => refuse("file_over_limits"));
+    await open();
+    fireEvent.click(screen.getByRole("radio", { name: "Tab" }));
+    await pass();
+
+    expect(
+      screen.getByRole("button", { name: "Read the file with this separator" }),
+    ).toBeDefined();
+  });
+
+  it("describes the separators with their note", async () => {
+    view = withFile();
+    await open();
+
+    const group = screen.getByRole("radiogroup", {
+      name: "What separates the values?",
+    });
+
+    const note = document.querySelector(
+      `[id="${group.getAttribute("aria-describedby")}"]`,
+    );
+
+    expect(note?.textContent).toMatch(/^We read the whole file again/);
+  });
+
+  it("keeps the focus on the page after Try again above the steps", async () => {
+    view = withFile(WAITING);
+    await open();
+    once("GET", offline, offline, offline);
+    await pass(9000);
+
+    const again = screen.getByRole("button", { name: "Try again" });
+    again.focus();
+    await press("Try again");
+    await pass();
+
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(document.activeElement).toBe(heading("Your file"));
   });
 });
