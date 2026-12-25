@@ -35,6 +35,7 @@ const READER_CODES = {
   slots_exceeded: "file_over_limits",
   cell_exceeded: "file_over_limits",
   columns_exceeded: "file_over_limits",
+  row_exceeded: "file_over_limits",
   columns_unresolved: "columns_not_confirmed",
   review_stale: "changed_elsewhere",
 } as const satisfies Readonly<Record<ImportTextErrorCode, OutcomeCode>>;

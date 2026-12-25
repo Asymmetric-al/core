@@ -65,6 +65,7 @@ const READER_PROBLEMS: Record<ImportTextErrorCode, BankFileProblem> = {
   slots_exceeded: "file_too_large",
   cell_exceeded: "cell_exceeded",
   columns_exceeded: "columns_exceeded",
+  row_exceeded: "cell_exceeded",
   columns_unresolved: "columns_unresolved",
   review_stale: "columns_unresolved",
 };

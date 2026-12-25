@@ -66,7 +66,7 @@ a file that is read in parts: see "Plan, version 2".
 ## Limits
 
 Every limit is a field of the caller's profile: `maxRows`, `maxSlots`,
-`maxCellBytes` and `maxColumns`. There is no default profile and no shared
+`maxCellBytes`, `maxColumns` and, when the profile has it, `maxRowBytes`. There is no default profile and no shared
 limit. A limit that is not a positive whole number throws a `TypeError`, because
 it is a fault in the caller and not in the file.
 
@@ -76,11 +76,13 @@ it is a fault in the caller and not in the file.
 | `maxSlots`     | Every cell in the file, with the header row, rows above it and cells left explicitly empty |
 | `maxCellBytes` | The decoded cell in UTF-8 bytes                                                            |
 | `maxColumns`   | The cells in any one record                                                                |
+| `maxRowBytes`  | All decoded cells of any one record together in UTF-8 bytes, the header row included       |
 
 Each limit applies while the text is still arriving, so a cell or a row that
 never ends is refused and does not fill the memory. `readTextInParts` holds one
 block of 64 KiB, the rows of that block and the row it is in. That row can be as
-large as the profile allows: `maxColumns` cells of `maxCellBytes` each.
+large as the profile allows: `maxRowBytes`, or without that limit `maxColumns`
+cells of `maxCellBytes` each.
 
 The file's own size limit is part of the [import profile](import-profiles.md) and
 is checked before the bytes reach the reader: 2 GB for a staff import.
@@ -96,6 +98,7 @@ large file with `readTextInParts`.
 | `slots_exceeded`     | More cells than the profile allows                                                                         |
 | `cell_exceeded`      | A cell is larger than the profile allows                                                                   |
 | `columns_exceeded`   | A record has more cells than the profile allows                                                            |
+| `row_exceeded`       | All cells of a record together are larger than the profile allows                                          |
 | `columns_unresolved` | The header row is missing, blank or has a broken quote, or a column with data has no single valid decision |
 | `review_stale`       | The plan no longer matches its inputs, or an exclusion names a row that is not in this reading             |
 
@@ -154,6 +157,11 @@ A required field that no column gives is `columns_unresolved`.
 
 ## Left to the caller
 
+- The size of a part. The reader takes parts of any size, but it holds the part
+  that it is reading. A caller gives parts of about 1 MB, and never collects a
+  whole file. The File step sends and stores a file in such parts (#2558).
+- The release of the download. The reader closes the source when it stops. A
+  source that holds a connection or a file handle must let it go in `finally`.
 - Whether a row has enough to be useful, such as a name, an email or a phone.
 - The age of a plan. The module has no clock.
 - Custody and the File safety check. A plan holds values from the file, and a

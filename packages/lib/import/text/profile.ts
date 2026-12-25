@@ -3,13 +3,22 @@ import type { ImportTargetProfile } from "./types";
 export function resolveProfile(
   profile: ImportTargetProfile,
 ): ImportTargetProfile {
-  const { maxRows, maxSlots, maxCellBytes, maxColumns } = profile.bounds;
+  const { maxRows, maxSlots, maxCellBytes, maxColumns, maxRowBytes } =
+    profile.bounds;
 
-  for (const limit of [maxRows, maxSlots, maxCellBytes, maxColumns]) {
+  for (const limit of [
+    maxRows,
+    maxSlots,
+    maxCellBytes,
+    maxColumns,
+    maxRowBytes ?? 1,
+  ]) {
     if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new TypeError("Every import limit must be a positive whole number");
     }
   }
+
+  const bounds = { maxRows, maxSlots, maxCellBytes, maxColumns };
 
   return {
     id: profile.id,
@@ -20,6 +29,6 @@ export function resolveProfile(
       cardinality,
       kind,
     })),
-    bounds: { maxRows, maxSlots, maxCellBytes, maxColumns },
+    bounds: maxRowBytes === undefined ? bounds : { ...bounds, maxRowBytes },
   };
 }

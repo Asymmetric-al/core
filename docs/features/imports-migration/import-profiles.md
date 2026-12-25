@@ -63,6 +63,17 @@ does not set is in the entry itself,
 The rows, cells, cell size, columns, chunk and lease are not measured. The
 specification leaves the chunk and lease to be measured against the Size profile.
 
+## `staff-import`, version 2
+
+| Setting       | Value           | Source         |
+| ------------- | --------------- | -------------- |
+| `maxRowBytes` | 1,048,576 bytes | Starting value |
+
+The reader holds one whole row in memory. Version 1 limits the cells of a row but
+not the row, so one row could take about 1.6 GB. Version 2 adds the limit of the
+row, header row included, and changes nothing else (#2558). A file that was
+accepted under version 1 is still read with version 1.
+
 ## `bank-statement`, version 1
 
 | Setting        | Value                            | Source                                      |

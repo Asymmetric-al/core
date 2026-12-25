@@ -13,6 +13,7 @@ export interface ImportTextBounds {
   readonly maxSlots: number;
   readonly maxCellBytes: number;
   readonly maxColumns: number;
+  readonly maxRowBytes?: number;
 }
 
 export interface ImportTargetField {
@@ -49,6 +50,7 @@ export type ImportTextErrorCode =
   | "slots_exceeded"
   | "cell_exceeded"
   | "columns_exceeded"
+  | "row_exceeded"
   | "encoding_unknown"
   | "columns_unresolved"
   | "review_stale";
