@@ -9,6 +9,7 @@ import {
   sharedGiftMoneyBucket,
   sharedGiftStatus,
   SHARED_NO_FUND_LABEL,
+  SHARED_UNNAMED_WORKER_NAME,
 } from "@asym/api/admin/contribution-shared";
 import { foldForSearch } from "@asym/lib/search-text";
 
@@ -75,6 +76,21 @@ export function contributionDesignation(contribution: Contribution) {
     label: resolveSharedDesignationLabel(summary),
     detail: goesToWorker ? SHARED_NO_FUND_LABEL : summary.missionaryName,
   };
+}
+
+export function contributionRecipient(
+  contribution: Contribution,
+): string | null {
+  const { fundName, lineCount, missionaryId, missionaryName } =
+    contribution.shared.designationSummary;
+
+  if (lineCount > 1) {
+    return fundName;
+  }
+
+  return missionaryId === null
+    ? missionaryName
+    : missionaryName || SHARED_UNNAMED_WORKER_NAME;
 }
 
 function searchableValues(contribution: Contribution): (string | null)[] {
@@ -285,7 +301,14 @@ export interface BulkReceiptPlan {
   skippedCount: number;
 }
 
+const RECORDED_OUTSIDE_ASYM_RECEIPT_REASON =
+  "Recorded outside Asym, so Asym sends no receipt.";
+
 function bulkReceiptSkipReason(row: Contribution): string | null {
+  if (row.shared.recordedOutsideAsym) {
+    return RECORDED_OUTSIDE_ASYM_RECEIPT_REASON;
+  }
+
   if (!row.stagedGiftId) {
     return NO_STAGED_GIFT_RECEIPT_REASON;
   }

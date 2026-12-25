@@ -823,8 +823,7 @@ function sessionOf(
     request: Request,
   ) {
     const listed =
-      pathname === "/rest/v1/rpc/staff_contribution_list" &&
-      request.method === "POST";
+      pathname === "/rest/v1/rpc/staff_gift_list" && request.method === "POST";
 
     if (
       !listed &&
@@ -845,7 +844,7 @@ function sessionOf(
     }
 
     const table = listed ? "donations" : pathname.slice(9);
-    read.push(listed ? "rpc/staff_contribution_list" : table);
+    read.push(listed ? "rpc/staff_gift_list" : table);
 
     if (table === "missionaries") {
       return workerNamesResponse(new URL(request.url), SESSION_WORKERS);
@@ -1642,7 +1641,7 @@ function filteredSessionOf(tenantId: string) {
       const args = z.record(z.string(), z.json()).parse(await request.json());
       rpcCalls.push({ fn, args });
 
-      if (fn === "staff_contribution_list") {
+      if (fn === "staff_gift_list") {
         const fundIds = ids.nullish().parse(args.p_fund_ids);
         const missionaryIds = ids.nullish().parse(args.p_missionary_ids);
         const receiptStatuses = ids.nullish().parse(args.p_receipt_statuses);

@@ -38,6 +38,7 @@ import {
   staff,
   uniqueEmail,
   unwindGiftDateAtPayment,
+  unwindImportedGiftCorrections,
   worker,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
@@ -4685,6 +4686,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
         await db.query(KEPT_GIVING.laterDown);
+        await unwindImportedGiftCorrections(db);
         await unwindGiftDateAtPayment(db);
 
         const fnState = async (sig: string) =>

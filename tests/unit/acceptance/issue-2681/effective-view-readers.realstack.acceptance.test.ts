@@ -101,17 +101,27 @@ const upBody = () => {
   );
 };
 
-const laterSettings = () => {
-  const file = readdirSync("supabase/migrations").find((name) =>
-    /^\d+_al2671_reads_and_scope\.sql$/.test(name),
+const migrationNamed = (pattern: RegExp) =>
+  readFileSync(
+    `supabase/migrations/${must(
+      readdirSync("supabase/migrations").find((name) => pattern.test(name)),
+    )}`,
+    "utf-8",
   );
 
-  return between(
-    readFileSync(`supabase/migrations/${must(file)}`, "utf-8"),
-    "ALTER FUNCTION public.line_based_gift_lines(",
-    ";",
-  );
-};
+const laterChanges = () =>
+  [
+    between(
+      migrationNamed(/^\d+_al2671_reads_and_scope\.sql$/),
+      "ALTER FUNCTION public.line_based_gift_lines(",
+      ";",
+    ),
+    between(
+      migrationNamed(/^\d+_al2671_r66_imported_gift_corrections\.sql$/),
+      "DO $patch$",
+      "$patch$;",
+    ),
+  ].join("\n");
 
 const downBody = () =>
   /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
@@ -1220,7 +1230,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(state()).resolves.toEqual({ ...prior, excluding: false });
 
         await db.query(upBody());
-        await db.query(laterSettings());
+        await db.query(laterChanges());
         await expect(state()).resolves.toEqual(live);
       }));
   },

@@ -54,7 +54,7 @@ function database(matching: number, hasDonorSearch = true) {
       return Response.json([]);
     }
 
-    if (pathname === "/rest/v1/rpc/staff_contribution_list") {
+    if (pathname === "/rest/v1/rpc/staff_gift_list") {
       giftReads.push(giftReadArgs.parse(await new Request(input, init).json()));
 
       return Response.json([]);

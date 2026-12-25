@@ -828,6 +828,8 @@ const SERVES_NO_WORKER_NAME = {
     "support tickets, with the contact's name as it was given",
   "public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
     "the givers' names; a gift's worker is an id",
+  "public.staff_gift_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
+    "the givers' names; a gift's worker is an id",
   "public.decide_follower_request(uuid,text,uuid,text,text)": "a donor's name",
   "tenant_guard.decide_follower_request(uuid,text,uuid,text,text)":
     "a donor's name",
