@@ -214,11 +214,6 @@ export interface SaveAutomationRuleInput {
   actions: SupportAutomationRule["actions"];
 }
 
-export interface ToggleAutomationRuleInput {
-  id: string;
-  enabled: boolean;
-}
-
 export interface SaveInboxSettingsInput {
   id: string;
   inboxId: string;
@@ -336,9 +331,6 @@ export interface SupportHubAdapter {
   automationRules: {
     list: () => Promise<SupportAutomationRule[]>;
     save: (input: SaveAutomationRuleInput) => Promise<SupportAutomationRule>;
-    toggle: (
-      input: ToggleAutomationRuleInput,
-    ) => Promise<SupportAutomationRule>;
     delete: (id: string) => Promise<void>;
   };
   notificationPreferences: {
