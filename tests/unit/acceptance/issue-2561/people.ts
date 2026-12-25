@@ -94,7 +94,7 @@ const isKind = (values: readonly PersonValue[], ...kinds: KindName[]) =>
 
 export const NOW_VALUE = "now-only@asym.example.org";
 
-export function knownPeople(s: Stage) {
+export function knownPeople(s: Pick<Stage, "answers">) {
   const revisions = new Map<string, string>();
   const hidden = new Map<string, RecordSight>();
   const staff = new Set<string>();

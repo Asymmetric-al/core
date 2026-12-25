@@ -366,7 +366,7 @@ describe.skipIf(!ADMIN_URL)(
             new Set(
               giftRows(readRow(annual.rows[0]).gifts).map((g) => g.designation),
             ),
-          ).toEqual(new Set(["Field partner", "General fund"]));
+          ).toEqual(new Set(["Field partner", "No fund"]));
           expect(
             calls,
             `${plan}: public.worker_public_name ran ${calls} times for 60 gifts naming 2 workers; it must run at most once per worker the statement names`,
@@ -405,6 +405,50 @@ describe.skipIf(!ADMIN_URL)(
           giftRows(readRow(annual.rows[0]).gifts).map((g) => g.designation),
         ).toEqual([...range(100).map(() => "R1a fund"), "Field partner"]);
         expect(calls, "only the direct gift needs worker_public_name").toBe(1);
+      }));
+
+    it("FR-140: says No fund for a gift without a fund or a worker, as the rest of the product does, and keeps the name of a real fund called General fund on an earlier and on a posted gift (red on develop: all three read General fund)", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const owner = await viewer(A);
+
+        const general = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility) VALUES($1,$2,'General fund','direct_link_only') RETURNING id",
+              [A.tenant, A.entity],
+            )
+          ).rows[0],
+        );
+
+        await legacyGift(A, owner.donor, "2024-03-01");
+        await legacyGift(A, owner.donor, "2024-03-02", { fund: general });
+
+        const posted = randomUUID();
+        await db.query("SET CONSTRAINTS ALL DEFERRED");
+        await db.query(
+          `INSERT INTO public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,recorded_outside_asym,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+           VALUES($1,$2,$1::uuid::text,'manual',$3,$4,1000,'usd','2024-04-01',false,'issuer_tax_id_missing','issuer_tax_id_missing','human')`,
+          [posted, A.tenant, owner.donor, A.entity],
+        );
+        await db.query(
+          "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,1000)",
+          [A.tenant, posted, A.entity, general],
+        );
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+
+        const annual = await asCaller(db, owner, sql, [2024]);
+        expect(annual.ok, annual.message).toBe(true);
+        expect(
+          giftRows(readRow(annual.rows[0]).gifts).map((g) => [
+            g.date,
+            g.designation,
+          ]),
+        ).toEqual([
+          ["2024-03-01", "No fund"],
+          ["2024-03-02", "General fund"],
+          ["2024-04-01", "General fund"],
+        ]);
       }));
 
     it("does work that grows with the donor's own gifts, lines, refunds, funds and workers, never with gifts times names: doubling all of them at most multiplies the rows the executed plan visits by 2.5, and they stay at or below 40 per input, and each publishable worker is named once (red before this fix: every legacy gift and posted line rescanned the whole materialized set of fund and worker names, so doubling made about four times the work)", () =>
@@ -704,7 +748,7 @@ describe.skipIf(!ADMIN_URL)(
             currency: "USD",
             gross: 1999,
             refunded: 0,
-            designation: "General fund",
+            designation: "No fund",
             source: "legacy",
           },
           {
@@ -1200,6 +1244,14 @@ describe.skipIf(!ADMIN_URL)(
           }
         }
 
+        for (const page of Object.values(expectedCurrent).flat()) {
+          for (const item of giftRows(page?.gifts)) {
+            if (item.designation === "General fund") {
+              item.designation = "No fund";
+            }
+          }
+        }
+
         const heavySplit = (expectedCurrent["heavy 2024"] ?? [])
           .flatMap((page) => giftRows(page.gifts))
           .filter((item) => item.source === "posted");
@@ -1215,7 +1267,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(
           current,
-          "D-18, AL-2681, FR-139: 20270357285000 matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected, and naming each purpose of a split gift with its amount",
+          "D-18, AL-2681, FR-139, FR-140: today's definition matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected, naming each purpose of a split gift with its amount, and saying No fund for a gift without one",
         ).toEqual(expectedCurrent);
       }));
   },
