@@ -886,8 +886,8 @@
       "path": "components/shadcn/checkbox.tsx",
       "diffComponent": "checkbox",
       "owners": ["checkbox"],
-      "localSha256": "d575d422b9366cc7d45c50a56870eecb8708b2a7d5af5fa196f0d211e2377c2e",
-      "diffSha256": "7f9425ae0fae04fa164256e6aaa5670a69551fabf836c348ad12052d496f118b",
+      "localSha256": "c34ce5cc2ed8924c49da534a89cf995aee9e3ed189cfe55ca11c3293917abd96",
+      "diffSha256": "05e1ef1a74c6673a077941f52f94c1914c3eec4c41c39aff97088dbd12621d0a",
       "reason": "Preserve controlled Base UI checkbox state and Core indicator presentation; upstream changes sizes, border and icon styling. Core preserves functional className state callbacks through mergeBaseUIClassName. The mixed state now renders MinusIcon through the Base UI Indicator callback, retaining controlled/indeterminate semantics and functional className forwarding. The expandTouchTarget option enlarges the touch area without resizing the indicator.",
       "proofs": [
         "packages/ui/components/shadcn/checkbox.tsx",
@@ -2240,7 +2240,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/checkbox.tsx",
-      "sha256": "d575d422b9366cc7d45c50a56870eecb8708b2a7d5af5fa196f0d211e2377c2e"
+      "sha256": "c34ce5cc2ed8924c49da534a89cf995aee9e3ed189cfe55ca11c3293917abd96"
     },
     {
       "path": "packages/ui/components/shadcn/collapsible.tsx",
