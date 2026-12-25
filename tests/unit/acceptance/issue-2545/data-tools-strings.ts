@@ -117,13 +117,13 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
       count: 0,
       rows: [],
       kinds: [],
-      above: { identifier: "ssn", name: "SSN" },
+      named: { identifier: "ssn", name: "SSN", from: "above" },
     }),
     doubtfulColumn({
       count: 1,
       rows: [2],
       kinds: ["ssn"],
-      above: { identifier: "bank_account", name: null },
+      named: { identifier: "bank_account", name: null, from: "below" },
     }),
   ].flatMap(({ happened, nextStep }) => [
     { text: happened },
