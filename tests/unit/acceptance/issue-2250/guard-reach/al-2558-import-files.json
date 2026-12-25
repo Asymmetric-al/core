@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-2558 (20270357379000): the staff commands for a file of an import share one guard, tenant_guard.hold_import_upload, and the worker entries that have it read share another, tenant_guard.hold_import_file. They lock and check the import with its upload, and the dispatch request with the live lease of its chunk, in the entered tenant. Both are postgres-owned SECURITY INVOKER functions with an empty search path that read and lock only tables the guard already reads and updates, so the guard gains no table privilege through them."
+    "AL-2558 (20270357364670): the staff commands for a file of an import share one guard, tenant_guard.hold_import_upload, and the worker entries that have it read share another, tenant_guard.hold_import_file. They lock and check the import with its upload, and the dispatch request with the live lease of its chunk, in the entered tenant. Both are postgres-owned SECURITY INVOKER functions with an empty search path that read and lock only tables the guard already reads and updates, so the guard gains no table privilege through them."
   ],
   "entries": [
     "tenant_guard.hold_import_file(uuid,uuid,bigint,boolean) EXECUTE",
