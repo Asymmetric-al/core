@@ -71,7 +71,8 @@ stands for on the commit that lands, and a failure there SHALL stop the merge. T
 
 A pull request that defers the long tests SHALL run the tests it changed,
 every root unit test and oracle file that names a file it changed, and, when it
-changes app or package source, the tests that scan all of that source.
+changes app or package source or a browser spec, the tests that scan all of
+them.
 `ci-gate` SHALL fail unless they succeeded. The search SHALL be the one authors
 run locally. The merge queue SHALL still run every test.
 
@@ -112,6 +113,39 @@ to the merge queue. The merge queue SHALL still run every suite.
 - **WHEN** CI cannot compare the pull request with its base
 - **THEN** the short database check runs the suites that read the whole schema
 
+### Requirement: A change to Web Studio passes its browser tests before it joins the queue
+
+A pull request that defers the long tests and changes a file that the Web
+Studio browser tests depend on SHALL run the CMS suite and the Web Studio
+tenant suite, in one job that prepares and runs them as the full browser job
+does. `ci-gate` SHALL fail unless they succeeded. The merge queue SHALL NOT run
+that job. The full browser job on `develop` SHALL still run both suites after
+every merge.
+
+#### Scenario: A pull request changes Web Studio
+
+- **WHEN** a pull request into `develop` changes Web Studio, the CMS code it
+  uses, the specs or how the job starts its servers
+- **THEN** both suites run, the second also when the first fails, and `ci-gate`
+  fails unless both pass
+
+#### Scenario: A pull request leaves Web Studio alone
+
+- **WHEN** a pull request changes none of those files
+- **THEN** the job is skipped and `ci-gate` accepts that
+
+#### Scenario: CI cannot tell what changed
+
+- **WHEN** CI cannot compare the pull request with its base, or the comparison
+  names no file
+- **THEN** both suites run
+
+#### Scenario: A change breaks Web Studio through code it shares
+
+- **WHEN** a change to code that Web Studio shares with other screens breaks one
+  of these tests, and the pull request changed no file they are listed for
+- **THEN** the push to `develop` still runs both suites and reports the failure
+
 ### Requirement: Only same-repository pull requests outside production defer the long tests
 
 The deferral SHALL be a job condition, never a trigger filter, so every
@@ -146,15 +180,17 @@ approved this on 2026-12-22 (AL-3537).
 
 #### Scenario: Someone is about to turn the merge queue off
 
-- **WHEN** the runbook's steps to turn the queue off are followed
+- **WHEN** the steps in `docs/ci.md` to turn the queue off are followed
 - **THEN** the push triggers for `develop` are restored before the queue stops
 
 ### Requirement: A landed commit without the merge queue's proof is tested
 
 A check on each push to `develop` SHALL pass only when every check `develop`
-requires succeeded in the merge queue on the pushed commit. Otherwise it SHALL
-fail and start the three workflows that the push leaves out on `develop`. The
-check SHALL NOT wait for, or be cancelled by, another push.
+requires succeeded in the merge queue on the pushed commit. When a result is
+missing or cannot be read it SHALL ask again a few times, a short wait apart,
+before it decides.
+Otherwise it SHALL fail and start the three workflows that the push leaves out
+on `develop`. The check SHALL NOT wait for, or be cancelled by, another push.
 
 #### Scenario: The merge queue lands a commit
 
@@ -169,15 +205,27 @@ check SHALL NOT wait for, or be cancelled by, another push.
 - **THEN** the check fails, names the checks that are not proved and starts
   the three workflows on `develop`
 
+#### Scenario: GitHub lists a finished run late
+
+- **WHEN** the queue's runs succeeded but GitHub does not list one yet when the
+  check first asks, and lists it within a minute
+- **THEN** the check passes and starts no other workflow
+
 #### Scenario: Pushes follow each other closely
 
 - **WHEN** a commit lands while the Shadscan report of an earlier push is
   still running
 - **THEN** the check runs on it at once, and neither push loses its result
 
+#### Scenario: One read fails
+
+- **WHEN** GitHub does not answer the check once, and answers within a minute
+  that every required check succeeded
+- **THEN** the check passes and starts no other workflow
+
 #### Scenario: GitHub does not answer
 
-- **WHEN** the queue's results cannot be read
+- **WHEN** the queue's results cannot be read in any of the tries
 - **THEN** the check fails and starts the three workflows on `develop`
 
 ### Requirement: A full browser failure on develop is not hidden
@@ -296,6 +344,30 @@ first non-success in dependency order.
 - **WHEN** `migrate` fails
 - **THEN** `e2e-smoke-gate` fails and reports `migrate` as the root cause even
   if the browser smoke job also failed
+
+### Requirement: The mail journeys run in parallel behind unchanged required checks
+
+The browser journeys on the local mail stack SHALL be divided between parallel
+jobs so that each configured spec runs in exactly one of them.
+`local-supabase-auth-mail-b` SHALL remain a required check by that name and
+SHALL succeed only when every job it stands for succeeded.
+
+#### Scenario: Every part succeeds
+
+- **WHEN** the merge queue runs the jobs behind `local-supabase-auth-mail-b` and
+  each succeeds
+- **THEN** `local-supabase-auth-mail-b` succeeds
+
+#### Scenario: A part does not succeed
+
+- **WHEN** one of those jobs failed, was cancelled or was skipped in the merge
+  queue
+- **THEN** `local-supabase-auth-mail-b` fails and names that job
+
+#### Scenario: A new spec has no job
+
+- **WHEN** a spec is added to the mail configuration and to no job, or to two
+- **THEN** a unit test fails and names the spec
 
 ### Requirement: CI enforces the design-system configuration
 

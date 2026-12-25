@@ -6,7 +6,7 @@ import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { cn } from "@asym/ui/lib/utils";
 import { useEffect, useState } from "react";
 
-import { SUPPORT_FRAGMENT } from "./support-fragment-scroll";
+import { isSupportAsked } from "./support-fragment-scroll";
 
 const MISSIONARIES_PATH = "/missionaries";
 
@@ -28,7 +28,7 @@ export function MissionariesLink() {
       visit.abort();
       visit = new AbortController();
 
-      if (window.location.hash !== SUPPORT_FRAGMENT) {
+      if (!isSupportAsked()) {
         return;
       }
 

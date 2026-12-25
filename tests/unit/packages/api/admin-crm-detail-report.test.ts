@@ -1270,6 +1270,53 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.support.lastGiftAt).toBe("2026-02-18T00:00:00.000Z");
   });
 
+  it("shows a corrected imported gift under its new name, with the correction that waits", async () => {
+    const client = createSupabaseFixture({
+      ...baseTables,
+      ...importedGift("posted-import"),
+      staff_posted_contribution_rows: [
+        {
+          donation_id: "posted-import",
+          correction_state: "pending",
+          line_count: 1,
+          lines: [
+            {
+              line_number: 1,
+              fund_id: "fund-corrected",
+              fund_name: "Clean Water",
+              missionary_id: null,
+              worker_public_name: null,
+              is_fee_cover: false,
+              amount: 6500,
+            },
+          ],
+        },
+      ],
+    });
+
+    const detail = await getAdminCrmDonorDetail({
+      crmWritesEnabled: false,
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: client.sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.giftHistory).toMatchObject([
+      {
+        id: "posted-import",
+        shared: {
+          correctionState: "pending",
+          designationSummary: {
+            fundId: "fund-corrected",
+            fundName: "Clean Water",
+            lineCount: 1,
+          },
+        },
+      },
+    ]);
+  });
+
   it("dates the last gift by the newest gift that counts, never by the date kept on the donor", async () => {
     const [donation] = baseTables.donations;
     const [donor] = baseTables.donors;

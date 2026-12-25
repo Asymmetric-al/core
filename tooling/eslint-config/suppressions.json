@@ -4,7 +4,7 @@
       "count": 1
     },
     "shadcn/no-restyle": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/admin/app/(app)/support/tickets/page.tsx": {
@@ -104,14 +104,6 @@
   "apps/missionary/app/donors/donors-page-states.tsx": {
     "shadcn/no-restyle": {
       "count": 11
-    }
-  },
-  "apps/missionary/features/feed/components/comments-dialog.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-restyle": {
-      "count": 4
     }
   },
   "packages/missionary/components/tasks/task-details-sheet.tsx": {

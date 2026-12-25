@@ -367,6 +367,93 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
       ).toContain("hidden");
     });
 
+    describe("AL-2671 FR-181: a visitor who leaves the address without a fragment, as the logo does", () => {
+      const browser = new EventTarget();
+      const scrollThere = vi.fn<Element["scrollIntoView"]>();
+
+      const goThroughRouter = async (address: string) => {
+        window.history.pushState(null, "", address);
+        await act(async () => {
+          browser.dispatchEvent(new Event("currententrychange"));
+        });
+      };
+
+      beforeEach(() => {
+        vi.stubGlobal("navigation", browser);
+        const place = document.createElement("div");
+        place.id = "support-our-ministry";
+        place.scrollIntoView = scrollThere;
+        document.body.append(place);
+
+        return () => place.remove();
+      });
+
+      it("no longer sees the sentence, also while the browser still marks the place, and sees it again at the next visit", async () => {
+        const { section } = await visit("#support-our-ministry", [
+          noPage,
+          noPage,
+        ]);
+
+        await goThroughRouter("/");
+        scrollThere.mockClear();
+        expect(section.classList).toContain("hidden");
+        expect(section.className).not.toContain("group-target");
+
+        await follow("#support-our-ministry");
+        expect(section.classList).not.toContain("hidden");
+        expect(scrollThere).toHaveBeenCalledWith({ block: "start" });
+      });
+
+      it.each([
+        ["leaves a reader who comes Back where they were", 400, false],
+        [
+          "goes there when the page without the section was too short to show it",
+          2000,
+          true,
+        ],
+      ])("%s", async (_name, scrollY, goesThere) => {
+        await visit("#support-our-ministry", [noPage, noPage]);
+        await goThroughRouter("/");
+        scrollThere.mockClear();
+
+        const place = document.querySelector("#support-our-ministry");
+        assert.isNotNull(place);
+        vi.spyOn(place, "getBoundingClientRect").mockReturnValue(
+          new DOMRect(0, 0, 1000, 500),
+        );
+        vi.spyOn(
+          document.documentElement,
+          "scrollHeight",
+          "get",
+        ).mockReturnValue(3200);
+        vi.stubGlobal("innerHeight", 700);
+        vi.stubGlobal("scrollY", scrollY);
+
+        await follow("#support-our-ministry");
+        expect(scrollThere).toHaveBeenCalledTimes(goesThere ? 1 : 0);
+      });
+
+      it("keeps it while the router moves within the same address", async () => {
+        const { section } = await visit("#support-our-ministry", [noPage]);
+
+        await goThroughRouter("/?from=letter#support-our-ministry");
+        expect(section.classList).not.toContain("hidden");
+      });
+    });
+
+    it("AL-2671 FR-181: knows its address also when the link writes a letter as a code, and no broken one", async () => {
+      const { asked, section } = await visit("#support%2Dour-ministry", [
+        listedPage,
+      ]);
+
+      expect(section.classList).not.toContain("hidden");
+      expect(linksIn(section)).toEqual(["/missionaries"]);
+      expect(asked).toHaveLength(1);
+
+      await follow("#support%E0%A4%A");
+      expect(section.classList).toContain("hidden");
+    });
+
     it("reads the sentence out when it appears: the polite region stands before it, and stays silent for everyone else", async () => {
       const { section } = await visit("", [noPage]);
       const region = section.closest('[aria-live="polite"]');

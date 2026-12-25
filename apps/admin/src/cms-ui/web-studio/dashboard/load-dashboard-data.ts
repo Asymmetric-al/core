@@ -287,15 +287,13 @@ async function loadTakenDown(
   try {
     const session = await opened;
 
-    const withdrawn =
+    const documents =
       session &&
       (await readSafetyWithdrawals(session.client, { locale: "en" }));
 
-    if (!withdrawn) {
+    if (!documents) {
       throw new Error("Core did not answer which pages were taken down.");
     }
-
-    const { count, documents } = withdrawn;
 
     const titles = await Promise.all(
       (["pages", "navigation"] as const).map(async (slug) => {
@@ -362,7 +360,7 @@ async function loadTakenDown(
 
     return {
       items: listed,
-      more: items.length - listed.length + count - documents.length,
+      more: items.length - listed.length,
       failed: false,
     };
   } catch (error) {

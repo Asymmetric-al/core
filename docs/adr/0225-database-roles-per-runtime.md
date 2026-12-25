@@ -47,6 +47,12 @@ rows share (plan section 11.1).
    sentence: browser collections read through their own app's API, whose
    server handlers act on the caller's token.
 
+   **Note, 2026-12-25 (AL-2898):** a request of an agent outside the app also
+   uses `service_role` only to call a system entry, which proves the agent's
+   stored credential. See the amendment of that day in
+   [ADR-0224](0224-caller-token-server-lanes-and-sql-commands.md). It adds no
+   role.
+
 3. **No application runtime holds `postgres` or the migration connection
    string.** `PAYLOAD_DATABASE_URI` becomes mandatory and the fallback to
    `SUPABASE_DB_URL` is deleted.

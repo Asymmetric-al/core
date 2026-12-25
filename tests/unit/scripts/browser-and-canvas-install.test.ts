@@ -80,9 +80,11 @@ const installerJobs = [
   ["ci-integration", "test-e2e-smoke", true],
   ["ci-integration", "test-e2e", true],
   ["ci-integration", "instant-nav", true],
+  ["ci-integration", "tenant-address-production", true],
   ["local-supabase", "local-supabase", true],
   ["local-supabase", "local-supabase-auth-mail-a", true],
-  ["local-supabase", "local-supabase-auth-mail-b", true],
+  ["local-supabase", "local-supabase-auth-mail-b-1", true],
+  ["local-supabase", "local-supabase-auth-mail-b-2", true],
 ] as const;
 
 function directInstallerJobs(directory: string) {
@@ -148,9 +150,11 @@ apt_run_recorded bash -c 'exit ${status}'`,
 
 const verifyCommand = "bash scripts/github/canvas-prebuild.sh verify";
 
+const usesSetupAction = new Set(["migrate", "tenant-address-production"]);
+
 function expectInstallCommands(installSteps: WorkflowStep[], job: string) {
   expect(installSteps.flatMap((step) => step.run?.trim().split("\n"))).toEqual([
-    ...(job === "migrate"
+    ...(usesSetupAction.has(job)
       ? ["node scripts/verify/bun-version.mjs --runtime"]
       : []),
     "bun ci --no-cache --backend=copyfile",
