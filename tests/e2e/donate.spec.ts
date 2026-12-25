@@ -49,7 +49,7 @@ test.describe("Checkout by touch", () => {
     const fee = page.getByRole("checkbox", { name: /Add the card fee/ });
 
     const label = page.getByText(
-      "Add the card fee so the full amount reaches the ministry",
+      "Add the card fee to cover the estimated processing cost",
       { exact: true },
     );
 
