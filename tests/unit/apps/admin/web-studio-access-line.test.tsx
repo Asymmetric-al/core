@@ -169,6 +169,7 @@ function openDocument({
         }
       : {},
     docPermissions: { read: true, update: true },
+    documentLockState: { current: null },
     hasPublishedDoc: false,
     hasPublishPermission: PAYLOAD_PUBLISH_FLAG[collection],
     hasSavePermission: true,

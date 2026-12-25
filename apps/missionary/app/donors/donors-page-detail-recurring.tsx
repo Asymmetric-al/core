@@ -3,6 +3,7 @@
 import { MissionarySupportLine } from "@asym/api/donate/recurring-contract";
 import type { MissionarySupportRow } from "@asym/api/donate/recurring-contract";
 import { ownApiFetch } from "@asym/database/own-api";
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { motion } from "@asym/lib/motion";
 import {
   formatCents,
@@ -71,10 +72,6 @@ async function loadMonthlySupport(donorId: string) {
   }
 
   return answer.data.support;
-}
-
-function formatGiftDay(value: string) {
-  return format(parseDisplayDate(value), "MMM d, yyyy");
 }
 
 function supportSchedule(line: MissionarySupportRow) {
