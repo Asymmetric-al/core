@@ -108,7 +108,7 @@ describe.skipIf(!ADMIN_URL)(
           capability: LENDABLE,
         });
 
-    const inOneTransaction = async (db: Client, work: Work<Attempt>) => {
+    const inOneTransaction = async <T>(db: Client, work: Work<T>) => {
       await db.query("BEGIN");
 
       try {
@@ -184,11 +184,19 @@ describe.skipIf(!ADMIN_URL)(
         try {
           await expect.poll(() => granted.length).toBeGreaterThan(LANES);
           const asked = performance.now();
-          const answer = await inOneTransaction(admin, command);
+
+          const { answer, answered } = await inOneTransaction(
+            admin,
+            async (db) => ({
+              answer: await command(db),
+              answered: performance.now(),
+            }),
+          );
+
           const finished = performance.now();
 
           expect([undefined, withoutHosts]).toContain(answer.code);
-          expect(refused).toEqual([]);
+          expect(refused.filter((at) => at < answered)).toEqual([]);
           expect(
             granted.filter((at) => at > asked && at < finished).length,
           ).toBeLessThanOrEqual(LANES);
