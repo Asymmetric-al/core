@@ -8,6 +8,7 @@
     "./utils": "./utils.ts",
     "./csv": "./csv.ts",
     "./import/cells": "./import/cells/index.ts",
+    "./xlsx": "./xlsx/index.ts",
     "./import/profiles": "./import/profiles/index.ts",
     "./import/text": "./import/text/index.ts",
     "./cloudinary-server": "./cloudinary-server.ts",
@@ -70,6 +71,7 @@
     "motion": "14.6.0",
     "next": "16.5.0",
     "react": "19.3.1",
+    "server-only": "0.0.1",
     "sonner": "2.0.8",
     "web-vitals": "6.2.3"
   },
