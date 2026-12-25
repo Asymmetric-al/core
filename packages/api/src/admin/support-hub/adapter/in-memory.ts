@@ -40,7 +40,6 @@ import type {
   SnoozeConversationInput,
   SupportConversationFilter,
   SupportHubAdapter,
-  ToggleAutomationRuleInput,
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
 } from "./types";
@@ -1128,16 +1127,6 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       };
 
       store.automationRules.push(row);
-
-      return clone(row);
-    },
-    async toggle(input: ToggleAutomationRuleInput) {
-      assertWritableTenantScope();
-
-      const row = patchTenantById(store.automationRules, input.id, (entry) => {
-        entry.enabled = input.enabled;
-        entry.updatedAt = nowIso();
-      });
 
       return clone(row);
     },
