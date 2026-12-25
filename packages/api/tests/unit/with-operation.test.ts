@@ -1,5 +1,8 @@
 import { sessionCookie, withRequestStore } from "./next-request-store";
 import { offlineFetch } from "./offline-supabase";
+import { loadFieldPolicies } from "../../src/field-policies/reader";
+import { toApiHttpError } from "../../src/shared/http-errors";
+import { createFakeSupabaseClient } from "../fixtures/fake-supabase-client";
 import type { AuthContext, AuthContextReader } from "@asym/auth/context";
 import type {
   OperationContext,
@@ -951,5 +954,48 @@ describe("withOperation", () => {
     expect(captureError.mock.calls.at(-1)?.[0].stack).not.toContain("private");
     logged.mockRestore();
     expectBodyHasRequestId(body);
+  });
+
+  it("tells the error tracker when the field rules are refused, but not when the caller is", async () => {
+    const logged = vi.spyOn(console, "error").mockReturnValue(undefined);
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+    captureError.mockClear();
+
+    const refusal = { code: "42501", message: "private table" };
+
+    const answers = [
+      await withOperation(async () => {
+        await loadFieldPolicies({
+          sessionClient: createFakeSupabaseClient(async () =>
+            Response.json(refusal, { status: 403 }),
+          ),
+          surface: "missionary",
+          recordType: "donors",
+        });
+
+        return NextResponse.json(null);
+      })(createRequest()),
+      await withOperation(async () => {
+        throw toApiHttpError(refusal);
+      })(createRequest()),
+    ];
+
+    for (const answer of answers) {
+      expect(answer.status).toBe(403);
+      await expect(answer.json()).resolves.toMatchObject({
+        error: "You do not have permission to perform this action.",
+      });
+    }
+
+    expect(captureError).toHaveBeenCalledOnce();
+    expect(captureError.mock.calls[0]?.[1]).toMatchObject({
+      status: 403,
+      code: "42501",
+    });
+    expect(captureError.mock.calls[0]?.[0].stack).toContain(
+      "loadFieldPolicies",
+    );
+    expect(JSON.stringify(captureError.mock.calls)).not.toContain("private");
+    logged.mockRestore();
   });
 });

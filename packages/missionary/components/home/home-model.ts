@@ -240,15 +240,3 @@ const POST_TYPE_LABELS = new Map<string, string>([
 export function postTypeLabel(postType: string) {
   return POST_TYPE_LABELS.get(postType) ?? postType;
 }
-
-/** Partners with an active recurring gift, anonymous ones included. */
-export function monthlyPartnerCount(
-  snapshot: MissionaryPortalSnapshot | undefined | null,
-) {
-  const counted = snapshot?.support?.monthlyPartnerCount;
-
-  return counted === undefined
-    ? snapshot?.donorRelationships?.filter((partner) => partner.hasActivePledge)
-        .length
-    : (counted ?? undefined);
-}
