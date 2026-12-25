@@ -35,6 +35,23 @@ beforeEach(() => {
 
 afterEach(closeStudio);
 
+const NOT_SAVED = "Your changes are not being saved";
+
+const staleRefusal = (collection: "media" | "pages") => ({
+  errors: [
+    {
+      message: "Stale",
+      data: {
+        code: "stale_document",
+        collection,
+        id: DOC,
+        loadedAt: OPENED,
+        savedAt: COLLEAGUE,
+      },
+    },
+  ],
+});
+
 const loadedTimes = () =>
   network.saves.map(({ headers }) => headers.get(LOADED_AT));
 
@@ -120,20 +137,7 @@ describe("FR-186: page data that arrives after the person typed", () => {
 
   it("keeps the typed text when somebody saved a newer version, and never replaces that version", async () => {
     const { pageDataArrives } = await openStudioEditor();
-    network.otherwise = failed(409, {
-      errors: [
-        {
-          message: "Stale",
-          data: {
-            code: "stale_document",
-            collection: "pages",
-            id: DOC,
-            loadedAt: OPENED,
-            savedAt: COLLEAGUE,
-          },
-        },
-      ],
-    });
+    network.otherwise = failed(409, staleRefusal("pages"));
     type("title", "Mine");
     await pass(100);
 
@@ -146,9 +150,7 @@ describe("FR-186: page data that arrives after the person typed", () => {
     await pass(4000);
     expect(savedTitles(network)).toEqual(["Mine"]);
     expect(loadedTimes()).toEqual([OPENED]);
-    expect(document.body.textContent).toContain(
-      "Your changes are not being saved",
-    );
+    expect(document.body.textContent).toContain(NOT_SAVED);
     expect(field("title").value).toBe("Mine");
   });
 
@@ -212,9 +214,7 @@ describe("FR-186: page data that arrives after the person typed", () => {
         title: "Mine",
       });
       expect(loadedTimes()).toEqual([OPENED, FIRST_SAVE]);
-      expect(document.body.textContent).not.toContain(
-        "Your changes are not being saved",
-      );
+      expect(document.body.textContent).not.toContain(NOT_SAVED);
     },
   );
 
@@ -398,8 +398,10 @@ describe("FR-186: page data that arrives after the person typed", () => {
     expect(loadedTimes()).toEqual([OPENED, FIRST_SAVE]);
   });
 
-  describe("on an image, whose saves are not checked by Core", () => {
-    const reload = () =>
+  describe("on an image, which has no autosave", () => {
+    const isMedia = (pathname: string) => pathname.includes("/api/media/");
+
+    const payloadsReload = () =>
       screen.queryByRole("button", { name: "Reload document", hidden: true });
 
     it("keeps the typed text", async () => {
@@ -413,7 +415,6 @@ describe("FR-186: page data that arrives after the person typed", () => {
       await pageDataArrives({});
       expect(field("alt").value).toBe("Mine");
       expect(payloadForm().modified).toBe(true);
-      expect(reload()).toBeNull();
     });
 
     it("says nothing about the person's own save while it is on its way", async () => {
@@ -422,7 +423,6 @@ describe("FR-186: page data that arrives after the person typed", () => {
       });
 
       const answer = Promise.withResolvers<Response>();
-      const isMedia = (pathname: string) => pathname.includes("/api/media/");
 
       const session = vi.fn((pathname: string) =>
         isMedia(pathname) ? answer.promise : null,
@@ -433,14 +433,16 @@ describe("FR-186: page data that arrives after the person typed", () => {
       await pass(100);
       const sent = payloadForm().submit();
       await pass(100);
-      expect(session.mock.calls.flat().filter(isMedia)).toHaveLength(1);
+      expect(
+        session.mock.calls.filter(([pathname]) => isMedia(pathname)),
+      ).toHaveLength(1);
 
       await pageDataArrives({
         updatedAt: FIRST_SAVE,
         values: { alt: "Mine" },
       });
       expect(field("alt").value).toBe("Mine");
-      expect(reload()).toBeNull();
+      expect(document.body.textContent).not.toContain(NOT_SAVED);
 
       answer.resolve(
         Response.json({
@@ -450,33 +452,43 @@ describe("FR-186: page data that arrives after the person typed", () => {
       );
       await pass(1000);
       await sent;
-      expect(reload()).toBeNull();
+      expect(document.body.textContent).not.toContain(NOT_SAVED);
+      expect(payloadsReload()).toBeNull();
       expect(payloadForm().modified).toBe(false);
     });
 
-    it("says that somebody saved a newer version, and shows it after Reload", async () => {
+    it("keeps the typed text when somebody saved a newer version, and never replaces that version", async () => {
       const { pageDataArrives } = await openStudioEditor({
         collection: "media",
       });
 
-      const theirs = { updatedAt: COLLEAGUE, values: { alt: "Theirs" } };
+      const savedFrom: (string | null)[] = [];
+
+      network.session = (pathname, headers) => {
+        if (!isMedia(pathname)) {
+          return null;
+        }
+
+        savedFrom.push(headers.get(LOADED_AT));
+
+        return Response.json(staleRefusal("media"), { status: 409 });
+      };
+
       type("alt", "Mine");
       await pass(100);
 
-      await pageDataArrives(theirs);
+      await pageDataArrives({
+        updatedAt: COLLEAGUE,
+        values: { alt: "Theirs" },
+      });
       expect(field("alt").value).toBe("Mine");
-      const button = reload();
-      expect(button).not.toBeNull();
+      expect(payloadsReload()).toBeNull();
 
-      if (button) {
-        fireEvent.click(button);
-      }
-
-      await pass(100);
-      await pageDataArrives({ ...theirs });
-      expect(field("alt").value).toBe("Theirs");
-      expect(payloadForm().modified).toBe(false);
-      expect(reload()).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await pass(1000);
+      expect(savedFrom).toEqual([OPENED]);
+      expect(document.body.textContent).toContain(NOT_SAVED);
+      expect(field("alt").value).toBe("Mine");
     });
   });
 });
