@@ -34,7 +34,7 @@
 -- Recovery. A second run stops at the first CREATE TABLE (42P07) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_sweep_runs') IS NOT NULL;
--- Down: rollback_20270357365416_al2555_retention_sweep.sql, only while no setting, run or finding is
+-- Down: rollback_20270357365520_al2555_retention_sweep.sql, only while no setting, run or finding is
 -- recorded. After the first one, repair forward.
 
 BEGIN;

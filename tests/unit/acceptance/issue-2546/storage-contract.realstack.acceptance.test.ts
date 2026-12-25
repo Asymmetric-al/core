@@ -43,7 +43,7 @@ const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
 const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
 const FIRE_TIME = "20270357364200_al2259_fire_time_assignment.sql";
 const COLUMN_OVERRIDES = "20270357364400_al2559_column_overrides.sql";
-const RETENTION_SWEEP = "20270357365416_al2555_retention_sweep.sql";
+const RETENTION_SWEEP = "20270357365520_al2555_retention_sweep.sql";
 const LEGAL_HOLD = "20270357365417_al2555_legal_hold.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
