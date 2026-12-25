@@ -138,6 +138,16 @@ function openControl(name: string) {
 }
 
 describe("open partner in the desktop roster", () => {
+  it("names the roster region and table for partners", async () => {
+    giveTheTableRoom();
+    await renderPartners(<DonorsPageRoster />);
+
+    const roster = await screen.findByRole("region", { name: "Partners" });
+    expect(
+      within(roster).getByRole("table", { name: "Partners" }),
+    ).toBeTruthy();
+  });
+
   it("marks only the open partner, quietly and without the keyboard ring", async () => {
     giveTheTableRoom();
     await renderPartners(<DonorsPageRoster />);

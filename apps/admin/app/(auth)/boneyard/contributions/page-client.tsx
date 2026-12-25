@@ -11,6 +11,7 @@ import { FlaskConical } from "lucide-react";
 
 import { boneyardContributionsFixture } from "../../../(app)/contributions/data";
 import { ContributionsMainBody } from "../../../(app)/contributions/main-body";
+import { CONTRIBUTIONS_PAGE_META } from "../../../../components/table-page-meta";
 
 /**
  * Public capture route for Boneyard CLI (no admin shell auth).
@@ -27,8 +28,9 @@ export default function BoneyardContributionsCapturePage() {
 
   return (
     <PageShell
-      title="Contributions"
-      description="Track and manage all donations and contributions."
+      title={CONTRIBUTIONS_PAGE_META.title}
+      description={CONTRIBUTIONS_PAGE_META.description}
+      density={CONTRIBUTIONS_PAGE_META.density}
     >
       {/* Excluded from the skeleton snapshot; says plainly these are fixtures. */}
       <Alert role="note" variant="info" className="mb-6" data-no-skeleton>

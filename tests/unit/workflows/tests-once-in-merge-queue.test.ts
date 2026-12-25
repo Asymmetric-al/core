@@ -42,6 +42,7 @@ const LONG_TESTS = {
     "migrate-program-1",
     "migrate-program-2",
     "migrate-program-3",
+    "migrate-program-4",
     "smoke",
     "test-e2e-smoke",
     "test-e2e",
@@ -155,6 +156,31 @@ describe("each change runs the long tests once, in the merge queue (AL-3450)", (
     for (const scenario of [...sameRepository, ...stacked]) {
       expect(runs(job, scenario), scenario.label).toBe(true);
     }
+  });
+});
+
+describe("the browser cases that need production builds of their own (AL-3618)", () => {
+  const job = loadWorkflowJobs(CI_INTEGRATION)["tenant-address-production"];
+  assert(job, `${CI_INTEGRATION} has no job tenant-address-production`);
+
+  it("run for a production release or by hand, and compile nothing for develop", () => {
+    for (const scenario of [...EVENT_SCENARIOS, ...stacked]) {
+      expect(runs(job, scenario), scenario.label).toBe(
+        /^(?:push production|pull_request same-repo -> production|workflow_dispatch)\b/.test(
+          scenario.label,
+        ),
+      );
+    }
+  });
+
+  it("fail the run when a case fails", () => {
+    for (const step of job.steps ?? []) {
+      expect(step["continue-on-error"], step.name).toBeUndefined();
+    }
+
+    expect(job.steps?.map((step) => step.run)).toContain(
+      "bun run test:e2e:tenant-address:production",
+    );
   });
 });
 

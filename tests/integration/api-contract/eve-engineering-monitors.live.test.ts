@@ -159,8 +159,28 @@ describeLive("Eve engineering monitor last runs (ISM-54)", (stack) => {
     ]);
   });
 
+  test("answers a findings offset past the end with an empty page and the true total", async () => {
+    await expect(
+      loadEveEngineeringMonitorAdminView({
+        findingsOffset: 50,
+        sessionClient: operator,
+        tenantId: home.tenantId,
+      }),
+    ).resolves.toMatchObject({
+      findings: [],
+      findingsOffset: 50,
+      findingsTotal: 0,
+    });
+  });
+
   test("row security denies another tenant's matching monitor and a session without a second factor", async () => {
-    const empty = { configs: [], findings: [], recentRuns: [] };
+    const empty = {
+      configs: [],
+      findings: [],
+      findingsOffset: 0,
+      findingsTotal: 0,
+      recentRuns: [],
+    };
 
     await expect(
       loadEveEngineeringMonitorAdminView({

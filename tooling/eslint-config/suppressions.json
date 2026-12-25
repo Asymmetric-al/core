@@ -4,7 +4,7 @@
       "count": 1
     },
     "shadcn/no-restyle": {
-      "count": 4
+      "count": 3
     }
   },
   "apps/admin/app/(app)/support/tickets/page.tsx": {
