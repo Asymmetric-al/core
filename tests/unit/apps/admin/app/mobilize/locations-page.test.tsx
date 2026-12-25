@@ -485,6 +485,59 @@ test("shows map loading, a retryable failure and the first-location action", asy
   ).resolves.toBeTruthy();
 });
 
+test("links and keeps the oldest worker of a 10,001-worker directory", async () => {
+  const missionaries = Array.from({ length: 10_001 }, (_, index) => ({
+    id: `worker-${index + 1}`,
+    full_name: index === 0 ? "Oldest Worker" : `Worker ${index + 1}`,
+  }));
+
+  const { rerender } = render(
+    <LocationForm
+      isOpen
+      location={{ ...LOCATIONS[1], linked_id: "worker-1" }}
+      onOpenChange={vi.fn<() => void>()}
+      linkedEntities={{ missionaries, projects: [] }}
+      upsertLocation={upsert}
+      isSaving={false}
+    />,
+  );
+
+  const picker = screen.getByRole("combobox", { name: "Link to missionary" });
+  expect(picker.textContent).toContain("Oldest Worker");
+  fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+  await waitFor(() =>
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ linked_id: "worker-1" }),
+    ),
+  );
+
+  upsert.mockClear();
+  rerender(
+    <LocationForm
+      isOpen
+      location={{ ...LOCATIONS[1], id: "loc-3", linked_id: "worker-10001" }}
+      onOpenChange={vi.fn<() => void>()}
+      linkedEntities={{ missionaries, projects: [] }}
+      upsertLocation={upsert}
+      isSaving={false}
+    />,
+  );
+  fireEvent.click(screen.getByRole("combobox", { name: "Link to missionary" }));
+  fireEvent.change(
+    await screen.findByRole("combobox", { name: "Search Link to missionary" }),
+    { target: { value: "Oldest" } },
+  );
+  const oldest = await screen.findByRole("option", { name: "Oldest Worker" });
+  fireEvent.pointerDown(oldest, { pointerType: "mouse", buttons: 1 });
+  fireEvent.click(oldest);
+  fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+  await waitFor(() =>
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ linked_id: "worker-1" }),
+    ),
+  );
+}, 60_000);
+
 test("preserves a failed save and lets the same draft retry", async () => {
   upsert.mockRejectedValueOnce(new Error("Save failed"));
   const close = vi.fn<() => void>();

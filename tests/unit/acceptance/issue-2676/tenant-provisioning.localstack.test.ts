@@ -34,7 +34,7 @@ const NOT_OPERATOR = "platform: the caller is not a platform operator";
 const DENIED = "permission denied for function provision_tenant";
 
 test.runIf(REQUIRED && !READY)(
-  "requires local Supabase stack values for the provisioning second-factor proof",
+  "requires local Supabase stack values for the provisioning second-factor proof (fails, never skips)",
   () => expect(READY).toBe(true),
 );
 

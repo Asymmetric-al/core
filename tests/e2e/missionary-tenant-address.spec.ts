@@ -206,10 +206,10 @@ test("a missionary in both fixture organizations reaches each only under its own
   await page.waitForFunction(() => window.__tenantDoc !== true, undefined, {
     timeout: 120_000,
   });
-  await expect(page.locator("[data-tenant-scope]")).toHaveAttribute(
-    "data-tenant-scope",
-    `/${SECOND}`,
-  );
+  expect(await documentScope(page)).toEqual({
+    prefix: `/${SECOND}`,
+    assignment: inSecond.id,
+  });
 });
 
 test("navigation between workspace pages stays soft, with the sidebar's links prefixed", async ({

@@ -1330,6 +1330,38 @@ describe("CRM relationships workspace", () => {
     ).toBeTruthy();
   });
 
+  it.each([
+    [{ pledgeCount: 3, monthlyGiftCount: 3 }, "3 active monthly gifts"],
+    [
+      { pledgeCount: 2, monthlyGiftCount: 1 },
+      "1 active monthly gift and 1 active pledge",
+    ],
+    [{ pledgeCount: 2, monthlyGiftCount: 0 }, "2 active pledges"],
+    [{ pledgeCount: 0, monthlyGiftCount: 0 }, "0 active pledges"],
+  ])("names monthly gifts apart from old pledges: %o", (counts, detail) => {
+    seed(
+      relationshipsState({
+        report: {
+          ...report,
+          activeCommitments: {
+            monthlyByCurrency: [
+              { currency: "USD", monthlyCents: 10_000, pledgeCount: 2 },
+            ],
+            unknownFrequencyCount: 0,
+            ...counts,
+          },
+        },
+      }),
+    );
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+    expect(
+      within(
+        screen.getByRole("region", { name: "Relationship summary" }),
+      ).getByText(detail),
+    ).toBeTruthy();
+  });
+
   it("counts a lone missionary as one person", () => {
     seed(
       relationshipsState({

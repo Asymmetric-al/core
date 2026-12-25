@@ -15,7 +15,7 @@ on every push to `production`, and on the GitHub merge queue's
 | Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                                               | Target time                                          |
 | ----------------- | -------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request; ~13 min in the merge queue |
-| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`                                                                                      | ~5–25 min                                            |
+| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`; `tenant-address-production`                                                         | ~5–25 min                                            |
 
 The local operator MFA and auth-mail jobs exercise real authentication against local Supabase. Domain and session tests cover website-only admission and refusal of signed-in routes on organization names. CI cannot attest to the assigned domains, surface mappings, key presence or response headers of a hosted environment. The release operator records those checks against the actual release. See [Release 11 domain preflight and read-back](ops/release-job.md#release-11-domain-preflight-and-read-back).
 
@@ -45,7 +45,7 @@ change calls for and, only on the pull requests that leave the long tests to
 the queue, [`affected-tests`](#affected-tests) and, for a change to the
 database, [`affected-database`](#affected-database). The long tests are `test-unit`, `acceptance-tests`, every
 job of `ci-integration.yml` except `instant-nav` and the production-only
-`e2e-gate`, `api-contract`, and every job of `local-supabase.yml`.
+`tenant-address-production` and `e2e-gate`, `api-contract`, and every job of `local-supabase.yml`.
 
 GitHub counts a job that its own `if:` skips as a passing required check, so
 the pull request can join the queue. The merge queue asks for the same eight
@@ -378,7 +378,7 @@ production-targeting push always select full mode:
 12. `verify:migration-file-rules` (each migration newer than its cut-off that runs its own transaction carries the runbook's "Recovery." paragraph, and each bounds its lock waits with a `lock_timeout` of at most five seconds)
 13. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
 14. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
-15. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects. The [integrity job](#integrity) describes the checks and how to refresh the inventory.
+15. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects, and for a test that [every CI run skips](ai/rules/testing.md#a-test-that-every-ci-run-skips). The [integrity job](#integrity) describes the checks and how to refresh the inventory.
 16. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
 17. `verify:comments` (no new source comment text or additional copies of an existing comment in a file, and `tooling/eslint-config/comment-baseline.json` matches the tree)
 18. `verify:ui-suppressions` (the shadcn allowance for each file and rule cannot grow)
@@ -958,15 +958,22 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
 
 ### `instant-nav`
 
-- _What it does:_ Builds donor in production mode with the Next.js testing API exposed (`VERCEL_ENV=preview`, `EXPOSE_TESTING_API=1`), starts it on port 3006 and runs the `instant()` navigation guards in `tests/e2e/instant-navigation.spec.ts` with `--retries=0`. See `instant-nav.rig.md`. On its own scope decision (below) it then runs `bun run test:e2e:staff-idle-limit:production`: it builds Mission Control in production mode against the Supabase stub (no testing API) and runs the staff idle limit spec, `tests/e2e/staff-idle-limit.spec.ts`, with `--retries=0` and its own 20-minute cap. The job's cap is 35 minutes.
+- _What it does:_ Builds donor in production mode with the Next.js testing API exposed (`VERCEL_ENV=preview`, `EXPOSE_TESTING_API=1`), starts it on port 3006 and runs the `instant()` navigation guards in `tests/e2e/instant-navigation.spec.ts` with `--retries=0`. See `instant-nav.rig.md`. On its own scope decision (below) it then runs `bun run test:e2e:staff-idle-limit:production`: it builds Mission Control in production mode against the Supabase stub (no testing API) and runs the staff idle limit spec, `tests/e2e/staff-idle-limit.spec.ts`, then on the same build Mission Control's tenant-address spec, `tests/e2e/admin-tenant-address.spec.ts`, with `--retries=0` and one 20-minute cap. That second spec proves, among other things, that a link prefetched before a person's access is revoked shows no row of that organization. The job's cap is 35 minutes.
 - _When it runs:_ Production PRs and pushes, manual dispatch, and same-repository PRs into `develop`. On `develop` PRs a first step, `node scripts/verify/instant-navigation-scope.mjs`, makes two decisions from the change set and logs the reason for each. `run=` says whether the change can affect donor or the guards (donor, shared packages, tooling, vendored packages, root scripts, `tests/e2e/**`, Playwright configuration, root manifests, lockfile, Turbo and TypeScript configuration, or this workflow); if not, the donor build, server and guards are skipped. `idle=` says whether it can affect the staff idle limit spec (Mission Control, any app's `proxy.ts`, and the same shared inputs except the donor app; `packages/**` covers the reporter and its request reader in `packages/ui`, `packages/database/session-activity.ts`, `packages/auth/**` and `packages/api/src/auth/**`); if not, that step is skipped. The shared setup (canvas prebuild, Bun, dependencies, Chromium) is skipped only when both say no. So a PR that changes only a Mission Control screen builds Mission Control and runs the spec without the donor build and guards, and one that changes only a donor screen runs the guards without the spec. An unknown change set runs both. That step runs only on `develop` PRs, so production PRs and pushes and dispatch never depend on it. Only a `develop` PR for which it wrote exactly `run=false` or `idle=false` skips that half; when it wrote nothing both run, and when it fails the job fails.
 - _Branch behavior:_ On `develop` it is a visible, non-required check: no gate needs it and it has no `continue-on-error`, so a failure shows red without blocking a merge. On `production`, `e2e-gate` requires it to succeed.
 - _Debug locally:_ Follow `instant-nav.rig.md`; `next dev` cannot produce a valid verdict for these guards.
 
+### `tenant-address-production`
+
+- _What it does:_ Applies the SQL and Payload migrations to a fresh Postgres container, then runs `bun run test:e2e:tenant-address:production`: it builds Mission Control and the missionary app in production mode against the Supabase stub, and runs their tenant-address specs and the one Web Studio case that needs the stub's session refresh, with `--retries=0`.
+- _Why it matters:_ The production blocks of these specs skip on the development servers of `test-e2e`. `instant-nav` runs most of Mission Control's block; the missionary block, the `instant()` case and the two Web Studio cases run only here.
+- _Branch behavior:_ Runs on production PRs and pushes and on manual dispatch, about six minutes. It compiles two apps, so it never runs on a `develop` PR or push or in the merge queue. No gate needs it and it has no `continue-on-error`, so a failure shows red and blocks nothing.
+- _Debug locally:_ See [the tenant-address specs on production builds](ai/rules/testing.md#the-tenant-address-specs-on-production-builds). On failure the job uploads `test-results/` (traces, screenshots, video) for 7 days.
+
 ### Service container images
 
-- Fourteen jobs run one `postgres` service each: the six database jobs, `smoke`, `test-e2e-smoke`
-  and `test-e2e` here, `affected-database` (`ci.yml`), `api-contract` (`api-contract.yml`), `local-supabase`
+- Fifteen jobs run one `postgres` service each: the six database jobs, `smoke`, `test-e2e-smoke`,
+  `test-e2e` and `tenant-address-production` here, `affected-database` (`ci.yml`), `api-contract` (`api-contract.yml`), `local-supabase`
   (`local-supabase.yml`), `preview-database` (`qa-smoke-preview-deploy.yml`)
   and `release-database` (`release.yml`). Each pulls
   `ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24`,
@@ -992,10 +999,10 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   `tests/unit/workflows/ci-image-pulls.test.ts` fails if that order or the
   logout changes, or if `stack.mjs` pulls.
 - _Fork pull requests:_ a job's services start before its first step. Nine of
-  the fourteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
+  the fifteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
   `local-supabase` and `api-contract`. Each pulls its service image and then
-  fails at its first step, "Reject fork pull requests". `affected-database`, `test-e2e-smoke` and
-  `test-e2e` skip forks in their job condition; `preview-database` needs the
+  fails at its first step, "Reject fork pull requests". `affected-database`, `test-e2e-smoke`,
+  `test-e2e` and `tenant-address-production` skip forks in their job condition; `preview-database` needs the
   preview `deploy` job, which skips a fork's pull request; `release-database`
   never runs on a pull request. GitHub turns every write permission of a
   fork's run into read, so such a run can at most read these two packages and
@@ -1010,7 +1017,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   workflow, or an image of `stack.mjs`, names a digest that
   `.github/ci-images.json` does not list, or names the public registry again.
 - _Bump:_ add the new digest to `.github/ci-images.json`, merge, and dispatch
-  the mirror (§ Mirror CI images workflow); then update the fourteen `image:`
+  the mirror (§ Mirror CI images workflow); then update the fifteen `image:`
   lines and `POSTGRES_IMAGE` (or `POSTGREST_IMAGE`) in `stack.mjs` together.
 - _Local runs:_ `bun run test:api-contract:up` does not pull. Run
   `docker pull` for the two mirrored images first, after `docker login ghcr.io`
@@ -1181,7 +1188,7 @@ The mail specs are divided by measured minutes, not by count. Give a new spec to
   even if a preceding suite fails, unless the job is cancelled. Missing stack values fail the proof.
 - Each job first reserves ports 54320-54329, where the stack listens. Without that, Linux can give one of them to an outgoing download, and the stack cannot start while that connection is open or lingers after it closes. The runner's own connections are older than the job and can hold one of these ports too, so the step then closes any active connection on them; the runner opens another.
 - Each job uses the repository's pinned Supabase CLI and the same three-attempt stack start. The first job compares the seeded stack with plain Postgres before any suite writes. The mail jobs install Chromium and pass their file lists to `bun run test:e2e:auth-mail`.
-- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The operator MFA suite retains its own launcher.
+- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The run also fails when a file reports no passing test, or when the stack skipped a test whose title has neither `(fails, never skips)` nor `@manual`. A `*.realstack.acceptance.test.ts` file runs only when its `local-stack.json` names it. It must pass like the others, but the check on skipped titles leaves it out, because its other tests run in the database jobs. The operator MFA suite retains its own launcher.
 - _Auth-mail case limit:_ Each case gets four minutes and one attempt. Across 20 green Local Supabase Stack runs sampled on 2 December 2026, including seven with #2927 merged, the longest passing case took about 108 seconds (Playwright displayed 1.8 minutes). Twice that duration rounds up to four minutes. The job summary names each failed case and gives the command to rerun it against a running local Supabase stack. If a healthy case times out twice in a week, use the new timings to raise the limit.
 - After setup, proofs run when the stack and PostgreSQL client succeeded and the job is still active. Browser journeys also require a successful Chromium install. The suite runner uses one Vitest worker and continues after a failed invocation, then returns failure if any suite failed. Each job keeps its failure logs and uploads its own artifact.
 - _Run it locally:_ `tests/e2e/README.md`, "Auth email round trips".

@@ -27,7 +27,15 @@ const DIGEST =
   "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
 
 const IMAGE = `ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@${DIGEST}`;
-const SERVICE_JOBS = [...MIGRATION_JOBS, "smoke", "test-e2e-smoke", "test-e2e"];
+
+const SERVICE_JOBS = [
+  ...MIGRATION_JOBS,
+  "smoke",
+  "test-e2e-smoke",
+  "test-e2e",
+  "tenant-address-production",
+];
+
 const RESULTS = ["success", "failure", "cancelled", "skipped"] as const;
 
 /** §1.2 own-condition wording; used only by the rootCauses self-check (#2234). */
