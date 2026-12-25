@@ -12,7 +12,8 @@
 --    20270111010000. Admission is still live on every request.
 --
 -- Before, one image read 970 buffers on a Site with 24 live pages and 72,000
--- with 2,000. Now it reads about 150 on either.
+-- with 2,000. Now it reads about 150 on either. An image that very many pages
+-- use still costs in proportion to its own uses, always less than before.
 --
 -- No row is written and nothing needs a backfill. The running release calls the
 -- same function with the same arguments and reads the same column.
