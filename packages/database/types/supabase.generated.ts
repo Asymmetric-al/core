@@ -23077,6 +23077,14 @@ export type Database = {
         Args: { p_limit: number | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_eve_model_policy_versions: {
+        Args: {
+          p_before_version: number | null;
+          p_limit: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_eve_notification_worker_context: {
         Args: { p_notification_id: string | null };
         Returns: Json;
