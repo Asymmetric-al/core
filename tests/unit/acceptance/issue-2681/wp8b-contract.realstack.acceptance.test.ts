@@ -23,6 +23,7 @@ import {
   checkMigrationOrder,
   listSourceMigrations,
 } from "../../../../scripts/release/migration-heads.mjs";
+import { LOCKED_READ_COLUMNS } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import { Replay } from "../issue-2674/privileges-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
 import {
@@ -691,7 +692,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual({ staged: null, kept: 1 });
       }));
 
-    it("never 4: a signed-in person reads exactly the manifest's columns of donations (fix round R9 T6); a column the manifest does not name is not readable", () =>
+    it("never 4: a signed-in person reads exactly the manifest's columns of donations, without the six locked ones (fix round R9 T6; AL-2671); a column the manifest does not name is not readable", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -707,8 +708,18 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows.map((r) => readText(readRow(r).name));
 
-        expect([...readable].sort()).toEqual([...columns].sort());
+        const locked = new Set(
+          LOCKED_READ_COLUMNS.filter((c) => c.startsWith("donations.")).map(
+            (c) => c.slice("donations.".length),
+          ),
+        );
+
+        expect(columns).toEqual(expect.arrayContaining([...locked]));
+        expect([...readable].sort()).toEqual(
+          columns.filter((c) => !locked.has(c)).sort(),
+        );
         expect(columns).toHaveLength(40);
+        expect(locked.size).toBe(6);
 
         for (const column of columns) {
           expect(
@@ -721,7 +732,7 @@ describe.skipIf(!ADMIN_URL)(
               ).rows[0],
             ).may,
             column,
-          ).toBe(true);
+          ).toBe(!locked.has(column));
         }
 
         expect(

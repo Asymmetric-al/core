@@ -16,8 +16,6 @@ const MONEY_STAFF = [
   "operatorWithSecondFactor",
 ] as const;
 
-const DONOR_AND_STAFF = [...STAFF, "donor"] as const;
-
 type Readers = readonly CallerName[];
 
 const id = (key: FixtureId) => `'${fixtureIds[key]}'`;
@@ -41,8 +39,8 @@ export const TABLE_READERS = {
   donations: STAFF,
   donor_activities: STAFF,
   donor_avatar_uploads: STAFF,
-  donor_pledges: [...STAFF, "worker"],
-  donors: DONOR_AND_STAFF,
+  donor_pledges: STAFF,
+  donors: STAFF,
   email_send_logs: STAFF,
   eve_replay_artifacts: ["operatorWithSecondFactor"],
   funds: STAFF,
@@ -285,7 +283,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read(
     "crm_relationships_page",
     `${organization}, null, null, 'name', false, 0, 50, now()`,
-    DONOR_AND_STAFF,
+    STAFF,
   ),
   read("donor_annual_activity", "extract(year from current_date)::int", [
     "donor",

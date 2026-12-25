@@ -491,7 +491,7 @@ describe.skipIf(!ADMIN_URL)(
                 "x-asym-assignment": donorMembership,
               },
             },
-            `select id from public.donors where id = '${readRowId(linkedDonor.rows[0])}'`,
+            "select id from public.donor_own_record()",
           );
 
           expect(own.code, own.message).toBeNull();
