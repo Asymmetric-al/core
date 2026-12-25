@@ -3,10 +3,20 @@ import { z } from "zod";
 import { provesRollback } from "../../shared/command-outcome";
 import { accountingBlockSchema } from "./answer";
 import { booksStaleRow } from "./books-rows";
-import { setupNotStartedRow } from "./policy-rows";
+import {
+  policyConfirmedRow,
+  policyRefusedRow,
+  policyStaleRow,
+  setupNotStartedRow,
+} from "./policy-rows";
 
 import type { Json } from "@asym/database/types";
-import type { AccountingBlock, PolicyBlock } from "./answer";
+import type {
+  AccountingBlock,
+  PolicyBlock,
+  PolicyConfirmed,
+  PolicyRefusal,
+} from "./answer";
 
 export type NotFound = { readonly outcome: "not_permitted_or_not_found" };
 
@@ -172,4 +182,48 @@ export function commandOf<Command>(
         command: command.data,
       } as const)
     : ({ outcome: "invalid" } as const);
+}
+
+export type ConfirmPolicyResult =
+  | PolicyConfirmed
+  | { readonly outcome: "stale"; readonly currentVersion: number }
+  | SemanticConflict
+  | { readonly outcome: "invalid"; readonly reason?: PolicyRefusal }
+  | PolicyBlocked
+  | NotFound
+  | Unavailable
+  | Unconfirmed;
+
+export function confirmationOf(data: Json): ConfirmPolicyResult {
+  const refusal = refusalOf(data);
+
+  if (refusal) {
+    return refusal;
+  }
+
+  if (setupNotStartedRow.safeParse(data).success) {
+    return SETUP_NOT_STARTED;
+  }
+
+  if (semanticConflictRow.safeParse(data).success) {
+    return { outcome: "semantic_conflict" };
+  }
+
+  const stale = policyStaleRow.safeParse(data);
+
+  if (stale.success) {
+    return { outcome: "stale", currentVersion: stale.data.version };
+  }
+
+  const refused = policyRefusedRow.safeParse(data);
+
+  if (refused.success) {
+    return { outcome: "invalid", reason: refused.data.reason };
+  }
+
+  const confirmed = policyConfirmedRow.safeParse(data);
+
+  return confirmed.success
+    ? confirmed.data
+    : { outcome: "unconfirmed", cause: confirmed.error };
 }

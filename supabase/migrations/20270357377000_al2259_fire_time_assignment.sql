@@ -18,6 +18,9 @@
 --    import, for the capability of confirm_data_import. read_import_job, read_import_chunk
 --    and record_import_outcomes each had their own copy of its other checks. A paused
 --    import stays paused when the person gets the right back: a person decides to go on.
+--    record_import_outcomes still records the people who were already added, in the
+--    transaction that stores the pause, and no refused row. If they complete the import,
+--    it is finished and not paused. The two reads give nothing without the proof.
 -- 5. Replaced with the same signature, owner and grants: the trigger function of the
 --    table, hold_import_plan, request_data_import_plan, confirm_data_import and the three
 --    entries of point 4.
@@ -907,14 +910,19 @@ DECLARE
   v_outcome text;
   v_added integer;
   v_not_added integer;
+  v_lost boolean;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
   v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
 
-  IF v_held.outcome <> 'held' THEN
+  IF v_held.outcome NOT IN ('held', 'authority_lost') THEN
     RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
+
+  -- A person who was added exists, so that is recorded also without the right. A refused
+  -- row then stays undecided: whoever resumes gets it decided again under their own right.
+  v_lost := v_held.outcome = 'authority_lost';
 
   v_import := v_held.import;
   v_lease := v_held.lease;
@@ -957,6 +965,7 @@ BEGIN
            g.row_number, g.outcome, g.reason_code, g.added_record_id, 'run_evidence'
       FROM pg_catalog.jsonb_to_recordset(p_outcomes)
              AS g (row_number integer, outcome text, reason_code text, added_record_id uuid)
+     WHERE NOT v_lost OR g.outcome = 'added'
     ON CONFLICT (tenant_id, environment, import_id, row_number) DO NOTHING
     RETURNING outcome
   LOOP
@@ -981,12 +990,17 @@ BEGIN
                          ELSE 'needs_attention' END,
            finished_at = CASE WHEN v_added + v_not_added < i.new_count THEN NULL
                               ELSE pg_catalog.clock_timestamp() END,
+           importing_stopped = CASE WHEN v_added + v_not_added < i.new_count THEN i.importing_stopped END,
            revision = i.revision + 1,
            updated_at = pg_catalog.clock_timestamp()
      WHERE i.tenant_id = v_import.tenant_id
        AND i.environment = v_import.environment
        AND i.id = v_import.id
     RETURNING i.* INTO v_import;
+  END IF;
+
+  IF v_lost AND v_import.status = 'importing' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'authority_lost');
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(

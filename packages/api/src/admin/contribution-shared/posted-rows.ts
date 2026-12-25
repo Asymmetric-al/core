@@ -36,6 +36,7 @@ export interface StaffPostedContributionRow {
   correctionState: SharedContributionCorrectionState;
   lineCount: number;
   lines: LineBasedGiftLine[];
+  correctionCents: number;
 }
 
 const MAX_POSTED_CONTRIBUTION_ROW_BATCH = 100;
@@ -49,6 +50,8 @@ const booleanSchema = z.boolean();
 const positiveSafeIntegerSchema = z
   .number()
   .refine((value) => Number.isSafeInteger(value) && value > 0);
+
+const signedCentsSchema = z.int();
 
 const nonNegativeCentsSchema = z.union([
   z.number().refine((value) => Number.isSafeInteger(value) && value >= 0),
@@ -75,6 +78,7 @@ const rawPostedContributionLineSchema = z.object({
   worker_public_name: jsonValueSchema.optional(),
   is_fee_cover: jsonValueSchema.optional(),
   amount: jsonValueSchema.optional(),
+  correction_cents: jsonValueSchema.optional(),
 });
 
 function parseNullableString(
@@ -111,6 +115,16 @@ function parseNonNegativeCents(value: Json | undefined): number {
   }
 
   throw new ApiHttpError(500, "Invalid posted contribution line amount.");
+}
+
+function parseCorrectionCents(value: Json | undefined): number {
+  const parsed = signedCentsSchema.safeParse(value ?? 0);
+
+  if (parsed.success) {
+    return parsed.data;
+  }
+
+  throw new ApiHttpError(500, "Invalid posted contribution line correction.");
 }
 
 export function parseStaffPostedContributionRows(
@@ -171,6 +185,7 @@ export function parseStaffPostedContributionRows(
 
     const seenLineNumbers = new Set<number>();
     let feeCoverCount = 0;
+    let correctionCents = 0;
     const lines: LineBasedGiftLine[] = [];
 
     for (const rawLine of row.lines) {
@@ -192,6 +207,7 @@ export function parseStaffPostedContributionRows(
       }
 
       seenLineNumbers.add(lineNumber);
+      correctionCents += parseCorrectionCents(line.correction_cents);
 
       const parsedFeeCover = booleanSchema.safeParse(line.is_fee_cover);
 
@@ -234,6 +250,7 @@ export function parseStaffPostedContributionRows(
       correctionState,
       lineCount,
       lines,
+      correctionCents,
     });
   }
 

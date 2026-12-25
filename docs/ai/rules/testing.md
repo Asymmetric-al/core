@@ -14,7 +14,8 @@ Use this when adding tests, modifying critical flows, or verifying changes.
 - **Unit-test skill:** Use `docs/ai/skills/vitest/SKILL.md` for Core-specific
   Vitest 5 test placement, filtering, mocking, environments, isolation, and
   measured coverage scope. Required CI runs `bun run test:unit` for the full gate; do not use
-  `bun test`, which selects Bun's test runner. Without test filters,
+  `bun test`, which selects Bun's test runner without the unit network guard
+  (`bunfig.toml` refuses it in the repository root). Without test filters,
   `test:unit` leaves `tests/unit/acceptance/` to `bun run test:acceptance` (CI
   runs it once, in the `acceptance-tests` job). With filters
   (`bun run test:unit <filter>`) Vitest's own filter matching decides which

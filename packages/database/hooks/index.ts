@@ -142,6 +142,7 @@ export {
   useMissionControlNeedsAttention,
   type MissionControlNeedsAttentionGroup,
   type MissionControlAttentionDestination,
+  type MissionControlFollowUpAnswer,
   type MissionControlNeedsAttentionItem,
 } from "./mission-control-tasks";
 

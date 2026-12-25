@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { POST as START } from "../../../../../packages/api/src/admin/accounting";
+import { POST as CONFIRM_CORRECTIONS } from "../../../../../packages/api/src/admin/accounting/corrections";
 import { POST as CONFIRM } from "../../../../../packages/api/src/admin/accounting/policy";
 import { POST as RELEASE } from "../../../../../packages/api/src/admin/accounting/releases";
 import { staffRequests, staffRpc } from "../admin/staff-requests";
@@ -39,6 +40,18 @@ const WRITES = [
     "start_accounting_setup",
   ],
   ["the rules for gifts", CONFIRM, CONFIRMED, "confirm_accounting_policy"],
+  [
+    "the rules for corrections",
+    CONFIRM_CORRECTIONS,
+    {
+      ...CONFIRMED,
+      choices: {
+        hardClosedMonth: "first_open_month",
+        beforeOpening: "accountant_decides",
+      },
+    },
+    "confirm_accounting_policy",
+  ],
 ] as const;
 
 describe("AL-3702: what a write that failed in the database says", () => {

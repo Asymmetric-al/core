@@ -261,6 +261,13 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
     added_record_id: randomUUID(),
   });
 
+  const refused = (row: number): JsonObject => ({
+    row_number: row,
+    outcome: "not_added",
+    reason_code: "person_exists",
+    added_record_id: null,
+  });
+
   const plannedRow = (row: number): JsonObject => ({
     row_number: row,
     planned: "new",
@@ -314,7 +321,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       ["read_import_chunk", (token) => ({ p_fencing_token: token })],
       [
         "record_import_outcomes",
-        (token) => ({ p_fencing_token: token, p_outcomes: [added(2)] }),
+        (token) => ({ p_fencing_token: token, p_outcomes: [refused(2)] }),
       ],
     ];
 
@@ -475,7 +482,10 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
 
   const END = "update authz.memberships set is_active = false where id = $1";
 
-  const readyToWrite = async (kind: "a check" | "an import") => {
+  const readyToWrite = async (
+    kind: "a check" | "an import",
+    outcomes: readonly JsonObject[] = [added(2)],
+  ) => {
     if (kind === "an import") {
       const { world, id } = await importing(3);
       const request = await requestOf(id, "import");
@@ -492,7 +502,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
         world,
         id,
         name: "record_import_outcomes",
-        args: recordArgs(request, token, [added(2)]),
+        args: recordArgs(request, token, outcomes),
         reason: "importing_stopped",
       };
     }
@@ -526,7 +536,10 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
   it.each(["an import", "a check"] as const)(
     "waits for an ending under way between the read and the write of %s, then writes nothing",
     async (kind) => {
-      const { world, id, name, args, reason } = await readyToWrite(kind);
+      const { world, id, name, args, reason } = await readyToWrite(kind, [
+        refused(2),
+      ]);
+
       const kept = await world.recorded();
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
@@ -550,6 +563,78 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       }
     },
   );
+
+  it("stores a person who was added, and the pause with it, when an ending was under way", async () => {
+    const { world, id, name, args } = await readyToWrite("an import", [
+      added(2),
+      refused(3),
+    ]);
+
+    const holder = new pg.Client({ connectionString: ADMIN_URL });
+    await holder.connect();
+
+    try {
+      const waits = await isWaiting(other);
+      await holder.query("begin");
+      await holder.query(END, [world.staffOf(world.A).assignment]);
+      const writing = asService(other, name, args);
+      await waits();
+      await holder.query("commit");
+
+      await expect(writing).resolves.toEqual(LOST);
+      await expect(world.outcomes(id)).resolves.toMatchObject([
+        { row_number: 2, outcome: "added" },
+      ]);
+      await expect(storedImport(id)).resolves.toMatchObject({
+        status: "importing",
+        written_count: 1,
+        not_written_count: 0,
+        importing_stopped: "authority_lost",
+      });
+    } finally {
+      await holder.end();
+    }
+  });
+
+  it("clears the pause when the people of a paused import complete it", async () => {
+    const { world, id, name, args } = await readyToWrite("an import", [
+      added(2),
+      added(3),
+      added(4),
+    ]);
+
+    await world.endAssignment(world.A);
+    await expect(
+      asService(db, "read_import_job", {
+        p_dispatch_request_id: await requestOf(id, "import"),
+      }),
+    ).resolves.toEqual(LOST);
+    await expect(storedImport(id)).resolves.toMatchObject({
+      importing_stopped: "authority_lost",
+    });
+
+    await expect(asService(db, name, args)).resolves.toMatchObject({
+      data: { outcome: "recorded", status: "done" },
+    });
+    await expect(storedImport(id)).resolves.toMatchObject({
+      status: "done",
+      written_count: 3,
+      importing_stopped: null,
+    });
+  });
+
+  it("refuses a row of another part also when the assignment ended", async () => {
+    const { world, id, name, args } = await readyToWrite("an import", [
+      added(2),
+      added(9),
+    ]);
+
+    await world.endAssignment(world.A);
+    await expect(asService(db, name, args)).resolves.toMatchObject({
+      code: "22023",
+    });
+    await expect(world.outcomes(id)).resolves.toEqual([]);
+  });
 
   it.each(["an import", "a check"] as const)(
     "makes an ending wait until the write of %s under way is stored",

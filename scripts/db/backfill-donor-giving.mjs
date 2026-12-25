@@ -304,15 +304,23 @@ const COUNTS = [
   "mismatched",
 ];
 
+const GIVING_ONLY = "giving_only";
+
 export function checkStatement({ tenantId, checkTimeout }) {
   return `BEGIN ISOLATION LEVEL READ COMMITTED;
 SET LOCAL statement_timeout = '${checkTimeout}ms';
 DO $check$
 DECLARE
   r record;
+  v_state text := 'ok';
 BEGIN
-  SELECT * INTO STRICT r FROM private.record_crm_donor_giving('${tenantId}'::uuid);
-  PERFORM pg_catalog.set_config('asym.backfill_check', pg_catalog.concat_ws(' ', 'ok', r.complete,
+  IF pg_catalog.to_regprocedure('private.record_crm_donor_giving(uuid)') IS NULL THEN
+    v_state := '${GIVING_ONLY}';
+    SELECT * INTO STRICT r FROM private.check_donor_giving_coverage('${tenantId}'::uuid);
+  ELSE
+    SELECT * INTO STRICT r FROM private.record_crm_donor_giving('${tenantId}'::uuid);
+  END IF;
+  PERFORM pg_catalog.set_config('asym.backfill_check', pg_catalog.concat_ws(' ', v_state, r.complete,
     r.expected_keys, r.stored_keys, r.missing_keys, r.extra_keys, r.unready_keys, r.mismatched_keys), true);
 EXCEPTION
   WHEN query_canceled THEN
@@ -576,7 +584,7 @@ export async function backfill(options, { run, log, sleep, stopRequested }) {
     }
 
     if (
-      state !== "ok" ||
+      (state !== "ok" && state !== GIVING_ONLY) ||
       counts.length !== COUNTS.length ||
       counts.some((c) => !/^\d+$/.test(c))
     ) {
@@ -593,6 +601,12 @@ export async function backfill(options, { run, log, sleep, stopRequested }) {
     log(
       `organization ${tenantId}: complete=${done} ${COUNTS.map((name, i) => `${name}=${counts[i]}`).join(" ")}`,
     );
+
+    if (state === GIVING_ONLY) {
+      log(
+        `organization ${tenantId}: the CRM list's own rows were not checked: this database has no private.record_crm_donor_giving (20270276230000 is not applied).`,
+      );
+    }
 
     if (!done) {
       allComplete = false;

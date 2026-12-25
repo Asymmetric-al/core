@@ -10,6 +10,7 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { onTestFinished, afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -183,6 +184,26 @@ describe("staff posted contribution rows", () => {
     expect([...result.postedDonationIds]).toEqual(["gift", "second"]);
   });
 
+  it("FR-144: adds up the corrections of a gift's lines, and takes a database that does not send them as uncorrected", async () => {
+    const { load } = page([
+      second,
+      {
+        ...projection,
+        line_count: 2,
+        lines: [
+          { ...line, correction_cents: -2500 },
+          { ...line, line_number: 2, correction_cents: 300 },
+        ],
+      },
+    ]);
+
+    const { correctionCentsByDonationId } = await load();
+    expect([...correctionCentsByDonationId]).toEqual([
+      ["second", 0],
+      ["gift", -2200],
+    ]);
+  });
+
   it("propagates pending posted correction status and split lines with a single fee line", async () => {
     const splitProjection = {
       donation_id: "gift",
@@ -263,6 +284,10 @@ describe("staff posted contribution rows", () => {
       "invalid amount",
       [second, { ...projection, lines: [{ ...line, amount: null }] }],
     ],
+    [
+      "invalid correction",
+      [second, { ...projection, lines: [{ ...line, correction_cents: "x" }] }],
+    ],
   ])("refuses stale intake on %s", async (_, data) => {
     await expect(page(data).load()).rejects.toMatchObject({ status: 500 });
   });
@@ -308,7 +333,9 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
     });
   });
 
-  function makeSessionClient() {
+  const NET_LINE: JsonObject = { amount: 6500 };
+
+  function makeSessionClient(money = NET_LINE) {
     const tables = {
       donations: [
         {
@@ -428,7 +455,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
                   missionary_id: null,
                   worker_public_name: null,
                   is_fee_cover: false,
-                  amount: 6500,
+                  ...money,
                 },
               ],
             },
@@ -457,8 +484,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uses the caller-scoped staff_posted_contribution_rows RPC on the same session client that reads the list (AL-2681 P1-7)", async () => {
-    const { sessionRpc } = makeSessionClient();
+  function selectFinance() {
     staff.select({
       tenantId,
       userId,
@@ -471,12 +497,39 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
       revision: "2026-11-19T00:00:00Z",
     });
     vi.stubEnv("E2E_AUTH_BYPASS", "false");
+  }
 
-    const response = await contributionsGET(
-      new NextRequest("http://localhost:3030/api/admin/contributions", {
-        headers: staff.headers(),
-      }),
-    );
+  function listRequest() {
+    return new NextRequest("http://localhost:3030/api/admin/contributions", {
+      headers: staff.headers(),
+    });
+  }
+
+  it("FR-144: lists a gift that was lowered and then refunded in full as refunded", async () => {
+    makeSessionClient({ amount: 0, correction_cents: -6500 });
+    selectFinance();
+
+    const response = await contributionsGET(listRequest());
+
+    await expect(response.json()).resolves.toMatchObject({
+      rows: [
+        {
+          shared: {
+            amountCents: 0,
+            refundedAmountCents: 3500,
+            refundState: "refunded",
+            paymentStatus: "refunded",
+          },
+        },
+      ],
+    });
+  });
+
+  it("uses the caller-scoped staff_posted_contribution_rows RPC on the same session client that reads the list (AL-2681 P1-7)", async () => {
+    const { sessionRpc } = makeSessionClient();
+    selectFinance();
+
+    const response = await contributionsGET(listRequest());
 
     expect(scopedClient).toHaveBeenCalledOnce();
     expect(response.status).toBe(200);

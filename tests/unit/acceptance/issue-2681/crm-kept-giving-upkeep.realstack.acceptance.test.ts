@@ -3,10 +3,12 @@ import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import { GIVING_SORTS, crmKeptGivingKit } from "./crm-kept-giving-kit";
 import { KEPT_GIVING } from "./crm-kept-giving-layer";
 import { crmListClient } from "./crm-list-client";
+import { main } from "../../../../scripts/db/backfill-donor-giving.mjs";
 import { readInteger, readRow, readText } from "./postgres-result";
 import {
   ADMIN_URL,
@@ -418,6 +420,77 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query(KEPT_GIVING.up);
         await expect(catalog()).resolves.toEqual(applied);
+      }));
+
+    it("FR-141: after its Down the backfill script still rebuilds and checks an organization's giving, finds a wrong row, and says the CRM list's rows were not checked (red on develop: every check ended 'not verified' with SQLSTATE 42883)", () =>
+      inTx(db, async () => {
+        const { A, ids } = await people();
+        const books = await usd(A);
+        await post(A, books, ids.sameDate, "2026-03-05", [{ amount: 40 }]);
+
+        const runScript = async (...extra: string[]) => {
+          const lines: string[] = [];
+
+          const status = await main(
+            ["--tenant-id", A.tenant, ...extra],
+            { NODE_ENV: "test" },
+            {
+              run: async (sql: string) => {
+                await role(db, null);
+
+                const results: unknown = await db.query(
+                  sql
+                    .replace(/^BEGIN ISOLATION LEVEL READ COMMITTED;\n/, "")
+                    .replace(/\nCOMMIT;$/, ""),
+                );
+
+                const answer = z
+                  .array(z.object({ rows: z.array(z.unknown()) }))
+                  .parse(results)
+                  .at(-1);
+
+                return String(
+                  Object.values(readRow(requiredFixture(answer).rows[0]))[0],
+                );
+              },
+              log: (line: string) => lines.push(line),
+              error: (line: string) => lines.push(line),
+              sleep: async () => undefined,
+            },
+          );
+
+          return { status, lines };
+        };
+
+        const listNotChecked = `organization ${A.tenant}: the CRM list's own rows were not checked: this database has no private.record_crm_donor_giving (20270276230000 is not applied).`;
+
+        const applied = await runScript();
+        expect(applied.status, applied.lines.join("\n")).toBe(0);
+        expect(applied.lines).not.toContain(listNotChecked);
+
+        await role(db, null);
+        await db.query(KEPT_GIVING.down);
+
+        const rolledBack = await runScript();
+        expect(rolledBack.status, rolledBack.lines.join("\n")).toBe(0);
+        expect(rolledBack.lines).toContain(listNotChecked);
+        expect(rolledBack.lines.at(-1)).toBe("coverage: complete");
+
+        await role(db, null);
+
+        const damaged = await db.query(
+          "UPDATE private.donor_giving SET designated_cents = designated_cents + 1 WHERE tenant_id = $1 AND donor_id = $2",
+          [A.tenant, ids.sameDate],
+        );
+
+        expect(damaged.rowCount).toBeGreaterThan(0);
+
+        const wrong = await runScript("--verify-only");
+        expect(wrong.status, wrong.lines.join("\n")).toBe(1);
+        expect(wrong.lines[1]).toContain(" complete=false ");
+        expect(
+          wrong.lines[1]?.endsWith(` mismatched=${damaged.rowCount}`),
+        ).toBe(true);
       }));
 
     it("answers its recovery check false before the file and true after it, and stops a second run at its first table", () =>

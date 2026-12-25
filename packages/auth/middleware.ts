@@ -18,6 +18,7 @@ import type { NextRequest } from "next/server";
 
 import { reportAccessDiagnostic } from "./access-diagnostics";
 import { getBearerToken, getUserBearerToken } from "./bearer";
+import { confirmedSessionEnd } from "./confirmed-session-end";
 import { safeNextParam } from "./demo-login";
 import {
   assertSupabaseDatasourceAllowedForE2EBypass,
@@ -609,7 +610,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       ? sessionCookiePolicyForRequest(request)
       : null;
 
-    const endReason = gatePolicy && endedSessionReason(request, gatePolicy);
+    let endReason = gatePolicy && endedSessionReason(request, gatePolicy);
 
     const carriesSession =
       gatePolicy !== null &&
@@ -774,9 +775,26 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       name,
     );
 
-    let supabaseResponse = NextResponse.next({
-      request: { headers: requestHeaders },
-    });
+    const refreshHeaders = new Headers();
+
+    const forwarding = (
+      cookies: ReturnType<NextResponse["cookies"]["getAll"]>,
+    ) => {
+      const response = NextResponse.next({
+        request: { headers: requestHeaders },
+      });
+
+      cookies.forEach((cookie) => {
+        response.cookies.set(cookie);
+      });
+      refreshHeaders.forEach((value, headerName) => {
+        response.headers.set(headerName, value);
+      });
+
+      return response;
+    };
+
+    let supabaseResponse = forwarding([]);
 
     const opensStudioPage =
       !isStudioApi && request.headers.get("sec-fetch-dest") === "document";
@@ -784,7 +802,10 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     const refusedAsApi =
       isApi || isEve || (isWebStudioPath(pathname) && !opensStudioPage);
 
-    const refreshHeaders = new Headers();
+    const writesCookies =
+      !isApi ||
+      isCoreSessionHost(request.headers.get("host") ?? request.nextUrl.host);
+
     const policy = sessionCookiePolicyForRequest(request, { url });
 
     if (!policy) {
@@ -812,43 +833,55 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           endReason === "expired" &&
           cookiesToSet.every(({ options: { maxAge } }) => maxAge === 0);
 
-        const previousCookies = supabaseResponse.cookies.getAll();
-        supabaseResponse = NextResponse.next({
-          request: { headers: requestHeaders },
+        Object.entries(cacheHeaders).forEach(([headerName, value]) => {
+          refreshHeaders.set(headerName, value);
         });
-        previousCookies.forEach((cookie) => {
-          supabaseResponse.cookies.set(cookie);
-        });
+        supabaseResponse = forwarding(supabaseResponse.cookies.getAll());
         cookiesToSet.forEach(
           ({ name: cookieName, value, options: cookieOptions }) => {
-            if (
-              !leavesThemToThePage &&
-              (!isApi ||
-                isCoreSessionHost(
-                  request.headers.get("host") ?? request.nextUrl.host,
-                ))
-            ) {
+            if (!leavesThemToThePage && writesCookies) {
               supabaseResponse.cookies.set(cookieName, value, cookieOptions);
             }
           },
         );
-        Object.entries(cacheHeaders).forEach(([headerName, value]) => {
-          refreshHeaders.set(headerName, value);
-        });
-        refreshHeaders.forEach((value, headerName) => {
-          supabaseResponse.headers.set(headerName, value);
-        });
       },
     });
 
     const supabase = createServerClient<Database>(url, key, session.options);
 
+    const carried = request.cookies.getAll();
     const { user, error: userError } = await readSessionUser(supabase);
 
     await session.settle();
 
     if (!user && carriesSession && providerDidNotAnswer(userError)) {
       return sessionUnavailable();
+    }
+
+    const confirmedEnd =
+      !user && carriesSession && !endReason && writesCookies
+        ? await confirmedSessionEnd(userError, { pathname, policy, carried })
+        : null;
+
+    if (confirmedEnd) {
+      endReason = confirmedEnd.reason;
+
+      const leavesThemToThePage = refusedAsApi && endReason === "expired";
+
+      const clears = leavesThemToThePage
+        ? []
+        : supabaseResponse.cookies.getAll();
+
+      supabaseResponse = forwarding([
+        ...confirmedEnd.marker.map(
+          ({ name: cookieName, value, options: cookieOptions }) => ({
+            name: cookieName,
+            value,
+            ...cookieOptions,
+          }),
+        ),
+        ...clears,
+      ]);
     }
 
     if (user && carriesSession) {
@@ -878,18 +911,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
       if (limited.deadlines && !isApi && !isStudioApi && !isEve) {
         requestHeaders.set(STAFF_DEADLINES_HEADER, limited.deadlines);
-        const carried = supabaseResponse;
-        supabaseResponse = NextResponse.next({
-          request: { headers: requestHeaders },
-        });
-
-        for (const kept of carried.cookies.getAll()) {
-          supabaseResponse.cookies.set(kept);
-        }
-
-        refreshHeaders.forEach((value, headerName) => {
-          supabaseResponse.headers.set(headerName, value);
-        });
+        supabaseResponse = forwarding(supabaseResponse.cookies.getAll());
       }
     }
 

@@ -9,6 +9,8 @@ import {
   vi,
 } from "vitest";
 
+import { observeDocumentLoads } from "../apps/donor/donor-policy-navigation-fixture";
+
 declare const jsdom: {
   cookieJar: { setCookieSync: (cookie: string, url: string) => void };
 };
@@ -391,6 +393,138 @@ describe("client session sign-out", () => {
     );
   });
 });
+
+describe.each([
+  ["without a named destination", undefined, "/login?reason=signed_out"],
+  ["with a named destination", "/login?next=%2Fa", "/login?next=%2Fa"],
+])(
+  "a sign-out %s and the page's own watch of its session (AL-2671, FR-185)",
+  (_kind, redirectTo, destination) => {
+    async function signingOut() {
+      await setSignal("ada");
+      window.sessionStorage.clear();
+      vi.spyOn(console, "warn").mockReturnValue();
+      const { loadDocument, reload } = observeDocumentLoads();
+      const answer = deferred<{ ok: boolean }>();
+
+      const [{ signOutClientSession }, { requestDocumentReload }] =
+        await Promise.all([
+          import("../../../packages/auth/client-session"),
+          import("../../../packages/database/document-reload-claim"),
+        ]);
+
+      const signOut = (signOutOnServer: () => Promise<{ ok: boolean }>) =>
+        signOutClientSession({
+          notify: () => undefined,
+          redirectTo,
+          signOutOnServer,
+        });
+
+      const done = signOut(() => answer.promise);
+
+      return {
+        signOutAgain: () => signOut(async () => ({ ok: true })),
+        watchAsks: () => requestDocumentReload("refused"),
+        answered: async (ok: boolean) => {
+          answer.resolve({ ok });
+          await done;
+        },
+        opened: () => ({
+          loads: loadDocument.mock.calls.map(([href]) => href),
+          reloads: reload.mock.calls.length,
+        }),
+      };
+    }
+
+    const NOTHING = { loads: [], reloads: 0 };
+    const LEFT = { loads: [destination], reloads: 0 };
+    const RELOADED = { loads: [], reloads: 1 };
+
+    it("leaves once, and only after the server's answer, when the watch sees the end first", async () => {
+      const { watchAsks, answered, opened } = await signingOut();
+      await setSignal(null);
+      expect(watchAsks()).toBe(true);
+      expect(opened()).toEqual(NOTHING);
+
+      await answered(true);
+      expect(opened()).toEqual(LEFT);
+      expect(watchAsks()).toBe(true);
+      expect(opened()).toEqual(LEFT);
+    });
+
+    it("leaves once when the watch sees the end after the answer", async () => {
+      const { watchAsks, answered, opened } = await signingOut();
+      await setSignal(null);
+      await answered(true);
+      expect(watchAsks()).toBe(true);
+
+      expect(opened()).toEqual(LEFT);
+    });
+
+    it("reloads after a sign-out that failed, when the watch had seen the end", async () => {
+      const { watchAsks, answered, opened } = await signingOut();
+      await setSignal(null);
+      expect(watchAsks()).toBe(true);
+      await answered(false);
+
+      expect(opened()).toEqual(RELOADED);
+    });
+
+    it("stays after a sign-out that failed, and reloads once the watch sees the end", async () => {
+      const { watchAsks, answered, opened } = await signingOut();
+      await answered(false);
+      expect(opened()).toEqual(NOTHING);
+      await setSignal(null);
+      expect(watchAsks()).toBe(true);
+
+      expect(opened()).toEqual(RELOADED);
+    });
+
+    it("reloads at once, and does not leave, when another login has taken the session's place", async () => {
+      const { watchAsks, answered, opened } = await signingOut();
+      await setSignal("bea");
+      expect(watchAsks()).toBe(true);
+      expect(opened()).toEqual(RELOADED);
+      await answered(true);
+
+      expect(opened()).toEqual(RELOADED);
+    });
+
+    it("reloads when Back brings the page back after the sign-out", async () => {
+      const { watchAsks, answered, opened } = await signingOut();
+      await setSignal(null);
+      await answered(true);
+      window.dispatchEvent(
+        new PageTransitionEvent("pagehide", { persisted: true }),
+      );
+      expect(watchAsks()).toBe(true);
+
+      expect(opened()).toEqual({ loads: [destination], reloads: 1 });
+    });
+
+    it("leaves again when the person signs out again on a page that stayed", async () => {
+      const { signOutAgain, answered, opened } = await signingOut();
+      await setSignal(null);
+      await answered(true);
+      await signOutAgain();
+
+      expect(opened()).toEqual({
+        loads: [destination, destination],
+        reloads: 0,
+      });
+    });
+
+    it("reloads, and does not leave, when another login follows the end before the answer", async () => {
+      const { watchAsks, answered, opened } = await signingOut();
+      await setSignal(null);
+      expect(watchAsks()).toBe(true);
+      await setSignal("bea");
+      await answered(true);
+
+      expect(opened()).toEqual(RELOADED);
+    });
+  },
+);
 
 describe("AL-2671 N6 part 3f notes: a later subscription answered for another person retires the earlier person's records", () => {
   it("discards a late answer after a second subscription has applied the live login", async () => {

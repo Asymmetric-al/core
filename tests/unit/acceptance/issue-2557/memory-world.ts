@@ -580,7 +580,9 @@ export function memoryWorld(
       return { data: { outcome: "replaced" } };
     }
 
-    if (!mayImport(stored)) {
+    const isLost = !mayImport(stored);
+
+    if (isLost && name === "read_import_chunk") {
       return AUTHORITY_LOST;
     }
 
@@ -618,7 +620,10 @@ export function memoryWorld(
     }
 
     for (const outcome of held.p_outcomes) {
-      if (!outcomes.has(outcome.row_number)) {
+      if (
+        !outcomes.has(outcome.row_number) &&
+        (!isLost || outcome.outcome === "added")
+      ) {
         outcomes.set(outcome.row_number, outcome);
       }
     }
@@ -635,13 +640,20 @@ export function memoryWorld(
     const done =
       written === row.new_count && waiting === 0 ? "done" : "needs_attention";
 
+    const isFinished = outcomes.size === row.new_count;
+
     stored.row = {
-      ...row,
+      ...stored.row,
       revision: row.revision + 1,
       written_count: written,
       not_written_count: outcomes.size - written,
-      status: outcomes.size === row.new_count ? done : "importing",
+      status: isFinished ? done : "importing",
+      importing_stopped: isFinished ? null : stored.row.importing_stopped,
     };
+
+    if (isLost && !isFinished) {
+      return AUTHORITY_LOST;
+    }
 
     return {
       data: {

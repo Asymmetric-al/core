@@ -33,6 +33,7 @@ const personAnswer = z.discriminatedUnion("outcome", [
     outcome: z.literal("refused"),
     code: z.enum(PERSON_REFUSALS).catch("owner_refused"),
   }),
+  z.object({ outcome: z.literal("authority_lost") }),
 ]);
 
 const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
@@ -81,7 +82,7 @@ export function createPeopleImportJob({
     facts: ReturnType<typeof factsOf>,
     actingPerson: AccessSubject,
     { ordinal, effects }: ChunkRows[number],
-  ): Promise<RowOutcome> =>
+  ): Promise<RowOutcome | "authority_lost"> =>
     await runImportsStep(
       facts,
       async () => {
@@ -97,6 +98,10 @@ export function createPeopleImportJob({
             values: effects,
           }),
         );
+
+        if (answer.outcome === "authority_lost") {
+          return answer.outcome;
+        }
 
         return answer.outcome === "added"
           ? { row: ordinal, addedRecordId: answer.personId }
@@ -122,13 +127,19 @@ export function createPeopleImportJob({
           renewedAt = Date.now();
         }
 
-        outcomes.push(await addRow(facts, actingPerson, row));
+        const outcome = await addRow(facts, actingPerson, row);
+
+        if (outcome === "authority_lost") {
+          return { outcomes, isLost: true, failure: undefined };
+        }
+
+        outcomes.push(outcome);
       }
     } catch (error) {
-      return { outcomes, failure: { error } };
+      return { outcomes, isLost: false, failure: { error } };
     }
 
-    return { outcomes, failure: undefined };
+    return { outcomes, isLost: false, failure: undefined };
   };
 
   return {
@@ -186,26 +197,33 @@ export function createPeopleImportJob({
     processChunk: carrier.actingStep(async (work, actingPerson, records) => {
       const facts = factsOf(work, actingPerson);
 
+      const lost = {
+        stopped: "authority_lost" as const,
+        actorId: actingPerson.personId,
+      };
+
       const chunk = await usable(
         work,
         await runImportsStep(facts, records.readRows, telemetry),
       );
 
       if (chunk === "authority_lost") {
-        return { stopped: chunk, actorId: actingPerson.personId };
+        return lost;
       }
 
-      const { outcomes, failure } = await addRows(
+      const { outcomes, isLost, failure } = await addRows(
         work,
         actingPerson,
         chunk.rows,
       );
 
+      let isFinished = false;
+
       const added = outcomes.filter(
         (outcome) => "addedRecordId" in outcome,
       ).length;
 
-      if (outcomes.length > 0) {
+      if (outcomes.length > 0 || isLost) {
         const recorded = await usable(
           work,
           await runImportsStep(
@@ -216,8 +234,10 @@ export function createPeopleImportJob({
         );
 
         if (recorded === "authority_lost") {
-          return { stopped: recorded, actorId: actingPerson.personId };
+          return lost;
         }
+
+        isFinished = recorded.status !== "importing";
 
         reports.log("progress_recorded", {
           ...facts,
@@ -231,9 +251,13 @@ export function createPeopleImportJob({
         throw failure.error;
       }
 
+      if (isLost) {
+        return lost;
+      }
+
       return {
         result: { added, notAdded: outcomes.length - added },
-        hasNext: work.offset + work.chunkSize < chunk.row_count,
+        hasNext: !isFinished && work.offset + work.chunkSize < chunk.row_count,
       };
     }),
   };

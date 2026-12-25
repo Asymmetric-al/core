@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { globSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -41,13 +41,47 @@ function actionsOfEvent(event: string) {
     : [event];
 }
 
-function actionsOfFunction({ opts }: (typeof functions)[number]) {
-  return (opts.triggers ?? []).flatMap((trigger) =>
-    "event" in trigger && trigger.event !== undefined
-      ? actionsOfEvent(String(trigger.event))
-      : [opts.id],
-  );
+interface Served {
+  readonly opts: {
+    readonly id: string;
+    readonly triggers?: readonly {
+      readonly event?: unknown;
+      readonly cron?: string;
+    }[];
+  };
 }
+
+function actionsOfFunction({ opts: { id, triggers = [] } }: Served) {
+  return triggers.length === 0
+    ? [`${id} has no trigger`]
+    : triggers.flatMap((trigger) =>
+        trigger.event === undefined
+          ? [id]
+          : actionsOfEvent(String(trigger.event)),
+      );
+}
+
+interface Source {
+  readonly file: string;
+  readonly text: string;
+}
+
+const sourcesOf = (pattern: string): Source[] =>
+  globSync(pattern, {
+    exclude: (name) =>
+      /(?:^|\/)(?:node_modules|\.next|\.next-[^/]*|dist)$/.test(name),
+  })
+    .map((file) => file.replaceAll("\\", "/"))
+    .toSorted()
+    .map((file) => ({ file, text: readFileSync(file, "utf-8") }));
+
+const filesWith = (sources: readonly Source[], pattern: RegExp) =>
+  sources.flatMap(({ file, text }) => (pattern.test(text) ? [file] : []));
+
+const SERVES = /["'`]inngest\/[a-z-]+["'`]/;
+const HANDS_ON = /["'`][^"'`]*workflows\/serve["'`]/;
+const VERCEL_CRONS = /["']?crons["']?\s*:/;
+const DATABASE_CRON = /\bcron\s*\.\s*schedule|\bpg_cron\b/i;
 
 function namesNotListedOnce(
   list: readonly Pick<DeferredAction, "name">[],
@@ -99,6 +133,61 @@ describe("the list of deferred actions", () => {
         registered,
       ),
     ).toEqual([first?.name]);
+  });
+
+  it("does not let a served function without a trigger pass without a name", () => {
+    const [first] = functions;
+
+    expect(
+      namesNotListedOnce(DEFERRED_ACTIONS, [
+        ...registered,
+        ...actionsOfFunction({ opts: { id: "made-up", triggers: [] } }),
+      ]),
+    ).toEqual(["made-up has no trigger"]);
+    expect(actionsOfFunction({ opts: { id: "made-up" } })).toEqual([
+      "made-up has no trigger",
+    ]);
+    expect(first && actionsOfFunction(first)).toEqual([
+      events.WORKFLOW_SMOKE_EVENT,
+    ]);
+  });
+
+  it("has one place that serves workflow functions, and one route that hands it on", () => {
+    const sources = sourcesOf("{apps,packages}/**/*.{ts,tsx,mts,js,mjs}");
+
+    expect(filesWith(sources, SERVES)).toEqual([
+      "packages/api/src/workflows/serve.ts",
+    ]);
+    expect(filesWith(sources, HANDS_ON)).toEqual([
+      "apps/admin/app/api/inngest/route.ts",
+    ]);
+  }, 60_000);
+
+  it("starts no work from Vercel or from the database", () => {
+    const vercel = sourcesOf("{apps/*/,packages/*/,}vercel.*");
+
+    expect(vercel.map(({ file }) => file)).toEqual([
+      "apps/admin/vercel.json",
+      "apps/donor/vercel.json",
+      "apps/missionary/vercel.json",
+    ]);
+    expect(filesWith(vercel, VERCEL_CRONS)).toEqual([]);
+    expect(
+      filesWith(sourcesOf("supabase/migrations/*.sql"), DATABASE_CRON),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [SERVES, 'import { serve } from "inngest/node";'],
+    [SERVES, 'const { connect } = await import("inngest/connect");'],
+    [HANDS_ON, 'export { POST } from "@asym/api/workflows/serve";'],
+    [VERCEL_CRONS, '{ "crons": [{ "path": "/api/x" }] }'],
+    [DATABASE_CRON, "SELECT cron.schedule('x', '* * * * *', 'select 1');"],
+    [DATABASE_CRON, "CREATE EXTENSION pg_cron;"],
+  ])("notices %s in %s", (pattern, text) => {
+    expect(filesWith([{ file: "made-up", text }], pattern)).toEqual([
+      "made-up",
+    ]);
   });
 
   it("holds plain data only", () => {

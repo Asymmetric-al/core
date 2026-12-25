@@ -14,6 +14,7 @@ import type {
 import { staffRefusalError } from "../../identity/staff-refusal";
 import { ApiHttpError } from "../../shared/api-http-error";
 import { logApiError, toApiHttpError } from "../../shared/http-errors";
+import type { FollowUpAnswer } from "../mission-control-tasks/read-model";
 
 export const STAFF_COMMITMENT_LIMIT = 50;
 
@@ -31,7 +32,8 @@ type DatabaseError = { code?: string; message: string; hint?: string };
 type StaffCommand =
   | "staff_recurring_commitments"
   | "cancel_recurring_staff"
-  | "adopt_recurring_invoice_case";
+  | "adopt_recurring_invoice_case"
+  | "close_monthly_follow_up";
 
 export interface RecurringSession {
   rpc: <Name extends StaffCommand>(
@@ -218,6 +220,72 @@ export async function adoptInvoiceCase(
 
   if (!parsed.success || parsed.data.case_id !== caseId.toLowerCase()) {
     throw new ApiHttpError(500, "Failed to adopt the invoice.");
+  }
+
+  return parsed.data;
+}
+
+const FOLLOW_UP_REFUSALS = new Map([
+  [
+    "55000",
+    {
+      status: 409,
+      message:
+        "The payment provider can still charge this donor, so this can’t be recorded as not in place. Stop the charge with the payment provider first.",
+    },
+  ],
+  [
+    "40001",
+    {
+      status: 409,
+      message:
+        "This follow-up changed after you opened it, so nothing was recorded. Check it again before you answer.",
+    },
+  ],
+  ["P0002", { status: 404, message: "Follow-up not found." }],
+  [
+    "PGRST202",
+    {
+      status: 409,
+      message: "Follow-ups can’t be closed yet. Try again in a few minutes.",
+    },
+  ],
+]);
+
+const closedFollowUp = z.object({
+  outcome: z.enum(["settled", "dismissed", "already_closed"]),
+  item_id: z.uuid(),
+  task_id: z.uuid().nullable(),
+});
+
+export type ClosedFollowUp = z.infer<typeof closedFollowUp>;
+
+export async function closeMonthlyFollowUp(
+  session: RecurringSession,
+  tenantId: string,
+  itemId: string,
+  input: { lastSeenAt: string; outcome: FollowUpAnswer; reason: string },
+): Promise<ClosedFollowUp> {
+  const { data, error } = await session.rpc("close_monthly_follow_up", {
+    p_tenant: tenantId,
+    p_item: itemId,
+    p_last_seen_at: input.lastSeenAt,
+    p_outcome: input.outcome,
+    p_reason: input.reason,
+  });
+
+  if (error) {
+    const refusal = error.code ? FOLLOW_UP_REFUSALS.get(error.code) : undefined;
+
+    throw refusal
+      ? new ApiHttpError(refusal.status, refusal.message)
+      : recurringRefusal(error, "Failed to close the follow-up.");
+  }
+
+  const parsed = closedFollowUp.safeParse(data);
+
+  if (!parsed.success || parsed.data.item_id !== itemId.toLowerCase()) {
+    throw new ApiHttpError(500, "Failed to close the follow-up.");
   }
 
   return parsed.data;
