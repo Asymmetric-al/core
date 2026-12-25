@@ -77,6 +77,7 @@ describe("the large-table list", () => {
     "private.giving_month",
     "private.receipt_reissues",
     "public.payment_observations",
+    "private.listed_payment_invoices",
     "public.gift_receipt_files",
     "public.donation_intake_lines",
     "public.donation_intake_contacts",
