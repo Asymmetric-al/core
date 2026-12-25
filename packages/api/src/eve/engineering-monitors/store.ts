@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   EVE_ENGINEERING_FINDING_SEVERITIES,
   EVE_ENGINEERING_FINDING_STATUSES,
+  EVE_ENGINEERING_FINDINGS_VIEW_LIMIT,
   EVE_ENGINEERING_MONITOR_RUN_STATUSES,
   EVE_ENGINEERING_MONITOR_TYPES,
 } from "./types";
@@ -489,6 +490,7 @@ const adminConfigRowSchema = configRowSchema.extend({
 });
 
 export async function loadEveEngineeringMonitorAdminView(input: {
+  findingsOffset?: number;
   supabaseAdmin?: AdminSupabaseClient;
   sessionClient?: RequestSessionClient;
   tenantId: string;
@@ -499,7 +501,20 @@ export async function loadEveEngineeringMonitorAdminView(input: {
     throw new Error("Eve engineering monitor store client is unavailable.");
   }
 
-  const [configs, findings, runs] = await Promise.all([
+  const findingsOffset = input.findingsOffset ?? 0;
+
+  const findingsQuery = client
+    .from("eve_engineering_findings")
+    .select("*", { count: "exact" })
+    .eq("tenant_id", input.tenantId)
+    .order("last_observed_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(
+      findingsOffset,
+      findingsOffset + EVE_ENGINEERING_FINDINGS_VIEW_LIMIT - 1,
+    );
+
+  const [configs, findingsPage, runs] = await Promise.all([
     client
       .from("eve_engineering_monitor_configs")
       .select("*, last_run:eve_engineering_monitor_runs(status, finding_count)")
@@ -509,12 +524,7 @@ export async function loadEveEngineeringMonitorAdminView(input: {
       .order("started_at", { referencedTable: "last_run", ascending: false })
       .order("id", { referencedTable: "last_run", ascending: false })
       .limit(1, { referencedTable: "last_run" }),
-    client
-      .from("eve_engineering_findings")
-      .select("*")
-      .eq("tenant_id", input.tenantId)
-      .order("last_observed_at", { ascending: false })
-      .limit(50),
+    findingsQuery,
     client
       .from("eve_engineering_monitor_runs")
       .select(
@@ -524,6 +534,12 @@ export async function loadEveEngineeringMonitorAdminView(input: {
       .order("started_at", { ascending: false })
       .limit(50),
   ]);
+
+  const pastEnd = findingsOffset > 0 && findingsPage.error?.code === "PGRST103";
+
+  const findings = pastEnd
+    ? await findingsQuery.range(0, 0).limit(0)
+    : findingsPage;
 
   const error = configs.error ?? findings.error ?? runs.error;
 
@@ -546,6 +562,8 @@ export async function loadEveEngineeringMonitorAdminView(input: {
     findings: (findings.data ?? []).map((row) =>
       toFinding(findingRowSchema.parse(row)),
     ),
+    findingsOffset,
+    findingsTotal: z.number().int().nonnegative().parse(findings.count),
     recentRuns: z
       .array(
         runSummaryRowSchema.extend({
