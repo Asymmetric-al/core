@@ -1,4 +1,4 @@
--- Rollback of 20270357364340_al2671_r66_imported_gift_corrections.sql: puts
+-- Rollback of 20270357364342_al2671_r66_imported_gift_corrections.sql: puts
 -- the three changed functions back as they were before it.
 --
 -- Roll it back in either order with the application. Without "imported_rows"
