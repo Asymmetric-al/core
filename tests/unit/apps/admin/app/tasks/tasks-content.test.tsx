@@ -152,6 +152,11 @@ test("shows real follow-ups with gift and donor links and no sample board", () =
     screen.getByRole("link", { name: "Open donor" }).getAttribute("href"),
   ).toBe("/crm?donor=donor%2F1");
   expect(screen.getByText("Not linked to a gift or donor yet")).toBeTruthy();
+  expect(
+    screen.getByText(
+      /Close a monthly gift follow-up here once it is dealt with/,
+    ),
+  ).toBeTruthy();
   expect(screen.getByText(/when a record is linked/i)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "New task" })).toBeNull();
   expect(screen.queryByText("Sample tasks")).toBeNull();
@@ -282,7 +287,7 @@ test("sends a payment account follow-up to payment settings and names what the e
   expect(screen.getByText("Nothing needs follow-up")).toBeTruthy();
   expect(
     screen.getByText(
-      "Failed receipt resends, payment reviews, unconfirmed monthly gift requests and payment account problems appear here.",
+      "Failed receipt resends, payment reviews, monthly gift follow-ups and payment account problems appear here.",
     ),
   ).toBeTruthy();
 });
