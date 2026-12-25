@@ -2,11 +2,16 @@ import { sameSitePageOptions } from "./page-builders";
 import { siteField } from "./site-field";
 import { isNativeCollectionWebStudioEnabled } from "../../cms-ui/web-studio/feature-flags";
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
-import { blankAsNull, navigationItemsRule } from "../tenancy/navigation-rules";
+import {
+  blankAsNull,
+  incompleteLinkRefusals,
+  navigationItemsRule,
+} from "../tenancy/navigation-rules";
+import { refuse } from "../tenancy/refusal";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { JsonBodyValue } from "../../../lib/value-guards";
-import type { CollectionConfig } from "payload";
+import type { CollectionConfig, FieldHookArgs } from "payload";
 
 const navigationAdmin: NonNullable<CollectionConfig["admin"]> = {
   defaultColumns: ["label", "updatedAt"],
@@ -46,6 +51,19 @@ export const Navigation: CollectionConfig = tenantScoped(
         name: "items",
         type: "array",
         required: true,
+        hooks: {
+          beforeValidate: [
+            ({ req, value }: FieldHookArgs<object, JsonBodyValue>) => {
+              const refusals = incompleteLinkRefusals(value);
+
+              if (refusals.length > 0) {
+                refuse(req, "navigation", refusals);
+              }
+
+              return value;
+            },
+          ],
+        },
         fields: [
           {
             name: "label",
