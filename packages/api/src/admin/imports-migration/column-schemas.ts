@@ -40,11 +40,18 @@ export const givenRulesSchema = z.strictObject({
     .max(MOST_TOKENS)
     .optional(),
   override: z
-    .strictObject({ reason: z.string().trim().min(1).max(LONGEST_REASON) })
+    .union([
+      z.strictObject({ reason: z.string().trim().min(1).max(LONGEST_REASON) }),
+      z.strictObject({ kept: z.literal(true) }),
+    ])
     .optional(),
 });
 
 export type GivenRules = z.output<typeof givenRulesSchema>;
+
+export interface SentRules extends Omit<GivenRules, "override"> {
+  readonly override?: { readonly reason: string } | undefined;
+}
 
 const example = z.object({ cell: z.string(), reads: z.string() }).nullable();
 
@@ -54,6 +61,7 @@ export const findingsSchema: z.ZodType<ColumnFindings> = z.object({
   dates: z.object({
     readable: count,
     fits: z.partialRecord(z.enum(DATE_FORMATS), z.object({ count, example })),
+    differs: z.boolean(),
     differing: z.string().nullable(),
   }),
   ids: z.object({

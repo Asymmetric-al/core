@@ -48,38 +48,40 @@ const DOUBT = {
   nextStep: "Leave this column out unless you know it's something else.",
 };
 
+const datesWith = (
+  proposed: "day_first" | null,
+  differs: boolean,
+  choices: readonly (readonly [
+    "day_first" | "month_first" | "year_first",
+    string,
+    string | null,
+    string | null,
+    number,
+  ])[],
+): NonNullable<ImportColumnAnswer["dates"]> => ({
+  proposed,
+  readable: 4,
+  differs,
+  choices: choices.map(([format, label, cell, reads, unread]) => ({
+    format,
+    label,
+    cell,
+    reads,
+    unread,
+  })),
+});
+
 const DAY_OR_MONTH = field(1, "Birthday", "date", {
-  dates: {
-    proposed: null,
-    choices: [
-      {
-        format: "day_first",
-        label: "Day first",
-        cell: "03/04/2019",
-        reads: "3 April 2019",
-      },
-      {
-        format: "month_first",
-        label: "Month first",
-        cell: "03/04/2019",
-        reads: "4 March 2019",
-      },
-    ],
-  },
+  dates: datesWith(null, true, [
+    ["day_first", "Day first", "03/04/2019", "3 April 2019", 0],
+    ["month_first", "Month first", "03/04/2019", "4 March 2019", 1],
+  ]),
 });
 
 const ONE_WAY = field(1, "Birthday", "date", {
-  dates: {
-    proposed: "day_first",
-    choices: [
-      {
-        format: "day_first",
-        label: "Day first",
-        cell: "25/12/1999",
-        reads: "25 December 1999",
-      },
-    ],
-  },
+  dates: datesWith("day_first", false, [
+    ["day_first", "Day first", "25/12/1999", "25 December 1999", 0],
+  ]),
 });
 
 type PreparedAnswer = NonNullable<ImportAnswer["prepared"]>;
@@ -193,7 +195,9 @@ describe("#2559 dates on the Columns step", () => {
       screen.getByText("03/04/2019 is read as 3 April 2019"),
     ).toBeDefined();
     expect(
-      screen.getByText("03/04/2019 is read as 4 March 2019"),
+      screen.getByText(
+        "03/04/2019 is read as 4 March 2019. Can't read 1 of 4 dates.",
+      ),
     ).toBeDefined();
     await save();
 
@@ -221,6 +225,64 @@ describe("#2559 dates on the Columns step", () => {
     expect(isChosen("Day first")).toBe("true");
     expect(
       screen.getByText("25/12/1999 is read as 25 December 1999"),
+    ).toBeDefined();
+  });
+});
+
+describe("#2559 what the Columns step says about dates", () => {
+  const mixed = datesWith(null, false, [
+    ["year_first", "Year first", "2019-04-03", "3 April 2019", 1],
+    ["day_first", "Day first", "25/12/2019", "25 December 2019", 3],
+  ]);
+
+  it("tells mixed formats from dates that can be read two ways", async () => {
+    await open(importWith([field(1, "Birthday", "date", { dates: mixed })]));
+    await click("radio", "Use as Birthday");
+
+    expect(
+      screen.getByText(/^This column holds more than one date format\./)
+        .textContent,
+    ).toBe(
+      "This column holds more than one date format. Rows with another format than yours will need fixing. Choose the way that fits your file.",
+    );
+    expect(screen.queryByText(/more than one way/)).toBeNull();
+  });
+
+  it("says once what to choose when the choice is missing", async () => {
+    await open(importWith([DAY_OR_MONTH]));
+    await click("radio", "Use as Birthday");
+    await save();
+
+    expect(
+      screen.getAllByText(/Choose the way that fits your file\./),
+    ).toHaveLength(1);
+  });
+
+  it("keeps the counts and no example while values are hidden", async () => {
+    const dates = datesWith(null, true, [
+      ["day_first", "Day first", null, null, 0],
+      ["month_first", "Month first", null, null, 1],
+    ]);
+
+    await open(
+      importWith(
+        [field(1, "Birthday", "date", { dates })],
+        {},
+        { hidden: true },
+      ),
+    );
+    await click("radio", "Use as Birthday");
+    expect(screen.getByText("Can't read 1 of 4 dates.")).toBeDefined();
+  });
+
+  it("says what to do with a column without a full date", async () => {
+    const dates = datesWith(null, false, []);
+    await open(importWith([field(1, "Birthday", "date", { dates })]));
+    await click("radio", "Use as Birthday");
+    expect(
+      screen.getByText(
+        "We found no full date in this column. Leave this column out, or write full dates in your file.",
+      ),
     ).toBeDefined();
   });
 });
@@ -291,6 +353,70 @@ describe("#2559 blank tokens on the Columns step", () => {
   });
 });
 
+describe("#2559 a text to treat as blank", () => {
+  const notes = importWith([field(1, "Notes", "text")]);
+
+  const typeToken = async (value: string) => {
+    fireEvent.change(screen.getByRole("textbox", { name: "Other text" }), {
+      target: { value },
+    });
+    await pass();
+  };
+
+  it("that was typed but not added stops the check, also behind a closed list", async () => {
+    await open(notes);
+    await click("radio", "Use as Notes");
+    await click("button", "Treat as blank");
+    await typeToken("none");
+    await click("button", "Treat as blank");
+    await save();
+
+    const other = screen.getByRole("textbox", { name: "Other text" });
+
+    expect(sent).toEqual([]);
+    expect(document.activeElement).toBe(other);
+    expect(other.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Add this text or clear it.")).toBeDefined();
+    await typeToken("");
+    await save();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("shows how many are chosen on the closed button, and stops at 20", async () => {
+    const blankTokens = Array.from({ length: 19 }, (_, index) => `t${index}`);
+
+    await open(
+      importWith([field(1, "Notes", "text", { rules: { blankTokens } })]),
+    );
+    await click("radio", "Use as Notes");
+    expect(
+      screen.getByRole("button", { name: "Treat as blank: 19 chosen" }),
+    ).toBeDefined();
+    expect(screen.queryByText("You can choose up to 20 texts.")).toBeNull();
+    await typeToken("none");
+    await click("button", "Add");
+    expect(
+      screen.getByRole("button", { name: "Treat as blank: 20 chosen" }),
+    ).toBeDefined();
+    expect(screen.getByText("You can choose up to 20 texts.")).toBeDefined();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(document.body.textContent).toContain("Added: none");
+    await click("checkbox", "N/A");
+    await save();
+    expect(sent).toEqual([
+      [
+        {
+          column: 1,
+          field: "Notes",
+          rules: { blankTokens: [...blankTokens, "none"] },
+        },
+      ],
+    ]);
+  });
+});
+
 describe("#2559 a doubtful column on the Columns step", () => {
   const doubtful = field(1, "Notes", "text", { doubt: DOUBT });
 
@@ -327,6 +453,145 @@ describe("#2559 a doubtful column on the Columns step", () => {
         },
       ],
     ]);
+  });
+});
+
+describe("#2559 what belongs to the choice of a column", () => {
+  it("names the doubt, the ID problems and the missing choice with the choice", async () => {
+    const happened = "Row 2 holds an ID that lost its leading zeros.";
+
+    await open(
+      importWith([field(1, "Contact ID", "source_id", { doubt: DOUBT })], {
+        idReport: [
+          {
+            column: 1,
+            header: "Contact ID",
+            problems: [{ happened, nextStep: "Put the zeros back." }],
+          },
+        ],
+      }),
+    );
+    await save();
+
+    const described =
+      screen.getByRole("radiogroup").getAttribute("aria-describedby") ?? "";
+
+    const text = described
+      .split(" ")
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent)
+      .join(" ");
+
+    expect(text).toContain(DOUBT.happened);
+    expect(text).toContain(happened);
+    expect(text).toContain("Confirm each column first.");
+  });
+
+  it("marks nothing as wrong before a person could use it", async () => {
+    await open(importWith([DAY_OR_MONTH, field(2, "Phone", "phone")]));
+    await click("radio", "Use as Birthday");
+
+    const [, leave] = screen.getAllByRole("radio", { name: "Leave out" });
+    fireEvent.click(leave ?? document.body);
+    await pass();
+    await save();
+    expect(
+      screen
+        .getByRole("radiogroup", { name: "How to read these dates" })
+        .getAttribute("aria-invalid"),
+    ).toBe("true");
+    await click("radio", "Use as Phone");
+    expect(
+      screen
+        .getByRole("combobox", { name: /^Country of these phone numbers/ })
+        .getAttribute("aria-invalid"),
+    ).toBeNull();
+  });
+});
+
+describe("#2559 a stored reason", () => {
+  const stored = (reason: string | null, hidden: boolean) =>
+    importWith(
+      [
+        field(1, "Notes", "text", {
+          field: "Notes",
+          doubt: DOUBT,
+          rules: {
+            override: { reason, yours: false, at: "2027-05-01T12:00:00Z" },
+          },
+        }),
+      ],
+      {
+        mapping: {
+          headerRow: 1,
+          separator: ",",
+          confirmed: true,
+          columns: [
+            field(1, "Notes", "text", {
+              field: "Notes",
+              doubt: DOUBT,
+              rules: {
+                override: { reason, yours: false, at: "2027-05-01T12:00:00Z" },
+              },
+            }),
+          ],
+        },
+      },
+      { hidden },
+    );
+
+  const kept = [
+    { column: 1, field: "Notes", rules: { override: { kept: true } } },
+  ];
+
+  it("counts as given while it is hidden, and is sent as kept", async () => {
+    await open(stored(null, true));
+
+    expect(screen.getByText("Reason hidden")).toBeDefined();
+    expect(screen.getByText(/^A colleague said on May 1, 2027/)).toBeDefined();
+    expect(
+      screen.queryByRole("textbox", { name: "Why it's something else" }),
+    ).toBeNull();
+    await save();
+    expect(sent).toEqual([kept]);
+  });
+
+  it("can be replaced by a new one, in a blank field", async () => {
+    await open(stored(null, true));
+    await click("button", "Write a new reason");
+
+    const reason = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "Why it's something else",
+    });
+
+    expect(reason.value).toBe("");
+    expect(document.activeElement).toBe(reason);
+    expect(screen.queryByText(/^A colleague said/)).toBeNull();
+    await save();
+    expect(sent).toEqual([]);
+    fireEvent.change(reason, { target: { value: "Order numbers" } });
+    await pass();
+    expect(reason.isConnected).toBe(true);
+    await save();
+    expect(sent).toEqual([
+      [
+        {
+          column: 1,
+          field: "Notes",
+          rules: { override: { reason: "Order numbers" } },
+        },
+      ],
+    ]);
+  });
+
+  it("is sent as kept when it is shown and nobody changed it", async () => {
+    await open(stored("Order numbers", false));
+    expect(
+      screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "Why it's something else",
+      }).value,
+    ).toBe("Order numbers");
+    await save();
+    expect(sent).toEqual([kept]);
   });
 });
 

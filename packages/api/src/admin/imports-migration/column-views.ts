@@ -28,11 +28,14 @@ import type { Advice } from "./import-words";
 
 export interface DatesView {
   readonly proposed: DateFormat | null;
+  readonly readable: number;
+  readonly differs: boolean;
   readonly choices: readonly {
     readonly format: DateFormat;
     readonly label: string;
     readonly cell: string | null;
     readonly reads: string | null;
+    readonly unread: number;
   }[];
 }
 
@@ -65,6 +68,7 @@ export interface ColumnView extends Omit<ImportColumn, "found" | "rules"> {
 }
 
 export interface MappingView extends Omit<ImportMapping, "columns"> {
+  readonly fileId: string | undefined;
   readonly columns: readonly ColumnView[];
 }
 
@@ -75,15 +79,18 @@ export interface IdReportView {
 }
 
 function datesView({ dates }: ColumnFindings): DatesView {
-  const { proposed, choices } = dateProposal(dates);
+  const { proposed, readable, differs, choices } = dateProposal(dates);
 
   return {
     proposed: proposed ?? null,
-    choices: choices.map(({ format, cell, reads }) => ({
+    readable,
+    differs,
+    choices: choices.map(({ format, cell, reads, unread }) => ({
       format,
       label: DATE_FORMAT_WORDS[format],
       cell,
       reads: reads === null ? null : dateInWords(reads),
+      unread,
     })),
   };
 }
@@ -148,6 +155,7 @@ function rulesView(
 
 export function mappingView(
   { columns, ...mapping }: ImportMapping,
+  fileId: string | undefined,
   fields: readonly Pick<PeopleField, "key" | "kind">[],
   viewer: string,
 ): MappingView {
@@ -155,6 +163,7 @@ export function mappingView(
 
   return {
     ...mapping,
+    fileId,
     columns: columns.map((stored) => {
       const { found: _, rules: __, ...column } = stored;
       const found = findingsOf(stored);

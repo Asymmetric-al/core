@@ -9,13 +9,19 @@ import type { Prepared } from "./step-props";
 type Report = NonNullable<Prepared["idReport"]>;
 
 export function IdProblems({
+  id,
   problems,
 }: {
+  id?: string;
   problems: Report[number]["problems"];
 }) {
-  return problems.map(({ happened, nextStep }) => (
-    <Notice key={happened} title={happened} nextStep={nextStep} />
-  ));
+  return problems.length === 0 ? null : (
+    <div id={id} className="flex flex-col gap-2">
+      {problems.map(({ happened, nextStep }) => (
+        <Notice key={happened} title={happened} nextStep={nextStep} />
+      ))}
+    </div>
+  );
 }
 
 export function IdReport({ report }: { report: Report }) {

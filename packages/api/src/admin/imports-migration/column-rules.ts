@@ -7,7 +7,7 @@ import {
 } from "@asym/lib/import/cells";
 import type { ColumnWait } from "@asym/lib/import/cells";
 
-import type { GivenRules } from "./column-schemas";
+import type { GivenRules, SentRules } from "./column-schemas";
 import type { PeopleField } from "./import-owners";
 import type { GivenColumn, ImportColumn } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
@@ -31,15 +31,21 @@ export const findingsOf = ({ found }: Pick<ImportColumn, "found">) =>
   found ?? NOTHING_FOUND;
 
 function usedRules(
-  { found, ...column }: ImportColumn,
+  { found, header, rules: stored }: ImportColumn,
   kind: string,
   { dateFormat, country, blankTokens, override }: GivenRules,
-): GivenRules | undefined {
+): SentRules | undefined {
   const isDoubtful =
-    findingsOf({ found }).doubt !== null &&
-    refusedHeader(column.header) === undefined;
+    findingsOf({ found }).doubt !== null && refusedHeader(header) === undefined;
 
-  const used: GivenRules = {};
+  const reason =
+    override !== undefined && "kept" in override
+      ? stored?.override?.reason
+      : override?.reason;
+
+  const used: {
+    -readonly [Rule in keyof SentRules]: SentRules[Rule];
+  } = {};
 
   if (kind === "date" && dateFormat !== undefined) {
     used.dateFormat = dateFormat;
@@ -53,8 +59,8 @@ function usedRules(
     used.blankTokens = blankTokens;
   }
 
-  if (isDoubtful && override !== undefined) {
-    used.override = override;
+  if (isDoubtful && reason !== undefined) {
+    used.override = { reason };
   }
 
   return Object.keys(used).length === 0 ? undefined : used;
@@ -127,6 +133,7 @@ export function decidedColumns(
     choices.some(
       ({ rules }) =>
         rules?.override !== undefined &&
+        "reason" in rules.override &&
         holdsIdentifier(rules.override.reason) !== undefined,
     )
   ) {

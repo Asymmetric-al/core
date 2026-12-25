@@ -13,18 +13,18 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
-import { ColumnRules, isMissingRule, startingRules } from "./column-rules";
+import { ColumnRules, isMissingRule } from "./column-rules";
 import { IdProblems } from "./id-report";
 import { checkRows, confirmColumns } from "./import-api";
 import type { ColumnChoice } from "./import-api";
+import type { KeptColumns, Mapping } from "./kept-step";
 import { Choice, Notice, SubmitButton } from "./parts";
-import type { Prepared, PreparedStepProps } from "./step-props";
+import type { PreparedStepProps } from "./step-props";
 
 const LEFT_OUT = "leave-out";
 const USED = "use";
-
-type Mapping = NonNullable<Prepared["mapping"]>;
 
 function choiceOf(used: boolean | undefined) {
   if (used === undefined) {
@@ -34,35 +34,18 @@ function choiceOf(used: boolean | undefined) {
   return used ? USED : LEFT_OUT;
 }
 
-const chosenBefore = ({ confirmed, columns }: Mapping) =>
-  new Map(
-    confirmed
-      ? columns.map(({ column, field }) => [column, field !== null] as const)
-      : [],
-  );
-
 export function ColumnsStep({
   view,
   prepared,
-  mapping,
+  columns: { mapping, draft, keep, partSaved, allSaved },
   busy,
   change,
-}: PreparedStepProps & { mapping: Mapping }) {
+}: PreparedStepProps & { columns: KeptColumns }) {
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
-  const [used, setUsed] = useState(() => chosenBefore(mapping));
   const [missing, setMissing] = useState(false);
-  const [needed, setNeeded] = useState(false);
-
-  const [rules, setRules] = useState(
-    () =>
-      new Map(
-        mapping.columns.map(
-          (each) =>
-            [each.column, startingRules(each, prepared.country)] as const,
-        ),
-      ),
-  );
+  const [needed, setNeeded] = useState<ReadonlySet<number>>(new Set());
+  const { used, rules, typed } = draft;
 
   const named = mapping.columns.filter(({ empty }) => !empty);
   const matched = named.filter(({ proposed }) => proposed !== null);
@@ -77,8 +60,22 @@ export function ColumnsStep({
   const labelOf = (key: string | null) =>
     prepared.fields.find((field) => field.key === key)?.label ?? "";
 
+  const isWaiting = (each: Mapping["columns"][number]) =>
+    used.get(each.column) === true &&
+    (isMissingRule(each, rulesOf(each.column)) ||
+      (typed.get(each.column) ?? "").trim() !== "");
+
   const headerOf = ({ header, column }: Mapping["columns"][number]) =>
     header.trim() || columnName(column);
+
+  const describedBy = ({ column, doubt }: Mapping["columns"][number]) =>
+    [
+      ...(doubt === undefined ? [] : [`${id}-${column}-doubt`]),
+      ...(used.get(column) === false || idProblems(column).length === 0
+        ? []
+        : [`${id}-${column}-ids`]),
+      ...(missing && !used.has(column) ? [`${id}-missing`] : []),
+    ].join(" ") || undefined;
 
   return (
     <form
@@ -104,17 +101,16 @@ export function ColumnsStep({
           return;
         }
 
-        const waiting = matched.find(
-          (each) =>
-            used.get(each.column) === true &&
-            isMissingRule(each, rulesOf(each.column)),
-        );
+        const waiting = matched.filter(isWaiting);
+        const [first] = waiting;
 
-        if (waiting !== undefined) {
-          setNeeded(true);
+        if (first !== undefined) {
+          flushSync(() => {
+            setNeeded(new Set(waiting.map(({ column }) => column)));
+          });
 
           const control = form.current?.querySelector<HTMLElement>(
-            `[data-column="${waiting.column}"] [data-waits="true"]`,
+            `[data-column="${first.column}"] [data-waits="true"]`,
           );
 
           (
@@ -143,11 +139,17 @@ export function ColumnsStep({
               columns,
             );
 
-            return await checkRows({
+            partSaved(revision);
+
+            const checked = await checkRows({
               importId,
               operationId: operationId(1),
               expectedRevision: revision,
             });
+
+            allSaved(checked.revision);
+
+            return checked;
           },
         });
       }}
@@ -182,22 +184,29 @@ export function ColumnsStep({
             </FieldLegend>
             {each.doubt === undefined ? null : (
               <Notice
+                id={`${id}-${each.column}-doubt`}
                 title={each.doubt.happened}
                 nextStep={each.doubt.nextStep}
               />
             )}
             <RadioGroup
               aria-labelledby={`${id}-${each.column}`}
-              {...(missing && !used.has(each.column)
-                ? {
-                    "aria-describedby": `${id}-missing`,
-                    "aria-invalid": true,
-                  }
-                : {})}
+              aria-describedby={describedBy(each)}
+              aria-invalid={
+                missing && !used.has(each.column) ? true : undefined
+              }
               value={choiceOf(used.get(each.column))}
               onValueChange={(value: string) => {
-                setUsed(new Map(used).set(each.column, value === USED));
+                keep({
+                  ...draft,
+                  used: new Map(used).set(each.column, value === USED),
+                });
                 setMissing(false);
+                setNeeded(
+                  new Set(
+                    [...needed].filter((column) => column !== each.column),
+                  ),
+                );
               }}
             >
               <Choice
@@ -222,14 +231,26 @@ export function ColumnsStep({
             <ColumnRules
               column={each}
               rules={rulesOf(each.column)}
-              needed={needed}
-              onChange={(given) => {
-                setRules(new Map(rules).set(each.column, given));
+              hidden={view.hidden}
+              needed={needed.has(each.column)}
+              typed={typed.get(each.column) ?? ""}
+              onChange={(given, token) => {
+                keep({
+                  ...draft,
+                  rules: new Map(rules).set(each.column, given),
+                  typed:
+                    token === undefined
+                      ? typed
+                      : new Map(typed).set(each.column, token),
+                });
               }}
             />
           ) : null}
           {used.get(each.column) === false ? null : (
-            <IdProblems problems={idProblems(each.column)} />
+            <IdProblems
+              id={`${id}-${each.column}-ids`}
+              problems={idProblems(each.column)}
+            />
           )}
         </div>
       ))}

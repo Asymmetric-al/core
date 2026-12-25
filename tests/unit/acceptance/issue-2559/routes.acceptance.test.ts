@@ -229,8 +229,20 @@ describe("#2559 the routes", () => {
     const columns = prepared?.mapping?.columns ?? [];
 
     expect(columns[2]?.dates?.choices).toEqual([
-      { format: "day_first", label: "Day first", cell: null, reads: null },
-      { format: "month_first", label: "Month first", cell: null, reads: null },
+      {
+        format: "day_first",
+        label: "Day first",
+        cell: null,
+        reads: null,
+        unread: 0,
+      },
+      {
+        format: "month_first",
+        label: "Month first",
+        cell: null,
+        reads: null,
+        unread: 1,
+      },
     ]);
     expect(columns[6]?.rules?.override).toMatchObject({ reason: null });
     await read(

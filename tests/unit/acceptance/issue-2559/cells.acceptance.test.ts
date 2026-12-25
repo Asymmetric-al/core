@@ -28,6 +28,7 @@ import {
   readDate,
   refusedHeader,
   unreadDate,
+  withoutExamples,
   withheldCells,
 } from "@asym/lib/import/cells";
 import type { DateFormat } from "@asym/lib/import/cells";
@@ -100,6 +101,25 @@ describe("dates", () => {
     ["2019-04-03 12:60", "year_first"],
     ["2019-04-03 12:00:60", "year_first"],
     ["3/4/2019 13:00 PM", "day_first"],
+    ["2019-04-03T00:00:01-05:00", "year_first"],
+    ["2019-04-03T01:00:00+0000", "year_first"],
+    ["3...Apr...2019", "month_word"],
+    ["3/-Apr/.2019", "month_word"],
+    ["3-/Apr 2019", "month_word"],
+    ["3 Apr--2019", "month_word"],
+    ["Apr..3, 2019", "month_word"],
+    ["3 Apr,, 2019", "month_word"],
+    ["3st April 2019", "month_word"],
+    ["1th April 2019", "month_word"],
+    ["April 11st, 2019", "month_word"],
+    ["22th April 2019", "month_word"],
+    ["Tuesday, 3 April 2019", "month_word"],
+    ["Thu 3 April 2019", "month_word"],
+    ["25/04/2019.", "day_first"],
+    ["25 04.2019", "day_first"],
+    ["25//04//2019", "day_first"],
+    ["2019-Apr-31", "month_word"],
+    ["of April 3 2019", "month_word"],
   ] as const)("does not read %s as %s", (written, format) => {
     expect(readDate(written, format)).toBeUndefined();
   });
@@ -126,42 +146,148 @@ describe("dates", () => {
     ["April 3rd, 2019", "month_word"],
     ["Wednesday, 3 April 2019", "month_word"],
     [" 3 apr. 2019 ", "month_word"],
+    ["2019-04-03T00:00:00+0000", "year_first"],
+    ["2019-04-03T00:00:00+00", "year_first"],
+    ["2019-04-03T00:00:00-05:00", "year_first"],
+    ["03 / 04 / 2019", "day_first"],
+    ["3. 4. 2019", "day_first"],
+    ["03.04.2019.", "day_first"],
+    ["3. 4. 2019.", "day_first"],
+    ["2019 - 04 - 03", "year_first"],
+    ["2019.04.03.", "year_first"],
+    ["2019-Apr-3", "month_word"],
+    ["2019 April 03", "month_word"],
+    ["3rd of April 2019", "month_word"],
+    ["3. April 2019", "month_word"],
+    ["3. Apr. 2019", "month_word"],
+    ["3.Apr.2019", "month_word"],
+    ["3 - Apr - 2019", "month_word"],
+    ["3-Apr.-2019", "month_word"],
+    ["3/Apr/2019", "month_word"],
+    ["03Apr2019", "month_word"],
+    ["3 April, 2019", "month_word"],
+    ["April 3 , 2019", "month_word"],
+    ["Apr. 3, 2019", "month_word"],
+    ["Wed , 3 April 2019", "month_word"],
+    ["2019-04-03   14:22", "year_first"],
+    ["3/4/2019 12:59   PM", "day_first"],
+    ["3 April 2019  , 14:22", "month_word"],
   ] as const)("reads %s as %s", (written, format) => {
     expect(readDate(written, format)).toBe("2019-04-03");
+  });
+
+  it.each([
+    ["Tues 2 April 2019", "2019-04-02"],
+    ["Thur, 4 April 2019", "2019-04-04"],
+    ["Thurs. April 4th, 2019", "2019-04-04"],
+    ["1st April 2019", "2019-04-01"],
+    ["April 22nd 2019", "2019-04-22"],
+    ["13th April 2019", "2019-04-13"],
+    ["25 / 04 / 2019", "2019-04-25"],
+    ["25. 04. 2019", "2019-04-25"],
+    ["25.04.2019.", "2019-04-25"],
+    ["2019-Apr-25", "2019-04-25"],
+  ])("reads %s in one format only", (written, date) => {
+    const readings = DATE_FORMATS.flatMap(
+      (format) => readDate(written, format) ?? [],
+    );
+
+    expect(readings).toEqual([date]);
   });
 
   it("says a date in words", () => {
     expect(dateInWords("2019-04-03")).toBe("3 April 2019");
   });
 
-  it("tells a partial date from a cell that holds no date", () => {
-    for (const partial of ["1998", "May 2003", "05/2003", "2003-05"]) {
-      expect(unreadDate(partial), partial).toBe("partial_date");
-    }
+  it.each([
+    "1998",
+    "1800",
+    "2199",
+    "May 2003",
+    "Sept. 2003",
+    "2003 May",
+    "05/2003",
+    "12 / 2003",
+    "2003-05",
+  ])("takes %s for a date without a day or a month", (partial) => {
+    expect(unreadDate(partial)).toBe("partial_date");
+  });
 
-    for (const other of [
-      "31/02/2019",
-      "soon",
-      "3/4/19",
-      "2019-04-03 25:99",
-      "soon 12:00Z",
-    ]) {
-      expect(unreadDate(other), other).toBe("date_not_read");
-    }
+  it.each([
+    "31/02/2019",
+    "soon",
+    "3/4/19",
+    "2019-04-03 25:99",
+    "soon 12:00Z",
+    "Room 2024",
+    "Code-1234",
+    "99/2003",
+    "00/2003",
+    "2003-13",
+    "0000",
+    "1799",
+    "May 1234",
+  ])("takes %s for no date at all", (other) => {
+    expect(unreadDate(other)).toBe("date_not_read");
+  });
 
+  it("knows a date whose day depends on its time zone", () => {
     expect(unreadDate("2019-04-03T23:30:00Z")).toBe("date_with_zone");
   });
 
-  it("offers the formats that fit when the cells are written in two ways", () => {
-    const { proposed, choices } = dateProposal(
-      readingOf(["2019-04-03", "25/12/2019"]).dates,
-    );
+  const proposalOf = (cells: readonly string[]) =>
+    dateProposal(readingOf(cells).dates);
 
-    expect(proposed).toBeUndefined();
-    expect(choices).toEqual([
-      { format: "year_first", cell: "2019-04-03", reads: "2019-04-03" },
-      { format: "day_first", cell: "25/12/2019", reads: "2019-12-25" },
+  it("offers the formats that fit when the cells are written in two ways", () => {
+    expect(proposalOf(["2019-04-03", "25/12/2019"])).toEqual({
+      proposed: undefined,
+      readable: 2,
+      differs: false,
+      choices: [
+        {
+          format: "year_first",
+          cell: "2019-04-03",
+          reads: "2019-04-03",
+          unread: 1,
+        },
+        {
+          format: "day_first",
+          cell: "25/12/2019",
+          reads: "2019-12-25",
+          unread: 1,
+        },
+      ],
+    });
+  });
+
+  it("proposes nothing while another format reads one cell differently, and counts what each can't read", () => {
+    const found = proposalOf([
+      "01/02/2019",
+      "02/03/2019",
+      "03/04/2019",
+      "25/12/2019",
     ]);
+
+    expect(found).toMatchObject({
+      proposed: undefined,
+      readable: 4,
+      differs: true,
+      choices: [
+        { format: "day_first", unread: 0 },
+        { format: "month_first", unread: 1 },
+      ],
+    });
+    expect(proposalOf(["03/03/2019", "25/12/2019"]).proposed).toBe("day_first");
+  });
+
+  it("proposes nothing for such a column when its cells are withheld", () => {
+    const found = withoutExamples(readingOf(["03/04/2019", "25/12/2019"]));
+
+    expect(dateProposal(found.dates)).toMatchObject({
+      proposed: undefined,
+      differs: true,
+      choices: [{ cell: null }, { cell: null, unread: 1 }],
+    });
   });
 
   it("shows a cell that differs between the ways it can be read", () => {
@@ -170,8 +296,18 @@ describe("dates", () => {
     );
 
     expect(choices).toEqual([
-      { format: "day_first", cell: "03/04/2019", reads: "2019-04-03" },
-      { format: "month_first", cell: "03/04/2019", reads: "2019-03-04" },
+      {
+        format: "day_first",
+        cell: "03/04/2019",
+        reads: "2019-04-03",
+        unread: 0,
+      },
+      {
+        format: "month_first",
+        cell: "03/04/2019",
+        reads: "2019-03-04",
+        unread: 0,
+      },
     ]);
   });
 

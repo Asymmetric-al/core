@@ -476,7 +476,7 @@ export function createImportQueries({
       mapping:
         mapping === null
           ? undefined
-          : mappingView(mapping, fields, subject.personId),
+          : mappingView(mapping, file?.id, fields, subject.personId),
       fields: fields.map(({ key, label, required }) => ({
         key,
         label,

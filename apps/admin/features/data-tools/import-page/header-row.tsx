@@ -29,6 +29,7 @@ import {
   readFileStart,
   refusalOf,
 } from "./import-api";
+import type { RowDraft } from "./kept-step";
 import { Choice, Problem, SubmitButton, TryAgain } from "./parts";
 import { askAgain } from "./polling";
 import type { PreparedStepProps } from "./step-props";
@@ -54,17 +55,23 @@ export function HeaderRow({
   prepared,
   busy,
   change,
+  kept,
+  onKeep,
   onReplace,
-}: PreparedStepProps & { onReplace: () => void }) {
+}: PreparedStepProps & {
+  kept: RowDraft | undefined;
+  onKeep: (row: RowDraft) => void;
+  onReplace: () => void;
+}) {
   const id = useId();
   const rows = useRef<HTMLDivElement>(null);
   const { file, mapping } = prepared;
 
-  const [chosen, setChosen] = useState<Separator | null>(
-    mapping?.separator ?? null,
-  );
+  const { separator: chosen, headerRow } = kept ?? {
+    separator: mapping?.separator ?? null,
+    headerRow: mapping?.headerRow,
+  };
 
-  const [headerRow, setHeaderRow] = useState(mapping?.headerRow);
   const [missing, setMissing] = useState(false);
 
   const start = useQuery({
@@ -161,8 +168,10 @@ export function HeaderRow({
               aria-labelledby={`${id}-separator`}
               value={separator}
               onValueChange={(value: string) => {
-                setChosen(separatorSchema.parse(value));
-                setHeaderRow(undefined);
+                onKeep({
+                  separator: separatorSchema.parse(value),
+                  headerRow: undefined,
+                });
               }}
             >
               <div className="flex flex-wrap gap-x-6 gap-y-3">
@@ -199,7 +208,7 @@ export function HeaderRow({
                   }
                   value={headerRow === undefined ? null : `${headerRow}`}
                   onValueChange={(value: string) => {
-                    setHeaderRow(Number(value));
+                    onKeep({ separator: chosen, headerRow: Number(value) });
                     setMissing(false);
                   }}
                 >

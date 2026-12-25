@@ -3,7 +3,7 @@ import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import { findingsSchema, rulesSchema } from "./column-schemas";
-import type { GivenRules } from "./column-schemas";
+import type { SentRules } from "./column-schemas";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import type { ReviewGroup } from "./plan-groups";
@@ -146,7 +146,7 @@ export const mappingSchema = z
   }));
 
 export interface GivenColumn extends Omit<ImportColumn, "rules"> {
-  readonly rules?: GivenRules | undefined;
+  readonly rules?: SentRules | undefined;
 }
 
 export type ImportMapping = Readonly<z.output<typeof mappingSchema>>;

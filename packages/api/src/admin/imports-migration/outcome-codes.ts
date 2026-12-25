@@ -176,7 +176,7 @@ export const OUTCOMES = {
   },
   date_format_needed: {
     status: 409,
-    reason: "The dates in a column can be read in more than one way.",
+    reason: "The dates in a column have no format yet.",
     nextStep: "Choose how to read the dates.",
   },
   phone_country_needed: {

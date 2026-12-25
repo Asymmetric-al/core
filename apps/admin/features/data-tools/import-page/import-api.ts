@@ -91,7 +91,10 @@ export interface Edit {
 type ShownRules = NonNullable<ImportColumnAnswer["rules"]>;
 
 export interface GivenRules extends Omit<ShownRules, "override"> {
-  readonly override?: { readonly reason: string } | undefined;
+  readonly override?:
+    | { readonly reason: string }
+    | { readonly kept: true }
+    | undefined;
 }
 
 export interface ColumnChoice {

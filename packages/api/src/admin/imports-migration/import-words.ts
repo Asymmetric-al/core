@@ -254,6 +254,12 @@ export const COLUMN_WORDS = {
   notStarted:
     "This check hasn't started yet. You can leave this page, or ask for the check again.",
   finished: "Your rows are checked.",
+  changedMeanwhile: "Somebody changed these choices meanwhile.",
+  changedMeanwhileNote: "Your choices aren't saved yet.",
+  showSaved: "Show the saved choices",
+  notSaved: "This import changed before we could save your choices.",
+  notSavedNextStep: "Your choices are still here. Check the rows once more.",
+  startAgain: "The file or its row of names changed. Choose again.",
 } as const;
 
 export const REVIEW_WORDS = {
@@ -345,8 +351,11 @@ export const REPAIR_WORDS = {
 export const RULE_WORDS = {
   dateFormat: "How to read these dates",
   dateBothWays: "These dates can be read in more than one way.",
+  dateMixed: "This column holds more than one date format.",
+  dateMixedNote: "Rows with another format than yours will need fixing.",
   dateNextStep: "Choose the way that fits your file.",
   noDates: "We found no full date in this column.",
+  noDatesNextStep: "Leave this column out, or write full dates in your file.",
   country: "Country of these phone numbers",
   countryNote: "Used for numbers that don't start with +.",
   chooseCountry: "Choose a country",
@@ -356,11 +365,13 @@ export const RULE_WORDS = {
   blankTokensNote: "Cells with this text import as blank.",
   otherToken: "Other text",
   addToken: "Add",
+  tokenNotAdded: "Add this text or clear it.",
   somethingElse: "This is something else",
   reason: "Why it's something else",
   reasonNote: "Your name and the date are kept with this reason.",
   reasonNeeded: "Say why this is something else.",
   reasonHidden: "Reason hidden",
+  newReason: "Write a new reason",
   overrides: "Columns somebody checked",
 } as const;
 
@@ -432,6 +443,19 @@ export const somebodySaid = ({
   readonly at: string;
 }): string =>
   `${yours ? "You" : "A colleague"} said on ${day.format(new Date(at))} that this is something else.`;
+
+export const datesNotRead = (unread: number, readable: number): string =>
+  `Can't read ${whole(unread)} of ${whole(readable)} dates.`;
+
+export const blankTokensChosen = (count: number): string =>
+  count === 0
+    ? RULE_WORDS.blankTokens
+    : `${RULE_WORDS.blankTokens}: ${whole(count)} chosen`;
+
+export const tokenAdded = (token: string): string => `Added: ${token}`;
+
+export const mostTokens = (count: number): string =>
+  `You can choose up to ${whole(count)} texts.`;
 
 export const dateReadAs = (cell: string, reads: string): string =>
   `${cell} is read as ${reads}`;

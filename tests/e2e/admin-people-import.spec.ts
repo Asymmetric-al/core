@@ -704,6 +704,20 @@ test("sets the rules of each column with the keyboard, and plans by them", async
   );
   await checkEachLook(page, "columns-filled");
 
+  const hide = page.getByRole("switch", { name: "Hide values" });
+
+  await hide.click();
+  await expect(reference.getByText("Reason hidden")).toBeVisible();
+  expect(await page.content()).not.toContain("Our own order numbers");
+  await expect(page.getByRole("radio", { name: "Day first" })).toBeChecked();
+  await expect(
+    birthday.getByRole("button", { name: "Treat as blank: 1 chosen" }),
+  ).toBeVisible();
+  await checkEachLook(page, "columns-hidden");
+  await hide.click();
+  await expect(reason).toHaveValue("Our own order numbers");
+  await expect(country).toContainText("Kenya");
+
   await press(page, step(page, "Columns").getByRole("button"), "ArrowLeft");
   await expect(step(page, "File").getByRole("button")).toBeFocused();
   await page.keyboard.press("Enter");

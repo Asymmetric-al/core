@@ -178,7 +178,7 @@ function shownColumn(
     header: hidden && column.proposed === null ? "" : header,
     doubt: hidden ? doubtWithoutValues : doubt,
     dates: dates && {
-      proposed: dates.proposed,
+      ...dates,
       choices: dates.choices.map((choice) =>
         hidden ? { ...choice, cell: null, reads: null } : { ...choice },
       ),

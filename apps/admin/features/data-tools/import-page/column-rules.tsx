@@ -1,10 +1,15 @@
 import type { ImportColumnAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
+  blankTokensChosen,
   dateReadAs,
+  datesNotRead,
+  mostTokens,
   RULE_WORDS,
   somebodySaid,
+  tokenAdded,
 } from "@asym/api/admin/imports-migration/import-words";
 import { COUNTRIES } from "@asym/lib/import/cells";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
@@ -24,7 +29,8 @@ import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { ChevronDownIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type { GivenRules } from "./import-api";
 import { Choice } from "./parts";
@@ -43,8 +49,10 @@ const COUNTRY_ITEMS = COUNTRIES.map((code) => ({
 interface RuleProps {
   readonly column: ImportColumnAnswer;
   readonly rules: GivenRules;
+  readonly hidden: boolean;
   readonly needed: boolean;
-  readonly onChange: (rules: GivenRules) => void;
+  readonly typed: string;
+  readonly onChange: (rules: GivenRules, typed?: string) => void;
 }
 
 const waitsForFormat = ({ dates }: ImportColumnAnswer, rules: GivenRules) =>
@@ -55,8 +63,19 @@ const waitsForFormat = ({ dates }: ImportColumnAnswer, rules: GivenRules) =>
 const waitsForCountry = ({ kind }: ImportColumnAnswer, rules: GivenRules) =>
   kind === "phone" && rules.country === undefined;
 
-const waitsForReason = ({ doubt }: ImportColumnAnswer, rules: GivenRules) =>
-  doubt !== undefined && (rules.override?.reason.trim() ?? "") === "";
+const storedReason = (
+  { rules: stored }: ImportColumnAnswer,
+  { override }: GivenRules,
+) =>
+  override !== undefined && "kept" in override ? stored?.override : undefined;
+
+const writtenReason = ({ override }: GivenRules) =>
+  override !== undefined && "reason" in override ? override.reason : "";
+
+const waitsForReason = (column: ImportColumnAnswer, rules: GivenRules) =>
+  column.doubt !== undefined &&
+  storedReason(column, rules) === undefined &&
+  writtenReason(rules).trim() === "";
 
 export const isMissingRule = (
   column: ImportColumnAnswer,
@@ -66,39 +85,65 @@ export const isMissingRule = (
   waitsForCountry(column, rules) ||
   waitsForReason(column, rules);
 
-export function startingRules(
-  { kind, dates, rules }: ImportColumnAnswer,
-  country: string | undefined,
-): GivenRules {
-  const reason = rules?.override?.reason;
-
-  return {
-    dateFormat: rules?.dateFormat ?? dates?.proposed ?? undefined,
-    country: rules?.country ?? (kind === "phone" ? country : undefined),
-    blankTokens: rules?.blankTokens,
-    override: reason ? { reason } : undefined,
-  };
-}
-
-function SomethingElse({ column, rules, needed, onChange }: RuleProps) {
+function SomethingElse({ column, rules, hidden, needed, onChange }: RuleProps) {
   const id = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const stored = storedReason(column, rules);
+  const written = writtenReason(rules);
+  const [isWriting, setIsWriting] = useState(written.trim() === "");
   const isMissing = needed && waitsForReason(column, rules);
-  const before = column.rules?.override;
+
+  const isWithheld =
+    stored === undefined ? hidden && !isWriting : stored.reason === null;
+
+  const said =
+    stored === undefined ? null : (
+      <p className="text-sm">{somebodySaid(stored)}</p>
+    );
+
+  if (isWithheld) {
+    return (
+      <div role="group" aria-labelledby={id} className="flex flex-col gap-2">
+        <p id={id} className="text-sm font-medium">
+          {RULE_WORDS.reason}
+        </p>
+        {said}
+        <p className="text-sm text-muted-foreground">
+          {RULE_WORDS.reasonHidden}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-start"
+          onClick={() => {
+            flushSync(() => {
+              setIsWriting(true);
+              onChange({ ...rules, override: { reason: "" } });
+            });
+            field.current?.focus();
+          }}
+        >
+          {RULE_WORDS.newReason}
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-2">
-      <FieldLabel htmlFor={id}>{RULE_WORDS.reason}</FieldLabel>
-      {before === undefined ? null : (
-        <p className="text-sm">{somebodySaid(before)}</p>
-      )}
+      <FieldLabel htmlFor={`${id}-reason`}>{RULE_WORDS.reason}</FieldLabel>
+      {said}
       <Textarea
-        id={id}
+        ref={field}
+        id={`${id}-reason`}
         data-waits={waitsForReason(column, rules)}
         maxLength={LONGEST_REASON}
         aria-describedby={isMissing ? `${id}-note ${id}-missing` : `${id}-note`}
         aria-invalid={isMissing ? true : undefined}
-        value={rules.override?.reason ?? ""}
+        value={stored?.reason ?? written}
         onChange={({ target }) => {
+          setIsWriting(true);
           onChange({ ...rules, override: { reason: target.value } });
         }}
       />
@@ -112,14 +157,40 @@ function SomethingElse({ column, rules, needed, onChange }: RuleProps) {
   );
 }
 
+type Dates = NonNullable<ImportColumnAnswer["dates"]>;
+
+function aboutFormats({ differs, choices }: Dates): string {
+  const isMixed = choices.every(({ unread }) => unread > 0);
+
+  return [
+    ...(differs || !isMixed ? [RULE_WORDS.dateBothWays] : []),
+    ...(isMixed ? [RULE_WORDS.dateMixed, RULE_WORDS.dateMixedNote] : []),
+  ].join(" ");
+}
+
+const aboutFormat = (
+  { cell, reads, unread }: Dates["choices"][number],
+  readable: number,
+): string | undefined =>
+  [
+    ...(cell === null || reads === null ? [] : [dateReadAs(cell, reads)]),
+    ...(unread === 0 ? [] : [datesNotRead(unread, readable)]),
+  ].join(". ") || undefined;
+
 function DateFormatChoice({ column, rules, needed, onChange }: RuleProps) {
   const id = useId();
-  const { choices = [], proposed = null } = column.dates ?? {};
+  const { dates } = column;
   const isMissing = needed && waitsForFormat(column, rules);
 
-  if (choices.length === 0) {
-    return <p className="text-sm">{RULE_WORDS.noDates}</p>;
+  if (dates === undefined || dates.choices.length === 0) {
+    return (
+      <p className="text-sm">
+        {RULE_WORDS.noDates} {RULE_WORDS.noDatesNextStep}
+      </p>
+    );
   }
+
+  const { choices, proposed, readable } = dates;
 
   const notes = [
     ...(proposed === null ? [`${id}-note`] : []),
@@ -133,7 +204,7 @@ function DateFormatChoice({ column, rules, needed, onChange }: RuleProps) {
       </FieldLegend>
       {proposed === null ? (
         <FieldDescription id={`${id}-note`}>
-          {RULE_WORDS.dateBothWays} {RULE_WORDS.dateNextStep}
+          {aboutFormats(dates)} {isMissing ? null : RULE_WORDS.dateNextStep}
         </FieldDescription>
       ) : null}
       <RadioGroup
@@ -149,18 +220,14 @@ function DateFormatChoice({ column, rules, needed, onChange }: RuleProps) {
           });
         }}
       >
-        {choices.map(({ format, label, cell, reads }) => (
+        {choices.map((choice) => (
           <Choice
-            key={format}
-            id={`${id}-${format}`}
-            value={format}
-            hint={
-              cell === null || reads === null
-                ? undefined
-                : dateReadAs(cell, reads)
-            }
+            key={choice.format}
+            id={`${id}-${choice.format}`}
+            value={choice.format}
+            hint={aboutFormat(choice, readable)}
           >
-            {label}
+            {choice.label}
           </Choice>
         ))}
       </RadioGroup>
@@ -210,8 +277,10 @@ const isSame = (left: string, right: string) =>
 function BlankTokens({
   offered,
   rules,
+  needed,
+  typed,
   onChange,
-}: Pick<RuleProps, "onChange" | "rules"> & {
+}: Pick<RuleProps, "needed" | "onChange" | "rules" | "typed"> & {
   readonly offered: readonly string[];
 }) {
   const id = useId();
@@ -222,41 +291,52 @@ function BlankTokens({
     ...chosen.filter((token) => !offered.some((each) => isSame(each, token))),
   ]);
 
-  const [typed, setTyped] = useState("");
-  const [isOpen, setIsOpen] = useState(chosen.length > 0);
+  const announce = useStatusAnnouncer();
+  const isFull = chosen.length >= MOST_TOKENS;
+  const isWaiting = needed && typed.trim() !== "";
+  const [isOpen, setIsOpen] = useState(chosen.length > 0 || typed !== "");
 
-  const choose = (token: string, isChosen: boolean) => {
+  const choose = (token: string, isChosen: boolean, left?: string) => {
     const others = chosen.filter((each) => !isSame(each, token));
 
-    onChange({
-      ...rules,
-      blankTokens: isChosen ? [...others, token] : others,
-    });
+    if (isChosen && others.length >= MOST_TOKENS) {
+      announce(mostTokens(MOST_TOKENS));
+
+      return;
+    }
+
+    const next = isChosen ? [...others, token] : others;
+
+    onChange({ ...rules, blankTokens: next }, left);
+    announce(isChosen && left !== undefined ? tokenAdded(token) : "");
+
+    if (isChosen && next.length === MOST_TOKENS) {
+      announce(mostTokens(MOST_TOKENS));
+    }
   };
 
   const add = () => {
     const token = typed.trim();
 
-    if (token === "" || chosen.length >= MOST_TOKENS) {
+    if (token === "") {
       return;
     }
 
     const known = listed.find((each) => isSame(each, token));
 
-    if (known === undefined) {
+    if (known === undefined && !isFull) {
       setListed([...listed, token]);
     }
 
-    choose(known ?? token, true);
-    setTyped("");
+    choose(known ?? token, true, "");
   };
 
   return (
-    <Collapsible open={isOpen} onOpenChange={setIsOpen}>
+    <Collapsible open={isOpen || isWaiting} onOpenChange={setIsOpen}>
       <CollapsibleTrigger
         render={
           <Button type="button" variant="ghost" size="sm" className="-ml-3">
-            {RULE_WORDS.blankTokens}
+            {blankTokensChosen(chosen.length)}
             <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
           </Button>
         }
@@ -294,9 +374,12 @@ function BlankTokens({
               <Input
                 id={`${id}-other`}
                 maxLength={LONGEST_TOKEN}
+                data-waits={typed.trim() !== ""}
+                aria-describedby={isWaiting ? `${id}-waiting` : undefined}
+                aria-invalid={isWaiting ? true : undefined}
                 value={typed}
                 onChange={({ target }) => {
-                  setTyped(target.value);
+                  onChange(rules, target.value);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -309,6 +392,14 @@ function BlankTokens({
                 {RULE_WORDS.addToken}
               </Button>
             </div>
+            {isWaiting ? (
+              <FieldError id={`${id}-waiting`}>
+                {RULE_WORDS.tokenNotAdded}
+              </FieldError>
+            ) : null}
+            {isFull ? (
+              <FieldDescription>{mostTokens(MOST_TOKENS)}</FieldDescription>
+            ) : null}
           </div>
         </FieldSet>
       </CollapsibleContent>
@@ -317,7 +408,7 @@ function BlankTokens({
 }
 
 export function ColumnRules(props: RuleProps) {
-  const { column, rules, onChange } = props;
+  const { column } = props;
   const { doubt, dates, kind, blankTokens = [] } = column;
 
   return (
@@ -326,7 +417,7 @@ export function ColumnRules(props: RuleProps) {
       {dates === undefined ? null : <DateFormatChoice {...props} />}
       {kind === "phone" ? <CountryChoice {...props} /> : null}
       {blankTokens.length === 0 ? null : (
-        <BlankTokens offered={blankTokens} rules={rules} onChange={onChange} />
+        <BlankTokens offered={blankTokens} {...props} />
       )}
     </>
   );

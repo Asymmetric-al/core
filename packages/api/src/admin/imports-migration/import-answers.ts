@@ -63,6 +63,7 @@ const mappingSchema = z.object({
   headerRow: row,
   separator: separatorSchema,
   confirmed: z.boolean(),
+  fileId: z.string().optional(),
   columns: z.array(
     z.object({
       column: row,
@@ -76,12 +77,15 @@ const mappingSchema = z.object({
       dates: z
         .object({
           proposed: dateFormatSchema.nullable(),
+          readable: count,
+          differs: z.boolean(),
           choices: z.array(
             z.object({
               format: dateFormatSchema,
               label: z.string(),
               cell: z.string().nullable(),
               reads: z.string().nullable(),
+              unread: count,
             }),
           ),
         })

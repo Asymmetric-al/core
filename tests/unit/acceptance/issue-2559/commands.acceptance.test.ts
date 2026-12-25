@@ -29,25 +29,29 @@ const swap = (from: string, to: string) => FILE.replace(from, to);
 const refusedWith = (code: string) => ({ outcome: "refused", code });
 
 describe("the columns step", () => {
-  it("shows each date column its proposal with a real cell, in words", async () => {
+  it("shows each format of a date column with a real cell, in words, and proposes none that another one contradicts", async () => {
     const world = await stagedImport();
     const { id } = await columnsOf(world);
     const { mapping } = await shownImport(world, id);
 
     expect(mapping.columns[2]?.dates).toEqual({
-      proposed: "day_first",
+      proposed: null,
+      readable: 2,
+      differs: true,
       choices: [
         {
           format: "day_first",
           label: "Day first",
           cell: "03/04/2019",
           reads: "3 April 2019",
+          unread: 0,
         },
         {
           format: "month_first",
           label: "Month first",
           cell: "03/04/2019",
           reads: "4 March 2019",
+          unread: 1,
         },
       ],
     });
@@ -433,6 +437,38 @@ describe("doubtful columns", () => {
     const { mapping } = await shownImport(world, id);
 
     expect(mapping.columns[6]?.doubt).toBeDefined();
+    expect(mapping.columns[6]?.rules?.override).toEqual({
+      reason: REASON,
+      at: STAMPED,
+      yours: true,
+    });
+  });
+
+  it("keeps the stored reason with its author and time when asked to, and nothing else for it", async () => {
+    const cells = cellWorld();
+    const world = await stagedImport(cells);
+    const record = await columnsOf(world, DOUBTFUL);
+    const kept = matchedWith({ ...READY, 7: { override: { kept: true } } });
+
+    await expect(confirmWith(world, record, kept)).resolves.toMatchObject(
+      refusedWith("column_doubtful"),
+    );
+
+    const first = saved(
+      await confirmWith(world, record, overriddenWith(REASON)),
+    );
+
+    saved(await confirmWith(world, first, kept));
+
+    expect(cells.sentColumns.at(-1)).toContainEqual(
+      expect.objectContaining({
+        column: 7,
+        rules: { override: { reason: REASON } },
+      }),
+    );
+
+    const { mapping } = await shownImport(world, record.id);
+
     expect(mapping.columns[6]?.rules?.override).toEqual({
       reason: REASON,
       at: STAMPED,
