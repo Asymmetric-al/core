@@ -44,6 +44,7 @@ const finishSchema = z.discriminatedUnion("outcome", [
     due: count,
     kept: count,
     deleted: count,
+    failed: count,
   }),
 ]);
 

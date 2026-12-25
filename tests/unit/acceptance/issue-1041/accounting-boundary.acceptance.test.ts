@@ -13,6 +13,12 @@ const BANK_SERVICES = [
   "packages/api/src/admin/accounting/bank-statement-service.ts",
 ];
 
+const CORRECTION_CAUSES =
+  "packages/api/src/admin/accounting/corrections-answer.ts";
+
+const CORRECTIONS_SERVICE =
+  "packages/api/src/admin/accounting/corrections-service.ts";
+
 const DATABASE_NAMES =
   /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation|accounting_period_changes|native_period|accounting_entry_(lines|closed|complete)|native_entry|(read|preview|post)_accounting_entr|read_accounting_report|accounting_gifts_not_released|accounting_posted_gifts_changed|accounting_report_figure|read_accounting_periods|change_accounting_period|accounting_mapping_|(read|activate)_accounting_fund_mapping|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials|accounting_destination_connections|(read|begin|consume|stage|reject|confirm)_accounting_connection|outside_books_can_connect|accounting_release|accounting_evidence_artifacts|accounting_terms_|accounting_line_terms|(read|decide)_accounting_donor_terms|native_expense_problems|native_shared_cost_left|accounting_connection_candidates|place_accounting_login|tenant_bank_accounts|bank_statements|bank_statement_(withdrawals|repeats)|bank_evidence_observations|read_bank_evidence|add_bank_account|(check|import|withdraw)_bank_statement|(start|pending|open)_bank_statement_file|(confirm|withdraw)_bank_evidence/u;
 
@@ -38,9 +44,11 @@ function filesNamingTheDatabase() {
 }
 
 describe("AL-1041: one way in to Accounting", () => {
-  it("names the accounting tables and commands in the services alone, besides the kind of its file and the generated types", () => {
+  it("names the accounting tables and commands in the services alone, besides the kind of its file, the cause named after a policy and the generated types", () => {
     expect(filesNamingTheDatabase()).toStrictEqual([
       ...BANK_SERVICES,
+      CORRECTION_CAUSES,
+      CORRECTIONS_SERVICE,
       SERVICE,
       "packages/api/src/files/kinds.ts",
       "packages/database/types/supabase.generated.ts",
@@ -119,6 +127,16 @@ describe("AL-1041: one way in to Accounting", () => {
     ]);
   });
 
+  it("asks for the correction rules through the two commands of the policy alone", () => {
+    const service = read(CORRECTIONS_SERVICE);
+
+    expect(service).not.toMatch(/accounting_policy_versions|\.from\(/u);
+    expect(service.match(/\.rpc\(\s*"[a-z_]+"/gu)).toStrictEqual([
+      '.rpc("read_accounting_policy"',
+      '.rpc("confirm_accounting_policy"',
+    ]);
+  });
+
   it("keeps the app route a re-export and the route's own code free of database calls", () => {
     expect(read("apps/admin/app/api/admin/accounting/route.ts").trim()).toBe(
       'export { GET, POST } from "@asym/api/admin/accounting";',
@@ -126,6 +144,13 @@ describe("AL-1041: one way in to Accounting", () => {
     expect(
       read("apps/admin/app/api/admin/accounting/policy/route.ts").trim(),
     ).toBe('export { GET, POST } from "@asym/api/admin/accounting/policy";');
+    expect(
+      read(
+        "apps/admin/app/api/admin/accounting/policy/corrections/route.ts",
+      ).trim(),
+    ).toBe(
+      'export { GET, POST } from "@asym/api/admin/accounting/corrections";',
+    );
     expect(
       read("apps/admin/app/api/admin/accounting/periods/route.ts").trim(),
     ).toBe('export { GET, POST } from "@asym/api/admin/accounting/periods";');
@@ -246,6 +271,10 @@ describe("AL-1041: one way in to Accounting", () => {
       "entries-rows.ts",
       "index.ts",
       "policy.ts",
+      "policy-responses.ts",
+      "corrections.ts",
+      "corrections-answer.ts",
+      "corrections-rows.ts",
       "books.ts",
       "chart.ts",
       "connection.ts",
@@ -305,6 +334,10 @@ describe("AL-1041: one way in to Accounting", () => {
       "connection-api.ts",
       "connection-words.ts",
       "connection.tsx",
+      "correction-rules-form.tsx",
+      "correction-rules-preview.tsx",
+      "correction-rules-words.ts",
+      "correction-rules.tsx",
       "designations.tsx",
       "donor-terms-api.ts",
       "donor-terms-form.tsx",
@@ -375,6 +408,7 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/admin/accounting/answer",
         "@asym/api/admin/accounting/bank-answer",
         "@asym/api/admin/accounting/chart-answer",
+        "@asym/api/admin/accounting/corrections-answer",
         "@asym/api/admin/accounting/connection-answer",
         "@asym/api/admin/accounting/entries-answer",
         "@asym/api/admin/accounting/native-choices",

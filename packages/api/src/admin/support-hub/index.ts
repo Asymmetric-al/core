@@ -37,7 +37,6 @@ export type {
   SetConversationStatusInput,
   SnoozeConversationInput,
   SupportConversationFilter,
-  ToggleAutomationRuleInput,
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
 } from "./adapter";

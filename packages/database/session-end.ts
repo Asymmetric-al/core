@@ -68,9 +68,13 @@ export async function sessionEndCookies(
   reason: SessionEndReason,
   cookies: readonly { name: string; value: string }[],
 ): Promise<SessionCookieWrite[]> {
-  const signal = await sessionSignalOfCookies(policy, cookies);
+  const signal =
+    (await sessionSignalOfCookies(policy, cookies)) ??
+    (reason === "signed_out"
+      ? markerOf(policy, "expired", cookies)?.signal
+      : undefined);
 
-  if (signal === null) {
+  if (signal === undefined) {
     return [];
   }
 

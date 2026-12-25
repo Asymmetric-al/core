@@ -38,6 +38,7 @@ DROP FUNCTION tenant_guard.delete_import_sweep_artifact(uuid, uuid, bigint, text
 DROP FUNCTION tenant_guard.report_import_sweep_page(uuid, uuid, bigint);
 RESET ROLE;
 DROP FUNCTION tenant_guard.hold_import_sweep(uuid, uuid, bigint);
+DROP FUNCTION tenant_guard.count_undeleted_artifacts(uuid, uuid[]);
 DROP FUNCTION tenant_guard.sweep_answers(uuid, text, uuid, integer, uuid);
 DROP FUNCTION tenant_guard.delete_sweep_piece(uuid, text, uuid, integer);
 DROP FUNCTION tenant_guard.sweep_artifact_size(uuid, text, uuid);
@@ -46,6 +47,7 @@ DROP FUNCTION tenant_guard.sweep_sources();
 DROP FUNCTION public.import_sweep_cadences();
 DROP FUNCTION private.record_imports_class_reports(public.imports_migration_retention_class[]);
 DROP FUNCTION private.imports_sweep_state();
+DROP FUNCTION private.imports_sweep_modes();
 DROP FUNCTION private.imports_deletion_date(public.imports_migration_retention_class, jsonb);
 DROP FUNCTION private.imports_tenant_closed_at(uuid);
 DROP FUNCTION private.imports_deletion_rule_version();

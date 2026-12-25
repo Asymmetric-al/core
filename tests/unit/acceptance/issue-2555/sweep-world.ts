@@ -55,6 +55,15 @@ const findingsSchema = z.array(
   }),
 );
 
+const logSchema = z.array(
+  z.object({
+    artifact_retention_class: z.string(),
+    size_bytes: z.number(),
+    rule_version: z.number(),
+    verification_result: z.string(),
+  }),
+);
+
 const runsSchema = z.array(
   z.object({
     state: z.string(),
@@ -62,6 +71,7 @@ const runsSchema = z.array(
     due_count: z.number(),
     kept_count: z.number(),
     deleted_count: z.number(),
+    failed_count: z.number(),
   }),
 );
 
@@ -80,7 +90,7 @@ export const answersOf = async (db: Client, artifactId: string) =>
 
 export const runsOf = async (db: Client, tenantId: string) => {
   const { rows } = await db.query(
-    `select state, seen_count, due_count, kept_count, deleted_count
+    `select state, seen_count, due_count, kept_count, deleted_count, failed_count
        from ${T("sweep_runs")} where tenant_id = $1 order by period_start`,
     [tenantId],
   );
@@ -95,7 +105,7 @@ export const logOf = async (db: Client, artifactId: string) => {
     [artifactId],
   );
 
-  return rows;
+  return logSchema.parse(rows);
 };
 
 export const editing = async (
@@ -260,7 +270,7 @@ export function sweeping(
     await changeImportsSweep(operator, {
       target,
       state,
-      reason: "AL-2555/test",
+      reason: "AL-2555",
       expectedRevision: (await settings()).get(target)?.revision ?? -1,
     });
 
@@ -284,6 +294,12 @@ export function sweeping(
     startDeleting: async (...classes: readonly string[]) => {
       await sweep();
       await nextDay(db);
+      await db.query(
+        `insert into ${T("sweep_class_reports")} (environment, artifact_class, rule_version)
+         select private.imports_environment(), c::public.imports_migration_retention_class, private.imports_deletion_rule_version()
+           from unnest($1::text[]) c on conflict do nothing`,
+        [classes],
+      );
 
       for (const target of classes) {
         const changed = await set(target, "deleting");

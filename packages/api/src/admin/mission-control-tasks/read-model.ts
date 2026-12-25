@@ -13,10 +13,19 @@ export const ATTENTION_DESTINATIONS = [
 
 export type AttentionDestination = (typeof ATTENTION_DESTINATIONS)[number];
 
+export const FOLLOW_UP_ANSWERS = [
+  "in_place",
+  "not_in_place",
+  "dismissed",
+] as const;
+
+export type FollowUpAnswer = (typeof FOLLOW_UP_ANSWERS)[number];
+
 const attentionDetailsSchema = z.object({
   contributionId: z.string().optional(),
   donorId: z.string().optional(),
   destination: z.enum(ATTENTION_DESTINATIONS).optional().catch(undefined),
+  answers: z.array(z.enum(FOLLOW_UP_ANSWERS)).optional().catch(undefined),
 });
 
 export interface NeedsAttentionRow {
@@ -43,6 +52,7 @@ export interface NeedsAttentionItem {
   contributionId: string | null;
   donorId: string | null;
   destination: AttentionDestination | null;
+  answers: FollowUpAnswer[];
   firstSeenAt: string;
   lastSeenAt: string;
 }
@@ -70,7 +80,15 @@ type AttentionIssueType =
   | "receipt_answer_missing"
   | "payment_account_disconnected"
   | "payment_account_restricted"
-  | "recurring_request_unconfirmed";
+  | "recurring_request_unconfirmed"
+  | "recurring_reconciliation"
+  | "recurring_retry_fired"
+  | "recurring_skip_paid"
+  | "recurring_pause_paid"
+  | "recurring_subscription_conflict"
+  | "recurring_resume_blocked"
+  | "recurring_collection_changed"
+  | "recurring_pause_overran";
 
 const ISSUE_LABELS = new Map<string, string>(
   Object.entries({
@@ -82,6 +100,14 @@ const ISSUE_LABELS = new Map<string, string>(
     payment_account_disconnected: "Payment account disconnected",
     payment_account_restricted: "Payment account restricted",
     recurring_request_unconfirmed: "Monthly gift request",
+    recurring_reconciliation: "Monthly payment review",
+    recurring_retry_fired: "Unexpected monthly payment",
+    recurring_skip_paid: "Paid on a skipped date",
+    recurring_pause_paid: "Paid while paused",
+    recurring_subscription_conflict: "Monthly gift status",
+    recurring_resume_blocked: "Monthly gift still paused",
+    recurring_collection_changed: "Monthly gift changed outside Core",
+    recurring_pause_overran: "Monthly gift not taken",
     receipt_failed: "Receipt",
     statement_failed: "Statement",
     donor_notification_failed: "Donor notification",
@@ -149,6 +175,7 @@ export function mapNeedsAttentionRow(
     contributionId: nonEmptyString(details.contributionId),
     donorId: nonEmptyString(details.donorId),
     destination: details.destination ?? null,
+    answers: details.answers ?? [],
     firstSeenAt: row.first_seen_at,
     lastSeenAt: row.last_seen_at,
   };
@@ -180,6 +207,7 @@ export function mapGiftUnderReview(
     contributionId: row.donation_id,
     donorId: null,
     destination: null,
+    answers: [],
     firstSeenAt: row.created_at,
     lastSeenAt: row.updated_at,
   };

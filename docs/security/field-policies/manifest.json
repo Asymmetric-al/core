@@ -13141,6 +13141,36 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "checking_assignment_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "acting_assignment_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "importing_stopped": {
+        "type": "text",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_legal_hold_releases": {
@@ -14518,6 +14548,26 @@
         "public": "---",
         "export": "---"
       },
+      "due_artifact_ids": {
+        "type": "uuid[]",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "seen_classes": {
+        "type": "imports_migration_retention_class[]",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "seen_count": {
         "type": "integer",
         "nullable": false,
@@ -14549,6 +14599,16 @@
         "export": "---"
       },
       "deleted_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "failed_count": {
         "type": "integer",
         "nullable": false,
         "category": "internal",
@@ -14642,6 +14702,16 @@
       },
       "reason_reference": {
         "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "rule_version": {
+        "type": "integer",
         "nullable": false,
         "category": "internal",
         "mission_control": "---",
