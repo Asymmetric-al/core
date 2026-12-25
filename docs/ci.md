@@ -1052,7 +1052,12 @@ history, an observation or a law that accepted text supports, and listed only
 when it cannot be closed; a listed gap that changed, whose code is gone, or
 whose file no oracle owns any more fails until the ledger is corrected. A failure the tool itself caused (an
 internal error, a timeout under load) is recorded on the issue that tracks
-the tool's reliability, not hidden by a retry.
+the tool's reliability, not hidden by a retry. The gate itself runs a change
+that used up its ten seconds once more, alone, and judges that second result
+against the ledger. It prints `ran out of time in the full run` for each one,
+also in a run that passes, so search the log for that text when counting the
+tool's failures. A second timeout fails the job unless the ledger lists the
+change as a `timeout`.
 
 The job becomes a required check only by an owner ruling, as `api-contract`
 did. The proposed condition is 30 consecutive completed runs on `develop`

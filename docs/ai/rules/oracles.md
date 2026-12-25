@@ -232,9 +232,16 @@ The capability oracle runs 40 histories for this reason. Constructed and
 fixed histories stay.
 
 Each change also has ten seconds to run. One that uses them without failing a
-law is an open gap with the outcome `timeout`. On a busy machine that says
-nothing about the oracle: rerun the change with `-- --only <id>` when the
-machine is quiet, or read the CI run.
+law is an open gap with the outcome `timeout`. A stalled machine can cause
+that, so a full gate run runs each such change once more, alone, and judges
+the second result by the same rules: the outcome must match the ledger, and
+only a law that notices the change closes it. The gate prints a line for each
+change it ran again, also when it passes. A second timeout stays a timeout,
+and so does a change whose own run was not sound. When more than ten changes
+run out of time, the gate runs none of them again and fails on each. A change
+listed as `timeout` is not run again. With `-- --only <id>` nothing is run
+again: on a busy machine a timeout there says nothing about the oracle, so
+rerun it when the machine is quiet, or read the CI run.
 
 Do not shrink `owns`, lower `runs` to one, or drop a history to make a gap
 disappear.
