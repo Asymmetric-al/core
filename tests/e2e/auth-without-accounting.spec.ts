@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
+import {
+  readAuthMailEnv,
+  waitForHydratedControl,
+  warmUpRoutes,
+} from "./helpers/auth-mail";
 import {
   createPerson,
   deletePerson,
@@ -111,12 +115,18 @@ async function watch(page: Page) {
 
 async function menuEntries(page: Page) {
   const menu = page.locator("[data-slot=sidebar]");
-  await expect(menu.getByRole("link", { name: "CRM" })).toBeVisible();
   const closed = menu.getByRole("button", { name: /^Show .+ pages$/u });
 
-  while ((await closed.count()) > 0) {
-    await closed.first().click();
-  }
+  await expect(async () => {
+    await page.goto(`/${DEMO}`, { timeout: TIME_FOR_A_COLD_PAGE });
+    await expect(menu.getByRole("link", { name: "CRM" })).toBeVisible();
+
+    for (let left = await closed.count(); left > 0; left -= 1) {
+      await waitForHydratedControl(closed.first());
+      await closed.first().click();
+      await expect(closed).toHaveCount(left - 1);
+    }
+  }).toPass({ timeout: 3 * TIME_FOR_A_COLD_PAGE });
 
   const addresses = await menu
     .getByRole("link")
@@ -174,11 +184,10 @@ test.describe("AL-3702: Mission Control for staff without any accounting right",
     test(`${staffRole} staff open every entry of the menu, and nothing asks for accounting`, async ({
       page,
     }) => {
-      test.setTimeout(900_000);
+      test.setTimeout(4 * TIME_FOR_A_COLD_PAGE);
       await page.setViewportSize({ width: 1280, height: 900 });
       const watched = await watch(page);
       await signInAs(page, staffRole);
-      await page.goto(`/${DEMO}`);
       const entries = await menuEntries(page);
       const paths = entries.map((address) => address.replace(`/${DEMO}`, ""));
 
