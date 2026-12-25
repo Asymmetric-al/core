@@ -1076,11 +1076,19 @@ describe("the gate's own arguments", () => {
   it("reads the workspaces before -- and the ids after --only", () => {
     expect(
       parseGapArguments(["packages/api", "--", "--only", "a.ts:M3,b.ts:M1"]),
-    ).toEqual({ workspaces: ["packages/api"], only: ["a.ts:M3", "b.ts:M1"] });
+    ).toEqual({
+      workspaces: ["packages/api"],
+      single: true,
+      only: ["a.ts:M3", "b.ts:M1"],
+    });
   });
 
   it("gates every workspace in full when nothing is named", () => {
-    expect(parseGapArguments([])).toEqual({ workspaces: [], only: [] });
+    expect(parseGapArguments([])).toEqual({
+      workspaces: [],
+      single: false,
+      only: [],
+    });
   });
 
   it("drops an empty name that a trailing comma leaves", () => {
@@ -1089,8 +1097,16 @@ describe("the gate's own arguments", () => {
     ).toEqual(["a.ts:M3"]);
   });
 
-  it("reads --only with no id as a full run", () => {
-    expect(parseGapArguments(["--", "--only"]).only).toEqual([]);
+  it.each([
+    [["packages/api", "--", "--only=a.ts:M3"]],
+    [["packages/api", "--only", "a.ts:M3"]],
+    [["--only", "a.ts:M3", "packages/api"]],
+  ])("reads the ids of --only as written in %j", (argv) => {
+    expect(parseGapArguments(argv)).toEqual({
+      workspaces: ["packages/api"],
+      single: true,
+      only: ["a.ts:M3"],
+    });
   });
 });
 
@@ -1302,32 +1318,42 @@ describe("the gate's exit status", () => {
   });
 
   it.each([
-    { named: "no workspace", workspaces: [] },
-    { named: "two workspaces", workspaces: ["packages/a", "packages/b"] },
-  ])(
-    "is 1 for --only with $named, and gates nothing",
-    async ({ workspaces }) => {
-      const errors = quietConsole();
-      const gated: string[] = [];
-
-      const status = await main([...workspaces, "--", "--only", "a.ts:M3"], {
-        root: twoWorkspaces(),
-        gate: async (_root, workspace: { dir: string }) => {
-          gated.push(workspace.dir);
-
-          return { problems: [] };
-        },
-      });
-
-      expect(status).toBe(1);
-      expect(gated).toEqual([]);
-      expect(errors.mock.calls).toEqual([
-        [
-          "oracle gaps: --only reruns changes of one workspace; name it: bun run oracles:gaps <workspace> -- --only <id>",
-        ],
-      ]);
+    { named: "no workspace", argv: ["--", "--only", "a.ts:M3"] },
+    {
+      named: "no workspace, after Bun dropped the separator",
+      argv: ["--only", "a.ts:M3"],
     },
-  );
+    {
+      named: "two workspaces",
+      argv: ["packages/a", "packages/b", "--", "--only", "a.ts:M3"],
+    },
+    { named: "no id", argv: ["packages/a", "--", "--only"] },
+    { named: "an empty id", argv: ["packages/a", "--", "--only="] },
+    {
+      named: "another flag where the id belongs",
+      argv: ["packages/a", "--", "--only", "--verbose"],
+    },
+  ])("is 1 for --only with $named, and gates nothing", async ({ argv }) => {
+    const errors = quietConsole();
+    const gated: string[] = [];
+
+    const status = await main(argv, {
+      root: twoWorkspaces(),
+      gate: async (_root, workspace: { dir: string }) => {
+        gated.push(workspace.dir);
+
+        return { problems: [] };
+      },
+    });
+
+    expect(status).toBe(1);
+    expect(gated).toEqual([]);
+    expect(errors.mock.calls).toEqual([
+      [
+        "oracle gaps: --only reruns named changes of one workspace: bun run oracles:gaps <workspace> -- --only <id>",
+      ],
+    ]);
+  });
 
   it("is 1 when the repository holds no oracle workspace", async () => {
     const errors = quietConsole();

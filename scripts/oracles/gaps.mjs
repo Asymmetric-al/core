@@ -422,17 +422,19 @@ export function planGapRun(root, workspace) {
 }
 
 export function parseGapArguments(argv) {
-  const separator = argv.indexOf("--");
-  const own = separator === -1 ? argv : argv.slice(0, separator);
-  const passed = separator === -1 ? [] : argv.slice(separator + 1);
-  const onlyIndex = passed.indexOf("--only");
+  const flag = argv.findIndex((argument) => /^--only(?:=|$)/u.test(argument));
+  const single = flag !== -1;
+  const [, inline] = single ? /^--only(?:=(.*))?$/su.exec(argv[flag]) : [];
+  const next = argv[flag + 1] ?? "";
+  const separate = single && inline === undefined && !next.startsWith("-");
+  const rest = single ? argv.toSpliced(flag, separate ? 2 : 1) : argv;
+  const separator = rest.indexOf("--");
+  const own = separator === -1 ? rest : rest.slice(0, separator);
 
   return {
     workspaces: own.filter((argument) => !argument.startsWith("-")),
-    only:
-      onlyIndex !== -1 && passed[onlyIndex + 1]
-        ? passed[onlyIndex + 1].split(",").filter(Boolean)
-        : [],
+    single,
+    only: (separate ? next : (inline ?? "")).split(",").filter(Boolean),
   };
 }
 
@@ -593,7 +595,7 @@ export async function main(
   argv,
   { root = repositoryRoot, gate = gateWorkspace } = {},
 ) {
-  const { workspaces: wanted, only } = parseGapArguments(argv);
+  const { workspaces: wanted, single, only } = parseGapArguments(argv);
 
   if (process.platform === "win32") {
     console.warn(
@@ -610,9 +612,9 @@ export async function main(
     return 1;
   }
 
-  if (only.length > 0 && wanted.length !== 1) {
+  if (single && (only.length === 0 || wanted.length !== 1)) {
     console.error(
-      "oracle gaps: --only reruns changes of one workspace; name it: bun run oracles:gaps <workspace> -- --only <id>",
+      "oracle gaps: --only reruns named changes of one workspace: bun run oracles:gaps <workspace> -- --only <id>",
     );
 
     return 1;
