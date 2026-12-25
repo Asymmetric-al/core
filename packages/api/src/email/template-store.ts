@@ -17,6 +17,8 @@ import type {
 } from "./template-answers";
 import { commandHttpError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
+import { newestFirst } from "../shared/newest-first";
+import { readAllAfterId } from "../shared/read-all-pages";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 import type { Json, JsonObject } from "@asym/database/types";
@@ -318,18 +320,27 @@ export async function listEmailTemplates(
   client: TemplateClient,
   tenantId: string,
 ): Promise<EmailTemplateRow[]> {
-  const { data, error } = await client
-    .from(EMAIL_TEMPLATES_TABLE)
-    .select(TEMPLATE_COLUMNS)
-    .eq("tenant_id", tenantId)
-    .eq("is_active", true)
-    .order("updated_at", { ascending: false });
+  const rows = await readAllAfterId(async (afterId, pageSize) => {
+    const query = client
+      .from(EMAIL_TEMPLATES_TABLE)
+      .select(TEMPLATE_COLUMNS)
+      .eq("tenant_id", tenantId)
+      .eq("is_active", true)
+      .order("id", { ascending: true })
+      .limit(pageSize);
 
-  if (error) {
-    throwSupabaseError(error);
-  }
+    const { data, error } = await (afterId === null
+      ? query
+      : query.gt("id", afterId));
 
-  return (data ?? []).map((row) => parseTemplateRow(row));
+    if (error) {
+      throwSupabaseError(error);
+    }
+
+    return { data: data.map((row) => parseTemplateRow(row)), error: null };
+  });
+
+  return rows.sort(newestFirst("updated_at"));
 }
 
 export async function readEmailTemplate(

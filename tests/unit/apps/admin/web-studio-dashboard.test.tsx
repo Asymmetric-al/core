@@ -762,21 +762,19 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
     }
   });
 
-  it("lists six of a long list and says how many more there are, also those the answer left out", async () => {
+  it("lists six of a list longer than one answer of the server, and counts only what an editor can still open", async () => {
+    const rows = Array.from({ length: 1210 }, (_, index) => ({
+      id: `9${String(index).padStart(7, "0")}-1111-4111-8111-111111111111`,
+      at: TODAY,
+      safetyHoldLifted: index === 1205,
+    }));
+
     const data = await load(
-      await fakePayload(),
-      coreSession(
-        {},
-        {
-          rows: Array.from({ length: 8 }, (_, index) => ({
-            id: `9${index}111111-1111-4111-8111-111111111111`,
-            at: TODAY,
-            safetyHoldLifted: false,
-          })),
-          count: 1200,
-        },
-      ),
+      await fakePayload({ deleted: rows.slice(995, 1005).map(({ id }) => id) }),
+      coreSession({}, { rows }),
     );
+
+    expect(data.takenDown.items[0]).toMatchObject({ safetyHoldLifted: true });
 
     expect(data.takenDown).toMatchObject({ more: 1194, failed: false });
     renderDashboard(data);

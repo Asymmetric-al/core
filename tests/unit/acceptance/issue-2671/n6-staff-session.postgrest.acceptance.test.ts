@@ -43,7 +43,7 @@ const required =
   process.env.GITHUB_JOB === "local-supabase";
 
 test.runIf(required && !ready)(
-  "requires the local provider and database in the stack job",
+  "requires the local provider and database in the stack job (fails, never skips)",
   () => expect(ready).toBe(true),
 );
 

@@ -102,7 +102,8 @@ const COLUMNS: ColumnDescriptor[] = [
   {
     status: "snoozed",
     label: "Snoozed",
-    description: "Quiet for now, will resurface on the snooze date.",
+    description:
+      "Stays here until a new incoming reply arrives or staff move it.",
   },
   {
     status: "resolved",
@@ -281,7 +282,7 @@ export function SupportBoardView({
       ref={boardRef}
       className="@container"
       role="region"
-      aria-label="Donor care board view"
+      aria-label="Conversation board"
     >
       {/* In two columns (a conversation open beside the board, or a
           medium screen) Snoozed and Resolved sit below every Open card;
@@ -317,7 +318,8 @@ export function SupportBoardView({
           <DialogHeader>
             <DialogTitle>Snooze until</DialogTitle>
             <DialogDescription>
-              Choose when this conversation returns to the inbox.
+              Set a reminder time. It stays snoozed until a new incoming reply
+              arrives or staff move it.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">

@@ -862,11 +862,16 @@ export function TaskKanbanBoard({
       index: 0,
     };
 
-    const column = tasksByStatus[status];
+    const leavingId = leavingCard.current;
+
+    const remaining = (id: TaskStatus) =>
+      tasksByStatus[id].filter((task) => task.id !== leavingId);
+
+    const column = remaining(status);
 
     const nearest =
       column[Math.min(index, column.length - 1)] ??
-      COLUMNS.flatMap(({ id }) => tasksByStatus[id])[0];
+      COLUMNS.flatMap(({ id }) => remaining(id))[0];
 
     return (
       (nearest && menuButtons.current.get(nearest.id)) ??
@@ -1012,6 +1017,7 @@ export function TaskKanbanBoard({
   }
 
   function openMove(task: Task) {
+    leavingCard.current = null;
     moveSpot.current = {
       status: task.status,
       index: tasksByStatus[task.status].findIndex(({ id }) => id === task.id),
@@ -1077,9 +1083,12 @@ export function TaskKanbanBoard({
   }
 
   function moveFinalFocus(): HTMLElement | null {
+    const leaving = moveTaskId !== null && leavingCard.current === moveTaskId;
+
     return (
-      (moveTaskId ? menuButtons.current.get(moveTaskId) : undefined) ??
-      nearestLeft()
+      (!leaving && moveTaskId
+        ? menuButtons.current.get(moveTaskId)
+        : undefined) ?? nearestLeft()
     );
   }
 

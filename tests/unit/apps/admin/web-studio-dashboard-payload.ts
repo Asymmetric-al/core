@@ -74,6 +74,8 @@ type Standing = "shown" | "giving_off" | "not_shown" | "unchecked";
 
 const TENANT = "00000000-0000-4000-8000-0000000000aa";
 
+const SERVER_ROWS = 1000;
+
 type TakenDown = {
   kind?: "page" | "navigation";
   id: string;
@@ -83,7 +85,7 @@ type TakenDown = {
 
 export function coreSession(
   live: Record<string, Standing> | "down",
-  takenDown?: { rows: TakenDown[]; count?: number } | "down",
+  takenDown?: { rows: TakenDown[] } | "down",
   liveCount?: number,
   withdrawn: readonly string[] | "down" = [],
 ) {
@@ -150,8 +152,8 @@ export function coreSession(
         return Response.json({ message: "down" }, { status: 500 });
       }
 
-      const rows = takenDown?.rows ?? [];
-      const count = takenDown?.count ?? rows.length;
+      const from = Number(searchParams.get("offset") ?? 0);
+      const rows = (takenDown?.rows ?? []).slice(from, from + SERVER_ROWS);
 
       return Response.json(
         rows.map(({ kind = "page", id, at, safetyHoldLifted }) => ({
@@ -162,7 +164,6 @@ export function coreSession(
           withdrawn_at: at,
           safety_hold_lifted: safetyHoldLifted,
         })),
-        { headers: { "content-range": `0-${rows.length}/${count}` } },
       );
     }
 

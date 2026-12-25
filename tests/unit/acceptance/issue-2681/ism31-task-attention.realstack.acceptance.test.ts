@@ -69,7 +69,7 @@ async function read(who: Staff) {
              first_seen_at::text, last_seen_at::text, details
            from public.mission_control_attention_items
           where tenant_id=$1 and status='open' and issue_type not in ('crm_post_failed')
-          order by last_seen_at desc limit 100`,
+          order by urgency, last_seen_at desc limit 101`,
           [who.tenant],
         );
 
