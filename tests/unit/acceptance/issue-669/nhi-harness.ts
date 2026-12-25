@@ -4,7 +4,12 @@ import { readFileSync } from "node:fs";
 import type pg from "pg";
 
 import { readRow, readRowId } from "../issue-2681/postgres-result";
-import { attempt, role, staff } from "../issue-2681/wp8a-rest1-harness";
+import {
+  attempt,
+  enterAs,
+  role,
+  staff,
+} from "../issue-2681/wp8a-rest1-harness";
 import type { Staff } from "../issue-2681/wp8a-rest1-harness";
 
 export const MIGRATION =
@@ -36,6 +41,26 @@ function transactionBody(sql: string) {
 export const forward = () => transactionBody(migrationText());
 
 export const backward = () => transactionBody(readFileSync(ROLLBACK, "utf-8"));
+
+const LIVE_AGENT = "20270357397000_al2311_live_agent.sql";
+
+export const liveAgentForward = () =>
+  transactionBody(readFileSync(`supabase/migrations/${LIVE_AGENT}`, "utf-8"));
+
+export const liveAgentBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${LIVE_AGENT}`, "utf-8"),
+  );
+
+export const LIVE_AGENT_CHECK =
+  "tenant_guard.lock_live_agent(uuid,uuid,uuid,bigint,text)";
+
+export const REFUSED = {
+  ok: false,
+  code: "42501",
+  message:
+    "tenant_guard: the caller does not hold the authority this command requires",
+};
 
 type Membership = Pick<Staff, "tenant" | "assignment">;
 
@@ -137,6 +162,33 @@ export async function grantTo(
   return readRowId(added.rows[0]);
 }
 
+export type AgentClaim = {
+  tenant: string | null;
+  agent: string | null;
+  owner: string | null;
+  epoch: number | null;
+  capability: string | null;
+};
+
+export const lockAgent = (
+  db: pg.Client,
+  { tenant, agent, owner, epoch, capability }: AgentClaim,
+) =>
+  attempt(
+    db,
+    "SELECT * FROM tenant_guard.lock_live_agent($1, $2, $3, $4, $5)",
+    [tenant, agent, owner, epoch, capability],
+  );
+
+export async function actAsAgent(
+  db: pg.Client,
+  claim: AgentClaim & { tenant: string },
+) {
+  await enterAs(db, "tenant_guard", claim.tenant);
+
+  return await lockAgent(db, claim);
+}
+
 export async function one(db: pg.Client, sql: string, values: unknown[] = []) {
   return readRow((await db.query(sql, values)).rows[0]);
 }
@@ -159,6 +211,19 @@ export async function organization(db: pg.Client) {
     tenant,
     admin: await staff(db, { tenant }, "admin"),
     owner: await staff(db, { tenant }, "finance"),
+  };
+}
+
+export async function agentAtWork(db: pg.Client, capability: string) {
+  const { tenant, admin, owner } = await organization(db);
+  const agent = await accountOf(db, owner);
+  await grantTo(db, admin, agent, { capability });
+
+  return {
+    tenant,
+    admin,
+    owner,
+    claim: { tenant, agent, owner: owner.assignment, epoch: 0, capability },
   };
 }
 
