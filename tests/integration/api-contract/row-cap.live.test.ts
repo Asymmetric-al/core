@@ -316,7 +316,7 @@ describeLive("the Data API row cap", (stack) => {
         `with conversations as (
            insert into public.support_conversations
              (tenant_id, id, inbox_id, subject, external_contact_email)
-           select $1, 'conversation-' || g, 'inbox-cap', 'Conversation ' || g, 'c' || g || '@example.test'
+           select $1, 'conversation-' || lpad(g::text, 5, '0'), 'inbox-cap', 'Conversation ' || g, 'c' || g || '@example.test'
              from generate_series(1, $2::int + 1) g
            returning tenant_id, id
          )
@@ -369,8 +369,11 @@ describeLive("the Data API row cap", (stack) => {
         () => supabaseSupportHubAdapter.conversations.list({}),
       );
 
-      expect(new Set(conversations.map((row) => row.id)).size).toBe(
-        maxRows + 1,
+      expect(conversations.map((row) => row.id)).toEqual(
+        Array.from(
+          { length: maxRows + 1 },
+          (_, index) => `conversation-${String(index + 1).padStart(5, "0")}`,
+        ),
       );
       expect(conversations.map((row) => row.labels.length)).toEqual(
         Array.from({ length: maxRows + 1 }, () => 1),

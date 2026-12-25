@@ -158,6 +158,31 @@ function label(index: number) {
   };
 }
 
+function settingsRow(index: number) {
+  return {
+    ...label(index),
+    id: `row-${pad(index)}`,
+    email: `r${index}@example.org`,
+    avatar_url: null,
+    title: null,
+    user_id: null,
+    initials: "R",
+    owner_agent_id: null,
+    actions: [],
+    scope: "workspace",
+    filter: {
+      view: "all",
+      layout: "table",
+      status: "all",
+      q: "",
+      labelSlugs: [],
+      assignee: "any",
+    },
+    created_at: "2026-06-01T10:00:00.000Z",
+    updated_at: "2026-06-01T10:00:00.000Z",
+  };
+}
+
 function supportTables(tables: Record<string, Row[]>) {
   return {
     support_conversations: [],
@@ -278,6 +303,24 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     expect(listed).toHaveLength(1500);
     expect(listed.at(0)?.id).toBe("conv-00000");
     expect(listed.at(-1)?.id).toBe("conv-01499");
+  });
+
+  it("lists two conversations saved at the same instant once each across a page edge", async () => {
+    const rows = upTo(1100, conversation);
+    const [before, after] = rows.slice(499, 501);
+
+    if (before && after) {
+      after.updated_at = before.updated_at;
+    }
+
+    const listed = await inTenant({ support_conversations: rows }, () =>
+      supabaseSupportHubAdapter.conversations.list({}),
+    );
+
+    expect(rows[500]?.updated_at).toBe(rows[499]?.updated_at);
+    expect(listed.map((row) => row.id)).toEqual(
+      upTo(1100, (index) => `conv-${pad(index)}`),
+    );
   });
 
   it("stops at the 2,000-conversation application cap and says so", async () => {
@@ -408,14 +451,58 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     expect(listed.filter((row) => row.labels.length === 1)).toHaveLength(1200);
   });
 
-  it("lists every settings label past 1,000 rows", async () => {
-    const labels = Array.from({ length: 1100 }, (_, index) => label(index));
+  it.each([
+    ["labels", "support_labels"],
+    ["macros", "support_macros"],
+    ["savedViews", "support_saved_views"],
+    ["agents", "support_agents"],
+    ["teams", "support_teams"],
+  ] as const)(
+    "lists all %s once each when 1,100 were created at the same instant",
+    async (list, table) => {
+      const rows = upTo(1100, settingsRow);
 
-    const listed = await inTenant({ support_labels: labels }, () =>
-      supabaseSupportHubAdapter.labels.list(),
-    );
+      const listed = await inTenant({ [table]: rows }, async () => {
+        const items = await supabaseSupportHubAdapter[list].list();
 
-    expect(listed).toHaveLength(1100);
+        return items.map(({ id }) => id);
+      });
+
+      expect(listed).toEqual(rows.map(({ id }) => id));
+    },
+  );
+
+  it("keeps the database error code when a later page of labels is refused", async () => {
+    const answer = dataApiFetch({ support_labels: upTo(1100, label) });
+    let reads = 0;
+
+    const sessionClient = createFakeSupabaseClient(async (input, init) => {
+      reads += 1;
+
+      return reads === 2
+        ? Response.json(
+            {
+              code: "42501",
+              message: "permission denied for table support_labels",
+              details: null,
+              hint: null,
+            },
+            { status: 403 },
+          )
+        : await answer(input, init);
+    });
+
+    await expect(
+      runWithSupportHubRequestContext({ tenantId: TENANT, sessionClient }, () =>
+        supabaseSupportHubAdapter.labels.list(),
+      ),
+    ).rejects.toMatchObject({
+      name: "SupportHubDbError",
+      code: "42501",
+      message:
+        "support_labels.select: permission denied for table support_labels",
+    });
+    expect(reads).toBe(2);
   });
 
   it("keeps every attachment and attachment status on a thread past the cap", async () => {
@@ -424,7 +511,7 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     const attachments = messages.slice(0, 100).flatMap((message) =>
       Array.from({ length: 11 }, (_, file) => ({
         tenant_id: TENANT,
-        id: `${message.id}-file-${file}`,
+        id: `${message.id}-file-${pad(file)}`,
         message_id: message.id,
         filename: `f${file}.pdf`,
         content_type: "application/pdf",
@@ -448,10 +535,17 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
       () => supabaseSupportHubAdapter.conversations.listMessages("conv-00000"),
     );
 
-    expect(listed).toHaveLength(1100);
     expect(
-      listed.reduce((sum, message) => sum + message.attachments.length, 0),
-    ).toBe(1100);
+      listed.map((message) => [
+        message.id,
+        message.attachments.map(({ id }) => id),
+      ]),
+    ).toEqual(
+      messages.map(({ id }, index) => [
+        id,
+        index < 100 ? upTo(11, (file) => `${id}-file-${pad(file)}`) : [],
+      ]),
+    );
     expect(
       listed.filter(
         (message) => message.inboundAttachmentStatus === "available",

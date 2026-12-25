@@ -15162,7 +15162,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
     "scope": "test",
-    "line": 183,
+    "line": 208,
     "column": 22,
     "kind": "call",
     "name": "dataApi",
@@ -15171,7 +15171,16 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
     "scope": "test",
-    "line": 571,
+    "line": 479,
+    "column": 27,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
+    "scope": "test",
+    "line": 665,
     "column": 7,
     "kind": "call",
     "name": "dataApi",
@@ -15180,7 +15189,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
     "scope": "test",
-    "line": 588,
+    "line": 682,
     "column": 7,
     "kind": "call",
     "name": "dataApi",
@@ -15189,7 +15198,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
     "scope": "test",
-    "line": 614,
+    "line": 708,
     "column": 7,
     "kind": "call",
     "name": "dataApi",

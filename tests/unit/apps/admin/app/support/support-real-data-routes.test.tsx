@@ -47,8 +47,9 @@ function contacts(
     "GET /auth/v1/user",
     "GET /rest/v1/profiles",
     "POST /rest/v1/rpc/current_user_assignments",
-    "GET /rest/v1/support_contacts",
   ]);
+
+  let contactReads = 0;
 
   const respond = callerFetch(administrator, async (url) => {
     if (
@@ -59,6 +60,7 @@ function contacts(
       throw new Error("Unexpected contact query");
     }
 
+    contactReads += 1;
     const after = url.searchParams.get("id") ?? "gt.";
 
     return Response.json(
@@ -97,6 +99,7 @@ function contacts(
     vi.unstubAllEnvs();
     expect(unexpected, unexpected.join(",")).toEqual([]);
     expect([...allowed]).toEqual([]);
+    expect(contactReads).toBe(2);
   });
 }
 
