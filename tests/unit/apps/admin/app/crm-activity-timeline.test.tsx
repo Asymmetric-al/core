@@ -446,7 +446,7 @@ describe("CRM Activity timeline money display (#1990)", () => {
   });
 
   const EMPTY =
-    "No messages recorded yet. Core lists email from late December 2026 on.";
+    "No messages to show. This list has receipts, corrections and some account email sent since Core began recording them.";
 
   const CUT = "Shows the 50 most recent messages; older ones aren't listed.";
 
@@ -504,6 +504,76 @@ describe("CRM Activity timeline money display (#1990)", () => {
     expect(titles()).toHaveLength(4);
   });
 
+  const gift = (id: string, occurredAt: string): CrmTimelineEntry => ({
+    ...message(0, { id: `gift:${id}`, kind: "gift", occurredAt }),
+    title: `Gift ${id}`,
+  });
+
+  it.each([
+    {
+      zone: "Australia/Sydney",
+      served: [
+        gift("morning", "2026-12-25"),
+        message(0, { occurredAt: "2026-12-24T22:01:00.000Z" }),
+      ],
+      shown: ["Receipt Dec 25, 2026", "Gift morning Dec 25, 2026"],
+    },
+    {
+      zone: "America/New_York",
+      served: [
+        message(0, { occurredAt: "2026-12-25T01:00:00.000Z" }),
+        gift("second", "2026-12-25"),
+        gift("first", "2026-12-24"),
+      ],
+      shown: [
+        "Gift second Dec 25, 2026",
+        "Receipt Dec 24, 2026",
+        "Gift first Dec 24, 2026",
+      ],
+    },
+    {
+      zone: "America/Chicago",
+      served: [
+        message(0, { occurredAt: "2026-12-25T01:00:00.000Z" }),
+        gift("undated", ""),
+        gift("dated", "2026-12-25"),
+      ],
+      shown: [
+        "Gift dated Dec 25, 2026",
+        "Receipt Dec 24, 2026",
+        "Gift undated No gift date yet",
+      ],
+    },
+  ])(
+    "lists entries in the order of the dates it shows in $zone (AL-561)",
+    async ({ zone, served, shown }) => {
+      const before = process.env.TZ;
+      process.env.TZ = zone;
+
+      try {
+        const detail = donorDetail(1234);
+        detail.timeline = served;
+        const { timeline } = await timelineOf(detail);
+
+        expect(
+          timeline
+            .getAllByRole("listitem")
+            .map((item) =>
+              [...item.querySelectorAll("p:first-child, p + span")]
+                .map((part) => part.textContent)
+                .join(" "),
+            ),
+        ).toEqual(shown);
+      } finally {
+        if (before === undefined) {
+          delete process.env.TZ;
+        } else {
+          process.env.TZ = before;
+        }
+      }
+    },
+  );
+
   it("moves through the filter by keyboard (AL-561)", async () => {
     const { all, communication, titles } = await timelineOf(
       detailWith([message(0)]),
@@ -519,7 +589,7 @@ describe("CRM Activity timeline money display (#1990)", () => {
     expect(titles()).toEqual(["Receipt"]);
   });
 
-  it("says since when messages are recorded when there are none (AL-561)", async () => {
+  it("says what the message list holds when it has none to show (AL-561)", async () => {
     const { timeline, communication } = await timelineOf(donorDetail(1234));
 
     expect(timeline.queryByText(EMPTY)).toBeNull();

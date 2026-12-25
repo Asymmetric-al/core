@@ -123,6 +123,12 @@ export function formatCrmDate(value: string | null | undefined): string | null {
   return isValid(date) ? format(date, "MMM d, yyyy") : null;
 }
 
+export function crmDateOrder(value: string): number {
+  const moment = parseISO(value).getTime();
+
+  return Number.isNaN(moment) ? 0 : moment;
+}
+
 /** "individual" -> "Individual", "at_risk" -> "At risk". */
 export function toCrmLabel(value: string): string {
   const spaced = value.replaceAll(/[_-]+/g, " ").trim();

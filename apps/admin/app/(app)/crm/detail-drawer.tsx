@@ -67,6 +67,7 @@ import {
   CRM_LOAD_ERROR_NEXT_STEP,
   CrmEmptyValue,
   CrmStatusBadge,
+  crmDateOrder,
   crmInitials,
   crmLoadErrorMessage,
   crmRecordOwner,
@@ -535,7 +536,7 @@ function DetailDrawerTimeline({
     content = (
       <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
         {messagesOnly
-          ? "No messages recorded yet. Core lists email from late December 2026 on."
+          ? "No messages to show. This list has receipts, corrections and some account email sent since Core began recording them."
           : "No activity recorded yet."}
       </p>
     );
@@ -986,7 +987,7 @@ export function RecordDrawer({
 
   // The timeline is the record's full chronology, gifts included (each
   // with its exact amount); Gift history above is the list staff act on.
-  const timeline: DrawerTimelineEntry[] =
+  const entries: DrawerTimelineEntry[] =
     detail?.timeline ??
     contact.activities.map((activity) => ({
       kind: activity.type,
@@ -998,6 +999,11 @@ export function RecordDrawer({
       occurredAt: activity.date,
       title: activity.title,
     }));
+
+  const timeline = entries.toSorted(
+    (left, right) =>
+      crmDateOrder(right.occurredAt) - crmDateOrder(left.occurredAt),
+  );
 
   const saveNote = async () => {
     const trimmed = noteBody.trim();
