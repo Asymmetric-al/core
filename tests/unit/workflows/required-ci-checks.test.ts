@@ -395,6 +395,24 @@ describe("requiredCheckProblems (fixtures)", () => {
       // test-e2e-smoke log step (if: failure()) ends in `|| true`.
       expect(requiredCheckProblems(fixture())).toEqual([]);
     });
+
+    it.each([
+      ["failure() || cancelled()", 0],
+      ["failure() || success()", 1],
+      ["failure() || !cancelled()", 1],
+      ["cancelled()", 2],
+    ])("a log step that ends in `|| true` under %s", (condition, count) => {
+      const problems = problemsAfter((w) => {
+        const log = jobOf(w, CII, "test-e2e-smoke").steps?.find(
+          (step) => step.if === "failure()",
+        );
+
+        assert.isDefined(log);
+        log.if = `\${{ ${condition} }}`;
+      });
+
+      expect(problems).toHaveLength(count);
+    });
   });
 
   describe("a step or a required job can be skipped", () => {

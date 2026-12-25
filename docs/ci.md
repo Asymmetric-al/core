@@ -1242,10 +1242,10 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   that event, a condition may read only what that event fixes (the event
   name, the repository, the base ref, a pull request's head repository, the
   ref only on a push), and only the exact two-line fork reject, `failure()`
-  diagnostics and the named affected/full typecheck pair may be skipped by
+  or `failure() || cancelled()` diagnostics and the named affected/full typecheck pair may be skipped by
   design. `docs/ai/rules/testing.md` lists the rules and the guard's known
   limits (its run-line scan is a denylist, and work under exactly
-  `failure()` is accepted).
+  one of those two conditions is accepted).
 - `develop` merges through GitHub's merge queue, read back on 2026-12-19.
   The classic rule no longer asks a branch to be up to date
   (`required_status_checks.strict` is `false`); the repository ruleset

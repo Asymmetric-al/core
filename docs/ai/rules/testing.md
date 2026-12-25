@@ -591,7 +591,7 @@ npx playwright show-report
   earlier steps' outcomes; a read of anything else (a head ref, a pull
   request number, the actor, a variable, a step output) is reported as
   "reads <member>". Three kinds of step may be skipped by design: a step
-  whose condition is exactly `failure()`, the fork reject (the pinned
+  whose condition is exactly `failure()` or `failure() || cancelled()`, the fork reject (the pinned
   fork-only condition and exactly the two lines `echo "fork PRs need a
   maintainer to run CI"` and `exit 1`), and the steps the helper's
   `EVENT_ALTERNATIVES` names (today the affected typecheck on pull requests
@@ -605,7 +605,7 @@ npx playwright show-report
   It reads other run scripts as text, against a denylist that misses a pipe
   without `pipefail`, `|| exit 00`, `if ! cmd`, `trap 'exit 0' EXIT`, a
   trailing `&` and `|| true` inside a quoted command substitution; it
-  accepts work placed under exactly `failure()`, which never runs on a green
+  accepts work placed under exactly one of those conditions, which never runs on a green
   job; it reads a step id inside an expanded composite action as a step
   of the job; it compares a job's `name:` as written, so a name that an
   expression or a matrix value builds on another job is not matched; and it

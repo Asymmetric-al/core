@@ -769,7 +769,7 @@ function isFalseOrUnset(value: unknown): boolean {
   return value === undefined || value === false;
 }
 
-/** A step whose condition is exactly failure() runs only once the job has failed. */
+/** Exactly one of these conditions: the step runs only once the job has failed or was cancelled. */
 function onlyAfterFailure(condition: unknown): boolean {
   if (!isString(condition)) {
     return false;
@@ -780,7 +780,7 @@ function onlyAfterFailure(condition: unknown): boolean {
     .replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1")
     .trim();
 
-  return bare === "failure()";
+  return bare === "failure()" || bare === "failure() || cancelled()";
 }
 
 function stringsOf(value: unknown): string[] {
