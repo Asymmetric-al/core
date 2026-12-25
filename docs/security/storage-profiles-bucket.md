@@ -132,12 +132,12 @@ any write.
 
 ## Pre-deploy listing
 
-Before the migration is applied to a hosted environment, the factory runs a
-read-only listing of `profiles` objects (`name`, `metadata->>'mimetype'`,
+Before the migration is applied to a hosted environment, the Samson workflow
+runs a read-only listing of `profiles` objects (`name`, `metadata->>'mimetype'`,
 `(metadata->>'size')::bigint`) that are outside the layout
 (`name !~ '^(avatars|covers)/[^/]+/[^/]+/.+'`), not one of the four types,
 or over 5242880 bytes, plus the bucket's current limits and policy list. The
-result goes in the factory handoff note, not in the repository. Nothing is
+result goes in Samson's handoff note, not in the repository. Nothing is
 moved or deleted; any cleanup is a separate, owner-approved step.
 
 ## Deploy
@@ -163,5 +163,5 @@ columns back to the recorded values, and drops the record table, all in one
 transaction. If the recorded row is missing it raises and changes nothing; it
 never sets the limits to NULL by default. Because it restores the earlier
 upload and read policies, apply it only together with reverting the app
-commit. If the recorded values differ from the factory's pre-deploy listing,
+commit. If the recorded values differ from the pre-deploy listing,
 restore the listed values.

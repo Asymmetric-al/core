@@ -206,14 +206,118 @@ describe("authenticated mutation admission", () => {
         code: "INVALID_INPUT",
         requestId: wrongTypeBody.requestId,
       });
-      const untyped = await submit({}, "{}");
-      expect(untyped.status).toBe(415);
-      await expect(untyped.json()).resolves.toMatchObject({
+      const defaultType = await submit({}, "{}");
+      expect(defaultType.status).toBe(415);
+      await expect(defaultType.json()).resolves.toMatchObject({
         code: "INVALID_INPUT",
       });
       expect((await submit({})).status).toBe(200);
     },
   );
+
+  it.each<{ sent: string; headers: Record<string, string>; answer: number }>([
+    {
+      sent: "a declared length",
+      headers: { "content-length": "5" },
+      answer: 415,
+    },
+    {
+      sent: "a chunked body",
+      headers: { "transfer-encoding": "chunked" },
+      answer: 415,
+    },
+    { sent: "an empty body", headers: { "content-length": "0" }, answer: 200 },
+    { sent: "no body", headers: {}, answer: 200 },
+  ])(
+    "answers $answer to a write without a content type that has $sent",
+    async ({ headers, answer }) => {
+      ports.readAuth.mockResolvedValue(context({}));
+
+      const untyped = new NextRequest(
+        "https://admin.example.test/api/example",
+        {
+          method: "POST",
+          headers: { authorization: "Bearer example", ...headers },
+        },
+      );
+
+      expect(untyped.headers.has("content-type")).toBe(false);
+
+      const response = await withOperation(ok, undefined, ports)(untyped);
+
+      expect(response.status).toBe(answer);
+    },
+  );
+
+  it.each<{
+    caller: string;
+    method: "GET" | "POST";
+    headers: Record<string, string>;
+    answer: number;
+  }>([
+    {
+      caller: "a write no page started, with a bearer token",
+      method: "POST",
+      headers: { "sec-fetch-site": "none", authorization: "Bearer example" },
+      answer: 200,
+    },
+    {
+      caller: "a write no page started, with a bearer token and a cookie",
+      method: "POST",
+      headers: {
+        "sec-fetch-site": "none",
+        authorization: "Bearer example",
+        cookie: "session=example",
+      },
+      answer: 403,
+    },
+    {
+      caller: "a write no page started, without a bearer token",
+      method: "POST",
+      headers: { "sec-fetch-site": "none" },
+      answer: 403,
+    },
+    {
+      caller: "a write from another site, with a bearer token",
+      method: "POST",
+      headers: {
+        "sec-fetch-site": "cross-site",
+        authorization: "Bearer example",
+      },
+      answer: 403,
+    },
+    {
+      caller: "a read typed into the address bar",
+      method: "GET",
+      headers: {
+        "sec-fetch-site": "none",
+        cookie: `__Host-sb-127-auth-token=${sessionCookie()}`,
+      },
+      answer: 200,
+    },
+    {
+      caller: "a read opened from another site",
+      method: "GET",
+      headers: {
+        "sec-fetch-site": "cross-site",
+        cookie: `__Host-sb-127-auth-token=${sessionCookie()}`,
+      },
+      answer: 200,
+    },
+  ])("answers $answer to $caller", async ({ method, headers, answer }) => {
+    ports.readAuth.mockResolvedValue(context({}));
+
+    const incoming = new NextRequest("https://admin.example.test/api/example", {
+      method,
+      headers,
+    });
+
+    const response = await withRequestStore(incoming, () =>
+      withOperation(ok, undefined, ports)(incoming),
+    );
+
+    expect(response.status).toBe(answer);
+  });
 
   it("takes the bytes of a file only where the route asks for them", async () => {
     ports.readAuth.mockResolvedValue(context({}));

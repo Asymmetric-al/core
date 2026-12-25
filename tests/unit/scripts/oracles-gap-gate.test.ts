@@ -12,6 +12,7 @@ import {
   main,
   observedOutcome,
   settleCuts,
+  settleTimeouts,
   unsettledCuts,
   parseGapArguments,
   planGapRun,
@@ -110,6 +111,8 @@ const result = (
     replacement?: string;
     probeGuard?: boolean;
     laws?: string[];
+    failedBy?: string[];
+    seconds?: number;
   } = {},
 ) => ({
   id: "money/index.ts:M1",
@@ -180,6 +183,7 @@ const judge = (
     expected?: typeof expected;
     ledger?: ReturnType<typeof entry>[];
     exploratory?: boolean;
+    spun?: string[];
   } = {},
 ) =>
   judgeGapRun({
@@ -188,6 +192,7 @@ const judge = (
     report: report(),
     expected,
     ledger: [],
+    spun: [],
     ...overrides,
   });
 
@@ -385,6 +390,39 @@ describe("the gap gate decides from the recorded results, never from the exit st
     expect(verdict.noticed).toBe(1);
   });
 
+  it("counts a helper's change that ran out of time as a timeout, although the tool only warns about it", () => {
+    const late = report({
+      results: [result({ outcome: "uncovered", detectedOutcome: "timeout" })],
+    });
+
+    const verdict = judge({ report: late });
+    expect(verdict.problems).toEqual([
+      "unlisted gap timeout at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
+    ]);
+    expect(verdict.timeouts).toBe(1);
+    expect(verdict.noticed).toBe(0);
+  });
+
+  it("keeps a helper's change that only failing laws reached as an open gap, in a run that fails for those laws too", () => {
+    const failing = report({
+      provisional: true,
+      results: [
+        result({
+          outcome: "uncovered",
+          detectedOutcome: "not-judged",
+          failedBy: ["money.oracle.ts > exact units"],
+        }),
+      ],
+    });
+
+    const verdict = judge({ report: failing });
+    expect(verdict.problems).toEqual([
+      "a law fails on unchanged code (provisional report)",
+      "unlisted gap not-judged at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
+    ]);
+    expect(verdict.noticed).toBe(0);
+  });
+
   it("fails on a change no law notices that the ledger does not list", () => {
     const open = report({
       results: [result({ outcome: "survived", class: "not-infected" })],
@@ -405,6 +443,8 @@ describe("the gap gate decides from the recorded results, never from the exit st
     "agreement-only-kill",
     "random-only-kill",
     "unregistered-kill",
+    "blocked",
+    "does-not-apply",
   ])("counts %s as a gap, never as a kill", (outcome) => {
     const verdict = judge({
       report: report({ results: [result({ outcome })] }),
@@ -693,7 +733,6 @@ describe("a run that had both a loop and a budget cut does not say which change 
       report: mixed,
       expected,
       ledger: [],
-      // @ts-expect-error AL-2728: The JavaScript empty-array default infers never[] but this loop must be marked as spun.
       spun: [LOOP],
     });
 
@@ -708,6 +747,289 @@ describe("a run that had both a loop and a budget cut does not say which change 
     const verdict = judge({ report: mixed });
     expect(verdict.noticed).toBe(1);
     expect(verdict.budgetCuts).toBe(2);
+  });
+});
+
+describe("a change that ran out of time is run once more, alone, and judged on that run", () => {
+  const LATE = "money/index.ts:M1";
+
+  const late = result({ outcome: "uncovered", detectedOutcome: "timeout" });
+
+  const helped = (detectedOutcome: string) =>
+    result({ outcome: "uncovered", detectedOutcome, seconds: 1.3 });
+
+  const listed = entry({ outcome: "framework-error" });
+
+  const alone = (
+    second: ReturnType<typeof result>,
+    flaw: Parameters<typeof report>[0] = {},
+  ) => ({
+    directory: "/tmp/alone",
+    exitCode: 0,
+    doneLine: DONE,
+    report: report({
+      options: { only: [second.id] },
+      results: [second],
+      ...flaw,
+    }),
+  });
+
+  const settle = async (
+    first: ReturnType<typeof report>,
+    ledger: ReturnType<typeof entry>[],
+    answer: unknown,
+  ) => {
+    const asked: string[] = [];
+
+    const settled = await settleTimeouts(first, ledger, async (id: string) => {
+      asked.push(id);
+
+      return answer;
+    });
+
+    return {
+      asked,
+      settled,
+      verdict: judge({
+        report: settled.report,
+        ledger,
+        spun: settled.spun.map(String),
+      }),
+    };
+  };
+
+  it("passes a listed gap whose own run shows the listed outcome, and says what it did", async () => {
+    const first = report({ results: [late] });
+    expect(judge({ report: first, ledger: [listed] }).problems).toEqual([
+      "listed gap changed (money/index.ts:M1): outcome was framework-error, now timeout",
+    ]);
+
+    const { asked, settled, verdict } = await settle(
+      first,
+      [listed],
+      alone(helped("framework-error")),
+    );
+
+    expect(asked).toEqual([LATE]);
+    expect(settled.notes).toEqual([
+      "money/index.ts:M1 ran out of time in the full run; run again alone it was framework-error after 1.3 s, and the gate judges that (/tmp/alone/summary.md)",
+    ]);
+    expect(verdict.problems).toEqual([]);
+    expect(verdict.listed).toBe(1);
+    expect(verdict.timeouts).toBe(0);
+    expect(first.results).toEqual([late]);
+  });
+
+  it("fails a listed gap that runs out of time again, after one more run and no third", async () => {
+    const { asked, settled, verdict } = await settle(
+      report({ results: [late] }),
+      [listed],
+      alone(late),
+    );
+
+    expect(asked).toEqual([LATE]);
+    expect(settled.notes).toEqual([
+      "money/index.ts:M1 ran out of time in the full run, and again when run alone",
+    ]);
+    expect(verdict.problems).toEqual([
+      "listed gap changed (money/index.ts:M1): outcome was framework-error, now timeout",
+    ]);
+    expect(verdict.timeouts).toBe(1);
+  });
+
+  it("fails a listed gap whose own run shows another outcome", async () => {
+    const { verdict } = await settle(
+      report({ results: [late] }),
+      [listed],
+      alone(helped("not-judged")),
+    );
+
+    expect(verdict.problems).toEqual([
+      "listed gap changed (money/index.ts:M1): outcome was framework-error, now not-judged",
+    ]);
+  });
+
+  it("fails the entry of a listed gap that a law notices in its own run", async () => {
+    const { verdict } = await settle(
+      report({ results: [late] }),
+      [listed],
+      alone(result({ laws: ["exact units"] })),
+    );
+
+    expect(verdict.problems).toEqual([
+      expect.stringContaining("stale ledger entry"),
+    ]);
+  });
+
+  it("keeps an unlisted change that no law notices in its own run as an unlisted gap", async () => {
+    const { asked, verdict } = await settle(
+      report({ results: [result({ outcome: "timeout" })] }),
+      [],
+      alone(result({ outcome: "survived", class: "not-observed" })),
+    );
+
+    expect(asked).toEqual([LATE]);
+    expect(verdict.problems).toEqual([
+      "unlisted gap not-observed at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
+    ]);
+  });
+
+  it("counts an unlisted change as noticed only when a law notices it in its own run", async () => {
+    const { verdict } = await settle(
+      report({ results: [result({ outcome: "timeout" })] }),
+      [],
+      alone(result({ laws: ["exact units"] })),
+    );
+
+    expect(verdict.problems).toEqual([]);
+    expect(verdict.noticed).toBe(1);
+  });
+
+  it("reads a change its own run stopped at the work budget as a work-budget gap, never as noticed", async () => {
+    const { verdict } = await settle(
+      report({ results: [result({ outcome: "timeout" })] }),
+      [],
+      alone(result({ laws: ["bounded work"] }), {
+        evidence: { budget: 1, spin: 0 },
+      }),
+    );
+
+    expect(verdict.problems).toEqual([
+      "unlisted gap work-budget at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
+    ]);
+    expect(verdict.noticed).toBe(0);
+  });
+
+  it("keeps the kill of a change its own run stopped for looping, when the full run also had a budget cut", async () => {
+    const cut = result({
+      id: "money/index.ts:M2",
+      key: "src/money/index.ts#b",
+      laws: ["bounded work"],
+    });
+
+    const { settled, verdict } = await settle(
+      report({
+        evidence: { budget: 1, spin: 0 },
+        results: [result({ outcome: "timeout" }), cut],
+      }),
+      [],
+      alone(result({ laws: ["bounded work"] }), {
+        evidence: { budget: 0, spin: 1 },
+      }),
+    );
+
+    expect(settled.spun).toEqual([LATE]);
+    expect(verdict.budgetCuts).toBe(1);
+    expect(verdict.noticed).toBe(1);
+    expect(verdict.problems).toEqual([
+      "unlisted gap work-budget at src/money/index.ts:10 (money/index.ts:M2): < -> <=",
+    ]);
+  });
+
+  it.each([
+    ["wrote nothing", { exitCode: 0, doneLine: DONE, report: undefined }],
+    ["failed", { ...alone(helped("framework-error")), exitCode: 1 }],
+    [
+      "did not complete",
+      {
+        ...alone(helped("framework-error")),
+        doneLine: "oracle-gaps: done refused",
+      },
+    ],
+    ["is provisional", alone(helped("framework-error"), { provisional: true })],
+    [
+      "has a test that gives different results on the same input",
+      alone(helped("framework-error"), {
+        nondeterministic: ["money.oracle.ts > exact units"],
+      }),
+    ],
+    [
+      "does not have the change",
+      alone(helped("framework-error"), { results: [] }),
+    ],
+    [
+      "has another change under its id",
+      alone(
+        { ...helped("framework-error"), key: "src/other.ts#f:drop-not:x" },
+        {},
+      ),
+    ],
+    ["says no law covers the change", alone(result({ outcome: "uncovered" }))],
+  ])("keeps the timeout when its own run %s", async (_label, answer) => {
+    const { settled, verdict } = await settle(
+      report({ results: [late] }),
+      [listed],
+      answer,
+    );
+
+    expect(settled.notes).toEqual([
+      "money/index.ts:M1 ran out of time in the full run, and its own run gave no result to judge",
+    ]);
+    expect(verdict.problems).toEqual([
+      "listed gap changed (money/index.ts:M1): outcome was framework-error, now timeout",
+    ]);
+  });
+
+  it("runs nothing again for a change that finished, one listed as a timeout, or probe-only code", async () => {
+    const asTimeout = entry({ outcome: "timeout", class: "tool-limitation" });
+
+    const { asked, settled, verdict } = await settle(
+      report({
+        results: [
+          late,
+          result({ id: "money/index.ts:M2", key: "src/money/index.ts#b" }),
+          result({
+            id: "money/index.ts:M3",
+            key: "src/money/index.ts#c",
+            outcome: "timeout",
+            probeGuard: true,
+          }),
+        ],
+      }),
+      [asTimeout],
+      undefined,
+    );
+
+    expect(asked).toEqual([]);
+    expect(settled.notes).toEqual([]);
+    expect(verdict.problems).toEqual([]);
+    expect(verdict.listed).toBe(1);
+  });
+
+  const manyLate = (count: number) =>
+    report({
+      results: Array.from({ length: count }, (_unused, index) =>
+        result({
+          id: `money/index.ts:M${index}`,
+          key: `src/money/index.ts#parse:${index}`,
+          outcome: "timeout",
+        }),
+      ),
+    });
+
+  it("runs up to ten changes again", async () => {
+    const { asked } = await settle(manyLate(10), [], undefined);
+    expect(asked).toHaveLength(10);
+  });
+
+  it("runs none again when more than ten ran out of time, says so, and fails on each", async () => {
+    const { asked, settled, verdict } = await settle(
+      manyLate(11),
+      [],
+      undefined,
+    );
+
+    expect(asked).toEqual([]);
+    expect(settled.notes).toEqual([
+      "11 changes ran out of time, more than the 10 the gate runs again; the machine, the tool or a law is too slow, so none was run again",
+    ]);
+    expect(verdict.problems).toHaveLength(11);
+  });
+
+  it("leaves a run that wrote no results to the gate", async () => {
+    await expect(
+      settleTimeouts(undefined, [], async () => undefined),
+    ).resolves.toEqual({ report: undefined, notes: [], spun: [] });
   });
 });
 
@@ -786,11 +1108,21 @@ describe("the gate's own arguments", () => {
   it("reads the workspaces before -- and the ids after --only", () => {
     expect(
       parseGapArguments(["packages/api", "--", "--only", "a.ts:M3,b.ts:M1"]),
-    ).toEqual({ workspaces: ["packages/api"], only: ["a.ts:M3", "b.ts:M1"] });
+    ).toEqual({
+      workspaces: ["packages/api"],
+      single: true,
+      unread: [],
+      only: ["a.ts:M3", "b.ts:M1"],
+    });
   });
 
   it("gates every workspace in full when nothing is named", () => {
-    expect(parseGapArguments([])).toEqual({ workspaces: [], only: [] });
+    expect(parseGapArguments([])).toEqual({
+      workspaces: [],
+      single: false,
+      unread: [],
+      only: [],
+    });
   });
 
   it("drops an empty name that a trailing comma leaves", () => {
@@ -799,8 +1131,17 @@ describe("the gate's own arguments", () => {
     ).toEqual(["a.ts:M3"]);
   });
 
-  it("reads --only with no id as a full run", () => {
-    expect(parseGapArguments(["--", "--only"]).only).toEqual([]);
+  it.each([
+    [["packages/api", "--", "--only=a.ts:M3"]],
+    [["packages/api", "--only", "a.ts:M3"]],
+    [["--only", "a.ts:M3", "packages/api"]],
+  ])("reads the ids of --only as written in %j", (argv) => {
+    expect(parseGapArguments(argv)).toEqual({
+      workspaces: ["packages/api"],
+      single: true,
+      unread: [],
+      only: ["a.ts:M3"],
+    });
   });
 });
 
@@ -1012,15 +1353,64 @@ describe("the gate's exit status", () => {
   });
 
   it.each([
-    { named: "no workspace", workspaces: [] },
-    { named: "two workspaces", workspaces: ["packages/a", "packages/b"] },
+    { named: "no workspace", argv: ["--", "--only", "a.ts:M3"] },
+    {
+      named: "no workspace, after Bun dropped the separator",
+      argv: ["--only", "a.ts:M3"],
+    },
+    {
+      named: "two workspaces",
+      argv: ["packages/a", "packages/b", "--", "--only", "a.ts:M3"],
+    },
+    { named: "no id", argv: ["packages/a", "--", "--only"] },
+    { named: "an empty id", argv: ["packages/a", "--", "--only="] },
+    {
+      named: "another flag where the id belongs",
+      argv: ["packages/a", "--", "--only", "--verbose"],
+    },
+  ])("is 1 for --only with $named, and gates nothing", async ({ argv }) => {
+    const errors = quietConsole();
+    const gated: string[] = [];
+
+    const status = await main(argv, {
+      root: twoWorkspaces(),
+      gate: async (_root, workspace: { dir: string }) => {
+        gated.push(workspace.dir);
+
+        return { problems: [] };
+      },
+    });
+
+    expect(status).toBe(1);
+    expect(gated).toEqual([]);
+    expect(errors.mock.calls).toEqual([
+      [
+        "oracle gaps: --only reruns named changes of one workspace: bun run oracles:gaps <workspace> -- --only <id>",
+      ],
+    ]);
+  });
+
+  it.each([
+    {
+      argv: ["packages/a", "--", "--only=a.ts:M3", "--only=a.ts:M4"],
+      unread: "--only=a.ts:M4",
+    },
+    {
+      argv: ["packages/a", "--", "--only", "a.ts:M3", "--only", "a.ts:M4"],
+      unread: "--only a.ts:M4",
+    },
+    {
+      argv: ["packages/a", "--", "--only", "a.ts:M3", "a.ts:M4"],
+      unread: "a.ts:M4",
+    },
+    { argv: ["packages/a", "--verbose"], unread: "--verbose" },
   ])(
-    "is 1 for --only with $named, and gates nothing",
-    async ({ workspaces }) => {
+    "is 1 for $argv, whose $unread it would not judge, and gates nothing",
+    async ({ argv, unread }) => {
       const errors = quietConsole();
       const gated: string[] = [];
 
-      const status = await main([...workspaces, "--", "--only", "a.ts:M3"], {
+      const status = await main(argv, {
         root: twoWorkspaces(),
         gate: async (_root, workspace: { dir: string }) => {
           gated.push(workspace.dir);
@@ -1033,7 +1423,7 @@ describe("the gate's exit status", () => {
       expect(gated).toEqual([]);
       expect(errors.mock.calls).toEqual([
         [
-          "oracle gaps: --only reruns changes of one workspace; name it: bun run oracles:gaps <workspace> -- --only <id>",
+          `oracle gaps: cannot read ${unread}; name several changes with commas: bun run oracles:gaps <workspace> -- --only <id>,<id>`,
         ],
       ]);
     },
