@@ -1914,13 +1914,13 @@ describe("AL-3702: what the page says about an opening", () => {
     const view = await opening();
     expect(
       view.getByRole("link", {
-        name: "Gift of November 3, 2025. $30.00 of an open dispute is money for individual workers. Asym can’t keep books for such money yet, so these books can’t open with it.",
+        name: "Gift of November 3, 2025. $30.00 of an open dispute is money for individual workers. Opening balances can’t hold such money yet, so these books can’t open with it.",
       }),
     ).toBeTruthy();
     expect(view.getByText("Wells: $45.00, all on your lines")).toBeTruthy();
     expect(
       view.getByText(
-        "For individual workers: $30.00, which these books can’t hold yet",
+        "For individual workers: $30.00, which opening balances can’t hold yet",
       ),
     ).toBeTruthy();
   });

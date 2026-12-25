@@ -120,7 +120,7 @@ export function findingWords(
   }
 
   if (reason === "fund_of_one_worker" && amount !== null) {
-    return `${inDollars(amount)} of an open dispute is money for individual workers. Asym can’t keep books for such money yet, so these books can’t open with it.`;
+    return `${inDollars(amount)} of an open dispute is money for individual workers. Opening balances can’t hold such money yet, so these books can’t open with it.`;
   }
 
   if (reason === "dispute_not_carried" && amount !== null) {
@@ -150,7 +150,7 @@ export function disputePartWords({
   ofOneWorker,
 }: DisputePart) {
   if (ofOneWorker) {
-    return `${inDollars(amount)}, which these books can’t hold yet`;
+    return `${inDollars(amount)}, which opening balances can’t hold yet`;
   }
 
   if (carried === amount) {
