@@ -41,8 +41,8 @@
 -- SELECT pg_catalog.to_regclass('private.listed_payment_invoices') IS NOT NULL AS committed;
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
--- ledger row is missing", with this check and version 20270357369000.
--- Down: rollback_20270357369000_al3339_parked_payment_adoption.sql
+-- ledger row is missing", with this check and version 20270357364359.
+-- Down: rollback_20270357364359_al3339_parked_payment_adoption.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

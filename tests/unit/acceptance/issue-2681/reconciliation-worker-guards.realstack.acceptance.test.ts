@@ -97,7 +97,7 @@ const REPLACED = [
   "private.parked_case_snapshot(uuid,uuid,text,boolean)",
 ];
 
-const ADOPTION = "20270357369000_al3339_parked_payment_adoption.sql";
+const ADOPTION = "20270357364359_al3339_parked_payment_adoption.sql";
 
 const FORWARD = "20270203010000_al2681_reconciliation_worker_guards.sql";
 
