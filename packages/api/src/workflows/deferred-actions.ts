@@ -77,6 +77,7 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     name: "email/inbound-email.process.requested",
     class: "system",
   },
+  { name: "workflows/chunk.requested/import_sweep", class: "system" },
   { name: "workflows/smoke.requested", class: "system" },
   { name: "workflow-dispatch-recovery-scan", class: "system" },
   { name: "website-recheck", class: "system" },
