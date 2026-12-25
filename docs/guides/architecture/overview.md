@@ -201,7 +201,10 @@ marks the streamed copy of the anchor, and React may draw its own copy in its
 stead, so CSS `:target` alone shows the section only until the page's own code
 runs. After that the section also goes when the router leaves that address
 without a word, as the logo does, wherever the browser has the Navigation API.
-A link to such a place is the browser's own (`TenantFragmentLink`): on
+Each time it comes back, the page scrolls to it only if the page without it was
+too short for the place the browser went to, so Back keeps the place a browser
+gives the reader back. A link to such a place is the browser's own
+(`TenantFragmentLink`): on
 the page that holds the place, the router changes the address and tells nobody.
 The browser gives such a link a history entry without the router's state, and
 the router ignores Back and Forward to an entry like that: the address changes

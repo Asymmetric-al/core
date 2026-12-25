@@ -12,16 +12,28 @@ export function isSupportAsked(): boolean {
   }
 }
 
+function didPageEndTooSoon(place: Element): boolean {
+  const shownEnd =
+    window.scrollY + window.innerHeight + place.getBoundingClientRect().height;
+
+  return shownEnd >= document.documentElement.scrollHeight - 1;
+}
+
 export function SupportFragmentScroll({
   isLateToShow = false,
 }: {
   isLateToShow?: boolean;
 }) {
   useEffect(() => {
-    if (isSupportAsked() && (isLateToShow || window.scrollY === 0)) {
-      document
-        .querySelector(SUPPORT_FRAGMENT)
-        ?.scrollIntoView({ block: "start" });
+    const place = isSupportAsked()
+      ? document.querySelector(SUPPORT_FRAGMENT)
+      : null;
+
+    if (
+      place &&
+      (isLateToShow ? didPageEndTooSoon(place) : window.scrollY === 0)
+    ) {
+      place.scrollIntoView({ block: "start" });
     }
   }, [isLateToShow]);
 

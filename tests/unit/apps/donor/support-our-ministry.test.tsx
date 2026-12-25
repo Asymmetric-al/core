@@ -404,6 +404,35 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
         expect(scrollThere).toHaveBeenCalledWith({ block: "start" });
       });
 
+      it.each([
+        ["leaves a reader who comes Back where they were", 400, false],
+        [
+          "goes there when the page without the section was too short to show it",
+          2000,
+          true,
+        ],
+      ])("%s", async (_name, scrollY, goesThere) => {
+        await visit("#support-our-ministry", [noPage, noPage]);
+        await goThroughRouter("/");
+        scrollThere.mockClear();
+
+        const place = document.querySelector("#support-our-ministry");
+        assert.isNotNull(place);
+        vi.spyOn(place, "getBoundingClientRect").mockReturnValue(
+          new DOMRect(0, 0, 1000, 500),
+        );
+        vi.spyOn(
+          document.documentElement,
+          "scrollHeight",
+          "get",
+        ).mockReturnValue(3200);
+        vi.stubGlobal("innerHeight", 700);
+        vi.stubGlobal("scrollY", scrollY);
+
+        await follow("#support-our-ministry");
+        expect(scrollThere).toHaveBeenCalledTimes(goesThere ? 1 : 0);
+      });
+
       it("keeps it while the router moves within the same address", async () => {
         const { section } = await visit("#support-our-ministry", [noPage]);
 
