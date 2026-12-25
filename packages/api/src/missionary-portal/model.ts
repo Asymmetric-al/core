@@ -100,6 +100,8 @@ export type MissionaryPortalPostRow = {
   post_type: string | null;
   visibility: string | null;
   status: string | null;
+  review_state?: string | null;
+  worker_withheld?: boolean | null;
   created_at: string | null;
   like_count: number | null;
   prayer_count: number | null;
@@ -235,6 +237,8 @@ export type MissionaryPortalUpdate = {
   imageUrl: string | null;
   visibility: string;
   status: string;
+  reviewState: string | null;
+  workerWithheld: boolean;
   createdAt: string | null;
   engagementCount: number;
 };
@@ -496,6 +500,8 @@ export function buildMissionaryPortalSnapshot(input: {
         imageUrl: postImageUrl(post),
         visibility: post.visibility || "public",
         status: post.status || "published",
+        reviewState: post.review_state ?? null,
+        workerWithheld: post.worker_withheld === true,
         createdAt: post.created_at,
         engagementCount:
           (post.like_count ?? 0) +
