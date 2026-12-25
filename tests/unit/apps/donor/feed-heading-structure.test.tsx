@@ -485,6 +485,86 @@ test("hides loaded articles after access is denied", () => {
   expect(feed.retry).toHaveBeenCalledOnce();
 });
 
+test("asks a donor whose access couldn’t be verified to try again, then sign in again", () => {
+  feed.error = Object.assign(new Error("Unauthorized"), { status: 401 });
+  feed.accessDenied = true;
+  render(<DonorFeedPage />);
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toContain(
+    "We couldn’t verify your access. Try again. If this continues, sign in again.",
+  );
+  expect(alert.textContent).not.toContain("Something went wrong");
+  expect(alert.textContent).not.toContain("ended");
+});
+
+test("does not tell a signed-in donor refused these updates to sign in again", () => {
+  feed.error = Object.assign(new Error("Forbidden"), { status: 403 });
+  feed.accessDenied = true;
+  render(<DonorFeedPage />);
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toContain(
+    "Your account doesn’t have access to these updates. If you think it should, contact the organization.",
+  );
+  expect(alert.textContent?.toLowerCase()).not.toContain("sign in");
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+test("blames neither the sign-in nor the account when the server fails", () => {
+  feed.error = Object.assign(new Error("Internal error"), { status: 500 });
+  render(<DonorFeedPage />);
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toContain(
+    "Something went wrong on our side. Please try again.",
+  );
+  expect(alert.textContent?.toLowerCase()).not.toContain("sign in");
+  expect(alert.textContent?.toLowerCase()).not.toContain("access");
+});
+
+test("keeps saying access couldn’t be verified while it tries again", () => {
+  feed.error = Object.assign(new Error("Unauthorized"), { status: 401 });
+  feed.accessDenied = true;
+  const view = render(<DonorFeedPage />);
+  const alert = screen.getByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  feed.error = null;
+  feed.accessDenied = false;
+  feed.isLoading = true;
+  view.rerender(<DonorFeedPage />);
+  expect(screen.getByRole("alert")).toBe(alert);
+  expect(alert.textContent).toContain("We couldn’t verify your access.");
+
+  feed.isLoading = false;
+  feed.error = Object.assign(new Error("Internal error"), { status: 500 });
+  view.rerender(<DonorFeedPage />);
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Something went wrong on our side. Please try again.",
+  );
+  expect(screen.getByRole("alert").textContent?.toLowerCase()).not.toContain(
+    "sign in",
+  );
+});
+
+test("updates the reason when a 401 retry settles as a 403 refusal", () => {
+  feed.error = Object.assign(new Error("Unauthorized"), { status: 401 });
+  feed.accessDenied = true;
+  const view = render(<DonorFeedPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  feed.error = null;
+  feed.accessDenied = false;
+  feed.isLoading = true;
+  view.rerender(<DonorFeedPage />);
+
+  feed.isLoading = false;
+  feed.accessDenied = true;
+  feed.error = Object.assign(new Error("Forbidden"), { status: 403 });
+  view.rerender(<DonorFeedPage />);
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toContain(
+    "Your account doesn’t have access to these updates.",
+  );
+  expect(alert.textContent?.toLowerCase()).not.toContain("sign in");
+});
+
 test("says the donor is caught up only at the real end of the feed", () => {
   feed.data = twoPosts();
   render(<DonorFeedPage />);
@@ -908,7 +988,7 @@ test("keeps saying why the feed couldn’t load while it tries again", () => {
   const alert = screen.getByRole("alert");
   const reason = alert.textContent;
   expect(reason).toContain(
-    "Your access to these updates could not be confirmed",
+    "Your account doesn’t have access to these updates.",
   );
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
