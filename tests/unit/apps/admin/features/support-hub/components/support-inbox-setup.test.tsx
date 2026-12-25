@@ -121,7 +121,7 @@ test.each(["agents", "saved-views"])(
     expect(document.activeElement).toBe(statusFilter);
     expect(
       screen
-        .getByRole("link", { name: "Review agent settings" })
+        .getByRole("link", { name: "Review collaborators" })
         .getAttribute("href"),
     ).toBe("/support/settings/collaborators");
 

@@ -417,7 +417,7 @@ Not built yet, and must use the guard when they are: guest attribution and uncla
 Two files call the product with another organization's IDs (AL-2671, FR-62). Both seed two organizations with a row in every tenant table, and roll everything back.
 
 - `tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts` runs in this step. It reads the catalog and calls every function that `authenticated` or `anon` may execute, as staff, donor, missionary and visitor, in both directions. A platform operator calls the operator commands that act for one organization. A new function is swept without a change to the test.
-- `tests/unit/acceptance/issue-2671/foreign-id-handlers.realstack.acceptance.test.ts` calls twelve real API route handlers the same way. It runs in the `migrate-program-1` job.
+- `tests/unit/acceptance/issue-2671/foreign-id-handlers.realstack.acceptance.test.ts` calls twelve real API route handlers the same way. It runs in the `migrate-program-3` job.
 
 The sweep fails, and names the function, when a call with the other organization's IDs:
 

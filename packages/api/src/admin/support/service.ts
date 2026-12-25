@@ -12,6 +12,7 @@ import type { Database } from "@asym/database/types";
 import { z } from "zod";
 
 import { ApiHttpError } from "../../shared/http-errors";
+import { readAllAfterId } from "../../shared/read-all-pages";
 import {
   likeContainsPattern,
   postgrestQuoted,
@@ -194,6 +195,47 @@ function mapTicketRow(row: SupportTicketRow): SupportTicket {
   };
 }
 
+async function readSupportRows<TRow extends { id: string }>(
+  page: (
+    afterId: string | null,
+    pageSize: number,
+  ) => PromiseLike<{ data: TRow[] | null; error: SupportQueryError | null }>,
+  unavailableMessage: string,
+): Promise<TRow[]> {
+  return await readAllAfterId(async (afterId, pageSize) => {
+    const { data, error } = await page(afterId, pageSize);
+
+    if (error) {
+      throw supportReadError(error, unavailableMessage);
+    }
+
+    return { data, error: null };
+  });
+}
+
+function byNewest<TRow extends { id: string }>(
+  instantOf: (row: TRow) => string | null,
+) {
+  return (left: TRow, right: TRow) => {
+    const leftAt = instantOf(left);
+    const rightAt = instantOf(right);
+
+    if (leftAt === rightAt) {
+      return left.id < right.id ? -1 : 1;
+    }
+
+    if (leftAt === null) {
+      return -1;
+    }
+
+    if (rightAt === null) {
+      return 1;
+    }
+
+    return leftAt < rightAt ? 1 : -1;
+  };
+}
+
 function mapContactRow(row: SupportContactRow): SupportContact {
   return {
     id: row.id,
@@ -210,20 +252,18 @@ export async function listSupportContacts(
   supabase: SupportSupabaseClient,
   tenantId: string,
 ): Promise<SupportContact[]> {
-  const { data, error } = await supabase
-    .from("support_contacts")
-    .select("*")
-    .eq("tenant_id", tenantId)
-    .order("last_seen_at", { ascending: false });
+  const rows = await readSupportRows((afterId, pageSize) => {
+    const query = supabase
+      .from("support_contacts")
+      .select("*")
+      .eq("tenant_id", tenantId)
+      .order("id", { ascending: true })
+      .limit(pageSize);
 
-  if (error) {
-    throw supportReadError(
-      error,
-      "Support contacts are temporarily unavailable. Try again.",
-    );
-  }
+    return afterId === null ? query : query.gt("id", afterId);
+  }, "Support contacts are temporarily unavailable. Try again.");
 
-  return (data ?? []).map(mapContactRow);
+  return rows.sort(byNewest((row) => row.last_seen_at)).map(mapContactRow);
 }
 
 export async function getSupportMetadata(
@@ -242,11 +282,11 @@ export async function getSupportMetadata(
   };
 }
 
-export async function listSupportTickets(
+function ticketListQuery(
   supabase: SupportSupabaseClient,
   tenantId: string,
-  params: SupportTicketListParams = {},
-): Promise<SupportTicket[]> {
+  params: SupportTicketListParams,
+) {
   let query = supabase
     .from("support_tickets")
     .select("*")
@@ -282,18 +322,23 @@ export async function listSupportTickets(
     }
   }
 
-  const { data, error } = await query.order("updated_at", {
-    ascending: false,
-  });
+  return query;
+}
 
-  if (error) {
-    throw supportReadError(
-      error,
-      "Support tickets are temporarily unavailable. Try again.",
-    );
-  }
+export async function listSupportTickets(
+  supabase: SupportSupabaseClient,
+  tenantId: string,
+  params: SupportTicketListParams = {},
+): Promise<SupportTicket[]> {
+  const rows = await readSupportRows((afterId, pageSize) => {
+    const query = ticketListQuery(supabase, tenantId, params)
+      .order("id", { ascending: true })
+      .limit(pageSize);
 
-  return (data ?? []).map(mapTicketRow);
+    return afterId === null ? query : query.gt("id", afterId);
+  }, "Support tickets are temporarily unavailable. Try again.");
+
+  return rows.sort(byNewest((row) => row.updated_at)).map(mapTicketRow);
 }
 
 export async function getSupportSummary(
