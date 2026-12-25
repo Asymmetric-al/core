@@ -20,6 +20,7 @@ import type { NextRequest } from "next/server";
 import { isCoreName } from "./core-names";
 import { safeNextParam } from "./demo-login";
 import { isObjectValue, isText } from "./guards";
+import { withinPublicReadDeadline } from "./release-admission";
 import { requestOrigin } from "./request-headers";
 
 interface Rpc {
@@ -76,20 +77,34 @@ export async function readStaffSession(
   touch = false,
 ): Promise<StaffSessionState> {
   try {
-    const { data, error } = await ("from" in client
-      ? client.rpc(
-          "check_staff_session",
-          rpcArgs("check_staff_session", {
+    const answer = await withinPublicReadDeadline<{
+      data: unknown;
+      error: unknown;
+    }>((signal) =>
+      "from" in client
+        ? client
+            .rpc(
+              "check_staff_session",
+              rpcArgs("check_staff_session", {
+                p_tenant_id: tenantId,
+                p_touch: touch,
+              }),
+            )
+            .abortSignal(signal)
+        : client.rpc("check_staff_session", {
             p_tenant_id: tenantId,
             p_touch: touch,
           }),
-        )
-      : client.rpc("check_staff_session", {
-          p_tenant_id: tenantId,
-          p_touch: touch,
-        }));
+    );
 
-    if (Boolean(error) || !isObjectValue(data) || !("state" in data)) {
+    const data = answer?.data;
+
+    if (
+      !answer ||
+      Boolean(answer.error) ||
+      !isObjectValue(data) ||
+      !("state" in data)
+    ) {
       return { state: "unavailable" };
     }
 
