@@ -298,6 +298,30 @@ first non-success in dependency order.
 - **THEN** `e2e-smoke-gate` fails and reports `migrate` as the root cause even
   if the browser smoke job also failed
 
+### Requirement: The mail journeys run in parallel behind unchanged required checks
+
+The browser journeys on the local mail stack SHALL be divided between parallel
+jobs so that each configured spec runs in exactly one of them.
+`local-supabase-auth-mail-b` SHALL remain a required check by that name and
+SHALL succeed only when every job it stands for succeeded.
+
+#### Scenario: Every part succeeds
+
+- **WHEN** the merge queue runs the jobs behind `local-supabase-auth-mail-b` and
+  each succeeds
+- **THEN** `local-supabase-auth-mail-b` succeeds
+
+#### Scenario: A part does not succeed
+
+- **WHEN** one of those jobs failed, was cancelled or was skipped in the merge
+  queue
+- **THEN** `local-supabase-auth-mail-b` fails and names that job
+
+#### Scenario: A new spec has no job
+
+- **WHEN** a spec is added to the mail configuration and to no job, or to two
+- **THEN** a unit test fails and names the spec
+
 ### Requirement: CI enforces the design-system configuration
 
 The required lint job SHALL run the design-system configuration verifier, so

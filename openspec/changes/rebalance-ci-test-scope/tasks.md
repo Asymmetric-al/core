@@ -235,3 +235,17 @@
       queue themselves, and none had run the failing test on its pull request.
       Add the seven tests that scan the source, the browser specs or the schema
       and that would have stopped seven of the twelve.
+
+## 15. The slow mail job split (AL-3450)
+
+- [x] 15.1 Measure the minutes of each auth-mail spec over 16 spread and 6 slow
+      queue runs per job and record them in `design.md` §11.
+- [x] 15.2 Red first: each configured spec in exactly one mail job; the gate's
+      condition, needs and answer for each result; and the new jobs in the pins
+      of the setup steps, the runtime order and the queue rule. (13 failed
+      before the split.) Then split `local-supabase-auth-mail-b` into two jobs
+      and make the required name their gate.
+- [x] 15.3 Update `docs/ci.md` and `docs/ai/rules/testing.md`.
+- [ ] 15.4 After the merge, confirm on GitHub that a pull request skips the two
+      jobs and the gate, that a queue run starts both and the gate reads them,
+      and record their times.
