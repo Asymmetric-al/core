@@ -149,9 +149,22 @@ Payload's screens and REST calls cannot carry a tenant in their address, so Web 
 
 ### What this does not do yet
 
-- **No persisted assignment.** No table or column stores the active assignment; it is validated per request. Web Studio's cookie stores only a proposal, which the resolver accepts while the person holds that row, live.
-- **No fire-time re-check.** Re-validating a deferred member action's assignment when it fires is #2259.
+- **No stored active assignment.** No table or column stores which assignment a person works under; it is validated per request. Web Studio's cookie stores only a proposal, which the resolver accepts while the person holds that row, live. Work that runs later is different: see the next section.
 - **No organization chooser in the donor portal.** Off an organization's verified name, a person with donor memberships in two tenants is refused there.
+
+### Work that runs after the request
+
+`packages/api/src/workflows/deferred-actions.ts` names every deferred action of Core: every event, every scheduled function, publishing and Eve's schedules. Each has one class, by decision 4 of [ADR-0224](../../adr/0224-caller-token-server-lanes-and-sql-commands.md):
+
+- `proves_assignment`: the writes were not decided when the person acted. The command stores the caller's assignment, and each part proves it again in the transaction that reads or writes. The entry names the functions that do so.
+- `decided_when_asked`: the writes were decided and stored when the person acted. The entry says why.
+- `system`: no person's authority is used.
+
+An action with parts of more than one kind has the strictest class.
+
+The one check is `tenant_guard.lock_live_assignment`. The assignment must be of the same person, live, in an active organization, and hold the capability. Another assignment of that person never stands in. Publishing (`tenant_guard.fulfil_site_publish`) holds the same proof in its own text. `tests/unit/packages/api/workflows/deferred-actions.test.ts` fails when an action is missing or listed twice, and when a function named under `proves_assignment` does not reach the check.
+
+A People import whose assignment is no longer live pauses with the reason `authority_lost` and keeps what it already added. A check can be started again by a person with the permission. The command that resumes a paused import is #2576.
 
 ## Service-account (NHI) principal (preparation, unwired)
 
