@@ -676,9 +676,8 @@ bun run openspec:validate
   workspace typechecks and `typecheck:programs` qualify. A Next workspace
   also runs `next typegen` first. The gate rejects `noCheck`.
   The unit matrix compiles the root programs and verifies one checked root
-  per active central test. The native Codex setup tests
-  (`tests/unit/scripts/factory-*.test.ts`) have typed lint only.
-  Capability-registry negative fixtures assert expected diagnostics.
+  per active central test. Capability-registry negative fixtures assert
+  expected diagnostics.
   For scopes outside the ordinary compiler gate, CI checks the exact paths
   so an addition, removal or rename needs review even at the same count.
   After an intentional change run `node scripts/verify/typescript-programs.mts --write`
@@ -1272,10 +1271,24 @@ Verified through the GitHub branch-protection API on 2026-12-19:
      also holds the alert for failed runs on `develop`. Do not continue until
      the push of the revert to `develop` has started all three workflows.
   2. Put the long tests back on pull requests. They run only in the queue, so
-     without it a pull request would merge on skipped checks. Revert the change
-     that moved them (AL-3450, pull request #3529) through the queue, then open
-     or update one pull request into `develop` and confirm that all eight
-     required checks ran and none was skipped. Do not continue until they did.
+     without it a pull request would merge on skipped checks. The change that
+     moved them (AL-3450, pull request #3529) no longer reverts cleanly, so
+     write a new one and land it through the queue:
+     - Every [long test](#where-the-long-tests-run) except `smoke`, which
+       follows `migrate`, has a group in its `if:` that lets it run on a pull
+       request only into `production` or, in some jobs, from a fork:
+       `github.event_name != 'pull_request' || github.base_ref == 'production'`.
+       Remove that group in `ci.yml`, `ci-integration.yml`,
+       `local-supabase.yml` and `api-contract.yml`. Keep the other conditions,
+       and delete an `if:` that has none left.
+     - Make `deferTestsToQueue` in `scripts/verify/ci-build-policy.mjs` return
+       `false`, so that `ci-gate` stops accepting skipped tests.
+     - Update the tests that hold the rule.
+
+     Then open or update one pull request into `develop` and confirm that all
+     eight required checks ran and none was skipped. Do not continue until they
+     did.
+
   3. In the classic `develop` rule, tick **Require branches to be up to date
      before merging**. Every pull request that ran before the revert must now
      update, which runs its long tests.
