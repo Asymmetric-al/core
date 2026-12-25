@@ -569,6 +569,7 @@ export function givingKit(db: Client) {
     chargeRefunded,
     refund,
     dispute,
+    workedOff,
     refundByStaff,
   };
 }

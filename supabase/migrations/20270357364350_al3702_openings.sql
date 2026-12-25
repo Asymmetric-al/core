@@ -58,8 +58,13 @@
 --    split, in the order in which Giving books when it posts the gift
 --    (private.accounting_staged_gifts_left). Only without a complete split its total counts.
 --    A line that names two such gifts counts for none. A dispute from before the opening
---    that Giving hasn't finished recording stops the opening until it has. The share of a Fund that serves one worker, or of a
---    line given directly to a missionary, can't be carried yet (fund_of_one_worker).
+--    that Giving hasn't finished recording stops the opening until it has. The share of a
+--    Fund that serves one worker, or of a line given directly to a missionary, can't be
+--    carried yet (fund_of_one_worker).
+--    accounting_gift_disputes, accounting_gift_changes_since and
+--    accounting_gift_changes_unfinished are STABLE on purpose: all of them read the
+--    snapshot of the statement that asks. Otherwise a dispute that Giving finishes between
+--    two of the reads could be missing from both.
 -- 11. Where an organization wants two persons, everyone who saved a version of a package
 --    is the first one, not only the last. The version before it can hold the same lines.
 --    Giving a package up doesn't change who wrote its numbers: whoever brought a line
@@ -327,7 +332,7 @@ RETURNS TABLE (
   last_change_on DATE
 )
 LANGUAGE plpgsql
-VOLATILE
+STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
@@ -488,7 +493,7 @@ CREATE FUNCTION private.accounting_gift_changes_since(
 )
 RETURNS BOOLEAN
 LANGUAGE plpgsql
-VOLATILE
+STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
@@ -587,7 +592,7 @@ RETURNS TABLE (
   currency TEXT
 )
 LANGUAGE plpgsql
-VOLATILE
+STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$

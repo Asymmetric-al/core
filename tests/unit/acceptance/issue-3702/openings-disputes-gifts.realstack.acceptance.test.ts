@@ -2,6 +2,7 @@ import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { readInteger, readRow } from "../issue-2681/postgres-result";
 import {
@@ -92,12 +93,12 @@ describe.skipIf(!ADMIN_URL)(
       return fund;
     }
 
-    const keyOf = (finding: JsonObject) =>
+    const keyOf = (finding: UnvalidatedFields) =>
       JSON.stringify(
         Object.entries(finding).toSorted(([a], [b]) => a.localeCompare(b)),
       );
 
-    const sorted = (findings: JsonObject[]) =>
+    const sorted = (findings: UnvalidatedFields[]) =>
       findings.toSorted((a, b) => keyOf(a).localeCompare(keyOf(b)));
 
     async function threeFunds(org: Books) {
@@ -506,10 +507,14 @@ describe.skipIf(!ADMIN_URL)(
           const org = await ready();
           const { stage, address } = await given(org, false);
           await giving.dispute(org, stage, disputed(7500));
-          const [line, rest] = holding(org.fund, 7500, address);
-          await expect(
-            disputesOf(org, [{ ...line, fund_id: null }, rest]),
-          ).resolves.toEqual([missing(stage.donation, 7500, org.fund)]);
+
+          const lines = holding(org.fund, 7500, address).map((line, index) =>
+            index === 0 ? { ...line, fund_id: null } : line,
+          );
+
+          await expect(disputesOf(org, lines)).resolves.toEqual([
+            missing(stage.donation, 7500, org.fund),
+          ]);
         });
       });
 

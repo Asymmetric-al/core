@@ -1,6 +1,7 @@
 import type { JsonObject } from "@asym/database/types";
 import type { Client } from "pg";
 
+import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { role } from "../issue-2681/wp8a-rest2a-harness";
 import { OPENING } from "./native-books-answers";
@@ -43,7 +44,7 @@ export const disputed = (cents: number, status = "needs_response") => ({
   at: EARLY,
 });
 
-export const ofGifts = (findings: JsonObject[]) =>
+export const ofGifts = (findings: UnvalidatedFields[]) =>
   findings.filter(({ reference }) => reference !== undefined);
 
 export function disputesKit(db: Client) {
