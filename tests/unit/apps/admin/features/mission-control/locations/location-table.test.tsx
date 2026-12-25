@@ -172,8 +172,8 @@ describe("Locations list", () => {
               type: "missionary",
             }),
           ]}
-          onEdit={vi.fn()}
-          onDelete={vi.fn()}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
         />,
       );
 

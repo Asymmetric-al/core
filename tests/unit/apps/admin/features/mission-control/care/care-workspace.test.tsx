@@ -256,10 +256,6 @@ describe("Care directory", () => {
   it("finds a worker's name without its accents (FR-76)", () => {
     const [worker, ...others] = PEOPLE;
 
-    if (!worker) {
-      throw new Error("No worker to rename.");
-    }
-
     renderCare(
       <CarePersonnelGrid
         personnel={[{ ...worker, name: "Ana Quiñones" }, ...others]}

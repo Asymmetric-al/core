@@ -1,4 +1,4 @@
-## AL-2671 staff searches by name ignore accents (foundation review FR-76)
+## AL-2671 R36: staff searches by name ignore accents (foundation review FR-76)
 
 | Function                                                                                                                | Security | EXECUTE grantees (exact)                                            |
 | ----------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------- |

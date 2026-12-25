@@ -661,7 +661,7 @@ const VALUES = new Map<string, Json>(
     "save_mission_control_automation_rule.mode": "simple",
     "save_mission_control_automation_rule.run_mode": "review_first",
     "save_mission_control_automation_rule.activation_status": "draft",
-    "search_support_tickets.term": "sweep",
+    "search_support_tickets.term": "subject",
     "staff_giving_report_members.after_source": "legacy",
     "staff_giving_report_members.currency": "usd",
     "create_eve_admin_memory_entry.source": "manual",

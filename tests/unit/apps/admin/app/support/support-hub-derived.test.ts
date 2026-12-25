@@ -93,7 +93,11 @@ describe("support hub derived model", () => {
       throw new Error("The model has no ticket.");
     }
 
-    const named = { ...ticket, contactId: null, contactName: "Ana Quiñones" };
+    const named = {
+      ...ticket,
+      contactId: undefined,
+      contactName: "Ana Quiñones",
+    };
 
     for (const search of ["quinones", "Quiñones"]) {
       expect(filterSupportTickets([named], { search })).toEqual([named]);

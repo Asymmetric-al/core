@@ -27,7 +27,7 @@ const LATIN_LETTERS = [
   ),
 );
 
-const OTHER_SCRIPTS = [
+const OTHER_SCRIPTS: [string, string][] = [
   ["и", "й"],
   ["е", "ё"],
   ["α", "ά"],
@@ -247,9 +247,9 @@ describe.skipIf(!ADMIN_URL)(
         `select v.letter, t.typed,
                 authz.search_matches('x' || v.letter || 'y', s.plain, s.pattern) as found
            from unnest($1::text[]) as v (letter)
-          cross join unnest($2::text[]) as t (typed)
+          cross join pg_catalog.string_to_table($2, null) as t (typed)
           cross join lateral authz.search_term('x' || t.typed || 'y') as s`,
-        [LATIN_LETTERS, [..."abcdefghijklmnopqrstuvwxyz"]],
+        [LATIN_LETTERS, "abcdefghijklmnopqrstuvwxyz"],
       );
 
       const inDatabase = rows
@@ -276,10 +276,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(itself.rows).toEqual([]);
 
       for (const [one, other] of OTHER_SCRIPTS) {
-        for (const [value, typed] of [
+        const pairs: [string, string][] = [
           [one, other],
           [other, one],
-        ]) {
+        ];
+
+        for (const [value, typed] of pairs) {
           const answer = await db.query(
             "select authz.search_matches($1, s.plain, s.pattern) as found from authz.search_term($2) as s",
             [value, typed],
