@@ -1,0 +1,701 @@
+{
+  "schema": "phase17-runtime-census@1",
+  "open": [
+    "RUN-001",
+    "RUN-002",
+    "RUN-008",
+    "RUN-009",
+    "RUN-010",
+    "RUN-011",
+    "RUN-012",
+    "RUN-013",
+    "RUN-014",
+    "RUN-015",
+    "RUN-016",
+    "RUN-017",
+    "RUN-018",
+    "RUN-019",
+    "RUN-020",
+    "RUN-021",
+    "RUN-022",
+    "RUN-023",
+    "RUN-024",
+    "RUN-025",
+    "RUN-026",
+    "RUN-027",
+    "RUN-028",
+    "RUN-029",
+    "RUN-030",
+    "RUN-031",
+    "RUN-032",
+    "RUN-033",
+    "RUN-034",
+    "RUN-035",
+    "RUN-036",
+    "RUN-037",
+    "RUN-038",
+    "RUN-039"
+  ],
+  "to_remove": ["RUN-015", "RUN-026"],
+  "rows": [
+    {
+      "id": "RUN-001",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/email/resend/client.ts",
+          "symbol": "createResendClient",
+          "kinds": ["provider", "webhook"]
+        },
+        {
+          "file": "packages/email/resend/inbound.ts",
+          "symbol": "getReceivedEmail",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/inbound.ts",
+          "symbol": "listReceivedEmailAttachments",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/inbound.ts",
+          "symbol": "listReceivedEmails",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/sdk.ts",
+          "symbol": "createResendClientInstance",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/send.ts",
+          "symbol": "sendEmail",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/validate.ts",
+          "symbol": "validateResendApiKey",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/webhook.ts",
+          "symbol": "verifyResendWebhookSignature",
+          "kinds": ["provider", "webhook"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-002",
+      "owner": "Finance",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/giving/receipts.ts",
+          "symbol": "sendStagedGiftReceipt",
+          "kinds": ["gateway"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-003",
+      "owner": "Finance",
+      "disposition": "remove_or_retire",
+      "closure": "done",
+      "evidence": "implemented",
+      "places": []
+    },
+    {
+      "id": "RUN-004",
+      "owner": "Finance",
+      "disposition": "history_only_alias",
+      "closure": "done",
+      "evidence": "implemented",
+      "places": []
+    },
+    {
+      "id": "RUN-005",
+      "owner": "Finance",
+      "disposition": "remove_or_retire",
+      "closure": "done",
+      "evidence": "implemented",
+      "places": []
+    },
+    {
+      "id": "RUN-006",
+      "owner": "Finance",
+      "disposition": "remove_or_retire",
+      "closure": "done",
+      "evidence": "implemented",
+      "places": []
+    },
+    {
+      "id": "RUN-007",
+      "owner": "Mission Control",
+      "disposition": "remove_or_retire",
+      "closure": "done",
+      "evidence": "implemented",
+      "places": []
+    },
+    {
+      "id": "RUN-008",
+      "owner": "Email",
+      "disposition": "operational_test",
+      "closure": "open",
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-009",
+      "owner": "Email",
+      "disposition": "operational_test",
+      "closure": "open",
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-010",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/webhooks/resend.ts",
+          "symbol": "POST",
+          "kinds": ["provider", "webhook"]
+        },
+        {
+          "file": "packages/api/src/email/webhooks/resend.ts",
+          "symbol": "applyOutboundEvent",
+          "kinds": ["webhook"]
+        },
+        {
+          "file": "packages/api/src/email/webhooks/resend.ts",
+          "symbol": "getWebhookHeaders",
+          "kinds": ["webhook"]
+        },
+        {
+          "file": "packages/api/src/email/webhooks/resend.ts",
+          "symbol": "processResendWebhook",
+          "kinds": ["webhook"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-011",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "apps/admin/app/api/email/webhooks/resend/route.ts",
+          "symbol": "POST",
+          "kinds": ["webhook"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-012",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "EMAIL_TEMPLATES_TABLE",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "EMAIL_TEMPLATE_SYSTEM_BINDINGS_TABLE",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "EMAIL_TEMPLATE_VERSIONS_TABLE",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "isStorageMissing",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "listEmailTemplateVersions",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "listEmailTemplates",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "readEmailTemplate",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "restoreEmailTemplateVersion",
+          "kinds": ["table"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-013",
+      "owner": "Email",
+      "disposition": "history_only_alias",
+      "closure": "open",
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-014",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-015",
+      "owner": "Platform",
+      "disposition": "remove_or_retire",
+      "closure": "open",
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-016",
+      "owner": "Identity",
+      "disposition": "reserved",
+      "closure": "open",
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-017",
+      "owner": "Support Hub",
+      "disposition": "inbound_owned_elsewhere",
+      "closure": "open",
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-018",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-019",
+      "owner": "Email",
+      "disposition": "operational_test",
+      "closure": "open",
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-020",
+      "owner": "Support Hub",
+      "disposition": "human_authored_external",
+      "closure": "open",
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-021",
+      "owner": "Support Hub",
+      "disposition": "inbound_owned_elsewhere",
+      "closure": "open",
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-022",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/connect.ts",
+          "symbol": "POST",
+          "kinds": ["provider"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-023",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20261211010000_wp8b_3_p3_mail_gateway.sql",
+          "symbol": "public.mail_delivery_apply_event",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-024",
+      "owner": "Identity",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/identity/auth-mail-store.ts",
+          "symbol": "deliverAuthMail",
+          "kinds": ["gateway", "provider"]
+        },
+        {
+          "file": "packages/api/src/identity/auth-mail-store.ts",
+          "symbol": "dependencies",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/api/src/identity/auth-mail-store.ts",
+          "symbol": "invitationSubmissionStatus",
+          "kinds": ["table"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-025",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/gateway-core.ts",
+          "symbol": "buildMailDependencies",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/api/src/email/gateway-core.ts",
+          "symbol": "deliverMail",
+          "kinds": ["gateway", "provider"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-026",
+      "owner": "Web Studio",
+      "disposition": "remove_or_retire",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "apps/admin/src/cms/payload-runtime-integrations.ts",
+          "symbol": "resolvePayloadEmailAdapter",
+          "kinds": ["provider"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-027",
+      "owner": "Platform",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "scripts/configure-resend-production-webhook.mjs",
+          "symbol": "DEFAULT_RESEND_WEBHOOK_EVENTS",
+          "kinds": ["webhook"]
+        },
+        {
+          "file": "scripts/configure-resend-production-webhook.mjs",
+          "symbol": "RESEND_API_BASE_URL",
+          "kinds": ["address"]
+        },
+        {
+          "file": "scripts/configure-resend-production-webhook.mjs",
+          "symbol": "requestResend",
+          "kinds": ["address"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-028",
+      "owner": "Finance",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/mail-part.ts",
+          "symbol": "deliverReceiptRequest",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/email/mail-part.ts",
+          "symbol": "runMailPart",
+          "kinds": ["gateway"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-029",
+      "owner": "Email",
+      "disposition": "operational_test",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/sender-secrets.ts",
+          "symbol": "deliverAuthorizedTestSend",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/api/src/email/test-send-mail.ts",
+          "symbol": "deliverTestSend",
+          "kinds": ["gateway"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-030",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/consent.ts",
+          "symbol": "loadSuppressions",
+          "kinds": ["table"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-031",
+      "owner": "Finance",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/giving/receipt-attempt.ts",
+          "symbol": "readGiftReceiptAttempt",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/giving/receipt-attempt.ts",
+          "symbol": "readReceiptAttempt",
+          "kinds": ["table"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-032",
+      "owner": "Support Hub",
+      "disposition": "inbound_owned_elsewhere",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/inbound-recovery.ts",
+          "symbol": "recoverInboundReplies",
+          "kinds": ["provider"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-033",
+      "owner": "Support Hub",
+      "disposition": "inbound_owned_elsewhere",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
+          "symbol": "getProviderClient",
+          "kinds": ["provider"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-034",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20261211010000_wp8b_3_p3_mail_gateway.sql",
+          "symbol": "public.mail_delivery_claim",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20261211010000_wp8b_3_p3_mail_gateway.sql",
+          "symbol": "public.mail_delivery_open",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20261211010000_wp8b_3_p3_mail_gateway.sql",
+          "symbol": "public.mail_delivery_settle",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20261211010000_wp8b_3_p3_mail_gateway.sql",
+          "symbol": "public.mail_delivery_sweep",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20261221010200_mail_event_outcomes.sql",
+          "symbol": "private.mail_delivery_apply_status",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-035",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20261218010000_wp8b_3_p3b_2b_event_path.sql",
+          "symbol": "private.mail_suppressions_normalize",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20261218010100_wp8b_3_p3b_2b_event_path_contract.sql",
+          "symbol": "private.mail_addresses_scrub",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-036",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
+          "symbol": "tenant_guard.create_email_template",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
+          "symbol": "tenant_guard.delete_email_template",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
+          "symbol": "tenant_guard.duplicate_email_template",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
+          "symbol": "tenant_guard.restore_email_template_version",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
+          "symbol": "tenant_guard.update_email_template",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-037",
+      "owner": "Finance",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20261231030000_wp8c2_refund_events.sql",
+          "symbol": "private.book_gift_refund",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270102010000_wp8c2_disputes.sql",
+          "symbol": "private.book_gift_effect",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-038",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20270319020000_al3648_receipt_do_not_email.sql",
+          "symbol": "public.update_donor_portal_profile",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270321510000_al3648_carry_news_opt_out.sql",
+          "symbol": "private.carry_news_opt_outs",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-039",
+      "owner": "Platform",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "scripts/lib/message-census-rows.mts",
+          "symbol": "MESSAGE_CENSUS_ROWS",
+          "kinds": ["table"]
+        },
+        {
+          "file": "scripts/lib/message-census-tree.mts",
+          "symbol": "TABLES",
+          "kinds": ["table"]
+        },
+        {
+          "file": "scripts/lib/migration-locks.mjs",
+          "symbol": "LARGE_TABLES",
+          "kinds": ["table"]
+        },
+        {
+          "file": "scripts/verify/tenant-rls-catalog.mjs",
+          "symbol": "RETIRED_RLS_EXCEPTIONS",
+          "kinds": ["table"]
+        }
+      ]
+    }
+  ],
+  "nonproduction": [
+    {
+      "class": "nonproduction_documentation",
+      "owner": "Email",
+      "reviewed_at": "2026-12-25",
+      "expires_at": null
+    },
+    {
+      "class": "nonproduction_test_fixture",
+      "owner": "Email",
+      "reviewed_at": "2026-12-25",
+      "expires_at": null
+    }
+  ]
+}

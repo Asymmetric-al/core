@@ -131,6 +131,10 @@ const stages = [
     script: "verify:cms-public-sole-entry",
   },
   {
+    id: "verify-message-census",
+    script: "verify:message-census",
+  },
+  {
     id: "verify-cms-override-inventory",
     script: "verify:cms-override-inventory",
   },
@@ -314,6 +318,17 @@ const STAGE_INPUTS = {
     "apps/donor/",
     "packages/",
     "scripts/verify/cms-public-sole-entry.mjs",
+  ],
+  "verify-message-census": [
+    "apps/",
+    "packages/",
+    "scripts/",
+    "tooling/",
+    "vendor/",
+    "supabase/migrations/",
+    "supabase/config.toml",
+    "tests/unit/packages/email/",
+    /^[^/]+\.[cm]?[jt]sx?$/,
   ],
   "verify-cms-override-inventory": [
     "apps/",
