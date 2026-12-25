@@ -989,48 +989,101 @@ export function describeOneHeavyJob(
       });
     });
 
-    it("stops nothing that runs when a second delivery fails its start check", async () => {
-      const { all, two } = await nextIsAsked();
-      const event = firstEvent(all);
-      let isFirst = true;
+    describe("stops nothing that runs when a second delivery fails its start check", () => {
+      const overtaken = async (
+        { job, box }: Setting,
+        event: SentEvent,
+        change: () => void,
+      ) => {
+        await expect(
+          deliver(failingAt("record_import_outcomes"), job, box, event),
+        ).rejects.toThrow();
+        change();
+      };
 
-      const slower = createPeopleImportJob({
-        owners: {
-          ...all.s.owners,
-          peopleFields: async (subject) => {
-            if (isFirst) {
-              isFirst = false;
-              await expect(
-                deliver(
-                  failingAt("record_import_outcomes"),
-                  all.job,
-                  all.box,
-                  event,
-                ),
-              ).rejects.toThrow();
-              all.s.changePolicy();
-            }
+      const stillRuns = async ({ s }: Setting, id: string) => {
+        const record = await readImport(s, id);
 
-            return await all.s.owners.peopleFields(subject);
+        expect(record.status).toBe("importing");
+        expect(record.stopped).toBeUndefined();
+      };
+
+      it("because the rules changed", async () => {
+        const { all, two } = await nextIsAsked();
+        const event = firstEvent(all);
+        let isFirst = true;
+
+        const slower = createPeopleImportJob({
+          owners: {
+            ...all.s.owners,
+            peopleFields: async (subject) => {
+              if (isFirst) {
+                isFirst = false;
+                await overtaken(all, event, () => {
+                  all.s.changePolicy();
+                });
+              }
+
+              return await all.s.owners.peopleFields(subject);
+            },
           },
-        },
-        access: all.s.ports.access,
-        registry: REGISTRY,
+          access: all.s.ports.access,
+          registry: REGISTRY,
+        });
+
+        await expect(
+          deliver(world.work, slower, all.box, event, LAST_ATTEMPT),
+        ).resolves.toEqual({ outcome: "paused" });
+        await stillRuns(all, two);
+
+        await takeUpAgain(all);
+        await drain(world.work, all.job, all.box);
+        await expect(statusOf(all.s, two)).resolves.toMatchObject({
+          code: "done",
+        });
       });
 
-      await expect(
-        deliver(world.work, slower, all.box, event, LAST_ATTEMPT),
-      ).resolves.toEqual({ outcome: "paused" });
+      it("because the right is gone, and leaves that to the next delivery", async () => {
+        const { all, two } = await nextIsAsked();
+        const event = firstEvent(all);
+        const { access } = all.s.ports;
+        let isFirst = true;
 
-      const record = await readImport(all.s, two);
+        if (access === undefined) {
+          throw new Error("The stage has no access");
+        }
 
-      expect(record.status).toBe("importing");
-      expect(record.stopped).toBeUndefined();
+        const slower = createPeopleImportJob({
+          owners: all.s.owners,
+          access: {
+            ...access,
+            readAccess: async (subject) => {
+              if (isFirst) {
+                isFirst = false;
+                await overtaken(all, event, () => {
+                  all.s.take("imports.run");
+                });
+              }
 
-      await takeUpAgain(all);
-      await drain(world.work, all.job, all.box);
-      await expect(statusOf(all.s, two)).resolves.toMatchObject({
-        code: "done",
+              return await access.readAccess(subject);
+            },
+          },
+          registry: REGISTRY,
+        });
+
+        await expect(
+          deliver(world.work, slower, all.box, event, LAST_ATTEMPT),
+        ).resolves.toEqual({ outcome: "paused" });
+        await stillRuns(all, two);
+
+        await expect(run(all, event)).resolves.toMatchObject({
+          outcome: "stopped",
+          reason: "authority_lost",
+        });
+        await expect(readImport(all.s, two)).resolves.toMatchObject({
+          status: "importing",
+          stopped: "authority_lost",
+        });
       });
     });
 
