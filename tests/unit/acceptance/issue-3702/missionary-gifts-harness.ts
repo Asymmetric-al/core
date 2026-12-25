@@ -33,7 +33,7 @@ import { PLAIN, RESTRICTED, decide } from "./donor-terms-harness";
 import { POSTING_MIGRATION } from "./posted-gifts-harness";
 
 export const MISSIONARY_MIGRATION =
-  "20270357364625_al3702_missionary_gifts.sql";
+  "20270357366000_al3702_missionary_gifts.sql";
 
 export const NO_WORDS_TO_A_FUND = "no_words_saved";
 
