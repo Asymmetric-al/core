@@ -27,6 +27,14 @@ const AUDIT =
 const RUN =
   "SELECT public.record_eve_governance_decision_for_session($1::uuid, $2::jsonb) AS r";
 
+const NOT_FOUND = { code: "22023", hint: "linked_record_not_found" };
+
+const spellings = (id: string) => [
+  id.toUpperCase(),
+  `{${id}}`,
+  id.replaceAll("-", ""),
+];
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the linked-record database",
   () => expect(ADMIN_URL).toBeTruthy(),
@@ -92,12 +100,17 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    const said = ({ ok, code, message }: Answer) => ({ ok, code, message });
+    const said = ({ ok, code, message, hint }: Answer) => ({
+      ok,
+      code,
+      message,
+      hint,
+    });
 
     async function sameRefusal(
       ask: (id: string) => Promise<Answer>,
       ids: string[],
-      code: string,
+      refusal: { code: string; hint?: string },
     ) {
       const answers: ReturnType<typeof said>[] = [];
 
@@ -106,7 +119,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(answers).toEqual(answers.map(() => answers[0]));
-      expect(answers[0]).toMatchObject({ ok: false, code });
+      expect(answers[0]).toMatchObject({ ok: false, ...refusal });
     }
 
     async function withAndWithoutRowSecurity(check: () => Promise<void>) {
@@ -132,6 +145,14 @@ describe.skipIf(!ADMIN_URL)(
       body = "Body",
     ) => asCaller(db, who, NOTE, [who.tenant, key, body, linkedId, linkedType]);
 
+    const marker = (
+      who: Caller,
+      type: string,
+      linkedId: string | null,
+      id: string | null = null,
+      title = "Marker",
+    ) => asCaller(db, who, LOCATION, [who.tenant, id, title, type, linkedId]);
+
     it("accepts a CRM note about the organization's own donor or worker, whatever the record's status", () =>
       inTx(db, async () => {
         const { staff, own } = await world();
@@ -151,6 +172,33 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("reads every spelling of an ID that Postgres reads, and refuses another organization's record and a broken ID in each", () =>
+      inTx(db, async () => {
+        const { staff, own, other } = await world();
+
+        for (const id of spellings(own.donor)) {
+          const reply = await accepted(note(staff, id, "donor_profile"));
+          expect(reply.note).toMatchObject({ linked_record_id: id });
+        }
+
+        for (const id of spellings(own.worker)) {
+          expect(
+            (await accepted(marker(staff, "missionary", id))).linked_id,
+          ).toBe(id);
+        }
+
+        await sameRefusal(
+          (id) => note(staff, id, "donor_profile"),
+          [...spellings(other.donor), `{${own.donor}`, `${own.donor}0`],
+          NOT_FOUND,
+        );
+        await sameRefusal(
+          (id) => marker(staff, "missionary", id),
+          [...spellings(other.worker), `{${own.worker}`, `${own.worker}0`],
+          NOT_FOUND,
+        );
+      }));
+
     it("gives one refusal for a CRM note about another organization's record, an unknown one, one of another kind and an ID that is no ID", () =>
       inTx(db, async () => {
         const { A, staff, own, other } = await world();
@@ -165,7 +213,7 @@ describe.skipIf(!ADMIN_URL)(
             await sameRefusal(
               (id) => note(staff, id, type),
               [foreign, randomUUID(), wrongKind, "donor-1"],
-              "22023",
+              NOT_FOUND,
             );
           }
         });
@@ -215,14 +263,6 @@ describe.skipIf(!ADMIN_URL)(
         ).toContain(stored);
       }));
 
-    const marker = (
-      who: Caller,
-      type: string,
-      linkedId: string | null,
-      id: string | null = null,
-      title = "Marker",
-    ) => asCaller(db, who, LOCATION, [who.tenant, id, title, type, linkedId]);
-
     it("links a map marker only to the organization's own worker or project, on a new marker and on a changed one", () =>
       inTx(db, async () => {
         const { staff, own, other } = await world();
@@ -238,12 +278,12 @@ describe.skipIf(!ADMIN_URL)(
             await sameRefusal(
               (id) => marker(staff, type, id),
               refused,
-              "22023",
+              NOT_FOUND,
             );
             await sameRefusal(
               (id) => marker(staff, type, id, readRowId(saved)),
               refused,
-              "22023",
+              NOT_FOUND,
             );
           }
         });
@@ -280,7 +320,7 @@ describe.skipIf(!ADMIN_URL)(
         await sameRefusal(
           (type) => marker(staff, type, other.worker, id),
           ["project"],
-          "22023",
+          NOT_FOUND,
         );
         expect(
           (await accepted(marker(staff, "missionary", own.worker, id)))
@@ -339,7 +379,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await accepted(audit(ownRun))).run_id).toBe(ownRun);
         expect((await accepted(audit(null))).run_id).toBeNull();
         await withAndWithoutRowSecurity(() =>
-          sameRefusal(audit, [otherRun, randomUUID()], "P0002"),
+          sameRefusal(audit, [otherRun, randomUUID()], { code: "P0002" }),
         );
       }));
 

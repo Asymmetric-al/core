@@ -12,27 +12,30 @@
 -- 3. public.append_eve_audit_event_for_session accepts a run only when it is one
 --    of the organization's own.
 -- 4. public.record_eve_governance_decision_for_session names the organization in
---    its update branch and refuses when that branch finds no row. Row security
---    still answers first; the function no longer depends on it alone.
+--    its update branch and refuses when that branch finds no row, so it no longer
+--    depends on row security alone. Which of the two refuses another
+--    organization's run depends on the Postgres version: this condition on 17.11,
+--    row security on 17.12. Both answer 42501 and change nothing.
 --
 -- An unknown id, another organization's id and an id of another kind get one and
--- the same refusal. The record's status is not looked at, so a note about an
--- inactive donor is saved as before.
+-- the same refusal. Every spelling of an id that Postgres reads as a uuid is
+-- accepted and stored as it was sent, as before. The record's status is not
+-- looked at, so a note about an inactive donor is saved as before.
 --
 -- Stored rows are not read or changed. These read-only queries count the rows
 -- whose link names no record of their own organization:
 --   SELECT count(*) FROM public.crm_notes AS n
 --    WHERE n.linked_record_id IS NOT NULL
 --      AND NOT EXISTS (SELECT 1 FROM public.donors AS d
---                       WHERE d.tenant_id = n.tenant_id AND d.id::text = lower(n.linked_record_id))
+--                       WHERE d.tenant_id = n.tenant_id AND replace(d.id::text, '-', '') = translate(lower(n.linked_record_id), '{}-', ''))
 --      AND NOT EXISTS (SELECT 1 FROM public.missionaries AS m
---                       WHERE m.tenant_id = n.tenant_id AND m.id::text = lower(n.linked_record_id));
+--                       WHERE m.tenant_id = n.tenant_id AND replace(m.id::text, '-', '') = translate(lower(n.linked_record_id), '{}-', ''));
 --   SELECT l.type, count(*) FROM public.locations AS l
 --    WHERE l.linked_id IS NOT NULL
 --      AND NOT EXISTS (SELECT 1 FROM public.missionaries AS m
---                       WHERE l.type = 'missionary' AND m.tenant_id = l.tenant_id AND m.id::text = lower(l.linked_id))
+--                       WHERE l.type = 'missionary' AND m.tenant_id = l.tenant_id AND replace(m.id::text, '-', '') = translate(lower(l.linked_id), '{}-', ''))
 --      AND NOT EXISTS (SELECT 1 FROM public.funds AS f
---                       WHERE l.type = 'project' AND f.tenant_id = l.tenant_id AND f.id::text = lower(l.linked_id))
+--                       WHERE l.type = 'project' AND f.tenant_id = l.tenant_id AND replace(f.id::text, '-', '') = translate(lower(l.linked_id), '{}-', ''))
 --    GROUP BY l.type;
 --   SELECT count(*) FROM public.eve_audit_events AS e
 --     JOIN public.eve_run_summaries AS r ON r.id = e.run_id
@@ -197,7 +200,7 @@ BEGIN
   RETURNING * INTO v_note;
 
   IF FOUND THEN
-    v_linked_uuid := CASE WHEN v_linked_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN v_linked_id::UUID END;
+    v_linked_uuid := CASE WHEN pg_catalog.pg_input_is_valid(v_linked_id, 'uuid') THEN v_linked_id::UUID END;
 
     IF v_linked_id IS NOT NULL
        AND NOT EXISTS (
@@ -333,7 +336,7 @@ BEGIN
     END IF;
   END IF;
 
-  v_linked_uuid := CASE WHEN v_linked ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN v_linked::UUID END;
+  v_linked_uuid := CASE WHEN pg_catalog.pg_input_is_valid(v_linked, 'uuid') THEN v_linked::UUID END;
 
   IF v_linked IS NOT NULL
      AND (v_row.type IS DISTINCT FROM p_type OR v_row.linked_id IS DISTINCT FROM v_linked)
