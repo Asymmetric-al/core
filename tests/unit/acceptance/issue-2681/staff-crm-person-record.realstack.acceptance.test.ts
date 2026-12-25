@@ -1067,7 +1067,7 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           const busy = await kit.donor(A, { name: "Busy Giver" });
-          await kit.postGifts(
+          await kit.postDonatedGifts(
             A,
             busy,
             3000,
