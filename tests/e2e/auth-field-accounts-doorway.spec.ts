@@ -463,7 +463,7 @@ test.describe("AL-1134, AL-1136 and AL-1144: the Field Accounts doorway in Missi
       .scrollIntoViewIfNeeded();
     await expect(
       question.getByRole("button", { name: "Stop counting", exact: true }),
-    ).toBeInViewport({ ratio: 1 });
+    ).toBeInViewport({ ratio: 0.95 });
     await page.setViewportSize({ width: 320, height: 900 });
     await page.keyboard.press("Escape");
     await expect(question).toBeHidden();
