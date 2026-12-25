@@ -3410,6 +3410,15 @@
     "database": "generated"
   },
   {
+    "file": "packages/api/src/workflows/functions/settlement-schedule.ts",
+    "scope": "production",
+    "line": 242,
+    "column": 18,
+    "kind": "call",
+    "name": "requireWorkflowAdminClient",
+    "database": "generated"
+  },
+  {
     "file": "packages/api/src/workflows/functions/website-recheck.ts",
     "scope": "production",
     "line": 160,
@@ -6073,6 +6082,15 @@
     "name": "createClient",
     "database": "generated",
     "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-1080/settlement-worker.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 201,
+    "column": 30,
+    "kind": "call",
+    "name": "serviceClient",
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-1086/bank-evidence-harness.ts",
@@ -23987,6 +24005,15 @@
     "column": 22,
     "kind": "call",
     "name": "world",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/settlement-schedule-admin.test.ts",
+    "scope": "test",
+    "line": 92,
+    "column": 22,
+    "kind": "call",
+    "name": "getAdminClient",
     "database": "generated"
   },
   {
