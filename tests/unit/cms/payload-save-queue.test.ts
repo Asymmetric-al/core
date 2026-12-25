@@ -59,10 +59,15 @@ describe("saves leave one Payload connection free for the reads they wait on", (
       const driver = adapter();
       const db = keepOneConnectionForReads({ ...driver }, { max });
 
-      void Promise.all(Array.from({ length: 12 }, () => db.beginTransaction()));
+      const saves = Array.from({ length: 12 }, () => db.beginTransaction());
       await settled();
-
       expect(driver.beginTransaction).toHaveBeenCalledTimes(most);
+
+      for (const save of saves) {
+        await db.commitTransaction(String(await save));
+      }
+
+      expect(driver.beginTransaction).toHaveBeenCalledTimes(12);
     },
   );
 
@@ -71,8 +76,8 @@ describe("saves leave one Payload connection free for the reads they wait on", (
     const db = keepOneConnectionForReads({ ...driver }, { max: 2 });
 
     const first = String(await db.beginTransaction());
-    void db.beginTransaction();
-    void db.beginTransaction();
+    const second = db.beginTransaction();
+    const third = db.beginTransaction();
 
     await Promise.all([
       db.commitTransaction(first),
@@ -83,6 +88,9 @@ describe("saves leave one Payload connection free for the reads they wait on", (
     await settled();
 
     expect(driver.beginTransaction).toHaveBeenCalledTimes(2);
+
+    await db.commitTransaction(String(await second));
+    await expect(third).resolves.toBe("save-3");
   });
 
   it("frees the place when the transaction cannot start, is not supported, or fails to commit", async () => {
