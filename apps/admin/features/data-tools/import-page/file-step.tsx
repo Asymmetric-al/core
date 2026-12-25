@@ -61,7 +61,7 @@ function FileNews({
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          size="multiline"
           className="mt-2"
           aria-disabled={busy ? true : undefined}
           onClick={onReadAgain}
@@ -108,7 +108,12 @@ export function FileStep({
             {file.name ?? FILE_WORDS.hiddenName}
           </span>
         </p>
-        <Button type="button" variant="outline" size="sm" onClick={onReplace}>
+        <Button
+          type="button"
+          variant="outline"
+          size="multiline"
+          onClick={onReplace}
+        >
           {FILE_WORDS.replace}
         </Button>
       </div>

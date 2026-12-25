@@ -35,12 +35,18 @@ export function CheckStatus({
           <Button
             type="button"
             variant="outline"
+            size="multiline"
             aria-disabled={busy ? true : undefined}
             onClick={onCheck}
           >
             {REVIEW_WORDS.checkAgain}
           </Button>
-          <Button type="button" variant="outline" onClick={onReplace}>
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={onReplace}
+          >
             {FILE_WORDS.replace}
           </Button>
         </div>

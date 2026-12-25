@@ -283,7 +283,7 @@ function TransferView({
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          size="multiline"
           className="self-start"
           onClick={() => {
             view.current?.focus();
