@@ -205,8 +205,11 @@ prefix and length, a right check digit), also beside other digits or with other
 separators, or a Social Security number (`###-##-####`) puts its column in doubt.
 One such cell is enough (`VALUES_THAT_HOLD_A_COLUMN`): one real card number in a
 column of notes does the damage, and a false match costs a person one sentence. A
-refused name in a row above the header row puts its column in doubt too. The header
-of that column can then be a value, so it is not stored and not shown.
+refused name in a row above the header row, or in one of the first ten rows below it,
+puts its column in doubt too. The header of that column can then be a value, so it is
+not stored and not shown. When a row above that holds such a name has another number
+of cells than the header row, no header is stored or shown. A refused header that holds
+four digits or more is replaced by the plain name of its kind.
 
 The column is planned only after somebody gives a reason. The database writes the
 person and the time of that reason, and a reason that is carried on keeps its first
@@ -217,10 +220,20 @@ cell again, although its column has a reason.
 
 **Values under the wrong name.** No value of a refused or doubtful column leaves the
 module: findings hold rows and counts, and a row that needs fixing shows none of
-them. In a file with such a column, a row with more or fewer cells than the other
-rows can hold a value under another name. It is `shifted_row`, and it shows no cell.
-So does a row with a misplaced quotation mark. No example of a date is shown for such
-a file. The first rows on the File step follow the same rules.
+them. In a file with such a column, a row lines up only when both hold:
+
+- It has exactly as many cells as the header row, blank cells included.
+- What stands in a column protected by a name could be such a value, is masked, is
+  blank, or says that there is nothing (`n/a`, `on file`). A column that only a value
+  put in doubt is not asked this: that value is recognized in every column.
+
+Any other row can hold a value under another name. It is `shifted_row`, and it shows no
+cell. A row with a misplaced quotation mark shows none either. No example of a date is
+shown for a file with such a row. The first rows on the File step are compared with the
+last row that holds a refused name. The header row must be one of those ten rows.
+
+One case stays open: the cells of a row moved, their number is still right, and another
+number that could be such a value landed in the protected column.
 
 One reading of the file collects the findings. The work per cell grows with the
 length of that cell only, and the memory per column has a fixed limit.

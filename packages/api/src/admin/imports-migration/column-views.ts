@@ -107,9 +107,9 @@ const reasonView = (
   yours: by === viewer,
 });
 
-const spokenWithoutValues = ({ above, ...doubt }: ColumnDoubt): Advice =>
+const spokenWithoutValues = ({ named, ...doubt }: ColumnDoubt): Advice =>
   doubtfulColumn(
-    above === undefined ? doubt : { ...doubt, above: { ...above, name: null } },
+    named === undefined ? doubt : { ...doubt, named: { ...named, name: null } },
   );
 
 export const overridesView = (

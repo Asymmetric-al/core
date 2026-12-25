@@ -16,34 +16,44 @@ const CARD_BRAND =
   "(?:visa|master ?card|amex|american ?express|discover|diners(?: ?club)?|jcb|maestro|union ?pay)";
 
 const BANKING =
-  "(?:bank|checking|chequing|savings|ach|eft|wire|direct ?deposit|routing)";
+  "(?:bank|checking|chequing|savings|ach|eft|sepa|giro|wire|direct ?(?:deposit|debit)|standing ?order|routing)";
+
+const ACCOUNT_KIND = "(?:chk|chkg|chq|cheque|sav|svgs?|pad)";
+
+const OF_SOMETHING = "(?! of (?!the |your |donor))";
 
 const LINKS = "(?:(?:for|of|at|in|with|and|or|the|your) )*";
 
 const PLACE =
-  "(?:entry|entrance|door|gate|building|house|home|garage|lobby|office|church|school|room|elevator|apartment|apt|lockbox|alarm|access|facility|property|front|back)";
+  "(?:entry|entrance|door|gate|building|house|home|garage|lobby|office|church|school|room|elevator|apartment|apt|lockbox|alarm|access|facility|property)";
 
 const NEVER_REFUSED = [
-  /\b(?:membership|member|library|gift|loyalty|christmas|greeting|id|report|business|punch) ?cards?\b/gu,
+  /\b(?:membership|member|library|gift|loyalty|christmas|greeting|id|report|business|punch|prayer) ?cards?\b/gu,
   new RegExp(
     String.raw`\b(?:mail|email|call) ?routing(?: ?(?:${NUMBER}|codes?))?\b`,
     "gu",
   ),
   new RegExp(String.raw`\b${PLACE} ?(?:security ?)?codes?\b`, "gu"),
-  new RegExp(String.raw`\bsecurity ?codes? ${LINKS}${PLACE}\b`, "gu"),
+  new RegExp(
+    String.raw`\bsecurity ?codes? ${LINKS}(?:(?:front|back|side|main) )?${PLACE}\b`,
+    "gu",
+  ),
   /\b(?:food|blood|milk|diaper) ?banks?\b/gu,
 ];
 
 const PASSPORT = {
   named: /\bpassports?\b/u,
   number: new RegExp(
-    String.raw`\bpassports? ?(?:${NUMBER}|ids?)\b|\b(?:numbers?|nums?|nrs?|nbrs?)\b(?! of\b)`,
+    String.raw`(?<!\byes )\b${NUMBER}\b(?! of passports\b)`,
     "u",
   ),
-  aboutHaving:
-    /^(?:any|are|current|do|does|got|has|have|holds|is|needs|number of|owns|valid|with)\b/u,
-  aboutIt:
-    /\b(?:authority|countr(?:y|ies)|dates?|exp|expir\w*|held|holders?|issued?|issuer|issuing|names?|nationality|needed|on file|place|received|renew\w*|required|returned|status|type|valid\w*|y ?n|yes)\b/u,
+  phrase: [
+    /^(?:(?:do|does) (?:you|they|he|she) (?:have|hold|own|need) |has |have |holds |owns |needs |got |with |valid |number of |any )(?:a |an |your )?(?:valid |current )?passports?$/u,
+    /^passports? (?:y ?n|yes ?no|on file|received|returned|required|needed|status|type|holders?|names?|nationality|(?:size )?(?:photos?|pictures?)|valid(?: (?:until|to|from))?|validity|renewal(?: date)?|exp(?: date)?|expir(?:y|es|ed|ation)(?: date)?|countr(?:y|ies)(?: of issue)?|place of issue|issued?(?: (?:date|country|place|by))?|issuing (?:authority|country)|date of (?:issue|expiry))$/u,
+  ],
+  question: /^(?:are|can|did|do|does|has|have|is|will)\b/u,
+  joined: /[^\p{L}\p{N}\p{M}\p{Cf}\s_]/u,
+  yesOrNo: /[\s(]*\by(?:es)?\s*\/\s*no?\b[\s)]*$/iu,
 };
 
 const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
@@ -52,6 +62,7 @@ const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
     [
       new RegExp(String.raw`\bssns?(?: ?${NUMBER})?\b`, "u"),
       new RegExp(String.raw`\bss(?: ?${NUMBER}| last|an)\b`, "u"),
+      /^ss\b|\bss$|^social$/u,
       new RegExp(String.raw`\bsoc(?:ial)? ?${NUMBER}\b`, "u"),
       new RegExp(
         String.raw`\bsoc(?:ial)? ?sec(?:urity)?(?: ?${NUMBER})?\b`,
@@ -74,7 +85,9 @@ const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
         "u",
       ),
       /\bcard ?(?:security|verification|validation)\b/u,
-      /\bsecurity ?codes?\b/u,
+      /\bsec(?:urity)? ?codes?\b/u,
+      /\b(?:3|4|three|four) ?digits? codes?\b/u,
+      /\bcodes? on (?:the )?(?:back|front)\b/u,
     ],
   ],
   [
@@ -82,15 +95,22 @@ const REFUSED: readonly (readonly [IdentifierHeader, readonly RegExp[]])[] = [
     [
       new RegExp(String.raw`\bbank ?${ACCOUNT}(?: ?${NUMBER})?\b`, "u"),
       new RegExp(
-        String.raw`\b${ACCOUNT}(?: ?${NUMBER})? ${LINKS}${BANKING}\b`,
+        String.raw`\b${ACCOUNT}(?: ?${NUMBER})? ${LINKS}(?:${BANKING}|${ACCOUNT_KIND})\b`,
         "u",
       ),
       new RegExp(
-        String.raw`\b${BANKING}(?: (?:and|or))? ?(?:${ACCOUNT}|${NUMBER})\b`,
+        String.raw`\b${BANKING}(?: (?:and|or))? ?(?:${ACCOUNT}|${NUMBER}${OF_SOMETHING})\b`,
         "u",
       ),
+      new RegExp(String.raw`\b${ACCOUNT_KIND} ?${ACCOUNT}\b`, "u"),
       new RegExp(
-        String.raw`\b(?:bank|direct ?deposit|routing) ?${DETAILS}\b`,
+        String.raw`\bbank (?:(?:address|and|branch|codes?|names?|or|routing|sort|transit) )+(?:${ACCOUNT}|${NUMBER})\b`,
+        "u",
+      ),
+      /\bbank ?(?:codes?|ids?|identifiers?)\b/u,
+      new RegExp(String.raw`\b(?:swift|bic) ?(?:codes?|${NUMBER})\b`, "u"),
+      new RegExp(
+        String.raw`\b(?:bank|direct ?(?:deposit|debit)|routing) ?${DETAILS}\b`,
         "u",
       ),
       new RegExp(
@@ -205,14 +225,26 @@ function withoutOtherNames(form: string): string {
   return rest;
 }
 
-const namesPassport = (form: string, isQuestion: boolean) =>
-  PASSPORT.named.test(form.replace(/passports?/u, " passport ")) &&
-  (PASSPORT.number.test(form) ||
-    !(
-      isQuestion ||
-      PASSPORT.aboutHaving.test(form) ||
-      PASSPORT.aboutIt.test(form)
-    ));
+function isKnownPassportPhrase(
+  header: string,
+  forms: readonly string[],
+): boolean {
+  const typed = header.trim();
+  const isQuestion = typed.endsWith("?");
+  const words = typed.replace(PASSPORT.yesOrNo, "").replace(/\?$/u, "");
+
+  return (
+    !PASSPORT.joined.test(words) &&
+    !forms.some((form) => PASSPORT.number.test(form)) &&
+    forms.some(
+      (form) =>
+        PASSPORT.phrase.some((phrase) => phrase.test(form)) ||
+        (isQuestion &&
+          (/^passports?$/u.test(form) ||
+            (PASSPORT.question.test(form) && !/\band\b/u.test(form)))),
+    )
+  );
+}
 
 export function refusedHeader(header: string): IdentifierHeader | undefined {
   const forms = writtenForms(header).map(withoutOtherNames);
@@ -225,9 +257,15 @@ export function refusedHeader(header: string): IdentifierHeader | undefined {
     return refused;
   }
 
-  const isQuestion = header.trimEnd().endsWith("?");
+  const parted = forms.map((form) =>
+    form
+      .replaceAll(/passports?/gu, " $& ")
+      .replaceAll(/\s+/gu, " ")
+      .trim(),
+  );
 
-  return forms.some((form) => namesPassport(form, isQuestion))
+  return parted.some((form) => PASSPORT.named.test(form)) &&
+    !isKnownPassportPhrase(header, parted)
     ? "passport"
     : undefined;
 }

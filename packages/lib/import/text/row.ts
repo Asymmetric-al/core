@@ -1,5 +1,5 @@
-import { holdsIdentifier, isScientific } from "../cells";
-import type { CellReading } from "../cells";
+import { holdsIdentifier, isScientific, linesUp } from "../cells";
+import type { CellReading, Protection } from "../cells";
 import { isBlank } from "./records";
 import type {
   ImportPlanCell,
@@ -20,9 +20,8 @@ export interface MappedColumn {
 
 export interface StagedColumns {
   readonly width: number;
-  readonly rowWidth: number;
   readonly mapped: ReadonlyMap<number, MappedColumn>;
-  readonly withheld: ReadonlySet<number>;
+  readonly protection: Protection;
   readonly required: readonly string[];
 }
 
@@ -115,9 +114,9 @@ function missing(
 
 function shownCells(
   { cells, malformedColumns }: ImportTextRow,
-  { width, mapped, withheld }: StagedColumns,
+  { width, mapped, protection }: StagedColumns,
 ): ImportPlanCell[] {
-  if (malformedColumns.length > 0 && withheld.size > 0) {
+  if (malformedColumns.length > 0 && protection.isOn) {
     return [];
   }
 
@@ -126,7 +125,7 @@ function shownCells(
     const target = mapped.get(column);
 
     return (target?.isBlank ?? isBlank)(value) ||
-      withheld.has(column) ||
+      protection.columns.has(column) ||
       (column > width && holdsIdentifier(value) !== undefined)
       ? []
       : [{ field: target?.field.key ?? null, column, value }];
@@ -225,9 +224,9 @@ export function planStagedRow(
   row: ImportTextRow,
   columns: StagedColumns,
 ): ImportPlanRow {
-  const { width, rowWidth, mapped, required, withheld } = columns;
+  const { width, mapped, required, protection } = columns;
 
-  if (withheld.size > 0 && row.cells.length !== rowWidth) {
+  if (!linesUp(row.cells, width, protection)) {
     return {
       ordinal: row.ordinal,
       disposition: "needs_correction",
@@ -235,7 +234,7 @@ export function planStagedRow(
       problems: [
         {
           code: "shifted_row",
-          column: Math.min(...withheld),
+          column: Math.min(...protection.columns.keys(), width),
           field: null,
           value: "",
         },

@@ -7,7 +7,6 @@ export {
   createColumnsReader,
   doubtOf,
   inDoubtFor,
-  isWithheld,
   offeredBlankTokens,
   rulesInUse,
   withoutExamples,
@@ -52,6 +51,15 @@ export { isScientific } from "./ids";
 
 export type { FoundRows, IdFindings } from "./ids";
 
-export { createNamesAbove, createRowWidths, withheldCells } from "./rows";
+export { createRowTraits, linesUp, protectionOf } from "./protection";
 
-export type { NameAbove } from "./rows";
+export type { Protection } from "./protection";
+
+export {
+  createNamesNearby,
+  HEADER_ROWS_OFFERED,
+  mayHoldValue,
+  withheldCells,
+} from "./rows";
+
+export type { NameNearby } from "./rows";

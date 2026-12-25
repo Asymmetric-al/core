@@ -356,9 +356,9 @@ describe("refused and doubtful columns", () => {
     const rows = await rowsOf(
       [
         "Id,SSN,Reference,Note",
-        `,secret-1,${CARD},fine`,
-        `1,secret-2,x,fine,${NEVER_ISSUED_SSN}`,
-        '2,"secret"-3,x,fine',
+        `,secret-1234,${CARD},fine`,
+        `1,secret-1234,x,fine,${NEVER_ISSUED_SSN}`,
+        '2,"secret"-1234,x,fine',
       ].join("\n"),
       [["id"], [null], [null], ["note"]],
       ["id"],
@@ -410,14 +410,19 @@ describe("a row that may be shifted", () => {
   const planned = async (rows: readonly string[], names = NAMES) =>
     await rowsOf([names, ...rows].join("\n"), COLUMNS);
 
+  const stoppedIn = (rows: readonly ImportPlanRow[]) =>
+    rows.flatMap(({ disposition }, index) =>
+      disposition === "proposed" ? [] : [index],
+    );
+
   const SHIFTED = [{ code: "shifted_row", column: 2, field: null, value: "" }];
 
   it.each([
-    ["a comma in a name", ["Ann,x1,Rome", "Smith, Ann,123456789,"], [1]],
+    ["a comma in a name", ["Ann,123456789,Rome", "Smith, Ann,123456789,"], [1]],
     ["a comma in the only name", ["Smith, Ann,123456789,"], [0]],
     [
       "a line break in a name",
-      ["Smith", "123456789,Rome", "Ann,1,Rome"],
+      ["Smith", "123456789,Rome", "Ann,1234,Rome"],
       [0, 1],
     ],
     [
@@ -426,14 +431,18 @@ describe("a row that may be shifted", () => {
       [0, 1],
     ],
     ["a missing separator", ["Ann,123456789", "Bo,223456789,Oslo"], [0]],
+    ["a comma more in every row", ["Ann,123456789,Rome,", "Bo,,Oslo,"], [0, 1]],
+    [
+      "the right number of cells, with a name in the column",
+      ["Smith, Ann,123456789", "Bo,,Oslo"],
+      [0],
+    ],
   ])("needs fixing and shows nothing: %s", async (_, rows, shifted) => {
     const found = await planned(rows);
 
-    const stopped = found.filter(
-      ({ disposition }) => disposition !== "proposed",
-    );
-
-    expect(stopped).toEqual(
+    expect(
+      found.filter(({ disposition }) => disposition !== "proposed"),
+    ).toEqual(
       shifted.map((index) => ({
         ordinal: index + 2,
         disposition: "needs_correction",
@@ -447,13 +456,89 @@ describe("a row that may be shifted", () => {
     expect(JSON.stringify(found)).not.toContain("23456789");
   });
 
-  it("leaves a file usable whose rows all end with a separator", async () => {
-    const found = await planned(["Ann,123456789,Rome,", "Bo,,Oslo,"]);
+  it("is found in a file whose rows all have one cell more", async () => {
+    const rows = await rowsOf(
+      [
+        "Name,Zip,Bank account,Phone",
+        "Smith, Ann,94105,12345678,",
+        "Jones, Bob,94105,22345678,",
+      ].join("\n"),
+      [["note"], ["postal"], [null], ["phone", { country: "US" }]],
+    );
 
-    expect(found.map(({ disposition }) => disposition)).toEqual([
-      "proposed",
-      "proposed",
-    ]);
+    expect(stoppedIn(rows)).toEqual([0, 1]);
+    expect(JSON.stringify(rows)).not.toContain("2345678");
+  });
+
+  it.each([
+    [
+      "SSN",
+      ["123456789", "900-00-0000", "***-**-1234", "1234", "XXX-XX-1234"],
+      ["Ann", "94105-1234", "555 010 0199", "12345", "a@example.org"],
+    ],
+    ["SIN", ["123 456 789", "6789"], ["K1A 0B1", "Ann"]],
+    [
+      "Card number",
+      ["4111111111111111", "**** **** **** 1111", "1111", "411111******1111"],
+      ["Ann", "94105", "555 010 0199"],
+    ],
+    ["CVV", ["123", "1234", "***"], ["Ann", "12", "94105"]],
+    ["Passport", ["X1234567", "123456789"], ["Ann", "Smith", "A1"]],
+    [
+      "Bank account",
+      ["12345678", "GB33BUKB20201555555555", "****1234", "1234"],
+      ["Ann", "123", "Smith", "+44 20 7946 0018", "25/12/1999"],
+    ],
+  ])(
+    "takes under %s only what can stand there",
+    async (name, possible, moved) => {
+      const nothing = [
+        "",
+        "n/a",
+        "N.A.",
+        "none",
+        "Unknown",
+        "-",
+        "yes",
+        "No",
+        "declined",
+        "On file",
+        "pending",
+      ];
+
+      const rows = await planned(
+        [...possible, ...nothing, ...moved].map(
+          (cell) => `Someone,"${cell}",Rome`,
+        ),
+        `Name,${name},City`,
+      );
+
+      expect(stoppedIn(rows)).toEqual(
+        moved.map((_, index) => possible.length + nothing.length + index),
+      );
+    },
+  );
+
+  it("asks nothing of the other cells of a column that only a value put in doubt", async () => {
+    const rows = await planned(
+      [`Ann,${CARD},Rome`, "Bo,A-1,Oslo"],
+      "Name,Reference,City",
+    );
+
+    expect(stoppedIn(rows)).toEqual([]);
+  });
+
+  it("puts the column in doubt that a moved card number lands in", async () => {
+    const content = [
+      "Name,Reference,City",
+      `Bo,${CARD},Oslo`,
+      `Smith, Ann,${CARD}`,
+    ].join("\n");
+
+    await expect(planOf(content, COLUMNS)).resolves.toEqual(WAITS);
+    await expect(
+      planOf(content.replace(`Smith, Ann,${CARD}`, "Ann,A-1,Rome"), COLUMNS),
+    ).resolves.toMatchObject({ ok: true });
   });
 
   it("counts for a doubtful column without a reason, not after one", async () => {
@@ -483,15 +568,19 @@ describe("a row that may be shifted", () => {
 });
 
 describe("a refused name above the row of names", () => {
-  const CONTENT = ["Name,SSN", "Who,Reference", "Ann,123456789", ",1"].join(
+  const CONTENT = ["Name,SSN", "Who,Reference", "Ann,123456789", ",1234"].join(
     "\n",
   );
 
-  const planAt = async (rules?: ColumnRules, field: string | null = "note") => {
+  const planAt = async (
+    rules?: ColumnRules,
+    field: string | null = "note",
+    content = CONTENT,
+  ) => {
     const asked = await planInParts(
       () =>
         readTextInParts(
-          { sourceRef: "r", sourceDigest: "d", parts: parts(CONTENT) },
+          { sourceRef: "r", sourceDigest: "d", parts: parts(content) },
           { ...comma, headerRow: 2 },
           TARGET,
         ),
@@ -526,7 +615,28 @@ describe("a refused name above the row of names", () => {
     const rows = await planAt(undefined, null);
 
     expect(JSON.stringify(rows)).toContain("missing_value");
-    expect(JSON.stringify(rows)).not.toMatch(/123456789|"1"/u);
+    expect(JSON.stringify(rows)).not.toMatch(/1234/u);
+  });
+
+  it("holds a row whose cells moved, until somebody gives a reason", async () => {
+    const moved = `${CONTENT}\nSmith, Ann`;
+
+    await expect(planAt(undefined, null, moved)).resolves.toMatchObject([
+      {
+        value: [
+          { disposition: "proposed" },
+          {},
+          { problems: [{ code: "shifted_row", value: "" }], cells: [] },
+        ],
+      },
+    ]);
+    await expect(
+      planAt({ override: OVERRIDE }, "note", moved),
+    ).resolves.toMatchObject([
+      {
+        value: [{ disposition: "proposed" }, {}, { disposition: "proposed" }],
+      },
+    ]);
   });
 });
 

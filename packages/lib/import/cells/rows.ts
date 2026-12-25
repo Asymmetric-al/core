@@ -1,110 +1,116 @@
 import { refusedHeader } from "./headers";
 import type { IdentifierHeader } from "./headers";
 import { holdsIdentifier } from "./identifiers";
+import { couldHold, traitsOf } from "./traits";
 
-export interface NameAbove {
+export interface NameNearby {
   readonly identifier: IdentifierHeader;
   readonly name: string | null;
+  readonly from: "above" | "below";
 }
 
-const ROWS_ABOVE = 50;
+export const HEADER_ROWS_OFFERED = 10;
 
 const LONGEST_NAME = 100;
+
+const DIGITS_OF_A_VALUE = 4;
 
 const SEPARATORS = [",", ";", "\t", "|"];
 
 const isBlank = (cell: string) => cell.trim() === "";
 
+export const mayHoldValue = (name: string): boolean =>
+  name.normalize("NFKC").replaceAll(/\P{Nd}/gu, "").length >=
+    DIGITS_OF_A_VALUE || holdsIdentifier(name) !== undefined;
+
 const isSpeakable = (name: string) =>
-  name.length <= LONGEST_NAME &&
-  !/\d{4}/u.test(name) &&
-  holdsIdentifier(name) === undefined;
+  name.length <= LONGEST_NAME && !mayHoldValue(name);
 
-export function createNamesAbove() {
-  const rows: (readonly string[])[] = [];
+const isRefused = (cell: string) => refusedHeader(cell) !== undefined;
 
-  const nameAbove = (header: string, column: number): NameAbove | undefined => {
-    if (refusedHeader(header) !== undefined) {
-      return undefined;
-    }
+export interface NamesNearby {
+  readonly columns: readonly (NameNearby | undefined)[];
+  readonly headingsWithheld: boolean;
+  readonly nameOutside: boolean;
+}
 
-    const above = rows
-      .flatMap((cells) => cells[column]?.trim() ?? [])
-      .filter((cell) => cell !== "")
-      .reverse();
+export function createNamesNearby() {
+  const rows: Record<NameNearby["from"], (readonly string[])[]> = {
+    above: [],
+    below: [],
+  };
 
-    const found = above.find((cell) => refusedHeader(cell) !== undefined);
-    const name = found ?? above[0];
+  const nearby = (
+    from: NameNearby["from"],
+    name: string,
+    identifier: IdentifierHeader,
+  ): NameNearby => ({
+    identifier,
+    name: isSpeakable(name) ? name : null,
+    from,
+  });
+
+  const namesOf = (from: NameNearby["from"], column: number) =>
+    rows[from]
+      .map((cells) => cells[column]?.trim() ?? "")
+      .filter((cell) => cell !== "");
+
+  const joinedAbove = (header: string, column: number) => {
+    const name = namesOf("above", column).at(-1);
 
     const identifier =
-      name === undefined
-        ? undefined
-        : refusedHeader(found ?? `${name} ${header}`);
+      name === undefined ? undefined : refusedHeader(`${name} ${header}`);
 
     return name === undefined || identifier === undefined
       ? undefined
-      : { identifier, name: isSpeakable(name) ? name : null };
+      : nearby("above", name, identifier);
+  };
+
+  const nameFor = (header: string, column: number): NameNearby | undefined => {
+    if (isRefused(header)) {
+      return undefined;
+    }
+
+    for (const [from, names] of [
+      ["above", namesOf("above", column).reverse()],
+      ["below", namesOf("below", column)],
+    ] as const) {
+      for (const name of names) {
+        const identifier = refusedHeader(name);
+
+        if (identifier !== undefined) {
+          return nearby(from, name, identifier);
+        }
+      }
+    }
+
+    return joinedAbove(header, column);
   };
 
   return {
-    add(cells: readonly string[]): void {
-      rows.push(cells);
-
-      if (rows.length > ROWS_ABOVE) {
-        rows.shift();
-      }
-    },
-    found: (headers: readonly string[]): readonly (NameAbove | undefined)[] =>
-      headers.map(nameAbove),
-  };
-}
-
-export function createRowWidths() {
-  const widths = new Set<number>();
-  const withoutDigits = new Set<number>();
-  let isMalformed = false;
-
-  const expected = (header: number, refused: readonly number[]): number => {
-    const [shared = header, ...others] = widths;
-
-    return others.length === 0 &&
-      refused.every((column) => !withoutDigits.has(column))
-      ? shared
-      : header;
-  };
-
-  return {
-    add(
-      rows: readonly {
-        readonly cells: readonly string[];
-        readonly malformedColumns: readonly number[];
-      }[],
-    ): void {
-      for (const { cells, malformedColumns } of rows) {
-        if (malformedColumns.length > 0) {
-          isMalformed = true;
-          continue;
-        }
-
-        widths.add(cells.length);
-
-        for (const [index, cell] of cells.entries()) {
-          if (
-            !withoutDigits.has(index + 1) &&
-            !isBlank(cell) &&
-            !/\d/u.test(cell)
-          ) {
-            withoutDigits.add(index + 1);
-          }
-        }
+    add(from: NameNearby["from"], cells: readonly string[]): void {
+      if (
+        rows[from].length < HEADER_ROWS_OFFERED &&
+        !cells.every((cell) => isBlank(cell))
+      ) {
+        rows[from].push(cells);
       }
     },
 
-    expected,
+    found(headers: readonly string[]): NamesNearby {
+      const columns = headers.map(nameFor);
 
-    areAligned: (header: number, refused: readonly number[]): boolean =>
-      !isMalformed &&
-      [...widths].every((width) => width === expected(header, refused)),
+      const isOutside = (cells: readonly string[]) =>
+        cells.slice(headers.length).some(isRefused);
+
+      return {
+        columns,
+        headingsWithheld: rows.above.some(
+          (cells) => cells.length !== headers.length && cells.some(isRefused),
+        ),
+        nameOutside: [...rows.above, ...rows.below].some(isOutside),
+      };
+    },
   };
 }
 
@@ -131,18 +137,31 @@ const namesJoined = (
     SEPARATORS.some(
       (separator) =>
         cell.includes(separator) &&
-        cell
-          .split(separator)
-          .some((part) => refusedHeader(part) !== undefined) &&
+        cell.split(separator).some(isRefused) &&
         below.some((row) => row.some((other) => other.includes(separator))),
     ),
   );
 
+function rowsOfNames(rows: readonly (readonly string[])[]): readonly number[] {
+  const naming = rows.flatMap((cells, place) =>
+    cells.some(isRefused) ? [place] : [],
+  );
+
+  const plain = naming.filter((place) =>
+    rows[place]?.every((cell) => isRefused(cell) || !mayHoldValue(cell)),
+  );
+
+  return plain.length > 0 ? plain : naming.slice(0, 1);
+}
+
 export function withheldCells(
   rows: readonly (readonly string[])[],
 ): readonly (readonly boolean[])[] {
-  const refusedFrom = new Map<number, number>();
-  const namesIn = new Set<number>();
+  const names = new Map<
+    number,
+    { readonly from: number; readonly kind: IdentifierHeader }[]
+  >();
+
   const doubtful = new Set<number>();
 
   const joinedRow = rows.findIndex((cells, place) =>
@@ -155,31 +174,43 @@ export function withheldCells(
         doubtful.add(index);
       }
 
-      if (refusedHeader(cell) !== undefined) {
-        namesIn.add(place);
-        refusedFrom.set(
-          index,
-          Math.min(place, refusedFrom.get(index) ?? place),
-        );
+      const kind = refusedHeader(cell);
+
+      if (kind !== undefined) {
+        names.set(index, [...(names.get(index) ?? []), { from: place, kind }]);
       }
     }
   }
 
-  const width = mostCommonWidth(rows);
-  const isProtected = refusedFrom.size > 0 || doubtful.size > 0;
+  const named = rowsOfNames(rows);
+
+  const width = rows[named.at(-1) ?? -1]?.length ?? mostCommonWidth(rows);
+  const isProtected = names.size > 0 || doubtful.size > 0;
+
+  const kindsAbove = (index: number, place: number) =>
+    (names.get(index) ?? []).flatMap(({ from, kind }) =>
+      from < place ? [kind] : [],
+    );
+
+  const isShifted = (cells: readonly string[], place: number) =>
+    isProtected &&
+    !named.includes(place) &&
+    (cells.length !== width ||
+      (cells.some(mayHoldValue) &&
+        cells.some(
+          (cell, index) => !couldHold(kindsAbove(index, place), traitsOf(cell)),
+        )));
 
   return rows.map((cells, place) => {
-    const isShifted =
-      isProtected && cells.length !== width && !namesIn.has(place);
-
-    const isBelowJoined = joinedRow !== -1 && place > joinedRow;
+    const isWithheld =
+      isShifted(cells, place) || (joinedRow !== -1 && place > joinedRow);
 
     return cells.map(
-      (_, index) =>
-        isShifted ||
-        isBelowJoined ||
+      (cell, index) =>
+        isWithheld ||
         doubtful.has(index) ||
-        place > (refusedFrom.get(index) ?? place),
+        kindsAbove(index, place).length > 0 ||
+        (isRefused(cell) && mayHoldValue(cell)),
     );
   });
 }

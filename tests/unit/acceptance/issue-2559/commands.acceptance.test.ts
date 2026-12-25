@@ -297,7 +297,7 @@ describe("refused columns", () => {
   const REFUSED = [
     "Name,SSN,Note",
     `Ana,${NEVER_ISSUED_SSN},x`,
-    `,secret,x`,
+    `,secret-1234,x`,
   ].join("\n");
 
   it("offers no match, and takes none, with or without a reason", async () => {

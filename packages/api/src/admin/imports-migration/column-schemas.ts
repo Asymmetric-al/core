@@ -71,7 +71,7 @@ export const findingsSchema: z.ZodType<ColumnFindings> = z.object({
   doubt: foundRows
     .extend({
       kinds: z.array(z.enum(["card_number", "ssn"])),
-      above: z
+      named: z
         .object({
           identifier: z.enum([
             "bank_account",
@@ -82,6 +82,7 @@ export const findingsSchema: z.ZodType<ColumnFindings> = z.object({
             "ssn",
           ]),
           name: z.string().nullable(),
+          from: z.enum(["above", "below"]),
         })
         .optional(),
     })

@@ -14,7 +14,7 @@ import {
   CELL_RULES_VERSION,
   createBlankTest,
   createColumnReader,
-  createNamesAbove,
+  createNamesNearby,
   DATE_FORMATS,
   dateInWords,
   dateProposal,
@@ -22,13 +22,13 @@ import {
   holdsIdentifier,
   inDoubtFor,
   isCountry,
-  isWithheld,
   namesIdColumn,
   offeredBlankTokens,
   readDate,
   refusedHeader,
   unreadDate,
   withoutExamples,
+  protectionOf,
   withheldCells,
 } from "@asym/lib/import/cells";
 import type { DateFormat } from "@asym/lib/import/cells";
@@ -556,6 +556,48 @@ describe("refused headers", () => {
     ["Direct deposit account", "bank_account"],
     ["CVV (card)", "card_security_code"],
     ["Entry code / card security code", "card_security_code"],
+    ["SS", "ssn"],
+    ["Ss", "ssn"],
+    ["S.S.", "ssn"],
+    ["Donor SS", "ssn"],
+    ["Soc Sec", "ssn"],
+    ["Social", "ssn"],
+    ["Security Code (back of card)", "card_security_code"],
+    ["Security Code - back", "card_security_code"],
+    ["Card back security code", "card_security_code"],
+    ["Security code on front", "card_security_code"],
+    ["3-digit code", "card_security_code"],
+    ["Code on back of card", "card_security_code"],
+    ["Sec. code", "card_security_code"],
+    ["Passport/Country", "passport"],
+    ["Passport & Country", "passport"],
+    ["Passport and country", "passport"],
+    ["Passport and expiry", "passport"],
+    ["Passport (valid)", "passport"],
+    ["Passport: received", "passport"],
+    ["Passport - country", "passport"],
+    ["Passport, expiry date", "passport"],
+    ["Current passport", "passport"],
+    ["Passport expiry & no.", "passport"],
+    ["Passport copy", "passport"],
+    ["What is your passport?", "passport"],
+    ["Do you have a passport? / number", "passport"],
+    ["Bank Name and Account", "bank_account"],
+    ["Bank name & number", "bank_account"],
+    ["Bank / branch / account", "bank_account"],
+    ["Direct debit account", "bank_account"],
+    ["Direct Debit no", "bank_account"],
+    ["Direct debit details", "bank_account"],
+    ["Acct (Chk)", "bank_account"],
+    ["Acct # (Sav)", "bank_account"],
+    ["Chk Acct", "bank_account"],
+    ["Cheque account number", "bank_account"],
+    ["Bank ID", "bank_account"],
+    ["Bank code", "bank_account"],
+    ["SWIFT code", "bank_account"],
+    ["Account for direct deposit", "bank_account"],
+    ["Savings no", "bank_account"],
+    ["Bank account 123 456 789", "bank_account"],
     ["ＳＳＮ", "ssn"],
     ["SS\u200BN", "ssn"],
   ] as const)("refuses %s", (header, identifier) => {
@@ -612,8 +654,28 @@ describe("refused headers", () => {
     "Rtn address",
     "Food bank number",
     "Class no",
-    "Ss",
     "Social friends",
+    "Social event",
+    "Classes",
+    "Prayer card number",
+    "Prayer cards #",
+    "Checking number of guests",
+    "Check number",
+    "Check #",
+    "Chk #",
+    "Cheque no",
+    "Direct debit",
+    "Direct debit amount",
+    "Bank name and phone number",
+    "Blood bank ID",
+    "Front door code",
+    "Security code for the back door",
+    "Passport photo",
+    "Passport size photo",
+    "Passport expiry",
+    "PassportCountry",
+    "passport_expiry_date",
+    "Do you have a passport valid for six months?",
     "Passport?",
     "Do you have a passport",
     "Do you have a passport?",
@@ -698,6 +760,13 @@ describe("values that look like an identifier", () => {
     "3056/930902/5904",
     "Paid 12/25/2024,41111111 11111111",
     "0.4111111111111111 paid",
+    "4111-1111.1111-1111",
+    "4111 1111-1111/1111",
+    "4111.1111 1111_1111",
+    "4111    1111    1111    1111",
+    "4111x1111x1111x1111",
+    "4111 X 1111 X 1111 X 1111",
+    "3782-822463.10005",
     "4111111111111111,12/26,123",
     "a4111111111111111b",
     "ref 12a4111111111111111",
@@ -742,6 +811,14 @@ describe("values that look like an identifier", () => {
     "12/25/2024, 12/26/2024, 01/02/2025",
     "555 010 0199 / 555 010 0142",
     "192.168.100.200",
+    "41111111, 11111111",
+    "41111111/11111111",
+    "41111111\n11111111",
+    "4111 1111, 1111 1111",
+    "4111 1111 / 1111 1111",
+    "4111-1111; 1111-1111",
+    "9999 9999, 4111 1111, 1111 1111, 9999 9999",
+    "4111    1111    1111    1112",
     "123-45-67890",
     "1-900-00-0000",
     "900-00-0000-1",
@@ -828,8 +905,8 @@ describe("the rows before the columns are named", () => {
     expect(
       shownIn([
         ["Name", "SSN", "Note"],
-        ["Ann", "x", "Paid 4111111111111111"],
-        ["Bo", "y", "Fine"],
+        ["Ann", "***-**-1234", "Paid 4111111111111111"],
+        ["Bo", "", "Fine"],
       ]),
     ).toEqual([
       [true, true, false],
@@ -838,27 +915,53 @@ describe("the rows before the columns are named", () => {
     ]);
   });
 
-  it("shows nothing of a row with another number of cells once something is withheld", () => {
-    const rows = [
-      ["Name", "SSN", "City"],
-      ["Ann", "123456789", "Rome"],
-      ["Smith", " Ann", "123456789", ""],
-      ["Smith"],
-      ["123456789", "Rome"],
-      ["Bo", "", "Oslo"],
-    ];
-
-    expect(shownIn(rows)).toEqual([
+  it("compares with the row that holds the refused name, not with the most common row", () => {
+    expect(
+      shownIn([
+        ["Name", "SSN", "City"],
+        ["Smith", " Ann", "123456789", "Rome"],
+        ["Jones", " Bob", "987654321", "Rome"],
+        ["Bo", "123456789", "Oslo"],
+        ["Smith"],
+      ]),
+    ).toEqual([
       [true, true, true],
-      [true, false, true],
       [false, false, false, false],
+      [false, false, false, false],
+      [true, false, true],
       [false],
-      [false, false],
+    ]);
+  });
+
+  it("compares with the last such row", () => {
+    expect(
+      shownIn([
+        ["Donor list", "Bank account"],
+        ["Name", "Bank account", "City"],
+        ["Ann", "12345678", "Rome"],
+      ]),
+    ).toEqual([
+      [true, true],
+      [true, false, true],
       [true, false, true],
     ]);
+  });
+
+  it("shows nothing of a row whose protected cell can't be such a value", () => {
     expect(
-      shownIn(rows.with(0, ["Name", "Shoe", "City"])).flat(),
-    ).not.toContain(false);
+      shownIn([
+        ["Name", "SSN", "City"],
+        ["Smith", " Ann", "123456789"],
+        ["Ann", "n/a", "Rome"],
+      ]),
+    ).toEqual([
+      [true, true, true],
+      [false, false, false],
+      [true, false, true],
+    ]);
+  });
+
+  it("compares with the most common row when only a value is in doubt, and changes nothing without one", () => {
     expect(
       shownIn([
         ["Name", "Ref", "City"],
@@ -866,19 +969,20 @@ describe("the rows before the columns are named", () => {
         [""],
       ]),
     ).toEqual([[true, false, true], [true, false, true], [false]]);
+    expect(
+      shownIn([["Name", "Shoe"], ["Ann", "x", "y"], ["Bo"]]).flat(),
+    ).not.toContain(false);
   });
 
-  it("shows the row of names when every other row ends with one more separator", () => {
+  it("shows no refused name that holds a number", () => {
     expect(
       shownIn([
-        ["Name", "SSN"],
-        ["Ann", "1", ""],
-        ["Bo", "2", ""],
+        ["Name", "Bank account 123 456 789", "SSN (last 4)"],
+        ["Ann", "12345678", "1234"],
       ]),
     ).toEqual([
-      [true, true],
       [true, false, true],
-      [true, false, true],
+      [true, false, false],
     ]);
   });
 
@@ -908,55 +1012,73 @@ describe("the rows before the columns are named", () => {
   });
 });
 
-describe("a name above the row of names", () => {
+describe("a refused name near the row of names", () => {
   it("is found for its own column, also when it takes both rows to say it", () => {
-    const above = createNamesAbove();
-    above.add(["Donor list", "", "", ""]);
-    above.add(["", "SSN", "Bank", "Mail"]);
+    const names = createNamesNearby();
+    names.add("above", ["Donor list", "", "", "", ""]);
+    names.add("above", ["", "SSN", "Bank", "Mail", ""]);
+    names.add("below", ["Ann", "", "", "", "IBAN"]);
 
-    const found = above.found([
+    const { columns, headingsWithheld, nameOutside } = names.found([
       "Name",
       "Number",
       "Account number",
       "Routing x",
+      "",
     ]);
 
-    expect(found.map((each) => each?.identifier)).toEqual([
-      undefined,
-      "ssn",
-      "bank_account",
-      undefined,
-    ]);
-    expect(found[1]?.name).toBe("SSN");
+    expect(columns.map((each) => each && [each.identifier, each.from])).toEqual(
+      [
+        undefined,
+        ["ssn", "above"],
+        ["bank_account", "above"],
+        undefined,
+        ["bank_account", "below"],
+      ],
+    );
+    expect(columns[1]?.name).toBe("SSN");
+    expect([headingsWithheld, nameOutside]).toEqual([false, false]);
   });
 
   it("repeats no name that could hold a value", () => {
-    const above = createNamesAbove();
-    above.add(["Passport 123456789", `SSN ${NEVER_ISSUED_SSN}`]);
+    const names = createNamesNearby();
 
-    expect(above.found(["a", "b"])).toEqual([
-      { identifier: "passport", name: null },
-      { identifier: "ssn", name: null },
+    names.add("above", [
+      "Passport 123456789",
+      `SSN ${NEVER_ISSUED_SSN}`,
+      "Bank account 12 34 5",
+      "SSN (last 4)",
     ]);
+
+    expect(
+      names.found(["a", "b", "c", "d"]).columns.map((each) => each?.name),
+    ).toEqual([null, null, null, "SSN (last 4)"]);
   });
 
   it("puts the column in doubt until somebody gives a reason", () => {
-    const found = inDoubtFor(readingOf(["x"]), {
-      identifier: "ssn",
-      name: "SSN",
-    });
+    const named = { identifier: "ssn", name: "SSN", from: "above" } as const;
+    const text = { columns: [{ ordinal: 1, header: "Reference", named }] };
+    const found = readingOf(["x"]);
 
-    expect(found.doubt).toEqual({
+    expect(inDoubtFor(found, named).doubt).toEqual({
       count: 0,
       rows: [],
       kinds: [],
-      above: { identifier: "ssn", name: "SSN" },
+      named,
     });
-    expect(isWithheld("Reference", found, undefined)).toBe(true);
     expect(
-      isWithheld("Reference", found, {
-        override: { reason: "Order numbers", by: "a", at: "b" },
-      }),
+      protectionOf(
+        text,
+        () => found,
+        () => undefined,
+      ),
+    ).toEqual({ isOn: true, columns: new Map([[1, ["ssn"]]]) });
+    expect(
+      protectionOf(
+        text,
+        () => found,
+        () => ({ override: { reason: "Order numbers", by: "a", at: "b" } }),
+      ).isOn,
     ).toBe(false);
   });
 });
@@ -982,7 +1104,7 @@ describe("the version of the rules", () => {
     ).toEqual({
       version: "1",
       digest:
-        "2ed6fd9236d2242314d074857e579a3ec802e1d4ff35b77fe9e1b7d7b1e96bc6",
+        "fc45694fd682dd7abb78c74022ecd3ba03f602cca89afbb146d67f8ddce15a67",
     });
   });
 });

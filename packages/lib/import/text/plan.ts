@@ -3,13 +3,11 @@ import {
   createBlankTest,
   createCellReading,
   createColumnsReader,
-  createRowWidths,
   inDoubtFor,
-  isWithheld,
-  refusedHeader,
+  protectionOf,
   rulesInUse,
 } from "../cells";
-import type { ColumnFindings, ColumnRules } from "../cells";
+import type { ColumnFindings } from "../cells";
 import { resolveProfile } from "./profile";
 import { IMPORT_TEXT_PARSER_VERSION } from "./reader";
 import { planRow, planStagedRow } from "./row";
@@ -137,29 +135,27 @@ function columnFindings({ columns }: ImportPlanMapping) {
 }
 
 function stagedColumns(
-  { columns }: Pick<ImportText, "columns">,
+  text: Pick<ImportText, "columns" | "nameOutside">,
   { columns: decisions }: ImportPlanMapping,
   mapped: ReadonlyMap<number, MappedColumn>,
   foundIn: (column: number) => ColumnFindings,
-): Pick<StagedColumns, "mapped" | "withheld"> | null {
+): Pick<StagedColumns, "mapped" | "protection"> | null {
   const staged = new Map<number, MappedColumn>();
-  const withheld = new Set<number>();
 
-  const rulesOf = new Map<number, ColumnRules | undefined>(
+  const decided = new Map(
     decisions.map(({ column, rules }) => [column, rules]),
   );
 
-  for (const { ordinal, header, above } of columns) {
-    const target = mapped.get(ordinal);
-    const rules = target && rulesOf.get(ordinal);
-    const found = inDoubtFor(foundIn(ordinal), above);
+  const rulesOf = (column: number) =>
+    mapped.has(column) ? decided.get(column) : undefined;
 
-    if (isWithheld(header, found, rules)) {
-      withheld.add(ordinal);
-    }
+  for (const { ordinal, header, named } of text.columns) {
+    const target = mapped.get(ordinal);
 
     if (target !== undefined) {
       const { kind } = target.field;
+      const rules = rulesOf(ordinal);
+      const found = inDoubtFor(foundIn(ordinal), named);
 
       if (columnWait({ header, kind, found, rules }) !== undefined) {
         return null;
@@ -172,7 +168,7 @@ function stagedColumns(
     }
   }
 
-  return { mapped: staged, withheld };
+  return { mapped: staged, protection: protectionOf(text, foundIn, rulesOf) };
 }
 
 const inOrder = (fields: readonly string[]) => [...new Set(fields)].sort();
@@ -252,7 +248,6 @@ export async function planInParts(
 ): Promise<ImportTextResult<ImportPlanInParts>> {
   const longest = new Map<number, number>();
   const findings = columnFindings(mapping);
-  const widths = createRowWidths();
   let text: ImportTextSummary | undefined;
 
   for await (const group of read()) {
@@ -263,7 +258,6 @@ export async function planInParts(
     if (group.value.kind === "rows") {
       addLongest(longest, group.value.rows);
       findings.add(group.value.rows);
-      widths.add(group.value.rows);
     } else {
       ({ text } = group.value);
     }
@@ -298,10 +292,6 @@ export async function planInParts(
     return { ok: false, code: "columns_unresolved" };
   }
 
-  const refused = summary.columns.flatMap(({ ordinal, header }) =>
-    refusedHeader(header) === undefined ? [] : [ordinal],
-  );
-
   return {
     ok: true,
     value: {
@@ -317,7 +307,6 @@ export async function planInParts(
         stagedRows(read, summary, {
           ...staged,
           width: summary.columns.length,
-          rowWidth: widths.expected(summary.columns.length, refused),
           required,
         }),
     },

@@ -12,9 +12,13 @@ const DIGITS_IN_A_ROW = /\d{3}/u;
 
 const DIGIT_GROUP = /\d+/gu;
 
-const CLOSE_GAP = /^[\s\p{Pd}\u2212]{1,3}$/u;
+const CLOSE_GAP = /^(?:[^\S\r\n]|[\p{Pd}\u2212]){1,4}$/u;
 
-const OTHER_GAP = /^[^\p{L}\p{N}]{1,3}$/u;
+const OTHER_GAP = /^[^\p{L}\p{N}]{1,4}$/u;
+
+const LETTER_GAP = /^\s{0,2}x\s{0,2}$/iu;
+
+const LIST_GAP = /[,;/|&]/u;
 
 const SSN =
   /(?<!\d|\d[\p{Pd}\u2212])\d{3}[\p{Pd}\u2212]\d{2}[\p{Pd}\u2212]\d{4}(?!\d|[\p{Pd}\u2212]\d)/u;
@@ -88,16 +92,24 @@ interface DigitGroup {
   readonly end: number;
 }
 
+function* digitGroups(text: string): Generator<DigitGroup> {
+  for (const { 0: digits, index } of text.matchAll(DIGIT_GROUP)) {
+    yield { digits, start: index, end: index + digits.length };
+  }
+}
+
 function* touchingGroups(
   text: string,
 ): Generator<{ readonly close: boolean; readonly groups: DigitGroup[] }> {
   let groups: DigitGroup[] = [];
   let kind: string | undefined;
 
-  for (const { 0: digits, index } of text.matchAll(DIGIT_GROUP)) {
-    const group = { digits, start: index, end: index + digits.length };
+  for (const group of digitGroups(text)) {
     const previous = groups.at(-1);
-    const gap = previous === undefined ? "" : text.slice(previous.end, index);
+
+    const gap =
+      previous === undefined ? "" : text.slice(previous.end, group.start);
+
     const isClose = CLOSE_GAP.test(gap);
     const found = isClose || !OTHER_GAP.test(gap) ? "" : gap.trim();
     const isTouching = isClose || found !== "";
@@ -118,24 +130,55 @@ function* touchingGroups(
 const joined = (groups: readonly DigitGroup[]) =>
   groups.map(({ digits }) => digits).join("");
 
+const isTouchingGap = (gap: string) =>
+  OTHER_GAP.test(gap) || LETTER_GAP.test(gap);
+
+function isPairOfPhones(gaps: readonly string[]): boolean {
+  const [first = "", middle = "", last] = gaps;
+
+  return (
+    gaps.length === 3 &&
+    first === last &&
+    LIST_GAP.test(first) !== LIST_GAP.test(middle)
+  );
+}
+
+const canJoin = (gaps: readonly string[]) =>
+  !isPairOfPhones(gaps) &&
+  gaps.length + 1 >=
+    (gaps.every((gap) => CLOSE_GAP.test(gap))
+      ? FEWEST_GROUPS.close
+      : FEWEST_GROUPS.other);
+
 function cardAt(
+  text: string,
   groups: readonly DigitGroup[],
   first: number,
 ): readonly DigitGroup[] | undefined {
+  const gaps: string[] = [];
   let sizes = "";
   let digits = "";
 
   for (let next = first; next < groups.length; next += 1) {
-    const part = groups[next]?.digits ?? "";
+    const { digits: part = "", start = 0 } = groups[next] ?? {};
+
+    if (next > first) {
+      gaps.push(text.slice(groups[next - 1]?.end, start));
+    }
+
     digits += part;
 
-    if (part.length > LONGEST_CARD_GROUP || digits.length > CARD_DIGITS.most) {
+    if (
+      part.length > LONGEST_CARD_GROUP ||
+      digits.length > CARD_DIGITS.most ||
+      !gaps.slice(-1).every(isTouchingGap)
+    ) {
       return undefined;
     }
 
     sizes += `${part.length}`;
 
-    if (CARD_GROUPS.test(sizes) && isCardNumber(digits)) {
+    if (CARD_GROUPS.test(sizes) && isCardNumber(digits) && canJoin(gaps)) {
       return groups.slice(first, next + 1);
     }
   }
@@ -184,23 +227,24 @@ function holdsCard(text: string): boolean {
 
     if (
       (isWhole && counts(groups)) ||
-      groups.some(
-        (group, index) =>
-          (isCardNumber(group.digits) && counts([group])) ||
-          counts(cardAt(groups, index)),
-      )
+      groups.some((group) => isCardNumber(group.digits) && counts([group]))
     ) {
       return true;
     }
   }
 
-  return false;
+  const all = [...digitGroups(text)];
+
+  return all.some((_, index) => counts(cardAt(text, all, index)));
 }
 
-export function holdsIdentifier(value: string): IdentifierValue | undefined {
-  const text = PLAIN.test(value)
+export const plainText = (value: string): string =>
+  PLAIN.test(value)
     ? value
     : value.normalize("NFKC").replaceAll(/\p{Cf}/gu, "");
+
+export function holdsIdentifier(value: string): IdentifierValue | undefined {
+  const text = plainText(value);
 
   if (!DIGITS_IN_A_ROW.test(text)) {
     return undefined;

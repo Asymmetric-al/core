@@ -8,7 +8,7 @@ import type { DateFindings, DateFormat, UnreadDate } from "./dates";
 import { refusedHeader } from "./headers";
 import { holdsIdentifier, VALUES_THAT_HOLD_A_COLUMN } from "./identifiers";
 import type { IdentifierValue } from "./identifiers";
-import type { NameAbove } from "./rows";
+import type { NameNearby } from "./rows";
 import {
   createIdFindings,
   createRowNames,
@@ -32,7 +32,7 @@ export interface ColumnRules {
 
 export interface ColumnDoubt extends FoundRows {
   readonly kinds: readonly IdentifierValue[];
-  readonly above?: NameAbove | undefined;
+  readonly named?: NameNearby | undefined;
 }
 
 export interface ColumnFindings {
@@ -172,13 +172,13 @@ export const withoutExamples = (found: ColumnFindings): ColumnFindings => ({
 
 export const inDoubtFor = (
   { doubt, ...found }: ColumnFindings,
-  above: NameAbove | undefined,
+  named: NameNearby | undefined,
 ): ColumnFindings => ({
   ...found,
   doubt:
-    above === undefined
+    named === undefined
       ? doubt
-      : { ...(doubt ?? { count: 0, rows: [], kinds: [] }), above },
+      : { ...(doubt ?? { count: 0, rows: [], kinds: [] }), named },
 });
 
 export const doubtOf = (
@@ -186,16 +186,6 @@ export const doubtOf = (
   rules: ColumnRules | undefined,
 ): ColumnDoubt | undefined =>
   rules?.override === undefined ? (doubt ?? undefined) : undefined;
-
-export function isWithheld(
-  header: string,
-  found: Pick<ColumnFindings, "doubt">,
-  rules: ColumnRules | undefined,
-): boolean {
-  return (
-    refusedHeader(header) !== undefined || doubtOf(found, rules) !== undefined
-  );
-}
 
 export function columnWait({
   header,

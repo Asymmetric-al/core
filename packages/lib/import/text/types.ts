@@ -1,4 +1,4 @@
-import type { CellProblem, ColumnRules, NameAbove } from "../cells";
+import type { CellProblem, ColumnRules, NameNearby } from "../cells";
 
 export interface ImportTextSource {
   readonly sourceRef: string;
@@ -74,7 +74,7 @@ export interface ImportTextColumn {
   readonly ordinal: number;
   readonly header: string;
   readonly empty: boolean;
-  readonly above?: NameAbove | undefined;
+  readonly named?: NameNearby | undefined;
 }
 
 export interface ImportTextRow {
@@ -92,6 +92,8 @@ export interface ImportText {
   readonly headerRow: number;
   readonly target: ImportTargetProfile;
   readonly columns: readonly ImportTextColumn[];
+  readonly headingsWithheld?: boolean;
+  readonly nameOutside?: boolean;
   readonly rows: readonly ImportTextRow[];
 }
 

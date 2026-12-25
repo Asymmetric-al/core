@@ -3,7 +3,7 @@ import type {
   DateFormat,
   FoundRows,
   IdentifierHeader,
-  NameAbove,
+  NameNearby,
 } from "@asym/lib/import/cells";
 
 import type { MatchReason, PersonRefusal } from "./import-owners";
@@ -54,7 +54,7 @@ export const PROBLEM_WORDS: Readonly<
     nextStep: "Write only the date in your file.",
   },
   shifted_row: {
-    happened: "This row has more or fewer values than the other rows.",
+    happened: "The values in this row don't line up with the column names.",
     nextStep:
       "Take the protected column out of your file and choose the file again.",
   },
@@ -393,6 +393,9 @@ export interface Advice {
   readonly nextStep: string;
 }
 
+export const refusedName = (identifier: IdentifierHeader): string =>
+  IDENTIFIER_WORDS[identifier].replace(/^./u, (first) => first.toUpperCase());
+
 export const refusedColumn = (identifier: IdentifierHeader): Advice => ({
   happened: `This column's name says it holds ${IDENTIFIER_WORDS[identifier]}.`,
   nextStep: "Leave it out: Asym never takes these.",
@@ -406,10 +409,10 @@ const doubtfulNumbers = (kinds: ColumnDoubt["kinds"]): string => {
   return kinds.includes("ssn") ? "Social Security" : "card";
 };
 
-const namedAbove = ({ identifier, name }: NameAbove): string =>
+const namedNearby = ({ identifier, name, from }: NameNearby): string =>
   name === null
-    ? `A row above says this column holds ${IDENTIFIER_WORDS[identifier]}.`
-    : `A row above calls this column "${name}".`;
+    ? `A row ${from} says this column holds ${IDENTIFIER_WORDS[identifier]}.`
+    : `A row ${from} calls this column "${name}".`;
 
 const doubtfulValues = ({ kinds, ...found }: ColumnDoubt): string =>
   found.count === 1
@@ -418,7 +421,7 @@ const doubtfulValues = ({ kinds, ...found }: ColumnDoubt): string =>
 
 export const doubtfulColumn = (doubt: ColumnDoubt): Advice => ({
   happened: [
-    ...(doubt.above === undefined ? [] : [namedAbove(doubt.above)]),
+    ...(doubt.named === undefined ? [] : [namedNearby(doubt.named)]),
     ...(doubt.count === 0 ? [] : [doubtfulValues(doubt)]),
   ].join(" "),
   nextStep: "Leave this column out unless you know it's something else.",
