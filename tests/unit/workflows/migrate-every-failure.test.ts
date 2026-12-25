@@ -17,6 +17,7 @@ const ids = [
   "migrate-program-1",
   "migrate-program-2",
   "migrate-program-3",
+  "migrate-program-4",
 ];
 
 const condition = `\${{ !cancelled() && steps.seed.outcome == 'success' }}`;
