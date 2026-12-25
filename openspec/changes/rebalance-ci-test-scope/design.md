@@ -515,6 +515,62 @@ good changes queued behind a broken one.
   runner-minutes a run. One failed queue group uses more than 75
   runner-minutes, and three groups often fail together.
 
+### 11. The slow mail job is split behind its required name (AL-3450)
+
+`local-supabase-auth-mail-b` had grown from a median of 18.3 minutes on
+23 December 2026 (from 14:47 UTC) to 29.9 on the morning of 25 December, with a
+longest successful run of 37.5 (run step 34.9 of its 40-minute limit).
+`local-supabase-auth-mail-a` stayed near 17.4, longest 20.7.
+
+Minutes per spec, from the job logs of successful merge queue runs of
+24 and 25 December: the time between Playwright's result lines, so hooks count.
+"Typical" is the median of the last 6 of 16 runs spread evenly over the period
+(5 for `auth-bank-evidence`, which is new); "slow" is the median of the 6
+longest runs after 18:00 UTC on 24 December.
+
+| Spec                            | Tests | Typical | Slow | Job   |
+| ------------------------------- | ----- | ------- | ---- | ----- |
+| `auth-request-scope-reads`      | 11    | 5.8     | 6.0  | `a`   |
+| `cms-local-happy-path`          | 10    | 3.4     | 3.7  | `a`   |
+| `auth-worker-record`            | 7     | 2.1     | 2.2  | `a`   |
+| `auth-sign-in-through-core`     | 9     | 1.0     | 1.1  | `a`   |
+| `missionary-independent-work`   | 4     | 0.8     | 0.9  | `a`   |
+| `auth-add-partner`              | 1     | 0.6     | 0.7  | `a`   |
+| `auth-operator-area`            | 4     | 0.5     | 0.7  | `a`   |
+| `auth-worker-not-set-up`        | 1     | 0.5     | 0.6  | `a`   |
+| `auth-signup-confirmation`      | 2     | 0.4     | 0.4  | `a`   |
+| `auth-session-cookie`           | 42    | 8.1     | 10.5 | `b-1` |
+| `auth-accounting-doorway`       | 13    | 3.0     | 4.1  | `b-1` |
+| `auth-field-accounts-doorway`   | 5     | 0.7     | 0.9  | `b-1` |
+| `auth-bank-evidence`            | 1     | 0.4     | 0.5  | `b-1` |
+| `auth-members-invitations`      | 9     | 2.5     | 3.3  | `b-2` |
+| `auth-member-care`              | 8     | 2.0     | 2.5  | `b-2` |
+| `auth-resource-library`         | 5     | 1.9     | 2.6  | `b-2` |
+| `auth-starting-guide`           | 6     | 1.2     | 1.7  | `b-2` |
+| `auth-crm-reads`                | 8     | 1.1     | 1.4  | `b-2` |
+| `auth-password-recovery`        | 3     | 1.0     | 1.2  | `b-2` |
+| `auth-sealed-care`              | 1     | 0.9     | 1.2  | `b-2` |
+| `auth-sites-settings`           | 6     | 0.8     | 1.1  | `b-2` |
+| `auth-approval-policy-settings` | 3     | 0.4     | 0.5  | `b-2` |
+| `auth-two-organizations`        | 2     | 0.3     | 0.4  | `b-2` |
+
+- **Two jobs and a gate.** The halves hold 12.2 and 12.1 typical minutes, 16.0
+  and 15.9 slow ones. Setup and the servers' start add about 3 to 3.5, so the
+  estimate is about 16 minutes, and just under 20 on a slow runner, plus the
+  pages that both jobs now compile (not measured). `auth-bank-evidence` stays
+  with `auth-accounting-doorway`, `auth-sealed-care` with `auth-member-care`
+  and `auth-starting-guide` with `auth-resource-library`, because each pair
+  opens the same pages.
+- **The required name stays.** GitHub requires `local-supabase-auth-mail-b` by
+  name, so it becomes a gate like `e2e-smoke-gate`: it runs whenever the long
+  tests run and fails unless both jobs succeeded.
+- **Cost.** One more test job per queue group, which repeats about 3 minutes of
+  setup, and a gate of a few seconds that starts when both have ended.
+- **Rejected: moving specs from `b` to `a`.** The two hold about 48 slow
+  minutes together, so each would still take about 27.
+- **Rejected: a third part.** The longest job would then be `a`, so the queue
+  would gain about nothing for three more jobs in its three groups.
+
 ## Risks and trade-offs
 
 - Billed minutes for `test-unit` rise by about 3 to 5 per run (§2), because
