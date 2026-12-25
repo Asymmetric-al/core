@@ -290,7 +290,7 @@ describe.skipIf(!ADMIN_URL)(
       "another first delivery",
       "a versioned copy",
       "another organization",
-    ])(
+    ] as const)(
       "FR-146: mail for %s says nothing about a receipt resend without a receipt version, which shows its own delivery",
       (decoy) =>
         inTx(db, async () => {
@@ -491,7 +491,7 @@ describe.skipIf(!ADMIN_URL)(
               resendOf,
               hoursAgo: 28,
             }),
-          ];
+          ] as const;
 
           await receiptMail(A, {
             stage,
