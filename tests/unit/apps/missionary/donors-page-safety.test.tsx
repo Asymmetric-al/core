@@ -70,11 +70,23 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
 
 async function mount(content: React.ReactElement) {
   const view = render(content);
-  await waitFor(() =>
-    expect(
-      client.getQueryData(["donors", "missionary", "missionary-1", "redacted"]),
-    ).toBeDefined(),
-  );
+
+  const partnersArrived = () =>
+    client.getQueryData([
+      "donors",
+      "missionary",
+      "missionary-1",
+      "redacted",
+    ]) !== undefined;
+
+  do {
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  } while (!partnersArrived());
+
   await act(async () => {
     await new Promise<void>((resolve) => {
       setTimeout(resolve, 0);
