@@ -1430,6 +1430,7 @@ DROP FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE);
 DROP FUNCTION private.gift_change_happened_at(public.posted_gift_entries);
 DROP FUNCTION private.gift_refund_made_at(private.gift_refunds);
 DROP FUNCTION private.accounting_gift_disputes(UUID, UUID);
+DROP FUNCTION private.gift_dispute_days(public.gift_disputes);
 DROP FUNCTION private.accounting_gifts_held(UUID, UUID, DATE, DATE);
 
 DROP TABLE private.accounting_opening_files;

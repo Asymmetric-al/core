@@ -52,6 +52,11 @@ export const disputed = (cents: number, status = "needs_response") => ({
   at: EARLY,
 });
 
+export const UNFINISHED = {
+  outcome: "refused",
+  reason: "gift_changes_unfinished",
+};
+
 export const ofGifts = (findings: UnvalidatedFields[]) =>
   findings.filter(({ reference }) => reference !== undefined);
 

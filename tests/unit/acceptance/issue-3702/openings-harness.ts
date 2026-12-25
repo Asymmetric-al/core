@@ -418,6 +418,7 @@ export type Told = {
   created?: string;
   currency?: string;
   id?: string;
+  taken?: boolean;
   worked?: boolean;
 };
 
@@ -476,7 +477,16 @@ export function givingKit(db: Client) {
     side: Side,
     kind: "refund" | "dispute",
     pi: string,
-    { status, cents, at, created, currency = "usd", id, worked = true }: Told,
+    {
+      status,
+      cents,
+      at,
+      created,
+      currency = "usd",
+      id,
+      taken = false,
+      worked = true,
+    }: Told,
   ) {
     const object: JsonObject & { id: string } = {
       id:
@@ -492,6 +502,10 @@ export function givingKit(db: Client) {
 
     if (created) {
       object.created = secondsAt(created);
+    }
+
+    if (taken) {
+      object.balance_transaction = "txn_taken";
     }
 
     const refundType = status === "failed" ? "refund.failed" : "refund.updated";

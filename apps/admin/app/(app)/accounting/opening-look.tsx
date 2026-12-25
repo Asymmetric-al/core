@@ -322,7 +322,8 @@ export function OpenDisputes({
                     >
                       Contributions
                     </Link>
-                    . These books can open once the dispute is recorded.
+                    . These books can open once Asym has recorded the dispute,
+                    or with an opening date after the day the dispute ended.
                   </>
                 ) : (
                   <>

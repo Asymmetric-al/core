@@ -696,7 +696,7 @@ describe.skipIf(!ADMIN_URL)(
               `SELECT pg_stat_get_xact_numscans(indexrelid)::int AS scans,
                       pg_stat_get_xact_tuples_returned(indexrelid)::int AS entries
                  FROM pg_index
-                WHERE indexrelid = 'public.stripe_connect_events_dispute_messages_idx'::regclass
+                WHERE indexrelid = 'public.stripe_connect_events_reversal_messages_idx'::regclass
                   AND indisvalid`,
             );
 

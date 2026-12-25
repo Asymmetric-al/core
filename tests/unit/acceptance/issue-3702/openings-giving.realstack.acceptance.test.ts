@@ -297,7 +297,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("a refund or a dispute that isn't on a gift", () => {
       it.each([
         ["pending", FIRST_MOMENT, UNFINISHED],
-        ["pending", LAST_MOMENT_BEFORE, APPLIED],
+        ["pending", LAST_MOMENT_BEFORE, UNFINISHED],
         ["succeeded", FIRST_MOMENT, CHANGED],
         ["succeeded", LAST_MOMENT_BEFORE, APPLIED],
         ["failed", FIRST_MOMENT, APPLIED],
@@ -704,13 +704,13 @@ describe.skipIf(!ADMIN_URL)(
             const { org, stage, gift } = await withGift();
             const { gift: other } = await giving.posted(org, GIVEN);
 
-            const naming = async (gift_id: string) =>
+            const naming = async (name: JsonObject) =>
               await findingsOf(db, org, [
                 carried(BANK, org.fund, 100),
-                carried(DUE, org.fund, -100, { gift_id }),
+                carried(DUE, org.fund, -100, name),
               ]);
 
-            await expect(naming(gift)).resolves.toEqual([]);
+            await expect(naming({ gift_id: gift })).resolves.toEqual([]);
             await giving[kind](org, stage, {
               status,
               cents: 10_000,
@@ -733,9 +733,21 @@ describe.skipIf(!ADMIN_URL)(
               ...ofTheGift,
             ];
 
-            await expect(naming(gift)).resolves.toEqual(onTheLine);
-            await expect(naming(stage.donation)).resolves.toEqual(onTheLine);
-            await expect(naming(other)).resolves.toEqual(ofTheGift);
+            for (const name of [
+              { gift_id: gift },
+              { gift_id: stage.donation },
+              { gift_reference: `Our gift ${gift.toUpperCase()}` },
+              { gift_reference: `Held back, ${stage.donation}` },
+            ]) {
+              await expect(naming(name)).resolves.toEqual(onTheLine);
+            }
+
+            await expect(naming({ gift_id: other })).resolves.toEqual(
+              ofTheGift,
+            );
+            await expect(
+              naming({ gift_reference: `Our gift ${other}` }),
+            ).resolves.toEqual(ofTheGift);
           });
         },
       );

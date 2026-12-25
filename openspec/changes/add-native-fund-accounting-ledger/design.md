@@ -113,10 +113,14 @@ disputed. Otherwise it could not end at zero in each Fund. Two open disputes of
 one gift are shared as one sum. Giving's shares then depend on which of them is
 lost first, so a Fund can differ by one cent (task 5.3 clears it). An inquiry holds
 no money: when it becomes a dispute, it counts from the day it became one, not from
-the day of the inquiry. No organization starts Native books before a person can
+the day of the inquiry. A refund counts from the day its money left, and while the
+provider hasn't finished it, the opening waits. The opening also waits for a
+difference in a refund or a dispute that the comparison with the provider found,
+until staff settle it. No organization starts Native books before a person can
 settle a provider message that Core could not finish recording, with a reason and an
 audit row (task 6.2), because such a message about a gift from before the opening
-stops the opening. So does one about a payment that Core has no gift for.
+stops the opening. So does a dispute of a payment that Core has no gift for, while
+the provider held its money at the opening.
 
 ## Security and privacy
 

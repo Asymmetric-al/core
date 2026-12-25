@@ -2283,6 +2283,11 @@ describe("AL-3702: what the page says about an opening", () => {
       view.getByText(/it waits under “Review parked payments” in/u),
     ).toBeTruthy();
     expect(
+      view.getByText(
+        /once Asym has recorded the dispute, or with an opening date after the day the dispute ended\./u,
+      ),
+    ).toBeTruthy();
+    expect(
       view.getByRole("link", { name: "Contributions" }).getAttribute("href"),
     ).toMatch(/\/contributions$/u);
     expect(view.queryByText(/dispute of this gift/u)).toBeNull();
@@ -2359,7 +2364,7 @@ describe("AL-3702: what the page says about an opening", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("says that the books wait for a refund that Asym hasn't finished recording", async () => {
+  it("says that the books wait for a refund that isn't finished, and where it may need a person", async () => {
     keep(COMPLETE, { attested: true });
     const now = booksNow();
     world.books = {
@@ -2371,7 +2376,7 @@ describe("AL-3702: what the page says about an opening", () => {
     const view = await opening();
     expect(
       view.getByText(
-        "Asym knows of a refund or a dispute that it hasn’t finished recording. These books can open once it has.",
+        "A refund or a dispute isn’t finished: the payment provider is still working on it, or Asym hasn’t recorded it yet. These books can open once that is done. If it needs a person, it waits under “Review parked payments” in Contributions.",
       ),
     ).toBeTruthy();
   });
