@@ -42,6 +42,8 @@ test("announces a pending claim, blocks a second press and announces receipt", a
   ).toBe("application/json");
 
   await act(async () => request.resolve(new Response(null, { status: 200 })));
-  expect(status.textContent).toContain("Request received.");
+  expect(status.textContent).toBe(
+    "Request received. Check your inbox and spam folder.",
+  );
   expect(button).toHaveProperty("disabled", true);
 });

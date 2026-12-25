@@ -27,7 +27,7 @@ export default function Mobilize() {
           <EmptyDescription>
             The pipeline will track application, vetting, training and
             deployment. For now, continue managing applicants in your existing
-            process. Locations is connected and manages the real public map.
+            process. Locations is connected and keeps your serving locations.
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>

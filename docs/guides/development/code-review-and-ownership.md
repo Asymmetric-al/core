@@ -39,13 +39,14 @@ has no `main` branch; do not create or target one.
 - `integration-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `smoke` (app boot + health check)
-  - `e2e-smoke-gate` (summary gate for the five database jobs, `smoke` and `test-e2e-smoke`)
+  - `e2e-smoke-gate` (summary gate for the six database jobs, `smoke` and `test-e2e-smoke`)
 - `e2e-smoke-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `migrate-release` (release database suites and Payload qualification)
-  - `migrate-program-1` (issues 2670 through 2674 and [part of 2681](../../ci.md#parallel-database-jobs))
-  - `migrate-program-2` (issues 2675 through 2679 and 2682 through 2689)
-  - `migrate-program-3` (issue 2680 and the rest of 2681)
+  - `migrate-program-1` ([non-`w` files of issue 2681](../../ci.md#parallel-database-jobs))
+  - `migrate-program-2` (issues 2674 through 2679)
+  - `migrate-program-3` (issues 2670 through 2673 and the `w*` files of issue 2681)
+  - `migrate-program-4` (issue 2680, issues 2682 through 2689 and the feature-issue suites)
   - `smoke` (app boot + health check)
   - `test-e2e-smoke` (`bun run test:e2e:smoke`)
 - `e2e-gate` covers:

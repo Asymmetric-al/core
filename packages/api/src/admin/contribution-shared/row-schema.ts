@@ -39,6 +39,7 @@ export const sharedContributionCorrectionStateSchema = z.enum([
 
 export const sharedContributionRowFieldsSchema = z.object({
   receiptSuppressed: z.literal(true).optional(),
+  recordedOutsideAsym: z.literal(true).optional(),
   amountNetOfRefunds: z.literal(true).optional(),
   postingState: z
     .enum(["needs_review", "ready_to_post", "posted", "closed"])
