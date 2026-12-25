@@ -162,6 +162,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function runBody() {
       await role(db, null);
+      await db.query("SET LOCAL lock_timeout = '10s'");
       await db.query(`LOCK TABLE ${LOCKED_TABLES} IN EXCLUSIVE MODE`);
       await db.query("SAVEPOINT wp8b_body");
 

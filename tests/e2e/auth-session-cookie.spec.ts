@@ -625,7 +625,8 @@ const SAVES = /^\/api\/(?!auth\/|csp-report)/;
 const refuseAssignmentReads = (page: Page) =>
   page.route(ASSIGNMENT, (route) => route.abort());
 
-function watchOwnRequests(page: Page) {
+async function watchOwnRequests(page: Page) {
+  await page.goto("about:blank");
   const underWay = new Set<Request>();
 
   page.on("request", (request) => {
@@ -643,7 +644,8 @@ function watchOwnRequests(page: Page) {
   return () =>
     expect
       .poll(() => [...underWay].map((request) => request.url()), {
-        message: "every request of the page has its answer",
+        message:
+          "every request of the page has its answer before its session ends (#3825)",
       })
       .toEqual([]);
 }
@@ -1480,7 +1482,7 @@ test.describe("typed work of a login without a staff time limit (AL-2671, FR-155
 
     await signIn(page, typist.email, typist.password);
     await expect(page).toHaveURL((url) => url.pathname !== "/login");
-    const ownRequestsAnswered = watchOwnRequests(page);
+    const ownRequestsAnswered = await watchOwnRequests(page);
     await page.goto(surface.path);
     await waitForHydratedForm(page);
     const field = surface.field(page);
@@ -1839,6 +1841,7 @@ test("an update's autosave that met the expiry is not sent again until the missi
     await signIn(page, email, SEEDED_PASSWORD);
     await expect(page).toHaveURL((url) => url.pathname !== "/login");
     await stopActivitySignals(page);
+    const ownRequestsAnswered = await watchOwnRequests(page);
     await page.goto(`${TENANT_HOME}/feed`);
     const drafts = page.getByRole("tab", { name: /^Drafts/ });
     await waitForHydratedControl(drafts);
@@ -1871,6 +1874,7 @@ test("an update's autosave that met the expiry is not sent again until the missi
     await editor.pressSequentially("before ");
     await stopAssignmentReads(page);
     const sendReadsAgain = await sendOnlyWrites(page);
+    await ownRequestsAnswered();
     await expireStaffSessions(userId);
     await expect.poll(() => answers, ANSWERED).toEqual([401]);
     await expect(heldNotice(page).getByRole("alert")).toContainText(
