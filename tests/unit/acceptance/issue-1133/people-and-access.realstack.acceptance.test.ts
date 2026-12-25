@@ -1483,7 +1483,7 @@ describe.skipIf(!ADMIN_URL)(
       await inTx(db, async () => {
         const org = await oneEntityTenant(db);
         const administrator = await staff(db, org, "admin");
-        const invited = await person(db, { ...org, otherEntity: org.entity });
+        const invited = await person(db, org);
 
         const memberships = async () => {
           await role(db, null);
