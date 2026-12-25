@@ -76,14 +76,62 @@ export function createImportFileJob({
     telemetry,
   });
 
-  const checkSafety = async (
+  const stopWith = async (ref: Ref, client: Client, reason: OutcomeCode) => {
+    if (reason !== carrier.mismatchReason) {
+      await stopFileRead(client, ref, reason);
+    }
+
+    return stopped(reason);
+  };
+
+  const findFile = async (ref: Ref, client: Client) => {
+    const job = await readFileJob(client, ref);
+
+    if (job === "replaced") {
+      return { held: stopped("changed_elsewhere") };
+    }
+
+    if (job === undefined) {
+      return { held: stopped(carrier.mismatchReason) };
+    }
+
+    const { file } = job;
+
+    if (file.state === "infected" || file.state === "refused") {
+      return { held: stopped(NOT_SAFE[file.state]) };
+    }
+
+    if (owners === undefined) {
+      return { held: PAUSED };
+    }
+
+    const kind = await checkTarget(
+      jobSwitchReader(client, ref.dispatchRequestId),
+      ref.tenantId,
+      "people_import",
+      registry,
+    );
+
+    if (kind.on) {
+      return { file, custody: owners.custody };
+    }
+
+    return {
+      held:
+        kind.code === "switch_unreadable"
+          ? PAUSED
+          : await stopWith(ref, client, kind.code),
+    };
+  };
+
+  const holdUnsafe = async (
     ref: Ref,
     client: Client,
     file: StoredFile,
-    { custody }: Pick<ImportOwners, "custody">,
-  ): Promise<Boundary> => {
+    custody: ImportOwners["custody"],
+  ): Promise<Boundary | undefined> => {
     if (file.state === "clean") {
-      return { proceed: true };
+      return undefined;
     }
 
     const verdict = await custody.verdict({
@@ -106,56 +154,7 @@ export function createImportFileJob({
       return stopped(carrier.mismatchReason);
     }
 
-    return state === "clean" ? { proceed: true } : stopped(NOT_SAFE[state]);
-  };
-
-  const mayRead = async (ref: Ref, client: Client): Promise<Boundary> => {
-    const kind = await checkTarget(
-      jobSwitchReader(client, ref.dispatchRequestId),
-      ref.tenantId,
-      "people_import",
-      registry,
-    );
-
-    if (kind.on) {
-      return await carrier.boundaryCheck(ref, client);
-    }
-
-    return kind.code === "switch_unreadable" ? PAUSED : stopped(kind.code);
-  };
-
-  const check = async (ref: Ref, client: Client): Promise<Boundary> => {
-    const job = await readFileJob(client, ref);
-
-    if (job === "replaced") {
-      return stopped("changed_elsewhere");
-    }
-
-    if (job === undefined) {
-      return stopped(carrier.mismatchReason);
-    }
-
-    const { file } = job;
-
-    if (file.state === "infected" || file.state === "refused") {
-      return stopped(NOT_SAFE[file.state]);
-    }
-
-    if (owners === undefined) {
-      return PAUSED;
-    }
-
-    const answer = await mayRead(ref, client);
-
-    if (answer.proceed) {
-      return await checkSafety(ref, client, file, owners);
-    }
-
-    if ("reason" in answer && answer.reason !== carrier.mismatchReason) {
-      await stopFileRead(client, ref, answer.reason);
-    }
-
-    return answer;
+    return state === "clean" ? undefined : stopped(NOT_SAFE[state]);
   };
 
   return {
@@ -168,7 +167,25 @@ export function createImportFileJob({
           tenantId: identifier(ref.tenantId),
           requestId: identifier(ref.dispatchRequestId),
         },
-        async () => await check(ref, client),
+        async () => {
+          const found = await findFile(ref, client);
+
+          if (found.held !== undefined) {
+            return found.held;
+          }
+
+          const answer = await carrier.boundaryCheck(ref, client);
+
+          if (answer.proceed) {
+            const { file, custody } = found;
+
+            return (await holdUnsafe(ref, client, file, custody)) ?? answer;
+          }
+
+          return "reason" in answer
+            ? await stopWith(ref, client, answer.reason)
+            : answer;
+        },
         telemetry,
       ),
 
