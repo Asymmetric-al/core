@@ -6,10 +6,16 @@ import {
   asCaller,
   blockedBy,
   endClean,
+  enterAs,
+  giftIntake,
   giftOf,
   IN_MIGRATE_JOB,
+  outcomeOf,
+  paymentIntent,
   pidOf,
+  role,
   staff,
+  storeEvent,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { readStagedGift } from "../issue-2681/postgres-result";
 import { answerOf, reference, settleKit } from "./settle-message-harness";
@@ -263,6 +269,35 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("settles after a posting that found the message in its way, and lets the next one through", async () => {
+      const { f, seen } = await refused();
+
+      const stage = await committed(db, async () => {
+        outcomeOf(
+          await asCaller(
+            db,
+            f.admin,
+            "select public.set_auto_posting_enabled($1,true,'Post eligible gifts') r",
+            [f.A.tenant],
+          ),
+        );
+
+        return readStagedGift(await giftOf(db, f.id)).id;
+      });
+
+      const result = await race(
+        () => kit.post(stage),
+        () => kit.settle(f.finance, seen, undefined, second),
+      );
+
+      expect(result.blocked).toBe(true);
+      expect(result.first.outcome).toBe("waiting");
+      expect(answerOf(result.second).outcome).toBe("abandoned");
+      const next = await committed(second, () => beside.post(stage));
+
+      expect(next.outcome).toBe("posted");
+    });
+
     it("takes a refund as the one the gift shows once, while two messages claim it", async () => {
       const setup = await committed(db, async () => {
         const f = await kit.gift();
@@ -295,6 +330,101 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(money).toMatchObject({ refunded: 4000 });
       expect(money.ids).toHaveLength(1);
+    });
+
+    describe("a payment taken outside Core that turns out to be a gift", () => {
+      const outside = (paid: boolean) =>
+        committed(db, async () => {
+          const { A, finance } = await kit.organization();
+
+          const intake = await giftIntake(db, A, {
+            lines: [{ amount: 10_000 }],
+          });
+
+          const f = { A, pi: paymentIntent(), id: intake.donationId };
+          const id = await kit.unmatched(f);
+          const payment = await storeEvent(db, A, { pi: f.pi, amount: 10_000 });
+
+          if (paid) {
+            await kit.takePayment(payment.id);
+          }
+
+          return {
+            f,
+            finance,
+            id,
+            payment: payment.id,
+            seen: await kit.stopped(finance, id),
+          };
+        });
+
+      type Outside = Awaited<ReturnType<typeof outside>>;
+
+      const take = async (
+        { f, payment }: Outside,
+        client: Client,
+        by: typeof kit,
+      ) => {
+        await enterAs(client, "tenant_guard", f.A.tenant);
+        await client.query(
+          "update public.donations set stripe_payment_intent_id=$2 where id=$1",
+          [f.id, f.pi],
+        );
+        await role(client, null);
+
+        return await by.takePayment(payment);
+      };
+
+      const adopt = ({ f, finance, payment }: Outside, c: Client) =>
+        kit.adopt(finance, f.A, payment, 10_000, c);
+
+      const ways = {
+        "its message arrives": { paid: false, gift: take },
+        "a person adopts it": {
+          paid: true,
+          gift: (made: Outside, client: Client) => adopt(made, client),
+        },
+      };
+
+      it.each(Object.entries(ways))(
+        "gives the message back when %s while a person settles it",
+        async (_, { paid, gift }) => {
+          const made = await outside(paid);
+
+          expect(made.seen.message.settle).toBe("outside_core");
+
+          const result = await race(
+            () => kit.settle(made.finance, made.seen),
+            () => gift(made, second, beside),
+          );
+
+          expect(answerOf(result.first).outcome).toBe("abandoned");
+          expect(result.blocked).toBe(true);
+          await expect(kit.event(made.id)).resolves.toMatchObject({
+            status: "deferred",
+          });
+          await expect(kit.due([made.id])).resolves.toEqual([made.id]);
+        },
+      );
+
+      it.each(Object.entries(ways))(
+        "refuses to settle the message when %s first",
+        async (_, { paid, gift }) => {
+          const made = await outside(paid);
+
+          const result = await race(
+            () => gift(made, db, kit),
+            () => kit.settle(made.finance, made.seen, undefined, second),
+          );
+
+          expect(result.blocked).toBe(true);
+          expect(result.second).toMatchObject({
+            ok: false,
+            hint: "PARKED_GENERATION_CHANGED",
+          });
+          await expect(kit.due([made.id])).resolves.toEqual([made.id]);
+        },
+      );
     });
   },
 );
