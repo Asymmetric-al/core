@@ -444,6 +444,22 @@ export const upload = async (
   return sent;
 };
 
+export const readWith = async (
+  world: Stage,
+  record: Saved["import"],
+  separator?: string,
+): Promise<JobResult> => {
+  const asked = await world.commands.readAgain(world.caller(), {
+    ...target(record),
+    uploadId: record.file?.id ?? "",
+    ...(separator !== undefined && { separator }),
+  });
+
+  await readSentFile(world, asked);
+
+  return asked;
+};
+
 export const confirmHeader = async (
   { commands, caller }: Stage,
   record: Saved["import"],

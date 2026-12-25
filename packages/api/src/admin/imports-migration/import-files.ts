@@ -199,7 +199,7 @@ export const chosenEncoding = ({
 
 const SAMPLES = 5;
 const SAMPLE_LENGTH = 80;
-const LETTER_IN_QUESTION = /\P{ASCII}/u;
+const LETTER_IN_QUESTION = /[^\p{ASCII}\p{Cf}\s]/u;
 
 function sampleOf(cell: string): string {
   const from = Math.max(0, cell.search(LETTER_IN_QUESTION) - SAMPLE_LENGTH / 2);
@@ -312,6 +312,22 @@ export async function readFacts(file: CleanFile): Promise<FileFacts | Refused> {
   return refuse("file_not_readable");
 }
 
+export function notReadYet({
+  stopped,
+  rowCount,
+  encodingConfirmed,
+}: StoredFile): Refused | undefined {
+  if (stopped !== undefined) {
+    return refuse(stopped);
+  }
+
+  if (rowCount === undefined) {
+    return refuse("file_being_checked");
+  }
+
+  return encodingConfirmed ? undefined : refuse("letters_not_confirmed");
+}
+
 export interface HeaderRead {
   readonly columns: readonly {
     readonly column: number;
@@ -328,18 +344,11 @@ export async function readHeader(
     separator,
   }: { readonly headerRow: number; readonly separator: ImportTextSeparator },
 ): Promise<HeaderRead | Refused> {
-  const { stopped, rowCount, columnEnds } = stored;
+  const { rowCount = 0, columnEnds = [] } = stored;
+  const unread = notReadYet(stored);
 
-  if (stopped !== undefined) {
-    return refuse(stopped);
-  }
-
-  if (rowCount === undefined || columnEnds === undefined) {
-    return refuse("file_being_checked");
-  }
-
-  if (!stored.encodingConfirmed) {
-    return refuse("letters_not_confirmed");
+  if (unread !== undefined) {
+    return unread;
   }
 
   if (stored.separator !== separator) {

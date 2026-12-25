@@ -23897,6 +23897,7 @@ export type Database = {
       };
       request_data_import_file_read: {
         Args: {
+          p_expected_revision: number | null;
           p_import_id: string | null;
           p_operation_id: string | null;
           p_separator: string | null;

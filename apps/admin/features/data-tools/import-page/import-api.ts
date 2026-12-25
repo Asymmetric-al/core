@@ -236,12 +236,11 @@ export const cancelUpload = async (importId: string, uploadId: string) =>
   );
 
 export const readFileAgain = async (
-  importId: string,
-  operationId: string,
+  { importId, ...edit }: Edit,
   uploadId: string,
   separator?: Separator,
 ) => {
-  const again = { operationId, uploadId };
+  const again = { ...edit, uploadId };
 
   return await post(
     `${importRoute(importId)}/file/read`,

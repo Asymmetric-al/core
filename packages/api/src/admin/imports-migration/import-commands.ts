@@ -13,6 +13,7 @@ import { createFileCommands } from "./import-file-commands";
 import { createFileRecords } from "./import-file-records";
 import {
   chosenEncoding,
+  notReadYet,
   openCleanFile,
   readHeader,
   requiredKeys,
@@ -301,6 +302,12 @@ export function createImportCommands({
       return file.code;
     }
 
+    const unread = notReadYet(file.stored);
+
+    if (unread !== undefined) {
+      return unread.code;
+    }
+
     const stored = await records.readPlan(record.id, planRevision);
 
     if (stored.outcome === "refused") {
@@ -464,8 +471,10 @@ export function createImportCommands({
 
         const file = await currentFile(caller, opened, []);
 
-        if ("outcome" in file) {
-          return file;
+        const refused = "outcome" in file ? file : notReadYet(file.stored);
+
+        if (refused !== undefined) {
+          return refused;
         }
       }
 

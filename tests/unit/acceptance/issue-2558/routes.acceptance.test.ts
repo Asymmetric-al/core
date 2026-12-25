@@ -254,6 +254,7 @@ describe("#2558 the routes of a file", () => {
         readAgain,
         post(`imports/${id}/file/read`, {
           operationId: randomUUID(),
+          expectedRevision: 1,
           uploadId,
         }),
       ],
@@ -357,17 +358,19 @@ describe("#2558 the routes of a file", () => {
   it("stores the answer about the letters, and reads with another separator on request", async () => {
     const { id, uploadId } = await read(OLD_LETTERS);
 
-    await answered(
+    const { revision } = await answered(
       confirmLetters,
       post(`imports/${id}/file/letters`, { uploadId }),
       savedAnswer,
     );
+
     await expect(fileOf(id)).resolves.toMatchObject({ letters: null });
 
     await answered(
       readAgain,
       post(`imports/${id}/file/read`, {
         operationId: randomUUID(),
+        expectedRevision: revision,
         uploadId,
         separator: ";",
       }),

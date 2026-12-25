@@ -21,7 +21,7 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { asService, call } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
-import { turnOn } from "../issue-2557/harness";
+import { stage, toReview, turnOn } from "../issue-2557/harness";
 import {
   addMember,
   callAs,
@@ -672,7 +672,12 @@ describe.skipIf(!ADMIN_URL)(
         ["read_data_import_file", { p_import_id: importId }],
         [
           "request_data_import_file_read",
-          { ...session, p_operation_id: randomUUID(), p_separator: ";" },
+          {
+            ...session,
+            p_operation_id: randomUUID(),
+            p_expected_revision: 2,
+            p_separator: ";",
+          },
         ],
         ["confirm_data_import_file_encoding", session],
       ] satisfies [string, Arguments][]) {
@@ -711,7 +716,12 @@ describe.skipIf(!ADMIN_URL)(
         ["cancel_data_import_upload", session],
         [
           "request_data_import_file_read",
-          { ...session, p_operation_id: randomUUID(), p_separator: ";" },
+          {
+            ...session,
+            p_operation_id: randomUUID(),
+            p_expected_revision: 2,
+            p_separator: ";",
+          },
         ],
         ["confirm_data_import_file_encoding", session],
       ] satisfies [string, Arguments][]) {
@@ -739,6 +749,7 @@ describe.skipIf(!ADMIN_URL)(
         ask(member, "request_data_import_file_read", {
           ...session,
           p_operation_id: randomUUID(),
+          p_expected_revision: 2,
           p_separator: ";",
         }),
       ).resolves.toEqual({ outcome: "changed_elsewhere" });
@@ -803,6 +814,15 @@ describe.skipIf(!ADMIN_URL)(
         encoding_confirmed: true,
         samples: null,
       });
+
+      const third = await opened();
+      const plain = await finishedIn(ask, third.member, third.importId);
+      await read(third.world, plain.request, { p_samples: null });
+
+      await expect(rowOf(plain.session.p_upload_id)).resolves.toMatchObject({
+        text_encoding: "windows-1252",
+        encoding_confirmed: true,
+      });
     });
 
     it("reads a file again for another separator, and the earlier read then has no place", async () => {
@@ -814,6 +834,7 @@ describe.skipIf(!ADMIN_URL)(
       const again = {
         ...session,
         p_operation_id: randomUUID(),
+        p_expected_revision: 2,
         p_separator: ";",
       };
 
@@ -842,6 +863,20 @@ describe.skipIf(!ADMIN_URL)(
           p_dispatch_request_id: request,
         }),
       ).resolves.toEqual({ outcome: "replaced" });
+      await expect(importOf(importId)).resolves.toMatchObject({
+        revision: 3,
+        status: "checking_file",
+        file_id: session.p_upload_id,
+        file_name: "People of Bangkok.csv",
+        mapping_version: null,
+        plan_revision: null,
+      });
+      await expect(
+        ask(member, "request_data_import_file_read", {
+          ...again,
+          p_operation_id: randomUUID(),
+        }),
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
       await expect(
         service(world, "read_import_file_job", {
           p_dispatch_request_id: asked2.request_id ?? "",
@@ -874,9 +909,11 @@ describe.skipIf(!ADMIN_URL)(
         ask(member, "request_data_import_file_read", {
           ...session,
           p_operation_id: randomUUID(),
+          p_expected_revision: 2,
           p_separator: null,
         }),
       ).resolves.toMatchObject({
+        import: { revision: 2 },
         upload: { read_stopped: null, read_revision: 2 },
       });
     });
@@ -1104,6 +1141,71 @@ describe.skipIf(!ADMIN_URL)("#2558 two at the same moment", () => {
       late: { outcome: "changed_elsewhere" },
     });
     await expect(stateOf(two.p_upload_id)).resolves.toBe("waiting");
+  });
+
+  it("confirms no plan of a file that is just being read with another separator, and reads no confirmed one again", async () => {
+    const world = await realWorld(db, { commits: true });
+    worlds.push(world);
+    await turnOn(world);
+    const member = world.staffOf(world.A);
+
+    const reviewed = async () => {
+      const record = await toReview(stage(world));
+
+      const confirm = {
+        p_operation_id: randomUUID(),
+        p_import_id: record.id,
+        p_plan_revision: 1,
+      };
+
+      const again = {
+        p_operation_id: randomUUID(),
+        p_import_id: record.id,
+        p_expected_revision: record.revision,
+        p_upload_id: record.file?.id ?? "",
+        p_separator: ";",
+      };
+
+      return { confirm, again };
+    };
+
+    const one = await reviewed();
+
+    await expect(
+      race(
+        async (client) =>
+          await asked(
+            client,
+            member,
+            "request_data_import_file_read",
+            one.again,
+          ),
+        async (client) =>
+          await committed(client, member, "confirm_data_import", one.confirm),
+      ),
+    ).resolves.toMatchObject({
+      early: { outcome: "recorded" },
+      late: { outcome: "changed_elsewhere" },
+    });
+
+    const two = await reviewed();
+
+    await expect(
+      race(
+        async (client) =>
+          await asked(client, member, "confirm_data_import", two.confirm),
+        async (client) =>
+          await committed(
+            client,
+            member,
+            "request_data_import_file_read",
+            two.again,
+          ),
+      ),
+    ).resolves.toMatchObject({
+      early: { outcome: "recorded" },
+      late: { outcome: "changed_elsewhere" },
+    });
   });
 
   it("ends one upload once, and of two uploads only the first", async () => {

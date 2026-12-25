@@ -24,6 +24,7 @@ import {
   MATCHES,
   readImport,
   readSentFile,
+  readWith,
   saved,
   sendFile,
   stage,
@@ -869,6 +870,36 @@ export function describeHeldRows(
 
         expect(s.reported).toMatchObject(sameRowAndRecord);
         expect(s.counted.size).toBe(2);
+      });
+
+      it("counts again after a read with another separator, like after another file", async () => {
+        const { s, id } = await oneHeld();
+
+        for (const separator of [";", ","]) {
+          saved(await readWith(s, await readImport(s, id), separator));
+        }
+
+        const columns = await confirmHeader(s, await readImport(s, id), 1);
+
+        await checkRows(
+          s,
+          target(
+            saved(
+              await s.commands.confirmColumns(s.caller(), {
+                ...target(saved(columns)),
+                columns: MATCHES,
+              }),
+            ),
+          ),
+        );
+
+        expect(s.reported).toMatchObject(sameRowAndRecord);
+        expect(s.counted.size).toBe(2);
+        await expect(heldNumbers(s, id, 2)).resolves.toEqual([2]);
+        await expect(world.heldRows(id)).resolves.toMatchObject([
+          { plan_revision: 1, state: "held" },
+          { plan_revision: 2, state: "held" },
+        ]);
       });
 
       it("asks about the file it holds, also when its upload is repeated with other bytes", async () => {

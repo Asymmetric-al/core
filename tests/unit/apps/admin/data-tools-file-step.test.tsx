@@ -822,9 +822,11 @@ describe("#2558 a file that is there", () => {
     await press("Read the file with this separator");
     expect(
       requests("POST file/read").map(({ body }) =>
-        z.object({ separator: z.string() }).parse(JSON.parse(body)),
+        z
+          .object({ separator: z.string(), expectedRevision: z.number() })
+          .parse(JSON.parse(body)),
       ),
-    ).toEqual([{ separator: ";" }]);
+    ).toEqual([{ separator: ";", expectedRevision: view.revision }]);
   });
 
   it.each([
@@ -914,9 +916,11 @@ describe("#2558 a file that is there", () => {
       await press(name);
       expect(
         requests("POST file/read").map(({ body }) =>
-          z.object({ separator: z.string() }).parse(JSON.parse(body)),
+          z
+            .object({ separator: z.string(), expectedRevision: z.number() })
+            .parse(JSON.parse(body)),
         ),
-      ).toEqual([{ separator: "," }]);
+      ).toEqual([{ separator: ",", expectedRevision: view.revision }]);
     },
   );
 

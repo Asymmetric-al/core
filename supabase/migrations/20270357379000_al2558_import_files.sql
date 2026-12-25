@@ -709,6 +709,7 @@ CREATE FUNCTION tenant_guard.request_data_import_file_read(
   p_tenant_id uuid,
   p_operation_id uuid,
   p_import_id uuid,
+  p_expected_revision integer,
   p_upload_id uuid,
   p_separator text
 )
@@ -725,6 +726,7 @@ DECLARE
   v_upload public.imports_migration_uploads%ROWTYPE;
   v_person_id uuid;
   v_request_id uuid;
+  v_saved jsonb;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -737,11 +739,6 @@ BEGIN
 
   v_import := v_held.import;
   v_upload := v_held.upload;
-
-  IF v_import.file_id IS DISTINCT FROM v_upload.id OR v_import.confirmed_at IS NOT NULL
-     OR v_upload.state NOT IN ('waiting', 'clean') THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
-  END IF;
 
   IF v_upload.read_operation_id = p_operation_id THEN
     SELECT r.id
@@ -757,10 +754,30 @@ BEGIN
       'request_id', v_request_id);
   END IF;
 
+  IF v_import.revision IS DISTINCT FROM p_expected_revision
+     OR v_import.file_id IS DISTINCT FROM v_upload.id OR v_import.confirmed_at IS NOT NULL
+     OR v_upload.state NOT IN ('waiting', 'clean') THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
   v_person_id := private.caller_profile_id();
 
   IF v_person_id IS NULL THEN
     RAISE EXCEPTION 'tenant_guard: the caller has no profile' USING ERRCODE = '42501';
+  END IF;
+
+  v_saved := pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import));
+
+  -- Another separator gives other columns and other rows, so the import forgets both as it does for a new file.
+  -- The same separator gives the same rows of the same bytes, so both stay.
+  IF p_separator IS NOT NULL AND p_separator IS DISTINCT FROM v_upload.separator THEN
+    v_saved := tenant_guard.record_data_import_file(
+      v_import.tenant_id, p_operation_id, v_import.id, v_import.revision, v_upload.id,
+      v_import.file_name, v_import.file_type, v_import.file_bytes);
+
+    IF v_saved ->> 'outcome' <> 'recorded' THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+    END IF;
   END IF;
 
   UPDATE public.imports_migration_uploads AS u
@@ -788,15 +805,14 @@ BEGIN
   )
   RETURNING id INTO v_request_id;
 
-  RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', pg_catalog.to_jsonb(v_upload),
-    'request_id', v_request_id);
+  RETURN v_saved || pg_catalog.jsonb_build_object(
+    'upload', pg_catalog.to_jsonb(v_upload), 'request_id', v_request_id);
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.request_data_import_file_read(uuid, uuid, uuid, uuid, text)
+REVOKE ALL ON FUNCTION tenant_guard.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.request_data_import_file_read(uuid, uuid, uuid, uuid, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text) TO authenticated;
 
 CREATE FUNCTION tenant_guard.confirm_data_import_file_encoding(
   p_tenant_id uuid,
@@ -827,6 +843,8 @@ BEGIN
   v_import := v_held.import;
   v_upload := v_held.upload;
 
+  -- No expected revision: the answer is about the letters of exactly this file, whose bytes never change. The file
+  -- is compared with the import's file under the import's lock, and another separator changes no letter.
   IF v_import.file_id IS DISTINCT FROM v_upload.id OR v_import.confirmed_at IS NOT NULL
      OR v_upload.row_count IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
@@ -975,7 +993,7 @@ BEGIN
   UPDATE public.imports_migration_uploads AS u
      SET separator = p_separator,
          text_encoding = p_text_encoding,
-         encoding_confirmed = u.encoding_confirmed OR p_text_encoding <> 'windows-1252',
+         encoding_confirmed = u.encoding_confirmed OR p_text_encoding <> 'windows-1252' OR p_samples IS NULL,
          row_count = p_row_count,
          column_ends = p_column_ends,
          samples = CASE WHEN u.encoding_confirmed OR p_text_encoding <> 'windows-1252' THEN NULL ELSE p_samples END,
@@ -1144,6 +1162,7 @@ CREATE FUNCTION public.request_data_import_file_read(
   p_tenant_id uuid,
   p_operation_id uuid,
   p_import_id uuid,
+  p_expected_revision integer,
   p_upload_id uuid,
   p_separator text
 )
@@ -1153,13 +1172,13 @@ VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.request_data_import_file_read(p_tenant_id, p_operation_id, p_import_id, p_upload_id, p_separator);
+  SELECT tenant_guard.request_data_import_file_read(p_tenant_id, p_operation_id, p_import_id, p_expected_revision, p_upload_id, p_separator);
 $$;
 
-ALTER FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, uuid, text) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, uuid, text)
+ALTER FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, uuid, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text) TO authenticated;
 
 CREATE FUNCTION public.confirm_data_import_file_encoding(
   p_tenant_id uuid,

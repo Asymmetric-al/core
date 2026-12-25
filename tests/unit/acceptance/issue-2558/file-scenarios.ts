@@ -20,11 +20,13 @@ import {
   confirmHeader,
   MATCHES,
   readSentFile,
+  readWith,
   saved,
   sendFile,
   stage,
   start,
   target,
+  toColumns,
   toReview,
   turnOn,
   upload,
@@ -572,8 +574,7 @@ export function describeFileStep(
           ).resolves.toEqual(refused(code));
           await expect(
             s.commands.readAgain(s.caller(), {
-              operationId: randomUUID(),
-              importId: record.id,
+              ...target(record),
               uploadId: record.file?.id ?? "",
             }),
           ).resolves.toEqual(refused("changed_elsewhere"));
@@ -792,6 +793,23 @@ export function describeFileStep(
         });
       });
 
+      it("asks nothing about letters when the only uncertain ones are spaces", async () => {
+        const s = stage(world);
+
+        const content = windows1252(
+          "First name,Last name,Note\nAna,Reyes,\u00A0\nBen,Okoro,New\u00A0York\n",
+        );
+
+        const sent = accepted(await upload(s, await start(s), content));
+
+        await expect(fileOf(s, sent.import.id)).resolves.toMatchObject({
+          state: "read",
+          summary: { rows: 3, text: "Western European (Windows-1252)" },
+          letters: undefined,
+        });
+        saved(await confirmHeader(s, sent.import, 1));
+      });
+
       it("keeps the answer about the letters when the file is read again", async () => {
         const s = stage(world);
 
@@ -805,6 +823,7 @@ export function describeFileStep(
         const again = await s.commands.readAgain(s.caller(), {
           ...place,
           operationId: randomUUID(),
+          expectedRevision: record.revision,
           separator: ";",
         });
 
@@ -845,8 +864,7 @@ export function describeFileStep(
           });
 
           const answer = {
-            operationId: randomUUID(),
-            importId: draft.id,
+            ...target(accepted(sent).import),
             uploadId: accepted(sent).upload.id,
             separator: ",",
           };
@@ -944,6 +962,132 @@ export function describeFileStep(
       );
     });
 
+    describe("a read with another separator", () => {
+      const confirmPlan = async (s: Stage, importId: string) =>
+        await s.commands.confirm(s.caller(), {
+          operationId: randomUUID(),
+          importId,
+          planRevision: 1,
+        });
+
+      it("takes the columns and the plan with it, so nobody confirms rows of the former read", async () => {
+        const s = stage(world);
+        const before = await toReview(s);
+        const asked = saved(await readWith(s, before, ";"));
+
+        expect(asked.revision).toBe(before.revision + 1);
+        await expect(fileOf(s, before.id)).resolves.toMatchObject({
+          state: "read",
+          separator: ";",
+        });
+        await expect(viewOf(s, before.id)).resolves.toMatchObject({
+          status: { code: "checking_file" },
+          plan: undefined,
+          prepared: { mapping: undefined },
+        });
+        await expect(confirmPlan(s, before.id)).resolves.toEqual(
+          refused("changed_elsewhere"),
+        );
+        await expect(
+          s.commands.buildPlan(s.caller(), target(asked)),
+        ).resolves.toEqual(refused("columns_not_confirmed"));
+      });
+
+      it("lets no columns of the former read be saved after a colleague asked for it", async () => {
+        const s = stage(world);
+        const mapped = await toColumns(s);
+        const columns = { ...target(mapped), columns: MATCHES };
+
+        const asked = await s.commands.readAgain(s.caller(), {
+          ...target(mapped),
+          uploadId: mapped.file?.id ?? "",
+          separator: ";",
+        });
+
+        await expect(
+          s.commands.confirmColumns(s.caller(), columns),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+        await readSentFile(s, asked);
+        await expect(
+          s.commands.confirmColumns(s.caller(), {
+            ...target(saved(asked)),
+            columns: MATCHES,
+          }),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+      });
+
+      it("leaves both for the same separator, and starts nothing until the file is read", async () => {
+        const s = stage(world);
+        const before = await toReview(s);
+
+        const asked = await s.commands.readAgain(s.caller(), {
+          ...target(before),
+          uploadId: before.file?.id ?? "",
+        });
+
+        expect(saved(asked).revision).toBe(before.revision);
+        await expect(confirmPlan(s, before.id)).resolves.toEqual(
+          refused("file_being_checked"),
+        );
+        await expect(
+          s.commands.buildPlan(s.caller(), target(before)),
+        ).resolves.toEqual(refused("file_being_checked"));
+        await readSentFile(s, asked);
+        await expect(confirmPlan(s, before.id)).resolves.toMatchObject({
+          outcome: "recorded",
+        });
+      });
+
+      it("starts nothing with a file whose new read stopped", async () => {
+        const s = stage(world);
+        const before = await toReview(s);
+
+        const asked = await s.commands.readAgain(s.caller(), {
+          ...target(before),
+          uploadId: before.file?.id ?? "",
+        });
+
+        await change(world, world.A, "people_import", false);
+        await run(s.fileJob, await queued(asked));
+        await turnOn(world);
+        await expect(confirmPlan(s, before.id)).resolves.toEqual(
+          refused("not_switched_on"),
+        );
+      });
+
+      it("is refused for a page that is behind, and answers a repeated request first", async () => {
+        const s = stage(world);
+
+        const { import: record, upload: file } = accepted(
+          await upload(s, await start(s), FILE),
+        );
+
+        const request = {
+          ...target(record),
+          uploadId: file.id,
+          separator: ";",
+        };
+
+        const asked = saved(await s.commands.readAgain(s.caller(), request));
+        const recorded = await world.recorded();
+
+        await expect(
+          s.commands.readAgain(s.caller(), request),
+        ).resolves.toMatchObject({
+          outcome: "existing",
+          import: { revision: asked.revision },
+        });
+        await expect(
+          s.commands.readAgain(s.caller(), {
+            ...target(record),
+            uploadId: file.id,
+            separator: "\t",
+          }),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+        await expect(world.recorded()).resolves.toEqual(recorded);
+      });
+    });
+
     describe("the read in the background", () => {
       it("reads for the person who sent the file, and goes on for a colleague who asks again", async () => {
         const s = stage(world);
@@ -977,8 +1121,7 @@ export function describeFileStep(
         });
 
         const asked = await commands.readAgain(s.caller(), {
-          operationId: randomUUID(),
-          importId: record.id,
+          ...target(record),
           uploadId: file.id,
         });
 
@@ -1080,8 +1223,8 @@ export function describeFileStep(
         for (const answer of [
           await sendFile(s, target(running), FILE),
           await s.commands.readAgain(s.caller(), {
-            ...place,
-            operationId: randomUUID(),
+            ...target(running),
+            uploadId: place.uploadId,
           }),
           await s.commands.confirmLetters(s.caller(), place),
           await s.commands.cancelUpload(s.caller(), place),

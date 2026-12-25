@@ -38,6 +38,7 @@ const uploadSchema = z.strictObject(uploadPlace);
 const readSchema = z.strictObject({
   ...uploadPlace,
   operationId: z.guid(),
+  expectedRevision: z.int().positive(),
   separator: z.enum(SEPARATORS).optional(),
 });
 
@@ -280,11 +281,10 @@ export function createFileCommands(openImport: OpenImport) {
         return opened;
       }
 
-      const { operationId, importId, uploadId, separator } = opened.request;
+      const { uploadId, separator, ...target } = opened.request;
 
       const requested = await filesOf(caller).requestRead(
-        operationId,
-        importId,
+        target,
         uploadId,
         separator,
       );

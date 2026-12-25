@@ -55,6 +55,7 @@ interface ImportRow {
   readonly tenant_id: string;
   readonly revision: number;
   readonly file_id: string | null;
+  readonly file_name: string | null;
   readonly confirmed_at: string | null;
 }
 
@@ -223,15 +224,6 @@ export function memoryFiles(
     file: FileRow,
   ) => {
     const row = call.row();
-
-    if (
-      row.file_id !== file.id ||
-      row.confirmed_at !== null ||
-      !["waiting", "clean"].includes(file.state)
-    ) {
-      return CHANGED;
-    }
-
     const operation = text.parse(args.p_operation_id);
 
     if (file.read_operation_id === operation) {
@@ -239,6 +231,25 @@ export function memoryFiles(
         ...answer("existing", call, file),
         request_id: await requestIn(file, ["pending"]),
       };
+    }
+
+    if (
+      row.revision !== args.p_expected_revision ||
+      row.file_id !== file.id ||
+      row.confirmed_at !== null ||
+      !["waiting", "clean"].includes(file.state)
+    ) {
+      return CHANGED;
+    }
+
+    if (args.p_separator !== null && args.p_separator !== file.separator) {
+      call.recordFile({
+        p_operation_id: operation,
+        p_file_id: file.id,
+        p_file_name: row.file_name,
+        p_file_type: file.file_type,
+        p_file_bytes: file.file_bytes,
+      });
     }
 
     Object.assign(file, {
@@ -430,7 +441,11 @@ export function memoryFiles(
 
       case "finish_import_file_read": {
         const encoding = text.parse(args.p_text_encoding);
-        const isSure = file.encoding_confirmed || encoding !== "windows-1252";
+
+        const isSure =
+          file.encoding_confirmed ||
+          encoding !== "windows-1252" ||
+          args.p_samples === null;
 
         Object.assign(file, {
           separator: text.parse(args.p_separator),
