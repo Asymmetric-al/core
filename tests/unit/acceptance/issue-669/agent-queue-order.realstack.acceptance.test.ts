@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { readRows, readText } from "../issue-2681/postgres-result";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest1-harness";
+import { BEGIN_AGENT_COMMAND } from "./agent-proof-harness";
+import { agentEntries, reachOf } from "./agent-reach";
 
 const WRITES =
   /(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?authz\.(?:memberships|assignment_legal_entity_grants)\b/i;
@@ -192,6 +194,31 @@ describe.skipIf(!ADMIN_URL)(
         "agent_work_members",
         "agent_work",
       ]);
+    });
+
+    it("no agent's entry reaches a function that takes a queue alone, locks the organization or a membership alone, or changes a membership", async () => {
+      const entries = await agentEntries(db);
+      const { reached } = await reachOf(db, entries);
+      const alone = [WRITES, LOCKS_MEMBERS, NEEDS_ORGANIZATION];
+
+      expect(entries).toContain(BEGIN_AGENT_COMMAND);
+      expect(reached).toContain("private.share_agent_work(uuid)");
+      expect(
+        reached.filter((name) => {
+          const body = bodies.get(name) ?? "";
+
+          return [...alone, ...Object.values(QUEUES)].some((lock) =>
+            lock.test(body),
+          );
+        }),
+      ).toEqual([]);
+    });
+
+    it("the opening of an agent's entry locks nothing before lock_live_agent has joined the queues", () => {
+      const opening = bodies.get(BEGIN_AGENT_COMMAND) ?? "";
+      const proof = opening.indexOf("tenant_guard.lock_live_agent(");
+      expect(proof).toBeGreaterThan(-1);
+      expect(proof).toBeLessThan(opening.search(FIRST_LOCK));
     });
 
     it("the trigger that ends an owner's agents stays out of the queue", () => {

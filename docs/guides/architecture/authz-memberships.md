@@ -215,7 +215,7 @@ The database ends a membership by setting `revoked_at` and `is_active` together,
 
 ### May this agent act now
 
-`tenant_guard.lock_live_agent(p_tenant_id, p_agent_id, p_owner_assignment_id, p_credential_epoch, p_capability)` is the one check for an agent's work, for a request that arrives now and for work that was queued earlier. A guard-owned command enters the organization, calls it in the transaction that reads or writes, and goes on with the context it returns, the owner's `tenant_guard.command_context`. Only `tenant_guard` may execute it, and nothing calls it yet.
+`tenant_guard.lock_live_agent(p_tenant_id, p_agent_id, p_owner_assignment_id, p_credential_epoch, p_capability)` is the one check for an agent's work, for a request that arrives now and for work that was queued earlier. A guard-owned command enters the organization, calls it in the transaction that reads or writes, and goes on with the context it returns, the owner's `tenant_guard.command_context`. Only `tenant_guard` may execute it. `tenant_guard.begin_agent_command` calls it for a request that arrives now ([below](#prove-an-agents-token)); no work is queued for agents yet.
 
 - **The owner's half** is `tenant_guard.lock_live_assignment`: the organization is active, the membership is live and holds the right.
 - **The agent's half**: the account is in this organization, belongs to that membership, is active, has the epoch the caller names, and holds a grant of exactly this right that has not ended. The right is still one that agents may have (`authz.agent_capabilities()`).
@@ -244,7 +244,23 @@ It gives the same answer as the resolver, with two exceptions:
 - A right that the deployed registry does not know. Stored for the agent or held by the owner, such a right empties the resolver's whole ceiling, while the database judges only the right it is asked about.
 - A right that was taken off `authz.agent_capabilities()`. The database refuses it at once. The resolver does not read that list, so a caller that shows its answer must leave such a right out.
 
-It proves authority and not the credential. The caller must have proved the credential first. Work that has committed is not undone when its agent is stopped.
+It proves authority and not the credential, which `tenant_guard.begin_agent_command` proves. Work that has committed is not undone when its agent is stopped.
+
+### Prove an agent's token
+
+`tenant_guard.begin_agent_command(p_tenant_id, p_access_digest, p_address, p_capability)` opens every agent's entry (`20270357364650`). No entry exists yet and nothing writes the two tables, so no agent can connect. The server passes the SHA-256 digest of the token it received and the address the request came to.
+
+| Table                     | What a row is                                                                                                                                                                |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `authz.agent_connections` | what a person allowed one program to do as one agent: one Legal Entity, a list of rights (the scope), one web address, the agent's epoch, an end. Ending it ends every token |
+| `authz.agent_tokens`      | one access token of a connection, as its digest, with its own end. Its `id` is `audit_logs.token_id`                                                                         |
+
+- **It proves**, in the transaction that does the work: `lock_live_agent` for the agent, its owner, the organization and the right; the connection, locked `FOR SHARE`; the token's end; that the right is in the scope; and the address. The answer carries the owner's `command_context`, the agent, the connection, the token and the Legal Entity. The entity comes from there and never from the request.
+- **Whether a connection has ended** is answered by `private.agent_connection_state` alone: `ended_at` is only one of its ends. The others are its expiry and a stop of its agent.
+- **The address** is the main address of the organization's default Site while that name is active (`private.agent_home_address`). It is compared and not locked. `host_generation` tells a name that was released and claimed again from the old one.
+- **A refusal is an answer**, because an error would take its audit row along. `credential` stands for everything about the token, the agent, its owner, the organization and the address; `right` says that all of that was live and only the right is missing; `busy` says that the agent has 2 requests under way or the organization 5. The exact cause stands in the audit row `agent_request_refused` only. An unknown token and `busy` leave no row.
+- **Only the refusal of `lock_live_agent` is turned into an answer.** Any other error stays an error, such as a missing grant, an isolation level other than `READ COMMITTED` (`25001`) or a blank right (`22023`). A request that carries a signed-in person or an assignment is refused with `42501`.
+- **Lock order:** the three queues, the organization's status, the organization, the owner's membership, the agent, the connection. Whoever ends a connection first takes `private.hold_agent_work` and then the connection.
 
 ### Make, limit and stop an agent
 
@@ -271,7 +287,7 @@ Four commands, each with a wrapper in `public` that signed-in people call (`2027
 
 Only the trigger `audit_logs_fill_agent` writes them (`20270357364649`), so the commands that write the audit log need no change:
 
-- `private.name_agent_for_audit(agent, token, owner's login)` names the agent for the rest of the transaction. Nothing calls it yet. Call it outside a nested block: one that is rolled back takes the names with it.
+- `private.name_agent_for_audit(agent, token, owner's login)` names the agent for the rest of the transaction. `tenant_guard.begin_agent_command` calls it. Call it outside a nested block: one that is rolled back takes the names with it.
 - While an agent is named, every audit row of the transaction gets the three values, whatever the row says. A row of another organization, or of none, is refused with `42501`.
 - With no agent named the three are emptied, so nobody can name an agent by hand.
 - `user_id` stays the owner's login. A rule that needs two people therefore counts an agent and its owner as one.
@@ -281,7 +297,8 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357364649`), so the 
 
 - The keys on `authz.memberships` and `public.tenants` are `ON DELETE RESTRICT`. While an account exists, its owner's membership and its organization cannot be deleted, and neither can the membership of anyone who gave it a right. Erasing a person and closing an account delete memberships ([ADR-0239](../../adr/0239-tenant-erasure-is-distinct-from-account-closure.md)). Neither command is built. They must first remove the agents the person owns, and decide what happens to rights that person gave to other people's agents.
 - A stopped agent counts too: it keeps its owner's membership and its organization from being deleted.
-- No agent can connect. The credential, its consent screen and the page for administrators come later.
+- No agent can connect. The proof of a token exists; issuing one, its consent screen, the entries and the page for administrators come later.
+- No command takes a lost web address out of use, and none changes a main address once it is set.
 
 ## Key files
 
@@ -291,4 +308,4 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357364649`), so the 
 - `packages/auth/middleware.ts`
 - `packages/auth/principal/` (the resolver; `packages/api/src/principal/` re-exports it), `supabase/migrations/20261025120700_current_user_assignments_rpc.sql` and `supabase/migrations/20261117160000_membership_lifecycle_and_tenant_admin_flag.sql`
 - `packages/auth/capabilities/` and `supabase/migrations/20261117160100_assignment_capability_function.sql`
-- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql` and `supabase/migrations/20270357364647_al2310_make_limit_stop_agents.sql`
+- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql`, `supabase/migrations/20270357364647_al2310_make_limit_stop_agents.sql` and `supabase/migrations/20270357364650_al2898_begin_agent_command.sql`

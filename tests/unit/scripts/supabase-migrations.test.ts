@@ -473,6 +473,7 @@ function runVerifier(
       ...ownMinistryHelperRows(),
     ],
     wrappers: [],
+    agent_token_readers: [],
     grants: [],
     service_role_grants: [],
     service_role_schemas: [],

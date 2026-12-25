@@ -44,6 +44,7 @@ import { EXCLUDED_SCHEMA_PATTERN } from "../release/schema-fingerprint.mjs";
 import {
   isAssignmentReader,
   ownMinistryEntry,
+  agentOpeningExceptions,
   eveOperatorOpeningExceptions,
   donorStopOpeningExceptions,
   ownMinistryExceptions,
@@ -984,6 +985,15 @@ select jsonb_build_object(
       and n.nspname not like 'pg\\_toast%'
       and (${BODY} ~* '(${COMMAND_SCHEMA_PATTERN})'
         or ${SEARCH_PATH} ~* '(${COMMAND_SCHEMA_PATTERN})')), '[]'::jsonb),
+  'agent_token_readers', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'function', ${SIGNATURE},
+      'body', ${BODY}) order by n.nspname, p.proname, p.oid)
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where p.prokind in ('f', 'p')
+      and has_function_privilege('service_role', p.oid, 'EXECUTE')
+      and ${BODY} ~* 'agent_tokens'), '[]'::jsonb),
   'anchor_functions', coalesce((
     select jsonb_agg(jsonb_build_object(
       'function', ${SIGNATURE},
@@ -2960,6 +2970,14 @@ export function evaluateTenantRlsCatalog(
     ...eveOperatorOpeningExceptions(commands, undefined, stripComments)
       .failures,
     ...donorStopOpeningExceptions(commands, undefined, stripComments).failures,
+    ...agentOpeningExceptions(
+      {
+        commands,
+        wrappers: snapshot.wrappers,
+        tokenReaders: snapshot.agent_token_readers,
+      },
+      { stripComments, entryStatement, outerBlockHasHandler },
+    ).failures,
   );
 
   for (const c of commands) {
@@ -4335,6 +4353,7 @@ function assertSnapshotFields(snapshot) {
     "definers",
     "commands",
     "wrappers",
+    "agent_token_readers",
     "grants",
     "service_role_grants",
     "service_role_schemas",
@@ -4429,6 +4448,12 @@ function assertSnapshotFields(snapshot) {
       !("search_path" in w)
     ) {
       throw incomplete("wrapper", w);
+    }
+  }
+
+  for (const r of snapshot.agent_token_readers) {
+    if (![r?.function, r?.body].every(isText)) {
+      throw incomplete("agent token reader", r);
     }
   }
 

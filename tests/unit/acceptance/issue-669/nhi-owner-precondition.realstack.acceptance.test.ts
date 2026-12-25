@@ -18,16 +18,18 @@ import {
   TABLES,
   TOUCH,
   accountOf,
+  agentProofBackward,
+  agentProofForward,
   backward,
   forward,
+  limitStopBackward,
+  limitStopForward,
   liveAgentBackward,
   liveAgentForward,
-  limitStopBackward,
-  queueAuditBackward,
-  queueAuditForward,
-  limitStopForward,
   one,
   organization,
+  queueAuditBackward,
+  queueAuditForward,
 } from "./nhi-harness";
 
 const NOTHING_LEFT = { tables: 0, functions: 0, columns: 0, index: true };
@@ -104,6 +106,7 @@ describe.skipIf(!ADMIN_URL)(
     it("are refused to a role that does not, before anything is made", () =>
       inTx(db, async () => {
         const weak = `al2310_${randomUUID().slice(0, 8)}`;
+        await db.query(agentProofBackward());
         await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
         await db.query(liveAgentBackward());
@@ -128,6 +131,7 @@ describe.skipIf(!ADMIN_URL)(
     it("go away with the rollback and come back the same, leaving the memberships index alone", () =>
       inTx(db, async () => {
         const before = await catalog();
+        await db.query(agentProofBackward());
         await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
         await db.query(liveAgentBackward());
@@ -137,6 +141,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(liveAgentForward());
         await db.query(limitStopForward());
         await db.query(queueAuditForward());
+        await db.query(agentProofForward());
         await expect(catalog()).resolves.toEqual(before);
       }));
 
@@ -221,6 +226,7 @@ describe.skipIf(!ADMIN_URL)(
       async (column) =>
         await inTx(db, async () => {
           const { tenant } = await organization(db);
+          await db.query(agentProofBackward());
           await db.query(queueAuditBackward());
           await db.query(
             `INSERT INTO public.audit_logs (tenant_id, action, resource_type, ${column})

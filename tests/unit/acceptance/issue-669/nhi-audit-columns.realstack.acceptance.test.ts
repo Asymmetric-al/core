@@ -16,14 +16,15 @@ import {
 import { endAssignment } from "../issue-3581/assignment-legal-entities-harness";
 import {
   accountOf,
+  agentProofBackward,
   backward,
   forward,
   limitStopBackward,
-  queueAuditBackward,
   liveAgentBackward,
   memberOf,
   one,
   organization,
+  queueAuditBackward,
 } from "./nhi-harness";
 
 const TRY_TO_RECORD =
@@ -85,6 +86,7 @@ describe.skipIf(!ADMIN_URL)(
     it("neither rewrites the table nor changes a row that was there", () =>
       inTx(db, async () => {
         const { tenant, admin, owner } = await organization(db);
+        await db.query(agentProofBackward());
         await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
         await db.query(liveAgentBackward());
