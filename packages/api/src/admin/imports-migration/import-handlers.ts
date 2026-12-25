@@ -84,6 +84,18 @@ const uploadSchema = z.object({
 
 const fileTypeSchema = z.enum(["csv", "tsv", "txt", "xlsx"]);
 
+interface JobResults {
+  buildPlan: JobResult;
+  confirm: ConfirmResult;
+}
+
+type JobCommands = {
+  readonly [Name in keyof JobResults]: (
+    asked: ImportRequest,
+    given: JsonObject,
+  ) => Promise<JobResults[Name]>;
+};
+
 type Refusable =
   | CommandResult
   | DecidedResult
@@ -281,13 +293,15 @@ export function createImportHandlers({
       return savedAs(await commands[command](asked, { ...given, importId }));
     };
 
-  const startJob = async <Result extends JobResult>(
-    { request }: ImportRequest,
-    command: (given: JsonObject) => Promise<Result>,
-  ): Promise<Exclude<Result, Refused>> => {
-    const importId = foundImport(request);
-    const given = await givenIn(request);
-    const started = await command({ ...given, importId });
+  const jobs: JobCommands = commands;
+
+  const startJob = async <Name extends keyof JobResults>(
+    asked: ImportRequest,
+    command: Name,
+  ): Promise<Exclude<JobResults[Name], Refused>> => {
+    const importId = foundImport(asked.request);
+    const given = await givenIn(asked.request);
+    const started = await jobs[command](asked, { ...given, importId });
 
     requireAccepted(started);
 
@@ -475,21 +489,11 @@ export function createImportHandlers({
     },
 
     async plan(asked: ImportRequest): Promise<NextResponse> {
-      return answerWith(
-        savedImport(
-          await startJob(
-            asked,
-            async (given) => await commands.buildPlan(asked, given),
-          ),
-        ),
-      );
+      return answerWith(savedImport(await startJob(asked, "buildPlan")));
     },
 
     async confirm(asked: ImportRequest): Promise<NextResponse> {
-      const confirmed = await startJob(
-        asked,
-        async (given) => await commands.confirm(asked, given),
-      );
+      const confirmed = await startJob(asked, "confirm");
 
       return answerWith({
         ...savedImport(confirmed),
