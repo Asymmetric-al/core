@@ -8,7 +8,7 @@
     "private.accounting_gift_disputes(uuid,uuid) EXECUTE",
     "private.accounting_gifts_held(uuid,uuid,date,date) EXECUTE",
     "private.accounting_gifts_left(uuid,uuid,date,uuid[]) EXECUTE",
-    "private.accounting_staged_gifts_left(uuid,uuid,uuid[]) EXECUTE",
+    "private.accounting_staged_gifts_left(uuid,uuid,date,uuid[]) EXECUTE",
     "private.native_books_path_refusal(uuid,uuid,boolean) EXECUTE",
     "private.native_entry_request_within(jsonb,integer) EXECUTE",
     "private.native_opening_lines(jsonb) EXECUTE",

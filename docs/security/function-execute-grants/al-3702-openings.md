@@ -8,7 +8,7 @@
 | `private.accounting_gifts_held(uuid, uuid, date, date)`              | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_gifts_left(uuid, uuid, date, uuid[])`            | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.accounting_opening_complete()`                              | DEFINER  | `postgres` (owner)                      |
-| `private.accounting_staged_gifts_left(uuid, uuid, uuid[])`           | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_staged_gifts_left(uuid, uuid, date, uuid[])`     | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.gift_change_happened_at(public.posted_gift_entries)`        | INVOKER  | `postgres` (owner)                      |
 | `private.gift_refund_made_at(private.gift_refunds)`                  | INVOKER  | `postgres` (owner)                      |
 | `private.native_books_path_refusal(uuid, uuid, boolean)`             | INVOKER  | `postgres` (owner), `tenant_guard`      |
