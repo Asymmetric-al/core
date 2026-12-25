@@ -43,17 +43,12 @@ const answerToEach = <Answer>(
   return answers;
 };
 
-export async function holdRows(
-  owners: HoldOwners,
-  { actingPerson, source, ...asking }: HoldQuestion,
-  matched: readonly MatchedRow[],
-): Promise<ReadonlySet<number>> {
-  const { tenantId, personId: actorId } = actingPerson;
-  const importId = identifier(asking.importId);
-  const fileId = identifier(source.file_id);
-  const mappingVersion = source.mapping_version;
-  const recordIds = [...new Set(matched.map(({ record }) => record.id))];
-  const asked = { tenantId, recordIds };
+async function readProtection(
+  owners: Omit<HoldOwners, "auditRestrictedMatches">,
+  actingPerson: AccessSubject,
+  recordIds: readonly string[],
+) {
+  const asked = { tenantId: actingPerson.tenantId, recordIds };
 
   const [sights, staff, deceased] = await Promise.all([
     readSights(
@@ -68,8 +63,51 @@ export async function holdRows(
   const isStaff = answerToEach(recordIds, flags.parse(staff));
   const isDeceased = answerToEach(recordIds, flags.parse(deceased));
 
-  const guarded = new Set(
-    recordIds.filter((_, index) => isStaff[index] || isDeceased[index]),
+  return {
+    sights,
+    guarded: new Set(
+      recordIds.filter((_, index) => isStaff[index] || isDeceased[index]),
+    ),
+  };
+}
+
+export async function protectedAmong(
+  owners: Omit<HoldOwners, "auditRestrictedMatches">,
+  actingPerson: AccessSubject,
+  recordIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (recordIds.length === 0) {
+    return new Set();
+  }
+
+  const { sights, guarded } = await readProtection(
+    owners,
+    actingPerson,
+    recordIds,
+  );
+
+  return new Set(
+    recordIds.filter(
+      (id) => guarded.has(id) || !seesMatch({ record_id: id }, sights),
+    ),
+  );
+}
+
+export async function holdRows(
+  owners: HoldOwners,
+  { actingPerson, source, ...asking }: HoldQuestion,
+  matched: readonly MatchedRow[],
+): Promise<ReadonlySet<number>> {
+  const { tenantId, personId: actorId } = actingPerson;
+  const importId = identifier(asking.importId);
+  const fileId = identifier(source.file_id);
+  const mappingVersion = source.mapping_version;
+  const recordIds = [...new Set(matched.map(({ record }) => record.id))];
+
+  const { sights, guarded } = await readProtection(
+    owners,
+    actingPerson,
+    recordIds,
   );
 
   const restricted = matched.filter(

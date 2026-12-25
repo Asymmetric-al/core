@@ -65,6 +65,7 @@ const importSchema = z
     confirmed_at: z.string().nullable(),
     acting_profile_id: z.guid().nullable(),
     importing_stopped: outcomeCode.catch("unexpected_failure").nullable(),
+    source_namespace_id: z.guid().nullish(),
   })
   .transform((row) => ({
     tenantId: row.tenant_id,
@@ -113,6 +114,7 @@ const importSchema = z
     confirmed: row.confirmed_at !== null,
     actingPersonId: row.acting_profile_id ?? undefined,
     stopped: row.importing_stopped ?? undefined,
+    sourceNamespaceId: row.source_namespace_id ?? undefined,
   }));
 
 export type ImportRecord = Readonly<z.output<typeof importSchema>>;
@@ -194,6 +196,7 @@ const REFUSALS = {
   needs_decision: "rows_need_decision",
   nothing_to_add: "nothing_to_add",
   other_import_running: "other_import_running",
+  source_not_found: "source_not_named",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -205,6 +208,7 @@ const refusedSchema = z.object({
     "needs_decision",
     "nothing_to_add",
     "other_import_running",
+    "source_not_found",
   ]),
 });
 
@@ -333,6 +337,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       }: Omit<ImportMapping, "columns" | "version"> & {
         readonly columns: readonly GivenColumn[];
       },
+      sourceNamespaceId?: string,
     ) =>
       own(
         answered<Saved>(
@@ -346,6 +351,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_text_encoding: mapping.encoding ?? null,
               p_columns: sentColumns(columns),
               p_confirmed: mapping.confirmed,
+              p_source_namespace_id: sourceNamespaceId ?? null,
             }),
           ),
         ),

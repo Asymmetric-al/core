@@ -9,7 +9,6 @@ import type { ActivationRegistry } from "./activation-registry";
 import { contentKey } from "./content-key";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { holdRows } from "./hold-rule";
-import type { HoldOwners } from "./hold-rule";
 import {
   openCleanFile,
   optionsOf,
@@ -18,6 +17,8 @@ import {
   readerRefusal,
   reviewOf,
 } from "./import-files";
+import { createImportMatcher } from "./import-matcher";
+import type { ImportMatch, MatchOwners } from "./import-matcher";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type {
   ImportOwners,
@@ -33,9 +34,13 @@ import type {
   PlanSource,
   RecordedRow,
 } from "./import-plan-records";
+import { LIVE_IMPORT_SOURCES } from "./import-sources";
+import type { ImportSources } from "./import-sources";
 import { runImportsStep } from "./job-step";
+import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import { groupRow, isWrittenAsNew, recordOf } from "./plan-groups";
+import type { KnownSource } from "./source-namespaces";
 import { storedPlan } from "./stored-plan";
 import { checkTarget, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
@@ -43,9 +48,11 @@ import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
 export interface ImportPlanJobPorts {
   readonly owners?:
-    | (HoldOwners &
-        Pick<ImportOwners, "custody" | "match" | "peopleFields" | "validate">)
+    | (MatchOwners &
+        Pick<ImportOwners, "custody" | "peopleFields" | "validate">)
     | undefined;
+  readonly sources?: ImportSources;
+  readonly match?: ImportMatch | undefined;
   readonly access?: AccessPorts;
   readonly registry?: ActivationRegistry;
   readonly telemetry?: TelemetryPorts;
@@ -59,6 +66,8 @@ const recordSchema = z.object({
   id: z.guid(),
   revision: z.string().min(1),
 });
+
+const stoppedSchema = z.object({ stopped: outcomeCode });
 
 const matchAnswers = z.array(
   z.discriminatedUnion("match", [
@@ -175,31 +184,40 @@ const valuesOf = ({ effects }: ChunkRow) =>
 
 interface ChunkToGroup {
   readonly source: PlanSource;
+  readonly namespace: KnownSource | undefined;
   readonly rows: readonly ChunkRow[];
 }
 
 async function groupRows(
   owners: PlanOwners,
+  matcher: { readonly match: ImportMatch },
   question: { readonly actingPerson: AccessSubject; readonly importId: string },
-  { source, rows }: ChunkToGroup,
+  { source, namespace, rows }: ChunkToGroup,
   keep: () => Promise<void>,
-): Promise<readonly RecordedRow[]> {
+): Promise<readonly RecordedRow[] | { readonly stopped: OutcomeCode }> {
   if (rows.length === 0) {
     return [];
   }
 
+  const answers = await matcher.match({
+    ...question,
+    source: namespace,
+    people: rows.map((staged) => ({
+      row: staged.row,
+      sourceId: staged.source_id ?? undefined,
+      values: valuesOf(staged),
+    })),
+  });
+
+  const stopped = stoppedSchema.safeParse(answers).data;
+
+  if (stopped !== undefined) {
+    return stopped;
+  }
+
   const matches: ReadonlyMap<number, MatchAnswer> = inOrder(
     rows,
-    matchAnswers.parse(
-      await owners.match({
-        ...question,
-        people: rows.map((staged) => ({
-          row: staged.row,
-          sourceId: staged.source_id ?? undefined,
-          values: valuesOf(staged),
-        })),
-      }),
-    ),
+    matchAnswers.parse(answers),
   );
 
   await keep();
@@ -378,6 +396,8 @@ async function stageFile(
 
 export function createImportPlanJob({
   owners = LIVE_IMPORT_OWNERS,
+  sources = LIVE_IMPORT_SOURCES,
+  match = owners && createImportMatcher({ owners, sources }),
   access,
   registry,
   telemetry,
@@ -475,7 +495,7 @@ export function createImportPlanJob({
       return await runImportsStep(
         facts,
         async () => {
-          if (owners === undefined) {
+          if (owners === undefined || match === undefined) {
             throw new Error("people_import_not_ready");
           }
 
@@ -524,12 +544,27 @@ export function createImportPlanJob({
             return NOTHING_LEFT;
           }
 
+          const named = chunk.rows.some(({ source_id: id }) => id !== null)
+            ? await usable(work, await records.readSources())
+            : { source: undefined };
+
+          if (named === undefined) {
+            return NOTHING_LEFT;
+          }
+
           const grouped = await groupRows(
             owners,
+            { match },
             { actingPerson, importId: work.subject.id },
-            chunk,
+            { ...chunk, namespace: named.source },
             keep,
           );
+
+          if ("stopped" in grouped) {
+            await usable(work, await records.stop(grouped.stopped));
+
+            return NOTHING_LEFT;
+          }
 
           if (
             grouped.length > 0 &&

@@ -6,7 +6,11 @@ import type {
   NameAbove,
 } from "@asym/lib/import/cells";
 
-import type { MatchReason, PersonRefusal } from "./import-owners";
+import type {
+  DuplicateKind,
+  MatchReason,
+  PersonRefusal,
+} from "./import-owners";
 import type { ImportKind, ImportStatus, ProblemCode } from "./import-records";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 
@@ -254,6 +258,13 @@ export const COLUMN_WORDS = {
   notStarted:
     "This check hasn't started yet. You can leave this page, or ask for the check again.",
   finished: "Your rows are checked.",
+  whichSource: "Which system do these IDs come from?",
+  whichSourceNote:
+    "The same ID can belong to different people in different systems.",
+  anotherSource: "Another system",
+  sourceName: "Name of the system",
+  chooseSource: "Choose the system these IDs come from.",
+  nameSource: "Enter the name of the system.",
   changedMeanwhile: "Somebody changed these choices meanwhile.",
   changedMeanwhileNote: "Your choices aren't saved yet.",
   showSaved: "Show the saved choices",
@@ -302,6 +313,25 @@ export const REVIEW_WORDS = {
   back: "Go back",
   changeLater: "You can change each decision until you start the import.",
 } as const;
+
+export const DUPLICATE_WORDS: Readonly<
+  Record<
+    DuplicateKind,
+    { readonly happened: string; readonly nextStep: string }
+  >
+> = {
+  possible_duplicate: {
+    happened: "This may be a person who was already in Asym.",
+    nextStep: "Look at both records",
+  },
+  likely_spouses: {
+    happened: "This person and a person in Asym are likely spouses.",
+    nextStep: "Look at both records",
+  },
+};
+
+export const FILING_WORDS =
+  "The list of possible duplicates isn't finished yet. The people you added stay added.";
 
 export const RESULT_WORDS = {
   progress: "Progress",

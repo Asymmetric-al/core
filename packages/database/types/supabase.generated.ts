@@ -8382,6 +8382,7 @@ export type Database = {
           revision: number;
           row_count: number | null;
           schema_version: number | null;
+          source_namespace_id: string | null;
           status: string;
           tenant_id: string;
           updated_at: string;
@@ -8435,6 +8436,7 @@ export type Database = {
           revision?: number;
           row_count?: number | null;
           schema_version?: number | null;
+          source_namespace_id?: string | null;
           status?: string;
           tenant_id: string;
           updated_at?: string;
@@ -8487,12 +8489,20 @@ export type Database = {
           revision?: number;
           row_count?: number | null;
           schema_version?: number | null;
+          source_namespace_id?: string | null;
           status?: string;
           tenant_id?: string;
           updated_at?: string;
           written_count?: number;
         };
         Relationships: [
+          {
+            foreignKeyName: "imports_migration_imports_source_fkey";
+            columns: ["tenant_id", "environment", "source_namespace_id"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_source_namespaces";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
           {
             foreignKeyName: "imports_migration_imports_tenant_id_fkey";
             columns: ["tenant_id"];
@@ -8706,6 +8716,63 @@ export type Database = {
           },
           {
             foreignKeyName: "imports_migration_plan_revisions_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      imports_migration_row_duplicates: {
+        Row: {
+          duplicate_id: string | null;
+          duplicate_kind: string | null;
+          environment: string;
+          import_id: string;
+          other_record_id: string | null;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          duplicate_id?: string | null;
+          duplicate_kind?: string | null;
+          environment: string;
+          import_id: string;
+          other_record_id?: string | null;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          tenant_id: string;
+        };
+        Update: {
+          duplicate_id?: string | null;
+          duplicate_kind?: string | null;
+          environment?: string;
+          import_id?: string;
+          other_record_id?: string | null;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_row_duplicates_outcome_fkey";
+            columns: ["tenant_id", "environment", "import_id", "row_number"];
+            isOneToOne: true;
+            referencedRelation: "imports_migration_row_outcomes";
+            referencedColumns: [
+              "tenant_id",
+              "environment",
+              "import_id",
+              "row_number",
+            ];
+          },
+          {
+            foreignKeyName: "imports_migration_row_duplicates_tenant_id_fkey";
             columns: ["tenant_id"];
             isOneToOne: false;
             referencedRelation: "tenants";
@@ -21226,6 +21293,10 @@ export type Database = {
         Args: { p_limit: number | null; p_now: string | null };
         Returns: Json;
       };
+      list_imports_source_namespaces: {
+        Args: { p_tenant_id: string };
+        Returns: Json;
+      };
       list_payment_legal_entities: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -23080,6 +23151,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_import_chunk_sources: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+        };
+        Returns: Json;
+      };
+      read_import_duplicates: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_rows: Json | null;
+        };
+        Returns: Json;
+      };
       read_import_job: {
         Args: { p_dispatch_request_id: string | null };
         Returns: Json;
@@ -23119,6 +23206,13 @@ export type Database = {
           p_problem_code: string | null;
           p_reason_code: string | null;
           p_search: string | null;
+        };
+        Returns: Json;
+      };
+      read_import_unfiled_duplicates: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
         };
         Returns: Json;
       };
@@ -23336,6 +23430,7 @@ export type Database = {
           p_import_id: string | null;
           p_operation_id: string | null;
           p_separator: string | null;
+          p_source_namespace_id?: string | null;
           p_tenant_id: string;
           p_text_encoding: string | null;
         };
@@ -23424,6 +23519,14 @@ export type Database = {
           p_evidence_reference: string | null;
           p_gate_id: string | null;
           p_target: string | null;
+        };
+        Returns: Json;
+      };
+      record_import_duplicates: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_duplicates: Json | null;
+          p_fencing_token: number | null;
         };
         Returns: Json;
       };

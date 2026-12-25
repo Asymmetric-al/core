@@ -144,6 +144,12 @@ export async function columnsOf(world: Stage, content: string = FILE) {
   return await toColumns(world, content, 1);
 }
 
+const isSourceId = (column: Json) =>
+  z.looseObject({ field: z.literal("source_id") }).safeParse(column).success;
+
+export const sourceFor = (columns: readonly Json[]) =>
+  columns.some(isSourceId) ? { source: { name: "Another system" } } : {};
+
 export async function confirmWith(
   world: Stage,
   record: Awaited<ReturnType<typeof columnsOf>>,
@@ -152,6 +158,7 @@ export async function confirmWith(
   return await world.commands.confirmColumns(world.caller(), {
     ...target(record),
     columns,
+    ...sourceFor(columns),
   });
 }
 

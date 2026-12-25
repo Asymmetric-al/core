@@ -2,6 +2,7 @@ import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answ
 import { useState } from "react";
 
 import type { GivenRules } from "./import-api";
+import type { SourceAnswer } from "./source-question";
 import type { Prepared } from "./step-props";
 
 export type Mapping = NonNullable<Prepared["mapping"]>;
@@ -12,6 +13,7 @@ export interface ColumnDraft {
   readonly used: ReadonlyMap<number, boolean>;
   readonly rules: ReadonlyMap<number, GivenRules>;
   readonly typed: ReadonlyMap<number, string>;
+  readonly source?: SourceAnswer | undefined;
 }
 
 interface KeptDraft extends ColumnDraft {
@@ -29,9 +31,13 @@ export interface RowDraft {
 const fitOf = ({ fileId, headerRow, separator }: Mapping) =>
   JSON.stringify([fileId, headerRow, separator]);
 
-const savedChoices = ({ confirmed, columns }: Mapping) =>
+const savedChoices = (
+  { confirmed, columns }: Mapping,
+  source: string | null | undefined,
+) =>
   JSON.stringify([
     confirmed,
+    source,
     columns.map(({ column, field, rules }) => [
       column,
       field,
@@ -135,7 +141,7 @@ export function useKeptStep(view: ImportAnswer | undefined) {
   }
 
   const fit = mapping && fitOf(mapping);
-  const saved = mapping && savedChoices(mapping);
+  const saved = mapping && savedChoices(mapping, prepared?.sources?.chosen);
 
   if (
     draft?.partSavedIn === revision &&

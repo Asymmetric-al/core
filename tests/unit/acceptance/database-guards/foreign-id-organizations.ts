@@ -694,6 +694,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       content: importPlan,
       content_sha256: createHash("sha256").update(importPlan).digest("hex"),
     }),
+    "public.imports_migration_row_duplicates": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      row_number: rows.get("public.imports_migration_row_outcomes")?.row_number,
+    }),
     "public.imports_migration_row_outcomes": ({ rows }) => ({
       ...runEvidence,
       import_id: rows.get("public.imports_migration_imports")?.id,

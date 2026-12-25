@@ -4,7 +4,12 @@ import type { ImportPlanRow } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import type { JobAuthority } from "./acting-person";
-import { answered, valueSchema } from "./import-job-records";
+import {
+  answered,
+  readChunkSources,
+  sourcesSchema,
+  valueSchema,
+} from "./import-job-records";
 import type { Anchor, Reply } from "./import-job-records";
 import { FILE_TYPES, mappingSchema } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
@@ -203,6 +208,13 @@ export function openPlanChunk(
       planAnswer(sourceSchema, await readChunk(), tenantId),
 
     readRows: async () => planAnswer(rowsSchema, await readChunk(), tenantId),
+
+    readSources: async () =>
+      planAnswer(
+        sourcesSchema,
+        await readChunkSources(client, anchor),
+        tenantId,
+      ),
 
     open: async (content: string) =>
       planAnswer(

@@ -22,8 +22,10 @@ import {
   datesNotRead,
   decisionMade,
   doubtfulColumn,
+  DUPLICATE_WORDS,
   fieldUse,
   FILE_WORDS,
+  FILING_WORDS,
   GROUP_WORDS,
   idsWithoutZeros,
   IMPORT_WORDS,
@@ -98,7 +100,13 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     RULE_WORDS,
     DATE_FORMAT_WORDS,
   ].flatMap((words) => Object.values(words).map((text) => ({ text }))),
-  ...[PROBLEM_WORDS, REFUSAL_WORDS, REASON_WORDS, CHECK_STOPPED_WORDS]
+  ...[
+    PROBLEM_WORDS,
+    REFUSAL_WORDS,
+    REASON_WORDS,
+    CHECK_STOPPED_WORDS,
+    DUPLICATE_WORDS,
+  ]
     .flatMap((words) => Object.values(words))
     .flatMap(({ happened, nextStep }) => [
       { text: happened },
@@ -151,6 +159,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     sizeLimit(4_000_000),
     rowsFinished(100, 1200),
     KEPT_WORDS,
+    FILING_WORDS,
     CORRECT_FOR_CHOICE,
     choiceNotPossible([]),
     choiceNotPossible(["Email"]),

@@ -35,6 +35,7 @@ import {
   columnsOf,
   FIELD_BY_COLUMN,
   matchedWith,
+  sourceFor,
   READY,
   stagedImport,
 } from "./harness";
@@ -128,6 +129,7 @@ describe("#2559 the routes", () => {
         operationId: randomUUID(),
         expectedRevision: imported.revision,
         columns,
+        ...sourceFor(columns),
       }),
     );
 
@@ -170,6 +172,7 @@ describe("#2559 the routes", () => {
       s.world.work,
       createImportPlanJob({
         owners: s.owners,
+        match: s.match,
         access: s.ports.access,
         registry: REGISTRY,
         telemetry: telemetry.ports,

@@ -252,6 +252,13 @@ function shownImport(
               : null,
             mapping: shownMapping(prepared.mapping, hidden),
             fields: [...prepared.fields],
+            ...(prepared.sources !== undefined && {
+              sources: {
+                fields: [...prepared.sources.fields],
+                known: [...prepared.sources.known],
+                chosen: prepared.sources.chosen ?? null,
+              },
+            }),
             idReport: prepared.idReport.map(({ column, header, problems }) => ({
               column,
               header: shown(header),
@@ -351,7 +358,7 @@ export function createImportHandlers({
       return savedAs(await commands.start(asked, await givenIn(asked.request)));
     },
 
-    async view(asked: ImportRequest): Promise<NextResponse> {
+    async view(asked: ReviewRequest): Promise<NextResponse> {
       const view = await queries.readImport(asked, foundImport(asked.request));
       requireAccepted(view);
 
@@ -525,10 +532,11 @@ export function createImportHandlers({
       requireAccepted(page);
 
       return answerWith({
-        rows: page.rows.map(({ row, happened, nextStep }) => ({
+        rows: page.rows.map(({ row, happened, nextStep, duplicate }) => ({
           row,
           happened,
           nextStep: nextStep ?? null,
+          ...(duplicate !== undefined && { duplicate: { ...duplicate } }),
         })),
         nextAfterRow: page.nextAfterRow ?? null,
         notOpen: page.notOpen === undefined ? null : { ...page.notOpen },

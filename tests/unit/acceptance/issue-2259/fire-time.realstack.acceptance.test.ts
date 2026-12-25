@@ -319,6 +319,15 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
     const calls: readonly [string, (token: number) => JsonObject][] = [
       ["read_import_job", () => ({})],
       ["read_import_chunk", (token) => ({ p_fencing_token: token })],
+      ["read_import_chunk_sources", (token) => ({ p_fencing_token: token })],
+      [
+        "read_import_unfiled_duplicates",
+        (token) => ({ p_fencing_token: token }),
+      ],
+      [
+        "record_import_duplicates",
+        (token) => ({ p_fencing_token: token, p_duplicates: [] }),
+      ],
       [
         "record_import_outcomes",
         (token) => ({ p_fencing_token: token, p_outcomes: [refused(2)] }),
@@ -349,6 +358,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
     const calls: readonly [string, (token: number) => JsonObject][] = [
       ["read_import_plan_job", () => ({})],
       ["read_import_plan_chunk", (token) => ({ p_fencing_token: token })],
+      ["read_import_chunk_sources", (token) => ({ p_fencing_token: token })],
       [
         "open_import_plan",
         (token) => ({ p_fencing_token: token, p_content: "{}" }),

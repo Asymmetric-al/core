@@ -144,6 +144,7 @@ export const importAnswer = z.object({
   outcomes: z.object({ written: count, notWritten: count }),
   confirm: z.string().nullable(),
   notice: z.string().nullable(),
+  filing: z.boolean().optional(),
   prepared: z
     .object({
       file: z.object({ name: z.string().nullable() }).nullable(),
@@ -155,6 +156,13 @@ export const importAnswer = z.object({
           required: z.boolean(),
         }),
       ),
+      sources: z
+        .object({
+          fields: z.array(z.string()),
+          known: z.array(z.object({ id: z.guid(), label: z.string() })),
+          chosen: z.guid().nullable(),
+        })
+        .optional(),
       idReport: z
         .array(
           z.object({
@@ -261,6 +269,7 @@ export const outcomesAnswer = z.object({
       row,
       happened: z.string(),
       nextStep: z.string().nullable(),
+      duplicate: adviceSchema.extend({ path: z.string() }).optional(),
     }),
   ),
   nextAfterRow: row.nullable(),

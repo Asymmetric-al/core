@@ -5,6 +5,10 @@ import type { Locator, Page } from "@playwright/test";
 import { FILE } from "../unit/acceptance/issue-2557/harness";
 import { CARD, FIELDS } from "../unit/acceptance/issue-2559/harness";
 import { fileOf, knownPeople } from "../unit/acceptance/issue-2561/people";
+import {
+  FIELDS as FIELDS_WITH_ID,
+  fileOf as fileWithIds,
+} from "../unit/acceptance/issue-2569/people";
 import { openAs } from "./helpers/data-tools";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { csv, manyPeople, serveImports } from "./helpers/people-import";
@@ -569,6 +573,85 @@ test("hides the values of the file, its name and the name of the import", async 
 
   await check(page);
 });
+
+for (const width of [1280, 320]) {
+  test(`names the system of the IDs and links a possible duplicate with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await page.setViewportSize({ width, height: 800 });
+    const known = knownPeople(imports());
+    imports().offer(FIELDS_WITH_ID);
+    const secret = "D-4711-private";
+    const addresses: string[] = [];
+    page.on("request", (request) => {
+      addresses.push(request.url());
+    });
+
+    const content = fileWithIds(
+      `Fresh2x,Reyes,fresh@example.org,${secret}`,
+      "Mailbox3x,Okoro,mailbox@example.org,",
+    );
+
+    await startImport(page);
+    await giveFile(page, "people.csv", content);
+    await chooseColumns(page);
+    await press(page, button(page, "Check the rows"));
+
+    const name = page.getByRole("textbox", { name: "Name of the system" });
+    await expect(name).toBeFocused();
+    await expect(page.getByText("Enter the name of the system.")).toBeVisible();
+    await checkEachWidth(page, width);
+    await name.fill("SiteStacker");
+    await press(page, button(page, "Check the rows"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+
+    await press(page, page.getByRole("link", { name: /^Needs your decision/ }));
+    await press(
+      page,
+      page.getByRole("button", { name: /^Add as a new person/ }).first(),
+    );
+    await press(
+      page,
+      page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Add as a new person" }),
+    );
+    await expect(groupCount(page, "New")).toHaveText("New2");
+    await press(page, button(page, "Add 2 people"));
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finish();
+    await expect(counted(page, "Added")).toHaveText("2");
+    await press(page, button(page, "Show each row"));
+
+    const link = page.getByRole("link", { name: "Look at both records" });
+    await expect(link).toHaveCount(1);
+    await expect(link).toHaveAttribute("href", /\/duplicates\/[0-9a-f-]+$/);
+    await tabTo(page, link);
+    await checkEachWidth(page, width);
+
+    known.hide("Mailbox3x");
+    await page.reload();
+    await press(page, button(page, "Show each row"));
+    await expect(
+      page
+        .getByRole("list", { name: "Added", exact: true })
+        .getByRole("listitem"),
+    ).toHaveCount(1);
+    await expect(link).toHaveCount(0);
+    await expect(counted(page, "Added")).toHaveText("2");
+    expect(addresses.join(" ")).not.toContain(secret);
+    expect(imports().failures).toEqual([]);
+
+    await startImport(page);
+    await giveFile(page, "people.csv", content);
+    await chooseColumns(page);
+    await expect(
+      page.getByRole("radio", { name: "Sitestacker" }),
+    ).not.toBeChecked();
+    await checkEachWidth(page, width);
+  });
+}
 
 const CELLS = [
   "Contact ID,Name,Birthday,Phone,ZIP,Gets mail,Reference,SSN",

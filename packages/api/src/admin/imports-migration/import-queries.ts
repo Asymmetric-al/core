@@ -32,6 +32,8 @@ import {
   choiceNotPossible,
   columnName,
   CORRECT_FOR_CHOICE,
+  DUPLICATE_WORDS,
+  FILING_WORDS,
   GROUP_WORDS,
   HELD_ROW_WORDS,
   IMPORT_WORDS,
@@ -50,15 +52,18 @@ import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 import {
   isListed,
+  readDuplicateSights,
   readGroupSight,
   reviewPages,
   seesMatch,
 } from "./record-sight";
-import type { Sights } from "./record-sight";
+import type { DuplicateSight, Sights } from "./record-sight";
 import { choicesOf, createReviewRecords } from "./review-records";
 import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
+import { sourceFields, sourceLabel } from "./source-names";
+import { listSourceNamespaces } from "./source-namespaces";
 import { checkTarget, staffSwitchReader } from "./switch-state";
 
 const PAGE_ROWS = 100;
@@ -119,6 +124,12 @@ function noticeOf({ status, stopped }: ImportRecord): string | undefined {
   return status === "importing" ? IMPORT_WORDS.canLeave : undefined;
 }
 
+interface SourcesView {
+  readonly fields: readonly string[];
+  readonly known: readonly { readonly id: string; readonly label: string }[];
+  readonly chosen: string | undefined;
+}
+
 export interface ImportView {
   readonly outcome: "found";
   readonly id: string;
@@ -140,6 +151,7 @@ export interface ImportView {
   readonly outcomes: { readonly written: number; readonly notWritten: number };
   readonly confirm: string | undefined;
   readonly notice: string | undefined;
+  readonly filing: boolean;
   readonly overrides: readonly OverrideView[];
   readonly prepared:
     | {
@@ -150,6 +162,7 @@ export interface ImportView {
           PeopleField,
           "key" | "label" | "required"
         >[];
+        readonly sources?: SourcesView | undefined;
         readonly idReport: readonly IdReportView[];
         readonly country: string | undefined;
       }
@@ -247,6 +260,11 @@ export interface OutcomeView {
     readonly row: number;
     readonly happened: string;
     readonly nextStep?: string;
+    readonly duplicate?: {
+      readonly happened: string;
+      readonly nextStep: string;
+      readonly path: string;
+    };
   }[];
   readonly nextAfterRow: number | undefined;
   readonly notOpen: NotOpen | undefined;
@@ -465,6 +483,78 @@ export function createImportQueries({
     );
   };
 
+  const sourcesFor = async (
+    { subject, client }: ImportCaller,
+    { sourceNamespaceId }: ImportRecord,
+    { columns }: ImportMapping,
+  ): Promise<SourcesView | Refused | undefined> => {
+    const fields =
+      owners === undefined
+        ? []
+        : sourceFields(await owners.peopleFields(subject));
+
+    if (
+      !columns.some(
+        ({ proposed }) => proposed !== null && fields.includes(proposed),
+      )
+    ) {
+      return undefined;
+    }
+
+    const listed = await listSourceNamespaces(client, subject.tenantId);
+
+    return listed.outcome === "refused"
+      ? listed
+      : {
+          fields,
+          known: listed.sources.map(({ id, namespace }) => ({
+            id,
+            label: sourceLabel(namespace),
+          })),
+          chosen: sourceNamespaceId,
+        };
+  };
+
+  const isFiling = async (
+    { subject, assignment }: ReviewCaller,
+    { id, status }: ImportRecord,
+  ): Promise<boolean | Refused> => {
+    if (status !== "done" && status !== "needs_attention") {
+      return false;
+    }
+
+    const found = await createReviewRecords(
+      openReview(assignment),
+      subject.tenantId,
+    ).readDuplicates(id, []);
+
+    return found.outcome === "refused" ? found : found.waiting;
+  };
+
+  const duplicatesOf = async (
+    { subject, assignment }: ReviewCaller,
+    importId: string,
+    listed: readonly { readonly row: ReviewRow }[],
+  ): Promise<ReadonlyMap<number, DuplicateSight> | Refused> => {
+    const rows = listed.flatMap(
+      ({ row: { row, reason_code: reason, outcome_code: refusal } }) =>
+        reason !== null && refusal === null ? [row] : [],
+    );
+
+    if (rows.length === 0) {
+      return new Map();
+    }
+
+    const found = await createReviewRecords(
+      openReview(assignment),
+      subject.tenantId,
+    ).readDuplicates(importId, rows);
+
+    return found.outcome === "refused"
+      ? found
+      : await readDuplicateSights(owners, subject, found.rows);
+  };
+
   const fieldsFor = async (subject: AccessSubject) =>
     (await owners?.peopleFields(subject))?.fields ?? [];
 
@@ -607,9 +697,10 @@ export function createImportQueries({
     },
 
     async readImport(
-      { subject, client }: ImportCaller,
+      caller: ReviewCaller,
       importId: string,
     ): Promise<ImportView | Refused> {
+      const { subject, client } = caller;
       const refused = await refusedFor(subject, "imports.view");
 
       if (refused !== undefined) {
@@ -641,6 +732,21 @@ export function createImportQueries({
         plan.groups.needs_decision === 0 &&
         (await holds(subject, "imports.run"));
 
+      const sources =
+        prepares && mapping !== null && !confirmed
+          ? await sourcesFor(caller, record, mapping)
+          : undefined;
+
+      if (sources !== undefined && "outcome" in sources) {
+        return sources;
+      }
+
+      const filing = await isFiling(caller, record);
+
+      if (filing !== true && filing !== false) {
+        return filing;
+      }
+
       return {
         outcome: "found",
         id: record.id,
@@ -661,13 +767,14 @@ export function createImportQueries({
               })),
         outcomes: { written: record.written, notWritten: record.notWritten },
         confirm: ready ? addPeople(plan.new) : undefined,
-        notice: noticeOf(record),
+        notice: filing ? FILING_WORDS : noticeOf(record),
+        filing,
         overrides:
           mapping === null
             ? []
             : overridesView(mapping, subject.personId, prepares),
         prepared: prepares
-          ? await preparedFor(subject, record, mapping)
+          ? { ...(await preparedFor(subject, record, mapping)), sources }
           : undefined,
       };
     },
@@ -838,16 +945,35 @@ export function createImportQueries({
         return found;
       }
 
+      const listed = found?.listed ?? [];
+
+      const duplicates =
+        outcome === "added"
+          ? await duplicatesOf(caller, importId, listed)
+          : new Map<number, DuplicateSight>();
+
+      if ("outcome" in duplicates) {
+        return duplicates;
+      }
+
       return {
         outcome: "found",
-        rows: (found?.listed ?? []).map(
-          ({ row: { row, outcome_code: code } }) => ({
+        rows: listed.map(({ row: { row, outcome_code: code } }) => {
+          const duplicate = duplicates.get(row);
+
+          return {
             row,
             ...(code === null
               ? { happened: IMPORT_WORDS.added }
               : REFUSAL_WORDS[code]),
-          }),
-        ),
+            ...(duplicate !== undefined && {
+              duplicate: {
+                ...DUPLICATE_WORDS[duplicate.kind],
+                path: duplicate.path,
+              },
+            }),
+          };
+        }),
         nextAfterRow: found?.nextAfterRow,
         notOpen: found?.notOpen,
       };

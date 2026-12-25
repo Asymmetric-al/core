@@ -323,7 +323,7 @@ describe.skipIf(!ADMIN_URL)(
       for (const sql of [
         `update ${TABLE} set mode = 'test'`,
         `delete from ${TABLE}`,
-        `truncate ${TABLE}`,
+        `truncate ${TABLE} cascade`,
       ]) {
         await expect(attempt("postgres", sql), sql).resolves.toBe("23514");
       }
@@ -389,10 +389,12 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(tables).toContain("imports_migration_source_namespaces");
       expect(
-        functions.filter((name) => name.includes("source_namespace")),
+        functions.filter((name) => name.includes("imports_source_namespace")),
       ).toEqual([
+        "public.list_imports_source_namespaces(p_tenant_id uuid)",
         "public.read_imports_source_namespace(p_tenant_id uuid, p_namespace_id uuid)",
         "public.register_imports_source_namespace(p_tenant_id uuid, p_source_system text, p_installation text, p_mode text)",
+        "tenant_guard.list_imports_source_namespaces(p_tenant_id uuid)",
         "tenant_guard.read_imports_source_namespace(p_tenant_id uuid, p_namespace_id uuid)",
         "tenant_guard.register_imports_source_namespace(p_tenant_id uuid, p_source_system text, p_installation text, p_mode text)",
       ]);

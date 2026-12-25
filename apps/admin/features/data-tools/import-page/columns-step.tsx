@@ -21,6 +21,7 @@ import { checkRows, confirmColumns } from "./import-api";
 import type { ColumnChoice } from "./import-api";
 import type { KeptColumns, Mapping } from "./kept-step";
 import { Choice, Notice, SubmitButton } from "./parts";
+import { answerBefore, SourceQuestion, sourceOf } from "./source-question";
 import type { PreparedStepProps } from "./step-props";
 
 const LEFT_OUT = "leave-out";
@@ -44,13 +45,28 @@ export function ColumnsStep({
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const [missing, setMissing] = useState(false);
+  const [unanswered, setUnanswered] = useState(false);
   const [needed, setNeeded] = useState<ReadonlySet<number>>(new Set());
   const { used, rules, typed } = draft;
+  const { sources } = prepared;
+  const answer = sources && (draft.source ?? answerBefore(sources));
 
   const named = mapping.columns.filter(({ empty }) => !empty);
   const matched = named.filter(({ proposed }) => proposed !== null);
   const others = named.filter(({ proposed }) => proposed === null);
   const required = prepared.fields.filter((field) => field.required);
+
+  const asked =
+    sources !== undefined &&
+    answer !== undefined &&
+    matched.some(
+      ({ column, proposed }) =>
+        used.get(column) === true &&
+        proposed !== null &&
+        sources.fields.includes(proposed),
+    )
+      ? { sources, answer }
+      : undefined;
 
   const rulesOf = (column: number) => rules.get(column) ?? {};
 
@@ -121,6 +137,21 @@ export function ColumnsStep({
           return;
         }
 
+        const source = asked && sourceOf(asked.answer);
+
+        if (asked !== undefined && source === undefined) {
+          flushSync(() => {
+            setUnanswered(true);
+          });
+          form.current
+            ?.querySelector<HTMLElement>(
+              `[data-question="source"] ${asked.answer.picked === null ? '[role="radio"]' : "input:not([type=radio])"}`,
+            )
+            ?.focus();
+
+          return;
+        }
+
         const columns = named.map(({ column, proposed }): ColumnChoice =>
           used.get(column) === true
             ? { column, field: proposed, rules: rulesOf(column) }
@@ -128,7 +159,7 @@ export function ColumnsStep({
         );
 
         change({
-          same: `columns/${view.revision}/${JSON.stringify(columns)}`,
+          same: `columns/${view.revision}/${JSON.stringify([columns, source])}`,
           carryOut: async (operationId) => {
             const { importId, revision } = await confirmColumns(
               {
@@ -137,6 +168,7 @@ export function ColumnsStep({
                 expectedRevision: view.revision,
               },
               columns,
+              source,
             );
 
             partSaved(revision);
@@ -254,6 +286,16 @@ export function ColumnsStep({
           )}
         </div>
       ))}
+      {asked === undefined ? null : (
+        <SourceQuestion
+          {...asked}
+          missing={unanswered}
+          onAnswer={(next) => {
+            keep({ ...draft, source: next });
+            setUnanswered(false);
+          }}
+        />
+      )}
       {others.length === 0 ? null : (
         <section
           aria-labelledby={`${id}-others`}

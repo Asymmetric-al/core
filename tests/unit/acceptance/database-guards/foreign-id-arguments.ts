@@ -82,6 +82,7 @@ const NAMED_ROW = new Map<string, string | null>(
     page_doc_id: "public.site_releases:doc_id",
     page_version_id: "public.site_releases:doc_version_id",
     namespace_id: "public.imports_migration_source_namespaces",
+    source_namespace_id: "public.imports_migration_source_namespaces",
     party_id: "public.parties",
     path: "public.site_releases:path",
     personnel_id: "public.missionaries",

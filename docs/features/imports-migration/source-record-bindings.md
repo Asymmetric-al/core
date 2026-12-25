@@ -13,6 +13,8 @@ The code is in `packages/api/src/admin/imports-migration`:
 | `source-namespaces.ts`    | Registers a source namespace and reads one, for a person with `imports.commit` |
 | `source-binding-ports.ts` | The types of the ports below                                                   |
 | `source-bindings.ts`      | Writes a binding, looks a source ID up, and reads where a record came from     |
+| `import-sources.ts`       | Looks up and binds the source IDs of one People import                         |
+| `import-matcher.ts`       | Decides which person a row of a People import matches                          |
 
 ## Source namespace
 
@@ -57,6 +59,47 @@ would then create the record a second time.
 The real adapters must pass `describeOwnerContract` in
 `tests/unit/acceptance/issue-2554/owner-contract.ts`, which the doubles pass
 today.
+
+## How a People import uses a source ID
+
+The Columns step asks which system the IDs come from when a used column holds
+source IDs. A name becomes a `live` namespace with the installation `main`. The
+import keeps the namespace, and another namespace makes an earlier plan out of
+date.
+
+The check looks a source ID up first. One person is a match. An erased source ID
+leaves the row out, and the page does not say why. Several people need a decision.
+A lookup that is refused stops the check. Only a row without a binding is matched
+by its values.
+
+At Confirm, each person the import adds is bound to the source ID of the row, in
+the role `person_1`. The person is found again by the identity of the row, so a
+retry adds nobody twice. A row whose source ID was erased, or bound to somebody
+else after the check, is not added.
+
+### Ports of the owner of possible duplicates
+
+The types are in `import-owners.ts`. `LIVE_IMPORT_OWNERS` is `undefined`.
+
+- **Find people** (`findPeople`, O47). The owner answers for the values of each
+  row: nobody, one person with or without the same first name, several people, or
+  a Shared mailbox. Core compares no names and splits none. For several people the
+  owner must name one record. If a person who is staff, deceased or not visible to
+  the acting person is among them, it must name that one, because the hold rule
+  reads only the named record. For a Shared mailbox it names a record when it
+  knows one, by the same rule.
+- **Record revisions** (`revisionsOf`). The revision of each record, or `null` for
+  a record that no longer exists.
+- **Added person** (`personAdded`). The person an identity added before, if any.
+- **File possible duplicates** (`fileDuplicates`, O95). It gets each person the
+  import added after an uncertain match, with the import's ID. It answers with the
+  possible duplicate, with likely spouses when both share a household, or with
+  nothing to file. The same identity must give the same answer. It never merges.
+- **Duplicate links** (`duplicateLinks`). The page of a filed duplicate inside this
+  app, or `hidden` for a person who may not see it.
+
+Filing runs in the last part of the import, after the people are saved. If it
+fails, the people stay added and the job tries again.
 
 ## Source IDs the first importer saved
 

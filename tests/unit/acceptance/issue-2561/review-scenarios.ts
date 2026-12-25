@@ -337,6 +337,7 @@ export function describeReview(
             { column: 2, field: "last_name" },
             { column: 3, field: id },
           ],
+          { name: "Old donor system" },
         );
 
         expect(
@@ -454,6 +455,7 @@ export function describeReview(
 
         const job = createImportPlanJob({
           owners: s.owners,
+          match: s.match,
           access: s.ports.access,
           registry: REGISTRY,
           telemetry: telemetry.ports,

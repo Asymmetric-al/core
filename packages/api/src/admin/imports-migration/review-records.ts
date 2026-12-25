@@ -1,7 +1,11 @@
 import { z } from "zod";
 
 import type { ImportReview } from "../../identity/tenant-guard";
-import { MATCH_REASONS, PERSON_REFUSALS } from "./import-owners";
+import {
+  DUPLICATE_KINDS,
+  MATCH_REASONS,
+  PERSON_REFUSALS,
+} from "./import-owners";
 import { answered, problemSchema, savedSchema } from "./import-records";
 import type { ProblemCode, RowOutcome, Saved } from "./import-records";
 import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
@@ -70,6 +74,23 @@ const reviewRecordsSchema = z.object({
 export type ReviewRecord = z.output<
   typeof reviewRecordsSchema
 >["records"][number];
+
+const duplicatesSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  waiting: z.boolean(),
+  rows: z.array(
+    z.object({
+      row: z.int().positive(),
+      added_record_id: z.guid(),
+      duplicate_id: z.guid(),
+      duplicate_kind: z.enum(DUPLICATE_KINDS),
+      other_record_id: z.guid(),
+    }),
+  ),
+});
+
+export type FiledDuplicate = z.output<typeof duplicatesSchema>["rows"][number];
 
 const decidedSchema = savedSchema.extend({
   tenant_id: z.guid(),
@@ -151,6 +172,17 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
             p_plan_revision: wanted.planRevision,
             p_group: wanted.group,
             p_outcome: wanted.outcome ?? null,
+          }),
+        ),
+      ),
+
+    readDuplicates: async (importId: string, rows: readonly number[]) =>
+      own(
+        answered(
+          duplicatesSchema,
+          await review.readDuplicates({
+            p_import_id: importId,
+            p_rows: [...rows],
           }),
         ),
       ),

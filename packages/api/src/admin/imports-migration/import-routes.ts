@@ -41,6 +41,7 @@ export const view = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().view({
       subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
       request,
       client: sessionClient,
     }),

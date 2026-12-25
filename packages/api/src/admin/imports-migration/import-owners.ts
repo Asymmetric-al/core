@@ -100,6 +100,21 @@ export type MatchAnswer =
     }
   | { readonly match: "left_out" };
 
+export type PersonToFind = Omit<PersonToMatch, "sourceId">;
+
+export type PersonFound =
+  | { readonly found: "nobody" }
+  | {
+      readonly found: "one_person";
+      readonly firstName: "agrees" | "differs";
+      readonly record: RecordVersion;
+    }
+  | { readonly found: "several_people"; readonly record: RecordVersion }
+  | {
+      readonly found: "shared_mailbox";
+      readonly record?: RecordVersion | undefined;
+    };
+
 export interface PersonToValidate {
   readonly row: number;
   readonly values: readonly PersonValue[];
@@ -149,6 +164,40 @@ export interface RestrictedMatch {
   readonly recordId: Identifier;
 }
 
+export const DUPLICATE_KINDS = [
+  "possible_duplicate",
+  "likely_spouses",
+] as const;
+
+export type DuplicateKind = (typeof DUPLICATE_KINDS)[number];
+
+export interface AddedPerson {
+  readonly identity: string;
+  readonly row: number;
+  readonly personId: string;
+  readonly matchedId: string | undefined;
+  readonly reason: MatchReason;
+}
+
+export interface DuplicateQuestion {
+  readonly actingPerson: AccessSubject;
+  readonly importId: string;
+  readonly people: readonly AddedPerson[];
+}
+
+export type DuplicateAnswer =
+  | {
+      readonly outcome: "filed";
+      readonly duplicateId: string;
+      readonly kind: DuplicateKind;
+      readonly otherId: string;
+    }
+  | { readonly outcome: "nothing_to_file" };
+
+export type DuplicateLink =
+  | { readonly sight: "seen"; readonly path: string }
+  | { readonly sight: "hidden" };
+
 export interface ImportOwners {
   readonly custody: {
     readonly store: (upload: FileUpload) => Promise<{
@@ -164,9 +213,12 @@ export interface ImportOwners {
   readonly ministryCountry?: (
     subject: AccessSubject,
   ) => Promise<string | undefined>;
-  readonly match: (
-    question: PlanQuestion<PersonToMatch>,
-  ) => Promise<readonly MatchAnswer[]>;
+  readonly findPeople: (
+    question: PlanQuestion<PersonToFind>,
+  ) => Promise<readonly PersonFound[]>;
+  readonly revisionsOf: (
+    question: RecordQuestion,
+  ) => Promise<readonly (string | null)[]>;
   readonly validate: (
     question: PlanQuestion<PersonToValidate>,
   ) => Promise<readonly ValidationAnswer[]>;
@@ -184,6 +236,16 @@ export interface ImportOwners {
     matches: readonly RestrictedMatch[],
   ) => Promise<readonly ("already_counted" | "counted")[]>;
   readonly addPerson: (person: ImportedPerson) => Promise<PersonAnswer>;
+  readonly personAdded: (
+    person: Pick<ImportedPerson, "actingPerson" | "identity">,
+  ) => Promise<{ readonly personId: string } | undefined>;
+  readonly fileDuplicates: (
+    question: DuplicateQuestion,
+  ) => Promise<readonly DuplicateAnswer[]>;
+  readonly duplicateLinks: (
+    viewer: AccessSubject,
+    duplicateIds: readonly string[],
+  ) => Promise<readonly DuplicateLink[]>;
 }
 
 export const LIVE_IMPORT_OWNERS: ImportOwners | undefined = undefined;

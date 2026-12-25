@@ -39,6 +39,7 @@ import {
   turnOn,
 } from "../../unit/acceptance/issue-2557/harness";
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
+import { boundSources } from "../../unit/acceptance/issue-2569/people";
 import { setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
 import { TENANTS } from "./tenant-address";
@@ -195,6 +196,7 @@ export async function serveImports(
 
   const job = createPeopleImportJob({
     owners: s.owners,
+    sources: boundSources().sources,
     access: s.ports.access,
     registry: REGISTRY,
   });

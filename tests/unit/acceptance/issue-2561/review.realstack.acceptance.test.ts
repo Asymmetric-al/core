@@ -725,6 +725,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_text_encoding: null,
         p_columns: [],
         p_confirmed: false,
+        p_source_namespace_id: null,
         p_file_id: randomUUID(),
         p_file_name: "people.csv",
         p_file_type: "csv",

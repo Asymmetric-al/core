@@ -257,6 +257,7 @@ export function describeHeldRows(
     ) =>
       createImportPlanJob({
         owners: { ...s.owners, ...changed },
+        match: s.match,
         access: s.ports.access,
         registry: REGISTRY,
         ...(telemetry && { telemetry: telemetry.ports }),
