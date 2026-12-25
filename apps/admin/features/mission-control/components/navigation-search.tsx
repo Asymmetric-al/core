@@ -27,6 +27,7 @@ import {
   ALL_TIME_PERIOD,
   RESTRICTION_CLASS_LABELS,
   fundNetGivingText,
+  fundPeriodText,
   fundsGivingHref,
   pinnedOrganizationFunds,
 } from "./organization-fund-shortcuts";
@@ -215,11 +216,7 @@ function NavigationResultsWithFunds(props: NavigationResultsProps) {
     <NavigationResults
       {...props}
       funds={summary?.funds}
-      fundPeriod={
-        summary?.completeness.complete === false
-          ? "in the most recent gifts"
-          : "all time"
-      }
+      fundPeriod={fundPeriodText(summary?.completeness)}
     />
   );
 }

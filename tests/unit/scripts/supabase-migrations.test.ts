@@ -22,6 +22,8 @@ import { psqlConnection } from "../../../scripts/lib/psql.mjs";
 import {
   EMPTY_TARGET_PROBE,
   HOSTED_ROLE,
+  buildHostedReassignStatement,
+  buildHostedRoleCleanupStatement,
   buildHostedRoleSetupStatement,
   buildHostedRoleUrl,
   nonEmptyTargetProblem,
@@ -1253,6 +1255,53 @@ describe(suite, () => {
 
     expect(bothFailStatus).toBe(7);
     expect(bothFailErrors.join("\n")).toContain("cleanup boom");
+  });
+
+  it("waits until the hosted role's last session has ended before it hands over or removes what that role owns", () => {
+    for (const statement of [
+      buildHostedReassignStatement(HOSTED_ROLE),
+      buildHostedRoleCleanupStatement(HOSTED_ROLE),
+    ]) {
+      const wait = statement.indexOf(
+        `WHILE EXISTS (SELECT 1 FROM pg_stat_activity WHERE usename = '${HOSTED_ROLE}')`,
+      );
+
+      expect(wait).toBeGreaterThan(-1);
+      expect(statement.indexOf("END LOOP;")).toBeGreaterThan(wait);
+      expect(statement.indexOf("REASSIGN OWNED BY")).toBeGreaterThan(
+        statement.indexOf("END LOOP;"),
+      );
+      expect(statement).toContain("RAISE EXCEPTION");
+    }
+  });
+
+  it("hands over what the hosted role owns with that same wait during the replay", () => {
+    const inputs: string[] = [];
+
+    const status = runNosuperuserReplay({
+      databaseUrl: "postgresql://postgres:postgres@127.0.0.1:25432/testdb",
+      hostedDatabaseUrl:
+        "postgresql://supabase_hosted_postgres:gen@127.0.0.1:25432/testdb",
+      hostedPassword: "gen",
+      postCutover: ["20261216010200_n5_2_one_clock.sql"],
+      migrationsRoot: "/fake/migrations",
+      log: () => {},
+      error: () => {},
+      runStatement: ({ input }: { input?: string }) => {
+        if (input) {
+          inputs.push(input);
+        }
+
+        return { status: 0, error: undefined };
+      },
+    });
+
+    expect(status).toBe(0);
+    expect(inputs).toEqual([
+      buildHostedRoleSetupStatement(HOSTED_ROLE, "gen"),
+      buildHostedReassignStatement(HOSTED_ROLE),
+      buildHostedRoleCleanupStatement(HOSTED_ROLE),
+    ]);
   });
 });
 

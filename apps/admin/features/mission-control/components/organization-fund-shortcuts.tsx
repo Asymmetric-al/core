@@ -6,6 +6,7 @@ import { useOrganizationFundsSummary } from "@asym/database/hooks";
 import type { CrmReportPeriod } from "@asym/database/hooks";
 import { ORGANIZATION_FUND_SHORTCUT_LIMIT } from "@asym/database/types";
 import type {
+  AdminCrmReportCompleteness,
   OrganizationFundRestrictionClass,
   OrganizationFundSummary,
 } from "@asym/database/types";
@@ -47,6 +48,11 @@ function giftWord(count: number) {
 function money(cents: number, currencies: readonly string[]) {
   return formatMoney(cents, (currencies[0] ?? "usd").toUpperCase(), "en-US");
 }
+
+type FundCompleteness = Pick<
+  AdminCrmReportCompleteness,
+  "complete" | "withinLimit"
+>;
 
 export const ALL_TIME_PERIOD: CrmReportPeriod = {
   dateFrom: null,
@@ -128,12 +134,36 @@ function FundShortcutCard({ fund }: { fund: OrganizationFundSummary }) {
   );
 }
 
+export function fundPeriodText(completeness: FundCompleteness | undefined) {
+  if (completeness?.complete !== false) {
+    return "all time";
+  }
+
+  return completeness.withinLimit === false
+    ? "in the most recent gifts"
+    : "all time, may be incomplete";
+}
+
+function incompleteText(completeness: FundCompleteness | undefined) {
+  if (completeness?.complete !== false) {
+    return null;
+  }
+
+  if (completeness.withinLimit === undefined) {
+    return " These figures may leave out gifts from this period, so they are incomplete.";
+  }
+
+  return completeness.withinLimit
+    ? " A fund, missionary or donor in this period couldn’t be read, so these figures are incomplete."
+    : " This period has more giving than these figures cover, so they are incomplete.";
+}
+
 export function OrganizationFundShortcutsView({
-  complete = true,
+  completeness,
   funds,
   periodLabel,
 }: {
-  complete?: boolean;
+  completeness?: FundCompleteness;
   funds: readonly OrganizationFundSummary[];
   periodLabel: string;
 }) {
@@ -158,9 +188,7 @@ export function OrganizationFundShortcutsView({
           {pinned.some((fund) => fund.awaitingReview === null)
             ? "Gifts awaiting review are not counted, and their figures couldn’t be loaded."
             : "Gifts awaiting review are not counted yet."}
-          {complete
-            ? null
-            : " This period has more giving than these figures cover, so they are incomplete."}
+          {incompleteText(completeness)}
         </p>
       </div>
       <MetricGrid
@@ -206,7 +234,7 @@ export function OrganizationFundShortcuts({
 
   return summary ? (
     <OrganizationFundShortcutsView
-      complete={summary.completeness.complete}
+      completeness={summary.completeness}
       funds={summary.funds}
       periodLabel={periodLabel}
     />

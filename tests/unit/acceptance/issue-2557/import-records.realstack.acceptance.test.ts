@@ -850,6 +850,12 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
        values ($1, 'preview', $2, 1, 3, 1, 'leave_out', 'shared_mailbox', $3, $3, 'run_staging')`,
       [world.A, id, randomUUID()],
     );
+    await db.query(
+      `insert into public.imports_migration_held_rows
+         (tenant_id, environment, import_id, plan_revision, row_number, record_id, record_revision, state, prepared_by, retention_class)
+       values ($1, 'preview', $2, 1, 3, $3, 'r1', 'held', $3, 'run_staging')`,
+      [world.A, id, randomUUID()],
+    );
 
     for (const table of RECORDS) {
       const { rows } = await db.query(

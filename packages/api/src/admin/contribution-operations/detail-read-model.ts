@@ -16,7 +16,10 @@ import {
   effectiveDesignationAllocations,
 } from "../contribution-shared/effective-values";
 import type { ContributionAdjustmentRecord } from "../contribution-shared/effective-values";
-import { buildSharedContributionRowFields } from "../contribution-shared/row-contract";
+import {
+  buildSharedContributionRowFields,
+  correctedGiftCents,
+} from "../contribution-shared/row-contract";
 import type {
   SharedContributionCorrectionState,
   SharedContributionGiverInput,
@@ -129,6 +132,7 @@ export interface ContributionDetailInput {
   allocations?: DesignationAllocationInput[];
   postedLines?: LineBasedGiftLine[];
   postedCorrectionState?: SharedContributionCorrectionState;
+  postedCorrectionCents?: number;
   /** Fund metadata for designation lines (subtype derivation). */
   allocationFunds?: DesignationFundInput[];
   /** Missionary display names for designation lines. */
@@ -348,19 +352,6 @@ function donorVisibleStatus(
   }
 
   return "Processing" as const;
-}
-
-function refundStatus(input: {
-  amountCents: number;
-  refundedAmountCents: number;
-}) {
-  if (input.refundedAmountCents <= 0) {
-    return "none" as const;
-  }
-
-  return input.refundedAmountCents >= input.amountCents
-    ? ("refunded" as const)
-    : ("partial_refund" as const);
 }
 
 function effectiveValuesRevisionPayload(
@@ -607,9 +598,14 @@ export function buildContributionDetail(
     input.isPostedLineBasedGift ??
     (isLineBasedGift && stagedGift?.status === "posted");
 
+  const refundBasis = {
+    originalAmountCents: donation.amount,
+    correctionCents: input.postedCorrectionCents,
+  };
+
   const shared = buildSharedContributionRowFields({
     designationSet: designations,
-    refundBasis: { originalAmountCents: donation.amount },
+    refundBasis,
     amountNetOfRefunds: Boolean(input.postedLines?.length),
     isPosted: isPostedLineBasedGift,
     donation: {
@@ -731,10 +727,7 @@ export function buildContributionDetail(
       statementStatus: null,
     },
     refund: {
-      status: refundStatus({
-        amountCents: donation.amount,
-        refundedAmountCents: donation.refundAmount,
-      }),
+      status: shared.refundState,
       amount: donation.refundAmount,
       refundedAt: donation.refundedAt,
     },
@@ -798,7 +791,7 @@ export function buildContributionDetail(
       status: donorVisibleStatus(
         effective.paymentStatus,
         donation.refundAmount,
-        donation.amount,
+        correctedGiftCents(refundBasis),
       ),
       historyUpdatedImmediately: true,
       amount: effective.amountCents,

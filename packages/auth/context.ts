@@ -17,6 +17,7 @@ import { connection } from "next/server";
 import { getBearerToken } from "./bearer";
 import { resolveAssignmentCapabilities } from "./capabilities/effective-capabilities";
 import { CapabilityResolutionError } from "./capabilities/errors";
+import { CAPABILITY_REGISTRY } from "./capabilities/registry";
 import { DEMO_PROFILE_ID } from "./constants";
 import {
   assertSupabaseDatasourceAllowedForE2EBypass,
@@ -1023,6 +1024,10 @@ export function contextCapabilities(
 
     throw error;
   }
+}
+
+export function isCapability(name: string): name is Capability {
+  return Object.hasOwn(CAPABILITY_REGISTRY, name);
 }
 
 export function hasContextCapability(

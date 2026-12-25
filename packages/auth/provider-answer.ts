@@ -47,6 +47,19 @@ export function cannotBeAToken(bearerToken: string | null): boolean {
   return bearerToken !== null && !COMPACT_JWS.test(bearerToken);
 }
 
+export function sessionIsGone(cause: unknown): boolean {
+  if (!holdsFields(cause) || !("name" in cause)) {
+    return false;
+  }
+
+  return (
+    cause.name === "AuthSessionMissingError" ||
+    (cause.name === "AuthApiError" &&
+      "code" in cause &&
+      NOT_THERE_CODES.has(cause.code))
+  );
+}
+
 export function providerDidNotAnswer(cause: unknown): boolean {
   const answered = Boolean(cause);
 

@@ -11,9 +11,44 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Counts } from "./counts";
 import { importKey, readOutcomes } from "./import-api";
 import type { RowOutcome } from "./import-api";
-import { RowList } from "./row-list";
+import { RowList, useRowPages } from "./row-list";
 
 const SPOKEN_PARTS = 4;
+
+function OutcomeList({
+  view,
+  outcome,
+  title,
+  count,
+}: {
+  view: ImportAnswer;
+  outcome: RowOutcome;
+  title: string;
+  count: number;
+}) {
+  const pages = useRowPages({
+    queryKey: [...importKey(view.id, view.hidden), "outcomes", outcome, count],
+    read: async (afterRow, signal) =>
+      await readOutcomes(view.id, outcome, afterRow, signal),
+  });
+
+  return (
+    <RowList
+      label={title}
+      pages={pages}
+      rows={pages.data?.pages.flatMap(({ rows }) => rows) ?? []}
+    >
+      {({ happened, nextStep }) => (
+        <p>
+          {happened}
+          {nextStep === null ? null : (
+            <span className="text-muted-foreground"> {nextStep}</span>
+          )}
+        </p>
+      )}
+    </RowList>
+  );
+}
 
 function OutcomeRows({
   view,
@@ -53,28 +88,37 @@ function OutcomeRows({
         </Button>
       </div>
       {open ? (
-        <RowList
-          label={title}
-          queryKey={[
-            ...importKey(view.id, view.hidden),
-            "outcomes",
-            outcome,
-            count,
-          ]}
-          read={async (afterRow, signal) =>
-            await readOutcomes(view.id, outcome, afterRow, signal)
-          }
-        >
-          {({ happened, nextStep }) => (
-            <p>
-              {happened}
-              {nextStep === null ? null : (
-                <span className="text-muted-foreground"> {nextStep}</span>
-              )}
-            </p>
-          )}
-        </RowList>
+        <OutcomeList
+          view={view}
+          outcome={outcome}
+          title={title}
+          count={count}
+        />
       ) : null}
+    </section>
+  );
+}
+
+function OtherRows({ groups }: Pick<ImportAnswer, "groups">) {
+  const id = useId();
+
+  if (groups.length === 0) {
+    return null;
+  }
+
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <h4 id={id} className="font-medium">
+        {RESULT_WORDS.others}
+      </h4>
+      <ul className="flex max-w-md flex-col divide-y text-sm">
+        {groups.map(({ group, label, rows }) => (
+          <li key={group} className="flex justify-between gap-4 py-2">
+            <span className="min-w-0 wrap-anywhere">{label}</span>
+            <span className="tabular-nums">{rows.toLocaleString("en-US")}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -82,7 +126,12 @@ function OutcomeRows({
 export function Results({ view }: { view: ImportAnswer }) {
   const announce = useStatusAnnouncer();
   const { outcomes, plan, status, notice } = view;
-  const rows = plan?.rows ?? 0;
+  const rows = plan?.new ?? 0;
+
+  const others = view.groups.filter(
+    ({ group, rows: count }) => group !== "new" && count > 0,
+  );
+
   const finished = outcomes.written + outcomes.notWritten;
   const progress = rowsFinished(finished, rows);
 
@@ -128,6 +177,7 @@ export function Results({ view }: { view: ImportAnswer }) {
         title={RESULT_WORDS.added}
         count={outcomes.written}
       />
+      <OtherRows groups={others} />
     </div>
   );
 }

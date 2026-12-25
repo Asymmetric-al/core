@@ -5,25 +5,31 @@ import {
   COLUMN_WORDS,
   FILE_WORDS,
   PAGE_WORDS,
+  REVIEW_WORDS,
   STEP_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Stepper } from "@asym/ui/components/primitives/stepper";
 import type { StepperStep } from "@asym/ui/components/primitives/stepper";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
+import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
 import { ColumnsStep } from "./columns-step";
 import { HeaderRow } from "./header-row";
-import { importKey, readImport, refusalOf } from "./import-api";
+import { checkRows, importKey, importScope, refusalOf } from "./import-api";
+import { nextTurn, readInTurn } from "./import-turns";
 import { Notice, Problem, TryAgain } from "./parts";
 import { askAgain, isWithdrawn, pollEvery } from "./polling";
 import { Results } from "./results";
+import { useReviewAddress } from "./review-address";
 import { ReviewStep } from "./review-step";
 import { StatusBadge } from "./status-badge";
+import { useDecisions } from "./use-decisions";
 import { changeProblem, useImportChange } from "./use-import-change";
 
 type Place = "choose" | "row" | "columns" | "review" | "results";
@@ -48,12 +54,17 @@ const HEADINGS: Record<Place, string> = {
   results: STEP_WORDS.review,
 };
 
-function furthestPlace({ confirmed, plan, prepared }: ImportAnswer): Place {
+const checkOf = ({ check, plan, prepared }: ImportAnswer) =>
+  plan === null && prepared?.mapping?.confirmed === true ? check : null;
+
+function furthestPlace(view: ImportAnswer): Place {
+  const { confirmed, plan, prepared } = view;
+
   if (confirmed) {
     return "results";
   }
 
-  if (plan !== null) {
+  if (plan !== null || checkOf(view) !== null) {
     return "review";
   }
 
@@ -104,12 +115,14 @@ function startedSteps({ status }: ImportAnswer): StepperStep[] {
   ];
 }
 
-function reviewStep(plan: ImportAnswer["plan"], reason: string): StepperStep {
-  if (plan === null) {
+function reviewStep(view: ImportAnswer, reason: string): StepperStep {
+  const { plan } = view;
+
+  if (plan === null && checkOf(view) === null) {
     return notYet("review", STEP_WORDS.review, reason);
   }
 
-  return plan.needsFixing === 0
+  return plan === null || plan.needsFixing === 0
     ? toDo("review", STEP_WORDS.review)
     : {
         key: "review",
@@ -119,14 +132,15 @@ function reviewStep(plan: ImportAnswer["plan"], reason: string): StepperStep {
       };
 }
 
-function preparingSteps({ plan, prepared }: ImportAnswer): StepperStep[] {
+function preparingSteps(view: ImportAnswer): StepperStep[] {
+  const { plan, prepared } = view;
   const { file, columns } = STEP_WORDS;
 
   if (prepared === null) {
     return [
       closed("file", file, STEP_WORDS.noPrepare),
       closed("columns", columns, STEP_WORDS.noPrepare),
-      reviewStep(plan, STEP_WORDS.columnsFirst),
+      reviewStep(view, STEP_WORDS.columnsFirst),
     ];
   }
 
@@ -134,14 +148,16 @@ function preparingSteps({ plan, prepared }: ImportAnswer): StepperStep[] {
     return [
       toDo("file", file),
       notYet("columns", columns, STEP_WORDS.rowFirst),
-      reviewStep(plan, STEP_WORDS.rowFirst),
+      reviewStep(view, STEP_WORDS.rowFirst),
     ];
   }
 
   return [
     finished("file", file),
-    plan === null ? toDo("columns", columns) : finished("columns", columns),
-    reviewStep(plan, STEP_WORDS.columnsFirst),
+    plan === null && checkOf(view) === null
+      ? toDo("columns", columns)
+      : finished("columns", columns),
+    reviewStep(view, STEP_WORDS.columnsFirst),
   ];
 }
 
@@ -154,39 +170,48 @@ function placeOfStep(step: string, { prepared }: ImportAnswer): Place {
 }
 
 function Section({
+  heading,
   place,
-  revision,
+  built,
   children,
 }: {
+  heading: RefObject<HTMLHeadingElement | null>;
   place: Place;
-  revision: number | null;
+  built: string;
   children: ReactNode;
 }) {
-  const heading = useRef<HTMLHeadingElement>(null);
+  const hasFocus = useRef(false);
 
-  const shown = useRef<{
-    readonly place: Place;
-    readonly revision: number | null;
-  }>(null);
+  const shown = useRef<{ readonly place: Place; readonly built: string }>(null);
 
   useEffect(() => {
     const before = shown.current;
-    shown.current = { place, revision };
+    shown.current = { place, built };
 
     if (before === null) {
       return;
     }
 
     const rebuilt =
-      before.revision !== revision && document.activeElement === document.body;
+      before.built !== built &&
+      (place !== "review" || hasFocus.current) &&
+      document.activeElement === document.body;
 
     if (before.place !== place || rebuilt) {
       heading.current?.focus();
     }
-  }, [place, revision]);
+  }, [built, heading, place]);
 
   return (
-    <section className="flex flex-col gap-4">
+    <section
+      className="flex flex-col gap-4"
+      onFocusCapture={() => {
+        hasFocus.current = true;
+      }}
+      onBlurCapture={() => {
+        hasFocus.current = false;
+      }}
+    >
       <h3
         ref={heading}
         tabIndex={-1}
@@ -199,12 +224,70 @@ function Section({
   );
 }
 
+function builtFrom(view: ImportAnswer, place: Place): string {
+  if (view.confirmed) {
+    return place;
+  }
+
+  return place === "review"
+    ? `${view.plan?.revision}/${view.hidden}`
+    : `${view.revision}`;
+}
+
+function useNewPlan({ check, plan }: ImportAnswer, onReplaced: () => void) {
+  const announce = useStatusAnnouncer();
+  const running = check?.state === "running";
+  const revision = plan?.revision;
+  const wasRunning = useRef(running);
+
+  const [known, setKnown] = useState({ revision, unasked: false });
+
+  const replaced =
+    revision !== undefined &&
+    known.revision !== undefined &&
+    revision !== known.revision;
+
+  useEffect(() => {
+    if (running || revision === undefined) {
+      wasRunning.current = running;
+
+      return;
+    }
+
+    const ended = wasRunning.current;
+    wasRunning.current = false;
+
+    if (ended || replaced) {
+      announce("");
+      announce(ended ? COLUMN_WORDS.finished : REVIEW_WORDS.checkedAgain);
+    }
+
+    if (replaced) {
+      onReplaced();
+    }
+
+    if (known.revision !== revision) {
+      setKnown({ revision, unasked: replaced && !ended });
+    }
+  }, [announce, known.revision, onReplaced, replaced, revision, running]);
+
+  return { replaced, checkedAgain: known.unasked };
+}
+
 function OpenImport({
   view,
+  counted,
+  hold,
   refresh,
+  countAgain,
+  readImportAgain,
 }: {
   view: ImportAnswer;
+  counted: boolean;
+  hold: () => void;
   refresh: () => Promise<void>;
+  countAgain: () => Promise<void>;
+  readImportAgain: () => Promise<object>;
 }) {
   const [picked, setPicked] = useState<{
     readonly place: Place;
@@ -216,6 +299,11 @@ function OpenImport({
     onOutOfDate: refresh,
   });
 
+  const heading = useRef<HTMLHeadingElement>(null);
+  const address = useReviewAddress();
+  const { replaced, checkedAgain } = useNewPlan(view, address.clear);
+  const decisions = useDecisions({ view, hold, refresh, countAgain });
+
   const furthest = furthestPlace(view);
 
   const place =
@@ -225,11 +313,12 @@ function OpenImport({
 
   const pick = (next: Place) => {
     change.reset();
+    decisions.leave();
     setPicked({ place: next, revision: view.revision });
   };
 
   const { prepared, plan } = view;
-  const code = refusalOf(change.error)?.code;
+  const outOfDate = refusalOf(change.error)?.code === "check_out_of_date";
 
   const step = {
     view,
@@ -241,6 +330,23 @@ function OpenImport({
     pick("choose");
   };
 
+  const checkAgain = () => {
+    if (!step.busy) {
+      heading.current?.focus();
+      step.change({
+        same: `check/${view.revision}`,
+        carryOut: async (operationId) =>
+          await checkRows({
+            importId: view.id,
+            operationId: operationId(0),
+            expectedRevision: view.revision,
+          }),
+      });
+    }
+  };
+
+  const check = checkOf(view);
+
   return (
     <>
       <Stepper
@@ -251,7 +357,7 @@ function OpenImport({
           pick(placeOfStep(key, view));
         }}
       />
-      <Section place={place} revision={view.confirmed ? null : view.revision}>
+      <Section heading={heading} place={place} built={builtFrom(view, place)}>
         {place === "choose" && prepared !== null ? (
           <ChooseFile key={view.revision} {...step} />
         ) : null}
@@ -263,14 +369,6 @@ function OpenImport({
             onReplace={replace}
           />
         ) : null}
-        {place === "columns" && view.check?.state === "running" ? (
-          <p role="status">{COLUMN_WORDS.inBackground}</p>
-        ) : null}
-        {place === "columns" && view.check?.state === "stopped" ? (
-          <p role="status">
-            {view.check.happened} {view.check.nextStep}
-          </p>
-        ) : null}
         {place === "columns" && prepared?.mapping ? (
           <ColumnsStep
             key={view.revision}
@@ -279,15 +377,39 @@ function OpenImport({
             mapping={prepared.mapping}
           />
         ) : null}
-        {place === "review" ? (
+        {place === "review" && check !== null ? (
+          <CheckStatus
+            check={check}
+            busy={step.busy}
+            onCheck={checkAgain}
+            onReplace={replace}
+          />
+        ) : null}
+        {place === "review" && plan !== null ? (
           <ReviewStep
+            key={plan.revision}
             {...step}
-            outOfDate={code === "check_out_of_date"}
+            plan={plan}
+            address={address}
+            replaced={replaced}
+            checkedAgain={checkedAgain}
+            counted={counted}
+            decisions={decisions}
+            refresh={refresh}
+            readImportAgain={readImportAgain}
+            outOfDate={outOfDate}
+            onCheck={checkAgain}
             onReplace={replace}
           />
         ) : null}
         {place === "results" && plan !== null ? <Results view={view} /> : null}
-        <Problem error={change.error} otherwise={changeProblem(change.error)} />
+        <Problem
+          error={change.error}
+          otherwise={changeProblem(change.error)}
+          nextStep={
+            outOfDate && prepared === null ? REVIEW_WORDS.askToCheck : undefined
+          }
+        />
       </Section>
     </>
   );
@@ -301,13 +423,14 @@ export function ImportSteps({
   hidden: boolean;
 }) {
   const client = useQueryClient();
+  const [needed, setNeeded] = useState(0);
 
   const found = useQuery({
     queryKey: importKey(importId, hidden),
-    queryFn: async ({ signal }) => await readImport(importId, signal),
+    queryFn: async ({ signal }) => await readInTurn(importId, signal),
     retry: askAgain,
     gcTime: 0,
-    refetchInterval: ({ state }) => pollEvery(state.data, state.error),
+    refetchInterval: ({ state }) => pollEvery(state.data?.view, state.error),
   });
 
   if (found.isPending) {
@@ -326,7 +449,11 @@ export function ImportSteps({
     );
   }
 
-  const view = found.data;
+  const { turn, view } = found.data;
+
+  const refresh = async () => {
+    await client.invalidateQueries({ queryKey: importScope(importId) });
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -347,11 +474,16 @@ export function ImportSteps({
       ) : (
         <OpenImport
           view={view}
-          refresh={async () => {
-            await client.invalidateQueries({
-              queryKey: importKey(importId, hidden),
-            });
+          counted={turn >= needed}
+          hold={() => {
+            setNeeded(Number.POSITIVE_INFINITY);
           }}
+          refresh={refresh}
+          countAgain={async () => {
+            setNeeded(nextTurn());
+            await refresh();
+          }}
+          readImportAgain={found.refetch}
         />
       )}
     </div>
