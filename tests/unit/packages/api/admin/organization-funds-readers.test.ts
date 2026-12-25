@@ -521,6 +521,32 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     expect(response.status).toBe(400);
   });
 
+  it("FR-147: says there are too many gifts right now, and never asks for a period this read doesn't have, when the statement runs out of time", async () => {
+    const sessionClient = createFakeSupabaseClient(async () =>
+      Response.json(
+        {
+          code: "57014",
+          message: "canceling statement due to statement timeout",
+          details: null,
+          hint: null,
+        },
+        { status: 400 },
+      ),
+    );
+
+    await expect(
+      buildOrganizationFundGifts({
+        sessionClient,
+        tenantId: TENANT,
+        fundId: null,
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      message:
+        "There are too many gifts to add up right now. Try again in a few minutes.",
+    });
+  });
+
   const importedOrgGift = () => ({
     ...givingTables(),
     posted_gifts: POSTED_GIFTS.map((gift) =>

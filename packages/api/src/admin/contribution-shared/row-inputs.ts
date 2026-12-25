@@ -336,6 +336,7 @@ export interface SharedContributionRowInputs extends SharedContributionEffective
   fundNamesById: Map<string, string | null>;
   missionaryLabelsById: Map<string, string | null>;
   postedDonationIds: Set<string>;
+  correctionCentsByDonationId: Map<string, number>;
 }
 
 export function lineBasedDonationIds(
@@ -433,6 +434,12 @@ export function assembleSharedContributionRowInputs(input: {
       input.donations.flatMap(({ id }) =>
         input.postedRowsByDonationId.has(id) ? [id] : [],
       ),
+    ),
+    correctionCentsByDonationId: new Map(
+      [...input.postedRowsByDonationId].map(([id, row]) => [
+        id,
+        row.correctionCents,
+      ]),
     ),
   };
 }

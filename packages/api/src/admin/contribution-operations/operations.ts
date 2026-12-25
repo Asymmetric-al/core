@@ -707,6 +707,7 @@ async function loadContributionOperationDetail(
 
   let postedLines: LineBasedGiftLine[] | undefined;
   let postedCorrectionState: SharedContributionCorrectionState | undefined;
+  let postedCorrectionCents: number | undefined;
 
   if (isPostedLineBasedGift) {
     const postedClient = input.sessionClient ?? input.postedClient;
@@ -726,6 +727,7 @@ async function loadContributionOperationDetail(
 
       postedLines = postedRow.lines;
       postedCorrectionState = postedRow.correctionState;
+      postedCorrectionCents = postedRow.correctionCents;
     } else if (input.supabaseAdmin) {
       postedLines =
         (
@@ -815,6 +817,7 @@ async function loadContributionOperationDetail(
   return buildContributionDetail({
     postedLines,
     postedCorrectionState,
+    postedCorrectionCents,
     donation,
     giver,
     donor:

@@ -17,6 +17,7 @@ import type {
   SharedContributionCorrectionInput,
   SharedContributionDonationInput,
   SharedContributionDonorInput,
+  SharedContributionRefundBasis,
 } from "../../contribution-shared/row-contract";
 
 import type { CrmPersonPostedGift } from "./person-record";
@@ -51,9 +52,7 @@ export interface BuildCrmGiftHistoryRowInput {
    * `donation.amount` (like the CRM detail service) MUST provide this;
    * when omitted, the donation amount input is used as-is.
    */
-  refundBasis?: {
-    originalAmountCents: number;
-  };
+  refundBasis?: SharedContributionRefundBasis;
   /** Viewer capabilities filter which operations surface inline (#270). */
   viewerCapabilities?: string[];
   approvalPolicy?: CorrectionApprovalPolicy | null;
