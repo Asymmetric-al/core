@@ -2176,6 +2176,82 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
       }));
   });
 
+  describe("a change without an answer", () => {
+    it("says that a shortened pause is being confirmed until the provider answers", () =>
+      inTx(db, async () => {
+        const { gift } = await pausedGift(db);
+        const resumesOn = dayFrom(5);
+        const op = await pauseOp(db, gift, { resumesOn });
+
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "paused", confirming: true, resumes_on: resumesOn },
+          next_date: gift.next,
+        });
+        await expect(staffView(db, gift)).resolves.toMatchObject({
+          pause: { state: "paused", confirming: true },
+        });
+
+        await answerHold(db, gift, op, null);
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "paused", confirming: false, resumes_on: resumesOn },
+          next_date: gift.next,
+        });
+      }));
+
+    it("keeps showing the pause while Core ends it early by itself", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 2);
+
+        const op = await pauseOp(db, gift, { resumesOn: dayFrom(9) });
+        await answerHold(db, gift, op, HELD);
+        await daysPass(db, gift, 3);
+        await voided(db, gift, dayFrom(-1));
+        await look(db, op);
+
+        await expect(
+          operation(db, await lastOp(db, gift, "resume_collection")),
+        ).resolves.toMatchObject({ status: "queued" });
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "paused", confirming: false },
+        });
+      }));
+
+    it("calls a skip uncertain while the pause set over it has no answer", () =>
+      inTx(db, async () => {
+        const gift = await giftDueIn(db, 10);
+        await answerSkip(db, gift, await skipOp(db, gift));
+        await expect(missionaryView(db, gift)).resolves.toMatchObject({
+          skipped_next: gift.next,
+        });
+
+        const op = await pauseOp(db, gift);
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "requested" },
+          skip: { state: "confirmed" },
+        });
+
+        await answerHold(db, gift, op, LOST);
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "uncertain" },
+          skip: { date: gift.next, state: "uncertain" },
+          next_date: null,
+        });
+        await expect(staffView(db, gift)).resolves.toMatchObject({
+          skip: { state: "uncertain" },
+        });
+        await expect(missionaryView(db, gift)).resolves.toMatchObject({
+          skipped_next: null,
+          next_date: null,
+        });
+
+        await subscriptionEvent(db, gift, seen(HELD));
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "paused" },
+          skip: null,
+        });
+      }));
+  });
+
   describe("the records", () => {
     it("cannot be changed, removed or read outside the guard", () =>
       inTx(db, async () => {

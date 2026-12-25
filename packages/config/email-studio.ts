@@ -111,7 +111,7 @@ export function getUnlayerAccountConfig(): UnlayerAccountConfig {
   };
 }
 
-export function getEmailStudioBrandConfig(): EmailStudioBrandConfig {
+function getEmailStudioBrandConfig(): EmailStudioBrandConfig {
   return {
     companyName: clientEnv.NEXT_PUBLIC_BRAND_NAME || "GiveHope",
     logoUrl: clientEnv.NEXT_PUBLIC_BRAND_LOGO_URL,
@@ -150,7 +150,7 @@ export const DEFAULT_MERGE_TAGS: UnlayerMergeTags = toLegacyUnlayerMergeTags(
   DEFAULT_MERGE_TAG_REGISTRY,
 );
 
-export function getEmailStudioBuilderConfig(): EmailStudioBuilderConfig {
+function getEmailStudioBuilderConfig(): EmailStudioBuilderConfig {
   // Email Studio uses React Email exclusively. Unlayer is retained only for
   // PDF Studio and for reading legacy templates already stored as "unlayer";
   // it is never offered as an Email Studio editing surface.
