@@ -767,16 +767,21 @@ opens no case.
 A support message has its own row, written by
 `private.record_support_communication` in the transaction that stores the
 message. It names the conversation and the message and holds no content. A mail
-that came in is `inbound`, a private note is `internal`, and a draft has no row.
+that came in is `inbound`, a note is `internal`, and a draft has no row.
 A reply that staff record in the Support Hub is `not_sent`, although the message
 itself still says `queued`, because no mail goes out.
 
 A support reply that is mailed must have exactly one row, and the delivery record
 owns it, because only that row receives the delivery facts. The message trigger
 therefore skips a message with `outbound_send_log_id`. No code sets that column
-yet. The code that will (#1743) must open the delivery record first and store the
-message with its ID in the same transaction, and it needs a mail purpose of its
-own.
+yet. The code that will (#1743) must follow two rules:
+
+- It opens the delivery record first and stores the message with its ID in the
+  same transaction. Linking the record to a stored message afterwards leaves two
+  rows, and the message's own row stays `not_sent`.
+- `private.record_mail_communication` must know the new purpose and accept the
+  support conversation as recipient. For a recipient it can't place, it writes no
+  row and raises no error, so the reply would have none.
 
 A new mail purpose must be added to `private.record_mail_communication`; until
 then, opening its record fails. Business code cannot import the provider's send

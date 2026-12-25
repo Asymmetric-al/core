@@ -6,12 +6,13 @@
 --   message                          direction  status    actor
 --   a mail that came in              inbound    recorded  recipient
 --   a reply that staff recorded      outbound   not_sent  staff
---   a private note                   internal   recorded  staff
+--   a note                           internal   recorded  staff
 --   a message of type system         internal   recorded  system
 --
--- is_private is read before direction, because a note is stored as outbound.
--- A draft leaves no line. No function turns a draft into a reply: sending
--- stores a new message.
+-- Only a message of type email that is not private keeps its own direction. A
+-- note is stored as outbound, and its type alone makes it internal, also when
+-- is_private was forgotten. A draft leaves no line. No function turns a draft
+-- into a reply: sending stores a new message.
 --
 -- The message row says queued for a recorded reply, but nothing goes out
 -- (20270311190000). The history says not_sent, and that line never becomes
@@ -19,17 +20,22 @@
 --
 -- One line for a reply that is really mailed. A message with
 -- outbound_send_log_id gets no line here: its mail record writes it, because
--- only that line receives the delivery facts. Nothing sets the column yet. The
--- function that will (#1743) must open the mail record first and store the
--- message with its ID in the same transaction, and
--- private.record_mail_communication must know the purpose of that mail.
+-- only that line receives the delivery facts. Nothing sets the column yet. For
+-- the function that will (#1743):
+--   1. It opens the mail record first and stores the message with its ID in the
+--      same transaction. A message linked to its mail record afterwards has two
+--      lines, and the one written here stays not_sent.
+--   2. private.record_mail_communication must know the purpose of that mail and
+--      accept the support conversation as recipient. For a recipient it cannot
+--      place it writes no line and raises no error, so the reply would have none.
 --
 -- The line names the conversation and the message. Staff are named by login,
 -- through the agent of the same organization. An agent without a login is
 -- recorded as system. No subject, address, name, text or file name is held,
 -- and nobody is matched to a donor by address.
 --
--- Older messages get no line. #563 owns them. An update never writes one.
+-- Older messages get no line. #559 asks #563 to add them, with the same key and
+-- the same mapping. An update never writes one.
 --
 -- From now on a message, its conversation and the login of its author cannot be
 -- deleted while the line exists. No product code deletes one.
@@ -61,7 +67,7 @@ RETURNS trigger LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET s
 AS $$
 DECLARE
   v_direction text := CASE
-    WHEN NEW.is_private OR NEW.type = 'system' THEN 'internal'
+    WHEN NEW.is_private OR NEW.type <> 'email' THEN 'internal'
     ELSE NEW.direction
   END;
   v_login uuid;

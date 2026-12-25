@@ -505,6 +505,8 @@ describe.skipIf(!ADMIN_URL)(
     it.each([
       ["outbound", "email", true, "internal", "recorded", "staff"],
       ["inbound", "note", true, "internal", "recorded", "staff"],
+      ["outbound", "note", false, "internal", "recorded", "staff"],
+      ["inbound", "note", false, "internal", "recorded", "staff"],
       ["outbound", "email", false, "outbound", "not_sent", "staff"],
       ["inbound", "email", false, "inbound", "recorded", "recipient"],
       ["outbound", "system", false, "internal", "recorded", "system"],
@@ -533,7 +535,15 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it.each(["queued", "stored", "sending", "sent", "delivered", "failed"])(
+    it.each([
+      "queued",
+      "stored",
+      "sending",
+      "sent",
+      "delivered",
+      "bounced",
+      "failed",
+    ])(
       "says not sent for a reply stored as %s without a mail record",
       async (state) => {
         const message = await store(a, { delivery_state: state });
