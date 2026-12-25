@@ -239,7 +239,7 @@ function DetailField({
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd
         className={cn(
-          "text-sm text-foreground",
+          "text-sm wrap-anywhere text-foreground",
           mono && "font-mono text-xs break-all",
         )}
       >
@@ -648,14 +648,14 @@ function ContributionDonorSummary({
           </AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-col">
-          <h3 className="truncate text-base font-semibold text-foreground">
+          <h3 className="text-base font-semibold wrap-anywhere text-foreground">
             {giverWithheld ? "Anonymous donor" : resolvedDonorDisplayName}
           </h3>
           {contributionAskedForAnonymity(contribution) ? (
             <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
           ) : null}
           {!giverWithheld && donorEmail && (
-            <p className="truncate text-sm text-muted-foreground">
+            <p className="text-sm wrap-anywhere text-muted-foreground">
               {donorEmail}
             </p>
           )}
@@ -881,7 +881,7 @@ function ContributionDesignationsSection({
             const lineSummary = (
               <>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-medium text-foreground">
+                  <span className="text-sm font-medium wrap-anywhere text-foreground">
                     {designationLineLabel(line)}
                   </span>
                   {lineType ? (
@@ -1804,7 +1804,7 @@ export function ContributionDetailSheet({
 
         {deductibilityIntakeId && (
           <GiftDeductibilityPanel
-            key={deductibilityIntakeId}
+            key={`received:${deductibilityIntakeId}`}
             donationId={deductibilityIntakeId}
           />
         )}

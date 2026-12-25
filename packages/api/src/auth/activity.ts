@@ -1,6 +1,6 @@
 import { getBearerToken } from "@asym/auth/bearer";
 import { readBearerStaffSession } from "@asym/auth/staff-bearer-session";
-import { readStaffSession } from "@asym/auth/staff-session";
+import { endedByTimeLimit, readStaffSession } from "@asym/auth/staff-session";
 import {
   isSessionCookieName,
   preReleaseSessionPolicy,
@@ -13,7 +13,8 @@ import { cookies } from "next/headers";
 import { refuseUnlessCoreName } from "./core-name-only";
 import { noStoreJson } from "./sign-in-answers";
 
-const SIGNED_OUT = { code: "SESSION_EXPIRED", error: "Sign in again." };
+const signedOut = () =>
+  noStoreJson({ code: "SESSION_EXPIRED", error: "Sign in again." }, 401);
 
 function carriesNoSessionCookie(request: Request): boolean {
   const cookie = request.headers.get("cookie");
@@ -48,8 +49,8 @@ export async function readStaffSessionOf(request: Request) {
     : await readStaffSession(await createClient(null), null, false);
 }
 
-export async function answerEndedStaffSession(request: Request) {
-  const response = noStoreJson(SIGNED_OUT, 401);
+export async function answerReachedTimeLimit(request: Request) {
+  const response = signedOut();
   const policy = sessionCookiePolicyForRequest(request);
 
   if (getBearerToken(request) || !policy) {
@@ -78,7 +79,7 @@ async function answerDeadlines(request: Request) {
 
   try {
     if (!getBearerToken(request) && carriesNoSessionCookie(request)) {
-      return noStoreJson(SIGNED_OUT, 401);
+      return signedOut();
     }
 
     const state = await readStaffSessionOf(request);
@@ -96,7 +97,9 @@ async function answerDeadlines(request: Request) {
       return noStoreJson({ code: "SESSION_UNAVAILABLE" }, 503);
     }
 
-    return await answerEndedStaffSession(request);
+    return endedByTimeLimit(state)
+      ? await answerReachedTimeLimit(request)
+      : signedOut();
   } catch {
     return noStoreJson({ code: "SESSION_UNAVAILABLE" }, 503);
   }

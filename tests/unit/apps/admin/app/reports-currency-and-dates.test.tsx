@@ -7,6 +7,7 @@ import { FundsGrid } from "../../../../../apps/admin/app/(app)/reports/funds-gri
 import { ReportsPageView } from "../../../../../apps/admin/app/(app)/reports/page-client";
 import {
   buildGivingSummaryText,
+  describeChartCoverage,
   deriveFundRows,
   deriveGivingByFund,
   deriveReportKpis,
@@ -303,6 +304,56 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
     ).toBeGreaterThan(0);
   });
 
+  it.each(["jpy", "unknown"])(
+    "keeps donor counts and coverage without ranking EUR and %s funds by net giving",
+    (currency) => {
+      const rows = Array.from({ length: 9 }, (_, index) => ({
+        id: `fund-${index}`,
+        label: `Fund ${index + 1}`,
+        amountCents: 1000,
+        giftCount: 1,
+        donorCount: 1,
+        lastGiftAt: null,
+        status: null,
+        metadata: { currencies: [index === 0 ? currency : "eur"] },
+      }));
+
+      const report = makeReport("funds", rows, {
+        amountCents: 9000,
+        giftCount: 9,
+        donorCount: 9,
+        rowCount: 9,
+      });
+
+      report.filters.dateFrom = "2026-01-01";
+
+      const view = render(
+        <ReportsPageView isError={false} isLoading={false} report={report} />,
+      );
+
+      const giving = view.getByRole("region", { name: "Giving by fund" });
+      expect(within(giving).queryByRole("figure")).toBeNull();
+      expect(giving.textContent).toContain("Period: Since Jan 1, 2026");
+      expect(giving.textContent).not.toContain("largest first");
+
+      const donors = view.getByRole("region", { name: "Donors by fund" });
+      expect(donors.textContent).not.toMatch(/same order|highest|top 8/i);
+      expect(
+        within(donors).getByText(
+          /Different donors giving to each fund.*Since Jan 1, 2026/,
+        ),
+      ).toBeTruthy();
+
+      const figure = within(donors).getByRole("figure", {
+        description:
+          /Distinct donors per fund, not an additive total.*Since Jan 1, 2026.*8 of 9 funds/,
+      });
+
+      expect(figure.textContent).toContain("Fund 8: 1 donor");
+      expect(figure.textContent).not.toContain("Fund 9:");
+    },
+  );
+
   it("formats ReportsCharts figure summaries with the supplied non-USD currency", () => {
     const view = render(
       <ReportsCharts
@@ -368,5 +419,74 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
     expect(rows[0]?.textContent).toContain("February Fund");
     expect(rows[1]?.textContent).toContain("Backdated Fund");
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("describes chart coverage accurately across single-currency, mixed-currency, truncated, and small reports", () => {
+    const makeRows = (currencies: string[], count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `fund-${index}`,
+        label: `Fund ${index + 1}`,
+        amountCents: 1000,
+        giftCount: 1,
+        donorCount: 1,
+        lastGiftAt: null,
+        status: null,
+        metadata: { currencies },
+      }));
+
+    const singleComplete = makeReport("funds", makeRows(["usd"], 9), {
+      amountCents: 9000,
+      giftCount: 9,
+      donorCount: 9,
+      rowCount: 1250,
+    });
+
+    const singleTruncated = { ...singleComplete, rowsTruncated: true };
+
+    const mixedComplete = makeReport("funds", makeRows(["eur", "usd"], 9), {
+      amountCents: 9000,
+      giftCount: 9,
+      donorCount: 9,
+      rowCount: 1250,
+    });
+
+    const mixedTruncated = { ...mixedComplete, rowsTruncated: true };
+
+    const oneFund = makeReport("funds", makeRows(["usd"], 1), {
+      amountCents: 1000,
+      giftCount: 1,
+      donorCount: 1,
+      rowCount: 1,
+    });
+
+    const fiveFunds = makeReport("funds", makeRows(["usd"], 5), {
+      amountCents: 5000,
+      giftCount: 5,
+      donorCount: 5,
+      rowCount: 5,
+    });
+
+    const zeroFunds = makeReport("funds", [], {
+      amountCents: 0,
+      giftCount: 0,
+      donorCount: 0,
+      rowCount: 0,
+    });
+
+    expect(describeChartCoverage(singleComplete)).toBe(
+      "Top 8 of 1,250 funds by net giving; every fund is listed below.",
+    );
+    expect(describeChartCoverage(singleTruncated)).toBe(
+      "Top 8 of 1,250 funds by net giving.",
+    );
+    expect(describeChartCoverage(mixedComplete)).toBe(
+      "Showing 8 of 1,250 funds. Every fund is listed below.",
+    );
+    expect(describeChartCoverage(mixedTruncated)).toBe(
+      "Showing 8 of 1,250 funds.",
+    );
+    expect(describeChartCoverage(oneFund)).toBe("The one fund with giving.");
+    expect(describeChartCoverage(fiveFunds)).toBe("All 5 funds.");
+    expect(describeChartCoverage(zeroFunds)).toBe("All 0 funds.");
   });
 });
