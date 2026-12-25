@@ -174,7 +174,6 @@ describe("CRM notes workspace", () => {
   beforeEach(() => {
     pending = Promise.withResolvers<Response>();
     vi.stubGlobal("fetch", transport);
-    vi.spyOn(toast, "dismiss");
     seed(notesState());
     vi.stubGlobal(
       "matchMedia",
@@ -447,15 +446,47 @@ describe("CRM notes workspace", () => {
     expect(header.contains(body) || footer.contains(body)).toBe(false);
   });
 
-  it("clears a lingering save toast when a note opens, so it never covers the note", async () => {
-    seed(notesState({ notes: [makeNote(0, { title: "Year-end call plan" })] }));
-    render(<NotesPage />, { wrapper: QueryProvider });
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Year-end call plan/ }),
-    );
-    await screen.findByRole("dialog", { name: "Year-end call plan" });
-    expect(toast.dismiss).toHaveBeenCalledWith();
-  });
+  it.each([
+    {
+      outcome: "saved",
+      answer: () => Response.json({ note: makeNote(50) }),
+      message: "CRM note saved",
+    },
+    {
+      outcome: "refused",
+      answer: () => Response.json({ error: "Not now" }, { status: 422 }),
+      message: "CRM note was not saved",
+    },
+  ])(
+    "clears only the note's own $outcome message when a note opens, so it never covers the note",
+    async ({ answer, message }) => {
+      seed(
+        notesState({ notes: [makeNote(0, { title: "Year-end call plan" })] }),
+      );
+      pending.resolve(response.clone());
+      transport.mockImplementationOnce(async () => answer());
+      toast.warning("Refund gift needs checking", { duration: Infinity });
+      render(<NotesPage />, { wrapper: QueryProvider });
+
+      const shown = () =>
+        toast.getToasts().map((item) => "title" in item && item.title);
+
+      fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+        target: { value: "Gala follow-up" },
+      });
+      fireEvent.change(screen.getByRole("textbox", { name: "Body" }), {
+        target: { value: "Thank the table hosts." },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+      await waitFor(() => expect(shown()).toContain(message));
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Year-end call plan/ }),
+      );
+      await screen.findByRole("dialog", { name: "Year-end call plan" });
+      expect(shown()).toEqual(["Refund gift needs checking"]);
+    },
+  );
 
   it("links notes on CRM records back to the record drawer", () => {
     seed(
@@ -552,11 +583,28 @@ describe("CRM notes workspace", () => {
     const hint = document.querySelector(`[id="${hintId}"]`);
 
     expect(hint?.textContent).toBe("Add a title and note to save.");
+    expect(composer.textContent).not.toContain("Saved to your organization");
+
+    fireEvent.change(body, { target: { value: "   " } });
+    fireEvent.change(title, { target: { value: "Gala follow-up" } });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    expect(hint?.textContent).toBe("Add the note body to save.");
+
+    fireEvent.change(title, { target: { value: "" } });
+    fireEvent.change(body, { target: { value: "Thank the hosts." } });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    expect(hint?.textContent).toBe("Add a title to save.");
 
     fireEvent.change(title, { target: { value: "Gala follow-up" } });
-    fireEvent.change(body, { target: { value: "Thank the hosts." } });
     expect(save.hasAttribute("disabled")).toBe(false);
     expect(composer.textContent).not.toContain("Add a title and note to save.");
+    expect(
+      within(composer).getByRole("button", {
+        name: "Save note",
+        description: /staff with CRM access.*as soon as you save/i,
+      }),
+    ).toBe(save);
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -594,10 +642,11 @@ describe("CRM notes workspace", () => {
     ).toBe(true);
     expect(
       within(composer)
-        .getByRole("button", { name: "Save note" })
+        .getByRole("button", { name: "Save note", description: reason })
         .hasAttribute("disabled"),
     ).toBe(true);
     expect(composer.textContent).toContain(reason);
+    expect(composer.textContent).not.toContain("Saved to your organization");
     // The phone jump to the composer is off too.
     expect(
       screen.getByRole("button", { name: "New note" }).hasAttribute("disabled"),

@@ -2,6 +2,7 @@ import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   evaluateEveGovernance,
+  recheckEveGovernance,
   runGovernedEveAction,
 } from "../../../../packages/api/src/eve/governance/kernel";
 import {
@@ -276,6 +277,89 @@ describe("Eve governance kernel", () => {
     },
   );
 
+  it.each(EVE_AUTONOMOUS_DOMAINS)(
+    "stops a %s effect of an already-started run once active runs are paused",
+    async (domain) => {
+      const store = createStore(enabledSnapshot);
+      const firstEffect = vi.fn(() => "first");
+      const secondEffect = vi.fn(() => "second");
+
+      await expect(
+        runGovernedEveAction({
+          action: "run.step.one",
+          domain,
+          store,
+          effect: firstEffect,
+        }),
+      ).resolves.toEqual({ executed: true, value: "first" });
+
+      vi.mocked(store.loadSnapshot).mockResolvedValue({
+        ...enabledSnapshot,
+        killSwitchState: {
+          ...createClearedEveKillSwitchState(),
+          active_runs: true,
+        },
+        stateVersion: 2,
+      });
+
+      await expect(
+        runGovernedEveAction({
+          action: "run.step.two",
+          domain,
+          store,
+          effect: secondEffect,
+        }),
+      ).resolves.toEqual({ executed: false, reason: "kill_switch_active" });
+
+      expect(secondEffect).not.toHaveBeenCalled();
+      expect(store.recordDecision).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: "run.step.two",
+          decision: "blocked",
+          reason: "kill_switch_active",
+          stateVersion: 2,
+          status: "skipped",
+        }),
+      );
+    },
+  );
+
+  it.each([
+    {
+      name: "its own switch under force approval",
+      switches: { github_actions: true, force_approval: true },
+      reason: "kill_switch_active",
+    },
+    {
+      name: "force approval while active runs are paused",
+      switches: { active_runs: true, force_approval: true },
+      reason: "approval_required",
+    },
+  ])(
+    "keeps the recorded reason of an action blocked by $name",
+    async ({ switches, reason }) => {
+      const store = createStore({
+        ...enabledSnapshot,
+        killSwitchState: { ...createClearedEveKillSwitchState(), ...switches },
+      });
+
+      const effect = vi.fn();
+
+      await expect(
+        runGovernedEveAction({
+          action: "github.review",
+          domain: "github_actions",
+          store,
+          effect,
+        }),
+      ).resolves.toEqual({ executed: false, reason });
+      expect(effect).not.toHaveBeenCalled();
+      expect(store.recordDecision).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ decision: "blocked", reason }),
+      );
+    },
+  );
+
   it("requires explicit approval while force-approval mode is engaged", () => {
     const snapshot = {
       ...enabledSnapshot,
@@ -294,5 +378,61 @@ describe("Eve governance kernel", () => {
         approvalGranted: true,
       }),
     ).toEqual({ allowed: true, reason: "governance_allowed" });
+  });
+
+  it.each([
+    { name: "is absent", loadSnapshot: async () => null },
+    {
+      name: "cannot be read",
+      loadSnapshot: async () => {
+        throw new Error("database unavailable");
+      },
+    },
+  ])(
+    "refuses a recheck when the saved state $name",
+    async ({ loadSnapshot }) => {
+      await expect(
+        recheckEveGovernance({ ...createStore(null), loadSnapshot }, [
+          "github_actions",
+        ]),
+      ).resolves.toEqual({ allowed: false, reason: "governance_unavailable" });
+    },
+  );
+
+  it.each(["github_actions", "active_runs", "production_writes"] as const)(
+    "refuses a recheck when only the %s switch among the requested domains is set",
+    async (domain) => {
+      const store = createStore({
+        ...enabledSnapshot,
+        killSwitchState: {
+          ...createClearedEveKillSwitchState(),
+          [domain]: true,
+        },
+      });
+
+      await expect(
+        recheckEveGovernance(store, [
+          "github_actions",
+          "active_runs",
+          "production_writes",
+        ]),
+      ).resolves.toEqual({ allowed: false, reason: "kill_switch_active" });
+    },
+  );
+
+  it("allows a recheck from one fresh read when no requested domain is stopped", async () => {
+    const store = createStore({
+      ...enabledSnapshot,
+      killSwitchState: {
+        ...createClearedEveKillSwitchState(),
+        sandbox_networking: true,
+      },
+    });
+
+    await expect(
+      recheckEveGovernance(store, ["github_actions", "active_runs"]),
+    ).resolves.toEqual({ allowed: true, reason: "governance_allowed" });
+    expect(store.loadSnapshot).toHaveBeenCalledOnce();
+    expect(store.recordDecision).not.toHaveBeenCalled();
   });
 });
