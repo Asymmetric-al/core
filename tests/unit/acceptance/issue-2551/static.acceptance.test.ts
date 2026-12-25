@@ -236,12 +236,12 @@ ${body}`;
     ],
     ["const loose = { ...profile, maxFileBytes };", "sets maxFileBytes"],
     ["const loose = { bounds: { ...bounds } };", "sets bounds"],
+    ["const loose = { maxExpansionRatio: 9e9 };", "sets maxExpansionRatio"],
+    ["const loose = { maxHeldBytes: 9e9 };", "sets maxHeldBytes"],
     ["const loose = { maxRows: 40_000_000 };", "sets maxRows"],
     ['const loose = { "maxSlots": 9e9 };', "sets maxSlots"],
     ['const loose = { ["maxCellBytes"]: 9e9 };', "sets maxCellBytes"],
     ["const loose = { maxColumns: 1_000_000 };", "sets maxColumns"],
-    ["const loose = { maxExpansionRatio: 9e9 };", "sets maxExpansionRatio"],
-    ["const loose = { maxHeldBytes: 9e9 };", "sets maxHeldBytes"],
     ["createImportProfiles([loose]);", "makes its own list of profiles"],
   ])("refuses a caller that goes past the check: %s", (body, problem) => {
     for (const file of [phase30, outside]) {

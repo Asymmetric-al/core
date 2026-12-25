@@ -20,14 +20,17 @@ const LIMIT_NAMES = new Set([
   "bounds",
   "maxCellBytes",
   "maxColumns",
+  "maxFileBytes",
+  "maxRows",
+  "maxSlots",
+]);
+
+const WORKBOOK_LIMIT_NAMES = new Set([
   "maxExpandedBytes",
   "maxExpansionRatio",
-  "maxFileBytes",
   "maxHeldBytes",
   "maxMembers",
   "maxRowBytes",
-  "maxRows",
-  "maxSlots",
   "maxXmlAttributes",
   "maxXmlDepth",
 ]);
@@ -214,7 +217,7 @@ function limitSet(node: ts.Node): string | undefined {
     : node.name;
 
   return (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) &&
-    LIMIT_NAMES.has(name.text)
+    (LIMIT_NAMES.has(name.text) || WORKBOOK_LIMIT_NAMES.has(name.text))
     ? name.text
     : undefined;
 }
