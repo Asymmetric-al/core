@@ -552,11 +552,28 @@ describe("CRM notes workspace", () => {
     const hint = document.querySelector(`[id="${hintId}"]`);
 
     expect(hint?.textContent).toBe("Add a title and note to save.");
+    expect(composer.textContent).not.toContain("Saved to your organization");
+
+    fireEvent.change(body, { target: { value: "   " } });
+    fireEvent.change(title, { target: { value: "Gala follow-up" } });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    expect(hint?.textContent).toBe("Add the note body to save.");
+
+    fireEvent.change(title, { target: { value: "" } });
+    fireEvent.change(body, { target: { value: "Thank the hosts." } });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    expect(hint?.textContent).toBe("Add a title to save.");
 
     fireEvent.change(title, { target: { value: "Gala follow-up" } });
-    fireEvent.change(body, { target: { value: "Thank the hosts." } });
     expect(save.hasAttribute("disabled")).toBe(false);
     expect(composer.textContent).not.toContain("Add a title and note to save.");
+    expect(
+      within(composer).getByRole("button", {
+        name: "Save note",
+        description: /staff with CRM access.*as soon as you save/i,
+      }),
+    ).toBe(save);
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -594,10 +611,11 @@ describe("CRM notes workspace", () => {
     ).toBe(true);
     expect(
       within(composer)
-        .getByRole("button", { name: "Save note" })
+        .getByRole("button", { name: "Save note", description: reason })
         .hasAttribute("disabled"),
     ).toBe(true);
     expect(composer.textContent).toContain(reason);
+    expect(composer.textContent).not.toContain("Saved to your organization");
     // The phone jump to the composer is off too.
     expect(
       screen.getByRole("button", { name: "New note" }).hasAttribute("disabled"),

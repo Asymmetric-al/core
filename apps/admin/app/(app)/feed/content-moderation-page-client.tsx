@@ -120,6 +120,23 @@ function staffLabel(value: string | null | undefined, fallback: string) {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : fallback;
 }
 
+function PostStatus({ post }: { post: ModerationPost }) {
+  if (
+    post.status === "published" &&
+    (post.review_state !== "approved" || post.worker_withheld !== false)
+  ) {
+    return null;
+  }
+
+  const mark = POST_STATUSES.get(post.status ?? "");
+
+  return (
+    <Badge variant={mark?.variant ?? "outline"}>
+      {mark?.label ?? staffLabel(post.status, "Status unavailable")}
+    </Badge>
+  );
+}
+
 function bodyText(content: string) {
   const parsed = parseContent(content);
 
@@ -420,15 +437,7 @@ function Posts({
                     {post.worker_withheld ? (
                       <Badge variant="destructive-subtle">Withheld</Badge>
                     ) : null}
-                    <Badge
-                      variant={
-                        POST_STATUSES.get(post.status ?? "")?.variant ??
-                        "outline"
-                      }
-                    >
-                      {POST_STATUSES.get(post.status ?? "")?.label ??
-                        staffLabel(post.status, "Status unavailable")}
-                    </Badge>
+                    <PostStatus post={post} />
                     <Badge variant="outline">
                       {staffLabel(post.post_type, "Post type unavailable")}
                     </Badge>
