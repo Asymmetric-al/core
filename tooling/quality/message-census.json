@@ -1,0 +1,861 @@
+{
+  "schema": "phase17-runtime-census@1",
+  "open": [
+    "RUN-001",
+    "RUN-002",
+    "RUN-008",
+    "RUN-009",
+    "RUN-010",
+    "RUN-011",
+    "RUN-012",
+    "RUN-013",
+    "RUN-014",
+    "RUN-015",
+    "RUN-016",
+    "RUN-017",
+    "RUN-018",
+    "RUN-019",
+    "RUN-020",
+    "RUN-021",
+    "RUN-022",
+    "RUN-023",
+    "RUN-024",
+    "RUN-025",
+    "RUN-026",
+    "RUN-027",
+    "RUN-028",
+    "RUN-029",
+    "RUN-030",
+    "RUN-031",
+    "RUN-032",
+    "RUN-033",
+    "RUN-034",
+    "RUN-035",
+    "RUN-036",
+    "RUN-037",
+    "RUN-038",
+    "RUN-039"
+  ],
+  "to_remove": ["RUN-015", "RUN-026"],
+  "rows": [
+    {
+      "id": "RUN-001",
+      "place": "The provider adapter: it builds the Resend client, checks a key, sends, verifies events and reads received mail.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/email/resend/client.ts",
+          "symbol": "createResendClient",
+          "kinds": ["provider", "webhook"]
+        },
+        {
+          "file": "packages/email/resend/inbound.ts",
+          "symbol": "getReceivedEmail",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/inbound.ts",
+          "symbol": "listReceivedEmailAttachments",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/inbound.ts",
+          "symbol": "listReceivedEmails",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/sdk.ts",
+          "symbol": "createResendClientInstance",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/send.ts",
+          "symbol": "sendEmail",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/validate.ts",
+          "symbol": "validateResendApiKey",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/webhook.ts",
+          "symbol": "verifyResendWebhookSignature",
+          "kinds": ["provider", "webhook"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-002",
+      "place": "Receipts and replaced receipts for a gift.",
+      "owner": "Finance",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/giving/receipts.ts",
+          "symbol": "sendStagedGiftReceipt",
+          "kinds": ["gateway"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-003",
+      "place": "Notices about a corrected contribution.",
+      "owner": "Finance",
+      "disposition": "remove_or_retire",
+      "closure": "done",
+      "commit": "e6c2be3f39b9eee6a10c729bfa5611b6eb914650",
+      "evidence": "implemented",
+      "places": []
+    },
+    {
+      "id": "RUN-004",
+      "place": "The resolver of template families and variants for correction notices.",
+      "owner": "Finance",
+      "disposition": "history_only_alias",
+      "closure": "done",
+      "commit": "e6c2be3f39b9eee6a10c729bfa5611b6eb914650",
+      "evidence": "implemented",
+      "places": []
+    },
+    {
+      "id": "RUN-005",
+      "place": "Planning of approval requests, reminders, escalations and outcomes.",
+      "owner": "Finance",
+      "disposition": "remove_or_retire",
+      "closure": "done",
+      "commit": "e6c2be3f39b9eee6a10c729bfa5611b6eb914650",
+      "evidence": "implemented",
+      "places": []
+    },
+    {
+      "id": "RUN-006",
+      "place": "Email for planned approval notices.",
+      "owner": "Finance",
+      "disposition": "remove_or_retire",
+      "closure": "done",
+      "commit": "e6c2be3f39b9eee6a10c729bfa5611b6eb914650",
+      "evidence": "implemented",
+      "places": []
+    },
+    {
+      "id": "RUN-007",
+      "place": "The automation step that asked for a correction notice.",
+      "owner": "Mission Control",
+      "disposition": "remove_or_retire",
+      "closure": "done",
+      "commit": "520594cbe6c13c7b4f9f1a951371724253fd27a2",
+      "evidence": "implemented",
+      "places": []
+    },
+    {
+      "id": "RUN-008",
+      "place": "The test of an organization's Resend connection.",
+      "owner": "Email",
+      "disposition": "operational_test",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/test-send.ts",
+          "symbol": "createTestSendHandler",
+          "kinds": ["gateway"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-009",
+      "place": "The test send of an email template.",
+      "owner": "Email",
+      "disposition": "operational_test",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/template-test-send.ts",
+          "symbol": "sendTemplateTestEmail",
+          "kinds": ["gateway"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-010",
+      "place": "The handler that takes the provider's signed events about sent mail.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/webhooks/resend.ts",
+          "symbol": "POST",
+          "kinds": ["provider", "webhook"]
+        },
+        {
+          "file": "packages/api/src/email/webhooks/resend.ts",
+          "symbol": "applyOutboundEvent",
+          "kinds": ["webhook"]
+        },
+        {
+          "file": "packages/api/src/email/webhooks/resend.ts",
+          "symbol": "getWebhookHeaders",
+          "kinds": ["webhook"]
+        },
+        {
+          "file": "packages/api/src/email/webhooks/resend.ts",
+          "symbol": "processResendWebhook",
+          "kinds": ["webhook"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-011",
+      "place": "The route that exposes the provider event handler.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "apps/admin/app/api/email/webhooks/resend/route.ts",
+          "symbol": "POST",
+          "kinds": ["webhook"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-012",
+      "place": "Reading and changing email templates, their versions and their bindings.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "EMAIL_TEMPLATES_TABLE",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "EMAIL_TEMPLATE_SYSTEM_BINDINGS_TABLE",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "EMAIL_TEMPLATE_VERSIONS_TABLE",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "isStorageMissing",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "listEmailTemplateVersions",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "listEmailTemplates",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "readEmailTemplate",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/email/template-store.ts",
+          "symbol": "restoreEmailTemplateVersion",
+          "kinds": ["table"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-013",
+      "place": "The table that binds a template to a family and variant.",
+      "owner": "Email",
+      "disposition": "history_only_alias",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-014",
+      "place": "The tables of sent mail and of provider events.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-015",
+      "place": "The old notification queue. No worker reads it.",
+      "owner": "Platform",
+      "disposition": "remove_or_retire",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-016",
+      "place": "Supabase Auth's own way to send mail. It is not set up in the repository, and no production code calls a method that makes Supabase Auth send.",
+      "owner": "Identity",
+      "disposition": "reserved",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-017",
+      "place": "The workflow adapter that loads a received email.",
+      "owner": "Support Hub",
+      "disposition": "inbound_owned_elsewhere",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-018",
+      "place": "The example in the email package's README.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-019",
+      "place": "The unit tests of the provider adapter.",
+      "owner": "Email",
+      "disposition": "operational_test",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-020",
+      "place": "Replies that a person writes in Support Hub, and their link to the record of sent mail.",
+      "owner": "Support Hub",
+      "disposition": "human_authored_external",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-021",
+      "place": "The branch of the provider event handler that takes received mail.",
+      "owner": "Support Hub",
+      "disposition": "inbound_owned_elsewhere",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": []
+    },
+    {
+      "id": "RUN-022",
+      "place": "Connecting and disconnecting an organization's Resend account.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/connect.ts",
+          "symbol": "POST",
+          "kinds": ["provider"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-023",
+      "place": "The writer that turns bounces, complaints and provider suppressions into suppressed addresses.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20261211010000_wp8b_3_p3_mail_gateway.sql",
+          "symbol": "public.mail_delivery_apply_event",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-024",
+      "place": "Sign-in, invitation and address-change mail that Core sends itself.",
+      "owner": "Identity",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/auth/account-claim-request.ts",
+          "symbol": "POST",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/account-claim-request.ts",
+          "symbol": "openAndSend",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/address-change.ts",
+          "symbol": "addressChangeCurrentProducer",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/address-change.ts",
+          "symbol": "addressChangeNewProducer",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/email-change-request.ts",
+          "symbol": "POST",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/email-change-request.ts",
+          "symbol": "issueAndSend",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/invitation-link.ts",
+          "symbol": "dispatchInvitationLink",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/invitation-link.ts",
+          "symbol": "mailInvitationLink",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/link-request.ts",
+          "symbol": "defaultLinkMail",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/link-request.ts",
+          "symbol": "issueAndSend",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/identity/auth-mail-store.ts",
+          "symbol": "deliverAuthMail",
+          "kinds": ["gateway", "provider"]
+        },
+        {
+          "file": "packages/api/src/identity/auth-mail-store.ts",
+          "symbol": "dependencies",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/api/src/identity/auth-mail-store.ts",
+          "symbol": "invitationSubmissionStatus",
+          "kinds": ["table"]
+        },
+        {
+          "file": "supabase/migrations/20270114010000_wp3c_invitation_dispatch.sql",
+          "symbol": "tenant_guard.prepare_member_invitation",
+          "kinds": ["mail-request"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-025",
+      "place": "The mail gateway: the one way out for mail that Core sends.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/gateway-core.ts",
+          "symbol": "buildMailDependencies",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/api/src/email/gateway-core.ts",
+          "symbol": "deliverMail",
+          "kinds": ["gateway", "provider"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-026",
+      "place": "The mail adapter of the CMS. It is a second way to the provider beside the gateway and has to go through the gateway or be removed.",
+      "owner": "Web Studio",
+      "disposition": "remove_or_retire",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "apps/admin/src/cms/payload-runtime-integrations.ts",
+          "symbol": "resolvePayloadEmailAdapter",
+          "kinds": ["provider"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-027",
+      "place": "The release script that registers Core's event address with the provider. It sends no mail.",
+      "owner": "Platform",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "scripts/configure-resend-production-webhook.mjs",
+          "symbol": "DEFAULT_RESEND_WEBHOOK_EVENTS",
+          "kinds": ["webhook"]
+        },
+        {
+          "file": "scripts/configure-resend-production-webhook.mjs",
+          "symbol": "RESEND_API_BASE_URL",
+          "kinds": ["address"]
+        },
+        {
+          "file": "scripts/configure-resend-production-webhook.mjs",
+          "symbol": "requestResend",
+          "kinds": ["address"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-028",
+      "place": "The background job that sends due receipts and requested receipt copies, and the database function that queues a requested copy.",
+      "owner": "Finance",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/mail-part.ts",
+          "symbol": "deliverReceiptRequest",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/email/mail-part.ts",
+          "symbol": "runMailPart",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/workflows/functions/mail-schedule.ts",
+          "symbol": "processReceiptResend",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/workflows/functions/mail-schedule.ts",
+          "symbol": "runWithAdminClient",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "supabase/migrations/20270175010000_al2681_staff_money_commands.sql",
+          "symbol": "private.queue_receipt_resend",
+          "kinds": ["mail-request"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-029",
+      "place": "The shared last step of both test sends.",
+      "owner": "Email",
+      "disposition": "operational_test",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/sender-secrets.ts",
+          "symbol": "deliverAuthorizedTestSend",
+          "kinds": ["gateway", "provider"]
+        },
+        {
+          "file": "packages/api/src/email/test-send-mail.ts",
+          "symbol": "deliverTestSend",
+          "kinds": ["gateway"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-030",
+      "place": "The consent check that reads suppressed addresses before a send.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/consent.ts",
+          "symbol": "loadSuppressions",
+          "kinds": ["table"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-031",
+      "place": "The reader of a receipt's delivery record, for staff and for a repeated send.",
+      "owner": "Finance",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/giving/receipt-attempt.ts",
+          "symbol": "readGiftReceiptAttempt",
+          "kinds": ["table"]
+        },
+        {
+          "file": "packages/api/src/giving/receipt-attempt.ts",
+          "symbol": "readReceiptAttempt",
+          "kinds": ["table"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-032",
+      "place": "The catch-up that lists received mail Core has not stored yet.",
+      "owner": "Support Hub",
+      "disposition": "inbound_owned_elsewhere",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/email/inbound-recovery.ts",
+          "symbol": "recoverInboundReplies",
+          "kinds": ["provider"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-033",
+      "place": "The job that fetches the text and attachments of a received email.",
+      "owner": "Support Hub",
+      "disposition": "inbound_owned_elsewhere",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
+          "symbol": "getProviderClient",
+          "kinds": ["provider"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-034",
+      "place": "The database functions that keep the gateway's record of each mail.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20261211010000_wp8b_3_p3_mail_gateway.sql",
+          "symbol": "public.mail_delivery_claim",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20261211010000_wp8b_3_p3_mail_gateway.sql",
+          "symbol": "public.mail_delivery_open",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20261211010000_wp8b_3_p3_mail_gateway.sql",
+          "symbol": "public.mail_delivery_settle",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20261211010000_wp8b_3_p3_mail_gateway.sql",
+          "symbol": "public.mail_delivery_sweep",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20261221010200_mail_event_outcomes.sql",
+          "symbol": "private.mail_delivery_apply_status",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-035",
+      "place": "The database functions that tidy stored addresses in the mail tables.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20261218010000_wp8b_3_p3b_2b_event_path.sql",
+          "symbol": "private.mail_suppressions_normalize",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20261218010100_wp8b_3_p3b_2b_event_path_contract.sql",
+          "symbol": "private.mail_addresses_scrub",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-036",
+      "place": "The database functions that create and change email templates.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
+          "symbol": "tenant_guard.create_email_template",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
+          "symbol": "tenant_guard.delete_email_template",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
+          "symbol": "tenant_guard.duplicate_email_template",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
+          "symbol": "tenant_guard.restore_email_template_version",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
+          "symbol": "tenant_guard.update_email_template",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-037",
+      "place": "The database functions that mark a receipt mail as superseded when the gift changes.",
+      "owner": "Finance",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20261231030000_wp8c2_refund_events.sql",
+          "symbol": "private.book_gift_refund",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270102010000_wp8c2_disputes.sql",
+          "symbol": "private.book_gift_effect",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-038",
+      "place": "The database functions that store a donor's own choice about news and carry it to a new address.",
+      "owner": "Email",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "supabase/migrations/20270319020000_al3648_receipt_do_not_email.sql",
+          "symbol": "public.update_donor_portal_profile",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270321510000_al3648_carry_news_opt_out.sql",
+          "symbol": "private.carry_news_opt_outs",
+          "kinds": ["table-writer"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-039",
+      "place": "Checks in the repository that name mail tables. They run on source and on the database catalog.",
+      "owner": "Platform",
+      "disposition": "not_a_message",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "scripts/lib/message-census-rows.mts",
+          "symbol": "MESSAGE_CENSUS_ROWS",
+          "kinds": ["table"]
+        },
+        {
+          "file": "scripts/lib/message-census-tree.mts",
+          "symbol": "TABLES",
+          "kinds": ["table"]
+        },
+        {
+          "file": "scripts/lib/migration-locks.mjs",
+          "symbol": "LARGE_TABLES",
+          "kinds": ["table"]
+        },
+        {
+          "file": "scripts/verify/tenant-rls-catalog.mjs",
+          "symbol": "RETIRED_RLS_EXCEPTIONS",
+          "kinds": ["table"]
+        }
+      ]
+    }
+  ],
+  "nonproduction": [
+    {
+      "class": "nonproduction_documentation",
+      "owner": "Email",
+      "reviewed_at": "2026-12-25",
+      "expires_at": null
+    },
+    {
+      "class": "nonproduction_test_fixture",
+      "owner": "Email",
+      "reviewed_at": "2026-12-25",
+      "expires_at": null
+    }
+  ]
+}
