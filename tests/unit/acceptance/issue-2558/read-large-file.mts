@@ -98,13 +98,16 @@ if ("outcome" in file) {
   throw new Error(file.code);
 }
 
+const started = performance.now();
 const facts = await readFacts(file);
+const seconds = (performance.now() - started) / 1000;
 
 console.log(
   JSON.stringify({
     sizeBytes: sealed.sizeBytes,
     heapLimit: getHeapStatistics().heap_size_limit,
     peakMemory,
+    seconds,
     facts,
   }),
 );
