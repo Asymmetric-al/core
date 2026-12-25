@@ -9,6 +9,7 @@ import {
   LIST_WORDS,
   LISTED_KIND_WORDS,
   momentIn,
+  OTHER_OUTCOME_WORDS,
   OUTCOME_WORDS,
   statusLabel,
 } from "./import-list-words";
@@ -59,11 +60,18 @@ const rowOf = (
   startedBy: row.started_by_name ?? LIST_WORDS.noStarterName,
   when: momentIn(row.created_at, timeZone),
   rows: row.row_count,
-  outcomes: OUTCOME_WORDS.flatMap(([code, label]) => {
-    const counted = row.outcomes?.[code];
+  outcomes: [
+    ...OUTCOME_WORDS.flatMap(([code, label]) => {
+      const counted = row.outcomes?.[code];
 
-    return counted === undefined ? [] : [{ code, label, count: counted }];
-  }),
+      return counted === undefined ? [] : [{ code, label, count: counted }];
+    }),
+    ...OTHER_OUTCOME_WORDS.flatMap(([code, label]) => {
+      const counted = row.outcomes?.[code] ?? 0;
+
+      return counted === 0 ? [] : [{ code, label, count: counted }];
+    }),
+  ],
   reversalDeadline:
     row.reversal_deadline === null
       ? null

@@ -1,5 +1,11 @@
 import type { ListedKind } from "./import-list-answer";
-import { KIND_WORDS, RESULT_WORDS, STATUS_WORDS } from "./import-words";
+import {
+  GROUP_WORDS,
+  KIND_WORDS,
+  NEW_IMPORT_WORDS,
+  RESULT_WORDS,
+  STATUS_WORDS,
+} from "./import-words";
 
 export const LISTED_KIND_WORDS: Readonly<Record<ListedKind, string>> = {
   ...KIND_WORDS,
@@ -11,6 +17,17 @@ export const OUTCOME_WORDS = [
   ["added", RESULT_WORDS.added],
   ["not_added", RESULT_WORDS.notAdded],
 ] as const;
+
+export const OTHER_OUTCOME_WORDS = [
+  ["not_filled_in", "Not filled in"],
+  ["no_change", GROUP_WORDS.no_change],
+  ["kept", GROUP_WORDS.kept],
+  ["left_out", GROUP_WORDS.left_out],
+  ["held", GROUP_WORDS.held],
+] as const;
+
+const asSentence = (kind: string, what: string) =>
+  `A ${kind} ${what.charAt(0).toLowerCase()}${what.slice(1)}`;
 
 export const LIST_WORDS = {
   filters: "Filter imports",
@@ -31,20 +48,22 @@ export const LIST_WORDS = {
   reversalDeadline: "Reversal deadline",
   notCounted: "Not counted yet",
   noOutcomes: "None yet",
-  noDeadline: "None",
+  noDeadline: "Not set yet",
   noStarterName: "Name not available",
   statusNotKnown: "Status not known",
   loading: "Loading your imports…",
   notLoaded: "We couldn't load your imports.",
   noListAccess:
-    "You can start an import, but you don't have access to the list of imports.",
+    "You don't have access to the list of imports. Ask the person who manages access for your ministry.",
   noMatch: "No import matches these filters.",
   noMatchNextStep: "Clear the filters to see every import.",
   empty: "Your ministry has no imports yet.",
-  peopleImport:
-    "A People import adds new people from a file. It sends no messages and gives nobody access.",
+  peopleImport: asSentence(
+    KIND_WORDS.people_import,
+    NEW_IMPORT_WORDS.peopleImport,
+  ),
   giftFile:
-    "A Gift file records gifts your ministry received outside Asym, such as cheques and cash.",
+    "A Gift file prepares gifts your ministry received outside Asym, such as checks and cash, for review.",
 } as const;
 
 const inEnglish = (count: number) => count.toLocaleString("en-US");

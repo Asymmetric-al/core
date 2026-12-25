@@ -12,17 +12,21 @@
 --
 -- The caller gets no file name, no column header and no cell, and can't filter by
 -- one. The name of who started an import is the name staff see for that login. No
--- name gives NULL: an ID is never given in its place. The ID of a person who
--- started none of the listed imports is no filter, whoever's ID it is.
+-- name gives NULL: an ID is never given in its place. A person whose own record is
+-- restricted or high risk is not named either: the row gives NULL, the filter
+-- leaves the person out, and their ID is no filter. The ID of a person who started
+-- none of the listed imports is no filter, whoever's ID it is.
+--
+-- The counts come from the import record. Together they are every row of an import
+-- that has finished. Nothing fills in people yet, so those rows are not filled in.
 --
 -- A date means a day in the ministry's own time zone. A page past the end gives
 -- the last page. Newest first; the import ID decides between two of one moment.
 --
 -- The reversal deadline is always NULL: no import stores one yet.
 --
--- The function is VOLATILE as every read of the human lane is:
--- tenant_guard.begin_human_command locks the caller's assignment, and the data API
--- would run a STABLE function in a read-only transaction, which refuses that lock.
+-- The function is VOLATILE like the other reads of the human lane; it takes no row
+-- lock.
 --
 -- Locks of this file: none on a table. No table, policy or existing function changes.
 --
@@ -76,16 +80,30 @@ BEGIN
            CASE WHEN i.confirmed_at IS NOT NULL THEN
              pg_catalog.jsonb_build_object(
                'added', i.written_count,
-               'not_added', i.not_written_count)
+               'not_added', i.not_written_count,
+               'not_filled_in', coalesce(i.fill_in_count, 0),
+               'no_change', coalesce(i.no_change_count, 0),
+               'kept', coalesce(i.kept_count, 0),
+               'left_out', coalesce(i.left_out_count, 0),
+               'held', coalesce(i.held_count, 0))
            END AS outcomes
       FROM public.imports_migration_imports AS i
      WHERE i.tenant_id = v_ctx.tenant_id
        AND i.environment = private.imports_environment()
        AND i.kind IN ('people_import', 'gift_file', 'switch_run')
   ), starters AS MATERIALIZED (
-    SELECT s.created_by AS id,
-           NULLIF(private.profile_display_name(s.created_by), s.created_by::text) AS name
+    SELECT s.created_by AS id, r.is_protected,
+           CASE WHEN r.is_protected THEN NULL
+                ELSE NULLIF(private.profile_display_name(s.created_by), s.created_by::text) END AS name
       FROM (SELECT DISTINCT l.created_by FROM listed AS l) AS s
+     CROSS JOIN LATERAL (
+       SELECT EXISTS (
+                SELECT FROM public.account_links AS a
+                  JOIN public.parties AS p ON p.tenant_id = a.tenant_id AND p.id = a.party_id
+                 WHERE a.tenant_id = v_ctx.tenant_id
+                   AND a.user_id = s.created_by
+                   AND (p.security_level IN ('standard', 'sensitive')) IS NOT TRUE) AS is_protected
+     ) AS r
   ), matched AS MATERIALIZED (
     SELECT l.*
       FROM listed AS l
@@ -94,7 +112,8 @@ BEGIN
        AND (p_status IS NULL OR l.status = p_status)
        AND (p_started_by IS NULL
             OR l.created_by = p_started_by
-            OR NOT EXISTS (SELECT FROM starters AS s WHERE s.id = p_started_by))
+            OR NOT EXISTS (
+                 SELECT FROM starters AS s WHERE s.id = p_started_by AND NOT s.is_protected))
        AND (p_from IS NULL OR (l.created_at AT TIME ZONE v_zone)::date >= p_from)
        AND (p_to IS NULL OR (l.created_at AT TIME ZONE v_zone)::date <= p_to)
   ), counted AS (
@@ -125,7 +144,8 @@ BEGIN
              SELECT coalesce(pg_catalog.jsonb_agg(
                       pg_catalog.jsonb_build_object('id', s.id, 'name', s.name)
                       ORDER BY pg_catalog.lower(s.name) NULLS LAST, s.id), '[]'::jsonb)
-               FROM starters AS s),
+               FROM starters AS s
+              WHERE NOT s.is_protected),
            'imports', (
              SELECT coalesce(pg_catalog.jsonb_agg(
                       pg_catalog.jsonb_build_object(

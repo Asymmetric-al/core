@@ -7,7 +7,7 @@ import { createImportsList } from "../../../../packages/api/src/admin/imports-mi
 import { wantedIn } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
 import type { ListAnswer } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
 import { stage, turnOn } from "../issue-2557/harness";
-import { NAMES } from "./list-world";
+import { NAMES, STATUS_NEEDS_ATTENTION } from "./list-world";
 import type { ListWorld } from "./list-world";
 
 const names = ({ imports }: ListAnswer) => imports.map(({ name }) => name);
@@ -182,6 +182,83 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
       );
     });
 
+    it.each([
+      {
+        status: "done",
+        rows: 10,
+        added: 2,
+        noChange: 7,
+        kept: 1,
+        shown: ["Added 2", "Not added 0", "No change 7", "Kept 1"],
+      },
+      {
+        status: "needs_attention",
+        rows: 17,
+        added: 5,
+        notAdded: 1,
+        notFilledIn: 4,
+        leftOut: 3,
+        held: 2,
+        noChange: 2,
+        shown: [
+          "Added 5",
+          "Not added 1",
+          "Not filled in 4",
+          "No change 2",
+          "Left out 3",
+          "Held for review 2",
+        ],
+      },
+    ])(
+      "gives every row of a finished import a place in the counts: $status",
+      async ({ shown, ...given }) => {
+        const { seed, show } = await opened();
+        await seed(given);
+
+        const { imports } = await show();
+        const outcomes = imports[0]?.outcomes ?? [];
+
+        expect(outcomes.map(({ label, count }) => `${label} ${count}`)).toEqual(
+          shown.map((words) =>
+            words.replace("Kept", "Changed in Asym since: kept"),
+          ),
+        );
+        expect(outcomes.reduce((sum, { count }) => sum + count, 0)).toBe(
+          given.rows,
+        );
+      },
+    );
+
+    it.each(["restricted", "highRisk"] as const)(
+      "names no starter whose own record is protected: %s",
+      async (by) => {
+        const { seed, show, starter } = await opened();
+        await seed(
+          { name: "Theirs", by },
+          { name: "Another", by: "colleague" },
+        );
+
+        const answer = await show();
+
+        expect(
+          answer.imports.map(({ name, startedBy }) => `${name}: ${startedBy}`),
+        ).toEqual(
+          expect.arrayContaining([
+            "Theirs: Name not available",
+            `Another: ${NAMES.colleague}`,
+          ]),
+        );
+        expect(answer.filters.people.map(({ label }) => label)).toEqual([
+          NAMES.colleague,
+        ]);
+        expect(JSON.stringify(answer)).not.toContain(NAMES[by]);
+        expect(JSON.stringify(answer)).not.toContain(starter(by));
+
+        await expect(show(`person=${starter(by)}`)).resolves.toEqual(answer);
+        await expect(show(`person=${randomUUID()}`)).resolves.toEqual(answer);
+      },
+    );
+
     it("says a starter's name can't be shown, and never gives their ID or a file name", async () => {
       const { seed, show, starter } = await opened();
       await seed({ by: "unnamed", status: "checking_file" });
@@ -231,6 +308,33 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
       expect(
         pages.flatMap(names).every((name) => name.startsWith("Failed")),
       ).toBe(true);
+    });
+
+    it("finds exactly the statuses that need attention", async () => {
+      const { seed, show } = await opened();
+
+      await seed(
+        { name: "draft", status: "draft" },
+        { name: "checking_file", status: "checking_file" },
+        { name: "ready_to_review", status: "ready_to_review", rows: 1 },
+        { name: "importing", status: "importing", rows: 1 },
+        { name: "done", status: "done", rows: 1, added: 1 },
+        {
+          name: "needs_attention",
+          status: "needs_attention",
+          rows: 1,
+          notAdded: 1,
+        },
+      );
+
+      expect(names(await show()).toSorted()).toEqual(
+        Object.keys(STATUS_NEEDS_ATTENTION).toSorted(),
+      );
+      expect(names(await show("attention=yes"))).toEqual(
+        Object.entries(STATUS_NEEDS_ATTENTION).flatMap(([status, needs]) =>
+          needs ? [status] : [],
+        ),
+      );
     });
 
     it("narrows by each filter alone", async () => {

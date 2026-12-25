@@ -20,6 +20,7 @@ import type { Member } from "../issue-2557/real-world";
 import type { Arguments } from "../issue-2552/harness";
 import { FILE_NAME, listRealWorld } from "./list-real-world";
 import { describeImportsList } from "./list-scenarios";
+import { STATUS_NEEDS_ATTENTION } from "./list-world";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -89,6 +90,44 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
 
     expect(kinds).toContain("people_import");
     expect(LISTED_KINDS).toEqual(expect.arrayContaining(kinds));
+  });
+
+  it("has a decision about attention for every status an import can have", async () => {
+    const { rows } = await db.query(
+      `select pg_get_constraintdef(oid) as definition from pg_constraint
+        where conrelid = 'public.imports_migration_imports'::regclass
+          and conname = 'imports_migration_imports_status_check'`,
+    );
+
+    const [{ definition }] = z
+      .tuple([z.object({ definition: z.string() })])
+      .parse(rows);
+
+    expect(
+      [...definition.matchAll(/'([a-z_]+)'/g)].map(([, status]) => status),
+    ).toEqual(Object.keys(STATUS_NEEDS_ATTENTION));
+  });
+
+  it("offers the people by name, whatever their IDs are", async () => {
+    const { world, seed, starter } = await listRealWorld(db);
+    await seed({}, { by: "colleague" }, { by: "unnamed" });
+
+    const byId = (["staff", "colleague", "unnamed"] as const)
+      .map((by) => starter(by))
+      .toSorted();
+
+    const given = ["cy Third", "Bo Second", "Ana First"];
+
+    for (const [index, id] of byId.entries()) {
+      await db.query(
+        "update public.profiles set display_name = $2 where user_id = $1",
+        [id, given[index]],
+      );
+    }
+
+    await expect(list(world.staffOf(world.A), world.A)).resolves.toMatchObject({
+      data: { people: given.toReversed().map((name) => ({ name })) },
+    });
   });
 
   it("refuses every caller who is no live administrator of this ministry", async () => {

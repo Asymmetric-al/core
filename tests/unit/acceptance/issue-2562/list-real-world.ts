@@ -12,6 +12,27 @@ const DIGEST = "a".repeat(64);
 
 export const FILE_NAME = "Familie Reyes.csv";
 
+async function linkRecord(
+  db: Client,
+  tenant: string,
+  user: string,
+  level: string,
+) {
+  const party = randomUUID();
+
+  await db.query(
+    `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source)
+     values ($1, $2, 'Own record', 'Friend', $3, 'manual')`,
+    [party, tenant, level],
+  );
+
+  await db.query(
+    `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
+     values ($1, $2, $3, 'account_claim')`,
+    [tenant, user, party],
+  );
+}
+
 export async function listRealWorld(
   db: Client,
 ): Promise<ListWorld & { readonly world: RealWorld }> {
@@ -20,6 +41,8 @@ export async function listRealWorld(
   const other = world.staffOf(world.B).user;
   const colleague = (await addMember(db, world.A)).user;
   const unnamed = (await addMember(db, world.A)).user;
+  const restricted = (await addMember(db, world.A)).user;
+  const highRisk = (await addMember(db, world.A)).user;
 
   await db.query(
     `alter table ${IMPORTS} drop constraint if exists imports_migration_imports_kind_check`,
@@ -32,6 +55,8 @@ export async function listRealWorld(
     [colleague, NAMES.colleague],
     [other, "Cy Okoro"],
     [unnamed, null],
+    [restricted, NAMES.restricted],
+    [highRisk, NAMES.highRisk],
   ]) {
     await db.query(
       `update public.profiles
@@ -41,7 +66,15 @@ export async function listRealWorld(
     );
   }
 
-  const starters = { staff: user, colleague, unnamed };
+  for (const [person, level] of [
+    [colleague, "sensitive"],
+    [restricted, "restricted"],
+    [highRisk, "high_risk"],
+  ] as const) {
+    await linkRecord(db, world.A, person, level);
+  }
+
+  const starters = { staff: user, colleague, unnamed, restricted, highRisk };
 
   return {
     world,
@@ -58,6 +91,11 @@ export async function listRealWorld(
         rows = 0,
         added = 0,
         notAdded = 0,
+        notFilledIn = 0,
+        noChange = 0,
+        kept = 0,
+        leftOut = 0,
+        held = 0,
         environment,
       } of imports) {
         const hasFile = status !== "draft";
@@ -86,8 +124,14 @@ export async function listRealWorld(
             mapping_version: 1,
             plan_revision: 1,
             row_count: rows,
-            new_count: rows,
+            new_count: rows - notFilledIn - noChange - kept - leftOut - held,
             needs_fixing_count: 0,
+            needs_decision_count: 0,
+            fill_in_count: notFilledIn,
+            no_change_count: noChange,
+            kept_count: kept,
+            left_out_count: leftOut,
+            held_count: held,
           }),
           ...(confirmed && {
             confirmed_by: starter,

@@ -14,10 +14,15 @@ export interface Seed {
   readonly status?: string;
   readonly name?: string;
   readonly at?: string;
-  readonly by?: "staff" | "colleague" | "unnamed";
+  readonly by?: "staff" | "colleague" | "unnamed" | "restricted" | "highRisk";
   readonly rows?: number;
   readonly added?: number;
   readonly notAdded?: number;
+  readonly notFilledIn?: number;
+  readonly noChange?: number;
+  readonly kept?: number;
+  readonly leftOut?: number;
+  readonly held?: number;
   readonly deadline?: string;
   readonly environment?: "other";
 }
@@ -31,6 +36,17 @@ export interface ListWorld {
 export const NAMES = {
   staff: "Ana Reyes",
   colleague: "Bo Lindqvist",
+  restricted: "Dee Marsh",
+  highRisk: "Eli Stone",
+} as const;
+
+export const STATUS_NEEDS_ATTENTION = {
+  draft: false,
+  checking_file: false,
+  ready_to_review: false,
+  importing: false,
+  done: false,
+  needs_attention: true,
 } as const;
 
 export const CONFIRMED = new Set(["importing", "done", "needs_attention"]);
@@ -74,7 +90,12 @@ export function listMemoryWorld(
     staff: randomUUID(),
     colleague: randomUUID(),
     unnamed: randomUUID(),
+    restricted: randomUUID(),
+    highRisk: randomUUID(),
   };
+
+  const isProtected = (id: string) =>
+    id === starters.restricted || id === starters.highRisk;
 
   const nameOf = (id: string) => {
     if (id === starters.staff) {
@@ -98,7 +119,9 @@ export function listMemoryWorld(
           (second.id < first.id ? -1 : 1),
       );
 
-    const people = [...new Set(listed.map(({ startedBy }) => startedBy))];
+    const people = [
+      ...new Set(listed.map(({ startedBy }) => startedBy)),
+    ].filter((id) => !isProtected(id));
 
     const matched = listed.filter(
       ({ kind, status, startedBy, at }) =>
@@ -142,7 +165,15 @@ export function listMemoryWorld(
           created_at: at,
           row_count: counts.rows === 0 ? null : counts.rows,
           outcomes: CONFIRMED.has(status)
-            ? { added: counts.added, not_added: counts.notAdded }
+            ? {
+                added: counts.added,
+                not_added: counts.notAdded,
+                not_filled_in: counts.notFilledIn,
+                no_change: counts.noChange,
+                kept: counts.kept,
+                left_out: counts.leftOut,
+                held: counts.held,
+              }
             : null,
           reversal_deadline: counts.deadline,
         })),
@@ -179,6 +210,11 @@ export function listMemoryWorld(
             rows: each.rows ?? 0,
             added: each.added ?? 0,
             notAdded: each.notAdded ?? 0,
+            notFilledIn: each.notFilledIn ?? 0,
+            noChange: each.noChange ?? 0,
+            kept: each.kept ?? 0,
+            leftOut: each.leftOut ?? 0,
+            held: each.held ?? 0,
             deadline: each.deadline ?? null,
           });
         }
