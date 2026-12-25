@@ -147,6 +147,18 @@ export function settleKit(db: pg.Client) {
     return { A, B, finance, admin, donor, id, pi, intake };
   }
 
+  async function read(id: string) {
+    const transport = await claimEvent(db, id);
+
+    const answer = await deferred.service(
+      db,
+      "select public.defer_payment_event($1,$2) r",
+      [id, transport.attempt],
+    );
+
+    expect(answer.outcome).toBe("deferred");
+  }
+
   async function send(
     f: { A: Side; pi: string },
     type: string,
@@ -170,15 +182,7 @@ export function settleKit(db: pg.Client) {
       }),
     });
 
-    const transport = await claimEvent(db, event.id);
-
-    const answer = await deferred.service(
-      db,
-      "select public.defer_payment_event($1,$2) r",
-      [event.id, transport.attempt],
-    );
-
-    expect(answer.outcome).toBe("deferred");
+    await read(event.id);
 
     return event.id;
   }
@@ -539,6 +543,7 @@ export function settleKit(db: pg.Client) {
     exhaust,
     lastAttempt,
     deadLetter,
+    read,
     takePayment,
     adopt,
     items,

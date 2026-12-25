@@ -10,6 +10,15 @@ DO $patch$
 DECLARE change record; definition text;
 BEGIN
  FOR change IN SELECT v.target,v.old_text,v.new_text FROM (VALUES
+  ('private.decide_provider_message(tenant_guard.command_context,uuid,integer,text,text,jsonb)',
+   $old$ IF message->>'settle'='already_recorded' AND e.event_type NOT LIKE 'charge.dispute.%' THEN
+   -- The message is never read now. An earlier failure it tells still counts for the totals.
+   PERFORM private.keep_earliest_failure(ctx.tenant_id,p_event_id,(message->>'donation')::uuid,m.refund)
+     FROM jsonb_array_elements(CASE WHEN e.event_type<>'charge.refunded' THEN jsonb_build_array(e.raw_payload#>'{data,object}')
+       WHEN jsonb_typeof(e.raw_payload#>'{data,object,refunds,data}')='array' THEN e.raw_payload#>'{data,object,refunds,data}' ELSE '[]'::jsonb END) m(refund);
+ END IF;
+ PERFORM private.finish_message_tasks(ctx.tenant_id,p_event_id,$old$,
+   $new$ PERFORM private.finish_message_tasks(ctx.tenant_id,p_event_id,$new$),
   ('private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)',
    $old$ELSE 'failed' END,last_event_id=p_event,
    earliest_failure_event_id=CASE WHEN status<>'succeeded' THEN p_event END
@@ -18,11 +27,7 @@ $old$,
 $new$),
   ('private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)',
    $old$ IF r.state='failed' OR (r.state='confirmed' AND status NOT IN ('failed','canceled')) THEN
-   IF status IN ('failed','canceled') AND p_event IS NOT NULL AND (coalesce(r.earliest_failure_event_id,r.last_event_id) IS NULL
-      OR private.message_told_earlier(p_tenant,p_event,coalesce(r.earliest_failure_event_id,r.last_event_id))) THEN
-     UPDATE private.gift_refunds f SET earliest_failure_event_id=p_event
-     WHERE f.tenant_id=p_tenant AND f.donation_id=p_donation AND f.account=r.account AND f.livemode=r.livemode AND f.refund_id=refund;
-   END IF;
+   PERFORM private.keep_earliest_failure(p_tenant,p_event,p_donation,p_object);
 $old$,
    $new$ IF r.state='failed' OR (r.state='confirmed' AND status NOT IN ('failed','canceled')) THEN
 $new$),
@@ -107,6 +112,8 @@ END $patch$;
 DROP FUNCTION private.follow_refund_totals();
 DROP FUNCTION private.finish_refund_totals(uuid,uuid,uuid);
 DROP FUNCTION private.refund_total_explained(uuid,uuid,uuid);
+DROP FUNCTION private.keep_earliest_failure(uuid,uuid,uuid,jsonb);
+DROP FUNCTION private.later_refund_totals(uuid,uuid);
 DROP FUNCTION private.message_told_earlier(uuid,uuid,uuid);
 DROP FUNCTION private.refund_total_fit(uuid,uuid,uuid);
 DROP FUNCTION private.refund_total_readings(uuid,uuid,uuid);

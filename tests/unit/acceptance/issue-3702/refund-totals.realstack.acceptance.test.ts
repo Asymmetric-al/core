@@ -16,7 +16,8 @@ import { answerOf, reference, settleKit } from "./settle-message-harness";
 
 const AT = 1_700_000_000;
 const OTHER_MESSAGES = 20_000;
-const FULL_READS_BEFORE_THIS_SLICE = 2;
+const READ_BY_THE_TASK_CHECK_OF_THE_REFUND_WORK = OTHER_MESSAGES;
+const MOST_ROWS = OTHER_MESSAGES / 4;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -356,22 +357,25 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
       expect(message.settle).toBeUndefined();
     }));
 
-  it("adds no full read of the messages, for a refund message and for the list", () =>
-    inTx(db, async () => {
+  describe("beside many later messages of other payments", () => {
+    async function crowded(failed: boolean) {
       const f = await charged({ post: true });
-      const failed = reference("re");
-      await refund(f, failed, "succeeded", 1, { amount: 500 });
-      await refund(f, failed, "failed", 5, { amount: 500 });
-      const totals: string[] = [];
+
+      if (failed) {
+        const id = reference("re");
+        await refund(f, id, "succeeded", 1, { amount: 500 });
+        await refund(f, id, "failed", 5, { amount: 500 });
+      }
 
       for (const second of [1, 2, 3]) {
-        totals.push(await stop(await total(f, 8000, second)));
+        await stop(await total(f, 8000, second));
       }
 
       await db.query(
         `insert into public.stripe_connect_events(id,tenant_id,stripe_event_id,event_type,livemode,provider_account_id,event_created_at,payload_sha256,raw_payload,received_at,processing_status,processed_at)
-         select gen_random_uuid(),$1,'evt_other'||n,case n%20 when 0 then 'refund.updated' when 1 then 'charge.refunded' else 'payment_intent.succeeded' end,false,$2,
-           to_timestamp($3::int-n),repeat('0',64),jsonb_build_object('data',jsonb_build_object('object',jsonb_build_object('id','x_'||n,'payment_intent','pi_other'||n))),
+         select gen_random_uuid(),$1,'evt_other'||n,case n%4 when 0 then 'refund.updated' when 1 then 'payment_intent.succeeded' else 'charge.refunded' end,false,$2,
+           to_timestamp($3::int+10+n),repeat('0',64),jsonb_build_object('account',$2::text,'livemode',false,'data',jsonb_build_object('object',jsonb_build_object(
+             'object','charge','id','ch_other'||n,'payment_intent','pi_other'||n,'currency','usd','amount_refunded',9000))),
            clock_timestamp(),'processed',clock_timestamp()
          from generate_series(1,$4::int) n`,
         [f.A.tenant, f.A.account, AT, OTHER_MESSAGES],
@@ -379,28 +383,89 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
       await db.query("analyze public.stripe_connect_events");
       await db.query("set local enable_seqscan=off");
 
-      const read = async () =>
-        z.coerce
-          .number()
-          .parse(
-            readRow(
-              (
-                await db.query(
-                  "select seq_tup_read+idx_tup_fetch n from pg_stat_xact_user_tables where relid='public.stripe_connect_events'::regclass",
-                )
-              ).rows[0],
-            ).n,
-          );
+      return f;
+    }
 
-      const before = await read();
-      await refund(f, reference("re"), "succeeded", 1);
-      const refunded = await read();
+    async function readBy(act: () => Promise<void>) {
+      const count = async () =>
+        z.coerce.number().parse(
+          readRow(
+            (
+              await db.query(
+                `select sum(pg_stat_get_xact_tuples_returned(id)+pg_stat_get_xact_tuples_fetched(id)) n
+                   from (select 'public.stripe_connect_events'::regclass::oid id
+                     union all select indexrelid from pg_index where indrelid='public.stripe_connect_events'::regclass) asked`,
+              )
+            ).rows[0],
+          ).n,
+        );
 
-      expect(refunded - before).toBeLessThan(
-        (FULL_READS_BEFORE_THIS_SLICE + 1) * OTHER_MESSAGES,
-      );
-      await expect(kit.items(f.finance)).resolves.toHaveLength(totals.length);
-      expect((await read()) - refunded).toBeLessThan(1500);
+      const before = await count();
+      await act();
+
+      return (await count()) - before;
+    }
+
+    it("adds no read of them for a refund message", () =>
+      inTx(db, async () => {
+        const f = await crowded(false);
+
+        await expect(
+          readBy(async () => {
+            await refund(f, reference("re"), "succeeded", 1);
+          }),
+        ).resolves.toBeLessThan(
+          READ_BY_THE_TASK_CHECK_OF_THE_REFUND_WORK + MOST_ROWS,
+        );
+      }));
+
+    it("reads only the messages of its own gift to end its totals, beside a failed refund", () =>
+      inTx(db, async () => {
+        const f = await crowded(true);
+        await db.query("select set_config('app.current_tenant_id',$1,true)", [
+          f.A.tenant,
+        ]);
+        await db.query("set local role tenant_guard");
+
+        await expect(
+          readBy(async () => {
+            await db.query("select private.finish_refund_totals($1,null,$2)", [
+              f.A.tenant,
+              f.id,
+            ]);
+          }),
+        ).resolves.toBeLessThan(MOST_ROWS);
+        await db.query("reset role");
+      }));
+
+    it.each([false, true])(
+      "reads only the messages of its own gift for the list (a failed refund: %s)",
+      (failed) =>
+        inTx(db, async () => {
+          const f = await crowded(failed);
+
+          await expect(
+            readBy(async () => {
+              await kit.items(f.finance);
+            }),
+          ).resolves.toBeLessThan(MOST_ROWS);
+        }),
+    );
+  });
+
+  it("doesn't look up the totals of another organization", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      const { id } = await total(f, 4000, 1);
+      const other = await charged();
+      await db.query("select set_config('app.current_tenant_id',$1,true)", [
+        other.A.tenant,
+      ]);
+      await db.query("set local role tenant_guard");
+
+      await expect(
+        db.query("select private.later_refund_totals($1,$2)", [f.A.tenant, id]),
+      ).rejects.toThrow("another organization is entered");
     }));
 
   it("isn't covered by a higher total that nothing explains", () =>
@@ -554,6 +619,183 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
           await expect(open(f)).resolves.toBe(1);
         }),
     );
+
+    describe("and Giving gave up on another message about it", () => {
+      const parked = async (
+        second: number,
+        { post = false, listed = false, says = "failed" } = {},
+      ) => {
+        const f = await charged({ post });
+        const id = reference("re");
+        const other = reference("re");
+        await refund(f, id, "succeeded", 1);
+        const { id: sent } = await total(f, 4000, 3);
+        await ended(sent, "explained");
+        await refund(f, id, "failed", 5, { made: 1 });
+
+        if (listed) {
+          await refund(f, other, "succeeded", 5, { amount: 1000 });
+        }
+
+        const member = (of: string, status: string, amount: number) => ({
+          object: "refund",
+          id: of,
+          status,
+          amount,
+          currency: "usd",
+          payment_intent: f.pi,
+        });
+
+        const told = await (listed
+          ? kit.send(
+              f,
+              "charge.refunded",
+              {
+                object: "charge",
+                id: f.charge,
+                amount: 10_000,
+                amount_refunded: 1000,
+                refunds: {
+                  has_more: false,
+                  data: [
+                    member(id, "failed", 4000),
+                    member(other, "succeeded", 1000),
+                  ],
+                },
+              },
+              { created: AT + second },
+            )
+          : kit.send(
+              f,
+              says === "failed" ? "refund.failed" : "refund.updated",
+              {
+                object: "refund",
+                id,
+                status: says,
+                amount: 4000,
+                charge: f.charge,
+                created: AT + 1,
+              },
+              { created: AT + second },
+            ));
+
+        await kit.deadLetter(told);
+
+        return { f, sent, told };
+      };
+
+      const cameBack = async (f: Gift, sent: string) => {
+        const { message } = await kit.stopped(f.finance, sent);
+
+        expect(message.cause).toBe("total_incomplete");
+        expect(Date.parse(message.returnedBy?.failedAt ?? "")).toBe(at(2));
+        await expect(kit.tasks(sent)).resolves.toContainEqual(
+          expect.objectContaining({ status: "open" }),
+        );
+      };
+
+      it.each([
+        ["an unposted gift", {}],
+        ["a posted gift", { post: true }],
+        ["a total that lists it", { listed: true }],
+      ])("counts an earlier failure that a person settles: %s", (_, options) =>
+        inTx(db, async () => {
+          const { f, sent, told } = await parked(2, options);
+          answerOf(
+            await kit.settle(
+              f.finance,
+              await kit.stopped(f.finance, told),
+              "already_recorded",
+            ),
+          );
+          await cameBack(f, sent);
+          await expect(kit.event(told)).resolves.toMatchObject({
+            status: "ignored",
+            outcome: { settled_as: "already_recorded" },
+          });
+        }),
+      );
+
+      it("counts an earlier failure that Giving reads on a new try", () =>
+        inTx(db, async () => {
+          const { f, sent, told } = await parked(2);
+          answerOf(
+            await kit.retry(f.finance, await kit.stopped(f.finance, told)),
+          );
+          await kit.read(told);
+
+          expect((await kit.run(told)).outcome).toBe("applied");
+          await cameBack(f, sent);
+        }));
+
+      it("puts back a settled total that itself tells the earlier failure in an incomplete list", () =>
+        inTx(db, async () => {
+          const f = await charged();
+          const id = reference("re");
+          await refund(f, id, "succeeded", 1);
+          await refund(f, id, "failed", 5, { made: 1 });
+
+          const told = await kit.send(
+            f,
+            "charge.refunded",
+            {
+              object: "charge",
+              id: f.charge,
+              amount: 10_000,
+              amount_refunded: 4000,
+              refunds: {
+                has_more: true,
+                data: [
+                  {
+                    object: "refund",
+                    id,
+                    status: "failed",
+                    amount: 4000,
+                    currency: "usd",
+                    payment_intent: f.pi,
+                  },
+                ],
+              },
+            },
+            { created: AT + 2 },
+          );
+
+          await kit.deadLetter(told);
+          answerOf(
+            await kit.settle(
+              f.finance,
+              await kit.stopped(f.finance, told),
+              "already_recorded",
+            ),
+          );
+          const { message } = await kit.stopped(f.finance, told);
+
+          expect(message.cause).toBe("total_incomplete");
+          expect(message.settle).toBeUndefined();
+          await expect(kit.decisions(told)).resolves.toHaveLength(1);
+        }));
+
+      it.each([
+        ["a later failure", 6, "failed"],
+        ["an earlier payment", 2, "succeeded"],
+      ] as const)(
+        "changes nothing when a person settles %s",
+        (_, second, says) =>
+          inTx(db, async () => {
+            const { f, sent, told } = await parked(second, { says });
+            const before = await kit.event(sent);
+            answerOf(
+              await kit.settle(
+                f.finance,
+                await kit.stopped(f.finance, told),
+                "already_recorded",
+              ),
+            );
+            await expect(kit.event(sent)).resolves.toEqual(before);
+            await expect(open(f)).resolves.toBe(0);
+          }),
+      );
+    });
 
     it("also puts back a total of the very second of the failure", () =>
       inTx(db, async () => {

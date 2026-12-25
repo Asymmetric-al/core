@@ -60,6 +60,9 @@ AS $$
  CROSS JOIN LATERAL (
    -- The messages of one refund can fall on either side of a second. A refund made by then
    -- also counts when the message that calls it paid is one second later than the total.
+   -- Known limit: a failure whose message is stamped one second late still leaves its refund
+   -- standing at the total. That matters only when a second refund of the payment, which Core
+   -- doesn't know, falls in the second in which the first one fails.
    SELECT coalesce(bool_or(m.item->>'status'='succeeded' AND (l.event_created_at<=t.event_created_at
        OR (l.event_created_at<=t.event_created_at+interval '1 second' AND m.created_at<=t.event_created_at))),false) AS paid,
      least(min(l.event_created_at),min(m.created_at)) AS made_at,
@@ -119,7 +122,7 @@ AS $$
  HAVING count(*)>0
 $$;
 
--- Of several messages that call a refund paid, or failed, private.apply_refund_evidence keeps the earliest.
+-- Of several messages that call a refund paid, or failed, the earliest is kept.
 CREATE FUNCTION private.message_told_earlier(p_tenant_id uuid, p_event_id uuid, p_kept_id uuid)
 RETURNS boolean
 LANGUAGE sql STABLE SET search_path = ''
@@ -127,6 +130,47 @@ AS $$
  SELECT EXISTS (SELECT 1 FROM public.stripe_connect_events e JOIN public.stripe_connect_events kept ON kept.tenant_id=e.tenant_id AND kept.id=p_kept_id
    WHERE e.tenant_id=p_tenant_id AND e.id=p_event_id AND e.event_created_at<kept.event_created_at)
 $$;
+
+-- Keeps a message that called a refund failed or canceled, when it is earlier than the one
+-- kept. For Giving, which reads the message, and for a person who settles it unread. The
+-- trigger on the refund then looks back at the totals.
+CREATE FUNCTION private.keep_earliest_failure(p_tenant_id uuid, p_event_id uuid, p_donation_id uuid, p_object jsonb)
+RETURNS void
+LANGUAGE sql SET search_path = ''
+AS $$
+ UPDATE private.gift_refunds f SET earliest_failure_event_id=p_event_id FROM public.stripe_connect_events e
+  WHERE e.tenant_id=p_tenant_id AND e.id=p_event_id AND p_object->>'status' IN ('failed','canceled')
+    AND f.tenant_id=e.tenant_id AND f.donation_id=p_donation_id AND f.account=e.provider_account_id AND f.livemode=e.livemode
+    AND f.refund_id=p_object->>'id' AND f.state='failed'
+    AND (coalesce(f.earliest_failure_event_id,f.last_event_id) IS NULL
+      OR private.message_told_earlier(p_tenant_id,p_event_id,coalesce(f.earliest_failure_event_id,f.last_event_id)))
+$$;
+
+-- The open and ended totals of the same charge from the same second or later that aren't
+-- lower. All totals of a charge carry its ID, so stripe_connect_events_reversal_messages_idx
+-- finds them. It runs as its owner because row security keeps the comparison of that ID out
+-- of the index, and then every message of the organization would be read.
+CREATE FUNCTION private.later_refund_totals(p_tenant_id uuid, p_event_id uuid)
+RETURNS SETOF uuid
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+ IF p_tenant_id IS NULL OR p_tenant_id::text IS DISTINCT FROM pg_catalog.current_setting('app.current_tenant_id',true) THEN
+   RAISE EXCEPTION 'later_refund_totals: another organization is entered' USING ERRCODE='42501';
+ END IF;
+ RETURN QUERY SELECT o.id FROM public.stripe_connect_events t JOIN public.stripe_connect_events o ON o.tenant_id=t.tenant_id
+     AND o.provider_account_id=t.provider_account_id AND o.livemode=t.livemode AND o.id<>t.id
+     AND o.raw_payload#>>'{data,object,id}'=t.raw_payload#>>'{data,object,id}'
+     -- The LIKE is the condition of the index.
+     AND o.event_type LIKE 'charge.refund%' AND o.event_type=t.event_type
+   WHERE t.tenant_id=p_tenant_id AND t.id=p_event_id AND t.event_type='charge.refunded'
+     AND o.processing_status IN ('deferred','processed') AND o.event_created_at>=t.event_created_at
+     AND o.raw_payload#>>'{data,object,payment_intent}'=t.raw_payload#>>'{data,object,payment_intent}'
+     AND o.raw_payload#>>'{data,object,object}'='charge' AND o.raw_payload#>>'{data,object,currency}'=t.raw_payload#>>'{data,object,currency}'
+     AND o.raw_payload->>'account'=o.provider_account_id AND o.raw_payload->'livemode'=to_jsonb(o.livemode)
+     AND CASE WHEN o.raw_payload#>>'{data,object,amount_refunded}' ~ '^[0-9]{1,15}$' AND t.raw_payload#>>'{data,object,amount_refunded}' ~ '^[0-9]{1,15}$'
+       THEN (o.raw_payload#>>'{data,object,amount_refunded}')::bigint>=(t.raw_payload#>>'{data,object,amount_refunded}')::bigint ELSE false END;
+END $$;
 
 -- Whether Giving may end a total without a list, and by which rule. NULL: it waits.
 CREATE FUNCTION private.refund_total_explained(p_tenant_id uuid, p_event_id uuid, p_donation_id uuid)
@@ -148,27 +192,8 @@ BEGIN
  IF NOT FOUND THEN RETURN NULL; END IF;
  IF (SELECT r.explained FROM private.refund_total_readings(p_tenant_id,p_event_id,p_donation_id) r) THEN RETURN 'explained'; END IF;
  -- What was paid back up to a later total is known, so this one can't mean unknown money.
- -- One question for each status, so that the index on open and on processed messages serves it.
- IF EXISTS (SELECT 1 FROM public.stripe_connect_events o
-    CROSS JOIN LATERAL private.refund_total_readings(p_tenant_id,o.id,p_donation_id) r
-    WHERE o.tenant_id=p_tenant_id AND o.provider_account_id=t.provider_account_id AND o.livemode=t.livemode AND o.id<>p_event_id
-      AND o.event_type='charge.refunded' AND o.processing_status='deferred' AND o.event_created_at>=t.event_created_at
-      AND o.raw_payload#>>'{data,object,payment_intent}'=t.obj->>'payment_intent' AND o.raw_payload#>>'{data,object,object}'='charge'
-      AND o.raw_payload->>'account'=o.provider_account_id AND o.raw_payload->'livemode'=to_jsonb(o.livemode)
-      AND o.raw_payload#>>'{data,object,id}'=t.obj->>'id' AND o.raw_payload#>>'{data,object,currency}'=t.obj->>'currency'
-      AND CASE WHEN o.raw_payload#>>'{data,object,amount_refunded}' ~ '^[0-9]{1,15}$'
-        THEN (o.raw_payload#>>'{data,object,amount_refunded}')::bigint>=(t.obj->>'amount_refunded')::bigint ELSE false END
-      AND r.explained)
-  OR EXISTS (SELECT 1 FROM public.stripe_connect_events o
-    CROSS JOIN LATERAL private.refund_total_readings(p_tenant_id,o.id,p_donation_id) r
-    WHERE o.tenant_id=p_tenant_id AND o.provider_account_id=t.provider_account_id AND o.livemode=t.livemode AND o.id<>p_event_id
-      AND o.event_type='charge.refunded' AND o.processing_status='processed' AND o.event_created_at>=t.event_created_at
-      AND o.raw_payload#>>'{data,object,payment_intent}'=t.obj->>'payment_intent' AND o.raw_payload#>>'{data,object,object}'='charge'
-      AND o.raw_payload->>'account'=o.provider_account_id AND o.raw_payload->'livemode'=to_jsonb(o.livemode)
-      AND o.raw_payload#>>'{data,object,id}'=t.obj->>'id' AND o.raw_payload#>>'{data,object,currency}'=t.obj->>'currency'
-      AND CASE WHEN o.raw_payload#>>'{data,object,amount_refunded}' ~ '^[0-9]{1,15}$'
-        THEN (o.raw_payload#>>'{data,object,amount_refunded}')::bigint>=(t.obj->>'amount_refunded')::bigint ELSE false END
-      AND r.explained) THEN RETURN 'covered'; END IF;
+ IF EXISTS (SELECT 1 FROM private.later_refund_totals(p_tenant_id,p_event_id) o(id)
+    CROSS JOIN LATERAL private.refund_total_readings(p_tenant_id,o.id,p_donation_id) r WHERE r.explained) THEN RETURN 'covered'; END IF;
  RETURN NULL;
 END $$;
 
@@ -245,13 +270,17 @@ END $$;
 REVOKE ALL ON FUNCTION private.refund_total_readings(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 REVOKE ALL ON FUNCTION private.refund_total_known(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 REVOKE ALL ON FUNCTION private.refund_total_fit(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+REVOKE ALL ON FUNCTION private.later_refund_totals(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 REVOKE ALL ON FUNCTION private.message_told_earlier(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+REVOKE ALL ON FUNCTION private.keep_earliest_failure(uuid,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 REVOKE ALL ON FUNCTION private.refund_total_explained(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 REVOKE ALL ON FUNCTION private.finish_refund_totals(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 REVOKE ALL ON FUNCTION private.follow_refund_totals() FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 GRANT EXECUTE ON FUNCTION private.refund_total_readings(uuid,uuid,uuid) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.refund_total_known(uuid,uuid,uuid) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.later_refund_totals(uuid,uuid) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.message_told_earlier(uuid,uuid,uuid) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.keep_earliest_failure(uuid,uuid,uuid,jsonb) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.refund_total_explained(uuid,uuid,uuid) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.finish_refund_totals(uuid,uuid,uuid) TO tenant_guard;
 
@@ -331,18 +360,23 @@ $new$),
    $old$ IF r.state='failed' OR (r.state='confirmed' AND status NOT IN ('failed','canceled')) THEN
 $old$,
    $new$ IF r.state='failed' OR (r.state='confirmed' AND status NOT IN ('failed','canceled')) THEN
-   IF status IN ('failed','canceled') AND p_event IS NOT NULL AND (coalesce(r.earliest_failure_event_id,r.last_event_id) IS NULL
-      OR private.message_told_earlier(p_tenant,p_event,coalesce(r.earliest_failure_event_id,r.last_event_id))) THEN
-     UPDATE private.gift_refunds f SET earliest_failure_event_id=p_event
-     WHERE f.tenant_id=p_tenant AND f.donation_id=p_donation AND f.account=r.account AND f.livemode=r.livemode AND f.refund_id=refund;
-   END IF;
+   PERFORM private.keep_earliest_failure(p_tenant,p_event,p_donation,p_object);
 $new$),
   ('private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)',
    $old$ELSE 'failed' END,last_event_id=p_event
 $old$,
    $new$ELSE 'failed' END,last_event_id=p_event,
    earliest_failure_event_id=CASE WHEN status<>'succeeded' THEN p_event END
-$new$)
+$new$),
+  ('private.decide_provider_message(tenant_guard.command_context,uuid,integer,text,text,jsonb)',
+   $old$ PERFORM private.finish_message_tasks(ctx.tenant_id,p_event_id,$old$,
+   $new$ IF message->>'settle'='already_recorded' AND e.event_type NOT LIKE 'charge.dispute.%' THEN
+   -- The message is never read now. An earlier failure it tells still counts for the totals.
+   PERFORM private.keep_earliest_failure(ctx.tenant_id,p_event_id,(message->>'donation')::uuid,m.refund)
+     FROM jsonb_array_elements(CASE WHEN e.event_type<>'charge.refunded' THEN jsonb_build_array(e.raw_payload#>'{data,object}')
+       WHEN jsonb_typeof(e.raw_payload#>'{data,object,refunds,data}')='array' THEN e.raw_payload#>'{data,object,refunds,data}' ELSE '[]'::jsonb END) m(refund);
+ END IF;
+ PERFORM private.finish_message_tasks(ctx.tenant_id,p_event_id,$new$)
  ) AS v(target,old_text,new_text) LOOP
    definition:=pg_catalog.pg_get_functiondef(change.target::regprocedure);
    IF length(definition)-length(replace(definition,change.old_text,''))<>length(change.old_text) THEN
