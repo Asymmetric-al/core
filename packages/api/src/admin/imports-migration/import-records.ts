@@ -2,7 +2,11 @@ import type { RpcClient } from "@asym/database/types";
 import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
-import { findingsSchema, rulesSchema } from "./column-schemas";
+import {
+  findingsSchema,
+  refusedSchema as refusedColumnSchema,
+  rulesSchema,
+} from "./column-schemas";
 import type { SentRules } from "./column-schemas";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
@@ -121,6 +125,7 @@ const columnSchema = z.object({
   column: z.int().positive(),
   header: z.string(),
   empty: z.boolean(),
+  refused: refusedColumnSchema.optional(),
   proposed: z.string().nullable(),
   field: z.string().nullable(),
   rules: rulesSchema.optional(),
@@ -157,13 +162,16 @@ export const PROBLEM_CODES = [
   "conflicting_value",
   "date_not_read",
   "date_with_zone",
+  "decimal_id",
   "extra_cell",
   "lost_zeros",
   "malformed_quote",
   "merged_cell",
   "missing_value",
+  "number_for_word",
   "partial_date",
   "scientific_id",
+  "scientific_number",
   "shifted_row",
   "totals_row",
   "value_not_accepted",
@@ -175,7 +183,12 @@ export const problemSchema = z.object({
   code: z.enum(PROBLEM_CODES),
   column: z.int().positive(),
   field: z.string().nullable(),
+  cells: z
+    .object({ found: count.positive(), named: count.positive() })
+    .optional(),
 });
+
+export type Problem = Readonly<z.output<typeof problemSchema>>;
 
 const problemRowsSchema = z.array(
   z.object({

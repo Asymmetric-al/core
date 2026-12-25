@@ -3,7 +3,11 @@ import {
   holdsIdentifier,
   isCountry,
 } from "@asym/lib/import/cells";
-import type { ColumnFindings, ColumnRules } from "@asym/lib/import/cells";
+import type {
+  ColumnFindings,
+  ColumnRules,
+  RefusedColumn,
+} from "@asym/lib/import/cells";
 import { z } from "zod";
 
 const LONGEST_REASON = 500;
@@ -57,6 +61,18 @@ const example = z.object({ cell: z.string(), reads: z.string() }).nullable();
 
 const foundRows = z.object({ count, rows });
 
+export const refusedSchema: z.ZodType<RefusedColumn> = z.object({
+  kind: z.enum([
+    "bank_account",
+    "card_number",
+    "card_security_code",
+    "passport",
+    "sin",
+    "ssn",
+  ]),
+  because: z.enum(["above", "around", "name"]),
+});
+
 export const findingsSchema: z.ZodType<ColumnFindings> = z.object({
   dates: z.object({
     readable: count,
@@ -66,25 +82,12 @@ export const findingsSchema: z.ZodType<ColumnFindings> = z.object({
   }),
   ids: z.object({
     scientific: foundRows.nullable(),
+    decimal: foundRows.nullable(),
     lostZeros: foundRows.extend({ length: count }).nullable(),
   }),
   doubt: foundRows
     .extend({
       kinds: z.array(z.enum(["card_number", "ssn"])),
-      named: z
-        .object({
-          identifier: z.enum([
-            "bank_account",
-            "card_number",
-            "card_security_code",
-            "passport",
-            "sin",
-            "ssn",
-          ]),
-          name: z.string().nullable(),
-          side: z.enum(["above", "below"]),
-        })
-        .optional(),
     })
     .nullable(),
 });

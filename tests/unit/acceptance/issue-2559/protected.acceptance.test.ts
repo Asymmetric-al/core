@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import type { Json } from "@asym/database/types";
+
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+
 import {
+  checkRows,
   confirmHeader,
   saved,
   start,
+  target,
   toColumns,
   upload,
 } from "../issue-2557/harness";
@@ -23,6 +29,7 @@ import {
   STAMPED,
   stagedImport,
 } from "./harness";
+import type { Rules } from "./harness";
 import { NEVER_ISSUED_SSN } from "./values";
 
 const REASON = "These are order numbers";
@@ -49,10 +56,11 @@ const firstRows = async (
 
 describe("a row that does not line up with the others", () => {
   const SHIFTED = [
-    "Contact ID,Name,SSN,Birthday",
-    `00123,Ana Reyes,${NEVER_ISSUED_SSN},25/12/1999`,
-    `00456,Okoro, Ben,hidden-0007,26/12/1999`,
+    "Contact ID,Name,SSN,Birthday,Reference",
+    `00123,Ana Reyes,${NEVER_ISSUED_SSN},25/12/1999,A-1`,
+    `00456,Okoro, Ben,hidden-0007,26/12/1999,x`,
     "00789,Cora Lindqvist",
+    "00790,Smith, Nan,,900000007",
   ].join("\n");
 
   const matches = matchedWith({ 4: { dateFormat: "day_first" } }, [
@@ -60,34 +68,61 @@ describe("a row that does not line up with the others", () => {
     "name",
     null,
     "born",
+    "reference",
   ]);
 
   it("needs fixing, shows no cell and says what to do", async () => {
     const world = await stagedImport();
     const { id, plan } = await checkedWith(world, SHIFTED, matches);
 
-    expect(plan).toMatchObject({ rows: 3, new: 1, needsFixing: 2 });
+    expect(plan).toMatchObject({ rows: 4, new: 1, needsFixing: 3 });
 
-    const problems = await problemsOf(world, id);
-
-    expect(problems.map(({ row }) => row)).toEqual([3, 4]);
-    expect(problems[0]?.problems).toEqual([
-      expect.objectContaining({
-        happened: "The values in this row don't line up with the column names.",
-        nextStep:
-          "Take the protected column out of your file and choose the file again.",
-      }),
-    ]);
-
-    const rows = await world.queries.readRows(world.caller(), {
+    const read = await world.queries.readRows(world.caller(), {
       importId: id,
       planRevision: 1,
       group: "needs_fixing",
     });
 
-    expect(rows).toMatchObject({ rows: [{ cells: [] }, { cells: [] }] });
-    expect(JSON.stringify([rows, problems, world.matched])).not.toMatch(
-      /hidden-0007|Okoro|Lindqvist/u,
+    const nextStep =
+      "Put text that holds a comma in quotation marks, or take the protected column out of your file.";
+
+    expect(read).toMatchObject({
+      rows: [
+        {
+          cells: [],
+          problems: [
+            {
+              happened: "This row has 6 cells and the row of names has 5.",
+              nextStep,
+            },
+          ],
+        },
+        {
+          cells: [],
+          problems: [
+            {
+              happened: "This row has 2 cells and the row of names has 5.",
+              nextStep,
+            },
+          ],
+        },
+        {
+          cells: [],
+          problems: [
+            {
+              happened: "A number stands where Reference should be.",
+              nextStep,
+            },
+          ],
+        },
+      ],
+    });
+
+    const problems = await problemsOf(world, id);
+
+    expect(problems.map(({ row }) => row)).toEqual([3, 4, 5]);
+    expect(JSON.stringify([read, problems, world.matched])).not.toMatch(
+      /hidden-0007|Okoro|Lindqvist|900000007/u,
     );
   });
 
@@ -118,123 +153,199 @@ describe("the examples of dates", () => {
   });
 });
 
-describe("the first rows on the File step", () => {
-  it("show no cell of a column with one doubtful value", async () => {
+describe("rule 3: the first rows on the File step", () => {
+  it("hide each long number and nothing else", async () => {
+    const world = await stagedImport();
+
     await expect(
-      firstRows(await stagedImport(), `Name,Note\nAna,x\nBen,${CARD}`),
+      firstRows(world, `Name,Note\nAnn Lee,123456789,Rome\nBen,${CARD}`),
     ).resolves.toEqual([
-      ["Name", "Not shown"],
-      ["Ana", "Not shown"],
-      ["Ben", "Not shown"],
+      ["Name", "Note"],
+      ["Ann Lee", "•••••••••", "Rome"],
+      ["Ben", "•••• •••• •••• ••••"],
     ]);
   });
 
-  it("show nothing below a refused name that the wrong separator joined to others", async () => {
+  it("hide them also when the wrong separator joined the cells", async () => {
     await expect(
-      firstRows(
-        await stagedImport(),
-        "Name,SSN,Note\nAna,hidden-0007,x\nBen,y,z",
-        {
-          separator: ";",
-        },
-      ),
-    ).resolves.toEqual([["Name,SSN,Note"], ["Not shown"], ["Not shown"]]);
+      firstRows(await stagedImport(), "Name,CVV,Note\nAna,123,x\nBen,y,12", {
+        separator: ";",
+      }),
+    ).resolves.toEqual([["Name,CVV,Note"], ["Ana,•••,x"], ["Ben,y,12"]]);
   });
 });
 
-describe("a refused name above the row that names the columns", () => {
-  const ABOVE = [
-    "People of May,,",
-    ",SSN,",
-    "Name,Reference,Private words",
-    "Ana,hidden-0007,x",
-    "Ben,hidden-0008,y",
-  ].join("\n");
+describe("a row of names with one filled cell", () => {
+  const atRow = async (content: string) => {
+    const world = await stagedImport();
+    const record = saved(await upload(world, await start(world), content));
 
-  const matches = (rules = {}) =>
-    matchedWith({ 2: rules }, ["name", "reference", null]);
+    return await confirmHeader(world, record, 1);
+  };
 
-  it("puts the column in doubt with words of its own, and keeps its header out", async () => {
-    const cells = cellWorld();
-    const world = await stagedImport(cells);
-    const record = await toColumns(world, ABOVE, 3);
-    const { mapping } = await shownImport(world, record.id);
-
-    expect(mapping.columns[1]).toMatchObject({
-      header: "",
-      proposed: "reference",
-      doubt: {
-        happened: 'A row above calls this column "SSN".',
-        nextStep: "Leave this column out unless you know it's something else.",
-      },
-    });
-    expect(mapping.columns[2]?.header).toBe("Private words");
-    expect(JSON.stringify([cells.sentColumns, mapping])).not.toMatch(
-      /Reference|hidden/u,
-    );
-    await expect(confirmWith(world, record, matches())).resolves.toMatchObject({
+  it("is refused when a row below fills more cells", async () => {
+    await expect(
+      atRow("Donor list 2026,,\nName,Bank account,City\nAnn,1,Rome"),
+    ).resolves.toEqual({
       outcome: "refused",
-      code: "column_doubtful",
+      code: "header_row_names_one_column",
+    });
+    expect(OUTCOMES.header_row_names_one_column).toMatchObject({
+      reason: "This row names only one column.",
+      nextStep: "Choose the row that names your columns.",
     });
   });
 
-  it("lets a person go on with a reason, and only then uses the column", async () => {
-    const world = await stagedImport();
-    const record = await toColumns(world, ABOVE, 3);
+  it("is taken when no row below does", async () => {
+    await expect(atRow("Name,,\nAnn,,\nBen,,")).resolves.toMatchObject({
+      outcome: "recorded",
+    });
+  });
+});
 
-    saved(
+describe("a confirmed import that newer rules read in another way", () => {
+  const columnsSchema = z.array(
+    z
+      .looseObject({
+        proposed: z.string().nullable(),
+        header: z.string(),
+        found: z.looseObject({}),
+      })
+      .transform(({ refused: _, found, header, proposed, ...column }) => ({
+        ...column,
+        header,
+        proposed: header === "Reference" ? "reference" : proposed,
+        found: { ...found, doubt: null },
+      })),
+  );
+
+  const withOlderRules = (columns: Json | undefined) =>
+    z.json().parse(columnsSchema.parse(columns));
+
+  it.each([
+    ["refused", "Name,SSN,City\nName,Reference,Town\nAna,x,Rome", 2],
+    ["doubtful", `Name,Reference,City\nAna,${CARD},Rome`, 1],
+  ])("says to choose the row again: %s", async (_, content, row) => {
+    const cells = cellWorld();
+
+    const world = await stagedImport({
+      ...cells,
+      backend: async (caller, name, args) =>
+        await cells.backend(
+          caller,
+          name,
+          name === "record_data_import_columns"
+            ? { ...args, p_columns: withOlderRules(args.p_columns) }
+            : args,
+        ),
+    });
+
+    const confirmed = saved(
       await confirmWith(
         world,
-        record,
-        matches({ override: { reason: REASON } }),
+        await toColumns(world, content, row),
+        matchedWith({}, ["name", "reference", null]),
       ),
     );
 
-    const { mapping } = await shownImport(world, record.id);
+    const { check } = await checkRows(world, target(confirmed));
 
-    expect(mapping.columns[1]?.rules?.override).toMatchObject({
-      reason: REASON,
+    expect(check?.stopped).toBe("files_read_in_another_way");
+    expect(OUTCOMES.files_read_in_another_way).toMatchObject({
+      reason: "Asym reads files in another way now.",
+      nextStep: "Choose the row that names your columns again.",
     });
-  });
-
-  it("says both when the column also holds such a value", async () => {
-    const world = await stagedImport();
-
-    const record = await toColumns(
-      world,
-      ABOVE.replace("hidden-0008", CARD),
-      3,
-    );
-
-    const { mapping } = await shownImport(world, record.id);
-
-    expect(mapping.columns[1]?.doubt?.happened).toBe(
-      'A row above calls this column "SSN". Row 5 holds a value that looks like a card number.',
-    );
-  });
-
-  it("does not repeat a name above that could hold a value", async () => {
-    const world = await stagedImport();
-
-    const record = await toColumns(
-      world,
-      ABOVE.replace(",SSN,", ",SSN 12345678,"),
-      3,
-    );
-
-    const { mapping } = await shownImport(world, record.id);
-
-    expect(mapping.columns[1]?.doubt?.happened).toBe(
-      "A row above says this column holds Social Security numbers.",
-    );
   });
 });
 
-describe("the row that names the columns", () => {
-  const PADDING = Array.from({ length: 10 }, (_, row) => `Note ${row + 1},,`);
+describe("rule 1: a column that the headings around it refuse", () => {
+  const LEAVE = "Leave it out: Asym never takes these.";
+
+  it.each([
+    [
+      "around",
+      "Reference,Bank name,Account number\nA-1,First,12345678",
+      1,
+      3,
+      "Names near this column say that it holds bank account numbers.",
+      "Leave it out, or give the column another name in your file.",
+    ],
+    [
+      "above",
+      "Name,SSN,City\nWho,Reference,Town\nAna,hidden-0007,Rome",
+      2,
+      2,
+      "A row above says that this column holds Social Security numbers.",
+      "Leave it out, or take that row out of your file.",
+    ],
+    [
+      "name",
+      "Name,Reference,SSN\nAna,x,hidden-0007",
+      1,
+      3,
+      "This column's name says it holds Social Security numbers.",
+      LEAVE,
+    ],
+  ])(
+    "is refused %s it, with words of its own and no way round",
+    async (_, content, row, column, happened, nextStep) => {
+      const cells = cellWorld();
+      const world = await stagedImport(cells);
+      const record = await toColumns(world, content, row);
+      const { mapping } = await shownImport(world, record.id);
+
+      expect(mapping.columns[column - 1]).toMatchObject({
+        proposed: null,
+        refused: { happened, nextStep },
+      });
+      expect(mapping.columns[column - 1]?.doubt).toBeUndefined();
+      expect(mapping.columns.filter(({ refused }) => refused)).toHaveLength(
+        content.includes("Routing") ? 2 : 1,
+      );
+      expect(JSON.stringify([cells.sentColumns, mapping])).not.toMatch(
+        /hidden|12345678/u,
+      );
+
+      for (const rules of [
+        {},
+        { override: { reason: REASON } },
+      ] satisfies Rules[]) {
+        await expect(
+          confirmWith(world, record, [
+            ...matchedWith(
+              { [column]: rules },
+              [1, 2, 3].map((place) => (place === column ? "reference" : null)),
+            ),
+          ]),
+        ).resolves.toMatchObject({ code: "column_refused" });
+      }
+    },
+  );
+
+  it("stays refused when its heading held a number, which nobody sees", async () => {
+    const cells = cellWorld();
+    const world = await stagedImport(cells);
+    const content = "Name,Bank account 123 456 78,Gift 2025\nAnn,1,Rome";
+    const record = await toColumns(world, content, 1);
+    const { mapping } = await shownImport(world, record.id);
+
+    expect(mapping.columns.map(({ header }) => header)).toEqual([
+      "Name",
+      "Column 2",
+      "Column 3",
+    ]);
+    expect(JSON.stringify([cells.sentColumns, mapping])).not.toMatch(
+      /456|2025/u,
+    );
+    await expect(
+      confirmWith(world, record, matchedWith({}, ["name", "reference", null])),
+    ).resolves.toMatchObject({ code: "column_refused" });
+  });
 
   it("is one of the rows that the page offers", async () => {
     const world = await stagedImport();
+
+    const PADDING = Array.from({ length: 10 }, (_, row) => `Note ${row + 1},,`);
 
     const atRow = async (content: string, row: number) => {
       const record = saved(await upload(world, await start(world), content));
@@ -262,170 +373,13 @@ describe("the row that names the columns", () => {
 
     const { id } = await toColumns(
       world,
-      [...blank, ",SSN,", "Name,Reference,City", "Ann,x,Rome"].join("\n"),
+      [...blank, "Who,SSN,", "Name,Reference,City", "Ann,x,Rome"].join("\n"),
       62,
     );
 
     const { mapping } = await shownImport(world, id);
 
-    expect(mapping.columns[1]?.doubt).toBeDefined();
-  });
-
-  it("gives no heading when the row above that holds a refused name has another width", async () => {
-    const cells = cellWorld();
-    const world = await stagedImport(cells);
-
-    const { id } = await toColumns(
-      world,
-      ["Name,SSN,City", "Smith, Ann,123456789,Rome", "Bo,123456788,Oslo"].join(
-        "\n",
-      ),
-      2,
-    );
-
-    const { mapping } = await shownImport(world, id);
-
-    expect(mapping.columns.map(({ header }) => header)).toEqual([
-      "",
-      "",
-      "",
-      "",
-    ]);
-    expect(JSON.stringify([cells.sentColumns, mapping])).not.toMatch(
-      /Smith|12345678|Rome/u,
-    );
-  });
-
-  it("neither stores nor shows a refused heading that holds a number", async () => {
-    const cells = cellWorld();
-    const world = await stagedImport(cells);
-    const content = "Name,Bank account 123 456 78,City\nAnn,12345678,Rome";
-    const record = await toColumns(world, content, 1);
-    const { mapping } = await shownImport(world, record.id);
-
-    expect(mapping.columns[1]?.refused?.happened).toBe(
-      "This column's name says it holds bank account numbers.",
-    );
-    expect(JSON.stringify([cells.sentColumns, mapping])).not.toMatch(/456/u);
-    await expect(
-      confirmWith(world, record, matchedWith({}, ["name", "reference", null])),
-    ).resolves.toMatchObject({ code: "column_refused" });
-    await expect(firstRows(world, content)).resolves.toEqual([
-      ["Name", "Not shown", "City"],
-      ["Ann", "Not shown", "Rome"],
-    ]);
-  });
-});
-
-describe("a refused name below the row that names the columns", () => {
-  const BELOW = [
-    "Donor list 2026,,",
-    "Name,Bank account,City",
-    "Ann,12345678,Rome",
-  ].join("\n");
-
-  const MATCHING = BELOW.replace("Donor list 2026,,", "Name,Reference,x");
-
-  it("puts the column in doubt with words of its own", async () => {
-    const cells = cellWorld();
-    const world = await stagedImport(cells);
-    const { id } = await toColumns(world, BELOW, 1);
-    const { mapping } = await shownImport(world, id);
-
-    expect(mapping.columns.map(({ doubt }) => doubt)).toEqual([
-      undefined,
-      {
-        happened: 'A row below calls this column "Bank account".',
-        nextStep: "Leave this column out unless you know it's something else.",
-      },
-      undefined,
-    ]);
-    expect(JSON.stringify(cells.sentColumns)).not.toContain("12345678");
-  });
-
-  it("holds the row of names among the data", async () => {
-    const world = await stagedImport();
-
-    const { id, plan } = await checkedWith(
-      world,
-      MATCHING,
-      matchedWith({}, ["name", null, null]),
-    );
-
-    expect(plan).toMatchObject({ rows: 2, new: 1, needsFixing: 1 });
-    await expect(problemsOf(world, id)).resolves.toMatchObject([{ row: 2 }]);
-    expect(JSON.stringify(world.matched)).not.toContain("12345678");
-  });
-
-  it("lets a person go on with a reason, and only then", async () => {
-    const world = await stagedImport();
-    const record = await toColumns(world, MATCHING, 1);
-
-    const using = async (rules = {}) =>
-      await confirmWith(
-        world,
-        record,
-        matchedWith({ 2: rules }, ["name", "reference", null]),
-      );
-
-    await expect(using()).resolves.toMatchObject({ code: "column_doubtful" });
-    await expect(
-      using({ override: { reason: REASON } }),
-    ).resolves.toMatchObject({ outcome: "recorded" });
-  });
-
-  it("does not repeat a name that holds a number", async () => {
-    const world = await stagedImport();
-
-    const { id } = await toColumns(
-      world,
-      BELOW.replace("Bank account", "Bank account 123 456 789"),
-      1,
-    );
-
-    const shown = await shownImport(world, id);
-
-    expect(shown.mapping.columns[1]?.doubt?.happened).toBe(
-      "A row below says this column holds bank account numbers.",
-    );
-  });
-
-  it("holds the rows when the chosen row has fewer cells than the row of names", async () => {
-    const world = await stagedImport();
-
-    const { id } = await checkedWith(
-      world,
-      MATCHING.replace("Name,Reference,x", "Name"),
-      matchedWith({}, ["name"]),
-    );
-
-    await expect(problemsOf(world, id)).resolves.toMatchObject([
-      { row: 2 },
-      { row: 3 },
-    ]);
-    await expect(
-      world.queries.readRows(world.caller(), {
-        importId: id,
-        planRevision: 1,
-        group: "needs_fixing",
-      }),
-    ).resolves.toMatchObject({ rows: [{ cells: [] }, { cells: [] }] });
-    expect(JSON.stringify(world.matched)).not.toMatch(/Ann|12345678/u);
-  });
-
-  it("looks at the first ten rows only", async () => {
-    const world = await stagedImport();
-    const rows = Array.from({ length: 10 }, (_, row) => `Person ${row},x,Rome`);
-
-    const { id } = await toColumns(
-      world,
-      ["Name,Reference,City", ...rows, "Bo,passport is new,Oslo"].join("\n"),
-      1,
-    );
-
-    const { mapping } = await shownImport(world, id);
-
-    expect(mapping.columns[1]?.doubt).toBeUndefined();
+    expect(mapping.columns[1]?.refused).toBeDefined();
   });
 });
 

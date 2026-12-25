@@ -3,11 +3,16 @@ import type {
   DateFormat,
   FoundRows,
   IdentifierHeader,
-  NameNearby,
+  RefusedColumn,
 } from "@asym/lib/import/cells";
 
 import type { MatchReason, PersonRefusal } from "./import-owners";
-import type { ImportKind, ImportStatus, ProblemCode } from "./import-records";
+import type {
+  ImportKind,
+  ImportStatus,
+  Problem,
+  ProblemCode,
+} from "./import-records";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
 
 export const KIND_WORDS: Readonly<Record<ImportKind, string>> = {
@@ -29,6 +34,9 @@ export const IMPORT_WORDS = {
   canLeave: "You can leave this page.",
   added: "Added",
 } as const;
+
+const MOVED_NEXT_STEP =
+  "Put text that holds a comma in quotation marks, or take the protected column out of your file.";
 
 export const PROBLEM_WORDS: Readonly<
   Record<ProblemCode, { readonly happened: string; readonly nextStep: string }>
@@ -53,10 +61,19 @@ export const PROBLEM_WORDS: Readonly<
     happened: "The day of this date depends on its time zone.",
     nextStep: "Write only the date in your file.",
   },
-  shifted_row: {
-    happened: "The values in this row don't line up with the column names.",
+  decimal_id: {
+    happened:
+      "A spreadsheet program saved these IDs as decimal numbers, like 1001.0.",
     nextStep:
-      "Take the protected column out of your file and choose the file again.",
+      "Format this column as text in the original file before you save it.",
+  },
+  shifted_row: {
+    happened: "This row has more or fewer cells than the row of names.",
+    nextStep: MOVED_NEXT_STEP,
+  },
+  number_for_word: {
+    happened: "A number stands where words should be.",
+    nextStep: MOVED_NEXT_STEP,
   },
   malformed_quote: {
     happened: "A quotation mark in this row is out of place.",
@@ -76,6 +93,11 @@ export const PROBLEM_WORDS: Readonly<
   },
   scientific_id: {
     happened: "A spreadsheet program shortened this ID, like 1.23E+05.",
+    nextStep:
+      "Format this column as text in the original file before you save it.",
+  },
+  scientific_number: {
+    happened: "A spreadsheet program shortened this number, like 1.23E+05.",
     nextStep:
       "Format this column as text in the original file before you save it.",
   },
@@ -224,7 +246,7 @@ export const FILE_WORDS = {
   hiddenName: "File name hidden",
   checking: "We're checking your file. This page will show it soon.",
   nameRow: "Which row names your columns?",
-  nameRowNote: "Rows above it are left out.",
+  nameRowNote: "Rows above it are left out. Long numbers are hidden here.",
   chooseRow: "Choose the row that names your columns.",
   separator: "What separates the values?",
   separatorUnknown: "We couldn't tell what separates the values in this file.",
@@ -234,7 +256,6 @@ export const FILE_WORDS = {
   takeRow: "Use this row",
   noRows: "This file has no rows to add.",
   noRowsNextStep: "Choose another file.",
-  notShown: "Not shown",
   idsToRepair: "IDs that need fixing",
 } as const;
 
@@ -345,6 +366,7 @@ const IDENTIFIER_WORDS: Readonly<Record<IdentifierHeader, string>> = {
 
 export const REPAIR_WORDS = {
   scientific: PROBLEM_WORDS.scientific_id.nextStep,
+  decimal: PROBLEM_WORDS.decimal_id.nextStep,
   lostZeros: PROBLEM_WORDS.lost_zeros.nextStep,
 } as const;
 
@@ -379,6 +401,9 @@ const whole = (count: number) => count.toLocaleString("en-US");
 
 export const fieldUse = (field: string): string => `Use as ${field}`;
 
+const cellsIn = (count: number) =>
+  `${whole(count)} ${count === 1 ? "cell" : "cells"}`;
+
 const inWords = new Intl.ListFormat("en-US");
 
 const namedRows = ({ count, rows }: FoundRows): string => {
@@ -393,13 +418,43 @@ export interface Advice {
   readonly nextStep: string;
 }
 
-export const refusedName = (identifier: IdentifierHeader): string =>
-  IDENTIFIER_WORDS[identifier].replace(/^./u, (first) => first.toUpperCase());
+const REFUSED_WORDS: Readonly<
+  Record<RefusedColumn["because"], (numbers: string) => Advice>
+> = {
+  name: (numbers) => ({
+    happened: `This column's name says it holds ${numbers}.`,
+    nextStep: "Leave it out: Asym never takes these.",
+  }),
+  above: (numbers) => ({
+    happened: `A row above says that this column holds ${numbers}.`,
+    nextStep: "Leave it out, or take that row out of your file.",
+  }),
+  around: (numbers) => ({
+    happened: `Names near this column say that it holds ${numbers}.`,
+    nextStep: "Leave it out, or give the column another name in your file.",
+  }),
+};
 
-export const refusedColumn = (identifier: IdentifierHeader): Advice => ({
-  happened: `This column's name says it holds ${IDENTIFIER_WORDS[identifier]}.`,
-  nextStep: "Leave it out: Asym never takes these.",
-});
+export const refusedColumn = ({ kind, because }: RefusedColumn): Advice =>
+  REFUSED_WORDS[because](IDENTIFIER_WORDS[kind]);
+
+export const problemWords = (
+  { code, cells }: Pick<Problem, "cells" | "code">,
+  label: string,
+): Advice => {
+  const { happened, nextStep } = PROBLEM_WORDS[code];
+
+  if (cells !== undefined) {
+    return {
+      happened: `This row has ${cellsIn(cells.found)} and the row of names has ${whole(cells.named)}.`,
+      nextStep,
+    };
+  }
+
+  return code === "number_for_word"
+    ? { happened: `A number stands where ${label} should be.`, nextStep }
+    : { happened, nextStep };
+};
 
 const doubtfulNumbers = (kinds: ColumnDoubt["kinds"]): string => {
   if (kinds.length > 1) {
@@ -409,26 +464,21 @@ const doubtfulNumbers = (kinds: ColumnDoubt["kinds"]): string => {
   return kinds.includes("ssn") ? "Social Security" : "card";
 };
 
-const namedNearby = ({ identifier, name, side }: NameNearby): string =>
-  name === null
-    ? `A row ${side} says this column holds ${IDENTIFIER_WORDS[identifier]}.`
-    : `A row ${side} calls this column "${name}".`;
-
 const doubtfulValues = ({ kinds, ...found }: ColumnDoubt): string =>
   found.count === 1
     ? `${namedRows(found)} holds a value that looks like a ${doubtfulNumbers(kinds)} number.`
     : `${namedRows(found)} hold values that look like ${doubtfulNumbers(kinds)} numbers.`;
 
 export const doubtfulColumn = (doubt: ColumnDoubt): Advice => ({
-  happened: [
-    ...(doubt.named === undefined ? [] : [namedNearby(doubt.named)]),
-    ...(doubt.count === 0 ? [] : [doubtfulValues(doubt)]),
-  ].join(" "),
+  happened: doubtfulValues(doubt),
   nextStep: "Leave this column out unless you know it's something else.",
 });
 
 export const shortenedIds = (found: FoundRows): string =>
   `${namedRows(found)} ${found.count === 1 ? "holds an ID" : "hold IDs"} that a spreadsheet program shortened, like 1.23E+05.`;
+
+export const decimalIds = (found: FoundRows): string =>
+  `${namedRows(found)} ${found.count === 1 ? "holds an ID" : "hold IDs"} saved with decimals, like 1001.0.`;
 
 export const idsWithoutZeros = ({
   length,

@@ -2,7 +2,7 @@ export type IdentifierValue = "card_number" | "ssn";
 
 export const VALUES_THAT_HOLD_A_COLUMN = 1;
 
-const CARD_DIGITS = { fewest: 13, most: 19 };
+const CARD_DIGITS = { fewest: 14, most: 19 };
 
 const LONGEST_PHONE = 15;
 
@@ -23,7 +23,13 @@ const LIST_GAP = /[,;/|&]/u;
 const SSN =
   /(?<!\d|\d[\p{Pd}\u2212])\d{3}[\p{Pd}\u2212]\d{2}[\p{Pd}\u2212]\d{4}(?!\d|[\p{Pd}\u2212]\d)/u;
 
-const CARD_GROUPS = /^(?:444[1-4]|4444[1-3]|46[45]|448|484|844|88)$/u;
+const SPACED_SSN =
+  /(?<![\d+]|[\d+][\s\p{Pd}\u2212]{1,3})\d{3}(\s|\s?[\p{Pd}\u2212]\s?)\d{2}\1\d{4}(?!\d|[\p{Pd}\u2212]\d)/u;
+
+const NAMED_SSN =
+  /(?:ssns?|social\s?security)(?:\s?(?:numbers?|nums?|no|nr|is)){0,2}[\s.:#=\p{Pd}]{0,4}\d{9}(?!\d)/iu;
+
+const CARD_GROUPS = /^(?:444[2-4]|4444[1-3]|46[45]|448|484|844|88)$/u;
 
 const START_OF_CARD_GROUPS = /^(?:4{1,4}|46|48|84?)$/u;
 
@@ -43,7 +49,7 @@ const ISSUERS: readonly {
   readonly holds: (prefix: number) => boolean;
   readonly lengths: readonly number[];
 }[] = [
-  { digits: 1, holds: between(4, 4), lengths: [13, 16, 19] },
+  { digits: 1, holds: between(4, 4), lengths: [16, 19] },
   { digits: 2, holds: between(51, 55), lengths: [16] },
   { digits: 4, holds: between(2221, 2720), lengths: [16] },
   { digits: 2, holds: (prefix) => [34, 37].includes(prefix), lengths: [15] },
@@ -61,7 +67,7 @@ const ISSUERS: readonly {
     digits: 4,
     holds: (prefix) =>
       [5018, 5020, 5038, 5893, 6304, 6759, 6761, 6762, 6763].includes(prefix),
-    lengths: [13, 14, 15, 16, 17, 18, 19],
+    lengths: [14, 15, 16, 17, 18, 19],
   },
 ];
 
@@ -241,10 +247,29 @@ function holdsCard(text: string): boolean {
   return all.some((_, index) => counts(cardAt(text, all, index)));
 }
 
+const OTHER_DIGIT = /(?!\d)\p{Nd}/gu;
+
+function asciiDigit(digit: string): string {
+  const point = digit.codePointAt(0) ?? 0;
+  let value = 0;
+
+  while (value < 9 && /\p{Nd}/u.test(String.fromCodePoint(point - value - 1))) {
+    value += 1;
+  }
+
+  return `${value}`;
+}
+
 export const plainText = (value: string): string =>
   PLAIN.test(value)
     ? value
-    : value.normalize("NFKC").replaceAll(/\p{Cf}/gu, "");
+    : value
+        .normalize("NFKC")
+        .replaceAll(/\p{Cf}/gu, "")
+        .replaceAll(OTHER_DIGIT, asciiDigit);
+
+export const digitsIn = (value: string): number =>
+  plainText(value).replaceAll(/\D/gu, "").length;
 
 export function holdsIdentifier(value: string): IdentifierValue | undefined {
   const text = plainText(value);
@@ -253,7 +278,7 @@ export function holdsIdentifier(value: string): IdentifierValue | undefined {
     return undefined;
   }
 
-  if (SSN.test(text)) {
+  if ([SSN, SPACED_SSN, NAMED_SSN].some((written) => written.test(text))) {
     return "ssn";
   }
 

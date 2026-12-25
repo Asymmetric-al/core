@@ -160,15 +160,7 @@ type ShownMapping = NonNullable<
 >;
 
 function shownColumn(
-  {
-    header,
-    doubt,
-    doubtWithoutValues,
-    dates,
-    blankTokens,
-    rules,
-    ...column
-  }: ColumnView,
+  { header, dates, blankTokens, rules, ...column }: ColumnView,
   hidden: boolean,
 ): ShownMapping["columns"][number] {
   const override = rules?.override;
@@ -176,7 +168,6 @@ function shownColumn(
   return {
     ...column,
     header: hidden && column.proposed === null ? "" : header,
-    doubt: hidden ? doubtWithoutValues : doubt,
     dates: dates && {
       ...dates,
       choices: dates.choices.map((choice) =>

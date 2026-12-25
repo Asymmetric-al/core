@@ -153,7 +153,7 @@ A row is planned as in version 1, with one more problem:
   first of those columns.
 
 A required field that no column gives is `columns_unresolved`. So is a matched
-column that still waits for one of the rules below.
+column that still needs a date format or a country.
 
 ## How a cell is read
 
@@ -194,22 +194,37 @@ list, is an ID column. `scientific_id` is an ID that a spreadsheet program wrote
 `1.23E+05`: it has a sign in its exponent or a decimal part, so `12E4` stays an ID.
 `lost_zeros` is an ID shorter than the others of its column when the column proves
 that its IDs have leading zeros and one length. Without that proof nothing is said.
+`decimal_id` is every ID of a column in which each one ends in `.0`; one other ID is
+enough to leave them alone, because `1001.0` and `1001.1` can be household numbers. A
+phone or a postal code in scientific notation is `scientific_number`.
 The report names up to five rows and the count.
 
-**Refused columns.** A header that names a Social Security number, a Social
-Insurance Number, a card number, a card security code, a bank account or a passport
-number matches no field. Nobody can change that.
+**Refused columns.** `refusedColumns` judges the header row together with the rows
+above it (at most `HEADER_ROWS_OFFERED`) and gives the refused kind of each column: a
+Social Security number, a Social Insurance Number, a card number, a card security code,
+a bank account or a passport number. The reader puts it on the column, and the plan and
+the Columns step use that answer. A column is refused for one of three reasons:
 
-**Doubtful columns.** A cell that holds a card number (13 to 19 digits, an issuer's
+- `name`: its own heading names such a number. A heading is read in full.
+- `above`: such a name stands straight above it, in a row with two filled cells or more.
+  With one filled cell the row is a title.
+- `around`: its heading is bare, and a name stands in the header row or in a row above.
+  Bare are a blank, `Number`, `#`, `last 4` and a heading with five digits or more: they
+  take the kind of any refused name, or a bank account for a bank word. `Account number`
+  and `RT #` take a bank account only. `CID`, `CVD`, `Card code` and `Verification code`
+  take a card security code beside the name of a card. Alone, each of these is free.
+
+A refused column matches no field. Nobody can change that, also not with a reason. A
+blank heading without a value below it is not refused for what stands around it. A cell
+above that is longer than 500 characters is not read as a name.
+
+**Doubtful columns.** A cell that holds a card number (14 to 19 digits, an issuer's
 prefix and length, a right check digit), also beside other digits or with other
-separators, or a Social Security number (`###-##-####`) puts its column in doubt.
-One such cell is enough (`VALUES_THAT_HOLD_A_COLUMN`): one real card number in a
-column of notes does the damage, and a false match costs a person one sentence. A
-refused name in a row above the header row, or in one of the first ten rows below it,
-puts its column in doubt too. The header of that column can then be a value, so it is
-not stored and not shown. When a row above that holds such a name has another number
-of cells than the header row, no header is stored or shown. A refused header that holds
-four digits or more is replaced by the plain name of its kind.
+separators, or a Social Security number puts its column in doubt. Such a number is
+written 3-2-4 with dashes, single spaces or both, or as nine digits straight after `SSN`
+or `Social Security`. Digits of every script count. One such cell is enough
+(`VALUES_THAT_HOLD_A_COLUMN`): one real card number in a column of notes does the damage,
+and a false match costs a person one sentence. Only a value puts a column in doubt.
 
 The column is planned only after somebody gives a reason. The database writes the
 person and the time of that reason, and a reason that is carried on keeps its first
@@ -218,22 +233,36 @@ when. The reason itself is only for people who may prepare the import, and not w
 Hide values. Owners of a later step that changes a cell (#2567): check a changed
 cell again, although its column has a reason.
 
-**Values under the wrong name.** No value of a refused or doubtful column leaves the
-module: findings hold rows and counts, and a row that needs fixing shows none of
-them. In a file with such a column, a row lines up only when both hold:
+A matched column that is refused or doubtful when the file is planned gives
+`columns_protected`: the rules changed after the columns were confirmed. The person
+chooses the row of names again.
 
-- It has exactly as many cells as the header row, blank cells included.
-- What stands in a column protected by a name could be such a value, is masked, is
-  blank, or says that there is nothing (`n/a`, `on file`). A column that only a value
-  put in doubt is not asked this: that value is recognized in every column.
+**Rows of a file with a protected column.** A refused column, or a doubtful one without a
+reason, is protected. No value of it leaves the module: findings hold rows and counts,
+and a row that needs fixing shows none of them. The other cells of such a file follow
+these rules:
 
-Any other row can hold a value under another name. It is `shifted_row`, and it shows no
-cell. A row with a misplaced quotation mark shows none either. No example of a date is
-shown for a file with such a row. The first rows on the File step are compared with the
-last row that holds a refused name. The header row must be one of those ten rows.
+- A row has exactly as many cells as the header row, blank cells included. Any other row
+  is `shifted_row` and shows no cell.
+- A number that stands in a field for words (`text`, `email`, `yes_no`) means that the
+  cells moved: `number_for_word`, and the row shows no cell. A number is five digits or
+  more without a letter. A date or a part of one, with separators, is not. Three digits
+  are enough beside a card security code, and beside a passport number a text such as
+  `AB7654321` counts too.
+- In a row that needs fixing for another reason, such a number is shown only in a phone,
+  a postal code or an ID.
+- A row with a misplaced quotation mark shows no cell. No example of a date is shown for
+  a file with such a row or with a row of another width.
 
-One case stays open: the cells of a row moved, their number is still right, and another
-number that could be such a value landed in the protected column.
+**The first rows.** `hideLongNumbers` shows each digit of a cell with five digits or more
+as a dot. With a refused name or a bank word in one of these rows, three digits are
+enough, and beside the name of a passport a passport number is hidden whole. Nothing else
+is withheld. A heading with that many digits is not kept: `keptHeadings` gives `null`,
+and the column is called by its number.
+
+Two cases stay open: a number that moved into a field for numbers (a phone, a postal
+code, an ID) in a row with the right number of cells, and a second table further down in
+the same file.
 
 One reading of the file collects the findings. The work per cell grows with the
 length of that cell only, and the memory per column has a fixed limit.

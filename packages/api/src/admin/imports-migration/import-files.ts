@@ -1,13 +1,10 @@
 import {
   createColumnsReader,
-  createRowTraits,
+  filledCells,
   HEADER_ROWS_OFFERED,
   holdsIdentifier,
-  inDoubtFor,
-  mayHoldValue,
-  protectionOf,
-  refusedHeader,
-  withheldCells,
+  hideLongNumbers,
+  keptHeadings,
   withoutExamples,
 } from "@asym/lib/import/cells";
 import type { ColumnFindings } from "@asym/lib/import/cells";
@@ -23,6 +20,7 @@ import {
   readTextInParts,
 } from "@asym/lib/import/text";
 import type {
+  ImportProtectedColumns,
   ImportStagedPlanReview,
   ImportTextErrorCode,
   ImportTextOptions,
@@ -36,7 +34,7 @@ import type {
   PeopleFieldCatalog,
 } from "./import-owners";
 import type { ImportMapping, ImportRecord } from "./import-records";
-import { FILE_WORDS, refusedName } from "./import-words";
+import { columnName } from "./import-words";
 import type { OutcomeCode } from "./outcome-codes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -50,10 +48,13 @@ const READER_CODES = {
   cell_exceeded: "file_over_limits",
   columns_exceeded: "file_over_limits",
   columns_unresolved: "columns_not_confirmed",
+  columns_protected: "files_read_in_another_way",
   review_stale: "changed_elsewhere",
-} as const satisfies Readonly<Record<ImportTextErrorCode, OutcomeCode>>;
+} as const satisfies Readonly<
+  Record<ImportProtectedColumns["code"] | ImportTextErrorCode, OutcomeCode>
+>;
 
-export const readerRefusal = (code: ImportTextErrorCode): Refused =>
+export const readerRefusal = (code: keyof typeof READER_CODES): Refused =>
   refuse(READER_CODES[code]);
 
 const targetFields = (fields: readonly PeopleField[]) =>
@@ -138,43 +139,29 @@ export interface ReadColumns {
   })[];
 }
 
-function keptHeader(
-  { header, named }: ImportTextSummary["columns"][number],
-  headingsWithheld: boolean,
-): string {
-  const refused = refusedHeader(header);
-
-  if (refused !== undefined) {
-    return headingsWithheld || mayHoldValue(header)
-      ? refusedName(refused)
-      : header;
-  }
-
-  return headingsWithheld || named !== undefined ? "" : header;
-}
-
 function protectedColumns(
-  text: ImportTextSummary,
+  { columns }: ImportTextSummary,
   foundIn: (column: number) => ColumnFindings,
-  { lineUp }: Pick<ReturnType<typeof createRowTraits>, "lineUp">,
+  kept: readonly (string | null)[],
+  isEven: boolean,
 ): ReadColumns["columns"] {
-  const { columns, headingsWithheld = false } = text;
-  const protection = protectionOf(text, foundIn, () => undefined);
-  const isShifted = !lineUp(columns.length, protection);
-
-  return columns.map((column) => {
-    const { ordinal, named } = column;
-    const found = inDoubtFor(foundIn(ordinal), named);
+  const read = columns.map((column) => {
+    const found = foundIn(column.ordinal);
 
     return {
-      ...column,
-      keptHeader: keptHeader(column, headingsWithheld),
-      found:
-        isShifted || protection.columns.has(ordinal)
-          ? withoutExamples(found)
-          : found,
+      column,
+      found,
+      isProtected: column.refused !== undefined || found.doubt !== null,
     };
   });
+
+  const isShifted = !isEven && read.some(({ isProtected }) => isProtected);
+
+  return read.map(({ column, found, isProtected }, index) => ({
+    ...column,
+    keptHeader: kept[index] ?? columnName(column.ordinal),
+    found: isShifted || isProtected ? withoutExamples(found) : found,
+  }));
 }
 
 const firstRows = async (
@@ -197,12 +184,27 @@ export async function readColumns(
     return readerRefusal(offered.code);
   }
 
-  if (!offered.some(({ ordinal }) => ordinal === options.headerRow)) {
+  const chosen = offered.findIndex(
+    ({ ordinal }) => ordinal === options.headerRow,
+  );
+
+  if (chosen === -1) {
     return refuse("header_row_not_usable");
   }
 
+  const rows = offered.map(({ cells }) => cells);
+  const [names = [], ...below] = rows.slice(chosen);
+
+  if (
+    filledCells(names) === 1 &&
+    below.some((cells) => filledCells(cells) > 1)
+  ) {
+    return refuse("header_row_names_one_column");
+  }
+
+  const kept = keptHeadings(names, rows.slice(0, chosen));
   const findings = createColumnsReader(() => ({}));
-  const traits = createRowTraits();
+  let isEven = true;
 
   for await (const group of readFrom(accepted, source, options)) {
     if (!group.ok) {
@@ -213,7 +215,10 @@ export async function readColumns(
 
     if (group.value.kind === "rows") {
       findings.add(group.value.rows);
-      traits.add(group.value.rows);
+      isEven &&= group.value.rows.every(
+        ({ cells, malformedColumns }) =>
+          cells.length === names.length && malformedColumns.length === 0,
+      );
     } else {
       const { text } = group.value;
 
@@ -223,7 +228,7 @@ export async function readColumns(
         ? refuse("header_row_not_usable")
         : {
             rowCount: text.rowCount,
-            columns: protectedColumns(text, findings.found, traits),
+            columns: protectedColumns(text, findings.found, kept, isEven),
           };
     }
   }
@@ -319,15 +324,13 @@ export async function readFileStart(
     return readerRefusal(read.code);
   }
 
-  const withheld = withheldCells(read.map(({ cells }) => cells));
+  const shown = hideLongNumbers(read.map(({ cells }) => cells));
 
   return {
     separator: proposal.value,
-    rows: read.map(({ ordinal, cells }, place) => ({
+    rows: read.map(({ ordinal }, place) => ({
       row: ordinal,
-      cells: cells.map((cell, index) =>
-        withheld[place]?.[index] === true ? FILE_WORDS.notShown : cell,
-      ),
+      cells: shown[place] ?? [],
     })),
   };
 }

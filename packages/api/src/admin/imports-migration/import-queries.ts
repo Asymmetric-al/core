@@ -39,7 +39,7 @@ import {
   KIND_WORDS,
   MATCHED_BY_WORDS,
   notOpenRows,
-  PROBLEM_WORDS,
+  problemWords,
   REASON_WORDS,
   REFUSAL_WORDS,
   STATUS_WORDS,
@@ -413,10 +413,11 @@ function rowView(
         }))
       : undefined,
     problems: seesCells
-      ? row.problems.map(({ code, field, column }) => ({
-          label: labelOf(field, column),
-          ...PROBLEM_WORDS[code],
-        }))
+      ? row.problems.map((problem) => {
+          const label = labelOf(problem.field, problem.column);
+
+          return { label, ...problemWords(problem, label) };
+        })
       : [],
     reason:
       reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
@@ -739,10 +740,10 @@ export function createImportQueries({
         label: IMPORT_WORDS.needsFixing,
         rows: found.rows.map(({ ordinal, problems }) => ({
           row: ordinal,
-          problems: problems.map(({ code, column, field }) => ({
-            column,
-            field,
-            ...PROBLEM_WORDS[code],
+          problems: problems.map((problem) => ({
+            column: problem.column,
+            field: problem.field,
+            ...problemWords(problem, columnName(problem.column)),
           })),
         })),
         nextAfterRow: nextAfter(found.rows),

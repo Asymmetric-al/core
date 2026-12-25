@@ -5,6 +5,7 @@ export interface FoundRows {
 
 export interface IdFindings {
   readonly scientific: FoundRows | null;
+  readonly decimal: FoundRows | null;
   readonly lostZeros: (FoundRows & { readonly length: number }) | null;
 }
 
@@ -13,6 +14,8 @@ const NAMED_ROWS = 5;
 const LONGEST_ID = 60;
 
 const SCIENTIFIC_NOTATION = /^[+-]?\d+(?:[.,]\d+e[+-]?|e[+-])\d+$/iu;
+
+const DECIMAL_ID = /^\d+\.0+$/u;
 
 const ONLY_DIGITS = /^\d+$/u;
 
@@ -47,12 +50,19 @@ export function createRowNames() {
 
 export function createIdFindings() {
   const scientific = createRowNames();
+  const decimal = createRowNames();
   const byLength = new Map<number, ReturnType<typeof createRowNames>>();
   const zeroLengths = new Set<number>();
+  let isAllDecimal = true;
 
   return {
     add(cell: string, row: number): void {
       const typed = cell.trim();
+      isAllDecimal &&= DECIMAL_ID.test(typed);
+
+      if (isAllDecimal) {
+        decimal.add(row);
+      }
 
       if (typed.length > LONGEST_ID) {
         return;
@@ -91,6 +101,7 @@ export function createIdFindings() {
 
       return {
         scientific: scientific.found(),
+        decimal: isAllDecimal ? decimal.found() : null,
         lostZeros:
           shorter.length === 0
             ? null

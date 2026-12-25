@@ -1,4 +1,4 @@
-import { createNamesNearby } from "../cells";
+import { filledCells, HEADER_ROWS_OFFERED, refusedColumns } from "../cells";
 import { blocksInParts, blocksOf, firstBlock } from "./blocks";
 import type { TextBlock } from "./blocks";
 import { createDecoder } from "./encoding";
@@ -184,7 +184,7 @@ function createRowReader(
 ) {
   const readRecords = createRecordReader(separator, target.bounds);
   const filled = new Set<number>();
-  const namesNearby = createNamesNearby();
+  const above: (readonly string[])[] = [];
   let header: ImportTextRow | undefined;
   let rowCount = 0;
   let widest = 0;
@@ -213,7 +213,13 @@ function createRowReader(
         }
 
         if (record.ordinal < headerRow) {
-          namesNearby.add("above", record.cells);
+          if (
+            above.length < HEADER_ROWS_OFFERED &&
+            filledCells(record.cells) > 0
+          ) {
+            above.push(record.cells);
+          }
+
           continue;
         }
 
@@ -227,7 +233,6 @@ function createRowReader(
           rowCount += 1;
           widest = Math.max(widest, record.cells.length);
           rows.push(record);
-          namesNearby.add("below", record.cells);
 
           for (const [index, cell] of record.cells.entries()) {
             if (!isBlank(cell)) {
@@ -252,8 +257,13 @@ function createRowReader(
           ? Array.from({ length: widest }, () => "")
           : header.cells;
 
-      const { columns, headingsWithheld, nameOutside } =
-        namesNearby.found(names);
+      const refused = refusedColumns(names, above).map((column, index) =>
+        column?.because === "around" &&
+        isBlank(names[index] ?? "") &&
+        !filled.has(index)
+          ? undefined
+          : column,
+      );
 
       return {
         ok: true,
@@ -269,10 +279,8 @@ function createRowReader(
             ordinal: index + 1,
             header: cell,
             empty: !filled.has(index),
-            ...(columns[index] && { named: columns[index] }),
+            ...(refused[index] && { refused: refused[index] }),
           })),
-          ...(headingsWithheld && { headingsWithheld }),
-          ...(nameOutside && { nameOutside }),
           rowCount,
         },
       };

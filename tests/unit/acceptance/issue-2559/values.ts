@@ -3,7 +3,6 @@ import type { DateFormat } from "@asym/lib/import/cells";
 export const CARD_NUMBERS = [
   "4111111111111111",
   "4012888888881881",
-  "4222222222222",
   "5555555555554444",
   "2223003122003222",
   "378282246310005",

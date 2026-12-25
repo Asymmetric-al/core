@@ -308,6 +308,11 @@ export function unreadDate(cell: string): UnreadDate {
   return isPartial(typed) ? "partial_date" : "date_not_read";
 }
 
+export const isWrittenDate = (cell: string): boolean =>
+  /\D/u.test(cell.trim()) &&
+  (DATE_FORMATS.some((format) => readDate(cell, format) !== undefined) ||
+    unreadDate(cell) !== "date_not_read");
+
 export function dateInWords(date: string): string {
   return new Date(date).toLocaleDateString("en-GB", {
     day: "numeric",

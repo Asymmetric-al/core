@@ -4,10 +4,8 @@ import {
   holdsIdentifier,
   namesIdColumn,
   offeredBlankTokens,
-  refusedHeader,
 } from "@asym/lib/import/cells";
 import type {
-  ColumnDoubt,
   ColumnFindings,
   ColumnOverride,
   DateFormat,
@@ -18,6 +16,7 @@ import type { PeopleField } from "./import-owners";
 import type { ImportColumn, ImportMapping } from "./import-records";
 import {
   DATE_FORMAT_WORDS,
+  decimalIds,
   doubtfulColumn,
   idsWithoutZeros,
   refusedColumn,
@@ -57,11 +56,13 @@ export interface RulesView {
   readonly override?: ReasonView | undefined;
 }
 
-export interface ColumnView extends Omit<ImportColumn, "found" | "rules"> {
+export interface ColumnView extends Omit<
+  ImportColumn,
+  "found" | "refused" | "rules"
+> {
   readonly kind?: string | undefined;
   readonly refused?: Advice | undefined;
   readonly doubt?: Advice | undefined;
-  readonly doubtWithoutValues?: Advice | undefined;
   readonly dates?: DatesView | undefined;
   readonly blankTokens?: readonly string[] | undefined;
   readonly rules?: RulesView | undefined;
@@ -106,11 +107,6 @@ const reasonView = (
   at,
   yours: by === viewer,
 });
-
-const spokenWithoutValues = ({ named, ...doubt }: ColumnDoubt): Advice =>
-  doubtfulColumn(
-    named === undefined ? doubt : { ...doubt, named: { ...named, name: null } },
-  );
 
 export const overridesView = (
   { columns, confirmed }: ImportMapping,
@@ -165,9 +161,8 @@ export function mappingView(
     ...mapping,
     fileId,
     columns: columns.map((stored) => {
-      const { found: _, rules: __, ...column } = stored;
+      const { found: _, rules: __, refused, ...column } = stored;
       const found = findingsOf(stored);
-      const refused = refusedHeader(column.header);
 
       const doubt =
         refused === undefined ? (found.doubt ?? undefined) : undefined;
@@ -180,7 +175,6 @@ export function mappingView(
         kind,
         refused: refused && refusedColumn(refused),
         doubt: doubt && doubtfulColumn(doubt),
-        doubtWithoutValues: doubt && spokenWithoutValues(doubt),
         dates: kind === "date" ? datesView(found) : undefined,
         blankTokens: kind === undefined ? undefined : offeredBlankTokens(kind),
         rules: rulesView(stored, viewer),
@@ -190,7 +184,7 @@ export function mappingView(
 }
 
 function idProblems({ ids }: ColumnFindings): readonly Advice[] {
-  const { scientific, lostZeros } = ids;
+  const { scientific, decimal, lostZeros } = ids;
 
   return [
     ...(scientific === null
@@ -201,6 +195,9 @@ function idProblems({ ids }: ColumnFindings): readonly Advice[] {
             nextStep: REPAIR_WORDS.scientific,
           },
         ]),
+    ...(decimal === null
+      ? []
+      : [{ happened: decimalIds(decimal), nextStep: REPAIR_WORDS.decimal }]),
     ...(lostZeros === null
       ? []
       : [

@@ -5,10 +5,8 @@ import {
   withoutCells,
 } from "./dates";
 import type { DateFindings, DateFormat, UnreadDate } from "./dates";
-import { refusedHeader } from "./headers";
 import { holdsIdentifier, VALUES_THAT_HOLD_A_COLUMN } from "./identifiers";
 import type { IdentifierValue } from "./identifiers";
-import type { NameNearby } from "./rows";
 import {
   createIdFindings,
   createRowNames,
@@ -32,7 +30,6 @@ export interface ColumnRules {
 
 export interface ColumnDoubt extends FoundRows {
   readonly kinds: readonly IdentifierValue[];
-  readonly named?: NameNearby | undefined;
 }
 
 export interface ColumnFindings {
@@ -41,7 +38,12 @@ export interface ColumnFindings {
   readonly doubt: ColumnDoubt | null;
 }
 
-export type CellProblem = UnreadDate | "lost_zeros" | "scientific_id";
+export type CellProblem =
+  | UnreadDate
+  | "decimal_id"
+  | "lost_zeros"
+  | "scientific_id"
+  | "scientific_number";
 
 export interface CellReading {
   readonly problem?: CellProblem;
@@ -170,17 +172,6 @@ export const withoutExamples = (found: ColumnFindings): ColumnFindings => ({
   dates: withoutCells(found.dates),
 });
 
-export const inDoubtFor = (
-  { doubt, ...found }: ColumnFindings,
-  named: NameNearby | undefined,
-): ColumnFindings => ({
-  ...found,
-  doubt:
-    named === undefined
-      ? doubt
-      : { ...(doubt ?? { count: 0, rows: [], kinds: [] }), named },
-});
-
 export const doubtOf = (
   { doubt }: Pick<ColumnFindings, "doubt">,
   rules: ColumnRules | undefined,
@@ -188,17 +179,17 @@ export const doubtOf = (
   rules?.override === undefined ? (doubt ?? undefined) : undefined;
 
 export function columnWait({
-  header,
+  isRefused,
   kind,
   found,
   rules,
 }: {
-  readonly header: string;
+  readonly isRefused: boolean;
   readonly kind: string;
   readonly found: ColumnFindings;
   readonly rules: ColumnRules | undefined;
 }): ColumnWait | undefined {
-  if (refusedHeader(header) !== undefined) {
+  if (isRefused) {
     return "refused";
   }
 
@@ -280,6 +271,10 @@ export function createCellReading(
         return { problem: "scientific_id" };
       }
 
+      if (ids.decimal !== null) {
+        return { problem: "decimal_id" };
+      }
+
       return lostLeadingZeros(cell, length) ? { problem: "lost_zeros" } : {};
     };
   }
@@ -293,7 +288,19 @@ export function createCellReading(
     };
   }
 
-  return kind === "phone" && country !== undefined
-    ? (cell) => (COUNTRY_CODE.test(cell) ? {} : { country })
-    : () => ({});
+  if (kind === "phone" || kind === "postal_code") {
+    return (cell) => {
+      if (isScientific(cell)) {
+        return { problem: "scientific_number" };
+      }
+
+      return kind === "postal_code" ||
+        country === undefined ||
+        COUNTRY_CODE.test(cell)
+        ? {}
+        : { country };
+    };
+  }
+
+  return () => ({});
 }

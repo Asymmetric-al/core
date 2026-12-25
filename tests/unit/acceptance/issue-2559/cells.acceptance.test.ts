@@ -14,22 +14,21 @@ import {
   CELL_RULES_VERSION,
   createBlankTest,
   createColumnReader,
-  createNamesNearby,
   DATE_FORMATS,
   dateInWords,
   dateProposal,
   doubtOf,
+  hideLongNumbers,
   holdsIdentifier,
-  inDoubtFor,
   isCountry,
+  keptHeadings,
   namesIdColumn,
   offeredBlankTokens,
   readDate,
+  refusedColumns,
   refusedHeader,
   unreadDate,
   withoutExamples,
-  protectionOf,
-  withheldCells,
 } from "@asym/lib/import/cells";
 import type { DateFormat } from "@asym/lib/import/cells";
 
@@ -427,7 +426,11 @@ describe("blank tokens", () => {
   it("leaves a declared token out of every finding", () => {
     const found = readingOf(["00001", "9", "1e+5"], ["9", "1E+5"]);
 
-    expect(found.ids).toEqual({ scientific: null, lostZeros: null });
+    expect(found.ids).toEqual({
+      scientific: null,
+      decimal: null,
+      lostZeros: null,
+    });
   });
 });
 
@@ -598,6 +601,51 @@ describe("refused headers", () => {
     ["Account for direct deposit", "bank_account"],
     ["Savings no", "bank_account"],
     ["Bank account 123 456 789", "bank_account"],
+    ["CCV", "card_security_code"],
+    ["CV2", "card_security_code"],
+    ["CAV2", "card_security_code"],
+    ["CVC2", "card_security_code"],
+    ["CC Security", "card_security_code"],
+    ["CC sec. code", "card_security_code"],
+    ["SIN (Canada)", "sin"],
+    ["SIN - spouse", "sin"],
+    ["Spouse SIN", "sin"],
+    ["SIN/BN", "sin"],
+    ["Social Ins. No.", "sin"],
+    ["Soc. Ins. #", "sin"],
+    ["Social (last 4)", "ssn"],
+    ["Soc. last 4", "ssn"],
+    ["Donor SS (last 4)", "ssn"],
+    ["Banking account", "bank_account"],
+    ["Banking details", "bank_account"],
+    ["Banking info", "bank_account"],
+    ["Bank Accnt", "bank_account"],
+    ["Bank acnt no", "bank_account"],
+    ["Bk Acct", "bank_account"],
+    ["Bnk Acct", "bank_account"],
+    ["Transit/Account", "bank_account"],
+    ["Institution/Transit/Account", "bank_account"],
+    ["Chkng Acct", "bank_account"],
+    ["Ckng account", "bank_account"],
+    ["DDA #", "bank_account"],
+    ["DDA", "bank_account"],
+    ["DDA account", "bank_account"],
+    ["MICR", "bank_account"],
+    ["MICR line", "bank_account"],
+    ["Pass port no", "passport"],
+    ["Pass port", "passport"],
+    ["PPT No", "passport"],
+    ["PPT #", "passport"],
+    ["Psprt", "passport"],
+    [
+      `${"Tell us about your trip. ".repeat(30)}What is your passport number?`,
+      "passport",
+    ],
+    ["Visa and Mastercard or Amex no.", "card_number"],
+    ["Passport (must include number)", "passport"],
+    ["Psprt #", "passport"],
+    ["Passport exp. / no.", "passport"],
+    ["Passport (as it appears)", "passport"],
     ["ＳＳＮ", "ssn"],
     ["SS\u200BN", "ssn"],
   ] as const)("refuses %s", (header, identifier) => {
@@ -692,6 +740,44 @@ describe("refused headers", () => {
     "Passport country",
     "Passport expiry date",
     "Has passport",
+    "CID",
+    "CID #",
+    "CVD",
+    "Card Code",
+    "Verification Code",
+    "RT #",
+    "RT number",
+    "SS class",
+    "SS teacher",
+    "SS grade",
+    "SS group",
+    "SS attendance",
+    "Name (as it appears) on passport",
+    "Name on passport",
+    "Name (as on) passport",
+    "Legal name (must match passport)",
+    "Name must match passport",
+    "Country of passport",
+    "Nationality on passport",
+    "Passport exp. date",
+    "Passport expiration date (mm/dd/yyyy)",
+    "Passport expiry (DD-MM-YYYY)",
+    "Bank account type",
+    "Type of bank account",
+    "Has bank account",
+    "Has a bank account?",
+    "Child security code",
+    "Children's security code",
+    "Check-in security code",
+    "Check in code",
+    "Family security code",
+    "Visitor card number",
+    "Connection card #",
+    "Connect card no.",
+    "Welcome card number",
+    "Guest card #",
+    "Sin teléfono",
+    "Route #",
     "Since",
     "Single",
     "Sin correo",
@@ -771,6 +857,8 @@ describe("values that look like an identifier", () => {
     "a4111111111111111b",
     "ref 12a4111111111111111",
     "+1 4111111111111111",
+    "٤١١١١١١١١١١١١١١١",
+    "४१११ ११११ ११११ ११११",
   ])("finds the card number in %j", (value) => {
     expect(holdsIdentifier(value)).toBe("card_number");
   });
@@ -781,6 +869,16 @@ describe("values that look like an identifier", () => {
       NEVER_ISSUED_SSN.replaceAll("-", "\u2011"),
       `SSN ${NEVER_ISSUED_SSN}.`,
       ` ${NEVER_ISSUED_SSN} `,
+      ...[" ", " - ", "- ", "\u2009"].map((gap) =>
+        NEVER_ISSUED_SSN.replaceAll("-", gap),
+      ),
+      "SSN 900000000",
+      "ssn:900000000",
+      "SSN#900000000",
+      "ssn900000000",
+      "his social security number 900000000.",
+      "Social Security: 900000000",
+      "٩٠٠-٠٠-٠٠٠٠",
     ]) {
       expect(holdsIdentifier(written), written).toBe("ssn");
     }
@@ -800,6 +898,19 @@ describe("values that look like an identifier", () => {
     "9780306406157",
     "550e8400-e29b-41d4-a716-446655440000",
     "1700000000000",
+    "4222222222222",
+    "4915112345678",
+    "+123 45 6789",
+    "900 00 00000",
+    "900.00.0000",
+    "900/00/0000",
+    "900  00  0000",
+    "900 00.0000",
+    "1 900 00 0000",
+    "900/00/0000/1",
+    "192.168.1.1000",
+    "SSN 12345678",
+    "SSN is private, call 5550100199",
     "0.4111111111111111",
     "-41.4111111111111111",
     " 141.4111111111111111 ",
@@ -840,7 +951,6 @@ describe("values that look like an identifier", () => {
           ["6011", 16],
           ["3528", 16],
           ["36", 14],
-          ["4", 13],
           ["4", 19],
         ),
         array(integer({ min: 0, max: 9 }), {
@@ -862,21 +972,33 @@ describe("values that look like an identifier", () => {
   });
 
   it("takes time in step with the length of a cell", () => {
+    const long = (part: string) => part.repeat(Math.ceil(98_301 / part.length));
+
     const hard = [
-      "1 ".repeat(200_000),
-      "4111-".repeat(80_000),
-      "9".repeat(400_000),
+      long("1 "),
+      long("4111-"),
+      long("900-"),
+      long("9"),
+      `passport${long(" (")}`,
+      `passport${long(" ")}x`,
+      `${long("passport ")}x`,
+      `${long("a ")}ssn`,
+      long("visa "),
+      long("visa and "),
     ];
 
-    const started = performance.now();
+    const started = process.cpuUsage();
 
     for (const cell of hard) {
       holdsIdentifier(cell);
       readDate(cell, "month_word");
       readingOf([cell]);
+      refusedHeader(cell);
+      refusedColumns([cell, cell], [[cell, cell]]);
+      hideLongNumbers([[cell]]);
     }
 
-    expect(performance.now() - started).toBeLessThan(5000);
+    expect(process.cpuUsage(started).user / 1000).toBeLessThan(4000);
   });
 
   it("holds a column from the first such value, and counts without a value", () => {
@@ -897,189 +1019,197 @@ describe("values that look like an identifier", () => {
   });
 });
 
-describe("the rows before the columns are named", () => {
-  const shownIn = (rows: readonly (readonly string[])[]) =>
-    withheldCells(rows).map((cells) => cells.map((withheld) => !withheld));
+describe("rule 1: the headings of a file are judged together", () => {
+  const kindsOf = (
+    header: readonly string[],
+    above: readonly (readonly string[])[] = [],
+  ) => refusedColumns(header, above).map((refused) => refused?.kind ?? null);
 
-  it("withholds the cells below a refused name, and a whole column with a doubtful value", () => {
-    expect(
-      shownIn([
-        ["Name", "SSN", "Note"],
-        ["Ann", "***-**-1234", "Paid 4111111111111111"],
-        ["Bo", "", "Fine"],
-      ]),
-    ).toEqual([
-      [true, true, false],
-      [true, false, false],
-      [true, false, false],
-    ]);
-  });
+  const FREE = null;
+  const BANK = "bank_account";
 
-  it("compares with the row that holds the refused name, not with the most common row", () => {
-    expect(
-      shownIn([
+  it.each([
+    [["Name", "Routing #", "Account No", "City"], [], [FREE, BANK, BANK, FREE]],
+    [["Sort Code", "Account Number"], [], [BANK, BANK]],
+    [["Bank name", "RT #"], [], [FREE, BANK]],
+    [["SSN", "RT #"], [], ["ssn", FREE]],
+    [
+      ["Prefix", "Name", "City"],
+      [["Donor list without SSN", "", ""]],
+      [FREE, FREE, FREE],
+    ],
+    [["Name", "Account", "Bank name"], [], [FREE, BANK, FREE]],
+    [["Name", "Acct #", "Savings"], [], [FREE, BANK, FREE]],
+    [["Name", "A/C no.", "Swift"], [], [FREE, BANK, FREE]],
+    [["Name", "Account (last 4)", "IBAN"], [], [FREE, BANK, BANK]],
+    [["Name", "Has bank account", "Account number"], [], [FREE, FREE, BANK]],
+    [
+      ["Name", "Email", "Type", "Account No", "City"],
+      [["", "", "Bank", "", ""]],
+      [FREE, FREE, FREE, BANK, FREE],
+    ],
+    [["Name", "Account number"], [["Community Bank donors"]], [FREE, BANK]],
+    [["Name", "Account number"], [["Food bank donors"]], [FREE, FREE]],
+    [["Name", "Account number", "Mail routing"], [], [FREE, FREE, FREE]],
+    [
+      ["Name", "Account number", "City"],
+      [["Donor list", ""]],
+      [FREE, FREE, FREE],
+    ],
+    [["Name", "Account number", "SSN"], [], [FREE, FREE, "ssn"]],
+    [["Name", "Account manager", "Bank"], [], [FREE, FREE, FREE]],
+  ] as const)(
+    "judges account headings: %j below %j",
+    (header, above, kinds) => {
+      expect(kindsOf(header, above)).toEqual(kinds);
+    },
+  );
+
+  it.each([
+    [
+      ["Name", "Country", "Number", "City"],
+      [["", "Passport", "", ""]],
+      [FREE, FREE, "passport", FREE],
+    ],
+    [["Name", "Passport", "No."], [], [FREE, "passport", "passport"]],
+    [["Name", "SSN", "Last 4"], [], [FREE, "ssn", "ssn"]],
+    [["Name", "", "City"], [["", "SSN", ""]], [FREE, "ssn", FREE]],
+    [["Name", "", "Bank"], [], [FREE, BANK, FREE]],
+    [
+      ["Ann", "12345678", "Rome"],
+      [["Passport list 2026", "", ""]],
+      [FREE, "passport", FREE],
+    ],
+    [["Name", "City"], [["Passport list 2026"]], [FREE, FREE]],
+    [
+      ["Name", "#", "nr", "last four", "", "12345"],
+      [],
+      [FREE, FREE, FREE, FREE, FREE, FREE],
+    ],
+    [["Name", "Number of gifts", "SSN"], [], [FREE, FREE, "ssn"]],
+    [["Card number", "CID"], [], ["card_number", "card_security_code"]],
+    [["Visa", "CID #"], [], [FREE, "card_security_code"]],
+    [["Card number", "CVD"], [], ["card_number", "card_security_code"]],
+    [["Amex", "Card Code"], [], [FREE, "card_security_code"]],
+    [["Visa", "Verification Code"], [], [FREE, "card_security_code"]],
+    [["Name", "CID"], [["", "Mastercard"]], [FREE, "card_security_code"]],
+    [["Name", "CID", "SSN", "Bank"], [], [FREE, FREE, "ssn", FREE]],
+    [["Name", "Gift 2025", "SSN"], [], [FREE, FREE, "ssn"]],
+  ] as const)(
+    "judges the other bare headings: %j below %j",
+    (header, above, kinds) => {
+      expect(kindsOf(header, above)).toEqual(kinds);
+    },
+  );
+
+  it.each([
+    [["Ann", "x", "Rome"], [["Name", "SSN", "City"]], [FREE, "ssn", FREE]],
+    [
+      ["Who", "Reference", "Town"],
+      [
         ["Name", "SSN", "City"],
-        ["Smith", " Ann", "123456789", "Rome"],
-        ["Jones", " Bob", "987654321", "Rome"],
-        ["Bo", "123456789", "Oslo"],
-        ["Smith"],
-      ]),
-    ).toEqual([
-      [true, true, true],
-      [false, false, false, false],
-      [false, false, false, false],
-      [true, false, true],
-      [false],
+        ["", "", ""],
+        ["all", "", ""],
+      ],
+      [FREE, "ssn", FREE],
+    ],
+    [["Name", "Reference"], [["Passport list 2026", ""]], [FREE, FREE]],
+    [["Name", "Reference"], [["", "SSN"]], [FREE, FREE]],
+    [["Name", "Reference", "City"], [["Name", "SSN"]], [FREE, "ssn", FREE]],
+  ] as const)(
+    "judges a refused name straight above: %j below %j",
+    (header, above, kinds) => {
+      expect(kindsOf(header, above)).toEqual(kinds);
+    },
+  );
+
+  it("takes no name from a long text above", () => {
+    const text = `Bring your passport. ${"We leave early. ".repeat(40)}`;
+
+    expect(kindsOf(["Name", "Number"], [[text, ""]])).toEqual([FREE, FREE]);
+    expect(kindsOf(["Name", "Number"], [["Bring your passport", ""]])).toEqual([
+      FREE,
+      "passport",
     ]);
   });
 
-  it("compares with the last such row", () => {
+  it("says what a heading was refused for", () => {
     expect(
-      shownIn([
-        ["Donor list", "Bank account"],
-        ["Name", "Bank account", "City"],
-        ["Ann", "12345678", "Rome"],
-      ]),
+      refusedColumns(
+        ["SSN", "Reference", "Number"],
+        [["Name", "Passport", ""]],
+      ),
     ).toEqual([
-      [true, true],
-      [true, false, true],
-      [true, false, true],
-    ]);
-  });
-
-  it("shows nothing of a row whose protected cell can't be such a value", () => {
-    expect(
-      shownIn([
-        ["Name", "SSN", "City"],
-        ["Smith", " Ann", "123456789"],
-        ["Ann", "n/a", "Rome"],
-      ]),
-    ).toEqual([
-      [true, true, true],
-      [false, false, false],
-      [true, false, true],
-    ]);
-  });
-
-  it("compares with the most common row when only a value is in doubt, and changes nothing without one", () => {
-    expect(
-      shownIn([
-        ["Name", "Ref", "City"],
-        ["Ann", CARD_NUMBERS[0] ?? "", ""],
-        [""],
-      ]),
-    ).toEqual([[true, false, true], [true, false, true], [false]]);
-    expect(
-      shownIn([["Name", "Shoe"], ["Ann", "x", "y"], ["Bo"]]).flat(),
-    ).not.toContain(false);
-  });
-
-  it("shows no refused name that holds a number", () => {
-    expect(
-      shownIn([
-        ["Name", "Bank account 123 456 789", "SSN (last 4)"],
-        ["Ann", "12345678", "1234"],
-      ]),
-    ).toEqual([
-      [true, false, true],
-      [true, false, false],
-    ]);
-  });
-
-  it("counts a refused name inside a joined line for every line below it", () => {
-    expect(
-      shownIn([
-        ["People of 2024"],
-        ["Name;Passport;Email"],
-        ["Ann;X1;a@example.org"],
-        ["Bo", " Oslo;X2;b@example.org"],
-      ]),
-    ).toEqual([[true], [true], [false], [false, false]]);
-  });
-
-  it("takes a title with a separator for a title", () => {
-    expect(
-      shownIn([
-        ["Donor list; bank account numbers removed", ""],
-        ["Name", "City"],
-        ["Ann", "Rome"],
-      ]),
-    ).toEqual([
-      [true, true],
-      [false, true],
-      [false, true],
+      { kind: "ssn", because: "name" },
+      { kind: "passport", because: "above" },
+      { kind: "ssn", because: "around" },
     ]);
   });
 });
 
-describe("a refused name near the row of names", () => {
-  it("is found for its own column, also when it takes both rows to say it", () => {
-    const names = createNamesNearby();
-    names.add("above", ["Donor list", "", "", "", ""]);
-    names.add("above", ["", "SSN", "Bank", "Mail", ""]);
-    names.add("below", ["Ann", "", "", "", "IBAN"]);
-
-    const { columns, headingsWithheld, nameOutside } = names.found([
-      "Name",
-      "Number",
-      "Account number",
-      "Routing x",
-      "",
+describe("rule 3: the first rows hide long numbers", () => {
+  it("shows a dot for each digit of a cell with five or more", () => {
+    expect(
+      hideLongNumbers([
+        ["People of 2024", "", "Gift 2025"],
+        ["Ann", "+1 (555) 010-0199", "1234", "12345", "25/12/1999"],
+        ['Bo "x" 123;45', "K1A 0B1", "٤١١١١", "a1b2c3d4e5"],
+      ]),
+    ).toEqual([
+      ["People of 2024", "", "Gift 2025"],
+      ["Ann", "+• (•••) •••-••••", "1234", "•••••", "••/••/••••"],
+      ['Bo "x" •••;••', "K1A 0B1", "•••••", "a•b•c•d•e•"],
     ]);
-
-    expect(columns.map((each) => each && [each.identifier, each.side])).toEqual(
-      [
-        undefined,
-        ["ssn", "above"],
-        ["bank_account", "above"],
-        undefined,
-        ["bank_account", "below"],
-      ],
-    );
-    expect(columns[1]?.name).toBe("SSN");
-    expect([headingsWithheld, nameOutside]).toEqual([false, false]);
   });
 
-  it("repeats no name that could hold a value", () => {
-    const names = createNamesNearby();
+  it.each([
+    [
+      ["Name", "CVV"],
+      ["Ann", "123"],
+      ["Ann", "•••"],
+    ],
+    [["Name;SSN;City"], ["Ann;1234;Rome"], ["Ann;••••;Rome"]],
+    [
+      ["Our bank", "Type"],
+      ["Ann Lee", "1234", "12"],
+      ["Ann Lee", "••••", "12"],
+    ],
+    [["Bank account 123"], ["Ann"], ["Ann"]],
+    [
+      ["Name", "Shoe"],
+      ["Ann", "123"],
+      ["Ann", "123"],
+    ],
+  ])(
+    "takes three digits for enough with %j anywhere",
+    (names, cells, shown) => {
+      expect(hideLongNumbers([cells, names])[0]).toEqual(shown);
+    },
+  );
 
-    names.add("above", [
-      "Passport 123456789",
-      `SSN ${NEVER_ISSUED_SSN}`,
-      "Bank account 12 34 5",
-      "SSN (last 4)",
+  it.each([
+    ["AB7654321", "•••••••••"],
+    ["cfghjk1t2", "•••••••••"],
+    ["Ann Lee", "Ann Lee"],
+    ["Christine", "Christine"],
+  ])("hides %s as %s beside the name of a passport", (cell, shown) => {
+    expect(hideLongNumbers([["Name", "Passport"], [cell]])[1]).toEqual([shown]);
+    expect(hideLongNumbers([["Name", "Shoe"], ["CFGHJK1T2"]])[1]).toEqual([
+      "CFGHJK1T2",
     ]);
-
-    expect(
-      names.found(["a", "b", "c", "d"]).columns.map((each) => each?.name),
-    ).toEqual([null, null, null, "SSN (last 4)"]);
   });
 
-  it("puts the column in doubt until somebody gives a reason", () => {
-    const named = { identifier: "ssn", name: "SSN", side: "above" } as const;
-    const text = { columns: [{ ordinal: 1, header: "Reference", named }] };
-    const found = readingOf(["x"]);
-
-    expect(inDoubtFor(found, named).doubt).toEqual({
-      count: 0,
-      rows: [],
-      kinds: [],
-      named,
-    });
+  it("keeps no heading with that many digits, at the same two thresholds", () => {
     expect(
-      protectionOf(
-        text,
-        () => found,
-        () => undefined,
-      ),
-    ).toEqual({ isOn: true, columns: new Map([[1, ["ssn"]]]) });
+      keptHeadings(["Name", "Gift 2025", "12345", "Tel 555 0100"], []),
+    ).toEqual(["Name", "Gift 2025", null, null]);
     expect(
-      protectionOf(
-        text,
-        () => found,
-        () => ({ override: { reason: "Order numbers", by: "a", at: "b" } }),
-      ).isOn,
-    ).toBe(false);
+      keptHeadings(["Name", "Gift 2025", "SSN", "Bank account 123"], []),
+    ).toEqual(["Name", null, "SSN", null]);
+    expect(keptHeadings(["Ann", "123"], [["Name", "CVV"]])).toEqual([
+      "Ann",
+      null,
+    ]);
   });
 });
 
@@ -1104,7 +1234,7 @@ describe("the version of the rules", () => {
     ).toEqual({
       version: "1",
       digest:
-        "bdcb0f1e739dcf7d8394f7a7af2f4a026848ee2b073db00267b6a00d7003269a",
+        "6becdd24bc44c879d8cec8c820cc0f30936289eba7514f2646abd1ca3a48dcb9",
     });
   });
 });

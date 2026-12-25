@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 
 import type { Json, RpcClient } from "@asym/database/types";
-import { refusedHeader } from "@asym/lib/import/cells";
 import { assertPlanCurrent } from "@asym/lib/import/text";
 import { z } from "zod";
 
@@ -185,9 +184,7 @@ const plain = (text: string) =>
   text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ").toLowerCase();
 
 const sameName = (fields: readonly PeopleField[], header: string) =>
-  refusedHeader(header) === undefined
-    ? (fields.find(({ label }) => plain(label) === plain(header))?.key ?? null)
-    : null;
+  fields.find(({ label }) => plain(label) === plain(header))?.key ?? null;
 
 interface Opened<Request> {
   readonly outcome: "open";
@@ -467,11 +464,12 @@ export function createImportCommands({
       return await opened.records.recordColumns(target, {
         ...mapping,
         columns: text.columns.map(
-          ({ ordinal, header, keptHeader, empty, found }) => ({
+          ({ ordinal, header, keptHeader, empty, refused, found }) => ({
             column: ordinal,
             header: keptHeader,
             empty,
-            proposed: sameName(fields, header),
+            ...(refused && { refused }),
+            proposed: refused === undefined ? sameName(fields, header) : null,
             field: null,
             found,
           }),

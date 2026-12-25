@@ -368,27 +368,6 @@ describe("refused columns", () => {
       refusedWith("header_row_not_usable"),
     );
   });
-
-  it("shows none of these values among the first rows", async () => {
-    const world = await stagedImport();
-
-    const record = saved(
-      await upload(world, await start(world), `${REFUSED}\nCy,y,${CARD}`),
-    );
-
-    await expect(
-      world.queries.readFileStart(world.caller(), {
-        importId: record.id,
-      }),
-    ).resolves.toMatchObject({
-      rows: [
-        { cells: ["Name", "Not shown", "Not shown"] },
-        { cells: ["Ana", "Not shown", "Not shown"] },
-        { cells: ["", "Not shown", "Not shown"] },
-        { cells: ["Cy", "Not shown", "Not shown"] },
-      ],
-    });
-  });
 });
 
 describe("doubtful columns", () => {

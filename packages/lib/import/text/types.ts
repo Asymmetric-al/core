@@ -1,4 +1,4 @@
-import type { CellProblem, ColumnRules, NameNearby } from "../cells";
+import type { CellProblem, ColumnRules, RefusedColumn } from "../cells";
 
 export interface ImportTextSource {
   readonly sourceRef: string;
@@ -74,7 +74,7 @@ export interface ImportTextColumn {
   readonly ordinal: number;
   readonly header: string;
   readonly empty: boolean;
-  readonly named?: NameNearby | undefined;
+  readonly refused?: RefusedColumn | undefined;
 }
 
 export interface ImportTextRow {
@@ -92,8 +92,6 @@ export interface ImportText {
   readonly headerRow: number;
   readonly target: ImportTargetProfile;
   readonly columns: readonly ImportTextColumn[];
-  readonly headingsWithheld?: boolean;
-  readonly nameOutside?: boolean;
   readonly rows: readonly ImportTextRow[];
 }
 
@@ -146,11 +144,13 @@ export interface ImportPlanProblem {
     | "malformed_quote"
     | "merged_cell"
     | "missing_value"
+    | "number_for_word"
     | "shifted_row"
     | "totals_row";
   readonly column: number;
   readonly field: string | null;
   readonly value: string;
+  readonly cells?: { readonly found: number; readonly named: number };
 }
 
 export interface ImportPlanWarning {
@@ -198,6 +198,11 @@ export interface ImportStagedPlan extends ImportPlanInputs {
   readonly sourceRef: string;
   readonly requiredFields: readonly string[];
   readonly rowCount: number;
+}
+
+export interface ImportProtectedColumns {
+  readonly ok: false;
+  readonly code: "columns_protected";
 }
 
 export interface ImportPlanInParts {

@@ -6,7 +6,6 @@ export {
   createColumnReader,
   createColumnsReader,
   doubtOf,
-  inDoubtFor,
   offeredBlankTokens,
   rulesInUse,
   withoutExamples,
@@ -28,6 +27,7 @@ export {
   DATE_FORMATS,
   dateInWords,
   dateProposal,
+  isWrittenDate,
   readDate,
   unreadDate,
 } from "./dates";
@@ -51,15 +51,13 @@ export { isScientific } from "./ids";
 
 export type { FoundRows, IdFindings } from "./ids";
 
-export { createRowTraits, linesUp, protectionOf } from "./protection";
-
-export type { Protection } from "./protection";
-
 export {
-  createNamesNearby,
+  createNumberTest,
+  filledCells,
   HEADER_ROWS_OFFERED,
-  mayHoldValue,
-  withheldCells,
-} from "./rows";
+  hideLongNumbers,
+  keptHeadings,
+  refusedColumns,
+} from "./names";
 
-export type { NameNearby } from "./rows";
+export type { RefusedColumn } from "./names";

@@ -20,6 +20,7 @@ import {
   tokenAdded,
   dateReadAs,
   datesNotRead,
+  decimalIds,
   decisionMade,
   doubtfulColumn,
   fieldUse,
@@ -37,6 +38,7 @@ import {
   REASON_WORDS,
   reasonDecided,
   REFUSAL_WORDS,
+  problemWords,
   refusedColumn,
   RESULT_WORDS,
   REVIEW_WORDS,
@@ -105,31 +107,38 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
       { text: nextStep },
     ]),
   ...[
-    refusedColumn("ssn"),
-    refusedColumn("sin"),
-    refusedColumn("card_number"),
-    refusedColumn("card_security_code"),
-    refusedColumn("bank_account"),
-    refusedColumn("passport"),
+    ...(
+      [
+        "ssn",
+        "sin",
+        "card_number",
+        "card_security_code",
+        "bank_account",
+        "passport",
+      ] as const
+    ).flatMap((kind) =>
+      (["name", "above", "around"] as const).map((because) =>
+        refusedColumn({ kind, because }),
+      ),
+    ),
+    problemWords(
+      { code: "shifted_row", cells: { found: 1, named: 5 } },
+      "Column 2",
+    ),
+    problemWords(
+      { code: "shifted_row", cells: { found: 6, named: 5 } },
+      "Column 2",
+    ),
+    problemWords({ code: "number_for_word" }, "City"),
     doubtfulColumn({ count: 1, rows: [2], kinds: ["ssn"] }),
     doubtfulColumn({ count: 9, rows: [2, 3], kinds: ["card_number", "ssn"] }),
-    doubtfulColumn({
-      count: 0,
-      rows: [],
-      kinds: [],
-      named: { identifier: "ssn", name: "SSN", side: "above" },
-    }),
-    doubtfulColumn({
-      count: 1,
-      rows: [2],
-      kinds: ["ssn"],
-      named: { identifier: "bank_account", name: null, side: "below" },
-    }),
   ].flatMap(({ happened, nextStep }) => [
     { text: happened },
     { text: nextStep },
   ]),
   ...[
+    decimalIds({ count: 1, rows: [2] }),
+    decimalIds({ count: 1200, rows: [2, 3] }),
     shortenedIds({ count: 1, rows: [2] }),
     shortenedIds({ count: 1200, rows: [2, 3] }),
     idsWithoutZeros({ count: 1, rows: [2], length: 5 }),
