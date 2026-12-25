@@ -205,18 +205,22 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     const testFiles = [...BROWSER_SPEC_GUARDS, ...SOURCE_GUARDS];
 
     const search = (changed: string[]) =>
-      findTests({ changed, tracked: TRACKED, testFiles, read: () => "scan();" })
-        .files;
+      findTests({
+        changed,
+        tracked: TRACKED,
+        testFiles,
+        read: () => "scan();",
+      });
 
     for (const file of [
       "tests/e2e/a-new-journey.spec.ts",
       "tests/e2e/helpers/a-new-helper.ts",
     ]) {
-      expect(search([file]), file).toEqual([...BROWSER_SPEC_GUARDS]);
+      expect(search([file]).files, file).toEqual([...BROWSER_SPEC_GUARDS]);
     }
 
     for (const file of ["docs/ci.md", "tests/e2e/README.md"]) {
-      expect(search([file]), file).toEqual([]);
+      expect(search([file]).files, file).toEqual([]);
     }
   });
 
