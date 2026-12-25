@@ -1,6 +1,7 @@
 "use client";
 
-import { loadDocument, withAppBasePath } from "@asym/database/document-reload";
+import { withAppBasePath } from "@asym/database/document-reload";
+import { leaveInsteadOfReloading } from "@asym/database/document-reload-claim";
 import {
   continuesDocumentSession,
   readDocumentSession,
@@ -534,12 +535,6 @@ function defaultNotify(message: string) {
   }
 }
 
-function defaultRedirect(href: string) {
-  if (typeof window !== "undefined") {
-    loadDocument(withAppBasePath(href));
-  }
-}
-
 export async function signOutClientSession(
   options: SignOutClientSessionOptions = {},
 ): Promise<SignOutClientSessionResult> {
@@ -549,6 +544,12 @@ export async function signOutClientSession(
   const signingOutSignal = readBrowserSessionSignal() ?? null;
   const signOutOnServer = options.signOutOnServer ?? defaultSignOutOnServer;
   const logger = options.logger ?? console;
+
+  const destination = options.redirectTo ?? DEFAULT_SIGN_OUT_REDIRECT;
+
+  const leaving = options.redirect
+    ? null
+    : leaveInsteadOfReloading(withAppBasePath(destination));
 
   function serverSignOutFailed(cause: unknown): ServerSignOutResult {
     logger.warn("[auth] server signout request failed", cause);
@@ -562,6 +563,7 @@ export async function signOutClientSession(
   const serverSignOut = await signOutOnServer().catch(serverSignOutFailed);
 
   if (!serverSignOut.ok) {
+    leaving?.stay();
     const message = serverSignOut.message ?? DEFAULT_SIGN_OUT_ERROR;
     (options.notify ?? defaultNotify)(message);
 
@@ -600,6 +602,7 @@ export async function signOutClientSession(
     liveSessionReplaced || switchedToDifferentKnownUser || foreignCleanupOwner;
 
   if (replacedByAnotherSession) {
+    leaving?.stay();
     clearScopedBrowserStorage({
       reloadClaims: "crossing",
       owner: signingOutSignal,
@@ -625,8 +628,8 @@ export async function signOutClientSession(
   queryCacheSignal = null;
   clearClientQueryCache(logger);
 
-  const redirectTo = options.redirectTo ?? DEFAULT_SIGN_OUT_REDIRECT;
-  (options.redirect ?? defaultRedirect)(redirectTo);
+  leaving?.go();
+  options.redirect?.(destination);
 
   return { ok: true, redirected: true };
 }
