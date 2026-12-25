@@ -395,11 +395,6 @@ describe("#2550 streaming", () => {
     const askedPerRead: number[] = [];
     let before = 0;
 
-    await new Promise((resolve) => {
-      setTimeout(resolve, 20);
-    });
-    expect(seen.asked).toBe(0);
-
     for (
       let read = await reader.read();
       !read.done;
@@ -417,6 +412,29 @@ describe("#2550 streaming", () => {
     expect(Math.max(...busy.slice(-10))).toBeLessThanOrEqual(
       Math.max(...busy.slice(0, 10)),
     );
+  });
+
+  it("asks for nothing while nobody reads", async () => {
+    const { rows, seen } = watchedRows(100_000, row);
+    const reader = writeWorkbook([sheet(["A", "B", "C"], rows)]).getReader();
+
+    const idle = () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
+
+    await idle();
+    expect(seen.asked).toBe(0);
+
+    while (seen.asked === 0) {
+      await reader.read();
+    }
+
+    const { asked } = seen;
+
+    await idle();
+    expect(seen.asked).toBe(asked);
+    await reader.cancel();
   });
 
   it("ends the source when the reader stops", async () => {
