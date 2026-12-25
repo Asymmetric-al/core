@@ -48,7 +48,6 @@ export const SHADCN_REQUIRED_SUPPORTING_SOURCES = Object.freeze([
   "packages/ui/components/primitives/motion-preset.tsx",
   "packages/ui/components/primitives/page-shell.tsx",
   "packages/ui/components/primitives/tanstack-form.tsx",
-  "packages/ui/components/primitives/theme-toggle.tsx",
   "packages/ui/lib/base-ui.ts",
   "packages/ui/lib/drawer-swipe-direction.ts",
   "packages/ui/lib/input-styles.ts",

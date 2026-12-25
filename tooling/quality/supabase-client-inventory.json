@@ -8547,7 +8547,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1020,
+    "line": 1021,
     "column": 28,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8556,7 +8556,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1063,
+    "line": 1064,
     "column": 28,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8565,7 +8565,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1093,
+    "line": 1094,
     "column": 28,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8574,7 +8574,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1132,
+    "line": 1133,
     "column": 28,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8583,7 +8583,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1477,
+    "line": 1478,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8592,7 +8592,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1521,
+    "line": 1522,
     "column": 36,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8601,7 +8601,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1818,
+    "line": 1819,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -11514,7 +11514,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-deferred-staff-followup.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 148,
+    "line": 150,
     "column": 25,
     "kind": "factory",
     "name": "createClient",
@@ -11596,7 +11596,7 @@
   {
     "file": "tests/unit/acceptance/issue-2685/monthly-requests-harness.ts",
     "scope": "test",
-    "line": 38,
+    "line": 48,
     "column": 25,
     "kind": "factory",
     "name": "createClient",
@@ -14719,7 +14719,7 @@
   {
     "file": "tests/unit/packages/api/admin/gift-review-follow-ups.test.ts",
     "scope": "test",
-    "line": 80,
+    "line": 117,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17058,7 +17058,7 @@
   {
     "file": "tests/unit/packages/api/eve-github-operator.test.ts",
     "scope": "test",
-    "line": 220,
+    "line": 223,
     "column": 29,
     "kind": "call",
     "name": "eveRpcClient",
