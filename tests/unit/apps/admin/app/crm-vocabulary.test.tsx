@@ -51,6 +51,7 @@ describe("CRM vocabulary", () => {
       { label: "At risk", value: "at_risk" },
       { label: "Lapsed", value: "lapsed" },
       { label: "Inactive", value: "inactive" },
+      { label: "Archived", value: "archived" },
     ]);
   });
 

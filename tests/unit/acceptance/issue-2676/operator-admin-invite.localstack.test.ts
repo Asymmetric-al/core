@@ -34,7 +34,7 @@ const NOT_OPERATOR = "platform: the caller is not a platform operator";
 const GENERIC_INVITE_REFUSAL = "Invitation is invalid or no longer available";
 
 test.runIf(REQUIRED && !READY)(
-  "requires local Supabase stack values for operator admin invitation proof",
+  "requires local Supabase stack values for operator admin invitation proof (fails, never skips)",
   () => expect(READY).toBe(true),
 );
 
