@@ -85,7 +85,7 @@ const SERVES = /["'`]inngest\/[a-z-]+["'`]/;
 const HANDS_ON = /["'`][^"'`]*workflows\/serve["'`]/;
 
 const SENDS =
-  /\b(?:client|inngest)\s*(?:\?\.|\.)\s*send\s*\(|\bstep\s*(?:\?\.|\.)\s*sendEvent\s*\(/;
+  /\b(?:client|inngest)\s*(?:\?\.|\.)\s*send\b|\bstep\s*(?:\?\.|\.)\s*sendEvent\s*\(/;
 
 const TAKES_SEND =
   /\{[^{}]*\bsend(?:Event)?\b[^{}]*\}\s*=\s*(?:client|inngest|step)\b/;
@@ -197,6 +197,9 @@ describe("the list of deferred actions", () => {
     [HANDS_ON, 'export { POST } from "@asym/api/workflows/serve";'],
     [SENDS, "await client.send({ name });"],
     [SENDS, "await inngest\n  .send({ name });"],
+    [SENDS, "const send = inngest.send;"],
+    [SENDS, "await Promise.all(sent.map(client.send));"],
+    [SENDS, "await inngest.send<Payload>({ name });"],
     [SENDS, 'await step.sendEvent("x", { name });'],
     [TAKES_SEND, "const { send } = inngest;"],
     [TAKES_SEND, "const { sendEvent: later } = step;"],
