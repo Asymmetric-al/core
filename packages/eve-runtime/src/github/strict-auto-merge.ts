@@ -8,10 +8,12 @@ import {
 } from "./client";
 import { isString } from "../value-guards";
 
+import type { EveGovernanceEvaluation } from "@asym/api/eve/governance";
 import type {
   EveGithubBranchProtectionEvidence,
   EveGithubObservedCheck,
   EveGithubObservedReview,
+  EveStrictAutoMergeEscalation,
   EveStrictAutoMergeEvidence,
   EveStrictAutoMergeInput,
 } from "@asym/api/eve/strict-auto-merge";
@@ -438,7 +440,8 @@ export async function escalateEveStrictAutoMerge(input: {
   repo: string;
   accountableLogin: string;
   reasons: readonly string[];
-}): Promise<void> {
+  recheckGovernance: () => Promise<EveGovernanceEvaluation>;
+}): Promise<EveStrictAutoMergeEscalation> {
   const marker = `<!-- eve:strict-auto-merge:${input.evidence.pullRequestNumber}:${input.evidence.headSha} -->`;
   const repositoryRoot = `/repos/${githubPathPart(input.owner)}/${githubPathPart(input.repo)}`;
 
@@ -453,7 +456,7 @@ export async function escalateEveStrictAutoMerge(input: {
     );
 
     if (comments.body.some((comment) => comment.body?.includes(marker))) {
-      return;
+      return { escalated: true };
     }
 
     if (comments.body.length < 100) {
@@ -486,6 +489,12 @@ export async function escalateEveStrictAutoMerge(input: {
     marker,
   ].join("\n");
 
+  const recheck = await input.recheckGovernance();
+
+  if (!recheck.allowed) {
+    return { escalated: false, reason: recheck.reason };
+  }
+
   await eveGithubRequest(
     {
       body: { body },
@@ -495,6 +504,8 @@ export async function escalateEveStrictAutoMerge(input: {
     },
     ignoredResponse,
   );
+
+  return { escalated: true };
 }
 
 export async function mergeEveStrictAutoMerge(input: {

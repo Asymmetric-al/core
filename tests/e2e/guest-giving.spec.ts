@@ -2580,7 +2580,7 @@ async function expectRecordedPaid(
   }
 }
 
-test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () => {
+test.describe("Level 2: the real Payment Element on Stripe TEST accounts @manual", () => {
   test.skip(process.env.GIVING_STRIPE_TEST_PROOF !== "1", "opt-in only");
 
   test("C01 a guest gives on a website-only name and on the home @level2", async ({
