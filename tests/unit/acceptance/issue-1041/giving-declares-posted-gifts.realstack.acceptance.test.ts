@@ -214,7 +214,7 @@ describe.skipIf(!ADMIN_URL)(
     const giving = async () => {
       const kit = termsKit(db);
       const { A, admin } = await kit.world();
-      const org = { ...A, admin };
+      const org = { ...A, admin, finance: admin };
 
       return {
         kit,
