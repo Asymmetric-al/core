@@ -352,7 +352,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const kinds = await allowedEntryKinds(db);
-          expect(kinds.toSorted()).toEqual(ENTRY_KINDS.toSorted());
+          expect(new Set(kinds)).toEqual(new Set(ENTRY_KINDS));
         }));
 
       it.each<[string, string, string]>([
