@@ -56,6 +56,7 @@ export const supportHubQueryKeys = {
     "support",
     "notification-preferences",
   ] as const,
+  reportsAll: ["admin", "support", "reports"] as const,
   reports: (slice: string, inboxId: string | null) =>
     ["admin", "support", "reports", slice, inboxId ?? "all"] as const,
 } as const;

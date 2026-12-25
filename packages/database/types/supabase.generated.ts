@@ -24953,6 +24953,18 @@ export type Database = {
           missionary_count: number;
         }[];
       };
+      staff_monthly_gifts: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          commitment_status: string;
+          created_at: string;
+          currency: string;
+          donor_id: string;
+          group_id: string;
+          monthly_cents: number;
+          needs_proof: boolean;
+        }[];
+      };
       staff_organization_funds_awaiting_review: {
         Args: Record<PropertyKey, never>;
         Returns: Json;

@@ -255,6 +255,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.staff_giving_report(p_slice text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_key text, p_take integer)",
   "public.staff_giving_report_members(p_slice text, p_group_id text, p_currency text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_source text, p_after_gift_id uuid, p_take integer)",
   "public.staff_giving_report_snapshot(p_slice text, p_from date, p_to_exclusive date, p_filters jsonb, p_gift_limit integer)",
+  "public.staff_monthly_gifts()",
   "public.staff_organization_funds_awaiting_review()",
   "public.staff_pledge_givers(p_donor_id uuid)",
   "public.staff_post_authors(p_post_ids uuid[])",

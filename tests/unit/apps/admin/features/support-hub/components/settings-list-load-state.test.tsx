@@ -17,6 +17,7 @@ import { CannedResponseList } from "../../../../../../../apps/admin/features/sup
 import { AgentsList } from "../../../../../../../apps/admin/features/support-hub/components/settings/collaborators/AgentsList";
 import { TeamList } from "../../../../../../../apps/admin/features/support-hub/components/settings/collaborators/TeamList";
 import { LabelsSettingsPanel } from "../../../../../../../apps/admin/features/support-hub/components/settings/labels/LabelsSettingsPanel";
+import { InboxSettingsForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/inbox/InboxSettingsForm";
 import { MacroList } from "../../../../../../../apps/admin/features/support-hub/components/settings/macros/MacroList";
 import { SavedViewsList } from "../../../../../../../apps/admin/features/support-hub/components/settings/saved-views/SavedViewsList";
 import { SettingsListState } from "../../../../../../../apps/admin/features/support-hub/components/settings/SettingsListState";
@@ -311,6 +312,72 @@ describe("Support settings lists while loading or after a failed load", () => {
       false,
     );
   });
+});
+
+describe("Support inbox defaults after a failed reread", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+
+  it.each([
+    ["signatures", keys.signatures, "Default signature"],
+    ["SLA policies", keys.slaPolicies, "Default SLA policy"],
+    ["business hours", keys.businessHours, "Business hours"],
+  ])(
+    "keeps the loaded %s to choose from on a 500, and withdraws them on a 403",
+    async (noun, queryKey, label) => {
+      const { client, wrapper, fetchSupport } = supportQueries();
+      client.setQueryData(keys.inboxes, []);
+      client.setQueryData(keys.inboxSettings, [
+        {
+          id: "settings-1",
+          tenantId: "tenant-1",
+          inboxId: "inbox-1",
+          defaultSignatureId: "choice-1",
+          defaultSlaPolicyId: "choice-1",
+          defaultBusinessHoursId: "choice-1",
+          roundRobinEnabled: false,
+          autoResolveAfterDays: null,
+          showContactSidecar: true,
+          createdAt: at,
+          updatedAt: at,
+        },
+      ]);
+
+      for (const key of [
+        keys.signatures,
+        keys.slaPolicies,
+        keys.businessHours,
+      ]) {
+        client.setQueryData(key, [{ id: "choice-1", name: "Loaded choice" }]);
+      }
+
+      render(<InboxSettingsForm />, { wrapper });
+
+      const reload = async (status: number) => {
+        fetchSupport.mockResolvedValueOnce(
+          Response.json({ error: "Failed" }, { status }),
+        );
+        await act(async () => {
+          await client.invalidateQueries({ queryKey });
+        });
+        await waitFor(() =>
+          expect(client.getQueryState(queryKey)?.fetchStatus).toBe("idle"),
+        );
+      };
+
+      await reload(500);
+      expect(client.getQueryState(queryKey)?.status).toBe("error");
+      expect(
+        screen.getByRole("combobox", { name: label }).textContent,
+      ).toContain("Loaded choice");
+      expect(screen.queryByText(`Couldn’t load ${noun}`)).toBeNull();
+
+      await reload(403);
+      await expect(
+        screen.findByText(`Couldn’t load ${noun}`),
+      ).resolves.toBeTruthy();
+      expect(screen.queryByRole("combobox", { name: label })).toBeNull();
+    },
+  );
 });
 
 describe("SettingsListState", () => {

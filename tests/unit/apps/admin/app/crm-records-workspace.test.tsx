@@ -2416,4 +2416,34 @@ describe("CRM records workspace", () => {
       screen.findByRole("region", { name: "Active, 2 loaded records" }),
     ).resolves.toBeTruthy();
   });
+
+  it("starts at the first record and can load more after a sort returns the same rows mid-load", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
+    seed(gridState({ hasMore: true }));
+    renderWorkspace();
+    await waitFor(() => expect(recordButtons().length).toBeGreaterThan(0));
+
+    const table = screen.getByRole("table");
+    const scroller = table.closest('div[style*="overflow: auto"]');
+    assert.isNotNull(scroller);
+
+    const nextPages = () =>
+      recordRequests.mock.calls.filter(([path]) => path.includes("after="));
+
+    const scrollToEnd = () =>
+      fireEvent.scroll(scroller, { target: { scrollTop: 100_000 } });
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(1);
+
+    const header = within(table).getByRole("button", { name: /^Updated/ });
+    header.focus();
+    fireEvent.click(header);
+    await waitFor(() => expect(scroller.scrollTop).toBe(0));
+    expect(document.activeElement).toBe(header);
+    expect(nextPages()).toHaveLength(1);
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(2);
+  });
 });
