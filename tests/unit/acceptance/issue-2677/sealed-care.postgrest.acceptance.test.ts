@@ -230,7 +230,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       const caller = actor(name);
 
       const response = await fetch(
-        `${url}/rest/v1/audit_logs?select=*&order=id`,
+        `${url}/rest/v1/audit_logs?select=id,tenant_id,action,details,created_at,resource_id&order=id`,
         {
           headers: {
             apikey: key,
@@ -381,6 +381,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         worker: { status: 200 },
         "sealed cases": { answer: { cases: [], emergency: null } },
         reviews: { answer: { reviews: [] } },
+        "audit log": { status: 200 },
       });
       expect(seen("administrator")).toMatchObject({
         dashboard: { status: 403 },
@@ -390,6 +391,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         relationships: { status: 200 },
         workers: { status: 200 },
         "worker record": { status: 200 },
+        "audit log": { status: 200 },
       });
 
       const leadBefore = await ask("lead", getDashboard);
