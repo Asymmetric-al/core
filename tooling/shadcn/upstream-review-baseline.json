@@ -1724,16 +1724,6 @@
       ]
     },
     {
-      "path": "components/shadcn/theme-toggle.tsx",
-      "localSha256": "5d9587ac03d93dc634f7e9c062b32633b16c3725bc79b36d13cbf443206a583f",
-      "reason": "Core-owned public re-export adapter for theme-toggle.tsx; it is not an installed official registry component and its implementation remains under shared primitive ownership.",
-      "proofs": [
-        "packages/ui/components/shadcn/theme-toggle.tsx",
-        "packages/ui/AGENTS.md",
-        "packages/ui/components/primitives/theme-toggle.tsx"
-      ]
-    },
-    {
       "path": "components/shadcn/toggle-variants.ts",
       "localSha256": "c5e60c16cb66291651ef5b8cff15cd0bf106c8d9a300a04dcb7aa5d3806cf5ff",
       "reason": "Typed public entrypoint or CVA helper for a mapped Core component. Preserve existing public imports, styles, native/ref/ARIA forwarding and implementation boundaries.",
@@ -1916,15 +1906,6 @@
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/tanstack-form.tsx",
-        "docs/ai/rules/frontend.md"
-      ]
-    },
-    {
-      "path": "packages/ui/components/primitives/theme-toggle.tsx",
-      "localSha256": "34fc5a35b6473b492b47ff7e92f4c7d8b8cbaf122b8c8045015e6e25b04ab01c",
-      "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
-      "proofs": [
-        "packages/ui/components/primitives/theme-toggle.tsx",
         "docs/ai/rules/frontend.md"
       ]
     },
@@ -2173,10 +2154,6 @@
     {
       "path": "packages/ui/components/primitives/tanstack-form.tsx",
       "sha256": "592cf1ff9d6a9ab9c1025c0450ac4573a42ca1186a99774d54feb1a5e152cc2a"
-    },
-    {
-      "path": "packages/ui/components/primitives/theme-toggle.tsx",
-      "sha256": "34fc5a35b6473b492b47ff7e92f4c7d8b8cbaf122b8c8045015e6e25b04ab01c"
     },
     {
       "path": "packages/ui/components/shadcn/RichTextEditor.tsx",
@@ -2449,10 +2426,6 @@
     {
       "path": "packages/ui/components/shadcn/textarea.tsx",
       "sha256": "42a4a880e24326c97d1d2795d11ffb51ca934f368a01a5b4297f03612a8ad100"
-    },
-    {
-      "path": "packages/ui/components/shadcn/theme-toggle.tsx",
-      "sha256": "5d9587ac03d93dc634f7e9c062b32633b16c3725bc79b36d13cbf443206a583f"
     },
     {
       "path": "packages/ui/components/shadcn/toggle-component.tsx",
