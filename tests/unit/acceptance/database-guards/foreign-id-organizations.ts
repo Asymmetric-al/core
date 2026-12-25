@@ -44,6 +44,7 @@ export type Organization = {
   year: number;
   staff: Person;
   operator: Person;
+  finance: Person;
   donor: Person;
   missionary: Person;
   rows: Map<string, Row>;
@@ -1487,6 +1488,14 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     }),
   ],
   [
+    "finance legal entities",
+    "authz.assignment_legal_entity_grants",
+    ({ finance }) => ({
+      assignment_id: finance.assignment,
+      scope: "all_legal_entities",
+    }),
+  ],
+  [
     "home domain",
     "public.site_domains",
     (organization) => ({
@@ -1767,6 +1776,7 @@ async function seedOrganization(
     year,
     staff: admin,
     operator,
+    finance: colleague,
     donor: {
       user: giver.user,
       assignment: await seedMembership(db, side, giver.user, "donor"),

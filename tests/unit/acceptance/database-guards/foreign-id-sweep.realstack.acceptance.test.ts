@@ -36,7 +36,14 @@ import type {
   SweptRoutine,
 } from "./foreign-id-sweep";
 
-const CALLERS = ["staff", "operator", "donor", "missionary", "anon"] as const;
+const CALLERS = [
+  "staff",
+  "operator",
+  "finance",
+  "donor",
+  "missionary",
+  "anon",
+] as const;
 
 const DIRECTIONS = [
   ["north", "south"],
@@ -90,6 +97,12 @@ describe.skipIf(!ADMIN_URL)(
     const sweptBy = (kind: CallerKind) => {
       if (kind === "anon") {
         return anonymous;
+      }
+
+      if (kind === "finance") {
+        return signedIn.filter(({ capability }) =>
+          sweep.financeOnly.has(capability),
+        );
       }
 
       return kind === "operator"
