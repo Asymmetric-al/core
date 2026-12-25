@@ -35,6 +35,7 @@ export { useTimeAgo, TimeAgo } from "./use-time-ago";
 
 export {
   createLocaleFormatters,
+  formatGiftDay,
   SERVER_FORMAT_ENVIRONMENT,
   useIsHydrated,
   useLocaleFormat,

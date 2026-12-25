@@ -1,4 +1,5 @@
 import { getAuthContext } from "@asym/auth/context";
+import { CRM_GIFT_HISTORY_PAYMENT_FILTERS } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -42,7 +43,7 @@ const filtersSortSchema = z
   .object({
     sortField: z.enum(["giftDate", "amountCents"]).optional(),
     sortDirection: z.enum(["asc", "desc"]).optional(),
-    paymentStatus: z.enum(["all", "completed", "refunded"]).optional(),
+    paymentStatus: z.enum(CRM_GIFT_HISTORY_PAYMENT_FILTERS).optional(),
     issue: z
       .enum([
         "all",

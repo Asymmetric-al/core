@@ -510,6 +510,14 @@ const NEWEST_SAVE = {
         from cms.navigation
        where id = ${id}`,
   },
+  media: {
+    lock: (id: string) =>
+      sql`select id from cms.media where id = ${id} for no key update`,
+    read: (id: string) => sql`
+      select (extract(epoch from updated_at) * 1000)::float8 as saved_at
+        from cms.media
+       where id = ${id}`,
+  },
 } as const;
 
 export async function lockNewestSave(
