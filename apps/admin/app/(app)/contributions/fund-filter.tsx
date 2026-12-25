@@ -106,6 +106,10 @@ function failureText(status: number | null) {
     return "That fund link isn’t valid, so no gifts are shown.";
   }
 
+  if (status === 422) {
+    return "There are too many gifts to add up right now, so none are shown. Try again in a few minutes.";
+  }
+
   return "Couldn’t load this fund’s gifts, so none are shown.";
 }
 
@@ -122,7 +126,9 @@ function FundFilterStatus({
     return (
       <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
         <span>{failureText(scope.errorStatus)}</span>
-        {scope.errorStatus === null || scope.errorStatus >= 500 ? (
+        {scope.errorStatus === null ||
+        scope.errorStatus === 422 ||
+        scope.errorStatus >= 500 ? (
           <Button
             variant="outline"
             size="sm"
