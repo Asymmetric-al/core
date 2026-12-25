@@ -188,7 +188,7 @@ function PersonItem({
 }) {
   return (
     <Item variant="muted" size="sm" tabIndex={-1}>
-      <ItemContent className="min-w-0 gap-2">
+      <ItemContent className="min-w-0 basis-full gap-2 sm:basis-0">
         <ItemTitle>{person.name}</ItemTitle>
         <AssociationFacts person={person} observedAt={observedAt} />
         <AccessFacts access={person.access} />

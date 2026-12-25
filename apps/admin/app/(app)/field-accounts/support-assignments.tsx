@@ -51,7 +51,7 @@ function SupportAssignmentItem({
 
   return (
     <Item variant="outline" size="sm" tabIndex={-1}>
-      <ItemContent className="min-w-0">
+      <ItemContent className="min-w-0 basis-full sm:basis-0">
         <ItemTitle>{item.label}</ItemTitle>
         <p className="text-muted-foreground">{item.legalEntity.name}</p>
         {item.fieldAccounts.map(({ fieldAccountId, currency }) => (
