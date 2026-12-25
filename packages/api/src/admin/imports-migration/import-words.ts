@@ -409,10 +409,10 @@ const doubtfulNumbers = (kinds: ColumnDoubt["kinds"]): string => {
   return kinds.includes("ssn") ? "Social Security" : "card";
 };
 
-const namedNearby = ({ identifier, name, from }: NameNearby): string =>
+const namedNearby = ({ identifier, name, side }: NameNearby): string =>
   name === null
-    ? `A row ${from} says this column holds ${IDENTIFIER_WORDS[identifier]}.`
-    : `A row ${from} calls this column "${name}".`;
+    ? `A row ${side} says this column holds ${IDENTIFIER_WORDS[identifier]}.`
+    : `A row ${side} calls this column "${name}".`;
 
 const doubtfulValues = ({ kinds, ...found }: ColumnDoubt): string =>
   found.count === 1

@@ -1027,7 +1027,7 @@ describe("a refused name near the row of names", () => {
       "",
     ]);
 
-    expect(columns.map((each) => each && [each.identifier, each.from])).toEqual(
+    expect(columns.map((each) => each && [each.identifier, each.side])).toEqual(
       [
         undefined,
         ["ssn", "above"],
@@ -1056,7 +1056,7 @@ describe("a refused name near the row of names", () => {
   });
 
   it("puts the column in doubt until somebody gives a reason", () => {
-    const named = { identifier: "ssn", name: "SSN", from: "above" } as const;
+    const named = { identifier: "ssn", name: "SSN", side: "above" } as const;
     const text = { columns: [{ ordinal: 1, header: "Reference", named }] };
     const found = readingOf(["x"]);
 
@@ -1104,7 +1104,7 @@ describe("the version of the rules", () => {
     ).toEqual({
       version: "1",
       digest:
-        "fad7ae252220b940955b8c474e3a55fe938e8650ce3832480e5b4abaef245ec6",
+        "bdcb0f1e739dcf7d8394f7a7af2f4a026848ee2b073db00267b6a00d7003269a",
     });
   });
 });

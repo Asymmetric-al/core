@@ -6,7 +6,7 @@ import { couldHold, traitsOf } from "./traits";
 export interface NameNearby {
   readonly identifier: IdentifierHeader;
   readonly name: string | null;
-  readonly from: "above" | "below";
+  readonly side: "above" | "below";
 }
 
 export const HEADER_ROWS_OFFERED = 10;
@@ -35,23 +35,23 @@ export interface NamesNearby {
 }
 
 export function createNamesNearby() {
-  const rows: Record<NameNearby["from"], (readonly string[])[]> = {
+  const rows: Record<NameNearby["side"], (readonly string[])[]> = {
     above: [],
     below: [],
   };
 
   const nearby = (
-    from: NameNearby["from"],
+    side: NameNearby["side"],
     name: string,
     identifier: IdentifierHeader,
   ): NameNearby => ({
     identifier,
     name: isSpeakable(name) ? name : null,
-    from,
+    side,
   });
 
-  const namesOf = (from: NameNearby["from"], column: number) =>
-    rows[from]
+  const namesOf = (side: NameNearby["side"], column: number) =>
+    rows[side]
       .map((cells) => cells[column]?.trim() ?? "")
       .filter((cell) => cell !== "");
 
@@ -71,7 +71,7 @@ export function createNamesNearby() {
       return undefined;
     }
 
-    for (const [from, names] of [
+    for (const [side, names] of [
       ["above", namesOf("above", column).reverse()],
       ["below", namesOf("below", column)],
     ] as const) {
@@ -79,7 +79,7 @@ export function createNamesNearby() {
         const identifier = refusedHeader(name);
 
         if (identifier !== undefined) {
-          return nearby(from, name, identifier);
+          return nearby(side, name, identifier);
         }
       }
     }
@@ -88,12 +88,12 @@ export function createNamesNearby() {
   };
 
   return {
-    add(from: NameNearby["from"], cells: readonly string[]): void {
+    add(side: NameNearby["side"], cells: readonly string[]): void {
       if (
-        rows[from].length < HEADER_ROWS_OFFERED &&
+        rows[side].length < HEADER_ROWS_OFFERED &&
         !cells.every((cell) => isBlank(cell))
       ) {
-        rows[from].push(cells);
+        rows[side].push(cells);
       }
     },
 

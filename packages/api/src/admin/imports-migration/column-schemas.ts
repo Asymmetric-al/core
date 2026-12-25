@@ -82,7 +82,7 @@ export const findingsSchema: z.ZodType<ColumnFindings> = z.object({
             "ssn",
           ]),
           name: z.string().nullable(),
-          from: z.enum(["above", "below"]),
+          side: z.enum(["above", "below"]),
         })
         .optional(),
     })
