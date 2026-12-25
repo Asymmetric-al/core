@@ -17,6 +17,10 @@ const GATED = {
     "/login?next=",
     "/donor-dashboard",
   ],
+  "apps/donor/app/(public)/(solid)/checkout/checkout-restart.tsx": [
+    "/donor-dashboard/pledges",
+    "/login?next=",
+  ],
 };
 
 function sourceFiles(directory: string): string[] {
