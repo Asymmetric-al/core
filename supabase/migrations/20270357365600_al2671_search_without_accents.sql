@@ -6,9 +6,10 @@
 -- plain English letters, and one that allows every accented form of a Latin
 -- letter, for all other values. authz.search_matches compares one value with
 -- them. Both bring their text into the composed form (NFC) first, so a name is
--- found however its letters were stored or typed. Letters of other scripts are
--- never dropped or made equal; only the two small forms of the Greek sigma
--- count as one letter, which they are.
+-- found however its letters were stored or typed. Text of only Latin letters and
+-- common punctuation is always in that form, so long notes skip that check.
+-- Letters of other scripts are never dropped or made equal; only the two small
+-- forms of the Greek sigma count as one letter, which they are.
 --
 -- Changed in place, only in how they compare a value with the term:
 --   public.crm_donor_rows, public.search_crm_donors,
@@ -99,7 +100,8 @@ AS $$
   SELECT CASE
            WHEN pg_catalog.octet_length(p_value) = pg_catalog.char_length(p_value)
              THEN pg_catalog.lower(p_value COLLATE "C") LIKE p_plain
-           WHEN pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8) IS NFC NORMALIZED
+           WHEN p_value COLLATE pg_catalog.pg_c_utf8 !~ '[^\u0001-\u02ff\u2010-\u2027]'
+             OR pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8) IS NFC NORMALIZED
              THEN pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8) ~ p_pattern
            ELSE normalize(pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8), NFC) ~ p_pattern
          END
