@@ -486,7 +486,7 @@ function DecisionForm({
             {confirmationLabel(action, item)}
           </FieldLabel>
         </Field>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 *:h-auto *:min-h-8 *:max-w-full *:whitespace-normal">
           <Button
             type="submit"
             size="sm"
@@ -627,7 +627,7 @@ function ParkedItem({
           }}
         />
       ) : (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 *:h-auto *:min-h-8 *:max-w-full *:whitespace-normal">
           {actions.map((choice) => (
             <Button
               key={choice}
