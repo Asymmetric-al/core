@@ -30,6 +30,7 @@ const jobSchema = z.object({
       file_type: z.enum(FILE_TYPES),
       mapping_version: row,
       content: z.string(),
+      is_out_of_date: z.boolean(),
     })
     .nullish(),
 });
@@ -51,7 +52,7 @@ const startSchema = z.object({
 });
 
 const stoppedSchema = z.object({
-  outcome: z.literal("stopped"),
+  outcome: z.enum(["stopped", "unchanged"]),
   tenant_id: z.guid(),
 });
 
@@ -143,7 +144,9 @@ export async function readImportJob(
 ): Promise<
   | (JobAuthority & {
       readonly profile: { readonly id: string; readonly version: string };
-      readonly waiting: ConfirmedPlan | undefined;
+      readonly waiting:
+        | (ConfirmedPlan & { readonly isOutOfDate: boolean })
+        | undefined;
     })
   | "authority_lost"
   | undefined
@@ -178,6 +181,7 @@ export async function readImportJob(
           file: { id: answer.waiting.file_id, type: answer.waiting.file_type },
           mappingVersion: answer.waiting.mapping_version,
           content: answer.waiting.content,
+          isOutOfDate: answer.waiting.is_out_of_date,
         }
       : undefined,
   };
@@ -223,18 +227,22 @@ export async function stopImport(
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
   code: OutcomeCode,
-): Promise<void> {
-  answered(
+  isStartCheck = false,
+): Promise<boolean> {
+  const answer = answered(
     stoppedSchema,
     await client.rpc(
       "stop_import_job",
       rpcArgs("stop_import_job", {
         p_dispatch_request_id: dispatchRequestId,
         p_code: code,
+        p_only_waiting: isStartCheck,
       }),
     ),
     tenantId,
   );
+
+  return isUnavailable(answer) || answer.outcome === "stopped";
 }
 
 export function openImportChunk(

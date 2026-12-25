@@ -8,9 +8,11 @@
 --    lease runs out and the recovery scan goes on with the same import.
 -- 2. tenant_guard.running_heavy_job is the one answer to "what is running for this ministry".
 --    It has two sources, the imports and the first importer (AL-2686). A paused import
---    (importing_stopped) writes nothing and never ends by itself, so it does not count.
+--    (importing_stopped) starts no further batch and never ends by itself, so it does not count.
 --    It gives the name of the person who confirmed as the other staff screens do, and no
 --    name when that person's record is restricted.
+--    tenant_guard.paused_import_still_writes answers for the last batch of such an import:
+--    until its chunk lease ends, nothing else starts and a new Confirm waits.
 -- 3. public.imports_migration_imports: the status waiting_to_start for a confirmed import
 --    whose turn has not come, the status stopped for a waiting import that needs a person,
 --    and started_at, when it began to write.
@@ -20,13 +22,20 @@
 -- 5. tenant_guard.request_next_import writes the first chunk's request of the oldest
 --    waiting import when no import runs. It is called in the transaction in which an import
 --    ends, is paused or is stopped. That request holds identifiers only. While the start is
---    not possible yet, the request stays open and the recovery scan sends it again.
+--    not possible yet, the request stays open and the recovery scan sends it again. A request
+--    that was given up starts nothing any more, also when a late event of it arrives.
 -- 6. Three worker entries. read_waiting_import says if an import still waits, before
 --    anything about the person is asked. start_waiting_import proves the assignment of the
 --    person who confirmed, checks the kind, the age of the plan and the place, and starts
 --    the import in the same transaction. stop_import_job stores why an import can't go on:
---    a waiting import becomes stopped, a running one is paused.
--- 7. Replaced with the same signature, owner and grants: private.guard_imports_migration_import,
+--    a waiting import becomes stopped, a running one is paused. With p_only_waiting it
+--    changes nothing once the import runs.
+-- 7. The way back when a start request was given up: the recovery scan reads
+--    public.list_given_up_import_starts, which looks at the ledger alone, and calls the worker
+--    entry request_waiting_import for each ministry in a transaction of its own, because
+--    tenant_guard.enter admits one organization in a transaction. That entry only calls
+--    request_next_import, so it asks for nothing while an import runs or a request is open.
+-- 8. Replaced with the same signature, owner and grants: private.guard_imports_migration_import,
 --    private.guard_first_importer_start, tenant_guard.hold_import, read_import_job,
 --    record_import_outcomes and read_data_import.
 --
@@ -132,11 +141,40 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION tenant_guard.running_heavy_job(uuid) IS
-  'What is running for one ministry now (AL-2571): its import that writes, and the first importer as a row without an import. A paused import does not count. For tenant_guard only.';
+  'What is running for one ministry now (AL-2571): its import that writes, and the first importer as a row without an import. A paused import does not count; paused_import_still_writes says if it still writes. For tenant_guard only.';
 ALTER FUNCTION tenant_guard.running_heavy_job(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.running_heavy_job(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.running_heavy_job(uuid) TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.paused_import_still_writes(p_tenant_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT
+      FROM public.workflow_chunk_leases AS l
+      JOIN public.imports_migration_imports AS i
+        ON i.tenant_id = l.tenant_id
+       AND i.id::text = l.subject_id
+     WHERE l.tenant_id = p_tenant_id
+       AND l.subject_type = 'import'
+       AND l.status = 'leased'
+       AND l.lease_expires_at > pg_catalog.clock_timestamp()
+       AND i.environment = private.imports_environment()
+       AND i.status = 'importing'
+       AND i.importing_stopped IS NOT NULL);
+$$;
+
+COMMENT ON FUNCTION tenant_guard.paused_import_still_writes(uuid) IS
+  'Whether a paused import of one ministry still holds the lease of a chunk, so that its last batch may still be written (AL-2571). For tenant_guard only.';
+ALTER FUNCTION tenant_guard.paused_import_still_writes(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.paused_import_still_writes(uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.paused_import_still_writes(uuid) TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.guard_imports_migration_import()
 RETURNS trigger
@@ -317,7 +355,7 @@ BEGIN
 
   IF EXISTS (
     SELECT FROM tenant_guard.running_heavy_job(NEW.tenant_id) AS j WHERE j.import_id IS NOT NULL
-  ) THEN
+  ) OR tenant_guard.paused_import_still_writes(NEW.tenant_id) THEN
     RAISE EXCEPTION 'people_import_running' USING ERRCODE = '55000';
   END IF;
 
@@ -522,7 +560,8 @@ BEGIN
     WHEN (import.plan_revision = (v_request.context ->> 'planRevision')::integer
           AND import.acting_profile_id::text = v_request.context ->> 'actorId'
           AND import.status <> 'stopped'
-          AND (import.status <> 'waiting_to_start' OR p_needs_lease IS FALSE)) IS TRUE THEN 'held'
+          AND (import.status <> 'waiting_to_start'
+               OR (p_needs_lease IS FALSE AND v_request.status <> 'dead_letter'))) IS TRUE THEN 'held'
     ELSE 'replaced'
   END;
 
@@ -656,7 +695,8 @@ BEGIN
        AND i.environment = v_environment
        AND i.status = 'waiting_to_start')
     OR EXISTS (
-    SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NOT NULL);
+    SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NOT NULL)
+    OR tenant_guard.paused_import_still_writes(v_ctx.tenant_id);
 
   IF (v_waits AND p_may_wait IS NOT TRUE)
      OR EXISTS (SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NULL) THEN
@@ -840,7 +880,9 @@ BEGIN
     'waiting', CASE WHEN v_import.status = 'waiting_to_start' THEN (
       SELECT pg_catalog.jsonb_build_object(
                'file_id', v_import.file_id, 'file_type', v_import.file_type,
-               'mapping_version', v_import.mapping_version, 'content', p.content)
+               'mapping_version', v_import.mapping_version, 'content', p.content,
+               'is_out_of_date',
+               (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE)
         FROM public.imports_migration_plan_revisions AS p
        WHERE p.tenant_id = v_import.tenant_id
          AND p.environment = v_import.environment
@@ -1057,7 +1099,8 @@ BEGIN
     ELSIF (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE THEN
       v_outcome := 'check_out_of_date';
       PERFORM tenant_guard.stop_import(v_import, v_outcome);
-    ELSIF EXISTS (SELECT FROM tenant_guard.running_heavy_job(p_tenant_id)) THEN
+    ELSIF EXISTS (SELECT FROM tenant_guard.running_heavy_job(p_tenant_id))
+       OR tenant_guard.paused_import_still_writes(p_tenant_id) THEN
       v_outcome := 'other_import_running';
     ELSE
       UPDATE public.imports_migration_imports AS i
@@ -1077,7 +1120,8 @@ $$;
 CREATE FUNCTION tenant_guard.stop_import_job(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
-  p_code text
+  p_code text,
+  p_only_waiting boolean
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1087,6 +1131,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_held record;
+  v_import public.imports_migration_imports%ROWTYPE;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -1100,21 +1145,77 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  PERFORM tenant_guard.stop_import(v_held.import, p_code);
+  v_import := v_held.import;
+
+  -- Another delivery may have started the import while this one checked it.
+  IF p_only_waiting IS NOT FALSE AND v_import.status <> 'waiting_to_start' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'unchanged', 'tenant_id', p_tenant_id);
+  END IF;
+
+  PERFORM tenant_guard.stop_import(v_import, p_code);
 
   RETURN pg_catalog.jsonb_build_object('outcome', 'stopped', 'tenant_id', p_tenant_id);
 END;
 $$;
 
+CREATE FUNCTION tenant_guard.request_waiting_import(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_request_id uuid;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
+  PERFORM
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id
+     AND r.tenant_id = p_tenant_id
+     AND r.workflow_name = 'workflows/chunk.requested'
+     AND r.subject_type = 'import'
+     FOR NO KEY UPDATE OF r;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  v_request_id := tenant_guard.request_next_import(p_tenant_id);
+
+  IF v_request_id IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_to_request', 'tenant_id', p_tenant_id);
+  END IF;
+
+  RETURN (
+    SELECT pg_catalog.jsonb_build_object(
+             'outcome', 'requested', 'tenant_id', p_tenant_id, 'request', pg_catalog.to_jsonb(r))
+      FROM public.workflow_dispatch_requests AS r
+     WHERE r.id = v_request_id
+       AND r.tenant_id = p_tenant_id);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION tenant_guard.request_waiting_import(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.request_waiting_import(uuid, uuid) TO service_role;
 REVOKE ALL ON FUNCTION tenant_guard.read_waiting_import(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.read_waiting_import(uuid, uuid) TO service_role;
 REVOKE ALL ON FUNCTION tenant_guard.start_waiting_import(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.start_waiting_import(uuid, uuid) TO service_role;
-REVOKE ALL ON FUNCTION tenant_guard.stop_import_job(uuid, uuid, text)
+REVOKE ALL ON FUNCTION tenant_guard.stop_import_job(uuid, uuid, text, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.stop_import_job(uuid, uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.stop_import_job(uuid, uuid, text, boolean) TO service_role;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
@@ -1202,7 +1303,8 @@ GRANT EXECUTE ON FUNCTION public.start_waiting_import(uuid) TO service_role;
 
 CREATE FUNCTION public.stop_import_job(
   p_dispatch_request_id uuid,
-  p_code text
+  p_code text,
+  p_only_waiting boolean
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1221,14 +1323,84 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
   END IF;
 
-  RETURN tenant_guard.stop_import_job(v_tenant, p_dispatch_request_id, p_code);
+  RETURN tenant_guard.stop_import_job(v_tenant, p_dispatch_request_id, p_code, p_only_waiting);
 END;
 $$;
 
-ALTER FUNCTION public.stop_import_job(uuid, text) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.stop_import_job(uuid, text)
+ALTER FUNCTION public.stop_import_job(uuid, text, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.stop_import_job(uuid, text, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.stop_import_job(uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.stop_import_job(uuid, text, boolean) TO service_role;
+
+CREATE FUNCTION public.request_waiting_import(
+  p_dispatch_request_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT r.tenant_id INTO v_tenant
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id;
+
+  IF v_tenant IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
+  END IF;
+
+  RETURN tenant_guard.request_waiting_import(v_tenant, p_dispatch_request_id);
+END;
+$$;
+
+ALTER FUNCTION public.request_waiting_import(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.request_waiting_import(uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.request_waiting_import(uuid) TO service_role;
+
+-- One start request that was given up for each ministry, from the ledger alone: it doesn't say
+-- whether the import still waits, and request_waiting_import decides that inside the ministry.
+-- An import that began and then lost its first request stays in this list, so the order is by
+-- chance: a scan that is full can't leave the same ministries out every time.
+CREATE FUNCTION public.list_given_up_import_starts(
+  p_limit integer
+)
+RETURNS uuid[]
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT coalesce(pg_catalog.array_agg(g.id), ARRAY[]::uuid[])
+    FROM (
+      SELECT o.id
+        FROM (
+          SELECT DISTINCT ON (r.tenant_id) r.id
+            FROM public.workflow_dispatch_requests AS r
+           WHERE r.status = 'dead_letter'
+             AND r.workflow_name = 'workflows/chunk.requested'
+             AND r.subject_type = 'import'
+             AND r.context ->> 'chunk' = '1'
+             AND NOT EXISTS (
+               SELECT FROM public.workflow_dispatch_requests AS n
+                WHERE n.tenant_id = r.tenant_id
+                  AND n.subject_type = r.subject_type
+                  AND n.subject_id = r.subject_id
+                  AND n.created_at > r.created_at)
+           ORDER BY r.tenant_id, r.created_at DESC
+        ) AS o
+       ORDER BY pg_catalog.random()
+       LIMIT GREATEST(p_limit, 0)
+    ) AS g;
+$$;
+
+ALTER FUNCTION public.list_given_up_import_starts(integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.list_given_up_import_starts(integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.list_given_up_import_starts(integer) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
 

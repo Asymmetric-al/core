@@ -182,14 +182,16 @@ export function createPeopleImportJob({
   const stopWith = async (
     checked: Checked,
     code: OutcomeCode,
+    isStartCheck = false,
   ): Promise<Boundary> => {
     const [ref, client] = checked;
 
-    await step(checked, async () => {
-      await stopImport(client, ref, code);
-    });
+    const isStopped = await step(
+      checked,
+      async () => await stopImport(client, ref, code, isStartCheck),
+    );
 
-    return refusedFor(code);
+    return isStopped ? refusedFor(code) : PAUSED;
   };
 
   const whyNotStarted = async (
@@ -205,6 +207,10 @@ export function createPeopleImportJob({
         return job;
       }
 
+      if (job?.waiting?.isOutOfDate === true) {
+        return "check_out_of_date";
+      }
+
       return job?.waiting === undefined
         ? undefined
         : await checkPlanCurrent(ports, job.actingPerson, job.waiting);
@@ -215,7 +221,7 @@ export function createPeopleImportJob({
     }
 
     if (code !== undefined) {
-      return await stopWith(checked, code);
+      return await stopWith(checked, code, true);
     }
 
     const answer = await step(
@@ -275,7 +281,9 @@ export function createPeopleImportJob({
       const boundary = await carrier.boundaryCheck(ref, client);
 
       if ("reason" in boundary && boundary.reason === "authority_lost") {
-        await stopWith(checked, boundary.reason);
+        const stopped = await stopWith(checked, boundary.reason, isWaiting);
+
+        return "paused" in stopped ? stopped : boundary;
       }
 
       return boundary.proceed && isWaiting

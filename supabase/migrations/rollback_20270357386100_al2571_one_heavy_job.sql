@@ -30,7 +30,9 @@ BEGIN
 END;
 $unused$;
 
-DROP FUNCTION public.stop_import_job(uuid, text);
+DROP FUNCTION public.list_given_up_import_starts(integer);
+DROP FUNCTION public.request_waiting_import(uuid);
+DROP FUNCTION public.stop_import_job(uuid, text, boolean);
 DROP FUNCTION public.start_waiting_import(uuid);
 DROP FUNCTION public.read_waiting_import(uuid);
 DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean);
@@ -38,7 +40,8 @@ DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boo
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-DROP FUNCTION tenant_guard.stop_import_job(uuid, uuid, text);
+DROP FUNCTION tenant_guard.request_waiting_import(uuid, uuid);
+DROP FUNCTION tenant_guard.stop_import_job(uuid, uuid, text, boolean);
 DROP FUNCTION tenant_guard.start_waiting_import(uuid, uuid);
 DROP FUNCTION tenant_guard.read_waiting_import(uuid, uuid);
 DROP FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean);
@@ -772,6 +775,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION tenant_guard.paused_import_still_writes(uuid);
 DROP FUNCTION tenant_guard.running_heavy_job(uuid);
 
 DROP TRIGGER imports_migration_imports_status_forward_only ON public.imports_migration_imports;

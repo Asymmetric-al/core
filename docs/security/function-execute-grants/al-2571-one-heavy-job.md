@@ -10,8 +10,12 @@
 | `tenant_guard.read_waiting_import(uuid, uuid)`                                  | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `public.start_waiting_import(uuid)`                                             | INVOKER  | `postgres` (owner), `service_role`      |
 | `tenant_guard.start_waiting_import(uuid, uuid)`                                 | DEFINER  | `tenant_guard` (owner), `service_role`  |
-| `public.stop_import_job(uuid, text)`                                            | INVOKER  | `postgres` (owner), `service_role`      |
-| `tenant_guard.stop_import_job(uuid, uuid, text)`                                | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `public.stop_import_job(uuid, text, boolean)`                                   | INVOKER  | `postgres` (owner), `service_role`      |
+| `tenant_guard.stop_import_job(uuid, uuid, text, boolean)`                       | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `public.list_given_up_import_starts(integer)`                                   | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.request_waiting_import(uuid)`                                           | INVOKER  | `postgres` (owner), `service_role`      |
+| `tenant_guard.request_waiting_import(uuid, uuid)`                               | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.paused_import_still_writes(uuid)`                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.running_heavy_job(uuid)`                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.request_next_import(uuid)`                                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.stop_import(public.imports_migration_imports, text)`              | INVOKER  | `postgres` (owner), `tenant_guard`      |

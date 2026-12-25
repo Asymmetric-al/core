@@ -21237,6 +21237,10 @@ export type Database = {
         Args: { p_limit: number | null; p_now: string | null };
         Returns: Json;
       };
+      list_given_up_import_starts: {
+        Args: { p_limit: number | null };
+        Returns: string[];
+      };
       list_payment_legal_entities: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -23851,6 +23855,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      request_waiting_import: {
+        Args: { p_dispatch_request_id: string | null };
+        Returns: Json;
+      };
       reserve_sign_in_attempt: {
         Args: { p_account: string | null; p_address: string | null };
         Returns: string;
@@ -25272,7 +25280,11 @@ export type Database = {
         Returns: Json;
       };
       stop_import_job: {
-        Args: { p_code: string | null; p_dispatch_request_id: string | null };
+        Args: {
+          p_code: string | null;
+          p_dispatch_request_id: string | null;
+          p_only_waiting: boolean | null;
+        };
         Returns: Json;
       };
       stop_import_plan: {

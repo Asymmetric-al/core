@@ -30,6 +30,7 @@ const whole = z.number().int();
 const heldSchema = z.object({
   p_dispatch_request_id: text,
   p_fencing_token: whole.optional(),
+  p_only_waiting: z.boolean().optional(),
   p_outcomes: z
     .array(
       z.object({
@@ -44,7 +45,11 @@ const heldSchema = z.object({
 
 const HOUR_MS = 3_600_000;
 
+const isOutOfDate = ({ plan_started_at: startedAt }: PlannedImport) =>
+  Date.parse(startedAt ?? "") < Date.now() - 24 * HOUR_MS;
+
 const JOB_COMMANDS = new Set([
+  "request_waiting_import",
   "read_waiting_import",
   "start_waiting_import",
   "stop_import_job",
@@ -195,8 +200,33 @@ export function memoryWorld(
         row.importing_stopped === null,
     );
 
-  const isBusy = (tenant: string) =>
-    runningImport(tenant) !== undefined || firstImporter.has(tenant);
+  const pausedStillWrites = async (tenant: string) => {
+    const leases = await workflows.leases();
+
+    return leases.some(
+      ({
+        subject_type: type,
+        subject_id: id,
+        status,
+        lease_expires_at: ends,
+      }) => {
+        const row = imports.get(`${tenant}/${id}`)?.row;
+
+        return (
+          type === "import" &&
+          status === "leased" &&
+          Date.parse(ends ?? "") > Date.now() &&
+          row?.status === "importing" &&
+          row.importing_stopped !== null
+        );
+      },
+    );
+  };
+
+  const isBusy = async (tenant: string) =>
+    runningImport(tenant) !== undefined ||
+    firstImporter.has(tenant) ||
+    (await pausedStillWrites(tenant));
 
   const oldestWaiting = (tenant: string) =>
     turns.find(
@@ -231,11 +261,13 @@ export function memoryWorld(
       : { job: "older_import", ...none };
   };
 
-  const requestNext = async (tenant: string): Promise<void> => {
+  const requestNext = async (
+    tenant: string,
+  ): Promise<RequestRow | undefined> => {
     const next = oldestWaiting(tenant)?.row;
 
     if (next === undefined || runningImport(tenant) !== undefined) {
-      return;
+      return undefined;
     }
 
     const requests = await workflows.requests();
@@ -249,7 +281,7 @@ export function memoryWorld(
     );
 
     if (isAsked) {
-      return;
+      return undefined;
     }
 
     const key = `workflow-chunk/import/${next.id}/${next.plan_revision}/1`;
@@ -258,7 +290,7 @@ export function memoryWorld(
       ({ idempotency_key: known }) => known === key,
     );
 
-    await workflows.create({
+    return await workflows.create({
       tenantId: tenant,
       productArea: "imports-migration",
       workflowName: "workflows/chunk.requested",
@@ -439,7 +471,7 @@ export function memoryWorld(
       return undefined;
     }
 
-    if (Date.parse(row.plan_started_at ?? "") < Date.now() - 24 * HOUR_MS) {
+    if (isOutOfDate(row)) {
       return { outcome: "check_out_of_date" };
     }
 
@@ -457,7 +489,8 @@ export function memoryWorld(
 
     const waits =
       oldestWaiting(tenant) !== undefined ||
-      runningImport(tenant) !== undefined;
+      runningImport(tenant) !== undefined ||
+      (await pausedStillWrites(tenant));
 
     if ((waits && args.p_may_wait !== true) || firstImporter.has(tenant)) {
       return { outcome: "other_import_running" };
@@ -553,13 +586,13 @@ export function memoryWorld(
       return "not_switched_on";
     }
 
-    if (Date.parse(row.plan_started_at ?? "") < Date.now() - 24 * HOUR_MS) {
+    if (isOutOfDate(row)) {
       await stopImport(stored, "check_out_of_date");
 
       return "check_out_of_date";
     }
 
-    if (isBusy(row.tenant_id)) {
+    if (await isBusy(row.tenant_id)) {
       return "other_import_running";
     }
 
@@ -662,12 +695,36 @@ export function memoryWorld(
     };
   };
 
+  const givenUpStarts = async (limit: number): Promise<string[]> => {
+    const all = await workflows.requests();
+    const starts = all.filter(({ subject_type: type }) => type === "import");
+
+    const found = new Map(
+      starts
+        .filter(
+          ({ status, context, subject_id: subject }, at) =>
+            status === "dead_letter" &&
+            context.chunk === 1 &&
+            starts.findLastIndex(
+              ({ subject_id: other }) => other === subject,
+            ) === at,
+        )
+        .map(({ tenant_id: tenant, id }) => [tenant, id]),
+    );
+
+    return [...found.values()].slice(0, limit);
+  };
+
   const work = async (
     name: string,
     args: Arguments,
   ): Promise<Answer | undefined> => {
     if (REVIEW_COMMANDS.has(name)) {
       return await review(name, args);
+    }
+
+    if (name === "list_given_up_import_starts") {
+      return { data: await givenUpStarts(whole.parse(args.p_limit)) };
     }
 
     if (
@@ -713,6 +770,17 @@ export function memoryWorld(
 
     const { row, plans, outcomes } = stored;
 
+    if (name === "request_waiting_import") {
+      const next = await requestNext(tenant);
+
+      return {
+        data:
+          next === undefined
+            ? { outcome: "nothing_to_request", tenant_id: tenant }
+            : { outcome: "requested", tenant_id: tenant, request: next },
+      };
+    }
+
     if (name === "read_waiting_import") {
       return {
         data: {
@@ -723,7 +791,10 @@ export function memoryWorld(
       };
     }
 
-    if (row.status === "stopped") {
+    if (
+      row.status === "stopped" ||
+      (row.status === "waiting_to_start" && call.status === "dead_letter")
+    ) {
       return { data: { outcome: "replaced" } };
     }
 
@@ -733,6 +804,10 @@ export function memoryWorld(
       }
 
       if (name === "stop_import_job") {
+        if (held.p_only_waiting === true && row.status !== "waiting_to_start") {
+          return { data: { outcome: "unchanged", tenant_id: tenant } };
+        }
+
         await stopImport(stored, text.parse(args.p_code));
 
         return { data: { outcome: "stopped", tenant_id: tenant } };
@@ -766,6 +841,7 @@ export function memoryWorld(
                   file_type: row.file_type,
                   mapping_version: row.mapping_version,
                   content: plans.get(row.plan_revision ?? 0)?.content ?? "",
+                  is_out_of_date: isOutOfDate(row),
                 }
               : null,
         },
