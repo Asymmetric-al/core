@@ -69,7 +69,6 @@
     "unit/scripts/check-domain-cutover.test.ts",
     "unit/scripts/dashboard-http-fixture.test.ts",
     "unit/supabase/**",
-    "unit/ui/**",
-    "unit/scripts/factory-*.ts"
+    "unit/ui/**"
   ]
 }
