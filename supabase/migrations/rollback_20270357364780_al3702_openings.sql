@@ -1,4 +1,4 @@
--- Rollback of 20270357364615_al3702_openings.sql. Operator use only; the migration
+-- Rollback of 20270357364780_al3702_openings.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied and
 -- after the application that prepares an opening package is rolled back. It refuses
 -- while an opening package, an evidence file (kept or being uploaded) or an entry
