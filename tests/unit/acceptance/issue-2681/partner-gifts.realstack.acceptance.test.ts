@@ -38,7 +38,11 @@ const FILE = defined(
   ),
 );
 
-type Worker = Staff & { worker: string; side: Side };
+type Worker = Omit<Staff, "user"> & {
+  user: string;
+  worker: string;
+  side: Side;
+};
 
 describe.skipIf(!ADMIN_URL)(
   "one partner's gifts to one missionary, from a posted gift to the Giving tab (real stack)",
