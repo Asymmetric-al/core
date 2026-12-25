@@ -140,14 +140,14 @@ export type EveRetentionRecordStep = {
 
 export type EveRetentionUnownedStep = z.infer<typeof unownedAnswerSchema>;
 
-export type EveRetentionRunStep =
+type EveRetentionRunStep =
   | "artifacts"
   | "records"
   | "unowned_records"
   | "notification_records"
   | "launch_manifests";
 
-export type EveRetentionRun = {
+type EveRetentionRun = {
   claimedArtifacts: number;
   expiredArtifacts: number;
   releasedArtifacts: number;

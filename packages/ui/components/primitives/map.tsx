@@ -16,7 +16,7 @@ import {
   useReducer,
   useCallback,
 } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "@asym/ui/lib/utils";
@@ -343,7 +343,6 @@ export function Map({
 }
 
 type MarkerContextValue = {
-  markerRef: RefObject<maplibregl.Marker | null>;
   element: HTMLDivElement | null;
 };
 
@@ -483,7 +482,6 @@ export function MapMarker({
 
   const markerContext = useMemo<MarkerContextValue>(
     () => ({
-      markerRef,
       element: markerElement,
     }),
     [markerElement],

@@ -103,6 +103,10 @@ test("sends no REST call and no server function once another person signed in, a
         headers: { "next-action": "abc123" },
         body: "[]",
       }),
+      await window.fetch("/web-studio/api/payload-locked-documents", {
+        keepalive: true,
+        method: "DELETE",
+      }),
     );
   });
 

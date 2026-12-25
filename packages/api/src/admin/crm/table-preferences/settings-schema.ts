@@ -1,3 +1,4 @@
+import { CRM_GIFT_HISTORY_PAYMENT_FILTERS } from "@asym/database/types";
 import { z } from "zod";
 
 import type { CrmViewSettingsLayer } from "@asym/database/types";
@@ -15,7 +16,10 @@ export const crmViewSettingsLayerSchema: z.ZodType<CrmViewSettingsLayer> =
       .object({
         sortField: z.enum(["giftDate", "amountCents"]).optional(),
         sortDirection: z.enum(["asc", "desc"]).optional(),
-        paymentStatus: z.enum(["all", "completed", "refunded"]).optional(),
+        paymentStatus: z
+          .enum(CRM_GIFT_HISTORY_PAYMENT_FILTERS)
+          .optional()
+          .catch(undefined),
         issue: z
           .enum([
             "all",
