@@ -311,6 +311,21 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     expect(view.queryByRole("button", { name: "Confirm rules" })).toBeNull();
   });
 
+  it("takes no tick while the rules for a new answer are loading, and takes it once they are shown", async () => {
+    const view = show();
+    await confirmButton(view);
+    choose(view, /disputes you lose/u, "On a line of their own");
+    expect(view.getByText("Loading the rules…")).toBeTruthy();
+    const box = () => view.getByRole("checkbox", { name: ACCEPTANCE });
+    expect(box().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(box());
+    await view.findByText(/A dispute you lose goes on a line of its own/u);
+    expect(box().getAttribute("aria-checked")).toBe("false");
+    expect(box().getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(box());
+    expect(box().getAttribute("aria-checked")).toBe("true");
+  });
+
   it("asks for a reason and says what changes when it replaces rules", async () => {
     server.versions = [{ choices: START, reason: null }];
     const view = show();

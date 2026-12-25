@@ -440,6 +440,7 @@ export function GiftRulesForm({
       <TickBox
         id={`${id}-accepted`}
         checked={accepted}
+        disabled={waitsForRules}
         onChange={(tick) =>
           setTicked(tick && shown ? shown.proposed.contentSha256 : "")
         }
