@@ -307,7 +307,7 @@ const sessionTokenSchema = z.object({ access_token: z.string() });
 
 const sessionClaimsSchema = z.object({ session_id: z.string().min(1) });
 
-function sessionIdOf(
+function accessTokenOf(
   policy: SessionCookiePolicy,
   jar: Map<string, string>,
 ): string | null | undefined {
@@ -334,14 +334,25 @@ function sessionIdOf(
 
     const session = sessionTokenSchema.safeParse(JSON.parse(json));
 
-    if (!session.success) {
-      return null;
-    }
+    return session.success ? session.data.access_token : null;
+  } catch {
+    return null;
+  }
+}
 
+function sessionIdOf(
+  policy: SessionCookiePolicy,
+  jar: Map<string, string>,
+): string | null | undefined {
+  const token = accessTokenOf(policy, jar);
+
+  if (token === null || token === undefined) {
+    return token;
+  }
+
+  try {
     const claims = sessionClaimsSchema.safeParse(
-      JSON.parse(
-        decodeBase64Url(session.data.access_token.split(".")[1] ?? ""),
-      ),
+      JSON.parse(decodeBase64Url(token.split(".")[1] ?? "")),
     );
 
     return claims.success ? claims.data.session_id : null;
@@ -365,10 +376,9 @@ async function sessionSignalFor(sessionId: string): Promise<string> {
     .slice(0, 22);
 }
 
-export async function sessionSignalOfCookies(
-  policy: SessionCookiePolicy,
+function jarOf(
   cookies: readonly { name: string; value?: string }[],
-): Promise<string | null> {
+): Map<string, string> {
   const jar = new Map<string, string>();
 
   for (const cookie of cookies) {
@@ -377,7 +387,21 @@ export async function sessionSignalOfCookies(
     }
   }
 
-  const sessionId = sessionIdOf(policy, jar);
+  return jar;
+}
+
+export function accessTokenOfCookies(
+  policy: SessionCookiePolicy,
+  cookies: readonly { name: string; value?: string }[],
+): string | null {
+  return accessTokenOf(policy, jarOf(cookies)) ?? null;
+}
+
+export async function sessionSignalOfCookies(
+  policy: SessionCookiePolicy,
+  cookies: readonly { name: string; value?: string }[],
+): Promise<string | null> {
+  const sessionId = sessionIdOf(policy, jarOf(cookies));
 
   return sessionId === null || sessionId === undefined
     ? null
@@ -389,14 +413,7 @@ async function companions(
   current: readonly { name: string; value?: string }[],
   writes: SessionCookieWrite[],
 ): Promise<SessionCookieWrite[]> {
-  const jar = new Map<string, string>();
-
-  for (const cookie of current) {
-    if (cookie.value !== undefined) {
-      jar.set(cookie.name, cookie.value);
-    }
-  }
-
+  const jar = jarOf(current);
   const written = new Set<string>();
 
   for (const write of writes) {
