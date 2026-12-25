@@ -315,6 +315,7 @@ describe("required CI gate", () => {
     typecheck: "success",
     affected: "skipped",
     database: "success",
+    cms: "success",
     unit: "success",
     acceptance: "success",
   };
@@ -344,6 +345,26 @@ describe("required CI gate", () => {
             results: { ...results, build: "success", database },
             buildRequested: true,
             databaseRequested,
+          }),
+        ]),
+      );
+
+    const refused = { failure: false, cancelled: false, "": false };
+
+    expect(gate(false)).toEqual({ success: true, skipped: true, ...refused });
+    expect(gate(true)).toEqual({ success: true, skipped: false, ...refused });
+    expect(gate(undefined)).toEqual(gate(true));
+  });
+
+  it("accepts a skipped affected-cms only when the plan did not ask for it, and never a failed one", () => {
+    const gate = (cmsRequested: boolean | undefined) =>
+      Object.fromEntries(
+        ["success", "skipped", "failure", "cancelled", ""].map((cms) => [
+          cms,
+          validateCiGate({
+            results: { ...results, build: "success", cms },
+            buildRequested: true,
+            cmsRequested,
           }),
         ]),
       );
@@ -479,6 +500,7 @@ describe("required CI gate rejects a non-success unit result (#2158 criterion 12
     typecheck: "success",
     affected: "skipped",
     database: "success",
+    cms: "success",
     unit: "success",
     build: "success",
     acceptance: "success",

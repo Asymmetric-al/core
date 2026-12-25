@@ -98,6 +98,12 @@ assigned by the program's gap check (issue #2711).
   issue, which only a `develop` push does (`design.md` §9). A failed `test-e2e`
   now fails that push's CI Integration run, and `develop-alert.yml` reports
   failed runs on `develop` in one GitHub issue.
+- **Web Studio's browser tests before the queue (AL-3618).** A pull request that
+  changes Web Studio runs the two browser suites that until now ran only after
+  a merge, and `ci-gate` requires them. `instant-nav` also runs on every push
+  to `develop`, `queue-proof` asks again when GitHub lists a run late, and
+  `windows-toolchain.yml` starts for every script its checks load
+  (`design.md` §12).
 - **Accuracy fixes.** A misleading comment about where instant-navigation
   compliance is enforced is corrected; `docs/ci.md` and the contributor
   documents describe the new placement.
@@ -149,7 +155,9 @@ assigned by the program's gap check (issue #2711).
   which asks Vitest which files an argument list runs.
 - Workflows: `.github/workflows/ci.yml` (`lint`, `test-unit` and `build`
   jobs), `.github/workflows/ci-integration.yml` (the `test-e2e-smoke` needs
-  edge and the `instant-nav` trigger and decision step).
+  edge and the `instant-nav` trigger and decision step). AL-3618 adds
+  `affected-cms` to `ci.yml` and changes `develop-landed.yml` and the paths of
+  `windows-toolchain.yml`.
 - Documents: `docs/ci.md`, `CONTRIBUTING.md` and `docs/ai/rules/testing.md`
   where they describe the changed placement, and a one-line pointer at the
   top of `openspec/changes/reduce-development-builds/design.md`.

@@ -231,3 +231,21 @@
 - [x] 14.7 Red first: leave `schema-fingerprint.realstack`, which took 12 of
       the longest run's 24 minutes, to the merge queue, so a change that edits
       it stays clear of the job's 30-minute limit.
+
+## 16. Web Studio's browser tests before the queue (AL-3618)
+
+- [x] 16.1 Red first: which pull requests ask for `affected-cms`, that its steps,
+      services and environment equal those of `test-e2e`, its result for each
+      failed step, and the gate's answer for each result. Then add the list, the
+      plan's answer and the job, and amend the pinned lists of `ci-gate`'s jobs
+      and of the jobs with permissions (#2153, #2158, #2201, #2221).
+- [x] 16.2 Run the decision on the files of #3371 and #3731 (both ask for the
+      job) and on the last 200 merges (32 ask), and record it in `design.md` §12.
+- [x] 16.3 Red first: `instant-nav` on a push to `develop`, a late list and an API
+      error in `queue-proof`, and the imports that `windows-toolchain.yml` must
+      start for.
+- [x] 16.4 Update `docs/ci.md`, `docs/ai/rules/testing.md` and
+      `docs/ai/rules/general.md`.
+- [ ] 16.5 After the merge, confirm on GitHub that a pull request without a Web
+      Studio change skips `affected-cms`, that the queue skips it, that a push to
+      `develop` runs `instant-nav`, and record the job's median time.

@@ -37,6 +37,10 @@ const FULL_TESTS = [
   "workflow run api-contract.yml --ref develop",
 ];
 
+const SLEEP = String.raw`#!/usr/bin/env bash
+printf 'sleep %s\n' "$*" >> "$STUB/calls"
+`;
+
 const GH = String.raw`#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB/calls"
 if [ "$1" = workflow ]; then
@@ -51,13 +55,14 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-page=$(jq --arg url "$url" --argjson all "$all" '
+waits=$(grep -c '^sleep ' "$STUB/calls")
+page=$(jq --arg url "$url" --argjson all "$all" --argjson waits "$waits" '
   ($url | split("?")) as [$path, $query]
   | ($query | split("&") | map(split("=") | { (.[0]): .[1] }) | add) as $q
   | if any(.down[]; . as $end | $path | endswith($end)) then
       error("HTTP 502")
     elif $path | endswith("/actions/runs") then
-      { workflow_runs: [.runs[] | select(
+      { workflow_runs: [.runs[] | select((.shownAfter // 0) <= $waits and
           ($q.event // .event) == .event and ($q.head_sha // .head_sha) == .head_sha)] }
     else
       { jobs: (.runs[] | select(.id == ($path | split("/")[-2] | tonumber)) | .attempts
@@ -71,6 +76,7 @@ jq -r "$filter" <<< "$page"
 type Job = { name: string; conclusion: string | null };
 
 type Run = {
+  shownAfter?: number;
   id: number;
   event: string;
   head_sha: string;
@@ -133,6 +139,8 @@ function prove(
   try {
     writeFileSync(path.join(stub, "gh"), GH);
     chmodSync(path.join(stub, "gh"), 0o755);
+    writeFileSync(path.join(stub, "sleep"), SLEEP);
+    chmodSync(path.join(stub, "sleep"), 0o755);
     writeFileSync(
       path.join(stub, "state.json"),
       JSON.stringify({ runs, down, refused }),
@@ -152,14 +160,18 @@ function prove(
       },
     });
 
-    const calls = path.join(stub, "calls");
+    const log = path.join(stub, "calls");
+
+    const calls = existsSync(log) ? readFileSync(log, "utf-8").split("\n") : [];
+
     const words = result.stdout.split(/\s+/);
 
     return {
       status: result.status,
-      started: (existsSync(calls) ? readFileSync(calls, "utf-8") : "")
-        .split("\n")
-        .filter((call) => call.startsWith("workflow ")),
+      started: calls.filter((call) => call.startsWith("workflow ")),
+      waits: calls.flatMap((call) =>
+        call.startsWith("sleep ") ? [Number(call.slice("sleep ".length))] : [],
+      ),
       unproven: REQUIRED.filter((check) => words.includes(check)),
       output: result.stdout,
     };
@@ -168,7 +180,7 @@ function prove(
   }
 }
 
-const PROVEN = { status: 0, started: [], unproven: [] };
+const PROVEN = { status: 0, started: [], unproven: [], waits: [] };
 
 const unproven = (...checks: string[]) => ({
   status: 1,
@@ -328,9 +340,39 @@ describe("the queue proof reads the merge queue's own results", () => {
     ["the first run's jobs", "/actions/runs/1/jobs"],
     ["the last run's jobs", "/actions/runs/4/jobs"],
   ])("fails and starts the full tests when GitHub cannot give %s", (_, end) => {
-    const { status, started } = prove(queueRuns(), { down: [end] });
+    expect(prove(queueRuns(), { down: [end] })).toMatchObject(
+      unproven(...REQUIRED),
+    );
+  });
 
-    expect({ status, started }).toEqual({ status: 1, started: FULL_TESTS });
+  it.each([1, 2, 4])(
+    "asks again, and starts nothing, when the green runs show only after %s waits",
+    (shownAfter) => {
+      const [first, ...others] = queueRuns();
+      assert(first);
+      const { waits, ...result } = prove([{ ...first, shownAfter }, ...others]);
+
+      expect(result).toMatchObject({ status: 0, started: [], unproven: [] });
+      expect(waits).toHaveLength(shownAfter);
+    },
+  );
+
+  it("gives up after a few short waits that leave the job time to start the full tests", () => {
+    const { waits, ...result } = prove([]);
+    const total = waits.reduce((sum, wait) => sum + wait, 0);
+    const limit = z.number().parse(queueProof().job["timeout-minutes"]) * 60;
+
+    expect(result).toMatchObject(unproven(...REQUIRED));
+    expect(waits).toHaveLength(4);
+    expect(total).toBeGreaterThanOrEqual(45);
+    expect(total).toBeLessThanOrEqual(limit / 3);
+  });
+
+  it("does not take an answer it could not read as a late one", () => {
+    const runs = queueRuns();
+
+    expect(prove(runs, { down: ["/actions/runs"] }).waits).toEqual([]);
+    expect(prove(runs, { down: ["/actions/runs/1/jobs"] }).waits).toEqual([]);
   });
 
   it("still starts the other two when GitHub refuses one, and says which did not start", () => {

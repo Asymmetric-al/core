@@ -245,7 +245,8 @@ function expectedHostedJobRuns(
     return (
       github.event_name === "workflow_dispatch" ||
       production ||
-      (github.event_name === "pull_request" && github.base_ref === "develop")
+      (github.event_name === "pull_request" && github.base_ref === "develop") ||
+      (github.event_name === "push" && github.ref === "refs/heads/develop")
     );
   }
 
@@ -419,6 +420,7 @@ const ciGateRun = (jobs: WorkflowJobs, overrides: Record<string, string>) =>
       build: "success",
       "affected-tests": "success",
       "affected-database": "success",
+      "affected-cms": "success",
       "test-unit": "success",
       "acceptance-tests": "success",
       ...overrides,
@@ -1437,6 +1439,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       typecheck: "success",
       affected: "skipped",
       database: "success",
+      cms: "success",
       unit: "success",
       build: "success",
       acceptance: "success",
@@ -3239,6 +3242,7 @@ describe("repair 8 (MAJOR-11): env key names and runner-faithful execution", () 
         typecheck: "success",
         affected: "skipped",
         database: "success",
+        cms: "success",
         unit: "success",
         build: "success",
         acceptance: "success",

@@ -323,7 +323,8 @@ production or explicit QA/manual integration checks", and its task 1.4 says
 clause for one case: a same-repository pull request into `develop` whose
 changes can affect the `instant()` guards gets one donor production build, in
 the non-required `instant-nav` job. Everything else in
-`reduce-development-builds` stays binding: develop pushes compile nothing,
+`reduce-development-builds` stays binding: develop pushes compile nothing
+(outside `instant-nav` since AL-3618, §12),
 routine develop pull requests compile only dependency and build inputs in the
 `build` job, `ci-gate` accepts a skipped build only after a successful
 no-build plan, and the required migration and smoke jobs keep running. This
@@ -511,6 +512,48 @@ good changes queued behind a broken one.
   runner. About 16 pull requests a day change the database, at about four
   runner-minutes a run. One failed queue group uses more than 75
   runner-minutes, and three groups often fail together.
+
+### 12. Web Studio's browser tests before the queue (AL-3618)
+
+From 11 to 25 December 2026, 36 of about 43 red CI Integration runs on
+`develop` came from two pull requests, #3371 and #3731. Each broke one of the
+two Web Studio steps of `test-e2e`, which ran for the first time after the
+merge, and `develop` stayed red until a repair landed.
+
+- **The pull request runs the two steps, the queue does not.** They take 16 to
+  20 minutes on `develop`, and the tenant step has no retries. In the queue
+  every group would wait for them and a flake would restart the groups behind.
+  On the pull request only its author waits.
+- **A list of files decides.** `scripts/verify/cms-browser-scope.mjs` came from
+  the imports of the specs and of Web Studio and from the files of the two pull
+  requests. 32 of the 200 merges up to 25 December change a file on it, 16%.
+  The four folders and the specs alone select 26, which includes both pull
+  requests; the rest are helpers, seeds and what starts the servers.
+- **What the list leaves out.** The proxy, tenant and session code would add 6
+  of the 200, `next.config.ts` 2, `bun.lock` 3 and `ci-integration.yml` 25. A
+  break through one of them is still found on `develop`.
+- **The steps are copies.** GitHub offers no way to share steps between two
+  jobs except an action, and the rule for required checks reads only one local
+  action, the database setup, which the job uses. A test compares every copied
+  step, the services and the environment with `test-e2e`, so an edit to one
+  alone fails.
+- **The order stays.** The tenant step counts on the CMS step to have compiled
+  Web Studio's views. The job starts no other browser step first, so the CMS
+  step meets cold servers; it has the retries that allow for that.
+- **`instant-nav` runs on each push to `develop`.** The pull request ran it on
+  its own base, and nothing ran it on the merged code until a release. It takes
+  about 5 runner minutes beside a browser chain of about 40, so the run takes
+  no longer. A waiting run may be replaced by a newer push, whose commit
+  contains the earlier one. This widens the exception of §7 to
+  `reduce-development-builds` from pull requests to pushes.
+- **`queue-proof` asks again.** On 23 December run 51410820523 failed although
+  all four queue runs were green: GitHub answered with an empty list 13 seconds
+  after the last one finished, and the three full workflows ran for nothing. A
+  missing result is now asked for up to five times over a minute. An API error
+  ends the check at once, as unproven.
+- **`windows-toolchain.yml` follows its imports.** Its paths left out
+  `scripts/lib/**` and nine other files that the hooks, the checks and the
+  configurations load. A test now walks those imports.
 
 ## Risks and trade-offs
 

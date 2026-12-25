@@ -865,13 +865,16 @@ jobs:
   # half on its own: the donor build and guards when the change can affect
   # donor or the guards (run=), the idle limit spec when it can affect
   # Mission Control, an app's proxy or the shared session code (idle=). It is
-  # a visible, non-required check there: no develop gate needs it.
+  # a visible, non-required check there: no develop gate needs it. The merge
+  # queue does not run it, so every push to develop runs both halves on the
+  # merged code.
   instant-nav:
     if: >-
       (github.event_name == 'workflow_dispatch' ||
         (github.event_name == 'pull_request' &&
           (github.base_ref == 'production' || github.base_ref == 'develop')) ||
-        (github.event_name == 'push' && github.ref == 'refs/heads/production')) &&
+        (github.event_name == 'push' &&
+          (github.ref == 'refs/heads/production' || github.ref == 'refs/heads/develop'))) &&
       (github.event_name != 'pull_request' ||
         github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest

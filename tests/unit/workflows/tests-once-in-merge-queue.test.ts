@@ -29,7 +29,12 @@ import {
   needsList,
   scenarioContext,
 } from "../helpers/workflow-yaml";
-import type { EventScenario, WorkflowJob } from "../helpers/workflow-yaml";
+import { runJobSteps, stepsWithOutcome } from "../helpers/step-outcomes";
+import type {
+  EventScenario,
+  WorkflowJob,
+  WorkflowStep,
+} from "../helpers/workflow-yaml";
 
 const CI = ".github/workflows/ci.yml";
 const CI_INTEGRATION = ".github/workflows/ci-integration.yml";
@@ -198,13 +203,14 @@ describe("a change runs the tests that name its files before it joins the queue 
   });
 });
 
-describe("a change to the database runs the schema-wide suites before it joins the queue (AL-3450)", () => {
-  const job = loadWorkflowJobs(CI)["affected-database"];
-  assert(job, `${CI} has no job affected-database`);
-  const queued = loadWorkflowJobs(CI_INTEGRATION).migrate;
-  assert(queued, `${CI_INTEGRATION} has no job migrate`);
+describe.each([
+  ["affected-database", "database"],
+  ["affected-cms", "cms"],
+])("%s waits for the plan's %s answer", (id, output) => {
+  const job = loadWorkflowJobs(CI)[id];
 
   it("runs only when the plan asks for it, and only for a same-repository pull request", () => {
+    assert(job, `${CI} has no job ${id}`);
     const scenarios = [...EVENT_SCENARIOS, ...stacked];
 
     const labels = (wanted: (scenario: EventScenario) => boolean) =>
@@ -212,12 +218,12 @@ describe("a change to the database runs the schema-wide suites before it joins t
         wanted(scenario) ? [scenario.label] : [],
       );
 
-    const runsWhen = (result: string, database: string) =>
+    const runsWhen = (result: string, answer: string) =>
       labels((scenario) =>
         evaluateIfCondition(
           ifExpression(job) || undefined,
           scenarioContext(scenario, {
-            "compilation-plan": { result, outputs: { database } },
+            "compilation-plan": { result, outputs: { [output]: answer } },
           }),
         ),
       );
@@ -233,6 +239,13 @@ describe("a change to the database runs the schema-wide suites before it joins t
     expect(runsWhen("success", "")).toEqual([]);
     expect(runsWhen("failure", "true")).toEqual([]);
   });
+});
+
+describe("a change to the database runs the schema-wide suites before it joins the queue (AL-3450)", () => {
+  const job = loadWorkflowJobs(CI)["affected-database"];
+  assert(job, `${CI} has no job affected-database`);
+  const queued = loadWorkflowJobs(CI_INTEGRATION).migrate;
+  assert(queued, `${CI_INTEGRATION} has no job migrate`);
 
   it("prepares the same database, the same way, as the merge queue's jobs", () => {
     const queueOnly = new Set([
@@ -284,6 +297,132 @@ describe("a change to the database runs the schema-wide suites before it joins t
       expect(step.if).toBeUndefined();
       expect(step["continue-on-error"]).toBeUndefined();
     }
+  });
+});
+
+describe("a change to Web Studio runs its browser steps before it joins the queue (AL-3618)", () => {
+  const BROWSER_STEPS = [
+    "Run Playwright CMS E2E",
+    "Web Studio tenant (admin app)",
+  ];
+
+  const jobSteps = (file: string, id: string) => {
+    const job = loadWorkflowJobs(file)[id];
+    assert(job, `${file} has no job ${id}`);
+
+    return { job, steps: job.steps ?? [] };
+  };
+
+  const cms = () => jobSteps(CI, "affected-cms");
+  const full = () => jobSteps(CI_INTEGRATION, "test-e2e");
+
+  const named = (steps: readonly WorkflowStep[], name: string) => {
+    const step = steps.find((candidate) => candidate.name === name);
+    assert(step, `missing step ${name}`);
+
+    return step;
+  };
+
+  const names = (steps: readonly WorkflowStep[]) =>
+    steps.map((step) => step.name ?? step.uses);
+
+  const outcome = (failing: string[]) => {
+    const { steps } = cms();
+
+    const run = runJobSteps(steps, {
+      failing: failing.map((name) => named(steps, name)),
+    });
+
+    return {
+      result: run.result,
+      ran: names(stepsWithOutcome(run, "success")).filter((name) =>
+        BROWSER_STEPS.includes(name ?? ""),
+      ),
+    };
+  };
+
+  it("prepares its database the way affected-database does", () => {
+    const database = jobSteps(CI, "affected-database").steps;
+
+    const setup = database.slice(
+      0,
+      database.findIndex((step) => step.name === "Apply demo seed"),
+    );
+
+    expect(cms().job.services).toEqual(full().job.services);
+    expect(cms().job.env).toEqual(full().job.env);
+    expect(cms().steps.slice(0, setup.length)).toEqual(setup);
+  });
+
+  it("runs the two steps, and the seeds and servers they need, exactly as test-e2e does", () => {
+    const { steps } = cms();
+    const first = steps.findIndex((step) => step.name === "Apply demo seed");
+
+    const last = steps.findIndex((step) => step.name === BROWSER_STEPS.at(-1));
+
+    const copied = steps.slice(first, last + 1);
+
+    expect(names(copied)).toEqual([
+      "Apply demo seed",
+      "Seed CMS fixtures (loopback)",
+      "Install Playwright Chromium",
+      "Start donor app",
+      "Wait for donor health endpoint",
+      "Start admin app",
+      "Wait for admin health endpoint",
+      ...BROWSER_STEPS,
+    ]);
+
+    for (const step of copied) {
+      expect(step).toEqual(named(full().steps, step.name ?? ""));
+    }
+
+    expect(
+      steps.slice(last + 1).filter((step) => step.if !== `\${{ failure() }}`),
+    ).toEqual([]);
+  });
+
+  it("is red when either step fails, and still runs the other", () => {
+    expect(outcome([])).toEqual({ result: "success", ran: BROWSER_STEPS });
+
+    for (const step of BROWSER_STEPS) {
+      expect(outcome([step]), step).toEqual({
+        result: "failure",
+        ran: BROWSER_STEPS.filter((other) => other !== step),
+      });
+    }
+  });
+
+  it.each([
+    "Apply Payload migrations",
+    "Seed CMS fixtures (loopback)",
+    "Install Playwright Chromium",
+    "Wait for donor health endpoint",
+    "Wait for admin health endpoint",
+  ])("is red and starts no browser when %s fails", (step) => {
+    expect(outcome([step])).toEqual({ result: "failure", ran: [] });
+  });
+
+  it("cannot be waved through, and may read the repository and its images only", () => {
+    const { job, steps } = cms();
+    expect(job["continue-on-error"]).toBeUndefined();
+    expect(job.permissions).toEqual({ contents: "read", packages: "read" });
+
+    for (const step of steps) {
+      expect(step["continue-on-error"]).toBeUndefined();
+    }
+  });
+
+  it("has time for its setup and both steps", () => {
+    const { job, steps } = cms();
+
+    const minutes = BROWSER_STEPS.map((name) =>
+      Number(named(steps, name)["timeout-minutes"]),
+    );
+
+    expect(Number(job["timeout-minutes"])).toBeGreaterThanOrEqual(
+      minutes.reduce((total, limit) => total + limit, 10),
+    );
   });
 });
 
@@ -361,6 +500,7 @@ describe("ci-gate accepts skipped tests only when the queue will run them", () =
       build: "success",
       affected: "success",
       database: "success",
+      cms: "success",
     };
 
     for (const [unit, acceptance] of [
@@ -423,11 +563,12 @@ describe("ci.yml carries the plan's answer to the gate", () => {
       apps: `\${{ steps.plan.outputs.apps }}`,
       "tests-deferred": `\${{ steps.plan.outputs.tests-deferred }}`,
       database: `\${{ steps.plan.outputs.database }}`,
+      cms: `\${{ steps.plan.outputs.cms }}`,
     });
   });
 
-  it("the policy script asks for the early database check only for a database change the queue has yet to test", () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "ci-plan-database-"));
+  it("the policy script asks for each early check only for a change of its own that the queue has yet to test", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "ci-plan-early-"));
 
     const git = (...args: string[]) => {
       const run = spawnSync(
@@ -474,7 +615,11 @@ describe("ci.yml carries the plan's answer to the gate", () => {
 
       expect(run.status, run.stderr).toBe(0);
 
-      return /^database=(.*)$/m.exec(readFileSync(output, "utf-8"))?.[1];
+      const written = readFileSync(output, "utf-8");
+
+      return ["database", "cms"].map(
+        (check) => new RegExp(`^${check}=(.*)$`, "m").exec(written)?.[1],
+      );
     };
 
     try {
@@ -482,22 +627,25 @@ describe("ci.yml carries the plan's answer to the gate", () => {
       const base = commit("docs/a.md");
       const docs = commit("docs/b.md");
       const migration = commit("supabase/migrations/20270101000000_a.sql");
-      const change = { CI_BASE_SHA: base, CI_HEAD_SHA: migration };
+      const studio = commit("apps/admin/src/cms-ui/editor.tsx");
+      const both = { CI_BASE_SHA: base, CI_HEAD_SHA: studio };
 
       expect({
-        migration: answer(change),
+        migration: answer({ CI_BASE_SHA: docs, CI_HEAD_SHA: migration }),
+        "Web Studio": answer({ CI_BASE_SHA: migration, CI_HEAD_SHA: studio }),
         "documents only": answer({ CI_BASE_SHA: base, CI_HEAD_SHA: docs }),
         "unreadable change": answer({}),
-        "into production": answer({ ...change, GITHUB_BASE_REF: "production" }),
-        fork: answer({ ...change, CI_HEAD_REPOSITORY: "someone/core" }),
-        "merge queue": answer({ ...change, GITHUB_EVENT_NAME: "merge_group" }),
+        "into production": answer({ ...both, GITHUB_BASE_REF: "production" }),
+        fork: answer({ ...both, CI_HEAD_REPOSITORY: "someone/core" }),
+        "merge queue": answer({ ...both, GITHUB_EVENT_NAME: "merge_group" }),
       }).toEqual({
-        migration: "true",
-        "documents only": "false",
-        "unreadable change": "true",
-        "into production": "false",
-        fork: "false",
-        "merge queue": "false",
+        migration: ["true", "false"],
+        "Web Studio": ["false", "true"],
+        "documents only": ["false", "false"],
+        "unreadable change": ["true", "true"],
+        "into production": ["false", "false"],
+        fork: ["false", "false"],
+        "merge queue": ["false", "false"],
       });
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -530,10 +678,14 @@ describe("ci.yml carries the plan's answer to the gate", () => {
       return /^tests-deferred=(.*)$/m.exec(readFileSync(output, "utf-8"))?.[1];
     };
 
-    const gate = (deferredAnswer: string, databaseAnswer = "false") =>
+    const gate = (
+      deferredAnswer: string,
+      { database = "false", cms = "false" } = {},
+    ) =>
       policy(["--gate"], {
         CI_BUILD_REQUESTED: "false",
-        CI_DATABASE_REQUESTED: databaseAnswer,
+        CI_CMS_REQUESTED: cms,
+        CI_DATABASE_REQUESTED: database,
         CI_RESULTS: JSON.stringify({
           plan: "success",
           format: "success",
@@ -542,6 +694,7 @@ describe("ci.yml carries the plan's answer to the gate", () => {
           typecheck: "success",
           affected: "success",
           database: "skipped",
+          cms: "skipped",
           unit: "skipped",
           acceptance: "skipped",
           build: "skipped",
@@ -553,9 +706,11 @@ describe("ci.yml carries the plan's answer to the gate", () => {
       expect(answer("Asymmetric-al/core")).toBe("true");
       expect(answer("outside-contributor/core")).toBe("false");
       expect([gate("true"), gate("false"), gate("")]).toEqual([0, 1, 1]);
-      expect(["true", "", "TRUE"].map((asked) => gate("true", asked))).toEqual([
-        1, 1, 1,
-      ]);
+
+      for (const asked of ["true", "", "TRUE"]) {
+        expect(gate("true", { database: asked }), asked).toBe(1);
+        expect(gate("true", { cms: asked }), asked).toBe(1);
+      }
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -7,7 +7,7 @@ scenario of "Routine development uses conditional compilation" (the other is
 "The staff idle limit spec compiles Mission Control on develop pull
 requests"), CI SHALL make one donor production build for the `instant()`
 navigation guards on a same-repository pull request into `develop` whose
-changes can affect them. That job SHALL NOT be a required check or part of any
+changes can affect them, and on each push to `develop`. That job SHALL NOT be a required check or part of any
 gate job on `develop`.
 
 #### Scenario: A develop pull request changes donor or shared inputs
@@ -37,6 +37,15 @@ gate job on `develop`.
   the guards fails
 - **THEN** the job fails
 
+#### Scenario: A commit lands on develop
+
+- **WHEN** a commit is pushed to `develop`
+- **THEN** the job builds donor and Mission Control once each in production
+  mode and runs the guards and the staff idle limit spec, whatever changed,
+  without the change-set decision step
+- **AND** a failure fails that push's CI Integration run and blocks no merge
+- **AND** the merge queue does not run the job
+
 #### Scenario: Release verification
 
 - **WHEN** a pull request targets `production`, a push reaches `production`,
@@ -51,7 +60,8 @@ gate job on `develop`.
 As the other exception to the "Ordinary application code changes" scenario of
 "Routine development uses conditional compilation", CI SHALL make one Mission
 Control production build for the staff idle limit spec on a same-repository
-pull request into `develop` whose changes can affect it, in the same
+pull request into `develop` whose changes can affect it, and on each push to
+`develop`, in the same
 non-required job as the `instant()` guards and on its own change-set decision.
 
 #### Scenario: A develop pull request changes Mission Control, a proxy or shared session code

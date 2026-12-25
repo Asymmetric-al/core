@@ -215,7 +215,7 @@ describe("the required browser smoke starts beside migrate", () => {
   });
 });
 
-describe("instant-nav runs on develop pull requests as a non-required job", () => {
+describe("instant-nav runs on develop pull requests and pushes as a non-required job", () => {
   const job = requireJob(CII, "instant-nav");
 
   const github = (scenario: (typeof EVENT_SCENARIOS)[number]) =>
@@ -231,7 +231,8 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
         (event_name === "workflow_dispatch" ||
           (event_name === "pull_request" &&
             (base_ref === "production" || base_ref === "develop")) ||
-          (event_name === "push" && ref === "refs/heads/production"));
+          (event_name === "push" &&
+            (ref === "refs/heads/production" || ref === "refs/heads/develop")));
 
       const ctx = scenarioContext(scenario, {});
       expect(evaluateIfCondition(job.if, ctx)).toBe(expected);
