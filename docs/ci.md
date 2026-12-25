@@ -1275,23 +1275,30 @@ Verified through the GitHub branch-protection API on 2026-12-19:
      moved them (AL-3450, pull request #3529) no longer reverts cleanly, so
      write a new one and land it through the queue:
      - Every [long test](#where-the-long-tests-run) except `smoke`, which
-       follows `migrate`, has a group in its `if:` that lets it run on a pull
-       request only into `production` or, in some jobs, from a fork:
+       follows `migrate`, has a group in its job-level `if:` that keeps it off
+       most pull requests:
        `github.event_name != 'pull_request' || github.base_ref == 'production'`.
-       Remove that group in `ci.yml`, `ci-integration.yml`,
-       `local-supabase.yml` and `api-contract.yml`. Keep the other conditions,
-       and delete an `if:` that has none left.
+       In most of these jobs the group goes on with
+       `|| github.event.pull_request.head.repo.full_name != github.repository`.
+       Remove the whole group, including that last part, in `ci.yml`,
+       `ci-integration.yml`, `local-supabase.yml` and `api-contract.yml`. Keep
+       the other conditions (`always()`, the `merge_group` one and the group
+       that compares the repository with `==`), and delete an `if:` that has
+       none left.
      - Make `deferTestsToQueue` in `scripts/verify/ci-build-policy.mjs` return
        `false`, so that `ci-gate` stops accepting skipped tests.
-     - Update the tests that hold the rule.
+     - Update the tests and documents that state the rule.
+       `git diff --name-only 4aac3ab883^1 4aac3ab883` lists most of them. Add
+       `README.md`, `CONTRIBUTING.md` and
+       `docs/guides/development/build-runbook.md`.
 
      Then open or update one pull request into `develop` and confirm that all
      eight required checks ran and none was skipped. Do not continue until they
      did.
 
   3. In the classic `develop` rule, tick **Require branches to be up to date
-     before merging**. Every pull request that ran before the revert must now
-     update, which runs its long tests.
+     before merging**. Every pull request that ran before step 2 landed must
+     now update, which runs its long tests.
   4. Empty the queue: remove each entry, or let it drain. GitHub's
      documentation does not say what happens to entries when the rule goes away.
   5. Disable the `develop merge queue` ruleset. The first readback above no
