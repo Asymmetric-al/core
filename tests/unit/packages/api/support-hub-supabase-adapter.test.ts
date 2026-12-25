@@ -65,11 +65,19 @@ function runWithSupportHubTenant<T>(
         }
 
         case "/rest/v1/support_agents": {
-          return Response.json(rows.agents ?? []);
+          return Response.json(
+            (rows.agents ?? []).slice(
+              Number(url.searchParams.get("offset") ?? 0),
+            ),
+          );
         }
 
         case "/rest/v1/support_conversations": {
-          return Response.json(rows.conversations ?? []);
+          return Response.json(
+            (rows.conversations ?? []).slice(
+              Number(url.searchParams.get("offset") ?? 0),
+            ),
+          );
         }
 
         default: {

@@ -11,7 +11,7 @@ import * as React from "react";
 
 import { DonorsPageDetail } from "./donors-page-detail";
 import { DonorsPageActivityDialogs } from "./donors-page-dialogs";
-import { DonorsPageHeader } from "./donors-page-header";
+import { DonorsPageHeader, PARTNERS_DESCRIPTION } from "./donors-page-header";
 import { DonorsPageRoster } from "./donors-page-roster";
 import { DonorsPageStats } from "./donors-page-stats";
 import { OpenPartnerFromLink } from "./open-partner-from-link";
@@ -63,10 +63,7 @@ export function DonorsPageContent() {
       <WorkerRecordStatus notSetUp={status.notSetUp} quiet={replacesPage} />
       {status.notSetUp ? (
         <div className="flex flex-col gap-6">
-          <PageHeader
-            title="Partners"
-            description="The people and churches who support your ministry."
-          />
+          <PageHeader title="Partners" description={PARTNERS_DESCRIPTION} />
           <WorkerRecordNotSetUp focusOnMount={replacesPage} />
         </div>
       ) : null}

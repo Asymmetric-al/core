@@ -44,6 +44,27 @@ export function evaluateEveGovernance(
   return { allowed: true, reason: "governance_allowed" };
 }
 
+export async function recheckEveGovernance(
+  store: EveGovernanceStore,
+  domains: readonly EveAutonomousDomain[],
+): Promise<EveGovernanceEvaluation> {
+  const snapshot = await store.loadSnapshot().catch(() => null);
+
+  if (!snapshot) {
+    return { allowed: false, reason: "governance_unavailable" };
+  }
+
+  for (const domain of domains) {
+    const evaluation = evaluateEveGovernance(snapshot, { domain });
+
+    if (!evaluation.allowed) {
+      return evaluation;
+    }
+  }
+
+  return { allowed: true, reason: "governance_allowed" };
+}
+
 async function tryRecordBlockedDecision(
   store: EveGovernanceStore,
   record: EveGovernanceDecisionRecord,

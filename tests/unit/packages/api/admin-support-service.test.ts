@@ -283,8 +283,53 @@ describe("admin support service tenant isolation", () => {
       ["tenant_id", `eq.${TENANT_A}`],
       ["queue_id", "eq.donor_care"],
       ["status", "eq.open"],
-      ["order", "updated_at.desc"],
+      ["order", "id.asc"],
+      ["limit", "500"],
     ]);
+  });
+
+  it.each([
+    ["the ticket search", true],
+    ["the search of the release before, asking for the new one once", false],
+  ])("reads every page of %s (FR-76)", async (_name, hasTicketSearch) => {
+    const search = "/rest/v1/rpc/search_support_tickets";
+    const paths: string[] = [];
+
+    const stored = ["a", "b", "c"].map((id, place) => ({
+      id,
+      public_id: `SUP-${id}`,
+      updated_at: `2026-05-0${place + 1}T00:00:00.000Z`,
+    }));
+
+    const client = createFakeSupabaseClient(async (input) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      paths.push(pathname);
+
+      if (pathname === search && !hasTicketSearch) {
+        return NO_TICKET_SEARCH();
+      }
+
+      const after = searchParams.get("id")?.replace("gt.", "") ?? "";
+
+      return Response.json(stored.filter((row) => row.id > after).slice(0, 2));
+    });
+
+    const found = await listSupportTickets(client, TENANT_A, {
+      search: "quinones",
+    });
+
+    const table = "/rest/v1/support_tickets";
+
+    expect(found.map((ticket) => ticket.id)).toEqual([
+      "SUP-c",
+      "SUP-b",
+      "SUP-a",
+    ]);
+    expect(paths).toEqual(
+      hasTicketSearch
+        ? [search, search, search]
+        : [search, table, table, table],
+    );
   });
 
   it("filters ticket lists by tenant before other filters and matches tags as quoted PostgREST data (D-18: support search now uses shared LIKE escaping and quoted array literals)", async () => {
@@ -371,6 +416,10 @@ describe("admin support service tenant isolation", () => {
               ([key, field]) => key === column && field === value.slice(3),
             ),
           );
+        }
+
+        if (column === "id" && value.startsWith("gt.")) {
+          filters.push((row) => row.id > value.slice(3));
         }
       }
 
