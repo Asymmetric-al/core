@@ -579,7 +579,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
-    it("refuses a live account", async () => {
+    it("refuses a live account in every command", async () => {
       await db.query(
         `INSERT INTO public.payment_onboarding_intents
            (id, tenant_id, legal_entity_id, livemode, version, status, reason, created_by, assignment_id,
@@ -596,10 +596,16 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         [A.tenant, A.entity],
       );
       const live = await accountId(db, "acct_live1080");
-      await expect(start(db, live)).resolves.toMatchObject({
-        refused: "22023",
-        message: "live_mode_refused",
-      });
+      const ticket = "a1080000-0000-4000-8000-000000000002";
+
+      const refused = { refused: "22023", message: "live_mode_refused" };
+      await expect(start(db, live)).resolves.toMatchObject(refused);
+      await expect(record(db, live, ticket, {})).resolves.toMatchObject(
+        refused,
+      );
+      await expect(
+        said(db, FAIL, [live, ticket, "read_failed"]),
+      ).resolves.toMatchObject(refused);
     });
 
     it("does not take the ticket of one organization for the account of another", async () => {

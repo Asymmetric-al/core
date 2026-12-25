@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import {
   ADMIN_URL,
@@ -59,6 +59,10 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         await client.query("SET ROLE service_role");
         await client.query("SET lock_timeout = '200ms'");
       }
+    });
+
+    afterEach(async () => {
+      await Promise.all([one.query("ROLLBACK"), two.query("ROLLBACK")]);
     });
 
     afterAll(async () => {
