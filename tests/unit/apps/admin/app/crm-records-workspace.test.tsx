@@ -2445,7 +2445,7 @@ describe("CRM records workspace", () => {
         ) {
           recordRequests(path);
 
-          return held.promise;
+          return await held.promise;
         }
 
         if (
@@ -2520,7 +2520,7 @@ describe("CRM records workspace", () => {
       if (path.startsWith("/api/admin/crm/records?")) {
         recordRequests(path);
 
-        return held.promise;
+        return await held.promise;
       }
 
       if (path === "/api/admin/crm/table-preferences?tableId=crm.giftHistory") {
