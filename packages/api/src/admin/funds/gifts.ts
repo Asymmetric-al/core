@@ -92,6 +92,12 @@ export async function buildOrganizationFundGifts(input: {
     throw new Error("The giving report left out the gifts behind the fund.");
   }
 
+  const {
+    donation_ids: donationIds,
+    gifts_without_donation: giftsWithoutDonation,
+    posted_gift_ids: postedGiftIds,
+  } = snapshot.members;
+
   const completeness = reportCompleteness(snapshot);
   const amounts = snapshot.totals.amounts.map(toAmount);
 
@@ -99,12 +105,12 @@ export async function buildOrganizationFundGifts(input: {
     completeness: {
       ...completeness,
       complete:
-        completeness.complete && snapshot.members.gifts_without_donation === 0,
+        completeness.complete && giftsWithoutDonation === postedGiftIds.length,
     },
     currencies: summarizeCurrencies(amounts).currencies.map((code) =>
       code.toLowerCase(),
     ),
-    donationIds: snapshot.members.donation_ids,
+    donationIds: [...donationIds, ...postedGiftIds],
     fund: fund
       ? {
           id: fund.id,

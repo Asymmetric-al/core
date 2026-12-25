@@ -427,6 +427,27 @@ describe("planBulkReceipt", () => {
     ]);
   });
 
+  it("names why an imported gift gets no receipt", () => {
+    const base = postedGift({ id: "imported", stagedGiftId: null });
+
+    const imported = postedGift({
+      id: "imported",
+      stagedGiftId: null,
+      stagedGiftStatus: null,
+      shared: { ...base.shared, recordedOutsideAsym: true },
+    });
+
+    expect(planBulkReceipt([imported])).toMatchObject({
+      ready: [],
+      skipped: [
+        {
+          reason: "Recorded outside Asym, so Asym sends no receipt.",
+          count: 1,
+        },
+      ],
+    });
+  });
+
   it("skips a suppressed receipt with the server's reason even though the grid shows Not sent", () => {
     const base = postedGift({ id: "suppressed" });
 

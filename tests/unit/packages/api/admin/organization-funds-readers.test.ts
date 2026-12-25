@@ -6,7 +6,6 @@ import type {
   AuthenticatedContext,
   Capability,
 } from "@asym/auth/context";
-import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { withOperation } from "../../../../../packages/api/src/shared/with-operation";
 import {
   GET as mountedSummary,
@@ -25,6 +24,7 @@ import { z } from "zod";
 
 import {
   FEE_COVER,
+  FUNDS,
   LEGACY_CLOSED,
   LEGACY_FEE,
   LEGACY_MOVED,
@@ -46,7 +46,14 @@ import {
   TENANT,
   createCallerClient,
   givingTables,
+  ownRows,
 } from "./organization-funds-fixture";
+import { staffReportDocument } from "./staff-report-document";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
 import type { CrmReportRow } from "@asym/database/types";
 import { parseAdminCrmReportParams } from "../../../../../packages/api/src/admin/crm/reports/query";
@@ -540,18 +547,48 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     });
   });
 
-  it("says the set is incomplete when a posted gift's donation row can't be read", async () => {
-    const tables = givingTables();
-    tables.posted_gifts = POSTED_GIFTS.filter(
-      (gift) => gift.id !== POSTED_ORG_GIFT,
-    );
-    asStaff(tables);
+  const importedOrgGift = () => ({
+    ...givingTables(),
+    posted_gifts: POSTED_GIFTS.map((gift) =>
+      gift.id === POSTED_ORG_GIFT ? { ...gift, donation_id: null } : gift,
+    ),
+  });
+
+  it("names an imported gift by its own id, so the set is complete", async () => {
+    asStaff(importedOrgGift());
 
     const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
     const body = fundGifts.parse(await response.json());
-    expect(body.donationIds).toEqual([LEGACY_SPLIT.id]);
+    expect(body.donationIds).toEqual([LEGACY_SPLIT.id, POSTED_ORG_GIFT]);
     expect(body.giftCount).toBe(2);
-    expect(body.completeness.complete).toBe(false);
+    expect(body.completeness.complete).toBe(true);
+  });
+
+  it("says the set is incomplete while the database counts an imported gift without naming it", async () => {
+    const gifts = await buildOrganizationFundGifts({
+      tenantId: TENANT,
+      fundId: ORG_GENERAL,
+      sessionClient: createFakeSupabaseClient(async (input, init) => {
+        if (postgrestRequestUrl(input).pathname.endsWith("/funds")) {
+          return Response.json(FUNDS.filter((fund) => fund.id === ORG_GENERAL));
+        }
+
+        const { document } = staffReportDocument(
+          ownRows(importedOrgGift(), TENANT),
+          await parsePostgrestJsonBody(init, z.json()),
+          { seesGivers: true },
+        );
+
+        return Response.json({
+          ...document,
+          members: { ...document.members, posted_gift_ids: undefined },
+        });
+      }),
+    });
+
+    expect(gifts.donationIds).toEqual([LEGACY_SPLIT.id]);
+    expect(gifts.giftCount).toBe(2);
+    expect(gifts.completeness.complete).toBe(false);
   });
 
   it.each([
