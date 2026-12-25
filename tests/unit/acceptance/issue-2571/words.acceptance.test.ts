@@ -83,14 +83,14 @@ describe("#2571 the words", () => {
   it("say that a waiting import is checked once more, and promise no time", () => {
     expect(WAITING_WORDS).toEqual({
       kindOff:
-        "This kind of import is switched off for your ministry. When it's switched on again, we check this import once more. It starts by itself if its check is less than a day old. Otherwise you need to start a new import.",
+        "This kind of import is switched off for your ministry. When it's switched on again, we check this import once more. It starts by itself if its check is less than a day old. Otherwise a new import is needed.",
       kindUnreadable:
-        "We can't check right now if this kind of import is switched on. When we can, we check this import once more. It starts by itself if its check is less than a day old. Otherwise you need to start a new import.",
+        "We can't check right now if this kind of import is switched on. When we can, we check this import once more. It starts by itself if its check is less than a day old. Otherwise a new import is needed.",
       switchPause:
-        "Imports are paused while your ministry moves to Asym. When imports go on again, we check this import once more. It starts by itself if its check is less than a day old. Otherwise you need to start a new import.",
+        "Imports are paused while your ministry moves to Asym. When imports go on again, we check this import once more. It starts by itself if its check is less than a day old. Otherwise a new import is needed.",
       afterAnother: "Waiting to start, after another import.",
       rightsUnreadable:
-        "We can't check right now if the person who confirmed this import still has permission. When we can, we check this import once more. It starts by itself if its check is less than a day old. Otherwise you need to start a new import.",
+        "We can't check right now if the person who confirmed this import still has permission. When we can, we check this import once more. It starts by itself if its check is less than a day old. Otherwise a new import is needed.",
       soon: "This import starts by itself when its turn comes.",
     });
   });

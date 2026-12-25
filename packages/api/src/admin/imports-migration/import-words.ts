@@ -130,7 +130,7 @@ export const CHECK_STOPPED_WORDS = {
 } as const;
 
 const CHECKED_AGAIN =
-  "It starts by itself if its check is less than a day old. Otherwise you need to start a new import.";
+  "It starts by itself if its check is less than a day old. Otherwise a new import is needed.";
 
 export const WAITING_WORDS = {
   kindOff: `This kind of import is switched off for your ministry. When it's switched on again, we check this import once more. ${CHECKED_AGAIN}`,
