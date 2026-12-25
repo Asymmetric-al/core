@@ -6,6 +6,24 @@ import type { FindKind } from "./message-census-tree.mts";
 export const SEND_METHOD = "sendEmail";
 export const PROVIDER_ADDRESS = /\b(?:api|smtp)\.resend\.com\b/;
 
+const AUTH_MAIL_METHODS = new Set([
+  "resetPasswordForEmail",
+  "inviteUserByEmail",
+  "signInWithOtp",
+]);
+
+const AUTH_CLIENT_MAIL_METHODS = new Set([
+  "signUp",
+  "resend",
+  "reauthenticate",
+  "updateUser",
+]);
+
+export const AUTH_MAIL_WORD = String.raw`\b(?:${[
+  ...AUTH_MAIL_METHODS,
+  ...AUTH_CLIENT_MAIL_METHODS,
+].join("|")})\b`;
+
 const WEBHOOK_WORD =
   /^svix-|^email\.(?:sent|delivered|delivery_delayed|opened|clicked|bounced|complained|suppressed|failed|received)$/;
 
@@ -74,7 +92,8 @@ function bindingNames(name: ts.BindingName): string[] {
 function unwrap(node: ts.Expression): ts.Expression {
   return ts.isParenthesizedExpression(node) ||
     ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node)
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node)
     ? unwrap(node.expression)
     : node;
 }
@@ -147,6 +166,78 @@ function loadedSpecifier(node: ts.CallExpression) {
     : null;
 }
 
+function memberName(node: ts.Expression) {
+  if (ts.isPropertyAccessExpression(node)) {
+    return node.name.text;
+  }
+
+  return ts.isElementAccessExpression(node) &&
+    ts.isStringLiteralLike(node.argumentExpression)
+    ? node.argumentExpression.text
+    : null;
+}
+
+function changesAddress(node: ts.CallExpression) {
+  const [attributes] = node.arguments;
+
+  return (
+    !attributes ||
+    !ts.isObjectLiteralExpression(attributes) ||
+    attributes.properties.some(
+      ({ name }) =>
+        !name ||
+        ((ts.isIdentifier(name) || ts.isStringLiteralLike(name)) &&
+          name.text === "email"),
+    )
+  );
+}
+
+function isAuthMailCall(node: ts.CallExpression) {
+  const callee = unwrap(node.expression);
+  const method = memberName(callee);
+
+  if (
+    method === null ||
+    !(
+      ts.isPropertyAccessExpression(callee) ||
+      ts.isElementAccessExpression(callee)
+    )
+  ) {
+    return false;
+  }
+
+  if (AUTH_MAIL_METHODS.has(method)) {
+    return true;
+  }
+
+  const client = unwrap(callee.expression);
+
+  const clientName = ts.isIdentifier(client) ? client.text : memberName(client);
+
+  return (
+    clientName === "auth" &&
+    AUTH_CLIENT_MAIL_METHODS.has(method) &&
+    (method !== "updateUser" || changesAddress(node))
+  );
+}
+
+function takesByName(node: ts.Node, names: ReadonlySet<string>) {
+  if (
+    ts.isPropertyAccessExpression(node) ||
+    ts.isElementAccessExpression(node)
+  ) {
+    return names.has(memberName(node) ?? "");
+  }
+
+  if (ts.isBindingElement(node)) {
+    const name = node.propertyName ?? node.name;
+
+    return ts.isIdentifier(name) && names.has(name.text);
+  }
+
+  return false;
+}
+
 function isSendCall(node: ts.CallExpression) {
   const callee = unwrap(node.expression);
 
@@ -174,7 +265,12 @@ function newUnit(names: string[]): Unit {
   };
 }
 
-function readUnit(unit: Unit, root: ts.Node, namespaces: Set<string>) {
+function readUnit(
+  unit: Unit,
+  root: ts.Node,
+  namespaces: Set<string>,
+  sendNames: ReadonlySet<string>,
+) {
   const visit = (node: ts.Node) => {
     if (
       (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) ||
@@ -182,6 +278,10 @@ function readUnit(unit: Unit, root: ts.Node, namespaces: Set<string>) {
       ts.isTypeAliasDeclaration(node)
     ) {
       return;
+    }
+
+    if (takesByName(node, sendNames)) {
+      unit.direct.add("gateway");
     }
 
     if (ts.isCallExpression(node)) {
@@ -195,6 +295,10 @@ function readUnit(unit: Unit, root: ts.Node, namespaces: Set<string>) {
 
       if (isSendCall(node)) {
         unit.direct.add("provider");
+      }
+
+      if (isAuthMailCall(node)) {
+        unit.direct.add("auth-mail");
       }
     } else if (
       ts.isStringLiteralLike(node) ||
@@ -310,7 +414,11 @@ function readExport(module: Module, node: ts.ExportDeclaration) {
   }
 }
 
-export function parseModule(file: string, text: string): Module {
+export function parseModule(
+  file: string,
+  text: string,
+  sendNames: ReadonlySet<string> = new Set(),
+): Module {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 
   const module: Module = {
@@ -341,7 +449,7 @@ export function parseModule(file: string, text: string): Module {
 
   const add = (names: string[], node: ts.Node, exported: boolean) => {
     const unit = newUnit(names);
-    readUnit(unit, node, namespaces);
+    readUnit(unit, node, namespaces, sendNames);
     module.units.push(unit);
 
     for (const name of names) {
@@ -386,7 +494,7 @@ export function parseModule(file: string, text: string): Module {
       !ts.isImportDeclaration(statement) &&
       !ts.isExportDeclaration(statement)
     ) {
-      readUnit(loose, statement, namespaces);
+      readUnit(loose, statement, namespaces, sendNames);
     }
   }
 

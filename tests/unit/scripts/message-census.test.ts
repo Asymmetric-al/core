@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   MESSAGE_CENSUS_ROWS,
   NONPRODUCTION_CLASSES,
+  SEND_FUNCTIONS,
 } from "../../../scripts/lib/message-census-rows.mts";
 import type {
   CensusRow,
   NonproductionClass,
+  SendFunction,
 } from "../../../scripts/lib/message-census-rows.mts";
 import {
   closeMessageCensus,
@@ -75,6 +77,10 @@ const CLASSES: NonproductionClass[] = [
   },
 ];
 
+const SENDERS: SendFunction[] = [
+  { file: "packages/api/src/email/gateway-core.ts", symbol: "deliverMail" },
+];
+
 function treeOf(sources: Record<string, string>, order?: string[]) {
   return {
     files: order ?? Object.keys(sources),
@@ -86,11 +92,13 @@ function close(
   extra: Record<string, string> = {},
   rows: readonly CensusRow[] = ROWS,
   classes: readonly NonproductionClass[] = CLASSES,
+  sendFunctions: readonly SendFunction[] = SENDERS,
 ) {
   return closeMessageCensus({
     tree: treeOf({ ...BASE, ...extra }),
     rows,
     classes,
+    sendFunctions,
     today: TODAY,
   });
 }
@@ -141,6 +149,18 @@ describe("a place that no row names", () => {
       "apps/admin/src/a.ts",
       `import mailer from "nodemailer"; export function notify() { return mailer.createTransport({}); }`,
     ],
+    ...[
+      ["Amazon SES", "@aws-sdk/client-ses", "SESClient"],
+      ["Amazon SES, second version", "@aws-sdk/client-sesv2", "SESv2Client"],
+      ["SendGrid", "@sendgrid/mail", "MailService"],
+      ["Mailgun", "mailgun.js", "Mailgun"],
+      ["Postmark", "postmark", "ServerClient"],
+      ["the CMS's own mailer", "@payloadcms/email-nodemailer", "Adapter"],
+    ].map(([name = "", specifier = "", client = ""]) => [
+      name,
+      "apps/admin/src/a.ts",
+      `import { ${client} } from "${specifier}"; export function notify() { return new ${client}({}); }`,
+    ]),
     [
       "a caller of the gateway",
       "packages/api/src/a.ts",
@@ -177,6 +197,7 @@ describe("a place that no row names", () => {
     expect(text).toContain(file);
     expect(text).toContain("`notify`");
     expect(text).toContain('id: "RUN-003"');
+    expect(text).toContain("not_a_message");
   });
 
   it("follows a send function through a re-export under another name", () => {
@@ -235,6 +256,150 @@ describe("a place that no row names", () => {
         `,
       }),
     ).toBe("");
+  });
+});
+
+describe("a caller of a named send function", () => {
+  const senders = [
+    ["deliverAuthMail", "packages/api/src/identity/auth-mail-store.ts"],
+    ["sendStagedGiftReceipt", "packages/api/src/giving/receipts.ts"],
+    ["deliverAuthorizedTestSend", "packages/api/src/email/sender-secrets.ts"],
+  ] as const;
+
+  const place = "packages/api/src/a.ts";
+
+  const problemsWith = (symbol: string, file: string, source: string) =>
+    problems(
+      {
+        [file]: `import { deliverMail } from "@asym/api/email/gateway-core"; export function ${symbol}() { return deliverMail(); }`,
+        [place]: source,
+      },
+      rowWith({
+        anchors: [...(ROWS[1]?.anchors ?? []), { file, symbol }],
+      }),
+      CLASSES,
+      [...SENDERS, { file, symbol }],
+    );
+
+  it.each(senders)("finds a direct call of %s", (symbol, file) => {
+    const from = file.replace("packages/api/src/", "./").replace(".ts", "");
+
+    const text = problemsWith(
+      symbol,
+      file,
+      `import { ${symbol} as go } from "${from}"; export function notify() { return go(); }`,
+    );
+
+    expect(text).toContain(place);
+    expect(text).toContain("`notify`");
+  });
+
+  it.each(senders)("finds %s called through an object", (symbol, file) => {
+    for (const call of [
+      `asked.mail.${symbol}({})`,
+      `asked.mail?.${symbol}({})`,
+      `asked.mail["${symbol}"]({})`,
+    ]) {
+      const text = problemsWith(
+        symbol,
+        file,
+        `export function notify(asked: any) { return ${call}; }`,
+      );
+
+      expect(text).toContain(place);
+      expect(text).toContain("`notify`");
+    }
+  });
+
+  it.each(senders)("finds %s taken out of an object", (symbol, file) => {
+    expect(
+      problemsWith(
+        symbol,
+        file,
+        `export function notify({ ${symbol} }: any) { return ${symbol}({}); }`,
+      ),
+    ).toContain("`notify`");
+  });
+
+  it("fails when a named function is gone", () => {
+    expect(
+      problems({}, ROWS, CLASSES, [
+        ...SENDERS,
+        { file: "packages/api/src/old.ts", symbol: "sendOld" },
+      ]),
+    ).toContain("SEND_FUNCTIONS names packages/api/src/old.ts: `sendOld`");
+  });
+});
+
+describe("mail that Supabase Auth sends itself", () => {
+  it.each([
+    "supabase.auth.resetPasswordForEmail(email)",
+    "supabase.auth.admin.inviteUserByEmail(email)",
+    "supabase.auth.signInWithOtp({ email })",
+    "supabase.auth.signUp({ email, password })",
+    'supabase.auth.resend({ type: "signup", email })',
+    "supabase.auth.reauthenticate()",
+    "supabase.auth.updateUser({ email })",
+    'supabase.auth["signUp"]({ email, password })',
+  ])("counts %s as a send call", (call) => {
+    const text = problems({
+      "packages/api/src/a.ts": `export function notify(supabase: any, email: string, password: string) { return ${call}; }`,
+    });
+
+    expect(text).toContain("packages/api/src/a.ts");
+    expect(text).toContain("`notify`");
+    expect(text).toContain("asks Supabase Auth to send mail");
+  });
+
+  it.each([
+    "supabase.auth.updateUser({ password })",
+    "supabase.auth.signInWithPassword({ email, password })",
+    "gift.signUp({ email })",
+    "queue.resend(email)",
+  ])("leaves %s alone", (call) => {
+    expect(
+      problems({
+        "packages/api/src/a.ts": `export function other(supabase: any, gift: any, queue: any, email: string, password: string) { return ${call}; }`,
+      }),
+    ).toBe("");
+  });
+});
+
+describe("a database function that asks for a mail", () => {
+  const file = "supabase/migrations/20270101000000_a.sql";
+  const later = "supabase/migrations/20270102000000_b.sql";
+  const symbol = "private.queue_mail";
+
+  const create = `CREATE FUNCTION private.queue_mail() RETURNS void LANGUAGE sql AS $$ SELECT 1; $$;`;
+
+  const rows = rowWith({
+    anchors: [...(ROWS[1]?.anchors ?? []), { file, symbol }],
+  });
+
+  const queued = (
+    sources: Record<string, string>,
+    list: readonly CensusRow[] = rows,
+  ) => problems(sources, list, CLASSES, [...SENDERS, { file, symbol }]);
+
+  it("needs a row, and passes with it when a later migration replaces it", () => {
+    expect(queued({ [file]: create }, ROWS)).toContain("`private.queue_mail`");
+
+    expect(
+      queued({
+        [file]: create,
+        [later]: create.replace("CREATE", "CREATE OR REPLACE"),
+      }),
+    ).toBe("");
+  });
+
+  it("fails when a later migration drops it", () => {
+    const text = queued({
+      [file]: create,
+      [later]: "DROP FUNCTION private.queue_mail();",
+    });
+
+    expect(text).toContain("SEND_FUNCTIONS names");
+    expect(text).toContain("RUN-002 names");
   });
 });
 
@@ -327,6 +492,7 @@ describe("a row that no longer matches the code", () => {
       tree: treeOf(sources),
       rows: ROWS,
       classes: CLASSES,
+      sendFunctions: SENDERS,
       today: TODAY,
     }).problems.join("\n");
 
@@ -413,6 +579,7 @@ describe("the list itself", () => {
         tree: treeOf(BASE),
         rows: ROWS.map((row) => ({ ...row, disposition })),
         classes: CLASSES,
+        sendFunctions: SENDERS,
         today: TODAY,
       }).problems.join("\n");
 
@@ -500,6 +667,30 @@ describe("tests and examples", () => {
 });
 
 describe("the report", () => {
+  it("holds what each row means and the commit that closed it", () => {
+    const { report } = close({}, [
+      ...ROWS,
+      {
+        id: "RUN-003",
+        place: "Old notices",
+        anchors: [{ file: "packages/api/src/old.ts", symbol: "sendOld" }],
+        owner: "Finance",
+        disposition: "remove_or_retire",
+        closure: { state: "done", action: "Removed.", commit: "a".repeat(40) },
+      },
+    ]);
+
+    expect(report.rows[1]).toMatchObject({
+      place: "The gateway",
+      commit: null,
+    });
+
+    expect(report.rows[2]).toMatchObject({
+      place: "Old notices",
+      commit: "a".repeat(40),
+    });
+  });
+
   it("has the same bytes for the same code in any order", async () => {
     const extra = {
       "packages/api/src/a.ts": `import { sendEmail } from "@asym/email"; export const a = () => sendEmail("k"); export const b = () => sendEmail("k");`,
@@ -513,6 +704,7 @@ describe("the report", () => {
           tree: treeOf(sources, order),
           rows: ROWS,
           classes: CLASSES,
+          sendFunctions: SENDERS,
           today: TODAY,
         }).report,
       );
@@ -536,6 +728,7 @@ describe("this repository", () => {
       tree: { ...tree, files: tree.files.filter(keep) },
       rows,
       classes: NONPRODUCTION_CLASSES,
+      sendFunctions: SEND_FUNCTIONS,
       today: TODAY,
     }).problems.join("\n");
 
@@ -560,6 +753,30 @@ describe("this repository", () => {
       closeWith(without("packages/api/src/identity/auth-mail-store.ts")),
     ).toContain("packages/api/src/identity/auth-mail-store.ts");
   }, 60_000);
+
+  it.each([
+    [
+      "the caller that mails an invitation",
+      "packages/api/src/auth/invitation-link.ts",
+      "`mailInvitationLink`",
+    ],
+    [
+      "the database function that queues an invitation",
+      "supabase/migrations/20270114010000_wp3c_invitation_dispatch.sql",
+      "`tenant_guard.prepare_member_invitation`",
+    ],
+    [
+      "the database function that queues a receipt copy",
+      "supabase/migrations/20270175010000_al2681_staff_money_commands.sql",
+      "`private.queue_receipt_resend`",
+    ],
+  ])(
+    "turns red without %s",
+    (_name, file, symbol) => {
+      expect(closeWith(without(file))).toContain(symbol);
+    },
+    60_000,
+  );
 
   it("turns red when the check skips the apps", () => {
     expect(

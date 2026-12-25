@@ -1,3 +1,7 @@
+import type { SendFunction } from "./message-census-tree.mts";
+
+export type { SendFunction } from "./message-census-tree.mts";
+
 export const RUNTIME_DISPOSITIONS = [
   "target_live_candidate",
   "reserved",
@@ -38,6 +42,39 @@ export type NonproductionClass = {
   expiresAt?: string;
   reviewReason?: string;
 };
+
+export const SEND_FUNCTIONS: readonly SendFunction[] = [
+  { file: "packages/api/src/email/gateway-core.ts", symbol: "deliverMail" },
+  {
+    file: "packages/api/src/identity/auth-mail-store.ts",
+    symbol: "deliverAuthMail",
+  },
+  {
+    file: "packages/api/src/giving/receipts.ts",
+    symbol: "sendStagedGiftReceipt",
+  },
+  {
+    file: "packages/api/src/email/mail-part.ts",
+    symbol: "deliverReceiptRequest",
+  },
+  { file: "packages/api/src/email/mail-part.ts", symbol: "runMailPart" },
+  {
+    file: "packages/api/src/email/sender-secrets.ts",
+    symbol: "deliverAuthorizedTestSend",
+  },
+  {
+    file: "packages/api/src/email/test-send-mail.ts",
+    symbol: "deliverTestSend",
+  },
+  {
+    file: "supabase/migrations/20270114010000_wp3c_invitation_dispatch.sql",
+    symbol: "tenant_guard.prepare_member_invitation",
+  },
+  {
+    file: "supabase/migrations/20270175010000_al2681_staff_money_commands.sql",
+    symbol: "private.queue_receipt_resend",
+  },
+];
 
 export const NONPRODUCTION_CLASSES: readonly NonproductionClass[] = [
   {
@@ -220,7 +257,13 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
   {
     id: "RUN-008",
     place: "The test of an organization's Resend connection.",
-    anchors: [{ file: "packages/api/src/email/test-send.ts", symbol: "POST" }],
+    anchors: [
+      { file: "packages/api/src/email/test-send.ts", symbol: "POST" },
+      {
+        file: "packages/api/src/email/test-send.ts",
+        symbol: "createTestSendHandler",
+      },
+    ],
     owner: "Email",
     disposition: "operational_test",
     closure: {
@@ -395,7 +438,7 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
   {
     id: "RUN-016",
     place:
-      "Supabase Auth's own way to send mail. It is not set up in the repository.",
+      "Supabase Auth's own way to send mail. It is not set up in the repository, and no production code calls a method that makes Supabase Auth send.",
     anchors: [
       {
         file: "supabase/config.toml",
@@ -546,13 +589,51 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         file: "packages/api/src/identity/auth-mail-store.ts",
         symbol: "invitationSubmissionStatus",
       },
+      {
+        file: "packages/api/src/auth/account-claim-request.ts",
+        symbol: "POST",
+      },
+      {
+        file: "packages/api/src/auth/account-claim-request.ts",
+        symbol: "openAndSend",
+      },
+      {
+        file: "packages/api/src/auth/address-change.ts",
+        symbol: "addressChangeCurrentProducer",
+      },
+      {
+        file: "packages/api/src/auth/address-change.ts",
+        symbol: "addressChangeNewProducer",
+      },
+      { file: "packages/api/src/auth/email-change-request.ts", symbol: "POST" },
+      {
+        file: "packages/api/src/auth/email-change-request.ts",
+        symbol: "issueAndSend",
+      },
+      {
+        file: "packages/api/src/auth/invitation-link.ts",
+        symbol: "dispatchInvitationLink",
+      },
+      {
+        file: "packages/api/src/auth/invitation-link.ts",
+        symbol: "mailInvitationLink",
+      },
+      {
+        file: "packages/api/src/auth/link-request.ts",
+        symbol: "defaultLinkMail",
+      },
+      { file: "packages/api/src/auth/link-request.ts", symbol: "issueAndSend" },
+      {
+        file: "supabase/migrations/20270114010000_wp3c_invitation_dispatch.sql",
+        symbol: "tenant_guard.prepare_member_invitation",
+      },
     ],
     owner: "Identity",
     disposition: "target_live_candidate",
     closure: {
       state: "open",
       action:
-        "Keep it on the gateway, and give each message its key once that key may be Live.",
+        "Keep it on the gateway. The census still has the keys for account claim, password recovery and address change (KEY-R11, KEY-R14, KEY-R15) as Reserved, although this path runs. The notice of a completed address change, member invitations and registration have no key yet. The second part of #874 settles both.",
     },
   },
   {
@@ -615,13 +696,25 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
   {
     id: "RUN-028",
     place:
-      "The background job that sends due receipts and requested receipt copies.",
+      "The background job that sends due receipts and requested receipt copies, and the database function that queues a requested copy.",
     anchors: [
       {
         file: "packages/api/src/email/mail-part.ts",
         symbol: "deliverReceiptRequest",
       },
       { file: "packages/api/src/email/mail-part.ts", symbol: "runMailPart" },
+      {
+        file: "packages/api/src/workflows/functions/mail-schedule.ts",
+        symbol: "processReceiptResend",
+      },
+      {
+        file: "packages/api/src/workflows/functions/mail-schedule.ts",
+        symbol: "runWithAdminClient",
+      },
+      {
+        file: "supabase/migrations/20270175010000_al2681_staff_money_commands.sql",
+        symbol: "private.queue_receipt_resend",
+      },
     ],
     owner: "Finance",
     disposition: "target_live_candidate",

@@ -40,9 +40,11 @@
   "rows": [
     {
       "id": "RUN-001",
+      "place": "The provider adapter: it builds the Resend client, checks a key, sends, verifies events and reads received mail.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -89,9 +91,11 @@
     },
     {
       "id": "RUN-002",
+      "place": "Receipts and replaced receipts for a gift.",
       "owner": "Finance",
       "disposition": "target_live_candidate",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -103,65 +107,93 @@
     },
     {
       "id": "RUN-003",
+      "place": "Notices about a corrected contribution.",
       "owner": "Finance",
       "disposition": "remove_or_retire",
       "closure": "done",
+      "commit": "e6c2be3f39b9eee6a10c729bfa5611b6eb914650",
       "evidence": "implemented",
       "places": []
     },
     {
       "id": "RUN-004",
+      "place": "The resolver of template families and variants for correction notices.",
       "owner": "Finance",
       "disposition": "history_only_alias",
       "closure": "done",
+      "commit": "e6c2be3f39b9eee6a10c729bfa5611b6eb914650",
       "evidence": "implemented",
       "places": []
     },
     {
       "id": "RUN-005",
+      "place": "Planning of approval requests, reminders, escalations and outcomes.",
       "owner": "Finance",
       "disposition": "remove_or_retire",
       "closure": "done",
+      "commit": "e6c2be3f39b9eee6a10c729bfa5611b6eb914650",
       "evidence": "implemented",
       "places": []
     },
     {
       "id": "RUN-006",
+      "place": "Email for planned approval notices.",
       "owner": "Finance",
       "disposition": "remove_or_retire",
       "closure": "done",
+      "commit": "e6c2be3f39b9eee6a10c729bfa5611b6eb914650",
       "evidence": "implemented",
       "places": []
     },
     {
       "id": "RUN-007",
+      "place": "The automation step that asked for a correction notice.",
       "owner": "Mission Control",
       "disposition": "remove_or_retire",
       "closure": "done",
+      "commit": "520594cbe6c13c7b4f9f1a951371724253fd27a2",
       "evidence": "implemented",
       "places": []
     },
     {
       "id": "RUN-008",
+      "place": "The test of an organization's Resend connection.",
       "owner": "Email",
       "disposition": "operational_test",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
-      "places": []
+      "places": [
+        {
+          "file": "packages/api/src/email/test-send.ts",
+          "symbol": "createTestSendHandler",
+          "kinds": ["gateway"]
+        }
+      ]
     },
     {
       "id": "RUN-009",
+      "place": "The test send of an email template.",
       "owner": "Email",
       "disposition": "operational_test",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
-      "places": []
+      "places": [
+        {
+          "file": "packages/api/src/email/template-test-send.ts",
+          "symbol": "sendTemplateTestEmail",
+          "kinds": ["gateway"]
+        }
+      ]
     },
     {
       "id": "RUN-010",
+      "place": "The handler that takes the provider's signed events about sent mail.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -188,9 +220,11 @@
     },
     {
       "id": "RUN-011",
+      "place": "The route that exposes the provider event handler.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -202,9 +236,11 @@
     },
     {
       "id": "RUN-012",
+      "place": "Reading and changing email templates, their versions and their bindings.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -251,81 +287,101 @@
     },
     {
       "id": "RUN-013",
+      "place": "The table that binds a template to a family and variant.",
       "owner": "Email",
       "disposition": "history_only_alias",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": []
     },
     {
       "id": "RUN-014",
+      "place": "The tables of sent mail and of provider events.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": []
     },
     {
       "id": "RUN-015",
+      "place": "The old notification queue. No worker reads it.",
       "owner": "Platform",
       "disposition": "remove_or_retire",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": []
     },
     {
       "id": "RUN-016",
+      "place": "Supabase Auth's own way to send mail. It is not set up in the repository, and no production code calls a method that makes Supabase Auth send.",
       "owner": "Identity",
       "disposition": "reserved",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": []
     },
     {
       "id": "RUN-017",
+      "place": "The workflow adapter that loads a received email.",
       "owner": "Support Hub",
       "disposition": "inbound_owned_elsewhere",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": []
     },
     {
       "id": "RUN-018",
+      "place": "The example in the email package's README.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": []
     },
     {
       "id": "RUN-019",
+      "place": "The unit tests of the provider adapter.",
       "owner": "Email",
       "disposition": "operational_test",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": []
     },
     {
       "id": "RUN-020",
+      "place": "Replies that a person writes in Support Hub, and their link to the record of sent mail.",
       "owner": "Support Hub",
       "disposition": "human_authored_external",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": []
     },
     {
       "id": "RUN-021",
+      "place": "The branch of the provider event handler that takes received mail.",
       "owner": "Support Hub",
       "disposition": "inbound_owned_elsewhere",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": []
     },
     {
       "id": "RUN-022",
+      "place": "Connecting and disconnecting an organization's Resend account.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -337,9 +393,11 @@
     },
     {
       "id": "RUN-023",
+      "place": "The writer that turns bounces, complaints and provider suppressions into suppressed addresses.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -351,11 +409,63 @@
     },
     {
       "id": "RUN-024",
+      "place": "Sign-in, invitation and address-change mail that Core sends itself.",
       "owner": "Identity",
       "disposition": "target_live_candidate",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
+        {
+          "file": "packages/api/src/auth/account-claim-request.ts",
+          "symbol": "POST",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/account-claim-request.ts",
+          "symbol": "openAndSend",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/address-change.ts",
+          "symbol": "addressChangeCurrentProducer",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/address-change.ts",
+          "symbol": "addressChangeNewProducer",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/email-change-request.ts",
+          "symbol": "POST",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/email-change-request.ts",
+          "symbol": "issueAndSend",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/invitation-link.ts",
+          "symbol": "dispatchInvitationLink",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/invitation-link.ts",
+          "symbol": "mailInvitationLink",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/link-request.ts",
+          "symbol": "defaultLinkMail",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/auth/link-request.ts",
+          "symbol": "issueAndSend",
+          "kinds": ["gateway"]
+        },
         {
           "file": "packages/api/src/identity/auth-mail-store.ts",
           "symbol": "deliverAuthMail",
@@ -370,14 +480,21 @@
           "file": "packages/api/src/identity/auth-mail-store.ts",
           "symbol": "invitationSubmissionStatus",
           "kinds": ["table"]
+        },
+        {
+          "file": "supabase/migrations/20270114010000_wp3c_invitation_dispatch.sql",
+          "symbol": "tenant_guard.prepare_member_invitation",
+          "kinds": ["mail-request"]
         }
       ]
     },
     {
       "id": "RUN-025",
+      "place": "The mail gateway: the one way out for mail that Core sends.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -394,9 +511,11 @@
     },
     {
       "id": "RUN-026",
+      "place": "The mail adapter of the CMS. It is a second way to the provider beside the gateway and has to go through the gateway or be removed.",
       "owner": "Web Studio",
       "disposition": "remove_or_retire",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -408,9 +527,11 @@
     },
     {
       "id": "RUN-027",
+      "place": "The release script that registers Core's event address with the provider. It sends no mail.",
       "owner": "Platform",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -432,9 +553,11 @@
     },
     {
       "id": "RUN-028",
+      "place": "The background job that sends due receipts and requested receipt copies, and the database function that queues a requested copy.",
       "owner": "Finance",
       "disposition": "target_live_candidate",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -446,20 +569,37 @@
           "file": "packages/api/src/email/mail-part.ts",
           "symbol": "runMailPart",
           "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/workflows/functions/mail-schedule.ts",
+          "symbol": "processReceiptResend",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/workflows/functions/mail-schedule.ts",
+          "symbol": "runWithAdminClient",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "supabase/migrations/20270175010000_al2681_staff_money_commands.sql",
+          "symbol": "private.queue_receipt_resend",
+          "kinds": ["mail-request"]
         }
       ]
     },
     {
       "id": "RUN-029",
+      "place": "The shared last step of both test sends.",
       "owner": "Email",
       "disposition": "operational_test",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
           "file": "packages/api/src/email/sender-secrets.ts",
           "symbol": "deliverAuthorizedTestSend",
-          "kinds": ["provider"]
+          "kinds": ["gateway", "provider"]
         },
         {
           "file": "packages/api/src/email/test-send-mail.ts",
@@ -470,9 +610,11 @@
     },
     {
       "id": "RUN-030",
+      "place": "The consent check that reads suppressed addresses before a send.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -484,9 +626,11 @@
     },
     {
       "id": "RUN-031",
+      "place": "The reader of a receipt's delivery record, for staff and for a repeated send.",
       "owner": "Finance",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -503,9 +647,11 @@
     },
     {
       "id": "RUN-032",
+      "place": "The catch-up that lists received mail Core has not stored yet.",
       "owner": "Support Hub",
       "disposition": "inbound_owned_elsewhere",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -517,9 +663,11 @@
     },
     {
       "id": "RUN-033",
+      "place": "The job that fetches the text and attachments of a received email.",
       "owner": "Support Hub",
       "disposition": "inbound_owned_elsewhere",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -531,9 +679,11 @@
     },
     {
       "id": "RUN-034",
+      "place": "The database functions that keep the gateway's record of each mail.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -565,9 +715,11 @@
     },
     {
       "id": "RUN-035",
+      "place": "The database functions that tidy stored addresses in the mail tables.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -584,9 +736,11 @@
     },
     {
       "id": "RUN-036",
+      "place": "The database functions that create and change email templates.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -618,9 +772,11 @@
     },
     {
       "id": "RUN-037",
+      "place": "The database functions that mark a receipt mail as superseded when the gift changes.",
       "owner": "Finance",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -637,9 +793,11 @@
     },
     {
       "id": "RUN-038",
+      "place": "The database functions that store a donor's own choice about news and carry it to a new address.",
       "owner": "Email",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {
@@ -656,9 +814,11 @@
     },
     {
       "id": "RUN-039",
+      "place": "Checks in the repository that name mail tables. They run on source and on the database catalog.",
       "owner": "Platform",
       "disposition": "not_a_message",
       "closure": "open",
+      "commit": null,
       "evidence": "specified",
       "places": [
         {

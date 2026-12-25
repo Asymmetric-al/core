@@ -5,13 +5,19 @@ import { z } from "zod";
 import { scanAuthConfig, scanMigrations } from "./message-census-database.mts";
 import {
   addAll,
+  AUTH_MAIL_WORD,
   parseModule,
   PROVIDER_ADDRESS,
   SEND_METHOD,
 } from "./message-census-module.mts";
 import type { Binding, Kinds, Module, Unit } from "./message-census-module.mts";
 import { byText, escaped, TABLE_NAME } from "./message-census-tree.mts";
-import type { Find, FindKind, SourceTree } from "./message-census-tree.mts";
+import type {
+  Find,
+  FindKind,
+  SendFunction,
+  SourceTree,
+} from "./message-census-tree.mts";
 
 export type TestImport = { file: string; symbols: string[]; imported: string };
 
@@ -22,8 +28,6 @@ export type MessageScan = {
 };
 
 const PROVIDER_ROOT = "packages/email/";
-const GATEWAY_FILE = "packages/api/src/email/gateway-core.ts";
-const GATEWAY_SYMBOL = "deliverMail";
 
 const MAIL_PACKAGE =
   /^(?:resend|nodemailer|postmark|mailgun\.js|@sendgrid\/.+|@aws-sdk\/client-sesv?2?|@payloadcms\/email-.+|(?:@[^/]+\/)?[^/]*\bresend\b[^/]*)(?:\/|$)/;
@@ -32,7 +36,7 @@ const FIRST_WORDS = [
   TABLE_NAME.source,
   PROVIDER_ADDRESS.source,
   String.raw`\b${SEND_METHOD}\b`,
-  String.raw`\b${GATEWAY_SYMBOL}\b`,
+  AUTH_MAIL_WORD,
   String.raw`\bemails\s*\.\s*send\b`,
   String.raw`["'][\w@./-]*(?:resend|nodemailer|postmark|mailgun|sendgrid|client-ses|payloadcms/email-)[\w./-]*["']`,
   String.raw`["']@asym/email["'/]`,
@@ -204,7 +208,11 @@ function createResolver(tree: SourceTree) {
 
 type Resolver = ReturnType<typeof createResolver>;
 
-function createReach(modules: Map<string, Module>, resolver: Resolver) {
+function createReach(
+  modules: Map<string, Module>,
+  resolver: Resolver,
+  sendFunctions: readonly SendFunction[],
+) {
   const reach = new Map<string, Map<string, Kinds>>();
 
   const exported = (file: string, name: string): Kinds => {
@@ -298,7 +306,12 @@ function createReach(modules: Map<string, Module>, resolver: Resolver) {
         (kind === "provider" && module.file.startsWith(PROVIDER_ROOT)),
     );
 
-    if (module.file === GATEWAY_FILE && unit.names.includes(GATEWAY_SYMBOL)) {
+    if (
+      sendFunctions.some(
+        ({ file, symbol }) =>
+          module.file === file && unit.names.includes(symbol),
+      )
+    ) {
       wrapped.push("gateway");
     }
 
@@ -446,11 +459,20 @@ function createReach(modules: Map<string, Module>, resolver: Resolver) {
   return { settle, findsIn, wordsAfter };
 }
 
-function scanCode(tree: SourceTree, files: readonly string[]) {
+function scanCode(
+  tree: SourceTree,
+  files: readonly string[],
+  sendFunctions: readonly SendFunction[],
+) {
   const modules = new Map<string, Module>();
-  const reach = createReach(modules, createResolver(tree));
+  const reach = createReach(modules, createResolver(tree), sendFunctions);
+  const sendNames = new Set(sendFunctions.map(({ symbol }) => symbol));
   const known = new Set<string>();
-  let words = FIRST_WORDS;
+
+  let words = [
+    ...FIRST_WORDS,
+    ...[...sendNames].map((name) => String.raw`\b${escaped(name)}\b`),
+  ];
 
   while (words.length > 0) {
     const pattern = new RegExp(words.join("|"));
@@ -461,7 +483,7 @@ function scanCode(tree: SourceTree, files: readonly string[]) {
         const text = tree.read(file);
 
         if (pattern.test(text)) {
-          modules.set(file, parseModule(file, text));
+          modules.set(file, parseModule(file, text, sendNames));
         }
       }
     }
@@ -526,14 +548,30 @@ function scanTestImports(
 export function scanMessagePlaces(
   tree: SourceTree,
   isProduction: (file: string) => boolean,
+  sendFunctions: readonly SendFunction[],
 ): MessageScan {
+  const inDatabase = ({ file }: SendFunction) => file.endsWith(".sql");
+
   const code = tree.files.filter(
     (file) => CODE.test(file) && !DECLARATIONS.test(file) && isProduction(file),
   );
 
+  const migrations = scanMigrations(
+    tree,
+    new Set(
+      sendFunctions.flatMap((entry) =>
+        inDatabase(entry) ? [entry.symbol] : [],
+      ),
+    ),
+  );
+
   const finds = [
-    ...scanCode(tree, code),
-    ...scanMigrations(tree),
+    ...scanCode(
+      tree,
+      code,
+      sendFunctions.filter((entry) => !inDatabase(entry)),
+    ),
+    ...migrations.finds,
     ...scanAuthConfig(tree),
   ].toSorted(
     (left, right) =>
@@ -549,7 +587,10 @@ export function scanMessagePlaces(
         byText(left.file, right.file) || byText(left.imported, right.imported),
     ),
     declares: (file, symbol) => {
-      if (!tracked.has(file)) {
+      if (
+        !tracked.has(file) ||
+        (file.endsWith(".sql") && migrations.dropped.has(symbol))
+      ) {
         return false;
       }
 

@@ -7,12 +7,16 @@ export type FindKind =
   | "provider"
   | "address"
   | "gateway"
+  | "auth-mail"
   | "table"
   | "table-writer"
+  | "mail-request"
   | "webhook"
   | "auth-setting";
 
 export type Find = { file: string; symbol: string; kinds: FindKind[] };
+
+export type SendFunction = { file: string; symbol: string };
 
 export const TABLES = [
   "email_send_logs",

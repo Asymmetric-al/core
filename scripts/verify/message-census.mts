@@ -9,6 +9,7 @@ import {
   MESSAGE_CENSUS_ROWS,
   NONPRODUCTION_CLASSES,
   RUNTIME_DISPOSITIONS,
+  SEND_FUNCTIONS,
 } from "../lib/message-census-rows.mts";
 import type {
   CensusAnchor,
@@ -17,7 +18,11 @@ import type {
 } from "../lib/message-census-rows.mts";
 import { scanMessagePlaces } from "../lib/message-census-scan.mts";
 import type { MessageScan } from "../lib/message-census-scan.mts";
-import type { Find, SourceTree } from "../lib/message-census-tree.mts";
+import type {
+  Find,
+  SendFunction,
+  SourceTree,
+} from "../lib/message-census-tree.mts";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 const REPORT = "tooling/quality/message-census.json";
@@ -29,8 +34,10 @@ const REASONS = {
   provider: "reaches the mail provider",
   address: "holds the mail provider's address",
   gateway: "sends through the mail gateway",
+  "auth-mail": "asks Supabase Auth to send mail",
   table: "names a mail table",
   "table-writer": "is a database function that writes a mail table",
+  "mail-request": "is a database function that asks for a mail",
   webhook: "takes the provider's mail events",
   "auth-setting": "makes Supabase Auth send mail itself",
 } satisfies Record<Find["kinds"][number], string>;
@@ -41,6 +48,7 @@ type ClosureInput = {
   tree: SourceTree;
   rows: readonly RowToCheck[];
   classes: readonly NonproductionClass[];
+  sendFunctions: readonly SendFunction[];
   today: string;
 };
 
@@ -190,6 +198,7 @@ ${places}
       disposition: "target_live_candidate",
       closure: { state: "open", action: "What still has to happen." },
     },
+  If it sends nothing, such as a method that only shares the name, still give it a row, with the disposition "not_a_message".
   ${GUIDE} says how to choose the disposition. Then run bun run verify:message-census -- --write.`;
 }
 
@@ -197,6 +206,7 @@ export function closeMessageCensus({
   tree,
   rows,
   classes,
+  sendFunctions,
   today,
 }: ClosureInput) {
   const patterns = classes.map(({ pattern }) => new RegExp(pattern));
@@ -204,11 +214,20 @@ export function closeMessageCensus({
   const scan = scanMessagePlaces(
     tree,
     (file) => !patterns.some((pattern) => pattern.test(file)),
+    sendFunctions,
   );
 
   const problems = [...rowProblems(rows), ...classProblems(classes, today)];
   const found = new Set(scan.finds.map(placeKey));
   const owners = new Map<string, string>();
+
+  for (const entry of sendFunctions) {
+    if (!found.has(placeKey(entry))) {
+      problems.push(
+        `SEND_FUNCTIONS names ${placeText(entry)}, which is gone or no longer stands there. Correct the entry in ${LIST}, or take it out if nothing sends that way any more.`,
+      );
+    }
+  }
 
   for (const row of rows) {
     for (const anchor of row.anchors) {
@@ -257,9 +276,11 @@ export function closeMessageCensus({
     ),
     rows: rows.map((row) => ({
       id: row.id,
+      place: row.place,
       owner: row.owner,
       disposition: row.disposition,
       closure: row.closure.state,
+      commit: row.closure.state === "done" ? row.closure.commit : null,
       evidence: row.closure.state === "done" ? "implemented" : "specified",
       places: scan.finds.filter(
         (find) => owners.get(placeKey(find)) === row.id,
@@ -322,6 +343,7 @@ async function main() {
     tree: trackedTree(),
     rows: MESSAGE_CENSUS_ROWS,
     classes: NONPRODUCTION_CLASSES,
+    sendFunctions: SEND_FUNCTIONS,
     today: new Date().toISOString().slice(0, 10),
   });
 

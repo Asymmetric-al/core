@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { byText, TABLE_NAME, TABLES } from "./message-census-tree.mts";
-import type { Find, SourceTree } from "./message-census-tree.mts";
+import type { Find, FindKind, SourceTree } from "./message-census-tree.mts";
 import {
   splitStatementsWithLines,
   stripCommentsAndLiteralsFromSql,
@@ -77,9 +77,25 @@ function writersIn(statement: string, bodies: readonly string[]) {
     });
 }
 
-export function scanMigrations(tree: SourceTree): Find[] {
-  const writers = new Map<string, string>();
+type MigrationScan = { finds: Find[]; dropped: ReadonlySet<string> };
+
+export function scanMigrations(
+  tree: SourceTree,
+  requesters: ReadonlySet<string>,
+): MigrationScan {
+  const known = new Map<string, Find>();
   const dropped = new Set<string>();
+
+  const note = (symbol: string, file: string, kind: FindKind) => {
+    dropped.delete(symbol);
+    const held = known.get(symbol);
+
+    if (!held) {
+      known.set(symbol, { file, symbol, kinds: [kind] });
+    } else if (!held.kinds.includes(kind)) {
+      held.kinds.push(kind);
+    }
+  };
 
   const migrations = tree.files
     .filter((file) => /^supabase\/migrations\/\d[^/]*\.sql$/.test(file))
@@ -88,7 +104,11 @@ export function scanMigrations(tree: SourceTree): Find[] {
   for (const file of migrations) {
     const sql = tree.read(file);
 
-    if (!TABLE_NAME.test(sql) && !SQL_DROPS.test(sql)) {
+    if (
+      !TABLE_NAME.test(sql) &&
+      !SQL_DROPS.test(sql) &&
+      ![...requesters].some((name) => sql.includes(name))
+    ) {
       continue;
     }
 
@@ -111,7 +131,12 @@ export function scanMigrations(tree: SourceTree): Find[] {
       const drop = SQL_DROP.exec(text)?.[1];
 
       if (routine) {
-        created.add(routineName(routine));
+        const name = routineName(routine);
+        created.add(name);
+
+        if (requesters.has(name)) {
+          note(name, file, "mail-request");
+        }
       }
 
       if (drop) {
@@ -119,26 +144,21 @@ export function scanMigrations(tree: SourceTree): Find[] {
       }
 
       for (const name of writersIn(text, bodies)) {
-        dropped.delete(name);
-
-        if (!writers.has(name)) {
-          writers.set(name, file);
-        }
+        note(name, file, "table-writer");
       }
     }
 
     for (const name of gone) {
-      if (writers.has(name) && !created.has(name)) {
+      if (known.has(name) && !created.has(name)) {
         dropped.add(name);
       }
     }
   }
 
-  return [...writers].flatMap(([symbol, file]) =>
-    dropped.has(symbol)
-      ? []
-      : [{ file, symbol, kinds: ["table-writer" as const] }],
-  );
+  return {
+    finds: [...known.values()].filter(({ symbol }) => !dropped.has(symbol)),
+    dropped,
+  };
 }
 
 export function scanAuthConfig(tree: SourceTree): Find[] {
