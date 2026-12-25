@@ -47,7 +47,7 @@ $new$),
   ('private.stopped_provider_message(uuid,uuid)',
    $old$     IF cause IS NULL THEN
        IF private.refund_total_explained(p_tenant_id,p_event_id,d.id) IS NOT NULL THEN cause:='ready';
-       ELSE
+       ELSIF jsonb_typeof(obj#>'{refunds,data}') IS DISTINCT FROM 'array' THEN
          counted:=private.refund_total_fit(p_tenant_id,p_event_id,d.id);
          IF counted IS NOT NULL THEN settle:='refunds_fit'; END IF;
        END IF;

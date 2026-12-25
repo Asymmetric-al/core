@@ -15,7 +15,7 @@
 --   fits       Some of the refunds known by then add up to it, whatever became of them
 --              (private.refund_total_fit). The provider doesn't say whether a total falls
 --              when a refund fails, or counts one on its way. A person settles by this only
---              after a look at the provider. Giving never does.
+--              after a look at the provider, and never for a total with a list. Giving never does.
 --
 -- private.follow_refund_totals runs whenever Core records something about a refund. It ends
 -- the waiting and stopped totals of the gift that are explained now. When a refund failed, it
@@ -252,7 +252,7 @@ $new$),
    $old$     cause:=coalesce(cause,'total_incomplete');$old$,
    $new$     IF cause IS NULL THEN
        IF private.refund_total_explained(p_tenant_id,p_event_id,d.id) IS NOT NULL THEN cause:='ready';
-       ELSE
+       ELSIF jsonb_typeof(obj#>'{refunds,data}') IS DISTINCT FROM 'array' THEN
          counted:=private.refund_total_fit(p_tenant_id,p_event_id,d.id);
          IF counted IS NOT NULL THEN settle:='refunds_fit'; END IF;
        END IF;
