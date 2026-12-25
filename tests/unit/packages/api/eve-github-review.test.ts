@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
 import type { EveAuditEventRecord } from "@asym/api/eve/audit";
 import {
+  authorizeEveGithubReviewTrigger,
   detectEveGithubProtectedAreas,
   parseEveGithubReviewOutput,
   prepareEveGithubReview,
@@ -211,6 +212,37 @@ describe("Eve GitHub review publication", () => {
     expect(deps.value.consultPolicy).not.toHaveBeenCalled();
     expect(deps.postReview).not.toHaveBeenCalled();
   });
+
+  const activeRunsPaused = governance({
+    killSwitchState: { ...governance().killSwitchState, active_runs: true },
+  });
+
+  it("does not consult policy or post once active runs are paused", async () => {
+    const deps = dependencies(activeRunsPaused);
+    await expect(
+      publishEveGithubReview(publication, deps.value),
+    ).resolves.toEqual({ published: false, reason: "kill_switch_active" });
+    expect(deps.value.consultPolicy).not.toHaveBeenCalled();
+    expect(deps.postReview).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { state: "clear", snapshot: governance(), authorized: true },
+    { state: "paused", snapshot: activeRunsPaused, authorized: false },
+  ])(
+    "authorizes a review trigger: $authorized while active runs are $state",
+    async ({ snapshot, authorized }) => {
+      await expect(
+        authorizeEveGithubReviewTrigger({
+          accountableTrigger: publication.accountableTrigger,
+          actorProfileId: publication.actorProfileId,
+          governanceStore: dependencies(snapshot).value.governanceStore,
+          runId: publication.runId,
+          target: "Asymmetric-al/core#430",
+        }),
+      ).resolves.toBe(authorized);
+    },
+  );
 
   it("audits and withholds a review denied by approval policy", async () => {
     const deps = dependencies(governance());
