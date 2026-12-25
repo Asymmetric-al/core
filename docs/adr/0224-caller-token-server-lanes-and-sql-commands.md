@@ -46,7 +46,7 @@ caller's own token with SQL command functions. It chose the third (plan, decisio
    the anchor again under its own policy and refuses if the two disagree.
    Deferred work whose writes were not decided when the person acted stores that
    person's assignment and resolves it again before it writes. Agents outside the
-   app have a third kind of entry (amended 2026-12-25; see Amendments).
+   app have system entries of their own (amended 2026-12-25; see Amendments).
 5. **Two named system entries complete a person's or a visitor's request.** Gift
    intake from the public site derives the tenant from the Site row for a guest
    or, for a signed-in gift on Core's donor name, from its designation, the fund
@@ -112,32 +112,68 @@ Decided by the owner on 25 December 2026. ADR-0240 wants agents that also work
 while their owner is not signed in, but a staff sign-in ends after at most 12
 hours. A Supabase Auth token cannot be given to an agent either, because it
 opens the Data API directly. So an agent outside the app (over MCP or with
-`asym`) presents a credential of its own. An assistant inside the app, in a
-person's session, stays on that person's token.
+`asym`) presents a credential of its own: the short-lived OAuth 2.1 access token
+of ADR-0240, section 3. Core stores its digest and checks it on every request.
+An assistant inside the app, in a person's session, stays on that person's
+token.
 
-Agents get their own kind of entry, beside those for people and for workers:
+Agents get system entries of their own, beside the entries for people and for
+workers:
 
-- **Only Core's server may call it.** It is executable only by the service key
-  and is a system entry, not an addition to the platform allowlist. The server
-  passes the digest of the credential. It passes no organization, legal entity,
-  owner, agent or right as a fact.
-- **The database proves everything on every request.** The guard-owned function
-  finds the stored credential and derives its agent, owner, organization and
-  legal entity. It refuses unless the credential has not ended, the agent is
-  active, and the owner's assignment is live.
-- **The agent never holds more than its owner.** It may do what the
-  credential's scope, the agent's own grants and the owner's rights at that
-  moment all allow, within the permanent floors of ADR-0240. When the owner
-  loses a right, the agent loses it with the next request.
-- **It runs the same command as the person would,** with the same checks. The
-  audit row names the agent, the credential's ID and the owner.
-- **It is never fresh human proof.** What needs a person's fresh proof, or a
-  second person, still needs that person.
+- **Only Core's server may call them.** They are executable only by the service
+  key and give the server no table. They are not part of the platform lane. The
+  one server module that calls them still needs its own reviewed row in
+  `docs/security/service-role-client-allowlist.json`, like the other callers of
+  system entries.
+- **The server passes what it received, not what it concluded.** That is the
+  digest of the access token, and the domain the request came to. It never
+  passes an organization, legal entity, owner, agent or right as a fact. The
+  domain is only compared: when it is not one of the credential's organization,
+  the answer is the same as for an unknown credential.
+- **The database proves who is asking, on every request.** As for workers, a
+  wrapper derives the organization from the stored credential. The guard-owned
+  function reads the credential again under its own policy, refuses if the two
+  disagree, and derives the agent, its owner and the legal entity. It refuses
+  unless the organization is active, the agent is active, the credential has not
+  ended and belongs to the agent's current `credential_epoch`, and the one
+  assignment the agent names is live. Another assignment of the same person
+  never stands in. When that assignment ends or changes its role, the
+  credentials of its agents end for good and do not come back with the role.
+- **The proof and the work are one transaction,** for each command. The locks of
+  the proof are held until it commits.
+- **An agent never holds more than its owner.** It may do what the credential's
+  scope, the agent's own grants and the owner's rights at that moment all allow,
+  within the permanent floors of ADR-0240. When the owner loses a right, the
+  agent loses it with the next request. The risk tier still applies: what
+  ADR-0240, section 6, stages for a person is staged, not run.
+- **An agent entry does the same work, but is not the person's entry.** It runs
+  the inner work of the person's command with every check except the one on the
+  person's sign-in, which the credential replaces. It never sets or imitates a
+  person's sign-in or session. An agent's request never reaches a person's
+  entry, a worker entry or a platform command. Each command that is opened to
+  agents has an entry that names its right in its own text; no entry takes the
+  name of a command or of a right from its caller.
+- **Reads go the same way,** with the limits on fields that the owner has. The
+  server reads no table for an agent with the service key.
+- **It is never fresh human proof and never a second person.** What ADR-0240
+  keeps for people permanently always needs that person. Where its section 6
+  lets a granted agent run a Tier 3 action, the fresh proof is the one given for
+  the grant. An agent never gives the decision of a second person, for its owner
+  or for anyone else, and where a rule needs two people, an agent and its owner
+  count as one.
+- **Work that an agent leaves for later** stores the agent, its epoch and its
+  owner's assignment, never a credential. All of them, and the right, are proved
+  again before it writes.
+- **The audit row names the agent, the credential's ID and the owner.** A refused
+  attempt with a known credential is recorded too, in a way that survives the
+  refusal.
 
-Core stores only digests of a credential. Its lifetime, its rotation and the
-ways to end it follow ADR-0240. This is no privileged lane and no new database
-role: ADR-0225 and ADR-0238 keep their rules. Nothing is built by this
-amendment.
+The lifetime of a credential, its rotation, its binding to the organization's
+address and the ways to end it follow ADR-0240. A refresh token opens no entry.
+When one that was already exchanged is used again, the whole grant ends
+([RFC 9700, section 4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)).
+This is no privileged lane and no new database role: ADR-0225 and ADR-0238 keep
+their rules. Nothing is built by this amendment.
 
 ## Source
 
