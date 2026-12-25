@@ -11,6 +11,7 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictTableClient } from "../../../../../../packages/api/tests/fixtures/strict-table-client";
 import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
 import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
 import { runWithSupportRouteServices } from "../../../../../../packages/api/src/admin/support-hub/route-services";
@@ -21,6 +22,7 @@ import {
 
 const MAX_ROWS = 1000;
 const TENANT = "11111111-1111-4111-8111-111111111111";
+const OTHER_TENANT = "22222222-2222-4222-8222-222222222222";
 
 type Row = Record<string, Json>;
 
@@ -108,6 +110,52 @@ function dataApiFetch(
 
 function dataApi(tables: Record<string, Row[]>, beforeRead?: BeforeRead) {
   return createFakeSupabaseClient(dataApiFetch(tables, beforeRead));
+}
+
+function strictPagedFetch(table: string, rows: readonly Row[]): typeof fetch {
+  let read = 0;
+
+  return async (input, init) => {
+    if (init?.method !== undefined && init.method !== "GET") {
+      throw new Error(`Unexpected ${init.method}`);
+    }
+
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const target = pathname.slice("/rest/v1/".length);
+    read += 1;
+
+    const client = strictTableClient(
+      { [table]: read % 2 === 0 ? rows.toReversed() : [...rows] },
+      { cap: MAX_ROWS },
+    );
+
+    const query = client.from(target).select(searchParams.get("select") ?? "*");
+
+    for (const [column, filter] of searchParams) {
+      if (["select", "limit", "offset"].includes(column)) {
+        continue;
+      }
+
+      if (column === "order") {
+        for (const rule of filter.split(",")) {
+          const [key = "", direction] = rule.split(".");
+          query.order(key, { ascending: direction !== "desc" });
+        }
+      } else if (filter.startsWith("eq.")) {
+        query.eq(column, filter.slice(3));
+      } else {
+        throw new Error(`Unexpected filter ${column}=${filter} on ${target}`);
+      }
+    }
+
+    const offset = Number(searchParams.get("offset") ?? 0);
+    const limit = Number(searchParams.get("limit") ?? MAX_ROWS);
+    query.range(offset, offset + limit - 1);
+
+    const { data, error } = await query;
+
+    return Response.json(error ?? data, { status: error ? 400 : 200 });
+  };
 }
 
 const pad = (index: number) => String(index).padStart(5, "0");
@@ -458,15 +506,28 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     ["agents", "support_agents"],
     ["teams", "support_teams"],
   ] as const)(
-    "lists all %s once each when 1,100 were created at the same instant",
+    "lists all %s once each for the active tenant when 1,100 were created at the same instant",
     async (list, table) => {
       const rows = upTo(1100, settingsRow);
 
-      const listed = await inTenant({ [table]: rows }, async () => {
-        const items = await supabaseSupportHubAdapter[list].list();
+      const foreignRows = upTo(5, (index) => ({
+        ...settingsRow(index),
+        tenant_id: OTHER_TENANT,
+        id: `other-${pad(index)}`,
+      }));
 
-        return items.map(({ id }) => id);
-      });
+      const sessionClient = createFakeSupabaseClient(
+        strictPagedFetch(table, [...rows, ...foreignRows]),
+      );
+
+      const listed = await runWithSupportHubRequestContext(
+        { tenantId: TENANT, sessionClient },
+        async () => {
+          const items = await supabaseSupportHubAdapter[list].list();
+
+          return items.map(({ id }) => id);
+        },
+      );
 
       expect(listed).toEqual(rows.map(({ id }) => id));
     },
@@ -646,6 +707,93 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
       messages.map((row) => row.id),
     );
     expect(mostInFlight).toBeLessThanOrEqual(20);
+  });
+
+  it("collects a 20-conversation report batch with more messages than the argument stack limit", async () => {
+    const conversationCount = 20;
+    const messagesPerConversation = 10_000;
+
+    const [sampleConversation] = await inTenant(
+      { support_conversations: [conversation(0)] },
+      () => supabaseSupportHubAdapter.conversations.list({}),
+    );
+
+    const [sampleMessage] = await inTenant(
+      {
+        support_messages: [{ ...supportMessage(0), inbound_email_id: null }],
+      },
+      () => supabaseSupportHubAdapter.conversations.listMessages("conv-00000"),
+    );
+
+    if (!sampleConversation || !sampleMessage) {
+      throw new Error("Expected sample conversation and message fixtures");
+    }
+
+    const batchConversations = upTo(conversationCount, (index) => ({
+      ...sampleConversation,
+      id: `conv-${pad(index)}`,
+    }));
+
+    const batchMessages = Array.from(
+      { length: messagesPerConversation },
+      () => sampleMessage,
+    );
+
+    vi.spyOn(
+      supabaseSupportHubAdapter.conversations,
+      "list",
+    ).mockResolvedValueOnce(batchConversations);
+    vi.spyOn(
+      supabaseSupportHubAdapter.conversations,
+      "listMessages",
+    ).mockResolvedValue(batchMessages);
+
+    const response = await runWithSupportRouteServices(
+      {
+        readAuth: async () => ({
+          userId: "auth-user-admin",
+          email: "admin@example.test",
+          tenantId: TENANT,
+          role: "admin",
+          assignment: {
+            assignmentId: "00000000-0000-4000-8000-000000000001",
+            tenantId: TENANT,
+            userId: "auth-user-admin",
+            membershipRole: "staff",
+            staffRole: "development",
+            isTenantAdmin: true,
+            revision: "1",
+          },
+          memberships: membershipsForRole("admin", TENANT),
+          profileId: "profile-admin",
+          isAuthenticated: true,
+        }),
+        adapter: supabaseSupportHubAdapter,
+      },
+      () =>
+        getSupportReports(
+          new Request("https://admin.example.test/api/admin/support/reports", {
+            headers: {
+              cookie: "__Host-sb-127-auth-token=session",
+              authorization: "Bearer fixture",
+            },
+          }),
+        ),
+    );
+
+    expect(response.status).toBe(200);
+
+    const report = z
+      .object({
+        conversations: z.array(z.object({ id: z.string() })),
+        messages: z.array(z.object({ id: z.string() })),
+      })
+      .parse(await response.json());
+
+    expect(report.conversations).toHaveLength(conversationCount);
+    expect(report.messages).toHaveLength(
+      conversationCount * messagesPerConversation,
+    );
   });
 });
 

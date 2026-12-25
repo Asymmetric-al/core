@@ -22,7 +22,11 @@ async function listMessagesInGroups(conversationIds: readonly string[]) {
         .map((id) => listSupportConversationMessages(id)),
     );
 
-    messages.push(...group.flat());
+    for (const threadMessages of group) {
+      for (const message of threadMessages) {
+        messages.push(message);
+      }
+    }
   }
 
   return messages;
