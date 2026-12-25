@@ -328,14 +328,14 @@ export async function dueMilliseconds(db: Client) {
   await role(db, "service_role");
 
   const { rows } = await db.query(
-    "EXPLAIN (ANALYZE, FORMAT JSON) SELECT * FROM public.posted_gifts_contract_due(500)",
+    "EXPLAIN (ANALYZE) SELECT * FROM public.posted_gifts_contract_due(500)",
   );
 
   await role(db, null);
 
-  const [plan] = readRows(readRow(rows[0])["QUERY PLAN"]);
+  const plan = readRows(rows).map((row) => readText(row["QUERY PLAN"]));
 
-  return Number(readRow(plan)["Execution Time"]);
+  return Number(/^Execution Time: ([0-9.]+) ms$/mu.exec(plan.join("\n"))?.[1]);
 }
 
 export async function allowedEntryKinds(db: Client) {
