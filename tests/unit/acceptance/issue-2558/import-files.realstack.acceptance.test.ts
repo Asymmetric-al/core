@@ -984,6 +984,52 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toEqual({ outcome: "replaced" });
     });
 
+    it("stores whose assignment a read is for, and gives each entry nothing once it ended", async () => {
+      const { world, member, importId } = await opened();
+      const { session, request } = await finishedIn(ask, member, importId);
+      const token = await claim(world, request);
+
+      const reader = {
+        read_actor_id: member.user,
+        read_assignment_id: member.assignment,
+        read_for: world.personOf(world.A),
+      };
+
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject(reader);
+
+      for (const column of ["read_actor_id", "read_assignment_id"]) {
+        await expect(
+          attempt(`update ${UPLOADS} set ${column} = gen_random_uuid()`),
+          column,
+        ).resolves.toBe("23514");
+      }
+
+      await world.endAssignment(world.A);
+
+      for (const [name, args] of [
+        ["read_import_file_job", {}],
+        ["record_import_file_verdict", { p_verdict: "clean" }],
+        ["finish_import_file_read", { p_fencing_token: token, ...FOUND }],
+        ["stop_import_file_read", { p_code: "file_not_readable" }],
+      ] as const) {
+        await db.query("savepoint ended");
+        await expect(
+          service(world, name, { p_dispatch_request_id: request, ...args }),
+          name,
+        ).resolves.toEqual({ outcome: "authority_lost" });
+        await expect(rowOf(session.p_upload_id), name).resolves.toMatchObject({
+          state: "waiting",
+          row_count: null,
+          read_stopped: "authority_lost",
+        });
+        await expect(
+          service(world, name, { p_dispatch_request_id: request, ...args }),
+          name,
+        ).resolves.toEqual({ outcome: "replaced" });
+        await db.query("rollback to savepoint ended");
+      }
+    });
+
     it("says whether somebody is still reading", async () => {
       const { member, importId } = await opened();
 

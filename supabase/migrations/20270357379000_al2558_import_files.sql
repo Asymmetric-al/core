@@ -28,7 +28,14 @@
 -- A file name, a sample of the text and a digest are private. No client role can read the table.
 -- The request holds identifiers only. The name leaves this table when the import takes it over.
 --
--- Lock order: the assignment, the dispatch request, the chunk lease, the import, the upload.
+-- The read acts for the person who asked for it. The command stores the assignment of that
+-- person's own token context, and no argument names one. Every worker entry proves it again
+-- with tenant_guard.prove_live_assignment (AL-2259), in the transaction that reads or writes.
+-- If it is lost, the entry stores authority_lost as the reason and does nothing else. A
+-- colleague who asks for the read again does so under their own assignment.
+--
+-- Lock order: the dispatch request, the chunk lease, the organization, the assignment, the
+-- import, the upload. A human command locks the last four in the same order.
 --
 -- Locks of this file: the foreign keys take SHARE ROW EXCLUSIVE on public.tenants and
 -- public.imports_migration_imports until COMMIT. Each lock waits at most five seconds. The field
@@ -67,6 +74,8 @@ CREATE TABLE public.imports_migration_uploads (
   read_revision integer CHECK (read_revision > 0),
   read_operation_id uuid,
   read_for uuid CHECK (read_for <> '00000000-0000-0000-0000-000000000000'),
+  read_actor_id uuid CHECK (read_actor_id <> '00000000-0000-0000-0000-000000000000'),
+  read_assignment_id uuid CHECK (read_assignment_id <> '00000000-0000-0000-0000-000000000000'),
   read_stopped text CHECK (read_stopped ~ '^[a-z][a-z0-9_]{0,79}$'),
   separator text CHECK (separator IN (',', ';', E'\t')),
   text_encoding text CHECK (text_encoding IN ('utf-8', 'utf-16le', 'utf-16be', 'windows-1252')),
@@ -86,8 +95,9 @@ CREATE TABLE public.imports_migration_uploads (
   CONSTRAINT imports_migration_uploads_name_check
     CHECK ((file_name IS NOT NULL) = (state = 'receiving')),
   CONSTRAINT imports_migration_uploads_finished_check
-    CHECK (pg_catalog.num_nonnulls(file_sha256, generation, finished_at, read_revision, read_for)
-           = CASE WHEN state IN ('receiving', 'cancelled') THEN 0 ELSE 5 END),
+    CHECK (pg_catalog.num_nonnulls(file_sha256, generation, finished_at, read_revision, read_for, read_actor_id,
+                                   read_assignment_id)
+           = CASE WHEN state IN ('receiving', 'cancelled') THEN 0 ELSE 7 END),
   CONSTRAINT imports_migration_uploads_read_check
     CHECK (pg_catalog.num_nonnulls(row_count, column_ends) IN (0, 2)
            AND (row_count IS NULL
@@ -137,6 +147,9 @@ BEGIN
       OLD.started_by, OLD.started_at, OLD.file_type, OLD.file_bytes, OLD.profile_id, OLD.profile_version)
      OR NEW.received_bytes < OLD.received_bytes
      OR NEW.read_revision < OLD.read_revision
+     OR (NEW.read_revision = OLD.read_revision
+         AND (NEW.read_for, NEW.read_actor_id, NEW.read_assignment_id)
+             IS DISTINCT FROM (OLD.read_for, OLD.read_actor_id, OLD.read_assignment_id))
      OR (OLD.encoding_confirmed AND NOT NEW.encoding_confirmed)
      OR (OLD.state <> 'receiving'
          AND (NEW.received_bytes, NEW.file_sha256, NEW.generation, NEW.finished_at)
@@ -184,8 +197,8 @@ SELECT 'imports_migration_uploads', field_key, surface, false, false, false,
   FROM pg_catalog.unnest(ARRAY[
     'tenant_id', 'environment', 'id', 'import_id', 'operation_id', 'import_revision', 'started_by', 'started_at',
     'state', 'file_name', 'file_type', 'file_bytes', 'received_bytes', 'profile_id', 'profile_version',
-    'file_sha256', 'generation', 'finished_at', 'read_revision', 'read_operation_id', 'read_for', 'read_stopped',
-    'separator', 'text_encoding', 'encoding_confirmed', 'row_count', 'column_ends', 'samples', 'retention_class'
+    'file_sha256', 'generation', 'finished_at', 'read_revision', 'read_operation_id', 'read_for', 'read_actor_id',
+    'read_assignment_id', 'read_stopped', 'separator', 'text_encoding', 'encoding_confirmed', 'row_count', 'column_ends', 'samples', 'retention_class'
   ]) AS field (field_key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
@@ -281,6 +294,9 @@ DECLARE
   v_request public.workflow_dispatch_requests%ROWTYPE;
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
+  v_actor_id uuid;
+  v_assignment_id uuid;
+  v_proved boolean;
 BEGIN
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
@@ -324,6 +340,16 @@ BEGIN
     END IF;
   END IF;
 
+  -- A human command locks the organization and the assignment before the import, so this does too.
+  SELECT u.read_actor_id, u.read_assignment_id
+    INTO v_actor_id, v_assignment_id
+    FROM public.imports_migration_uploads AS u
+   WHERE u.tenant_id = p_tenant_id
+     AND u.environment = private.imports_environment()
+     AND u.id = v_request.subject_id::uuid;
+
+  v_proved := tenant_guard.prove_live_assignment(p_tenant_id, v_actor_id, v_assignment_id, 'imports.commit');
+
   SELECT i.*
     INTO v_import
     FROM public.imports_migration_imports AS i
@@ -358,6 +384,16 @@ BEGIN
           AND upload.read_stopped IS NULL) IS TRUE THEN 'held'
     ELSE 'replaced'
   END;
+
+  IF outcome = 'held' AND v_proved IS NOT TRUE THEN
+    outcome := 'authority_lost';
+
+    UPDATE public.imports_migration_uploads AS u
+       SET read_stopped = outcome
+     WHERE u.tenant_id = upload.tenant_id
+       AND u.environment = upload.environment
+       AND u.id = upload.id;
+  END IF;
 END;
 $$;
 
@@ -577,6 +613,8 @@ BEGIN
          finished_at = pg_catalog.clock_timestamp(),
          read_revision = 1,
          read_for = v_person_id,
+         read_actor_id = v_ctx.actor_id,
+         read_assignment_id = v_ctx.assignment_id,
          retention_class = 'import_file'
    WHERE u.tenant_id = v_upload.tenant_id
      AND u.environment = v_upload.environment
@@ -784,6 +822,8 @@ BEGIN
      SET read_revision = u.read_revision + 1,
          read_operation_id = p_operation_id,
          read_for = v_person_id,
+         read_actor_id = v_ctx.actor_id,
+         read_assignment_id = v_ctx.assignment_id,
          separator = coalesce(p_separator, u.separator),
          read_stopped = NULL,
          text_encoding = CASE WHEN u.encoding_confirmed THEN u.text_encoding END,

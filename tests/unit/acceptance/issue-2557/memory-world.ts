@@ -540,6 +540,7 @@ export function memoryWorld(
         call,
         (importId) => imports.get(`${tenant}/${importId}`)?.row,
         lease !== undefined,
+        isProved,
       );
     }
 
@@ -820,6 +821,10 @@ export function memoryWorld(
     const fileCall = {
       row: () => stored.row,
       person: people.get(tenant) ?? "",
+      member: {
+        user: staff.get(tenant)?.userId ?? "",
+        assignment: staff.get(tenant)?.assignmentId ?? "",
+      },
       recordFile: (file: Arguments) =>
         edit(
           "record_data_import_file",

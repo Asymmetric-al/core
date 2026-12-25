@@ -8968,6 +8968,8 @@ export type Database = {
           operation_id: string;
           profile_id: string;
           profile_version: string;
+          read_actor_id: string | null;
+          read_assignment_id: string | null;
           read_for: string | null;
           read_operation_id: string | null;
           read_revision: number | null;
@@ -9000,6 +9002,8 @@ export type Database = {
           operation_id: string;
           profile_id: string;
           profile_version: string;
+          read_actor_id?: string | null;
+          read_assignment_id?: string | null;
           read_for?: string | null;
           read_operation_id?: string | null;
           read_revision?: number | null;
@@ -9031,6 +9035,8 @@ export type Database = {
           operation_id?: string;
           profile_id?: string;
           profile_version?: string;
+          read_actor_id?: string | null;
+          read_assignment_id?: string | null;
           read_for?: string | null;
           read_operation_id?: string | null;
           read_revision?: number | null;

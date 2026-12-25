@@ -40,6 +40,8 @@ interface FileRow {
   read_revision: number | null;
   read_operation_id: string | null;
   read_for: string | null;
+  read_actor_id: string | null;
+  read_assignment_id: string | null;
   read_stopped: string | null;
   separator: string | null;
   text_encoding: string | null;
@@ -62,6 +64,7 @@ interface ImportRow {
 export interface FileCall {
   readonly row: () => ImportRow;
   readonly person: string;
+  readonly member: { readonly user: string; readonly assignment: string };
   readonly recordFile: (file: Arguments) => Json;
 }
 
@@ -164,6 +167,8 @@ export function memoryFiles(
       read_revision: null,
       read_operation_id: null,
       read_for: null,
+      read_actor_id: null,
+      read_assignment_id: null,
       read_stopped: null,
       separator: null,
       text_encoding: null,
@@ -209,6 +214,8 @@ export function memoryFiles(
       finished_at: new Date().toISOString(),
       read_revision: 1,
       read_for: call.person,
+      read_actor_id: call.member.user,
+      read_assignment_id: call.member.assignment,
       retention_class: "import_file",
     });
 
@@ -256,6 +263,8 @@ export function memoryFiles(
       read_revision: (file.read_revision ?? 0) + 1,
       read_operation_id: operation,
       read_for: call.person,
+      read_actor_id: call.member.user,
+      read_assignment_id: call.member.assignment,
       separator: args.p_separator ?? file.separator,
       read_stopped: null,
       text_encoding: file.encoding_confirmed ? file.text_encoding : null,
@@ -372,6 +381,7 @@ export function memoryFiles(
     request: RequestRow,
     importOf: (importId: string) => ImportRow | undefined,
     hasLease: boolean,
+    isProved: (assignmentId: string | null) => boolean,
   ): Answer => {
     if (request.subject_type === "import_plan") {
       const row = importOf(request.subject_id);
@@ -413,6 +423,12 @@ export function memoryFiles(
       file.read_stopped !== null
     ) {
       return { data: { outcome: "replaced" } };
+    }
+
+    if (!isProved(file.read_assignment_id)) {
+      file.read_stopped = "authority_lost";
+
+      return { data: { outcome: "authority_lost" } };
     }
 
     const { tenant_id: tenant } = file;

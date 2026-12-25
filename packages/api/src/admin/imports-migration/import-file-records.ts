@@ -323,7 +323,9 @@ const readJob = async (
 export async function readJobFile(
   client: RpcClient,
   anchor: Anchor,
-): Promise<StoredFile | "lease_lost" | "refused" | "replaced"> {
+): Promise<
+  StoredFile | "authority_lost" | "lease_lost" | "refused" | "replaced"
+> {
   const answer = await readJob(client, anchor);
 
   return answer instanceof Object ? answer.file : answer;
@@ -333,11 +335,14 @@ export async function readFileJob(
   client: RpcClient,
   anchor: Anchor,
 ): Promise<
-  (JobAuthority & { readonly file: StoredFile }) | "replaced" | undefined
+  | (JobAuthority & { readonly file: StoredFile })
+  | "authority_lost"
+  | "replaced"
+  | undefined
 > {
   const answer = await readJob(client, anchor);
 
-  if (answer === "replaced") {
+  if (answer === "authority_lost" || answer === "replaced") {
     return answer;
   }
 

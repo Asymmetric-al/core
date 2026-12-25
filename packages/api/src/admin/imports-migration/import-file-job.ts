@@ -91,6 +91,10 @@ export function createImportFileJob({
       return { held: stopped("changed_elsewhere") };
     }
 
+    if (job === "authority_lost") {
+      return { held: stopped(job) };
+    }
+
     if (job === undefined) {
       return { held: stopped(carrier.mismatchReason) };
     }
@@ -148,6 +152,10 @@ export function createImportFileJob({
 
     if (recorded === "replaced") {
       return stopped("changed_elsewhere");
+    }
+
+    if (recorded === "authority_lost") {
+      return stopped(recorded);
     }
 
     if (recorded === "lease_lost" || recorded === "refused") {
@@ -237,9 +245,12 @@ export function createImportFileJob({
               return { result: { rows: 0 }, hasNext: false };
             }
 
-            await usable(work, await records.finish(facts));
+            const kept = await usable(work, await records.finish(facts));
 
-            return { result: { rows: facts.rowCount }, hasNext: false };
+            return {
+              result: { rows: kept === undefined ? 0 : facts.rowCount },
+              hasNext: false,
+            };
           },
           telemetry,
         ),

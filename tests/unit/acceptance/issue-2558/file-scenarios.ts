@@ -1386,6 +1386,68 @@ export function describeFileStep(
         });
       });
 
+      it("reads nothing for a person whose assignment ended, and reads for a colleague who asks again", async () => {
+        const s = stage(world);
+        const sent = await sendFile(s, target(await start(s)), FILE);
+        const { id } = accepted(sent).import;
+        s.calls.length = 0;
+        await world.endAssignment(world.A);
+
+        await expect(run(s.fileJob, await queued(sent))).resolves.toMatchObject(
+          { outcome: "stopped", reason: "authority_lost" },
+        );
+        expect(s.calls).toEqual([]);
+
+        await s.handToColleague();
+        await expect(fileOf(s, id)).resolves.toMatchObject({
+          state: "stopped",
+          readAgain: true,
+          summary: undefined,
+          advice: {
+            happened: "The person who sent this file no longer has permission.",
+            nextStep: "Read the file again.",
+          },
+        });
+        await readWith(s, accepted(sent).import);
+        await expect(fileOf(s, id)).resolves.toMatchObject({
+          state: "read",
+          summary: { rows: 2 },
+        });
+      });
+
+      it.each(["record_import_file_verdict", "finish_import_file_read"])(
+        "stores nothing when the assignment ends just before %s",
+        async (entry) => {
+          const s = stage(world);
+          const sent = await sendFile(s, target(await start(s)), FILE);
+          const { box, event } = await queued(sent);
+
+          const work: World["work"] = {
+            ...world.work,
+            rpc: async (name, args) => {
+              if (name === entry) {
+                await world.endAssignment(world.A);
+              }
+
+              return await world.work.rpc(name, args);
+            },
+          };
+
+          await deliver(work, s.fileJob, box, event);
+          await s.handToColleague();
+          await expect(
+            fileOf(s, accepted(sent).import.id),
+          ).resolves.toMatchObject({
+            state: "stopped",
+            readAgain: true,
+            summary: undefined,
+          });
+          expect(s.calls.includes("read")).toBe(
+            entry === "finish_import_file_read",
+          );
+        },
+      );
+
       it("reads a delivered event once, and a failed read again", async () => {
         const s = stage(world);
         const sent = await sendFile(s, target(await start(s)), FILE);
