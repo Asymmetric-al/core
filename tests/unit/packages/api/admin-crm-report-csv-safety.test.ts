@@ -130,29 +130,34 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
     rows,
   });
 
-  it("keeps a donor whose name the search finds without its accents (FR-76)", () => {
-    const [donor] = rows;
+  it.each(["quinones", "QUIÑONES"])(
+    "keeps the donors that a search for %s finds with and without their accents (FR-76)",
+    (search) => {
+      const [donor] = rows;
 
-    if (!donor) {
-      throw new Error("No donor row to rename.");
-    }
+      if (!donor) {
+        throw new Error("No donor row to rename.");
+      }
 
-    const searched = serializeAdminCrmReportCsv(
-      {
-        completeness: completeReport,
-        rows: [
-          { ...donor, id: "a", label: "Ana Quiñones" },
-          { ...donor, id: "b", label: "Ana Quintero" },
-        ],
-      },
-      assignment.tenantId,
-      keys,
-      "quinones",
-    );
+      const searched = serializeAdminCrmReportCsv(
+        {
+          completeness: completeReport,
+          rows: [
+            { ...donor, id: "a", label: "Ana Quiñones" },
+            { ...donor, id: "b", label: "Jose Quinones" },
+            { ...donor, id: "c", label: "Ana Quintero" },
+          ],
+        },
+        assignment.tenantId,
+        keys,
+        search,
+      );
 
-    expect(searched).toContain("Ana Quiñones");
-    expect(searched).not.toContain("Ana Quintero");
-  });
+      expect(searched).toContain("Ana Quiñones");
+      expect(searched).toContain("Jose Quinones");
+      expect(searched).not.toContain("Ana Quintero");
+    },
+  );
 
   it("prepends a UTF-8 BOM so Excel renders non-ASCII names", () => {
     expect(csv.codePointAt(0)).toBe(0xfe_ff);

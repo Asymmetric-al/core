@@ -19,7 +19,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const MIGRATION = "20270357290000_al2671_staff_worker_names.sql";
-const LATER_PAGE = "20270357368500_al2671_search_without_accents.sql";
+const LATER_PAGE = "20270357365600_al2671_search_without_accents.sql";
 
 const CARE = "public.member_care_directory_rows(uuid,uuid,integer)";
 const DIRECTORY = "public.admin_missionary_directory_rows(integer,integer)";

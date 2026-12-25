@@ -27,6 +27,35 @@ const LATIN_LETTERS = [
   ),
 );
 
+const NAMES_WITH_SEVERAL_FORMS = {
+  Bengali: "\u099C\u09DF \u09B0\u09BE\u09DF",
+  Hindi: "\u0938\u093E\u095C\u0940",
+  Cyrillic: "\u0418\u0432\u0430\u043D \u0419\u043E\u0432\u043A\u043E\u0432",
+  Korean: "\uAC01\uD558",
+};
+
+const formsOf = (text: string) => [
+  ...new Set([text, text.normalize("NFC"), text.normalize("NFD")]),
+];
+
+const STORED_FORMS = Object.values(NAMES_WITH_SEVERAL_FORMS).flatMap(formsOf);
+
+const PEOPLE: {
+  name: string | null;
+  organization?: string;
+  spouse?: string;
+}[] = [
+  { name: "Ana Quiñones" },
+  { name: "Jose Quinones" },
+  { name: "Luis Quin\u0303ones" },
+  { name: "Ana Quintero" },
+  { name: "Grace Church", spouse: "Zoë Ibáñez" },
+  { name: null, organization: "Fundación Quiñones" },
+  { name: "Юрий Андреев" },
+  { name: "100% a_b\\c [d] (e)" },
+  ...STORED_FORMS.map((name) => ({ name })),
+];
+
 const OTHER_SCRIPTS: [string, string][] = [
   ["и", "й"],
   ["е", "ё"],
@@ -72,18 +101,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(fixtureSql(ids));
 
       for (const tenant of [TA, TB]) {
-        for (const [name, organization] of [
-          ["Ana Quiñones", null],
-          ["Jose Quinones", null],
-          ["Luis Quin\u0303ones", null],
-          ["Ana Quintero", null],
-          [null, "Fundación Quiñones"],
-          ["Юрий Андреев", null],
-          ["100% a_b\\c [d] (e)", null],
-        ]) {
+        for (const { name, organization, spouse } of PEOPLE) {
           await db.query(
-            "insert into public.donors (tenant_id, party_id, name, organization, type) values ($1, public.donor_party_for_insert($1, null, null, null), $2, $3, 'individual')",
-            [tenant, name, organization],
+            "insert into public.donors (tenant_id, party_id, name, organization, spouse, type) values ($1, public.donor_party_for_insert($1, null, null, null), $2, $3, $4, 'individual')",
+            [tenant, name, organization, spouse],
           );
         }
 
@@ -92,6 +113,7 @@ describe.skipIf(!ADMIN_URL)(
           ["Call", "Casey", "Ana Quiñones", "standard"],
           ["Lunch", "Casey", "Ana Quintero", "standard"],
           ["Private", "Inés Quiñones", null, "restricted"],
+          ...STORED_FORMS.map((name) => [name, "Casey", null, "standard"]),
         ]) {
           await db.query(
             "insert into public.crm_notes (tenant_id, title, body, visibility, author_name, linked_record_label) values ($1, $2, 'It’s fine', $4, $3, $5)",
@@ -104,6 +126,7 @@ describe.skipIf(!ADMIN_URL)(
           ["T-2", "Ana Quintero", "A receipt for Quiñones", []],
           ["T-3", "Ana Quintero", "Question", ["quinones"]],
           ["T-4", "Ana Quintero", "Question", ["other"]],
+          ...STORED_FORMS.map((name) => [name, name, "Question", []]),
         ]) {
           await db.query(
             "insert into public.support_tickets (tenant_id, public_id, contact_name_snapshot, created_by, queue_id, subject, summary, tags) values ($1, $2, $3, $4, 'donor_care', $5, 'Text', $6)",
@@ -195,6 +218,64 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it.each(
+      Object.entries(NAMES_WITH_SEVERAL_FORMS).flatMap(([script, name]) =>
+        formsOf(name).map((typed, form) => ({ script, name, typed, form })),
+      ),
+    )(
+      "finds a $script name in every stored form when it is typed in form $form",
+      async ({ name, typed }) => {
+        const stored = formsOf(name).toSorted();
+
+        expect(stored.length).toBeGreaterThan(1);
+
+        for (const [search, sql] of Object.entries({
+          ...donorSearches(TA, typed),
+          relationships: relationships(TA, typed),
+          notes: notes(TA, typed),
+          tickets: tickets(TA, typed, "none"),
+        })) {
+          const found = await read(STAFF, sql);
+          expect([search, found.toSorted()]).toEqual([search, stored]);
+        }
+      },
+    );
+
+    it("finds a church, and its household, by the name of its primary contact", async () => {
+      for (const term of ["zoe ibanez", "Zoë Ibáñez"]) {
+        await expect(read(STAFF, relationships(TA, term))).resolves.toEqual([
+          "Grace Church",
+          "Grace Church Household",
+        ]);
+      }
+    });
+
+    it("gives the donors of an organization to its staff only, not even their own record to a donor", async () => {
+      await db.query("savepoint own_record");
+
+      try {
+        await db.query(
+          "with own as (insert into public.donors (tenant_id, party_id, name, type) values ($1, public.donor_party_for_insert($1, null, null, null), 'Drew Donor', 'individual') returning tenant_id, party_id) insert into public.account_links (tenant_id, user_id, party_id, linked_via) select tenant_id, $2, party_id, 'account_claim' from own",
+          [TA, ids.UDON],
+        );
+
+        const search = donorSearches(TA, "drew").search_donor_ids;
+
+        await expect(
+          read(DONOR, "select name as shown from public.donors"),
+        ).resolves.toEqual(["Drew Donor"]);
+        await expect(read(STAFF, search)).resolves.toEqual(["Drew Donor"]);
+        await expect(
+          read(
+            DONOR,
+            `select id as shown from public.search_donor_ids('${TA}', 'drew', 50)`,
+          ),
+        ).resolves.toEqual([]);
+      } finally {
+        await db.query("rollback to savepoint own_record");
+      }
+    });
+
     it("finds a ticket by its exact tag, and never confirms a restricted note or anything to a donor", async () => {
       await expect(read(STAFF, tickets(TA, "quinones"))).resolves.toEqual([
         "T-1",
@@ -234,12 +315,21 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      const all = await read(
-        STAFF,
-        `select count(*) as shown from public.crm_donor_rows('${TA}', null)`,
-      );
+      const everyone = PEOPLE.map(
+        ({ name, organization }) => name ?? organization ?? "",
+      ).toSorted();
 
-      expect(all).toEqual(["7"]);
+      for (const [search, sql] of Object.entries({
+        ...donorSearches(TA, ""),
+        missing: `select coalesce(name, organization) as shown from public.crm_donor_rows('${TA}', null)`,
+      })) {
+        const found = await read(STAFF, sql);
+        expect([search, found.toSorted()]).toEqual([search, everyone]);
+      }
+
+      await expect(read(STAFF, relationships(TA, ""))).resolves.toHaveLength(
+        everyone.length + 1,
+      );
     });
 
     it("gives the same answer in the database as in the application for every Latin letter, and keeps the letters of other scripts apart", async () => {
@@ -295,6 +385,58 @@ describe.skipIf(!ADMIN_URL)(
           expect(foldForSearch(value)).not.toBe(foldForSearch(typed));
         }
       }
+    });
+
+    it("folds every character of Unicode as the application does, and finds it in every form", async () => {
+      const { rows } = await db.query(
+        `select t.typed, s.plain
+           from (select string_agg(chr(c), e'\\n' order by c) as typed
+                   from generate_series(1, 1114111) as c
+                  where c <> 10
+                    and c not between 55296 and 57343
+                    and unicode_assigned(chr(c))) as t
+          cross join lateral authz.search_term(t.typed) as s`,
+      );
+
+      const row = readRow(rows[0]);
+      const letters = readText(row.typed).split("\n");
+      const folded = readText(row.plain).slice(1, -1).split("\n");
+
+      expect(letters.length).toBeGreaterThan(100_000);
+      expect(folded).toHaveLength(letters.length);
+      expect(
+        letters.filter(
+          (letter, i) =>
+            foldForSearch(letter).replaceAll(/[\\%_]/g, "\\$&") !== folded[i],
+        ),
+      ).toEqual([]);
+
+      const pairs = letters.flatMap((letter) => {
+        const forms = [...new Set([...formsOf(letter), letter.toUpperCase()])];
+
+        return forms.length > 1
+          ? forms.flatMap((value) => forms.map((typed) => ({ value, typed })))
+          : [];
+      });
+
+      const { rows: differing } = await db.query(
+        `select p.value, p.typed
+           from unnest($1::text[], $2::text[], $3::boolean[]) as p (value, typed, expected)
+          cross join lateral authz.search_term(p.typed) as s
+          where unicode_assigned(p.value)
+            and unicode_assigned(p.typed)
+            and authz.search_matches(p.value, s.plain, s.pattern) is distinct from p.expected`,
+        [
+          pairs.map(({ value }) => value),
+          pairs.map(({ typed }) => typed),
+          pairs.map(({ value, typed }) =>
+            foldForSearch(value).includes(foldForSearch(typed)),
+          ),
+        ],
+      );
+
+      expect(pairs.length).toBeGreaterThan(20_000);
+      expect(differing).toEqual([]);
     });
   },
 );

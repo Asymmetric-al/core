@@ -8,6 +8,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -71,7 +72,7 @@ function CaptureEditor({ capture }: { capture: (editor: Editor) => void }) {
   return null;
 }
 
-async function mountEditor() {
+async function mountEditor(people = agents) {
   let instance: Editor | undefined;
 
   const capture = (editor: Editor) => {
@@ -83,7 +84,9 @@ async function mountEditor() {
       NonNullable<Parameters<typeof buildMentionExtension>[0]["onMention"]>
     >();
 
-  const extensions = [buildMentionExtension({ agents, onMention: selected })];
+  const extensions = [
+    buildMentionExtension({ agents: people, onMention: selected }),
+  ];
 
   const view = render(
     <EditorRoot
@@ -109,10 +112,14 @@ async function mountEditor() {
   return { view, editable, editor: instance, selected };
 }
 
-async function openSuggestions(editor: Editor, editable: HTMLElement) {
+async function openSuggestions(
+  editor: Editor,
+  editable: HTMLElement,
+  typed = "@",
+) {
   await act(async () => {
     editable.focus();
-    editor.commands.insertContent("@");
+    editor.commands.insertContent(typed);
   });
 
   return await screen.findByRole("listbox");
@@ -253,6 +260,31 @@ describe("Support real Tiptap suggestion focus", () => {
     expect(editor.getJSON().content).toHaveLength(2);
     expect(editable.getAttribute("aria-multiline")).toBe("true");
   });
+
+  it.each(["@ines", "@INÉS"])(
+    "offers the agents that %s names with and without their accents (FR-76)",
+    async (typed) => {
+      const { editor, editable } = await mountEditor([
+        ...agents,
+        ...["Inés Núñez", "Ines Brown"].map((name) => ({
+          id: name,
+          name,
+          email: "agent@example.test",
+          avatarUrl: null,
+          title: "Care",
+        })),
+      ]);
+
+      const listbox = await openSuggestions(editor, editable, typed);
+
+      const offered = within(listbox).getAllByRole("option");
+
+      expect(offered.map((option) => option.textContent)).toEqual([
+        expect.stringContaining("Inés Núñez"),
+        expect.stringContaining("Ines Brown"),
+      ]);
+    },
+  );
 
   it("keeps keyboard focus in the editor and connects its active option to a named popup", async () => {
     const { editor, editable, selected } = await mountEditor();

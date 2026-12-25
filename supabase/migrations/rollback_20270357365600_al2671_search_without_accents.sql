@@ -1,4 +1,4 @@
--- Rollback of 20270357368500_al2671_search_without_accents.sql: puts the
+-- Rollback of 20270357365600_al2671_search_without_accents.sql: puts the
 -- comparisons of the six searches back as they were and drops the four new
 -- functions. No stored row changes in either direction.
 --

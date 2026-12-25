@@ -5,8 +5,10 @@
 -- authz.search_term turns what was typed into a plain pattern, for values of
 -- plain English letters, and one that allows every accented form of a Latin
 -- letter, for all other values. authz.search_matches compares one value with
--- them. Letters of other scripts are never dropped or made equal; only the two
--- small forms of the Greek sigma count as one letter, which they are.
+-- them. Both bring their text into the composed form (NFC) first, so a name is
+-- found however its letters were stored or typed. Letters of other scripts are
+-- never dropped or made equal; only the two small forms of the Greek sigma
+-- count as one letter, which they are.
 --
 -- Changed in place, only in how they compare a value with the term:
 --   public.crm_donor_rows, public.search_crm_donors,
@@ -76,7 +78,7 @@ AS $$
   ),
   typed AS (
     SELECT pg_catalog.regexp_replace(
-             pg_catalog.lower(normalize(p_term, NFC) COLLATE pg_catalog.pg_c_utf8),
+             normalize(pg_catalog.lower(p_term COLLATE pg_catalog.pg_c_utf8), NFC),
              '([a-zß-ɏɐ-ʯḁ-ỿ])[\u0300-\u036f]+', '\1', 'g') AS term
   )
   SELECT '%' || pg_catalog.regexp_replace(
@@ -88,15 +90,19 @@ AS $$
            END, '' ORDER BY c.n)
     FROM typed
    CROSS JOIN LATERAL pg_catalog.regexp_split_to_table(typed.term, '') WITH ORDINALITY AS c (ch, n)
-    LEFT JOIN letters AS l ON pg_catalog.strpos(l.forms, c.ch) > 0
+    LEFT JOIN letters AS l ON c.ch <> '' AND pg_catalog.strpos(l.forms, c.ch) > 0
 $$;
 
 CREATE FUNCTION authz.search_matches(p_value text, p_plain text, p_pattern text)
 RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE SECURITY INVOKER
 AS $$
-  SELECT pg_catalog.lower(p_value COLLATE "C") LIKE p_plain
-      OR (pg_catalog.octet_length(p_value) <> pg_catalog.char_length(p_value)
-          AND pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8) ~ p_pattern)
+  SELECT CASE
+           WHEN pg_catalog.octet_length(p_value) = pg_catalog.char_length(p_value)
+             THEN pg_catalog.lower(p_value COLLATE "C") LIKE p_plain
+           WHEN pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8) IS NFC NORMALIZED
+             THEN pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8) ~ p_pattern
+           ELSE normalize(pg_catalog.lower(p_value COLLATE pg_catalog.pg_c_utf8), NFC) ~ p_pattern
+         END
 $$;
 
 REVOKE ALL ON FUNCTION authz.search_term(text) FROM PUBLIC, anon;

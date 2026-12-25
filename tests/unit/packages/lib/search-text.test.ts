@@ -17,6 +17,10 @@ describe("foldForSearch", () => {
     ["İbrahim Işık", "ibrahim isik"],
     ["Иван Йовков", "ЙОВКОВ"],
     ["Νικος", "ΝΙΚΟΣ"],
+    ["\u099C\u09DF \u09B0\u09BE\u09DF", "\u09B0\u09BE\u09AF\u09BC"],
+    ["\u0938\u093E\u0921\u093C\u0940", "\u0938\u093E\u095C\u0940"],
+    ["\u0418\u0306овков", "йовков"],
+    ["\u1100\u1161\u11A8\u1112\u1161", "각하"],
   ])("finds %s by %s", (value, term) => {
     expect(finds(value, term)).toBe(true);
   });
