@@ -148,6 +148,27 @@ describe("#2555 the pause and the modes", () => {
 });
 
 describe("#2555 migration and CI", () => {
+  it("leaves its jobs out of the Workflows page, and changes nothing else there", () => {
+    const summaries = (text: string) =>
+      /CREATE OR REPLACE FUNCTION public\.admin_workflow_run_summaries\(\)[\s\S]*?\n\$\$;/.exec(
+        text,
+      )?.[0];
+
+    const before = summaries(
+      read(
+        "supabase/migrations/20270357364100_al2671_finished_workflow_runs.sql",
+      ),
+    );
+
+    const left =
+      "\n         AND r.subject_type NOT IN ('import_sweep', 'import_legal_hold')";
+
+    expect(before).toBeDefined();
+    expect(summaries(rollback)).toBe(before);
+    expect(sql).toContain(left);
+    expect(summaries(sql)?.replace(left, "")).toBe(before);
+  });
+
   it("names its rollback, which drops every table and function it creates", () => {
     expect(sql).toContain(`rollback_${NAME}`);
 

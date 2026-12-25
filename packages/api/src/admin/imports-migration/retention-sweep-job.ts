@@ -1,5 +1,6 @@
 import type { ChunkJob, ChunkWork } from "../../workflows/chunk-job";
-import { chunkFacts, runImportsStep, usable } from "./job-step";
+import { systemSteps } from "./job-step";
+import type { SystemSteps } from "./job-step";
 import { settleStorageHolds } from "./legal-hold-storage";
 import { LIVE_RETENTION_PORTS } from "./retention-ports";
 import type { RetentionPorts } from "./retention-ports";
@@ -18,20 +19,22 @@ export function createRetentionSweepJob(
 ): ChunkJob {
   const reports = createTelemetry(telemetry);
 
-  const deleteArtifact = async (work: ChunkWork, artifact: SweepArtifact) => {
+  const deleteArtifact = async (
+    work: ChunkWork,
+    { step, usable }: SystemSteps,
+    artifact: SweepArtifact,
+  ) => {
     const records = openSweepRecords(work.client, work);
 
     const nextPiece = async () =>
-      await runImportsStep(
-        chunkFacts(work),
+      await step(
         async () => await records.deletePiece(artifact, ROWS_PER_PIECE),
-        telemetry,
       ).catch(() => "failed" as const);
 
     let answer = await nextPiece();
 
     while (answer !== "failed") {
-      const { outcome } = await usable(work, answer);
+      const { outcome } = await usable(answer);
 
       if (outcome !== "more") {
         return;
@@ -54,20 +57,18 @@ export function createRetentionSweepJob(
       }),
 
     processChunk: async (work) => {
-      const facts = chunkFacts(work);
+      const steps = systemSteps(work, "import_sweep", telemetry);
+      const { facts, step, usable } = steps;
       const records = openSweepRecords(work.client, work);
 
-      const page = await usable(
-        work,
-        await runImportsStep(facts, records.reportPage, telemetry),
-      );
+      const page = await usable(await step(records.reportPage));
 
       if (page.outcome === "ended") {
         return { result: {}, hasNext: false };
       }
 
       for (const artifact of page.delete) {
-        await deleteArtifact(work, artifact);
+        await deleteArtifact(work, steps, artifact);
         await work.renew();
       }
 
@@ -77,14 +78,11 @@ export function createRetentionSweepJob(
         heldCount: page.kept,
       });
 
-      const files = await settleStorageHolds(work, storedFiles, telemetry);
+      const files = await settleStorageHolds(work, storedFiles, steps);
       const isLast = page.last_page && files.lastPage;
 
       if (isLast) {
-        await usable(
-          work,
-          await runImportsStep(facts, records.finish, telemetry),
-        );
+        await usable(await step(records.finish));
       }
 
       return {

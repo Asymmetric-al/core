@@ -7,7 +7,10 @@ import { recoverStaleChunks } from "../chunk-recovery";
 import { WORKFLOW_CHUNK_EVENT } from "../events";
 import { inngest } from "../inngest/client";
 import { runDispatchRecoveryScan } from "../recovery";
-import { requestImportSweeps } from "../sweep-requests";
+import {
+  reportSweepRequestFailure,
+  requestImportSweeps,
+} from "../sweep-requests";
 
 function workflowClient(errorPrefix: string) {
   return requireWorkflowAdminClient(errorPrefix);
@@ -49,6 +52,7 @@ export function createDispatchRecoveryScan({
   sweep = sweepAgedPendingContributionRefunds,
   recoverChunks = recoverStaleChunks,
   requestSweeps = requestImportSweeps,
+  reportSweepFailure = reportSweepRequestFailure,
 } = {}) {
   return inngest.createFunction(
     {
@@ -72,7 +76,7 @@ export function createDispatchRecoveryScan({
           ]);
 
           if (!sweeps.ok || sweeps.value.failed > 0) {
-            console.error("[imports-migration] sweep_request_failed");
+            reportSweepFailure();
           }
 
           if (!dispatch.ok) {

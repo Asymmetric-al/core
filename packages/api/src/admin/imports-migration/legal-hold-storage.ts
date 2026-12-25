@@ -3,10 +3,9 @@ import { z } from "zod";
 
 import type { ChunkWork } from "../../workflows/chunk-job";
 import { answered } from "./import-job-records";
-import { chunkFacts, runImportsStep, usable } from "./job-step";
+import type { SystemSteps } from "./job-step";
 import { settleStoredHold } from "./retention-ports";
 import type { RetentionStorage } from "./retention-ports";
-import type { TelemetryPorts } from "./telemetry";
 
 const workSchema = z.object({
   id: z.guid(),
@@ -70,13 +69,12 @@ function openStorageHolds(work: ChunkWork) {
 export async function settleStorageHolds(
   work: ChunkWork,
   storage: RetentionStorage | undefined,
-  telemetry?: TelemetryPorts,
+  { step, usable }: SystemSteps,
 ): Promise<{ readonly lastPage: boolean }> {
   if (storage === undefined) {
     return { lastPage: true };
   }
 
-  const facts = chunkFacts(work);
   const records = openStorageHolds(work);
 
   const settle = async (
@@ -93,27 +91,22 @@ export async function settleStorageHolds(
       return;
     }
 
-    const answer = await runImportsStep(
-      facts,
+    const answer = await step(
       async () => await records.record(id, wanted ? "applied" : "removed"),
-      telemetry,
     ).catch(() => "failed" as const);
 
     if (answer === "failed") {
       return;
     }
 
-    const { outcome } = await usable(work, answer);
+    const { outcome } = await usable(answer);
 
     if (outcome === "released") {
       await settle({ id, file_id: fileId, action: "remove" }, false);
     }
   };
 
-  const page = await usable(
-    work,
-    await runImportsStep(facts, records.plan, telemetry),
-  );
+  const page = await usable(await step(records.plan));
 
   for (const item of page.work) {
     await settle(item, item.action === "apply");

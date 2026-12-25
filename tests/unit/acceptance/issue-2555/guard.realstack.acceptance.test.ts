@@ -349,6 +349,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       expect(covered.length).toBeGreaterThan(0);
       expect(
         names(classed).filter((name) => !WITHOUT_A_SOURCE.has(name)),
+        "A table with a Retention class is in no source, so nothing ever deletes its rows, or a source names a table without a class. Add the table to tenant_guard.sweep_sources, list_sweep_artifacts, sweep_artifact_size and delete_sweep_piece, or say in WITHOUT_A_SOURCE why it holds nothing to delete.",
       ).toEqual(names(covered));
     });
 
@@ -361,28 +362,70 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
         .map(({ name }) => name);
     };
 
-    const SWEPT =
-      "select distinct unnest(tables) as name from tenant_guard.sweep_sources() order by 1";
-
-    it("knows every table that refers to a swept one", async () => {
-      const covered = await namesOf(SWEPT);
-
-      const referring = await namesOf(
-        `select distinct c.relname as name
-           from pg_constraint k join pg_class c on c.oid = k.conrelid join pg_class p on p.oid = k.confrelid
-          where k.contype = 'f' and p.relnamespace = 'public'::regnamespace and p.relname = any ($1) order by 1`,
-        [covered],
+    const sweptBySource = async () => {
+      const { rows } = await db.query(
+        "select source, tables from tenant_guard.sweep_sources() order by place",
       );
 
-      expect(
-        referring.filter(
-          (name) => !covered.includes(name) && !STAYS_WITH_THE_IMPORT.has(name),
-        ),
-        "A row of this table stops the deletion of its import. Add it to tenant_guard.sweep_sources and delete_sweep_piece, or say in STAYS_WITH_THE_IMPORT why it can't.",
-      ).toEqual([]);
+      return z
+        .array(z.object({ source: z.string(), tables: z.array(z.string()) }))
+        .parse(rows);
+    };
+
+    const holdingOn = async () => {
+      const found: string[] = [];
+
+      for (const { source, tables } of await sweptBySource()) {
+        const referring = await namesOf(
+          `select distinct c.relname as name
+             from pg_constraint k join pg_class c on c.oid = k.conrelid join pg_class p on p.oid = k.confrelid
+            where k.contype = 'f' and p.relnamespace = 'public'::regnamespace and p.relname = any ($1) order by 1`,
+          [tables],
+        );
+
+        found.push(
+          ...referring
+            .filter(
+              (name) =>
+                !tables.includes(name) && !STAYS_WITH_THE_IMPORT.has(name),
+            )
+            .map((name) => `${name} holds on to ${source}`),
+        );
+      }
+
+      return found;
+    };
+
+    it("knows every table that refers to a swept one, for each source", async () => {
+      expect((await sweptBySource()).length).toBeGreaterThan(0);
+      await expect(
+        holdingOn(),
+        "A row of this table stops the deletion of the other source's artifact, also when the table has a source of its own. Add it to the tables of that source in tenant_guard.sweep_sources, and to its branch in sweep_artifact_size and delete_sweep_piece, or say in STAYS_WITH_THE_IMPORT why no such row can be there.",
+      ).resolves.toEqual([]);
     });
 
-    it("deletes from the tables that the sources name, and from no other", async () => {
+    it("would find a table that has a source of its own and still holds on to an import", async () => {
+      await db.query(`
+        create table public.acc2555_uploads (
+          tenant_id uuid, environment text, import_id uuid,
+          foreign key (tenant_id, environment, import_id) references ${T("imports")} (tenant_id, environment, id) on delete restrict);
+        alter function tenant_guard.sweep_sources() rename to acc2555_sources;
+        create function tenant_guard.sweep_sources()
+        returns table (source text, place integer, cadence text,
+                       classes public.imports_migration_retention_class[], tables text[])
+        language sql immutable set search_path = ''
+        as $$ select * from tenant_guard.acc2555_sources()
+              union all
+              select 'uploads', 2, 'daily', array['import_file']::public.imports_migration_retention_class[],
+                     array['acc2555_uploads'] $$;
+      `);
+
+      await expect(holdingOn()).resolves.toEqual([
+        "acc2555_uploads holds on to imports",
+      ]);
+    });
+
+    const draftWithEverything = async () => {
       const { world } = await setup();
       const { id } = await toReview(stage(world), peopleFile(2), 1);
       await db.query(
@@ -400,36 +443,53 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
         );
       });
 
-      const deletions = async () => {
-        const { rows } = await db.query(
-          "select relname as name, n_tup_del::int as rows from pg_stat_xact_user_tables where n_tup_del > 0",
-        );
+      return { tenantId: world.A, id };
+    };
 
-        return new Map(
-          z
-            .array(z.object({ name: z.string(), rows: z.number() }))
-            .parse(rows)
-            .map(({ name, rows: deleted }) => [name, deleted]),
-        );
-      };
+    const FULL_ARTIFACTS = new Map([["imports", draftWithEverything]]);
 
-      const before = await deletions();
-
+    const deletions = async () => {
       const { rows } = await db.query(
-        "select tenant_guard.delete_sweep_piece($1, 'imports', $2, 1000) as gone",
-        [world.A, id],
+        "select relname as name, n_tup_del::int as rows from pg_stat_xact_user_tables where n_tup_del > 0",
       );
 
-      expect(rows).toEqual([{ gone: true }]);
-      const after = await deletions();
+      return new Map(
+        z
+          .array(z.object({ name: z.string(), rows: z.number() }))
+          .parse(rows)
+          .map(({ name, rows: deleted }) => [name, deleted]),
+      );
+    };
+
+    it("deletes from the tables that each source names, and from no other", async () => {
+      const swept = await sweptBySource();
 
       expect(
-        [...after]
-          .flatMap(([name, deleted]) =>
-            deleted > (before.get(name) ?? 0) ? [name] : [],
-          )
-          .sort(),
-      ).toEqual((await namesOf(SWEPT)).sort());
+        swept.map(({ source }) => source),
+        "Say in FULL_ARTIFACTS how to make an artifact of this source with a row in each of its tables.",
+      ).toEqual([...FULL_ARTIFACTS.keys()]);
+
+      for (const { source, tables } of swept) {
+        const artifact = await FULL_ARTIFACTS.get(source)?.();
+        const before = await deletions();
+
+        const { rows } = await db.query(
+          "select tenant_guard.delete_sweep_piece($1, $2, $3, 1000) as gone",
+          [artifact?.tenantId, source, artifact?.id],
+        );
+
+        expect(rows).toEqual([{ gone: true }]);
+        const after = await deletions();
+
+        expect(
+          [...after]
+            .flatMap(([name, deleted]) =>
+              deleted > (before.get(name) ?? 0) ? [name] : [],
+            )
+            .sort(),
+          `tenant_guard.delete_sweep_piece doesn't empty the tables that tenant_guard.sweep_sources names for ${source}. Make both say the same, and give the artifact in FULL_ARTIFACTS a row in each table.`,
+        ).toEqual([...tables].sort());
+      }
     });
 
     it("has a rule for every status of an import", async () => {

@@ -1,4 +1,5 @@
 import type { ChunkJob } from "../../workflows/chunk-job";
+import { systemSteps } from "./job-step";
 import { settleStorageHolds } from "./legal-hold-storage";
 import { LIVE_RETENTION_PORTS } from "./retention-ports";
 import type { RetentionPorts } from "./retention-ports";
@@ -26,7 +27,7 @@ export function createLegalHoldJob(
       const { lastPage } = await settleStorageHolds(
         work,
         storedFiles,
-        telemetry,
+        systemSteps(work, "import_legal_hold", telemetry),
       );
 
       return { result: {}, hasNext: !lastPage };

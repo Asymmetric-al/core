@@ -1,4 +1,8 @@
 import { rpcArgs } from "@asym/database/types";
+import {
+  captureError,
+  captureWithoutRequest,
+} from "@asym/lib/monitoring/sentry";
 import { z } from "zod";
 
 import type { requireWorkflowAdminClient } from "./admin-client";
@@ -11,6 +15,21 @@ import type { RequestWorkflowDispatchDeps } from "./ledger";
 
 const MINISTRIES_PER_SCAN = 100;
 const SENT_AT_ONCE = 5;
+
+export function reportSweepRequestFailure(capture = captureError): void {
+  console.error("[imports-migration] sweep_request_failed");
+
+  try {
+    captureWithoutRequest(() => {
+      capture(new Error("sweep_request_failed"), undefined, undefined, [
+        "imports-migration",
+        "sweep_request_failed",
+      ]);
+    });
+  } catch {
+    console.error("[imports-migration] error_tracker_unavailable");
+  }
+}
 
 export async function requestImportSweeps(deps: {
   readonly client: ReturnType<typeof requireWorkflowAdminClient>;

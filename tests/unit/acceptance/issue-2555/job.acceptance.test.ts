@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { Json } from "@asym/database/types";
+import type { captureError } from "@asym/lib/monitoring/sentry";
 import { InngestTestEngine } from "@inngest/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -15,7 +16,10 @@ import type { RetentionStorage } from "../../../../packages/api/src/admin/import
 import { createRetentionSweepJob } from "../../../../packages/api/src/admin/imports-migration/retention-sweep-job";
 import { createDispatchRecoveryScan } from "../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 import type { RequestWorkflowDispatchDeps } from "../../../../packages/api/src/workflows/ledger";
-import { requestImportSweeps } from "../../../../packages/api/src/workflows/sweep-requests";
+import {
+  reportSweepRequestFailure,
+  requestImportSweeps,
+} from "../../../../packages/api/src/workflows/sweep-requests";
 import {
   CELL_VALUE,
   databaseError,
@@ -49,9 +53,9 @@ const ledgerRow = (tenantId: string) => ({
   updated_at: NOW,
 });
 
-const failing = () =>
+const failing = (code = "XX000") =>
   Response.json(
-    { code: "XX000", message: CELL_VALUE, details: null, hint: null },
+    { code, message: CELL_VALUE, details: null, hint: null },
     { status: 500 },
   );
 
@@ -215,9 +219,9 @@ describe("#2555 the scan asks for the sweeps", () => {
       1,
     ],
   ])(
-    "logs %s, and the other work of the scan is done",
-    async (_name, requestSweeps, logged) => {
-      const errors = vi.spyOn(console, "error").mockReturnValue();
+    "reports %s, and the other work of the scan is done",
+    async (_name, requestSweeps, reported) => {
+      const reportSweepFailure = vi.fn<() => void>();
       const scan = vi.fn(async () => await Promise.resolve(recovered));
       const recoverChunks = vi.fn(async () => await Promise.resolve(counts));
       const sweep = vi.fn(async () => await Promise.resolve(refunds));
@@ -229,6 +233,7 @@ describe("#2555 the scan asks for the sweeps", () => {
           recoverChunks,
           sweep,
           requestSweeps,
+          reportSweepFailure,
         }),
       }).execute();
 
@@ -236,17 +241,36 @@ describe("#2555 the scan asks for the sweeps", () => {
       expect(scan).toHaveBeenCalledOnce();
       expect(recoverChunks).toHaveBeenCalledOnce();
       expect(sweep).toHaveBeenCalledOnce();
-      expect(
-        errors.mock.calls.filter(([line]) =>
-          String(line).startsWith("[imports-migration]"),
-        ),
-      ).toEqual(
-        Array.from({ length: logged }, () => [
-          "[imports-migration] sweep_request_failed",
-        ]),
-      );
+      expect(reportSweepFailure).toHaveBeenCalledTimes(reported);
     },
   );
+
+  it("tells Asym with a code when a request fails, always in the same group", () => {
+    const errors = vi.spyOn(console, "error").mockReturnValue();
+    const capture = vi.fn<typeof captureError>();
+    reportSweepRequestFailure(capture);
+    reportSweepRequestFailure(capture);
+
+    expect(errors).toHaveBeenCalledWith(
+      "[imports-migration] sweep_request_failed",
+    );
+    expect(capture).toHaveBeenCalledTimes(2);
+
+    for (const [error, context, tags, group] of capture.mock.calls) {
+      expect(error.message).toBe("sweep_request_failed");
+      expect([context, tags]).toEqual([undefined, undefined]);
+      expect(group).toEqual(["imports-migration", "sweep_request_failed"]);
+    }
+  });
+
+  it("goes on when the error tracker can't be reached", () => {
+    vi.spyOn(console, "error").mockReturnValue();
+    expect(() => {
+      reportSweepRequestFailure(() => {
+        throw new Error(CELL_VALUE);
+      });
+    }).not.toThrow();
+  });
 });
 
 function chunkOf(
@@ -418,14 +442,78 @@ describe("#2555 the sweep job", () => {
     ["finish_import_sweep", "not_found"],
     ["finish_import_sweep", "authority_lost"],
   ])("doesn't ask again when %s answers %s", async (refusedCall, outcome) => {
-    const { run } = sweeping((name) =>
+    const { run, telemetry } = sweeping((name) =>
       name === refusedCall ? { outcome } : page([]),
     );
 
-    await expect(run()).rejects.toMatchObject({
-      name: "NonRetriableError",
-      message: "job_request_refused",
+    await expect(run()).rejects.toMatchObject({ name: "NonRetriableError" });
+    expect(telemetry.ports.captureError).toHaveBeenCalledOnce();
+  });
+
+  const BROKEN_CALLS = [
+    "report_import_sweep_page",
+    "delete_import_sweep_artifact",
+    "finish_import_sweep",
+  ];
+
+  const BROKEN_ANSWERS: readonly (readonly [string, () => Json | Response])[] =
+    [
+      ["the code 22P02", () => failing("22P02")],
+      ["the code 23503", () => failing("23503")],
+      ["the code 23505", () => failing("23505")],
+      ["the code 42501", () => failing("42501")],
+      ["an answer of another shape", () => ({ outcome: "reported" })],
+    ];
+
+  it.each(
+    BROKEN_CALLS.flatMap((call) =>
+      BROKEN_ANSWERS.map(([name, answer]) => [call, name, answer] as const),
+    ),
+  )("tells Asym when %s gives %s", async (call, _name, answer) => {
+    const { run, telemetry } = sweeping((name) => {
+      if (name === call) {
+        return answer();
+      }
+
+      if (name === "delete_import_sweep_artifact") {
+        return { outcome: "deleted", tenant_id: tenantId };
+      }
+
+      return name === "finish_import_sweep" ? finished : page([artifact()]);
     });
+
+    await run().catch(() => null);
+
+    expect(telemetry.ports.captureError).toHaveBeenCalledOnce();
+
+    const [report] = telemetry.ports.captureError.mock.calls;
+
+    expect(report?.[0].message).toBe("unexpected_failure");
+    expect(report?.[3]).toEqual([
+      "imports-migration",
+      "job_step_failed",
+      "import_sweep",
+      tenantId,
+    ]);
+    expect(telemetry.written()).not.toContain(CELL_VALUE);
+  });
+
+  it("doesn't call a lease that another worker took a fault", async () => {
+    const { run, renew, telemetry } = sweeping(() =>
+      Response.json(
+        {
+          code: "55000",
+          message: "workflow_chunk_lease_lost",
+          details: null,
+          hint: null,
+        },
+        { status: 400 },
+      ),
+    );
+
+    renew.mockRejectedValue(new Error("lease_lost"));
+    await expect(run()).rejects.toThrow("lease_lost");
+    expect(telemetry.ports.captureError).not.toHaveBeenCalled();
   });
 
   it("does nothing more when the run has ended", async () => {
@@ -572,6 +660,45 @@ describe("#2555 the job of a Legal hold", () => {
     expect(telemetry.ports.captureError).toHaveBeenCalledOnce();
     expect(telemetry.written()).not.toContain(CELL_VALUE);
   });
+
+  it.each([
+    [
+      "the plan can't be read",
+      "plan_import_storage_holds",
+      () => failing("22P02"),
+    ],
+    [
+      "the plan is refused",
+      "plan_import_storage_holds",
+      () => ({ outcome: "not_found" }),
+    ],
+    [
+      "a step can't be recorded",
+      "record_import_storage_hold",
+      () => failing("22023"),
+    ],
+  ])(
+    "tells Asym when %s, in a group of its own",
+    async (_name, call, answer) => {
+      const work = item("apply");
+
+      const { telemetry, run } = holding(
+        (name) => (name === call ? answer() : planned([work])),
+        storageDouble(work.file_id).storage,
+      );
+
+      await run().catch(() => null);
+
+      expect(telemetry.ports.captureError).toHaveBeenCalledOnce();
+      expect(telemetry.ports.captureError.mock.calls[0]?.[3]).toEqual([
+        "imports-migration",
+        "job_step_failed",
+        "import_legal_hold",
+        tenantId,
+      ]);
+      expect(telemetry.written()).not.toContain(CELL_VALUE);
+    },
+  );
 
   it("refuses a plan that names another ministry, before storage is asked", async () => {
     const work = item("apply");
