@@ -2432,20 +2432,17 @@ describe("CRM records workspace", () => {
         ).toHaveLength(60),
       );
 
-      const held = Promise.withResolvers<Response>();
-      onTestFinished(() =>
-        held.resolve(
-          Response.json({ rows: [], hasMore: false, nextCursor: null }),
-        ),
-      );
-      transport.mockImplementation(async (path: string) => {
+      const held = Promise.withResolvers<undefined>();
+      onTestFinished(() => held.resolve(undefined));
+      vi.stubGlobal("fetch", async (path: string) => {
         if (
           path.startsWith("/api/admin/crm/records?") &&
           !path.includes("after=")
         ) {
           recordRequests(path);
+          await held.promise;
 
-          return await held.promise;
+          return Response.json({ rows: [], hasMore: false, nextCursor: null });
         }
 
         if (
@@ -2506,21 +2503,18 @@ describe("CRM records workspace", () => {
       name: "Search CRM records",
     });
 
-    const held = Promise.withResolvers<Response>();
-    onTestFinished(() =>
-      held.resolve(
-        Response.json({
+    const held = Promise.withResolvers<undefined>();
+    onTestFinished(() => held.resolve(undefined));
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.startsWith("/api/admin/crm/records?")) {
+        recordRequests(path);
+        await held.promise;
+
+        return Response.json({
           rows: SIXTY_ROWS,
           hasMore: false,
           nextCursor: null,
-        }),
-      ),
-    );
-    transport.mockImplementation(async (path: string) => {
-      if (path.startsWith("/api/admin/crm/records?")) {
-        recordRequests(path);
-
-        return await held.promise;
+        });
       }
 
       if (path === "/api/admin/crm/table-preferences?tableId=crm.giftHistory") {
