@@ -1,4 +1,4 @@
--- Rollback of 20270357365100_al3702_audit_log_readers.sql: the staff policy on
+-- Rollback of 20270357365410_al3702_audit_log_readers.sql: the staff policy on
 -- public.audit_logs returns to the text 20261127040000 wrote, and
 -- authenticated to a grant of SELECT on the whole table. No row changes in
 -- either direction.
