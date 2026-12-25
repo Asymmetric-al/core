@@ -324,6 +324,31 @@ export async function quickestOfThree(run: () => Promise<void>) {
   return Math.min(...took);
 }
 
+export async function dueMilliseconds(db: Client) {
+  await role(db, "service_role");
+
+  const { rows } = await db.query(
+    "EXPLAIN (ANALYZE, FORMAT JSON) SELECT * FROM public.posted_gifts_contract_due(500)",
+  );
+
+  await role(db, null);
+
+  const [plan] = readRows(readRow(rows[0])["QUERY PLAN"]);
+
+  return Number(readRow(plan)["Execution Time"]);
+}
+
+export async function allowedEntryKinds(db: Client) {
+  const definition = await definitionOf(
+    db,
+    `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+      WHERE conname = 'posted_gift_entries_kind_check'`,
+    [],
+  );
+
+  return Array.from(definition.matchAll(/'([^']+)'/gu), ([, kind]) => kind);
+}
+
 export const countOf = async (db: Client, scope: Scope) =>
   readInteger(
     readRow(

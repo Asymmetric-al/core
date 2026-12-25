@@ -10,8 +10,9 @@
 --    giving tables exists, is still that rule and is switched on. The rows
 --    agree: for every posted gift of the entity the lines add up, each line has
 --    one Fund or one worker of the same entity, fee cover is only in the
---    reserved Fund, an entry's line is a line of the same gift, and the
---    revisions of a gift's date have no gap. A gift without a saved purpose,
+--    reserved Fund, an entry's line is a line of the same gift, an entry is of
+--    one of the seven kinds that accounting tells apart, and the revisions of a
+--    gift's date have no gap. A gift without a saved purpose,
 --    without a date basis, with undecided terms, in another currency or from an
 --    import keeps the contract; accounting holds that one gift back with its own
 --    reason.
@@ -26,6 +27,8 @@
 --    trigger functions calls. Every migration that changes one of the six
 --    functions, or one of the rules on purpose, must replace this function too:
 --    otherwise every entity stops. The "ready" tests are red until it does.
+--    Its owner tenant_guard may not execute it, so such a migration grants
+--    EXECUTE to tenant_guard before CREATE OR REPLACE and revokes it after.
 --    The proof takes no lock while the newest record is good. The record is
 --    written after it by private.record_accounting_source_readiness, which
 --    waits at most two seconds for a release that holds the same lock. When the
@@ -548,7 +551,13 @@ BEGIN
              WHERE (e.legal_entity_id, e.currency) IS DISTINCT FROM (g.legal_entity_id, g.currency)
                 OR (e.posted_gift_line_id IS NOT NULL
                     AND l.posted_gift_id IS DISTINCT FROM e.posted_gift_id)
-           ) AS misplaced
+           ) AS misplaced,
+           pg_catalog.count(*) FILTER (
+             WHERE (e.entry_kind IN (
+                      'correction_delta', 'refund_reversal', 'refund_reinstatement', 'dispute_reversal',
+                      'dispute_reinstatement', 'void', 'write_off'
+                    )) IS NOT TRUE
+           ) AS unknown_kind
       FROM gifts AS g
       JOIN public.posted_gift_entries AS e
         ON e.tenant_id = p_tenant_id
@@ -578,6 +587,7 @@ BEGIN
            'target_of_another_entity', g.foreign_target,
            'fee_cover_outside_its_fund', g.wrong_fee_fund,
            'entry_of_another_gift', e.misplaced,
+           'entry_of_unknown_kind', e.unknown_kind,
            'dating_revision_gap', d.gaps
          ),
          pg_catalog.jsonb_build_object(

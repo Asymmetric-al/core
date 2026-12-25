@@ -48,11 +48,13 @@ import {
   CHECK,
   GUARDED,
   TRAIL,
+  allowedEntryKinds,
   check,
   countOf,
   daytime,
   dueAt,
   dueList,
+  dueMilliseconds,
   givingTrail,
   hoursAfter,
   inTxAlone,
@@ -68,7 +70,7 @@ import {
   unguarded,
 } from "./giving-declares-harness";
 import type { Guarded, Rows } from "./giving-declares-harness";
-import { FUNCTIONS, LEFT_OUT, RULES } from "./giving-rules";
+import { ENTRY_KINDS, FUNCTIONS, LEFT_OUT, RULES } from "./giving-rules";
 
 const DAY = 24;
 
@@ -253,7 +255,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it(
-        "checks 100,000 gifts in under three seconds, and lists who is due in under 50 ms",
+        "checks 100,000 gifts in under three seconds, and lets the database list who is due in under 50 ms",
         () =>
           inTxAlone(db, async () => {
             const { kit, org } = await giving();
@@ -275,11 +277,7 @@ describe.skipIf(!ADMIN_URL)(
             });
             expect(proof).toBeLessThan(3000);
 
-            const listing = await quickestOfThree(async () => {
-              await dueList(db);
-            });
-
-            expect(listing).toBeLessThan(50);
+            await expect(dueMilliseconds(db)).resolves.toBeLessThan(50);
           }),
         180_000,
       );
@@ -352,6 +350,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(behind.map(({ name }) => readText(name)).toSorted()).toEqual(
             FUNCTIONS.toSorted(),
           );
+
+          const kinds = await allowedEntryKinds(db);
+          expect(kinds.toSorted()).toEqual(ENTRY_KINDS.toSorted());
         }));
 
       it.each<[string, string, string]>([
@@ -409,6 +410,12 @@ describe.skipIf(!ADMIN_URL)(
           `DROP INDEX public.posted_gifts_tenant_staged_gift_unique;
            CREATE UNIQUE INDEX posted_gifts_tenant_staged_gift_unique
              ON public.posted_gifts (tenant_id, staged_gift_id, (id::text)) WHERE staged_gift_id IS NOT NULL`,
+        ],
+        [
+          "an index that PostgreSQL calls invalid",
+          "posted_gifts.posted_gifts_tenant_donation_unique",
+          `UPDATE pg_index SET indisvalid = false
+            WHERE indexrelid = 'public.posted_gifts_tenant_donation_unique'::regclass`,
         ],
         [
           "a trigger with another function",
@@ -474,6 +481,12 @@ describe.skipIf(!ADMIN_URL)(
           (table) =>
             `CREATE POLICY narrower ON public.${table} AS RESTRICTIVE FOR SELECT
                TO tenant_guard USING (false)`,
+        ],
+        [
+          "narrowed by a second one for everybody",
+          (table) =>
+            `CREATE POLICY narrower ON public.${table} AS RESTRICTIVE FOR ALL
+               TO PUBLIC USING (false)`,
         ],
       ])(
         "never says ready over rows it can't see: the read policy is %s",
@@ -668,6 +681,69 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
+      const withFeeCover = async (gift: string, funds: string[]) => {
+        await onLine("amount = amount - $2", gift, [100 * funds.length]);
+        await tableRows(
+          db,
+          "UPDATE public.posted_gifts SET fee_cover_amount_cents = $2 WHERE id = $1",
+          [gift, 100 * funds.length],
+        );
+
+        return await tableRows(
+          db,
+          `INSERT INTO public.posted_gift_lines
+             (tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, amount, is_fee_cover)
+           SELECT g.tenant_id, g.id, g.legal_entity_id, g.currency, 10 + f.place, f.id, 100, true
+             FROM public.posted_gifts AS g
+            CROSS JOIN unnest($2::uuid[]) WITH ORDINALITY AS f (id, place)
+            WHERE g.id = $1`,
+          [gift, funds],
+        );
+      };
+
+      it("finds fee cover in an ordinary Fund, and accepts it in the reserved one", () =>
+        inTxAlone(db, async () => {
+          const { org, gift } = await giving();
+          const [good, bad] = [await gift(), await gift()];
+          const reserved = await feeFund(db, org);
+          await unguarded(db, ["posted_gifts", "posted_gift_lines"], () =>
+            withFeeCover(good, [reserved]),
+          );
+          await expect(check(db, org.entity)).resolves.toMatchObject({
+            ...READY,
+            lines: 3,
+          });
+          await unguarded(db, ["posted_gifts", "posted_gift_lines"], () =>
+            withFeeCover(bad, [org.fund]),
+          );
+          await expect(check(db, org.entity)).resolves.toMatchObject({
+            ...FAULT,
+            faults: ["rows:fee_cover_outside_its_fund"],
+          });
+        }));
+
+      it("finds a second line of fee cover on one gift", () =>
+        inTxAlone(db, async () => {
+          const { org, gift } = await giving();
+          const bad = await gift();
+          const reserved = await feeFund(db, org);
+          await takeAway(db, {
+            table: "posted_gift_lines",
+            name: "posted_gift_lines_one_fee_cover_idx",
+            kind: "index",
+          });
+          await unguarded(db, ["posted_gifts", "posted_gift_lines"], () =>
+            withFeeCover(bad, [reserved, reserved]),
+          );
+          await expect(check(db, org.entity)).resolves.toMatchObject({
+            ...FAULT,
+            faults: [
+              "rows:lines_do_not_add_up",
+              "rule:posted_gift_lines.posted_gift_lines_one_fee_cover_idx",
+            ],
+          });
+        }));
+
       const entryFor = async (org: Org, gift: string, lineOf: string | null) =>
         await tableRows(
           db,
@@ -696,6 +772,54 @@ describe.skipIf(!ADMIN_URL)(
             ...FAULT,
             faults: ["rows:entry_of_another_gift"],
           });
+        }));
+
+      const onEntry = async (gift: string, set: string, args: unknown[] = []) =>
+        await unguarded(db, ["posted_gift_entries"], () =>
+          tableRows(
+            db,
+            `UPDATE public.posted_gift_entries SET ${set} WHERE posted_gift_id = $1`,
+            [gift, ...args],
+          ),
+        );
+
+      it("finds an entry of another entity, and one in another currency", () =>
+        inTxAlone(db, async () => {
+          const { org, gift } = await giving();
+          const one = await gift();
+          const { entity } = await otherEntity(org);
+          await entryFor(org, one, one);
+          const fault = { ...FAULT, faults: ["rows:entry_of_another_gift"] };
+          await onEntry(one, "legal_entity_id = $2", [entity]);
+          await expect(check(db, org.entity)).resolves.toMatchObject(fault);
+          await onEntry(one, "legal_entity_id = $2", [org.entity]);
+          await expect(check(db, org.entity)).resolves.toMatchObject(READY);
+          await onEntry(one, "currency = 'eur'");
+          await expect(check(db, org.entity)).resolves.toMatchObject(fault);
+        }));
+
+      it("finds an entry of a kind that accounting doesn't know, also behind a rule that allows it", () =>
+        inTxAlone(db, async () => {
+          const { org, gift } = await giving();
+          const one = await gift();
+          await entryFor(org, one, one);
+
+          for (const kind of ENTRY_KINDS) {
+            await onEntry(one, "entry_kind = $2", [kind]);
+            const { faults } = await check(db, org.entity);
+            expect(faults, kind).toEqual([]);
+          }
+
+          await db.query(
+            `ALTER TABLE public.posted_gift_entries DROP CONSTRAINT posted_gift_entries_kind_check,
+               ADD CONSTRAINT posted_gift_entries_kind_check CHECK (entry_kind <> '')`,
+          );
+          await onEntry(one, "entry_kind = 'bank_return'");
+          await expect(check(db, org.entity)).resolves.toMatchObject({
+            ...FAULT,
+            faults: ["rows:entry_of_unknown_kind"],
+          });
+          await expect(stateOf(db, org)).resolves.toBe("disabled");
         }));
 
       it("accepts an entry from before entries named a line", () =>
@@ -1039,10 +1163,41 @@ describe.skipIf(!ADMIN_URL)(
           await expect(stateOf(db, org)).resolves.toBe("contract_unsupported");
         }));
 
+      it("replaces a record with another list of occurrence types at once", () =>
+        inTxAlone(db, async () => {
+          const org = await oneEntityTenant(db);
+
+          const [row] = await tableRows(
+            db,
+            "SELECT pg_get_functiondef('private.accounting_source_contracts()'::regprocedure) AS body",
+          );
+
+          const wider = readText(readRow(row).body).replace(
+            "ARRAY['posted_contribution']",
+            "ARRAY['posted_contribution', 'bank_return']",
+          );
+
+          expect(wider).toContain("'bank_return'");
+          await db.query(wider);
+          await declared(db, org, {
+            ...provedDaysAgo(1),
+            occurrences: ["posted_contribution", "bank_return"],
+          });
+          await daytime(db, org.entity);
+          await expect(dueList(db)).resolves.toContain(org.entity);
+          await expect(check(db, org.entity)).resolves.toMatchObject(READY);
+          await expect(dueList(db)).resolves.not.toContain(org.entity);
+          await expect(reasonsOf(db, org)).resolves.toEqual([
+            "contract_certified",
+            "contract_changed",
+          ]);
+        }));
+
       it("replaces a record of another version of the contract at once", () =>
         inTxAlone(db, async () => {
           const org = await oneEntityTenant(db);
           await declared(db, org, { version: 2 });
+          await daytime(db, org.entity);
           await expect(dueList(db)).resolves.toContain(org.entity);
           await expect(check(db, org.entity)).resolves.toMatchObject(READY);
           await expect(reasonsOf(db, org)).resolves.toEqual([

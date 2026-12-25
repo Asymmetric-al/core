@@ -1,11 +1,11 @@
 ## AL-695 source readiness: Giving says that its posted gifts are ready
 
-| Function                                                                                                                                                    | Security | EXECUTE grantees (exact)               |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
-| `tenant_guard.check_posted_gifts_contract(uuid, uuid)`                                                                                                      | DEFINER  | `tenant_guard` (owner), `service_role` |
-| `public.check_posted_gifts_contract(uuid)`                                                                                                                  | INVOKER  | `postgres` (owner), `service_role`     |
-| `public.posted_gifts_contract_due(integer)`                                                                                                                 | DEFINER  | `postgres` (owner), `service_role`     |
-| `private.record_accounting_source_readiness(uuid, uuid, text, bigint, boolean, text, integer, boolean, text[], text, timestamptz, timestamptz, text, text)` | INVOKER  | `postgres` (owner), `tenant_guard`     |
+| Function                                                                                                                                                    | Security | EXECUTE grantees (exact)           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------- |
+| `tenant_guard.check_posted_gifts_contract(uuid, uuid)`                                                                                                      | DEFINER  | `service_role`                     |
+| `public.check_posted_gifts_contract(uuid)`                                                                                                                  | INVOKER  | `postgres` (owner), `service_role` |
+| `public.posted_gifts_contract_due(integer)`                                                                                                                 | DEFINER  | `postgres` (owner), `service_role` |
+| `private.record_accounting_source_readiness(uuid, uuid, text, bigint, boolean, text, integer, boolean, text[], text, timestamptz, timestamptz, text, text)` | INVOKER  | `postgres` (owner), `tenant_guard` |
 
 Migration `20270357364600_al695_source_readiness.sql` adds the check that Giving runs on its own posted gifts, the entry for the hourly schedule `giving-contract-check` and the list of the Legal Entities whose check is due. The schedule is listed as `system` in `packages/api/src/workflows/deferred-actions.ts`: no person starts it, and it checks a Legal Entity's own records by the clock, so there is no assignment to prove.
 

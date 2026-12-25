@@ -3835,8 +3835,11 @@ platform's oldest gifts first.
 `giving-contract-check` tells accounting, for each Legal Entity, that Giving's
 posted gifts can be used. It runs at minute 17 of every hour. An entity with a
 sound record is looked at once a night, between 01:00 and 05:00 of its own time
-zone, or of UTC where it has none. A run fails when it found a fault or could
-not check an entity. Only the runs of every other hour may show as failed in
+zone, or of UTC where it has none. One run takes at most 500 entities, about
+2,000 of one time zone in a night. `due` of 500 or `left` above 0 means that
+some wait for a later night. `busy` means that a release held the lock, and the
+check tries again the next time the entity is due. A run fails when it found a
+fault or could not check an entity. Only the runs of every other hour may show as failed in
 Inngest, because Inngest can pause a function that fails 20 times in a row. In
 the other hour the run completes with the same reason in `failed`.
 
@@ -3852,7 +3855,9 @@ None of them names a gift, a person or an amount.
   organization. It can be a required column, a foreign key, a `CHECK`, a unique
   constraint or index, a trigger, or the policy `tenant_guard_isolation` through
   which the check reads the table. Find the migration or the manual change and
-  put the rule back in a new migration.
+  put the rule back in a new migration. If rows were written by hand or by a
+  migration while a trigger was missing, look at them before you put it back;
+  the check doesn't compare them with the intake.
 - `faults` with `rule:private.<function>`: the text of a function behind one of
   these triggers changed.
 - `faults` with `rows:<what>`: posted rows of that entity break the rule. No
@@ -3872,7 +3877,8 @@ None of them names a gift, a person or an amount.
 - `failed` with `run_stopped`: the run could not start.
 
 A migration that changes on purpose a rule or one of the six functions the check
-knows must also replace `tenant_guard.check_posted_gifts_contract`. Otherwise the
+knows must also replace `tenant_guard.check_posted_gifts_contract`. It grants
+`EXECUTE` to `tenant_guard` before that and revokes it after. Otherwise the
 releases of every entity stop within a day. The tests that expect "ready" in
 `giving-declares-posted-gifts.realstack.acceptance.test.ts` are red until it does.
 

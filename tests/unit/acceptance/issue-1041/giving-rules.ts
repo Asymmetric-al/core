@@ -98,6 +98,16 @@ export const FUNCTIONS = [
   "refuse_posted_fact_mutation",
 ];
 
+export const ENTRY_KINDS = [
+  "correction_delta",
+  "refund_reversal",
+  "refund_reinstatement",
+  "dispute_reversal",
+  "dispute_reinstatement",
+  "void",
+  "write_off",
+];
+
 export const RULES: Rule[] = [
   ...Object.entries(NAMES).flatMap(([table, given]) =>
     Object.entries(given).flatMap(([group, names]) =>
