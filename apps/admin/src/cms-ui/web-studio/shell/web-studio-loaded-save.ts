@@ -105,6 +105,44 @@ export function advanceLoadedSave(
   });
 }
 
+export function takePageData(key: string, savedAt: string): void {
+  const current = readLoadedSave(key);
+  const instant = readInstant(savedAt);
+
+  if (
+    !current ||
+    instant === null ||
+    instant === readInstant(current.loadedAt)
+  ) {
+    return;
+  }
+
+  publish(key, {
+    ...current,
+    conflict: null,
+    loadedAt: savedAt,
+    seen: new Set([...current.seen, instant]),
+  });
+  resetSaveStatus(key);
+}
+
+export function passOverPageData(
+  key: string,
+  loadedAt: string | null,
+  savedAt: string,
+): void {
+  const current = readLoadedSave(key);
+  const instant = readInstant(savedAt);
+
+  if (current && instant !== null) {
+    publish(key, {
+      ...current,
+      loadedAt,
+      seen: new Set([...current.seen, instant]),
+    });
+  }
+}
+
 export function refuseLoadedSave(key: string, conflict: StaleDocument): void {
   const current = readLoadedSave(key);
 

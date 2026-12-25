@@ -32,7 +32,7 @@ export function focusOn(target: HTMLElement | null | undefined): boolean {
     return false;
   }
 
-  if (!target.hasAttribute("tabindex")) {
+  if (!target.hasAttribute("tabindex") && target.tabIndex < 0) {
     target.tabIndex = -1;
   }
 

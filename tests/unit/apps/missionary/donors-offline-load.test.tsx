@@ -193,7 +193,7 @@ test("shows the loading list, not an empty one, while the first load waits offli
   // Waiting for the connection, not running and not failed.
   expect(fetchMock).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Loading partners")).toBeTruthy();
-  expect(screen.queryByText("No partners found")).toBeNull();
+  expect(screen.queryByText(/^No partners/)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 
   setOnline(true);
@@ -219,7 +219,7 @@ test("keeps Try again busy while the retry waits offline, then lands on the list
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
   expect(button.textContent).toContain("Trying again…");
-  expect(screen.queryByText("No partners found")).toBeNull();
+  expect(screen.queryByText(/^No partners/)).toBeNull();
 
   setOnline(true);
   // The retry moves focus to the heading as it ends; the error view and its

@@ -413,7 +413,33 @@ describe("Locations list tab", () => {
     expect(
       within(confirm).getByRole("button", { name: "Delete location" }),
     ).toBeTruthy();
+    expect(within(confirm).queryByText(/public map/i)).toBeNull();
   });
+});
+
+test("does not promise a public map, which AL-2680 removed with Where we work", async () => {
+  const [location] = LOCATIONS;
+  assert.isDefined(location);
+  render(
+    <LocationEditor
+      isOpen
+      location={location}
+      onOpenChange={vi.fn<() => void>()}
+    />,
+  );
+  expect(screen.queryByText(/public map/i)).toBeNull();
+  expect(screen.getByText("No public page shows locations yet.")).toBeTruthy();
+  cleanup();
+  render(<LocationsPage />);
+  expect(
+    screen.getByText("Where missionaries serve and projects run."),
+  ).toBeTruthy();
+  expect(screen.queryByText(/public map/i)).toBeNull();
+  cleanup();
+  queryState.empty = true;
+  render(<LocationsPage />);
+  expect(screen.getByText("No locations yet")).toBeTruthy();
+  expect(screen.queryByText(/public map/i)).toBeNull();
 });
 
 test("switches from List to Map to place a pin and clears pick mode on List or the toggle", async () => {
@@ -477,6 +503,38 @@ test("preserves a failed save and lets the same draft retry", async () => {
   expect(title.value).toBe("Amazon Medical Center");
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(close).toHaveBeenCalledWith(false));
+});
+
+test("a document Escape dismisses only the delete confirmation and keeps the location draft", async () => {
+  render(<LocationsPage />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Edit Amazon Medical Center" }),
+  );
+  const editor = await screen.findByRole("dialog", { name: "Edit location" });
+  const title = within(editor).getByLabelText("Title");
+  assert.instanceOf(title, HTMLInputElement);
+  fireEvent.change(title, { target: { value: "Revised title" } });
+
+  const trigger = within(editor).getByRole("button", {
+    name: "Delete location",
+  });
+
+  trigger.focus();
+  fireEvent.click(trigger);
+
+  const confirm = await screen.findByRole("alertdialog", {
+    name: "Delete Amazon Medical Center?",
+  });
+
+  const cancel = within(confirm).getByRole("button", { name: "Cancel" });
+  await waitFor(() => expect(document.activeElement).toBe(cancel));
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByRole("dialog", { name: "Edit location" })).toBe(editor);
+  expect(title.value).toBe("Revised title");
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(remove).not.toHaveBeenCalled();
+  expect(upsert).not.toHaveBeenCalled();
 });
 
 test("keeps a failed delete confirmation open for retry", async () => {

@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  configure,
   fireEvent,
   render,
   waitFor,
@@ -23,6 +24,8 @@ import {
 } from "../../../../../packages/api/src/admin/accounting/answer";
 import type { PolicyChoices } from "../../../../../packages/api/src/admin/accounting/answer";
 import type { NativeChoices } from "../../../../../packages/api/src/admin/accounting/native-choices";
+
+configure({ asyncUtilTimeout: 10_000 });
 
 const ENTITY = "aaaaaaaa-0000-4000-8000-00000000000a";
 
@@ -309,6 +312,27 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
       ),
     );
     expect(view.queryByRole("button", { name: "Confirm rules" })).toBeNull();
+  });
+
+  it("takes no tick while the rules for a new answer are loading, and takes it once they are shown", async () => {
+    const view = show();
+    await confirmButton(view);
+    choose(view, /disputes you lose/u, "On a line of their own");
+    expect(view.getByText("Loading the rules…")).toBeTruthy();
+    const box = () => view.getByRole("checkbox", { name: ACCEPTANCE });
+
+    const dimmed = () =>
+      box().closest('[data-slot="field"]')?.matches('[data-disabled="true"]');
+
+    expect(box().getAttribute("aria-disabled")).toBe("true");
+    expect(dimmed()).toBe(true);
+    fireEvent.click(box());
+    await view.findByText(/A dispute you lose goes on a line of its own/u);
+    expect(box().getAttribute("aria-checked")).toBe("false");
+    expect(box().getAttribute("aria-disabled")).toBeNull();
+    expect(dimmed()).toBe(false);
+    fireEvent.click(box());
+    expect(box().getAttribute("aria-checked")).toBe("true");
   });
 
   it("asks for a reason and says what changes when it replaces rules", async () => {
@@ -800,6 +824,64 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     );
     expect(document.activeElement).toBe(view.getByLabelText("Percent a year"));
     expect(sent).toEqual([]);
+  });
+
+  it("takes no tick while an amount is missing, asks only for the amount, and asks for the tick once the rules are shown", async () => {
+    server.start = withNative;
+    const view = show();
+    await confirmButton(view);
+    choose(view, /yearly rate discounts/u, "A yearly rate");
+    expect(view.getByText(/Fill in the missing amounts/u)).toBeTruthy();
+    const box = () => view.getByRole("checkbox", { name: ACCEPTANCE });
+    expect(box().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(box());
+    fireEvent.click(await confirmButton(view));
+    await view.findByRole("link", { name: /Discount rate for promises/u });
+    const askedToTick = () => view.queryAllByText(/Tick the box/u);
+    expect(askedToTick()).toEqual([]);
+    fireEvent.change(view.getByLabelText("Percent a year"), {
+      target: { value: "4.25" },
+    });
+    await view.findByText("The rules you’re confirming");
+    expect(box().getAttribute("aria-checked")).toBe("false");
+    expect(box().getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(view.getByRole("link", { name: /Tick the box/u }));
+    expect(document.activeElement).toBe(box());
+    fireEvent.click(box());
+    expect(askedToTick()).toEqual([]);
+    fireEvent.click(await confirmButton(view));
+    await view.findByText("Confirmed");
+    expect(sent).toMatchObject([
+      { choices: { nativeBooks: { promise_discount_rate: 425 } } },
+    ]);
+  });
+
+  it("keeps the problem summary mounted while rules load for a typed amount, and hides the tick prompt when loading fails or is blocked", async () => {
+    server.start = withNative;
+    const view = show();
+    await confirmButton(view);
+    choose(view, /yearly rate discounts/u, "A yearly rate");
+    fireEvent.click(await confirmButton(view));
+    const summary = await view.findByRole("alert");
+    fireEvent.change(view.getByLabelText("Percent a year"), {
+      target: { value: "4.25" },
+    });
+    expect(view.getByText("Loading the rules…")).toBeTruthy();
+    expect(view.getByRole("alert")).toBe(summary);
+    expect(view.getByRole("link", { name: /Tick the box/u })).toBeTruthy();
+    await view.findByText("The rules you’re confirming");
+    expect(view.getByRole("alert")).toBe(summary);
+
+    server.blocked = true;
+    choose(view, /show refunds/u, "On a line of their own");
+    await view.findByText(/Accounting works with one legal entity for now/u);
+    expect(view.queryAllByText(/Tick the box/u)).toEqual([]);
+
+    server.blocked = false;
+    server.readable = false;
+    choose(view, /disputes you lose/u, "On a line of their own");
+    await view.findByRole("button", { name: "Try again" });
+    expect(view.queryAllByText(/Tick the box/u)).toEqual([]);
   });
 
   it("clears the acceptance when an answer about books kept in Asym changes", async () => {

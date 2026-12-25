@@ -106,7 +106,7 @@ assigned by the program's gap check (issue #2711).
   changes Web Studio runs the two browser suites that until now ran only after
   a merge, and `ci-gate` requires them. `queue-proof` asks again when GitHub
   lists a run late, and `windows-toolchain.yml` starts for every script its
-  checks load (`design.md` §12).
+  checks load (`design.md` §13).
 - **Accuracy fixes.** A misleading comment about where instant-navigation
   compliance is enforced is corrected; `docs/ci.md` and the contributor
   documents describe the new placement.

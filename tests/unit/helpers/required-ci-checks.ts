@@ -769,7 +769,6 @@ function isFalseOrUnset(value: unknown): boolean {
   return value === undefined || value === false;
 }
 
-/** Exactly one of these conditions: the step runs only once the job has failed or was cancelled. */
 function onlyAfterFailure(condition: unknown): boolean {
   if (!isString(condition)) {
     return false;

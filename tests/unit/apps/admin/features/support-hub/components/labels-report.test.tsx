@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 describe("Labels report", () => {
-  it("offers only the filters the label mix applies: scope, no Group by, no Business hours", () => {
+  it("explains how labels count in the selected range and offers only applicable filters", () => {
     const { client, wrapper } = supportQueries();
 
     for (const key of [
@@ -55,6 +55,11 @@ describe("Labels report", () => {
       </NuqsTestingAdapter>,
       { wrapper },
     );
+    expect(
+      screen.getByText(
+        "Conversations created in this range count toward each label they carry.",
+      ),
+    ).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "Scope" })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: /Group by/ })).toBeNull();
     expect(screen.queryByRole("switch", { name: /Business hours/ })).toBeNull();

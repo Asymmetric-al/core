@@ -958,6 +958,53 @@ test("requires an exact subscription item mapping and does not repeat customer c
   expect(stripe.products.create).not.toHaveBeenCalled();
 });
 
+test.each(["updateItemAmount", "setPaymentMethod"] as const)(
+  "%s brings no gift back: the provider refuses it for a cancelled subscription, and nothing else is sent",
+  async (change) => {
+    stripe.setupIntents.retrieve.mockResolvedValue(verifiedSetup);
+    stripe.subscriptions.update.mockRejectedValueOnce(
+      new Stripe.errors.StripeInvalidRequestError({
+        type: "invalid_request_error",
+        code: "invalid_canceled_subscription_fields",
+        statusCode: 400,
+        message:
+          "A canceled subscription can only update its cancellation_details and metadata.",
+      }),
+    );
+
+    await expect(
+      adapter[change]({
+        ...request,
+        params:
+          change === "setPaymentMethod"
+            ? cardChange
+            : {
+                sub_id: "sub_1",
+                currency: "usd",
+                recurring_product_id: monthlyProduct.id,
+                items: [{ line_id: line, item_id: "si_1", amount_cents: 4000 }],
+              },
+      }),
+    ).resolves.toEqual({
+      result: "unknown",
+      errorCode: "stripe_unconfirmed",
+    });
+    expect(stripe.subscriptions.update).toHaveBeenCalledOnce();
+    expect(stripe.subscriptions.update.mock.calls[0]?.[0]).toBe("sub_1");
+
+    for (const send of [
+      stripe.subscriptions.create,
+      stripe.subscriptions.cancel,
+      stripe.invoices.update,
+      stripe.customers.create,
+      stripe.products.create,
+      stripe.setupIntents.create,
+    ]) {
+      expect(send).not.toHaveBeenCalled();
+    }
+  },
+);
+
 test("changes only the named item without proration, then saves a card without billing the failed invoice", async () => {
   const params = {
     sub_id: "sub_1",

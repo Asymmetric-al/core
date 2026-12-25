@@ -180,7 +180,7 @@ approved this on 2026-12-22 (AL-3537).
 
 #### Scenario: Someone is about to turn the merge queue off
 
-- **WHEN** the runbook's steps to turn the queue off are followed
+- **WHEN** the steps in `docs/ci.md` to turn the queue off are followed
 - **THEN** the push triggers for `develop` are restored before the queue stops
 
 ### Requirement: A landed commit without the merge queue's proof is tested
