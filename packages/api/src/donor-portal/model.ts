@@ -692,19 +692,24 @@ function donationDate(
   status: DonorPortalDonation["status"],
   isPosted: boolean,
 ): Pick<DonorPortalDonation, "date" | "dateKind"> {
-  const stagedGift = donation.staged_gift;
+  const isLineBased = donation.intake_format === "line_based";
 
-  const notDatedYet =
-    !isPosted &&
-    stagedGift?.status !== "posted" &&
-    stagedGift?.gift_date === null;
+  const neverPaid =
+    isLineBased && (status === "Processing" || status === "Failed");
 
-  const onlyStarted =
-    donation.intake_format === "line_based" &&
-    (status === "Processing" || status === "Failed" || notDatedYet);
+  if (donation.gift_date && !(neverPaid && donation.created_at)) {
+    const stagedGift = donation.staged_gift;
 
-  if (donation.gift_date && !(onlyStarted && donation.created_at)) {
-    return { date: donation.gift_date };
+    const notDatedYet =
+      isLineBased &&
+      !neverPaid &&
+      !isPosted &&
+      stagedGift?.status !== "posted" &&
+      stagedGift?.gift_date === null;
+
+    return notDatedYet
+      ? { date: donation.gift_date, dateKind: "started" }
+      : { date: donation.gift_date };
   }
 
   return donation.created_at

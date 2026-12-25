@@ -144,13 +144,17 @@ describe("AL-2671 FR-77: a donor's gift that was never paid shows the day it was
     ["refunded", "Refunded"],
     ["voided", "Reversed"],
   ])(
-    "A-5: a paid gift (%s) that nobody has dated yet shows the day it was started (red: the intake day as its date)",
+    "A-5: a paid gift (%s) that nobody has dated yet keeps its stored day and says it was started then, whatever instant the intake has",
     (staged, status) => {
       expect(
-        giftOf({ staged_gift: { status: staged, gift_date: null } }),
+        giftOf({
+          staged_gift: { status: staged, gift_date: null },
+          gift_date: "2027-01-01",
+          created_at: "2026-12-31T23:30:00.000Z",
+        }),
       ).toMatchObject({
         status,
-        date: STARTED,
+        date: "2027-01-01",
         dateKind: "started",
         statementYear: null,
       });
