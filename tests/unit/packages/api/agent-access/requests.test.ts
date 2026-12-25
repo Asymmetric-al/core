@@ -129,6 +129,14 @@ describe("a request to authorize", () => {
     });
   });
 
+  it("takes a state of 1,024 characters", () => {
+    const state = "s".repeat(1024);
+
+    expect(
+      parseAuthorizeRequest(encoded({ ...authorize, state })),
+    ).toMatchObject({ ok: true, asked: { state } });
+  });
+
   it("holds asym to the addresses it is known by", () => {
     const asym = { ...authorize, client_id: "asym" };
 
@@ -181,6 +189,7 @@ describe("a request for tokens", () => {
         challenge: CHALLENGE,
         host: "www.hope.org",
       },
+      shown: { kind: "code", digest: code.digest },
     });
     expect(JSON.stringify(parsed)).not.toContain(code.value);
     expect(JSON.stringify(parsed)).not.toContain(VERIFIER);
@@ -196,6 +205,7 @@ describe("a request for tokens", () => {
         host: "www.hope.org",
         capabilities: [],
       },
+      shown: { kind: "refresh", digest: refresh.digest },
     });
   });
 
@@ -218,6 +228,12 @@ describe("a request for tokens", () => {
     ["no program", exchange, { client_id: undefined }, "invalid_request"],
     ["a wrong program", exchange, { client_id: "abc" }, "invalid_client"],
     ["no redirect", exchange, { redirect_uri: undefined }, "invalid_request"],
+    [
+      "a redirect with a zero byte",
+      exchange,
+      { redirect_uri: "http://127.0.0.1:5000/callback\u0000" },
+      "invalid_request",
+    ],
     ["no verifier", exchange, { code_verifier: undefined }, "invalid_request"],
     ["a short verifier", exchange, { code_verifier: "abc" }, "invalid_request"],
     ["no resource", exchange, { resource: undefined }, "invalid_target"],
@@ -270,6 +286,85 @@ describe("a request for tokens", () => {
       error: "invalid_request",
       shown: { kind: "refresh", digest: refresh.digest },
     });
+  });
+
+  it.each([
+    [
+      "a refresh token without a grant type",
+      encoded({ ...renewal, grant_type: undefined }),
+      "invalid_request",
+      { kind: "refresh", digest: refresh.digest },
+    ],
+    [
+      "a code without a grant type",
+      encoded({ ...exchange, grant_type: undefined }),
+      "invalid_request",
+      { kind: "code", digest: code.digest },
+    ],
+    [
+      "a refresh token with the grant type twice",
+      `${encoded(renewal)}&grant_type=refresh_token`,
+      "invalid_request",
+      { kind: "refresh", digest: refresh.digest },
+    ],
+    [
+      "a refresh token with two grant types",
+      `${encoded(renewal)}&grant_type=authorization_code`,
+      "invalid_request",
+      { kind: "refresh", digest: refresh.digest },
+    ],
+    [
+      "a refresh token with a grant type in capitals",
+      encoded({ ...renewal, grant_type: "Refresh_Token" }),
+      "unsupported_grant_type",
+      { kind: "refresh", digest: refresh.digest },
+    ],
+    [
+      "a refresh token sent as a code",
+      encoded({ ...renewal, grant_type: "authorization_code" }),
+      "invalid_request",
+      { kind: "refresh", digest: refresh.digest },
+    ],
+    [
+      "a code sent as a refresh token",
+      encoded({ ...exchange, grant_type: "refresh_token" }),
+      "invalid_request",
+      { kind: "code", digest: code.digest },
+    ],
+    [
+      "the same refresh token twice",
+      `${encoded(renewal)}&${encoded({ refresh_token: refresh.value })}`,
+      "invalid_request",
+      { kind: "refresh", digest: refresh.digest },
+    ],
+    [
+      "the same code twice",
+      `${encoded(exchange)}&${encoded({ code: code.value })}`,
+      "invalid_request",
+      { kind: "code", digest: code.digest },
+    ],
+  ])("refuses and names %s", async (_name, body, error, shown) => {
+    await expect(parseTokenRequest(post(body))).resolves.toEqual({
+      ok: false,
+      error,
+      shown,
+    });
+  });
+
+  it("goes by the grant type when a code and a refresh token are shown", async () => {
+    const both = { code: code.value, refresh_token: refresh.value };
+
+    await expect(
+      parseTokenRequest(post(encoded({ ...exchange, ...both }))),
+    ).resolves.toMatchObject({ ok: true, shown: { kind: "code" } });
+    await expect(
+      parseTokenRequest(post(encoded({ ...renewal, ...both }))),
+    ).resolves.toMatchObject({ ok: true, shown: { kind: "refresh" } });
+    await expect(
+      parseTokenRequest(
+        post(encoded({ ...exchange, ...both, grant_type: undefined })),
+      ),
+    ).resolves.toMatchObject({ ok: false, shown: null });
   });
 
   it("names no token when two are shown", async () => {
@@ -354,6 +449,46 @@ describe("a request for tokens", () => {
     expect(sent).toBeLessThan(16 * 1024);
   });
 
+  it("takes a body of 8,192 bytes and not one more", async () => {
+    const start = `${encoded(renewal)}&other=`;
+
+    await expect(
+      parseTokenRequest(post(start.padEnd(8192, "x"))),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      parseTokenRequest(post(start.padEnd(8193, "x"))),
+    ).resolves.toEqual({ ok: false, error: "invalid_request", shown: null });
+  });
+
+  it("refuses a body that breaks off", async () => {
+    let pulls = 0;
+
+    const broken = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+
+        if (pulls === 1) {
+          controller.enqueue(new TextEncoder().encode(encoded(renewal)));
+        } else {
+          controller.error(new Error("The connection broke off."));
+        }
+      },
+    });
+
+    await expect(parseTokenRequest(post(broken))).resolves.toEqual({
+      ok: false,
+      error: "invalid_request",
+      shown: null,
+    });
+  });
+
+  it("throws when Core has read the body before", async () => {
+    const request = post(encoded(renewal));
+    await request.text();
+
+    await expect(parseTokenRequest(request)).rejects.toThrow(TypeError);
+  });
+
   it("answers a request without a body", async () => {
     const empty = new Request("https://admin.example/oauth/token", {
       method: "POST",
@@ -423,12 +558,16 @@ describe("a request to end a connection", () => {
     });
   });
 
-  it("is refused when the token comes twice", async () => {
+  it.each([
+    ["the token", `token=${access.value}`],
+    ["a secret", "client_secret=a&client_secret=b"],
+  ])("is refused when %s comes twice", async (_name, more) => {
     const once = encoded({ token: access.value, client_id: CLIENT });
 
-    await expect(
-      parseRevokeRequest(post(`${once}&token=${access.value}`)),
-    ).resolves.toEqual({ ok: false, error: "invalid_request" });
+    await expect(parseRevokeRequest(post(`${once}&${more}`))).resolves.toEqual({
+      ok: false,
+      error: "invalid_request",
+    });
   });
 });
 

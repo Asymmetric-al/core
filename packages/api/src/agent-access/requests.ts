@@ -52,9 +52,10 @@ export interface ShownSecret {
   digest: Buffer;
 }
 
-export type TokenRequest =
+export type TokenRequest = (
   | { ok: true; asked: CodeExchange | Renewal }
-  | (Refused & { shown: ShownSecret | null });
+  | Refused
+) & { shown: ShownSecret | null };
 
 function refused(error: OAuthErrorCode): Refused {
   return { ok: false, error };
@@ -153,21 +154,16 @@ export function parseAuthorizeRequest(
 
 function readShown(fields: Fields): ShownSecret | null {
   const grantType = fields.value("grant_type");
+  const code = secretDigest("code", fields.value("code") ?? "");
+  const refresh = secretDigest("refresh", fields.value("refresh_token") ?? "");
 
-  if (grantType === "authorization_code") {
-    const digest = secretDigest("code", fields.value("code") ?? "");
-
-    return digest && { kind: "code", digest };
+  if (refresh && (!code || grantType === "refresh_token")) {
+    return { kind: "refresh", digest: refresh };
   }
 
-  if (grantType === "refresh_token") {
-    const value = fields.value("refresh_token") ?? "";
-    const digest = secretDigest("refresh", value);
-
-    return digest && { kind: "refresh", digest };
-  }
-
-  return null;
+  return code && (!refresh || grantType === "authorization_code")
+    ? { kind: "code", digest: code }
+    : null;
 }
 
 function readTokenFields(
@@ -191,11 +187,13 @@ function readTokenFields(
     return refused(problem ?? "invalid_request");
   }
 
-  const secret = grantType === "refresh_token" ? "refresh_token" : "code";
+  const kind = grantType === "refresh_token" ? "refresh" : "code";
 
-  if (!shown) {
+  if (shown?.kind !== kind) {
     return refused(
-      fields.value(secret) === null ? "invalid_request" : "invalid_grant",
+      fields.value(kind === "refresh" ? "refresh_token" : "code") === null
+        ? "invalid_request"
+        : "invalid_grant",
     );
   }
 
@@ -220,7 +218,11 @@ function readTokenFields(
   const redirectUri = fields.value("redirect_uri");
   const challenge = s256Challenge(fields.value("code_verifier") ?? "");
 
-  if (redirectUri === null || challenge === null) {
+  if (
+    redirectUri === null ||
+    !redirectFits(clientId, redirectUri) ||
+    challenge === null
+  ) {
     return refused("invalid_request");
   }
 
@@ -249,9 +251,7 @@ export async function parseTokenRequest(
     return { ok: false, error: "invalid_client", shown };
   }
 
-  const read = readTokenFields(fields, shown);
-
-  return read.ok ? read : { ...read, shown };
+  return { ...readTokenFields(fields, shown), shown };
 }
 
 export async function parseRevokeRequest(

@@ -45,12 +45,23 @@ describe("redirect addresses", () => {
     ["a port above 65535", "http://127.0.0.1:65536/callback"],
     ["an answer already in it", "https://claude.ai/callback?code=mine"],
     ["a state already in it", "http://127.0.0.1/callback?state=mine"],
+    ["an issuer already in it", "https://claude.ai/callback?iss=mine"],
+    ["an error already in it", "https://claude.ai/callback?error=mine"],
+    ["an error's text in it", "https://claude.ai/a?error_description=mine"],
+    ["a backslash in the path", String.raw`https://claude.ai/a\b`],
     ["an encoded answer in it", "https://claude.ai/callback?%63ode=mine"],
     ["more than 2,048 characters", `https://claude.ai/${"a".repeat(2048)}`],
     ["nothing", ""],
   ])("cannot be used: %s", (_name, address) => {
     expect(isUsableRedirect(address)).toBe(false);
     expect(redirectMatches([address], address)).toBe(false);
+  });
+
+  it("can have 2,048 characters", () => {
+    const address = "https://claude.ai/".padEnd(2048, "a");
+
+    expect(isUsableRedirect(address)).toBe(true);
+    expect(isUsableRedirect(`${address}a`)).toBe(false);
   });
 
   it("match exactly outside this computer", () => {

@@ -1,15 +1,18 @@
+import { Resolver } from "node:dns/promises";
 import https from "node:https";
 
 import {
-  createNodeProbeLookup,
+  createNodeDnsPort,
   makePinnedLookup,
   resolvePinnedPublicAddress,
 } from "../domains/ports";
 import { parseClientAddress } from "./client-address";
 import { parseClientDocument } from "./client-document";
+import { redirectMatches } from "./redirects";
 
 import type { ClientAddress } from "./client-address";
 import type { AgentClient } from "./client-document";
+import type { AuthorizeRequest } from "./requests";
 import type {
   ProbeHttpsRequestFn,
   ProbeLookupFn,
@@ -28,7 +31,7 @@ export interface ClientFetchPorts {
 
 export type ClientDocumentAnswer =
   | { ok: true; client: AgentClient }
-  | { ok: false; reason: "address" | "unreadable" | "document" };
+  | { ok: false; reason: "address" | "unreadable" | "document" | "redirect" };
 
 function isPlainJson(answer: IncomingMessage): boolean {
   const type = answer.headers["content-type"]?.split(";", 1)[0]?.trim() ?? "";
@@ -101,17 +104,42 @@ async function readBytes(
   });
 }
 
+export async function lookUpClientHost(
+  host: string,
+): Promise<ResolvedAddress[]> {
+  const resolver = new Resolver({ timeout: 1000, tries: 2 });
+  const timer = setTimeout(() => resolver.cancel(), DEADLINE_MS);
+
+  const dns = createNodeDnsPort({
+    resolve4: (name) => resolver.resolve4(name),
+    resolve6: (name) => resolver.resolve6(name),
+    resolveCname: async () => [],
+  });
+
+  try {
+    const { a, aaaa } = await dns.resolveAddress(host);
+
+    return [
+      ...a.map((address) => ({ address, family: 4 as const })),
+      ...aaaa.map((address) => ({ address, family: 6 as const })),
+    ];
+  } finally {
+    clearTimeout(timer);
+    resolver.cancel();
+  }
+}
+
 const PORTS: ClientFetchPorts = {
-  lookup: createNodeProbeLookup(),
+  lookup: lookUpClientHost,
   request: https.request,
 };
 
 export async function readClientDocument(
-  clientId: string,
+  asked: Pick<AuthorizeRequest, "clientId" | "redirectUri">,
   ports = PORTS,
 ): Promise<ClientDocumentAnswer> {
   const deadline = performance.now() + DEADLINE_MS;
-  const address = parseClientAddress(clientId);
+  const address = parseClientAddress(asked.clientId);
 
   if (!address) {
     return { ok: false, reason: "address" };
@@ -136,7 +164,13 @@ export async function readClientDocument(
     return { ok: false, reason: "unreadable" };
   }
 
-  const client = parseClientDocument(clientId, bytes);
+  const client = parseClientDocument(asked.clientId, bytes);
 
-  return client ? { ok: true, client } : { ok: false, reason: "document" };
+  if (!client) {
+    return { ok: false, reason: "document" };
+  }
+
+  return redirectMatches(client.redirectUris, asked.redirectUri)
+    ? { ok: true, client }
+    : { ok: false, reason: "redirect" };
 }

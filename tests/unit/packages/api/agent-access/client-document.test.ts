@@ -102,6 +102,10 @@ describe("a program's document", () => {
     ["an empty name", { client_name: "" }],
     ["a name of spaces", { client_name: "   " }],
     ["a name nobody sees", { client_name: "\u200B" }],
+    ["an unseen Hangul letter as name", { client_name: "\u3164" }],
+    ["an unseen first consonant as name", { client_name: "\u115F" }],
+    ["an unseen vowel as name", { client_name: "\u1160" }],
+    ["an unseen narrow letter as name", { client_name: "\uFFA0" }],
     ["a name of 121 characters", { client_name: "a".repeat(121) }],
     ["a line end in the name", { client_name: "Claude\nCode" }],
     ["a direction sign in the name", { client_name: "Claude\u202Eedoc" }],
@@ -118,6 +122,13 @@ describe("a program's document", () => {
     [
       "a secret as method",
       { token_endpoint_auth_method: "client_secret_post" },
+    ],
+    [
+      "a secret as method beside a list with none",
+      {
+        token_endpoint_auth_method: "client_secret_post",
+        token_endpoint_auth_methods_supported: ["none"],
+      },
     ],
     [
       "a list without none",
@@ -159,6 +170,32 @@ describe("a program's document", () => {
         response_types: undefined,
       }),
     ).not.toBeNull();
+  });
+
+  it("is refused when a byte in the name isn't text", () => {
+    const [before, after] = JSON.stringify(document).split("Claude Code");
+
+    function named(middle: Buffer) {
+      return parseClientDocument(
+        CLIENT,
+        Buffer.concat([
+          Buffer.from(`${before}Claude`),
+          middle,
+          Buffer.from(`${after}`),
+        ]),
+      );
+    }
+
+    expect(named(Buffer.from([0x21]))?.name).toBe("Claude!");
+    expect(named(Buffer.from([0xff]))).toBeNull();
+  });
+
+  it.each([
+    ["Persian", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"],
+    ["Hindi", "\u0915\u094D\u200D\u0937"],
+    ["an emoji", "Agent \u2764\uFE0F"],
+  ])("keeps the joining signs of a name: %s", (_name, name) => {
+    expect(parse({ client_name: name })?.name).toBe(name);
   });
 
   it("counts characters, not halves", () => {

@@ -15,9 +15,9 @@ export function readFields(text: string): Fields | null {
 
   return {
     value(name) {
-      const values = all.getAll(name);
+      const [value, ...others] = new Set(all.getAll(name));
 
-      return values.length === 1 ? values[0] || null : null;
+      return others.length === 0 ? value || null : null;
     },
     repeated: new Set(names).size !== names.length,
   };
@@ -26,17 +26,22 @@ export function readFields(text: string): Fields | null {
 async function readAtMost(
   body: ReadableStream<Uint8Array>,
 ): Promise<string | null> {
+  const parts = body.values();
   const chunks: Uint8Array[] = [];
   let size = 0;
 
-  for await (const chunk of body) {
-    size += chunk.byteLength;
+  try {
+    for await (const chunk of parts) {
+      size += chunk.byteLength;
 
-    if (size > MAX_BYTES) {
-      return null;
+      if (size > MAX_BYTES) {
+        return null;
+      }
+
+      chunks.push(chunk);
     }
-
-    chunks.push(chunk);
+  } catch {
+    return null;
   }
 
   return Buffer.concat(chunks).toString("utf-8");

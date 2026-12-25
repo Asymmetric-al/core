@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { Resolver } from "node:dns/promises";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import https from "node:https";
 import { tmpdir } from "node:os";
@@ -17,7 +18,10 @@ import {
 } from "vitest";
 import { z } from "zod";
 
-import { readClientDocument } from "../../../../../packages/api/src/agent-access/client-fetch";
+import {
+  lookUpClientHost,
+  readClientDocument,
+} from "../../../../../packages/api/src/agent-access/client-fetch";
 import type {
   ProbeHttpsRequestFn,
   ProbeLookupFn,
@@ -34,12 +38,14 @@ const portSchema = z.object({ port: z.number() });
 const HOST = "agent.example.org";
 const OTHER = "other.example.org";
 const CLIENT = `https://${HOST}/oauth/client.json?v=1`;
+const REDIRECT = "https://agent.example.org/callback";
+const ASKED = { clientId: CLIENT, redirectUri: REDIRECT };
 const PUBLIC: ResolvedAddress = { address: "93.184.216.34", family: 4 };
 
 const document = {
   client_id: CLIENT,
   client_name: "Agent",
-  redirect_uris: ["https://agent.example.org/callback"],
+  redirect_uris: [REDIRECT],
 };
 
 type Answer = (request: IncomingMessage, response: ServerResponse) => void;
@@ -154,10 +160,13 @@ function through(target: Local, name = HOST) {
 const publicLookup: ProbeLookupFn = async () => [PUBLIC];
 
 async function read(clientId = CLIENT, lookup = publicLookup) {
-  return await readClientDocument(clientId, {
-    lookup,
-    request: through(local).request,
-  });
+  return await readClientDocument(
+    { ...ASKED, clientId },
+    {
+      lookup,
+      request: through(local).request,
+    },
+  );
 }
 
 beforeAll(async () => {
@@ -167,6 +176,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   allowUnitLoopback(`https://127.0.0.1:${local.port}`);
   allowUnitLoopback(`https://127.0.0.1:${wrongName.port}`);
   answer = json(document);
@@ -192,19 +202,19 @@ afterAll(async () => {
 });
 
 describe("reading a program's document", () => {
-  it("asks the checked address, under the right name, with nothing of ours", async () => {
+  it("asks the checked address, under the right name, and sends only these headers", async () => {
     const { request, seen } = through(local);
     const lookup = vi.fn<ProbeLookupFn>(publicLookup);
 
     await expect(
-      readClientDocument(CLIENT, { lookup, request }),
+      readClientDocument(ASKED, { lookup, request }),
     ).resolves.toEqual({
       ok: true,
       client: {
         clientId: CLIENT,
         host: HOST,
         name: "Agent",
-        redirectUris: ["https://agent.example.org/callback"],
+        redirectUris: [REDIRECT],
       },
     });
     expect(lookup.mock.calls).toEqual([[HOST]]);
@@ -249,7 +259,7 @@ describe("reading a program's document", () => {
 
     for (const found of [[inside], [PUBLIC, inside], [inside, PUBLIC]]) {
       await expect(
-        readClientDocument(CLIENT, { lookup: async () => found, request }),
+        readClientDocument(ASKED, { lookup: async () => found, request }),
       ).resolves.toEqual({ ok: false, reason: "unreadable" });
     }
 
@@ -266,7 +276,7 @@ describe("reading a program's document", () => {
     const { request, seen } = through(local);
 
     await expect(
-      readClientDocument(CLIENT, { lookup, request }),
+      readClientDocument(ASKED, { lookup, request }),
     ).resolves.toMatchObject({ ok: true });
     expect(lookup).toHaveBeenCalledOnce();
     assert.exists(seen[0]);
@@ -294,7 +304,7 @@ describe("reading a program's document", () => {
     const { request } = through(wrongName, OTHER);
 
     await expect(
-      readClientDocument(CLIENT, { lookup: publicLookup, request }),
+      readClientDocument(ASKED, { lookup: publicLookup, request }),
     ).resolves.toEqual({ ok: false, reason: "unreadable" });
     expect(wrongName.connections).toBe(1);
     expect(wrongName.requests).toHaveLength(0);
@@ -537,5 +547,121 @@ describe("reading a program's document", () => {
       }),
     ).resolves.toEqual({ ok: false, reason: "unreadable" });
     expect(local.connections).toBe(0);
+  });
+
+  it("answers only a program that lists the asked redirect", async () => {
+    const { request } = through(local);
+
+    await expect(
+      readClientDocument(
+        { clientId: CLIENT, redirectUri: "https://evil.example/callback" },
+        { lookup: publicLookup, request },
+      ),
+    ).resolves.toEqual({ ok: false, reason: "redirect" });
+  });
+
+  it.each([
+    ["a redirect", 302, "application/json", false],
+    ["another type", 200, "text/html", false],
+    ["a document that never ends", 200, "application/json", true],
+  ])("closes the connection after %s", async (_name, status, type, waits) => {
+    let closed = false;
+    const started = performance.now();
+
+    answer = (_request, response) => {
+      response.on("close", () => {
+        closed = true;
+      });
+      response.writeHead(status, { "content-type": type });
+      response.write("{");
+    };
+
+    await expect(read()).resolves.toEqual({
+      ok: false,
+      reason: "unreadable",
+    });
+    expect(performance.now() - started > 2900).toBe(waits);
+    await vi.waitFor(() => expect(closed).toBe(true));
+  });
+});
+
+function noRecord(code: string) {
+  return Object.assign(new Error(code), { code });
+}
+
+describe("looking up a program's name", () => {
+  it("asks for both families and puts IPv4 first", async () => {
+    vi.spyOn(Resolver.prototype, "resolve4").mockResolvedValue(["192.0.2.1"]);
+    vi.spyOn(Resolver.prototype, "resolve6").mockResolvedValue(["2001:db8::1"]);
+
+    await expect(lookUpClientHost(HOST)).resolves.toEqual([
+      { address: "192.0.2.1", family: 4 },
+      { address: "2001:db8::1", family: 6 },
+    ]);
+  });
+
+  it.each(["ENODATA", "ENOTFOUND"])(
+    "takes %s of one family as no address there",
+    async (code) => {
+      const four = vi.spyOn(Resolver.prototype, "resolve4");
+      const six = vi.spyOn(Resolver.prototype, "resolve6");
+
+      four.mockResolvedValue(["192.0.2.1"]);
+      six.mockRejectedValue(noRecord(code));
+      await expect(lookUpClientHost(HOST)).resolves.toEqual([
+        { address: "192.0.2.1", family: 4 },
+      ]);
+
+      four.mockRejectedValue(noRecord(code));
+      six.mockResolvedValue(["2001:db8::1"]);
+      await expect(lookUpClientHost(HOST)).resolves.toEqual([
+        { address: "2001:db8::1", family: 6 },
+      ]);
+    },
+  );
+
+  it("fails when one family fails, and stops asking for the other", async () => {
+    vi.spyOn(Resolver.prototype, "resolve4").mockReturnValue(
+      new Promise(() => {}),
+    );
+    vi.spyOn(Resolver.prototype, "resolve6").mockRejectedValue(
+      noRecord("ESERVFAIL"),
+    );
+
+    const cancel = vi.spyOn(Resolver.prototype, "cancel");
+
+    await expect(lookUpClientHost(HOST)).rejects.toThrow("ESERVFAIL");
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("is cancelled after 3 seconds, each lookup on its own", async () => {
+    const asked: Resolver[] = [];
+    const cancelled: Resolver[] = [];
+
+    function never(this: Resolver) {
+      asked.push(this);
+
+      return new Promise<string[]>(() => {});
+    }
+
+    vi.spyOn(Resolver.prototype, "resolve4").mockImplementation(never);
+    vi.spyOn(Resolver.prototype, "resolve6").mockImplementation(never);
+    vi.spyOn(Resolver.prototype, "cancel").mockImplementation(function cancel(
+      this: Resolver,
+    ) {
+      cancelled.push(this);
+    });
+
+    const started = performance.now();
+
+    await expect(
+      Promise.all([readClientDocument(ASKED), readClientDocument(ASKED)]),
+    ).resolves.toEqual([
+      { ok: false, reason: "unreadable" },
+      { ok: false, reason: "unreadable" },
+    ]);
+    expect(performance.now() - started).toBeLessThan(4500);
+    await vi.waitFor(() => expect(new Set(cancelled).size).toBe(2));
+    expect(new Set(cancelled)).toEqual(new Set(asked));
   });
 });

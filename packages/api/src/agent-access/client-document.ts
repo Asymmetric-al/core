@@ -9,7 +9,7 @@ const documentSchema = z.object({
     .string()
     .trim()
     .regex(/^.{1,120}$/su)
-    .regex(/[\p{L}\p{N}]/u)
+    .regex(/(?!\p{Default_Ignorable_Code_Point})[\p{L}\p{N}]/u)
     .regex(/^[^\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]*$/u),
   redirect_uris: z.array(z.string()),
   grant_types: z.array(z.string()).default(["authorization_code"]),
@@ -56,7 +56,9 @@ export function parseClientDocument(
 
   if (
     !methods.includes("none") ||
-    methods.some((method) => method.startsWith("client_secret")) ||
+    [...methods, data.token_endpoint_auth_method].some((method) =>
+      method.startsWith("client_secret"),
+    ) ||
     !data.grant_types.includes("authorization_code") ||
     !data.response_types.includes("code") ||
     redirectUris.length === 0
