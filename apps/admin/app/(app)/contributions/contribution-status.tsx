@@ -158,7 +158,7 @@ export function ContributionReceiptStatus({
   const Icon = presentation.icon;
 
   return (
-    <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-foreground">
+    <span className="inline-flex items-center gap-1.5 text-sm text-foreground">
       <Icon
         aria-hidden="true"
         className={cn("size-3.5 shrink-0", presentation.className)}

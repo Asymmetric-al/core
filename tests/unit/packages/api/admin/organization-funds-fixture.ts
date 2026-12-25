@@ -700,7 +700,7 @@ export function strictReadFetch(
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const table = z.string().parse(pathname.split("/").at(-1));
 
-    if (table === "staff_contribution_list" && tables.donations) {
+    if (table === "staff_gift_list" && tables.donations) {
       const params = z
         .record(z.string(), z.json())
         .parse(await new Request(input, init).json());

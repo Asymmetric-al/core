@@ -139,6 +139,7 @@ const documentSchema = z.strictObject({
     .strictObject({
       donation_ids: z.array(z.string()),
       gifts_without_donation: z.number(),
+      posted_gift_ids: z.array(z.string()),
     })
     .nullable(),
 });
