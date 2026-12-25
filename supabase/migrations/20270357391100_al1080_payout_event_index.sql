@@ -1,6 +1,6 @@
 -- AL-1080: find the payout events of one provider account since a moment, without
 -- reading every stored event of the account. public.settlement_due_work and
--- private.settlement_payouts_to_read (20270357391000) look for them on every turn.
+-- private.settlement_payouts_to_read (20270357364370) look for them on every turn.
 -- Only payout events are indexed, so other events cost no index write. Built without
 -- blocking event writes; the drop first clears an invalid index that an interrupted
 -- build left, so a fresh dispatch builds it again (docs/ops/release-job.md, step

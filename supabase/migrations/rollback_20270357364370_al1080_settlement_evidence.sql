@@ -1,4 +1,4 @@
--- Rollback of 20270357391000_al1080_settlement_evidence.sql. Operator use only; the
+-- Rollback of 20270357364370_al1080_settlement_evidence.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that calls these functions is rolled back. It
 -- refuses while any payout or balance movement is kept. The checkpoints alone are not

@@ -60,7 +60,7 @@
 -- its first statement with SQLSTATE 42P07 (duplicate_table) and changes nothing.
 -- Whether the file has committed:
 -- SELECT to_regclass('private.settlement_components') IS NOT NULL;
--- Down: rollback_20270357391000_al1080_settlement_evidence.sql, which refuses while
+-- Down: rollback_20270357364370_al1080_settlement_evidence.sql, which refuses while
 -- any evidence is kept.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
