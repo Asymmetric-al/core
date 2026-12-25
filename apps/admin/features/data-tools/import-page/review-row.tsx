@@ -27,7 +27,14 @@ function EarlierDecision({ yours }: { yours: boolean }) {
   const message = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    message.current?.focus();
+    const at = document.activeElement;
+
+    if (
+      at === document.body ||
+      message.current?.closest("li")?.contains(at) === true
+    ) {
+      message.current?.focus();
+    }
   }, []);
 
   return (
@@ -49,11 +56,13 @@ function EarlierDecision({ yours }: { yours: boolean }) {
 function DecideRow({
   row,
   contested,
+  search,
   current,
   decisions,
 }: {
   row: ReviewRow;
   contested: boolean;
+  search: string;
   current: boolean;
   decisions: Decisions;
 }) {
@@ -99,7 +108,7 @@ function DecideRow({
               aria-disabled={idle ? undefined : true}
               onClick={() => {
                 if (idle) {
-                  decisions.decideRow(row, offered);
+                  decisions.decideRow(row, offered, search);
                 }
               }}
             >
@@ -136,12 +145,14 @@ export function ReviewRowDetail({
   row,
   hidden,
   collision,
+  search,
   current,
   decisions,
 }: {
   row: ReviewRow;
   hidden: boolean;
   collision: { readonly yours: boolean } | undefined;
+  search: string;
   current: boolean;
   decisions: Decisions;
 }) {
@@ -193,6 +204,7 @@ export function ReviewRowDetail({
       <DecideRow
         row={row}
         contested={collision !== undefined}
+        search={search}
         current={current}
         decisions={decisions}
       />

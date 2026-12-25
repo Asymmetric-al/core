@@ -18,14 +18,21 @@ import { useImportChange } from "./use-import-change";
 
 import { runDetached } from "@/lib/detached";
 
+interface Place {
+  readonly group: RowGroup;
+  readonly row?: number;
+  readonly control?: Element;
+}
+
 interface Move {
   readonly turn: number;
-  readonly from: number;
+  readonly from?: Place;
 }
 
 interface Contested {
   readonly row: ReviewRow;
   readonly yours: boolean;
+  readonly search: string;
 }
 
 interface Last {
@@ -41,7 +48,7 @@ export interface Question {
   readonly seenRevision: number;
 }
 
-const FIRST_MOVE: Move = { turn: 0, from: 0 };
+const FIRST_MOVE: Move = { turn: 0 };
 
 const NONE: ReadonlyMap<number, Contested> = new Map();
 
@@ -78,7 +85,7 @@ export function useDecisions({
     announce(words);
   };
 
-  const goOn = (from: number) => {
+  const goOn = (from: Place) => {
     setMove(({ turn }) => ({ turn: turn + 1, from }));
   };
 
@@ -106,7 +113,11 @@ export function useDecisions({
     });
   };
 
-  const decideRow = (row: ReviewRow, { choice, label }: Offered) => {
+  const decideRow = (
+    row: ReviewRow,
+    { choice, label }: Offered,
+    search: string,
+  ) => {
     if (change.isPending) {
       return;
     }
@@ -128,7 +139,7 @@ export function useDecisions({
 
           await takeOut((each) => each.row === row.row);
           settle(row.row);
-          goOn(row.row);
+          goOn({ group: row.group, row: row.row });
           say(rowDecided(row.row, label));
           runDetached(countAgain());
 
@@ -145,6 +156,7 @@ export function useDecisions({
               rows: new Map(at === shownNow ? rows : NONE).set(row.row, {
                 row: { ...row, decision },
                 yours,
+                search,
               }),
             }));
           }
@@ -155,20 +167,20 @@ export function useDecisions({
     });
   };
 
-  const keepTheirs = async ({ row }: ReviewRow) => {
+  const keepTheirs = async ({ row, group }: ReviewRow) => {
     change.reset();
     await takeOut((each) => each.row === row);
     settle(row);
-    goOn(row);
+    goOn({ group, row });
     await refresh();
   };
 
-  const countThenGoOn = async () => {
+  const countThenGoOn = async (control: Element) => {
     await countAgain();
-    goOn(0);
+    goOn({ group: "needs_decision", control });
   };
 
-  const decideReason = (question: Question) => {
+  const decideReason = (question: Question, control: Element) => {
     if (change.isPending) {
       return;
     }
@@ -194,7 +206,7 @@ export function useDecisions({
         const said = reasonDecided(saved);
         setLast({ group: "needs_decision", said });
         say(said);
-        runDetached(countThenGoOn());
+        runDetached(countThenGoOn(control));
 
         return saved;
       },

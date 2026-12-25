@@ -297,6 +297,38 @@ describe("#2561 more rows", () => {
   });
 });
 
+const searchField = () => screen.getByRole("textbox", { name: SEARCH });
+
+const searchFor = async (value: string) => {
+  fireEvent.change(searchField(), { target: { value } });
+  await pass(1000);
+  await pass();
+};
+
+const chooseReason = async (reason: "email_in_use" | "shared_mailbox") => {
+  fireEvent.click(screen.getByRole("combobox", { name: "Reason" }));
+  await pass();
+
+  const option = screen.getByRole("option", {
+    name: REASON_WORDS[reason].happened,
+  });
+
+  fireEvent.mouseMove(option);
+  await pass();
+  fireEvent.pointerDown(option);
+  fireEvent.click(option);
+  await pass(1000);
+};
+
+const leaveOutSharedMailbox = async () => {
+  await press(button("Leave out: 3 rows"));
+  await press(
+    within(screen.getByRole("alertdialog")).getByRole("button", {
+      name: "Leave out",
+    }),
+  );
+};
+
 describe("#2561 a contested row", () => {
   const collide = async (address = DECIDE, yours = false) => {
     waiting(server, waitingRow(5), waitingRow(9));
@@ -372,20 +404,49 @@ describe("#2561 a contested row", () => {
     );
     await press(choiceIn(5, "Add as a new person"));
     expect(screen.getByText(THEIRS)).toBeDefined();
-    fireEvent.click(screen.getByRole("combobox", { name: "Reason" }));
-    await pass();
-
-    const option = screen.getByRole("option", {
-      name: REASON_WORDS.shared_mailbox.happened,
-    });
-
-    fireEvent.mouseMove(option);
-    await pass();
-    fireEvent.pointerDown(option);
-    fireEvent.click(option);
-    await pass(1000);
+    await chooseReason("shared_mailbox");
     expect(server.addresses.at(-1)).toContain("shared_mailbox");
     expect(screen.queryByText(THEIRS)).toBeNull();
+  });
+
+  it("stays under the search it was met under, and follows another one", async () => {
+    waiting(server, waitingRow(5), waitingRow(9));
+    await openReview(server, DECIDE);
+    await searchFor("row5");
+    server.on("POST decisions", () => collision());
+    server.on("GET rows", ({ search }) =>
+      answer(
+        pageOf(search === "row5" ? [] : [waitingRow(9)], { reasons: REASONS }),
+      ),
+    );
+    await press(choiceIn(5, "Add as a new person"));
+    await pass(3000);
+
+    expect(within(rowNamed(5)).getByText(THEIRS)).toBeDefined();
+    expect(choiceIn(5, "Keep this decision")).toBeDefined();
+    expect(choiceIn(5, "Add as a new person")).toBeDefined();
+
+    await searchFor("row9");
+    expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
+
+    searchField().focus();
+    await searchFor("");
+    expect(within(rowNamed(5)).getByText(THEIRS)).toBeDefined();
+    expect(document.activeElement).toBe(searchField());
+  });
+
+  it("leaves the focus with a person who has gone on to the search", async () => {
+    waiting(server, waitingRow(5), waitingRow(9));
+    await openReview(server, DECIDE);
+    const late = Promise.withResolvers<Response>();
+    server.on("POST decisions", async () => await late.promise);
+    await press(choiceIn(5, "Add as a new person"));
+    searchField().focus();
+    late.resolve(collision());
+    await pass(1000);
+
+    expect(within(rowNamed(5)).getByText(THEIRS)).toBeDefined();
+    expect(document.activeElement).toBe(searchField());
   });
 
   it("takes the focus again at a second collision", async () => {
@@ -400,6 +461,117 @@ describe("#2561 a contested row", () => {
       screen.getByText(THEIRS).closest("[tabindex]"),
     );
   });
+});
+
+describe("#2561 the focus after a decision", () => {
+  const lateDecision = async () => {
+    const late = Promise.withResolvers<Response>();
+    waiting(server, waitingRow(5), waitingRow(9));
+    await openReview(server, DECIDE);
+    server.on("POST decisions", async () => await late.promise);
+
+    return late;
+  };
+
+  const lateReload = async () => {
+    const late = Promise.withResolvers<undefined>();
+    server.shows(importWith({ needs_decision: 2, new: 2 }));
+    server.on("GET rows", () =>
+      answer(pageOf([waitingRow(5), waitingRow(9)], { reasons: REASONS })),
+    );
+    await openReview(server, DECIDE);
+    server.on("POST decisions", () => answer(decided({ decided: 3 })));
+    server.on("GET rows", async ({ query }) => {
+      await late.promise;
+
+      return answer(
+        pageOf(query.group === "new" ? [plainRow(2, "new")] : [waitingRow(5)], {
+          reasons: REASONS,
+        }),
+      );
+    });
+
+    return late;
+  };
+
+  it("goes on when a row was decided and the person stayed", async () => {
+    const late = await lateDecision();
+    await press(choiceIn(5, "Leave out"));
+    late.resolve(answer(decided()));
+    await pass(1000);
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Row 9" }),
+    );
+  });
+
+  it("stays in the search while a row is being decided", async () => {
+    const late = await lateDecision();
+    await press(choiceIn(5, "Leave out"));
+    searchField().focus();
+    late.resolve(answer(decided()));
+    await pass(1000);
+
+    expect(document.activeElement).toBe(searchField());
+    expect(server.messages).toContain("Row 5 decided: Leave out.");
+  });
+
+  it("stays in another row while a row is being decided", async () => {
+    const late = await lateDecision();
+    await press(choiceIn(5, "Leave out"));
+    choiceIn(9, "Leave out").focus();
+    late.resolve(answer(decided()));
+    await pass(1000);
+
+    expect(document.activeElement).toBe(choiceIn(9, "Leave out"));
+  });
+
+  it("goes on when a reason was decided and the person stayed", async () => {
+    const late = await lateReload();
+    await leaveOutSharedMailbox();
+    expect(document.activeElement).toBe(button("Leave out: 3 rows"));
+    late.resolve(undefined);
+    await pass(1000);
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Row 5" }),
+    );
+  });
+
+  it("stays in the search while the rows of a reason are read again", async () => {
+    const late = await lateReload();
+    await leaveOutSharedMailbox();
+    searchField().focus();
+    late.resolve(undefined);
+    await pass(1000);
+
+    expect(document.activeElement).toBe(searchField());
+    expect(server.messages).toContain("3 rows decided.");
+  });
+
+  it.each(["row", "reason"])(
+    "stays in a group opened after a %s was decided",
+    async (kind) => {
+      const late = await lateReload();
+      const post = Promise.withResolvers<Response>();
+
+      if (kind === "row") {
+        server.on("POST decisions", async () => await post.promise);
+        await press(choiceIn(5, "Leave out"));
+      } else {
+        await leaveOutSharedMailbox();
+      }
+
+      await press(link(/^New/));
+      searchField().focus();
+      post.resolve(answer(decided()));
+      late.resolve(undefined);
+      await pass(1000);
+
+      expect(rowNamed(2)).toBeDefined();
+      expect(document.activeElement).toBe(searchField());
+    },
+  );
 });
 
 describe("#2561 values hidden in another tab", () => {
@@ -441,6 +613,67 @@ describe("#2561 values hidden in another tab", () => {
       "value",
       "",
     );
+  });
+});
+
+describe("#2561 the page's own refresh after values were hidden elsewhere", () => {
+  const hiddenRow = (row: number) => waitingRow(row, { cells: null });
+
+  const hiddenPage = (...rows: Row[]) =>
+    answer(pageOf(rows, { hidden: true, reasons: REASONS }));
+
+  const hideWhileOpen = async () => {
+    server.shows(importWith({ needs_decision: 2 }));
+    server.on("GET rows", () =>
+      answer(pageOf([waitingRow(5), waitingRow(9)], { reasons: REASONS })),
+    );
+    await openReview(server, DECIDE);
+    server.shows(importWith({ needs_decision: 2 }, { hidden: true }));
+    server.on("GET rows", () => hiddenPage(hiddenRow(5), hiddenRow(9)));
+    await readAgain();
+    expect(rowNamed(5).textContent).toContain("Values hidden");
+  };
+
+  const readsWithoutRowFive = () => {
+    server.on("GET rows", () => hiddenPage(hiddenRow(9), hiddenRow(12)));
+
+    return answer(decided());
+  };
+
+  it("reads the rows again after a decision", async () => {
+    await hideWhileOpen();
+    const known = server.askedFor("GET rows").length;
+    server.on("POST decisions", readsWithoutRowFive);
+    await press(choiceIn(5, "Leave out"));
+    await pass(1000);
+
+    expect(server.askedFor("GET rows").length).toBeGreaterThan(known);
+    expect(rowNamed(12)).toBeDefined();
+  });
+
+  it("drops the first answer of a filter that was asked for before the decision", async () => {
+    await hideWhileOpen();
+    const post = Promise.withResolvers<undefined>();
+    const old = Promise.withResolvers<Response>();
+    server.on("POST decisions", async () => {
+      await post.promise;
+
+      return readsWithoutRowFive();
+    });
+    await press(choiceIn(5, "Leave out"));
+    server.on("GET rows", async ({ query }) =>
+      query.reason === undefined
+        ? hiddenPage(hiddenRow(5), hiddenRow(9))
+        : await old.promise,
+    );
+    await chooseReason("email_in_use");
+    post.resolve(undefined);
+    await pass(1000);
+    old.resolve(hiddenPage(hiddenRow(5), hiddenRow(9)));
+    await pass(1000);
+
+    expect(screen.queryByRole("heading", { name: "Row 5" })).toBeNull();
+    expect(rowNamed(12)).toBeDefined();
   });
 });
 

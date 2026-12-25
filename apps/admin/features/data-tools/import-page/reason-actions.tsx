@@ -43,6 +43,7 @@ export function ReasonActions({
     readonly choice: ReasonChoice;
     readonly planRevision: number;
     readonly seenRevision: number;
+    readonly control: Element;
   }>();
 
   const idle = current && !decisions.busy;
@@ -83,13 +84,15 @@ export function ReasonActions({
                     variant="outline"
                     size="multiline"
                     aria-disabled={idle ? undefined : true}
-                    onClick={() => {
+                    onClick={({ currentTarget }) => {
                       if (idle) {
+                        currentTarget.focus();
                         setAsked({
                           reason,
                           choice,
                           planRevision: decisions.planRevision,
                           seenRevision,
+                          control: currentTarget,
                         });
                         setOpen(true);
                       }
@@ -119,12 +122,15 @@ export function ReasonActions({
               <AlertDialogCancel>{REVIEW_WORDS.back}</AlertDialogCancel>
               <AlertDialogAction
                 onClick={() => {
-                  decisions.decideReason({
-                    reason: asked.reason.code,
-                    choice: asked.choice.choice,
-                    planRevision: asked.planRevision,
-                    seenRevision: asked.seenRevision,
-                  });
+                  decisions.decideReason(
+                    {
+                      reason: asked.reason.code,
+                      choice: asked.choice.choice,
+                      planRevision: asked.planRevision,
+                      seenRevision: asked.seenRevision,
+                    },
+                    asked.control,
+                  );
                 }}
               >
                 {asked.choice.label}

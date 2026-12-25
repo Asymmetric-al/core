@@ -161,15 +161,15 @@ function withContested(
   rows: readonly ReviewRow[],
   contested: Decisions["contested"],
   group: RowGroup,
-  { reason, search }: Pick<RowsWanted, "reason" | "search">,
+  { reason, search }: { reason: string | null; search: string },
 ) {
   const found = new Set(rows.map(({ row }) => row));
 
-  const shown = [...contested.values()].flatMap(({ row }) =>
+  const shown = [...contested.values()].flatMap(({ row, search: metUnder }) =>
     row.group === group &&
     (found.has(row.row) ||
-      (search === undefined &&
-        (reason === undefined || row.reason?.code === reason)))
+      ((search === "" || search === metUnder) &&
+        (reason === null || row.reason?.code === reason)))
       ? [row]
       : [],
   );
@@ -188,6 +188,18 @@ const rowOf = (element: Element) => {
 
   return row === undefined ? null : Number(row);
 };
+
+function hasGoneOn({ row, control }: NonNullable<Decisions["move"]["from"]>) {
+  const at = document.activeElement;
+
+  return !(
+    at === null ||
+    at === document.body ||
+    at === control ||
+    at.closest('[role="alertdialog"][data-closed]') !== null ||
+    (row !== undefined && rowOf(at) === row)
+  );
+}
 
 export function GroupRows({
   view,
@@ -262,7 +274,7 @@ export function GroupRows({
         pages.data?.pages.flatMap((page) => page.rows) ?? [],
         decisions.contested,
         group,
-        filter,
+        { reason, search },
       );
 
   const settled =
@@ -291,8 +303,18 @@ export function GroupRows({
     const lost =
       document.activeElement === document.body ? focused.current : null;
 
-    const from = moved.current === move.turn ? lost : move.from;
+    const decided =
+      moved.current !== move.turn && move.from?.group === group
+        ? move.from
+        : undefined;
+
     moved.current = move.turn;
+
+    if (decided !== undefined && hasGoneOn(decided)) {
+      return;
+    }
+
+    const from = decided === undefined ? lost : (decided.row ?? 0);
 
     if (from === null) {
       return;
@@ -413,6 +435,7 @@ export function GroupRows({
             row={row}
             hidden={hidden}
             collision={collisionOf(row)}
+            search={search}
             current={!pages.isPlaceholderData}
             decisions={decisions}
           />
