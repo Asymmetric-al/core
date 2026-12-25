@@ -148,8 +148,7 @@ function recordingClient(selects: Map<string, string[]>) {
   const tables = new Map([
     ["missionary_own_workspace_record", "missionaries"],
     ["missionary_workspace_record", "missionaries"],
-    ["missionary_own_partners", "donors"],
-    ["missionary_posted_gift_history", "posted_gift_effective_lines"],
+    ["missionary_recent_gifts", "posted_gift_effective_lines"],
     ["posted_gift_effective_lines_for_tenant", "posted_gift_effective_lines"],
     ["missionary_own_legacy_gifts", "donations"],
   ]);

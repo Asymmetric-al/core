@@ -65,6 +65,13 @@ const rawFieldPolicyRowSchema = z.object({
   exportable: z.boolean(),
 });
 
+export class FieldPolicyReadError extends Error {
+  constructor(cause: Error) {
+    super("Unable to load field policies", { cause });
+    this.name = "FieldPolicyReadError";
+  }
+}
+
 /** Returns a static ceiling, never actor authority. RLS remains a separate backup. */
 export async function loadFieldPolicies({
   sessionClient,
@@ -95,7 +102,7 @@ export async function loadFieldPolicies({
     .is("tenant_id", null);
 
   if (error) {
-    throw new Error("Unable to load field policies", { cause: error });
+    throw new FieldPolicyReadError(error);
   }
 
   const duplicates = new Set<string>();

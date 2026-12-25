@@ -145,7 +145,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const inA = await workspace("X", "TA");
       expect(inA).toEqual({
         worker: id.wXA,
-        partners: [id.dXA, id.dAnon].sort(),
+        partners: [id.dXA],
         gifts: [id.gXA],
         updates: [id.postXA],
         dashboardTasks: [id.tXA],

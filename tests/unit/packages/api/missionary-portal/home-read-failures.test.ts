@@ -13,8 +13,28 @@ import {
 } from "../../../../../packages/api/src/shared/http-errors";
 
 const GIFT = "00000000-0000-4000-8000-000000000001";
+const DONOR = "00000000-0000-4000-8000-000000000004";
 const UPDATE = "00000000-0000-4000-8000-000000000002";
 const TASK = "00000000-0000-4000-8000-000000000003";
+
+const ADA = {
+  displayName: "Ada",
+  email: "ada@example.test",
+  avatarUrl: "https://cdn.example.test/ada.png",
+};
+
+const LEGACY_GIFT = {
+  id: GIFT,
+  donor_id: DONOR,
+  amount: 4200,
+  refund_amount: 0,
+  currency: "usd",
+  status: "completed",
+  donation_type: "one_time",
+  is_recurring: false,
+  gift_date: "2026-03-01",
+  created_at: "2026-03-01T10:00:00+00:00",
+};
 
 const SUPPORT = {
   ...NO_MONTHLY_SUPPORT,
@@ -30,22 +50,12 @@ const READS = new Map<string, () => Response>([
     () => Response.json({ id: "worker", phone: "555 0100", location: "Peru" }),
   ],
   ["missionary_monthly_support", () => Response.json(SUPPORT)],
+  ["missionary_own_legacy_gifts", () => Response.json([LEGACY_GIFT])],
   [
-    "missionary_own_legacy_gifts",
+    "missionary_named_partners",
     () =>
       Response.json([
-        {
-          id: GIFT,
-          donor_id: null,
-          amount: 4200,
-          refund_amount: 0,
-          currency: "usd",
-          status: "completed",
-          donation_type: "one_time",
-          is_recurring: false,
-          gift_date: "2026-03-01",
-          created_at: "2026-03-01T10:00:00+00:00",
-        },
+        { id: DONOR, name: "Ada", email: ADA.email, avatar_url: ADA.avatarUrl },
       ]),
   ],
   [
@@ -147,8 +157,8 @@ const late = (answer: Answer) => async () => {
 
 const PART_READS = [
   "missionary_own_legacy_gifts",
-  "missionary_posted_gift_history",
-  "missionary_own_partners",
+  "missionary_recent_gifts",
+  "missionary_named_partners",
   "field_policies:donors",
   "field_policies:missionaries",
   "missionary_task_page",
@@ -156,9 +166,16 @@ const PART_READS = [
   "missionary_monthly_support",
 ];
 
+const BEFORE_NAMES = new Set([
+  "missionary_own_legacy_gifts",
+  "missionary_recent_gifts",
+  "field_policies:donors",
+]);
+
 const shown = (snapshot: Awaited<ReturnType<typeof home>>) => ({
   gifts: snapshot.recentGifts?.map((gift) => gift.id) ?? null,
-  partners: snapshot.donorRelationships,
+  partners:
+    snapshot.donorRelationships?.map((partner) => partner.displayName) ?? null,
   updates: snapshot.ministryUpdates?.map((update) => update.id) ?? null,
   tasks: snapshot.tasks?.map((task) => task.id) ?? null,
   monthlyPartners: snapshot.support.monthlyPartnerCount,
@@ -167,7 +184,7 @@ const shown = (snapshot: Awaited<ReturnType<typeof home>>) => ({
 
 const ALL = {
   gifts: [GIFT],
-  partners: [],
+  partners: ["Ada"],
   updates: [UPDATE],
   tasks: [TASK],
   monthlyPartners: 3,
@@ -192,8 +209,8 @@ describe("one failed read on Home", () => {
 
   it.each([
     ["missionary_own_legacy_gifts", { gifts: null, partners: null }],
-    ["missionary_posted_gift_history", { gifts: null, partners: null }],
-    ["missionary_own_partners", { gifts: null, partners: null }],
+    ["missionary_recent_gifts", { gifts: null, partners: null }],
+    ["missionary_named_partners", { gifts: null, partners: null }],
     ["missionary_task_page", { tasks: null }],
     ["posts", { updates: null }],
     [
@@ -229,6 +246,74 @@ describe("one failed read on Home", () => {
     expect(JSON.stringify(snapshot)).not.toMatch(/555 0100|Peru/u);
   });
 
+  it("lists the newest 250 gifts of the old and the new records together", async () => {
+    const days = Array.from({ length: 300 }, (_, day) =>
+      new Date(Date.UTC(2025, 0, 1 + day)).toISOString().slice(0, 10),
+    );
+
+    const { recentGifts } = await homeWith(
+      new Map([
+        [
+          "missionary_own_legacy_gifts",
+          () =>
+            Response.json(
+              days
+                .filter((_, day) => day % 2 === 0)
+                .map((day) => ({ ...LEGACY_GIFT, id: day, gift_date: day })),
+            ),
+        ],
+        [
+          "missionary_recent_gifts",
+          () =>
+            Response.json(
+              days
+                .filter((_, day) => day % 2 === 1)
+                .map((day) => ({
+                  posted_gift_id: day,
+                  donor_id: null,
+                  gift_date: day,
+                  currency: "usd",
+                  amount_cents: 100,
+                  is_recurring: false,
+                })),
+            ),
+        ],
+      ]),
+    );
+
+    expect(recentGifts?.map((gift) => gift.id)).toEqual(
+      days.toReversed().slice(0, 250),
+    );
+  });
+
+  it.each<[string[], Record<string, string | null>]>([
+    [["name", "email", "avatar_url"], ADA],
+    [["email"], { displayName: ADA.email, email: ADA.email, avatarUrl: null }],
+    [[], { displayName: "Donor", email: null, avatarUrl: null }],
+  ])(
+    "shows of a partner only what the field rules let a missionary see: %j",
+    async (visible, partner) => {
+      const rules = ["name", "email", "avatar_url"].map((field_key) => ({
+        record_type: "donors",
+        field_key,
+        surface: "missionary",
+        tenant_id: null,
+        visible: visible.includes(field_key),
+        editable: false,
+        exportable: false,
+        sensitivity_category: "contact",
+      }));
+
+      const { donorRelationships } = await home(
+        "field_policies:donors",
+        () => Response.json(rules),
+        ASSIGNMENT,
+      );
+
+      expect(donorRelationships).toMatchObject([{ id: DONOR, ...partner }]);
+    },
+  );
+
   it.each([
     ["access is gone", databaseError("42501", 403), { status: 403 }],
     [
@@ -240,8 +325,8 @@ describe("one failed read on Home", () => {
   ])("still ends the page when %s", async (_label, refusal, expected) => {
     for (const read of [
       "missionary_own_legacy_gifts",
-      "missionary_posted_gift_history",
-      "missionary_own_partners",
+      "missionary_recent_gifts",
+      "missionary_named_partners",
       "missionary_task_page",
       "posts",
       "missionary_monthly_support",
@@ -290,7 +375,11 @@ describe("one failed read on Home", () => {
     "ends the page when $read is refused and answers $order, whatever else fails",
     async ({ read, refusal, failure }) => {
       const failures = new Map<string, Answer>(
-        PART_READS.map((other) => [other, failure]),
+        PART_READS.flatMap((other) =>
+          read === "missionary_named_partners" && BEFORE_NAMES.has(other)
+            ? []
+            : [[other, failure]],
+        ),
       ).set(read, refusal);
 
       await expect(homeWith(failures, ASSIGNMENT)).rejects.toSatisfy(
