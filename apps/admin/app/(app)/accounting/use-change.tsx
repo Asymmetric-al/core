@@ -264,6 +264,14 @@ export function useChange<Change, Shown, Answer = void>(
         return;
       }
 
+      if (fate === "earlier" && rules.staysOpen) {
+        setSettled(fate);
+        setKept(rules.editable ?? EDITABLE);
+        forget(sent);
+
+        return;
+      }
+
       const earlierWentThrough =
         fate === "earlier" || (fate === "stored" && sent.unsure);
 
