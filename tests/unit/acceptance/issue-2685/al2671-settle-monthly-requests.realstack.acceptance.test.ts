@@ -70,7 +70,7 @@ const MIGRATION =
   "supabase/migrations/20270357364050_al2671_settle_monthly_requests.sql";
 
 const ASK_AGAIN =
-  "supabase/migrations/20270357383000_al2671_follow_ups_ask_again.sql";
+  "supabase/migrations/20270357364340_al2671_follow_ups_ask_again.sql";
 
 const CLOSE_SQL = "SELECT public.close_monthly_follow_up($1,$2,$3,$4,$5) AS r";
 
@@ -1071,6 +1071,20 @@ describe.skipIf(!ADMIN_URL)(
           await look(db, held);
           await answerHold(db, gift, daily, refused);
           await expect(readAttention(db, who)).resolves.toEqual([]);
+        }));
+
+      it("tells of a restart that the donor asks for again and that gets no answer", () =>
+        inTx(db, async () => {
+          const { gift, op: held } = await blockedResume();
+          const who = await finance(gift);
+          const first = await openItem(who);
+          outcomeOf(await close(db, who, first, "dismissed"));
+
+          await endAttempts(db, await resumeOp(db, gift), UNKNOWN);
+          await look(db, held);
+          await expect(openItem(who)).resolves.not.toMatchObject({
+            id: first.id,
+          });
         }));
 
       it("opens it for a stop that had ended again before the migration, and for no other", () =>

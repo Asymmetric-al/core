@@ -15,8 +15,8 @@
 --     was disconnected before anything was sent. A late report of an earlier
 --     attempt is refused (lease_lost) and changes no status. A suppressed
 --     follow-up stays suppressed.
---     Only a stop and a restart are ever sent again. Every other request is a new
---     row with its own follow-up.
+--     Only a stop and the end of a pause are ever sent again. Every other request
+--     is a new row with its own follow-up.
 --   * private.recurring_resume_task(uuid, uuid, uuid, text), replaced: "still
 --     paused" opens again after a dismissal when the donor asked for the restart
 --     again and that ended without one. Core asks by itself once a day; those
@@ -41,10 +41,10 @@
 -- Check begins
 -- SELECT pg_catalog.has_column_privilege('tenant_guard', 'public.mission_control_attention_items', 'last_seen_at', 'UPDATE') AS committed;
 -- Check ends
--- Version: 20270357383000.
+-- Version: 20270357364340.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-follow-ups-ask-again.md.
--- Down: rollback_20270357383000_al2671_follow_ups_ask_again.sql.
+-- Down: rollback_20270357364340_al2671_follow_ups_ask_again.sql.
 
 BEGIN;
 

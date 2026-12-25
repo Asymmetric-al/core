@@ -6,7 +6,7 @@
 | `private.recurring_group_task(uuid, uuid, text, text, text, text, boolean)` | INVOKER  | `tenant_guard`, `postgres` (owner) |
 | `private.recurring_resume_task(uuid, uuid, uuid, text)`                     | INVOKER  | `tenant_guard`, `postgres` (owner) |
 
-Migration `20270357383000_al2671_follow_ups_ask_again.sql` replaces three functions. Each keeps its signature, owner, grants and search path.
+Migration `20270357364340_al2671_follow_ups_ask_again.sql` replaces three functions. Each keeps its signature, owner, grants and search path.
 
 `private.refresh_recurring_request_task` opens a dismissed follow-up again when a new attempt of the same request ends unconfirmed. A follow-up that is suppressed stays so.
 

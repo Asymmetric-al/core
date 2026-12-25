@@ -3859,8 +3859,9 @@ is sent again, confirmed or replaced by a newer one, when the gift ends, or when
 the invoice it is about is settled. Staff can also close it on the Tasks page with
 what they found at Stripe. That changes neither the request nor the gift, so the
 list below still shows the request. If the request is sent again after that and
-ends the same way, the task opens again. After an outage, list every one that has
-not been sent again, with the time the outage began as `outage_start`:
+ends unconfirmed again, in whatever way, the task opens again. After an outage,
+list every one that has not been sent again, with the time the outage began as
+`outage_start`:
 
 ```sql
 SELECT o.tenant_id, o.group_id, o.request_kind, o.status, o.attempts, o.parked_at

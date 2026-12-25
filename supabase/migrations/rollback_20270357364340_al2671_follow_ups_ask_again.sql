@@ -1,4 +1,4 @@
--- Down for 20270357383000_al2671_follow_ups_ask_again.sql.
+-- Down for 20270357364340_al2671_follow_ups_ask_again.sql.
 -- Restores the three functions and takes the column grant back. A follow-up
 -- that opened again stays open. No application change has to go first.
 
