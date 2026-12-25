@@ -11,6 +11,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { Activity } from "react";
 import { toast } from "sonner";
 import {
   afterEach,
@@ -36,7 +37,7 @@ import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 import type { OperationDefinition } from "@asym/api/admin/contribution-operations/catalog";
-import type { ReactNode } from "react";
+import type { ActivityProps, ReactNode } from "react";
 
 const GIFT_A = "00000000-0000-4000-8000-0000000000a1";
 const GIFT_B = "00000000-0000-4000-8000-0000000000b2";
@@ -46,7 +47,8 @@ const GIFTS = {
   [GIFT_B]: { donorName: "Ben Later", amountCents: 34_075 },
 };
 
-const FIRST_REFUND = /^Refund gift: \$120\.50 from Ada Early on May 1, 2026$/;
+const FIRST_REFUND =
+  /^Refund gift: gift of \$120\.50 from Ada Early on May 1, 2026$/;
 
 function detailAnswer(giftId: keyof typeof GIFTS) {
   const base = fullContributionDetail(giftId);
@@ -113,7 +115,7 @@ function stubRoutes() {
 
 const onRowRefresh = vi.fn<() => void>();
 
-function shell(
+function draftShell(
   donationId: string | null,
   operation: OperationDefinition = OPERATION_DEFINITIONS.refund,
 ) {
@@ -127,8 +129,16 @@ function shell(
         sourceSurface="donor_crm_record"
         onRowRefresh={onRowRefresh}
       />
-      <Toaster theme="light" />
     </QueryProvider>
+  );
+}
+
+function shell(donationId: string | null, operation?: OperationDefinition) {
+  return (
+    <>
+      {draftShell(donationId, operation)}
+      <Toaster theme="light" />
+    </>
   );
 }
 
@@ -145,6 +155,15 @@ function withSheet(dialog: ReactNode) {
         <FirstGiftSheet />
       </QueryProvider>
       {dialog}
+    </>
+  );
+}
+
+function route(mode: ActivityProps["mode"], page: ReactNode) {
+  return (
+    <>
+      <Activity mode={mode}>{page}</Activity>
+      <Toaster theme="light" />
     </>
   );
 }
@@ -264,6 +283,7 @@ afterEach(() => {
   getQueryClient().clear();
   onRowRefresh.mockClear();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("A reply that arrives after its dialog was closed (ISM-06)", () => {
@@ -449,4 +469,130 @@ describe("A reply that arrives after its dialog was closed (ISM-06)", () => {
     },
     15_000,
   );
+
+  it.each(OUTCOMES)(
+    "keeps a problem on screen past the usual time and lets a routine result go: $outcome",
+    async ({ response, stays }) => {
+      const routes = stubRoutes();
+      const view = await sendFirstRefund(routes);
+      view.rerender(shell(null));
+
+      vi.useFakeTimers();
+      await answer(routes, 0, response());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(view.getByText(FIRST_REFUND)).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(view.queryByText(FIRST_REFUND) !== null).toBe(stays);
+    },
+    15_000,
+  );
+
+  it("does not turn a new draft of the same gift into the first draft's result", async () => {
+    const routes = stubRoutes();
+    const receipt = OPERATION_DEFINITIONS.resend_receipt;
+    const view = render(shell(GIFT_A, receipt));
+    const send = await view.findByRole("button", { name: "Resend receipt" });
+    await waitFor(() => expect(send).toHaveProperty("disabled", false));
+    fireEvent.click(send);
+    await waitFor(() => expect(routes.sent).toHaveLength(1));
+
+    view.rerender(shell(null));
+    view.rerender(shell(GIFT_A, receipt));
+    await answer(routes, 0, Response.json(actionAnswer()));
+
+    await expect(
+      view.findByText(
+        /^Resend receipt: gift of \$120\.50 from Ada Early on May 1, 2026$/,
+      ),
+    ).resolves.toBeTruthy();
+    expect(view.queryByTestId("operation-result-panel")).toBeNull();
+    expect(view.getByRole("button", { name: "Resend receipt" })).toBeTruthy();
+    expect(routes.sent).toHaveLength(1);
+  }, 15_000);
+
+  it("says how the operation ended when the screen went away with its dialog open", async () => {
+    const routes = stubRoutes();
+    const view = await sendFirstRefund(routes);
+
+    view.rerender(<Toaster theme="light" />);
+    await answer(routes, 0, refunded());
+
+    await expect(view.findByText(FIRST_REFUND)).resolves.toBeTruthy();
+  }, 15_000);
+
+  it.each([
+    {
+      outcome: "success",
+      response: refunded,
+      shows: /^Operation completed\.$/,
+      button: "Close operation result",
+    },
+    {
+      outcome: "refusal",
+      response: () =>
+        Response.json({ error: "The refund was refused." }, { status: 422 }),
+      shows: /^The refund was refused\.$/,
+      button: "Retry",
+    },
+  ])(
+    "reports a $outcome that lands while the route is hidden, and shows it in the dialog on return",
+    async ({ response, shows, button }) => {
+      const routes = stubRoutes();
+      const page = draftShell(GIFT_A);
+      const view = render(route("visible", page));
+      await fillRefund(view, "120.50", "First gift reason");
+      fireEvent.click(view.getByRole("button", { name: "Refund gift" }));
+      await waitFor(() => expect(routes.sent).toHaveLength(1));
+
+      view.rerender(route("hidden", page));
+      await answer(routes, 0, response());
+      await expect(view.findByText(FIRST_REFUND)).resolves.toBeTruthy();
+
+      view.rerender(route("visible", page));
+      const dialog = within(view.getByTestId("contribution-operation-shell"));
+      await expect(dialog.findByText(shows)).resolves.toBeTruthy();
+      expect(dialog.getByRole("button", { name: button })).toBeTruthy();
+      expect(dialog.queryByText("Submitting…")).toBeNull();
+    },
+    15_000,
+  );
+
+  it("starts the draft again on return when its reload lands while the route is hidden", async () => {
+    const routes = stubRoutes();
+    const page = withSheet(draftShell(GIFT_A));
+    const view = render(route("visible", page));
+    await fillRefund(view, "120.50", "First gift reason");
+
+    const changed = detailAnswer(GIFT_A);
+    changed.contribution.revision = "changed-elsewhere";
+    act(() => {
+      getQueryClient().setQueryData(
+        contributionDetailQueryKey(GIFT_A),
+        changed.contribution,
+      );
+    });
+
+    const reload = Promise.withResolvers<Response>();
+    routes.read.mockImplementationOnce(async () => await reload.promise);
+    fireEvent.click(
+      await view.findByRole("button", { name: "Reload latest gift" }),
+    );
+    await waitFor(() => expect(routes.read).toHaveBeenCalledTimes(2));
+
+    view.rerender(route("hidden", page));
+    await act(async () => reload.resolve(Response.json(changed)));
+    view.rerender(route("visible", page));
+
+    await waitFor(() =>
+      expect(view.getByLabelText("Reason")).toHaveProperty("value", ""),
+    );
+    expect(
+      view.queryByRole("button", { name: "Reload latest gift" }),
+    ).toBeNull();
+  }, 15_000);
 });

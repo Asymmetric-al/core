@@ -21,6 +21,10 @@ import {
   sharedReceiptDisplay,
 } from "@asym/api/admin/contribution-shared";
 import { fundDirectoryAnswerSchema } from "@asym/api/admin/fund-directory-answers";
+import {
+  isDocumentScopeRetired,
+  scopeRetirementSignal,
+} from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -1481,12 +1485,39 @@ const LATE_PROBLEM_TOAST = {
   action: { label: "Dismiss", onClick: () => undefined },
 };
 
-const LATE_RESULT_TOASTS = {
+const LATE_TOASTS = {
   success: toast.success,
   pending: toast.info,
   warning: toast.warning,
   failure: toast.error,
 } satisfies Record<OperationResultTone, typeof toast.success>;
+
+function showLateToast(
+  tone: OperationResultTone,
+  title: string,
+  description: string,
+) {
+  if (isDocumentScopeRetired()) {
+    return;
+  }
+
+  const lasting = tone === "warning" || tone === "failure";
+
+  const id = LATE_TOASTS[tone](
+    title,
+    lasting ? { ...LATE_PROBLEM_TOAST, description } : { description },
+  );
+
+  scopeRetirementSignal.addEventListener(
+    "abort",
+    () => {
+      toast.dismiss(id);
+    },
+    {
+      once: true,
+    },
+  );
+}
 
 function reportLateResult(
   title: string,
@@ -1495,20 +1526,15 @@ function reportLateResult(
 ) {
   const { headline, tone } = resolveResultPresentation(result, operation);
   const referenceId = result.providerOutcome?.referenceId;
-  const needsAction = tone === "warning" || tone === "failure";
+  const needsReference = tone === "warning" || tone === "failure";
 
-  if (!needsAction) {
-    LATE_RESULT_TOASTS[tone](title, { description: headline });
-
-    return;
-  }
-
-  LATE_RESULT_TOASTS[tone](title, {
-    ...LATE_PROBLEM_TOAST,
-    description: referenceId
+  showLateToast(
+    tone,
+    title,
+    needsReference && referenceId
       ? `${headline} Provider reference: ${referenceId}`
       : headline,
-  });
+  );
 }
 
 function reportLateFailure(
@@ -1516,12 +1542,13 @@ function reportLateFailure(
   failure: Extract<ShellPhase, { name: "failure" }>,
   operation: OperationDefinition,
 ) {
-  toast.error(title, {
-    description: failure.unknown
+  showLateToast(
+    "failure",
+    title,
+    failure.unknown
       ? `${heldWriteTitle(operation.actionType)}. ${failure.message}`
       : failure.message,
-    ...LATE_PROBLEM_TOAST,
-  });
+  );
 }
 
 /**
@@ -1725,7 +1752,8 @@ function useContributionOperationSession({
   });
 
   const [idempotencyKey, setIdempotencyKey] = useState("");
-  const openDraftRef = useRef<string | null>(null);
+  const currentDraftRef = useRef<string | null>(null);
+  const dialogShownRef = useRef(false);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [draftRevision, setDraftRevision] = useState<string | null>(null);
   const [receiptReview, setReceiptReview] = useState<string | null>(null);
@@ -1777,10 +1805,11 @@ function useContributionOperationSession({
   }
 
   useLayoutEffect(() => {
-    openDraftRef.current = open ? idempotencyKey : null;
+    currentDraftRef.current = open ? idempotencyKey : null;
+    dialogShownRef.current = open;
 
     return () => {
-      openDraftRef.current = null;
+      dialogShownRef.current = false;
     };
   }, [open, idempotencyKey]);
 
@@ -1969,9 +1998,13 @@ function useContributionOperationSession({
     const lateTitle = `${
       operationCopy(operation, detail.shared.receiptStatus, detail.receiptState)
         .title
-    }: ${formatSharedContributionAmount(detail.shared.amountCents, detail.shared.currencyCode)} from ${
+    }: gift of ${formatSharedContributionAmount(detail.shared.amountCents, detail.shared.currencyCode)} from ${
       detail.shared.donorName ?? "Unknown donor"
     } ${giftDatePhrase}`;
+
+    const isCurrentDraft = () => currentDraftRef.current === idempotencyKey;
+
+    const staffSeeThisDraft = () => isCurrentDraft() && dialogShownRef.current;
 
     setPhase({ name: "submitting" });
     let result: ContributionActionResult;
@@ -2016,9 +2049,11 @@ function useContributionOperationSession({
       const requestError = error instanceof Error ? error : null;
       const failure = classifyOperationRequestError(requestError);
 
-      if (openDraftRef.current === idempotencyKey) {
+      if (isCurrentDraft()) {
         setPhase(failure);
-      } else {
+      }
+
+      if (!staffSeeThisDraft()) {
         reportLateFailure(lateTitle, failure, operation);
       }
 
@@ -2040,13 +2075,15 @@ function useContributionOperationSession({
       return;
     }
 
-    if (openDraftRef.current === idempotencyKey) {
+    if (isCurrentDraft()) {
       setPhase({
         name: "success",
         result,
         refreshFailed: false,
       });
-    } else {
+    }
+
+    if (!staffSeeThisDraft()) {
       reportLateResult(lateTitle, result, operation);
     }
 
@@ -2064,7 +2101,7 @@ function useContributionOperationSession({
     const keepDraft = draftStillValid;
     const refreshed = await detailQuery.refetch();
 
-    if (openDraftRef.current !== idempotencyKey) {
+    if (currentDraftRef.current !== idempotencyKey) {
       return;
     }
 

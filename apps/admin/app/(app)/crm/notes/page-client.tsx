@@ -118,6 +118,7 @@ const CRM_NOTE_SORT_LABELS = {
 } satisfies Record<string, string>;
 
 const TITLE_MAX = 160;
+const NOTE_SAVE_TOAST_ID = "crm-note-save";
 const NOTE_TITLE_FIELD_ID = "crm-note-title";
 
 /** The notes list's box: the "Skip to notes" link's target. */
@@ -378,10 +379,12 @@ function CrmNoteComposer({
       setBody("");
       setTitle("");
       toast.success("CRM note saved", {
+        id: NOTE_SAVE_TOAST_ID,
         description: "Everyone with CRM access can read it now.",
       });
     } catch (error) {
       toast.error("CRM note was not saved", {
+        id: NOTE_SAVE_TOAST_ID,
         description:
           error instanceof Error ? error.message : "Unexpected CRM error.",
       });
@@ -529,7 +532,7 @@ export function CrmNotesWorkspace({
   // bottom of the note just opened, so opening a note clears it.
   const setOpenNote = useCallback((note: CrmNoteRow | null) => {
     if (note) {
-      toast.dismiss();
+      toast.dismiss(NOTE_SAVE_TOAST_ID);
     }
 
     setOpenNoteState(note);
