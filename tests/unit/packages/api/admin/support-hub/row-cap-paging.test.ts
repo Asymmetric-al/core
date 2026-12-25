@@ -1,0 +1,624 @@
+import { setImmediate } from "node:timers/promises";
+
+import type { Json } from "@asym/database/types";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { GET as getSupportReports } from "../../../../../../apps/admin/app/api/admin/support/reports/route";
+import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
+
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
+import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
+import { runWithSupportRouteServices } from "../../../../../../packages/api/src/admin/support-hub/route-services";
+import {
+  listSupportContacts,
+  listSupportTickets,
+} from "../../../../../../packages/api/src/admin/support/service";
+
+const MAX_ROWS = 1000;
+const TENANT = "11111111-1111-4111-8111-111111111111";
+
+type Row = Record<string, Json>;
+
+const scalar = z.union([z.string(), z.number(), z.boolean()]);
+
+function field(row: Row, column: string): string {
+  const value = row[column];
+
+  if (value === null || value === undefined) {
+    return "";
+  }
+
+  return String(scalar.parse(value));
+}
+
+type BeforeRead = (table: string, read: number) => Promise<void> | void;
+
+function dataApiFetch(
+  tables: Record<string, Row[]>,
+  beforeRead?: BeforeRead,
+): typeof fetch {
+  const readsByTable = new Map<string, number>();
+
+  return async (input, init) => {
+    if (init?.method !== undefined && init.method !== "GET") {
+      throw new Error(`Unexpected ${init.method}`);
+    }
+
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
+    const rows = tables[table];
+
+    if (!rows) {
+      throw new Error(`Unexpected table ${table}`);
+    }
+
+    const read = (readsByTable.get(table) ?? 0) + 1;
+    readsByTable.set(table, read);
+    await beforeRead?.(table, read);
+
+    let out = read % 2 === 0 ? rows.toReversed() : [...rows];
+    const orders: [string, boolean][] = [];
+
+    for (const [column, filter] of searchParams) {
+      if (["select", "limit", "offset"].includes(column)) {
+        continue;
+      }
+
+      if (column === "order") {
+        for (const rule of filter.split(",")) {
+          const [key = "", direction] = rule.split(".");
+          orders.push([key, direction !== "desc"]);
+        }
+      } else if (filter.startsWith("eq.")) {
+        out = out.filter((row) => field(row, column) === filter.slice(3));
+      } else if (filter.startsWith("gt.")) {
+        out = out.filter((row) => field(row, column) > filter.slice(3));
+      } else if (filter.startsWith("in.(")) {
+        const values = new Set(filter.slice(4, -1).split(","));
+        out = out.filter((row) => values.has(field(row, column)));
+      } else {
+        throw new Error(`Unexpected filter ${column}=${filter} on ${table}`);
+      }
+    }
+
+    out.sort((a, b) => {
+      for (const [column, asc] of orders) {
+        const av = field(a, column);
+        const bv = field(b, column);
+
+        if (av !== bv) {
+          return av < bv === asc ? -1 : 1;
+        }
+      }
+
+      return 0;
+    });
+
+    const offset = Number(searchParams.get("offset") ?? 0);
+    const asked = Number(searchParams.get("limit") ?? Number.POSITIVE_INFINITY);
+
+    return Response.json(out.slice(offset, offset + Math.min(asked, MAX_ROWS)));
+  };
+}
+
+function dataApi(tables: Record<string, Row[]>, beforeRead?: BeforeRead) {
+  return createFakeSupabaseClient(dataApiFetch(tables, beforeRead));
+}
+
+const pad = (index: number) => String(index).padStart(5, "0");
+
+function conversation(index: number) {
+  return {
+    tenant_id: TENANT,
+    id: `conv-${pad(index)}`,
+    inbox_id: "inbox-1",
+    subject: `Subject ${index}`,
+    status: "open",
+    priority: "normal",
+    channel: "email",
+    assignee_agent_id: null,
+    team_id: null,
+    external_contact_email: `c${index}@example.org`,
+    external_contact_name: null,
+    contact_ref: null,
+    unread_count: 0,
+    message_count: 1,
+    first_message_at: "2026-06-01T10:00:00.000Z",
+    last_message_at: "2026-06-01T10:00:00.000Z",
+    last_customer_message_at: null,
+    last_message_direction: "inbound",
+    first_responded_at: null,
+    first_response_due_at: null,
+    next_response_due_at: null,
+    resolved_at: null,
+    snoozed_until: null,
+    escalated_at: null,
+    board_order: index,
+    sla_policy_id: null,
+    created_at: "2026-06-01T10:00:00.000Z",
+    updated_at: new Date(
+      Date.UTC(2026, 0, 1) + (100_000 - index) * 60_000,
+    ).toISOString(),
+  };
+}
+
+function label(index: number) {
+  return {
+    tenant_id: TENANT,
+    id: `label-${pad(index)}`,
+    name: `Label ${index}`,
+    slug: `label-${index}`,
+    tone: "zinc",
+    description: null,
+  };
+}
+
+function supportTables(tables: Record<string, Row[]>) {
+  return {
+    support_conversations: [],
+    support_conversation_labels: [],
+    support_labels: [],
+    support_agents: [],
+    support_teams: [],
+    support_messages: [],
+    support_message_attachments: [],
+    email_inbound_messages: [],
+    ...tables,
+  };
+}
+
+const inTenant = <T>(
+  tables: Record<string, Row[]>,
+  fn: () => Promise<T>,
+  beforeRead?: BeforeRead,
+) =>
+  runWithSupportHubRequestContext(
+    {
+      tenantId: TENANT,
+      sessionClient: dataApi(supportTables(tables), beforeRead),
+    },
+    fn,
+  );
+
+function supportMessage(index: number, conversationId = "conv-00000") {
+  return {
+    tenant_id: TENANT,
+    id: `msg-${pad(index)}`,
+    conversation_id: conversationId,
+    type: "email",
+    direction: "inbound",
+    is_private: false,
+    delivery_state: "delivered",
+    author: {
+      id: "donor-1",
+      role: "donor",
+      name: "Donor",
+      email: "d@example.org",
+      avatarUrl: null,
+    },
+    body: { json: null, html: "", text: "hi" },
+    email_headers: null,
+    outbound_send_log_id: null,
+    inbound_email_id: `inbound-${pad(index)}`,
+    posted_at: new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString(),
+    created_at: "2026-06-01T10:00:00.000Z",
+    updated_at: "2026-06-01T10:00:00.000Z",
+  };
+}
+
+function labelJoin(conversationIndex: number, labelIndex: number) {
+  return {
+    tenant_id: TENANT,
+    conversation_id: `conv-${pad(conversationIndex)}`,
+    label_id: `label-${pad(labelIndex)}`,
+    created_at: new Date(
+      Date.UTC(2026, 1, 1) + conversationIndex * 60_000,
+    ).toISOString(),
+  };
+}
+
+function ticket(index: number) {
+  return {
+    tenant_id: TENANT,
+    id: `ticket-${pad(index)}`,
+    public_id: `T-${pad(index)}`,
+    subject: `Ticket ${index}`,
+    summary: "",
+    status: "open",
+    priority: "normal",
+    channel: "email",
+    queue_id: null,
+    tags: [],
+    updated_at: new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString(),
+  };
+}
+
+function contact(index: number, lastSeenAt: string | null) {
+  return {
+    tenant_id: TENANT,
+    id: `contact-${pad(index)}`,
+    name: `Contact ${index}`,
+    email: `c${index}@example.org`,
+    relationship: "donor",
+    organization: null,
+    giving_summary: null,
+    last_seen_at: lastSeenAt,
+  };
+}
+
+const upTo = <T>(length: number, make: (index: number) => T) =>
+  Array.from({ length }, (_, index) => make(index));
+
+const labelIdsByConversation = (
+  listed: Awaited<
+    ReturnType<typeof supabaseSupportHubAdapter.conversations.list>
+  >,
+) => new Map(listed.map((row) => [row.id, row.labels.map(({ id }) => id)]));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("ISM-37: Support Hub reads past the Data API row cap", () => {
+  it("lists every conversation past 1,000 rows, newest first", async () => {
+    const rows = Array.from({ length: 1500 }, (_, index) =>
+      conversation(index),
+    );
+
+    const listed = await inTenant({ support_conversations: rows }, () =>
+      supabaseSupportHubAdapter.conversations.list({}),
+    );
+
+    expect(listed).toHaveLength(1500);
+    expect(listed.at(0)?.id).toBe("conv-00000");
+    expect(listed.at(-1)?.id).toBe("conv-01499");
+  });
+
+  it("stops at the 2,000-conversation application cap and says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+
+    const rows = Array.from({ length: 2100 }, (_, index) =>
+      conversation(index),
+    );
+
+    const listed = await inTenant({ support_conversations: rows }, () =>
+      supabaseSupportHubAdapter.conversations.list({}),
+    );
+
+    expect(listed).toHaveLength(2000);
+    expect(listed.at(-1)?.id).toBe("conv-01999");
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("does not warn when the tenant has exactly 2,000 conversations", async () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+
+    const rows = Array.from({ length: 2000 }, (_, index) =>
+      conversation(index),
+    );
+
+    const listed = await inTenant({ support_conversations: rows }, () =>
+      supabaseSupportHubAdapter.conversations.list({}),
+    );
+
+    expect(listed).toHaveLength(2000);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("lists each conversation once and still says the window is cut when one is saved between two pages", async () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+    const rows = upTo(2001, conversation);
+
+    const listed = await inTenant(
+      { support_conversations: rows },
+      () => supabaseSupportHubAdapter.conversations.list({}),
+      (table, read) => {
+        const oldest = rows.at(-1);
+
+        if (table === "support_conversations" && read === 2 && oldest) {
+          oldest.updated_at = "2027-01-01T00:00:00.000Z";
+        }
+      },
+    );
+
+    expect(listed.map((row) => row.id)).toEqual(
+      upTo(2000, (index) => `conv-${pad(index)}`),
+    );
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("shows a label added between two pages without repeating another label", async () => {
+    const joins = upTo(1200, (index) => labelJoin(index, 0));
+
+    const listed = await inTenant(
+      {
+        support_conversations: upTo(1200, conversation),
+        support_conversation_labels: joins,
+        support_labels: [label(0), label(1)],
+      },
+      () => supabaseSupportHubAdapter.conversations.list({}),
+      (table, read) => {
+        if (table === "support_conversation_labels" && read === 2) {
+          joins.push({
+            ...labelJoin(0, 1),
+            created_at: "2027-01-01T00:00:00.000Z",
+          });
+        }
+      },
+    );
+
+    expect(labelIdsByConversation(listed)).toEqual(
+      new Map(
+        upTo(1200, (index) => [
+          `conv-${pad(index)}`,
+          index === 0 ? ["label-00000", "label-00001"] : ["label-00000"],
+        ]),
+      ),
+    );
+  });
+
+  it("shows no label twice when an earlier-dated label arrives between two pages", async () => {
+    const joins = upTo(1200, (index) => labelJoin(index, 0));
+
+    const listed = await inTenant(
+      {
+        support_conversations: upTo(1200, conversation),
+        support_conversation_labels: joins,
+        support_labels: [label(0), label(1)],
+      },
+      () => supabaseSupportHubAdapter.conversations.list({}),
+      (table, read) => {
+        if (table === "support_conversation_labels" && read === 2) {
+          joins.push({
+            ...labelJoin(0, 1),
+            created_at: "2025-01-01T00:00:00.000Z",
+          });
+        }
+      },
+    );
+
+    expect(labelIdsByConversation(listed)).toEqual(
+      new Map(upTo(1200, (index) => [`conv-${pad(index)}`, ["label-00000"]])),
+    );
+  });
+
+  it("keeps a conversation's labels when the tenant has more than 1,000 label joins", async () => {
+    const conversations = Array.from({ length: 1200 }, (_, index) =>
+      conversation(index),
+    );
+
+    const joins = conversations.map((_, index) => labelJoin(index, 0));
+
+    const listed = await inTenant(
+      {
+        support_conversations: conversations,
+        support_conversation_labels: joins,
+        support_labels: [label(0)],
+      },
+      () => supabaseSupportHubAdapter.conversations.list({}),
+    );
+
+    expect(listed).toHaveLength(1200);
+    expect(listed.filter((row) => row.labels.length === 1)).toHaveLength(1200);
+  });
+
+  it("lists every settings label past 1,000 rows", async () => {
+    const labels = Array.from({ length: 1100 }, (_, index) => label(index));
+
+    const listed = await inTenant({ support_labels: labels }, () =>
+      supabaseSupportHubAdapter.labels.list(),
+    );
+
+    expect(listed).toHaveLength(1100);
+  });
+
+  it("keeps every attachment and attachment status on a thread past the cap", async () => {
+    const messages = upTo(1100, (index) => supportMessage(index));
+
+    const attachments = messages.slice(0, 100).flatMap((message) =>
+      Array.from({ length: 11 }, (_, file) => ({
+        tenant_id: TENANT,
+        id: `${message.id}-file-${file}`,
+        message_id: message.id,
+        filename: `f${file}.pdf`,
+        content_type: "application/pdf",
+        size_bytes: 1,
+        url: null,
+      })),
+    );
+
+    const inbound = messages.map((message) => ({
+      tenant_id: TENANT,
+      id: message.inbound_email_id,
+      attachment_retrieval_status: "available",
+    }));
+
+    const listed = await inTenant(
+      {
+        support_messages: messages,
+        support_message_attachments: attachments,
+        email_inbound_messages: inbound,
+      },
+      () => supabaseSupportHubAdapter.conversations.listMessages("conv-00000"),
+    );
+
+    expect(listed).toHaveLength(1100);
+    expect(
+      listed.reduce((sum, message) => sum + message.attachments.length, 0),
+    ).toBe(1100);
+    expect(
+      listed.filter(
+        (message) => message.inboundAttachmentStatus === "available",
+      ),
+    ).toHaveLength(1100);
+  });
+
+  it("returns two messages posted at the same instant once each across a page edge", async () => {
+    const messages = upTo(1100, (index) => ({
+      ...supportMessage(index),
+      inbound_email_id: null,
+    }));
+
+    const [before, after] = messages.slice(99, 101);
+
+    if (before && after) {
+      after.posted_at = before.posted_at;
+    }
+
+    const listed = await inTenant({ support_messages: messages }, () =>
+      supabaseSupportHubAdapter.conversations.listMessages("conv-00000"),
+    );
+
+    expect(listed.map((row) => row.id)).toEqual(messages.map((row) => row.id));
+  });
+
+  it("reports on 1,500 conversations with at most 20 message reads in flight", async () => {
+    const messages = upTo(15, (index) => ({
+      ...supportMessage(index, `conv-${pad(index * 100)}`),
+      inbound_email_id: null,
+    }));
+
+    let inFlight = 0;
+    let mostInFlight = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      dataApiFetch(
+        supportTables({
+          support_conversations: upTo(1500, conversation),
+          support_messages: messages,
+        }),
+        async (table) => {
+          if (table === "support_messages") {
+            inFlight += 1;
+            mostInFlight = Math.max(mostInFlight, inFlight);
+            await setImmediate();
+            inFlight -= 1;
+          }
+        },
+      ),
+    );
+
+    const response = await runWithSupportRouteServices(
+      {
+        readAuth: async () => ({
+          userId: "auth-user-admin",
+          email: "admin@example.test",
+          tenantId: TENANT,
+          role: "admin",
+          assignment: {
+            assignmentId: "00000000-0000-4000-8000-000000000001",
+            tenantId: TENANT,
+            userId: "auth-user-admin",
+            membershipRole: "staff",
+            staffRole: "development",
+            isTenantAdmin: true,
+            revision: "1",
+          },
+          memberships: membershipsForRole("admin", TENANT),
+          profileId: "profile-admin",
+          isAuthenticated: true,
+        }),
+        adapter: supabaseSupportHubAdapter,
+      },
+      () =>
+        getSupportReports(
+          new Request("https://admin.example.test/api/admin/support/reports", {
+            headers: {
+              cookie: "__Host-sb-127-auth-token=session",
+              authorization: "Bearer fixture",
+            },
+          }),
+        ),
+    );
+
+    expect(response.status).toBe(200);
+
+    const report = z
+      .object({
+        conversations: z.array(z.object({ id: z.string() })),
+        messages: z.array(z.object({ id: z.string() })),
+      })
+      .parse(await response.json());
+
+    expect(report.conversations).toHaveLength(1500);
+    expect(report.messages.map((row) => row.id)).toEqual(
+      messages.map((row) => row.id),
+    );
+    expect(mostInFlight).toBeLessThanOrEqual(20);
+  });
+});
+
+describe("ISM-37: Support tickets and contacts past the Data API row cap", () => {
+  it("lists every ticket past 1,000 rows, newest first with ties by id", async () => {
+    const tickets = upTo(1200, ticket);
+
+    for (const [index, updatedAt] of [
+      [3, "2026-03-01T00:00:00.000001+00:00"],
+      [9, "2026-03-01T00:00:00.000002+00:00"],
+      [7, "2026-03-01T00:00:00.000001+00:00"],
+    ] as const) {
+      tickets[index] = { ...ticket(index), updated_at: updatedAt };
+    }
+
+    const listed = await listSupportTickets(
+      dataApi({ support_tickets: tickets }),
+      TENANT,
+    );
+
+    expect(listed).toHaveLength(1200);
+    expect(listed.slice(0, 4).map((row) => row.id)).toEqual([
+      "T-00009",
+      "T-00003",
+      "T-00007",
+      "T-01199",
+    ]);
+  });
+
+  it("lists every ticket once when one is saved between two page reads", async () => {
+    const tickets = upTo(1200, ticket);
+
+    const listed = await listSupportTickets(
+      dataApi({ support_tickets: tickets }, (_table, read) => {
+        const [oldest] = tickets;
+
+        if (read === 2 && oldest) {
+          oldest.updated_at = "2027-01-01T00:00:00.000Z";
+        }
+      }),
+      TENANT,
+    );
+
+    expect(listed.map((row) => row.id).toSorted()).toEqual(
+      upTo(1200, (index) => `T-${pad(index)}`),
+    );
+  });
+
+  it("lists every contact past 1,000 rows, those never seen first", async () => {
+    const contacts = upTo(1200, (index) =>
+      contact(
+        index,
+        index === 700
+          ? null
+          : new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString(),
+      ),
+    );
+
+    const listed = await listSupportContacts(
+      dataApi({ support_contacts: contacts }),
+      TENANT,
+    );
+
+    expect(listed).toHaveLength(1200);
+    expect(listed.slice(0, 2).map((row) => row.id)).toEqual([
+      "contact-00700",
+      "contact-01199",
+    ]);
+  });
+});

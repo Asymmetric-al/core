@@ -22,17 +22,25 @@ import {
 } from "vitest";
 import { z } from "zod";
 
-import { createTenantFixture, removeTenantFixture } from "./fixtures";
+import {
+  createTenantFixture,
+  membershipIdForRole,
+  removeTenantFixture,
+} from "./fixtures";
 import type { TenantFixture } from "./fixtures";
 import {
   adminDatabase,
   claimsOfUser,
   describeLive,
   serviceClient,
+  userClient,
 } from "./live-stack";
 import { mintToken } from "./tokens";
 import { paymentAccountsAnswerSchema } from "../../../packages/api/src/admin/payment-accounts/answer";
 import { GET } from "../../../packages/api/src/admin/payment-accounts/route";
+import { supabaseSupportHubAdapter } from "../../../packages/api/src/admin/support-hub/adapter/supabase";
+import { runWithSupportHubRequestContext } from "../../../packages/api/src/admin/support-hub/request-context";
+import { listSupportTickets } from "../../../packages/api/src/admin/support/service";
 import { readApiSettings } from "../../../scripts/api-contract/stack.mjs";
 
 import type pg from "pg";
@@ -281,6 +289,92 @@ describeLive("the Data API row cap", (stack) => {
       await expect(response.json()).resolves.toMatchObject({
         code: "SESSION_EXPIRED",
       });
+    });
+  });
+
+  describe("Support lists", () => {
+    beforeAll(async () => {
+      await db.query(
+        `insert into public.support_tickets
+           (tenant_id, public_id, created_by, queue_id, subject, summary, updated_at)
+         select $1, 'CAP-' || g, $2, 'donor_care', 'Ticket ' || g, '', '2026-01-01T00:00:00Z'::timestamptz + make_interval(mins => g)
+           from generate_series(1, $3::int + 1) g`,
+        [b.tenantId, b.userId, maxRows],
+      );
+      await db.query(
+        `insert into public.support_inboxes
+           (tenant_id, id, name, inbound_address, from_address, from_name)
+         values ($1, 'inbox-cap', 'Care', 'care@example.test', 'care@example.test', 'Care')`,
+        [b.tenantId],
+      );
+      await db.query(
+        `insert into public.support_labels (tenant_id, id, name, slug)
+         values ($1, 'label-cap', 'Receipts', 'receipts')`,
+        [b.tenantId],
+      );
+      await db.query(
+        `with conversations as (
+           insert into public.support_conversations
+             (tenant_id, id, inbox_id, subject, external_contact_email)
+           select $1, 'conversation-' || g, 'inbox-cap', 'Conversation ' || g, 'c' || g || '@example.test'
+             from generate_series(1, $2::int + 1) g
+           returning tenant_id, id
+         )
+         insert into public.support_conversation_labels (tenant_id, conversation_id, label_id)
+         select tenant_id, id, 'label-cap' from conversations`,
+        [b.tenantId, maxRows],
+      );
+    });
+
+    afterAll(async () => {
+      for (const table of [
+        "support_conversation_labels",
+        "support_conversations",
+        "support_labels",
+        "support_inboxes",
+        "support_tickets",
+      ]) {
+        await db.query(`delete from public.${table} where tenant_id = $1`, [
+          b.tenantId,
+        ]);
+      }
+    });
+
+    async function staffClient() {
+      return await userClient(stack, db, b.userId, {
+        "x-asym-assignment": await membershipIdForRole(
+          db,
+          b.userId,
+          b.tenantId,
+          "staff",
+        ),
+        "x-asym-tenant": b.tenantId,
+      });
+    }
+
+    it("lists every ticket past the cap once, newest first", async () => {
+      const tickets = await listSupportTickets(await staffClient(), b.tenantId);
+
+      expect(tickets.map((ticket) => ticket.id)).toEqual(
+        Array.from(
+          { length: maxRows + 1 },
+          (_, index) => `CAP-${maxRows + 1 - index}`,
+        ),
+      );
+    });
+
+    it("lists every conversation past the cap once with its label", async () => {
+      const conversations = await runWithSupportHubRequestContext(
+        { tenantId: b.tenantId, sessionClient: await staffClient() },
+        () => supabaseSupportHubAdapter.conversations.list({}),
+      );
+
+      expect(new Set(conversations.map((row) => row.id)).size).toBe(
+        maxRows + 1,
+      );
+      expect(conversations.map((row) => row.labels.length)).toEqual(
+        Array.from({ length: maxRows + 1 }, () => 1),
+      );
     });
   });
 });
