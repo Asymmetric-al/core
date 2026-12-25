@@ -674,42 +674,53 @@ test("AL-2671: Back from another page shows the page again whose content was ski
   await expect(privacyPolicy(page)).toBeVisible();
 });
 
+const expectRouterKnowsEntry = (page: Page) =>
+  expect
+    .poll(() => page.evaluate(() => JSON.stringify(window.history.state)))
+    .toContain('"__NA":true');
+
 test("AL-2671: Back between two places of a page shows the first again without loading the page, however quickly both links were pressed", async ({
   page,
 }) => {
   const home = page.getByRole("heading", { name: "Home", level: 1 });
+
+  const skipToContent = page.getByRole("link", {
+    name: "Skip to main content",
+  });
+
   await page.goto(at("/"));
-  await expect(home).toBeVisible();
+  await expectRouterKnowsEntry(page);
+  await skipToContent.press("Enter");
+  await expect(page).toHaveURL(at("/#main-content"));
+  await expectRouterKnowsEntry(page);
+  await page.goBack();
+  await expect(page).toHaveURL(at("/"));
   await expect(giveButton(page)).toBeVisible();
 
-  await page
-    .getByRole("link", { name: "Skip to main content" })
-    .evaluate(async (skipLink: HTMLAnchorElement) => {
-      window.__sameDocument = true;
+  await skipToContent.evaluate(async (skipLink: HTMLAnchorElement) => {
+    window.__sameDocument = true;
 
-      const give = [...document.querySelectorAll("a")].find(
-        ({ hash, textContent }) =>
-          hash === "#support-our-ministry" && textContent?.trim() === "Give",
+    const give = [...document.querySelectorAll("a")].find(
+      ({ hash, textContent }) =>
+        hash === "#support-our-ministry" && textContent?.trim() === "Give",
+    );
+
+    const press = (link?: HTMLAnchorElement) =>
+      link?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true }),
       );
 
-      const press = (link?: HTMLAnchorElement) =>
-        link?.dispatchEvent(
-          new MouseEvent("click", { bubbles: true, cancelable: true }),
-        );
-
-      press(skipLink);
-      await new Promise((resolve) => {
-        setTimeout(resolve, 20);
-      });
-      press(give);
+    press(skipLink);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
     });
+    press(give);
+  });
   await expect(page).toHaveURL(at("/#support-our-ministry"));
 
   await page.goBack();
   await expect(page).toHaveURL(at("/#main-content"));
-  await expect
-    .poll(() => page.evaluate(() => JSON.stringify(window.history.state)))
-    .toContain('"__NA":true');
+  await expectRouterKnowsEntry(page);
   await expect(home).toBeVisible();
   expect(await page.evaluate(() => window.__sameDocument)).toBe(true);
 });
