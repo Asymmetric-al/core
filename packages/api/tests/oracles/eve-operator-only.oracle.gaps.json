@@ -10,7 +10,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a thrown value that is not an object (a string, a number, null or undefined) takes this branch, and this change decides whether the wrapper rethrows that value or answers 500; no history of the law throws one, since every refusal and fault in the law's histories is an Error or a response.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown primitive (%s) with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:return-undefined:return false ;",
@@ -21,7 +21,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a thrown value that is not an object takes this branch, and no history of the law throws one; its one caller tests the result for truthiness, so undefined acts as false there.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown primitive (%s) with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:bool-flip:return false ;",
@@ -32,7 +32,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a thrown value that is not an object (a string, a number, null or undefined) takes this branch, and this change decides whether the wrapper rethrows that value or answers 500; no history of the law throws one, since every refusal and fault in the law's histories is an Error or a response.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown value that is not an object with 500 instead of rethrowing it"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: answers a thrown primitive (%s) with 500 instead of rethrowing it"
     },
     {
       "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:if-false:if ( digest === \"NEXT_PRERENDER_INTERRUPTED\" || digest === \"HANGING_PROMISE_REJECTION\" ) { return true ; }",
@@ -43,7 +43,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "Only a Next.js prerender control-flow error exposes this change, and Next.js is its reader; the law's requests are dynamic route calls whose refusals are ordinary errors.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows Next.js prerender bailout errors instead of returning 500"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows a prerender signal that carries only"
     },
     {
       "key": "src/shared/prerender-control-flow.ts#isNextPrerenderControlFlowError:return-undefined:return true ;",
@@ -98,7 +98,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This code runs only on a handler's own error response, after the operator check admitted a verified operator, for whom the law owes nothing (law limits); the request ID it adds is read by clients.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses; protects a handler refusal when adding its request ID"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: passes through a refusal that is"
     },
     {
       "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:value-undefined:const body : unknown = await response . clone ( ) . json ( ) ;",
@@ -186,7 +186,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This code runs only on a handler's own error response, after the operator check admitted a verified operator, for whom the law owes nothing (law limits); the request ID it adds is read by clients.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses; protects a handler refusal when adding its request ID"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: drops the length of a refusal whose body it extends"
     },
     {
       "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:return-undefined:return NextResponse . json ( { ... body , requestId } , { status : response . status , statusText : response . statusText , headers : errorResponseHeaders ( response . status , headers ) , } , ) ;",
@@ -274,7 +274,7 @@
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This code runs only on a handler's own error response, after the operator check admitted a verified operator, for whom the law owes nothing (law limits); the request ID it adds is read by clients.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses; protects a handler refusal when adding its request ID"
+      "reference": "packages/api/tests/unit/with-operation.test.ts :: passes through a refusal that is"
     },
     {
       "key": "src/shared/with-operation.ts#carriesBody:if-true:if ( request . headers . has ( \"transfer-encoding\" ) ) { return true ; }",
@@ -394,7 +394,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -405,7 +405,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -416,7 +416,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -427,7 +427,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -460,7 +460,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -471,7 +471,7 @@
       "outcome": "unreached",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "Only a cross-site write, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
+      "reason": "Only a write that no page of the same origin started, a write with another media type, or a write with no media type that carries a body reaches or exposes this change: requireMutationAdmission asks carriesBody about the body only when the write has no media type. Every write of the law is same-origin with a JSON content type and an empty object body (law limits), so carriesBody never runs for it. Origin, media-type and body-framing admission is another contract of the wrapper.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
@@ -2143,7 +2143,7 @@
       "outcome": "not-observed",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This changes which methods enter mutation admission. Reads are harmless in this driver and every write is same-origin JSON. The wrapper access tests cover refusal of invalid writes.",
+      "reason": "This changes which methods enter mutation admission. Reads are harmless in this driver and every write is same-origin JSON. The wrapper access tests cover the refusal of invalid writes and the reads that must pass.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
@@ -2154,7 +2154,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This changes which methods enter mutation admission. Reads are harmless in this driver and every write is same-origin JSON. The wrapper access tests cover refusal of invalid writes.",
+      "reason": "This changes which methods enter mutation admission. Reads are harmless in this driver and every write is same-origin JSON. The wrapper access tests cover the refusal of invalid writes and the reads that must pass.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
@@ -2187,7 +2187,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origin cases.",
+      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origins, and writes that no page started.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
@@ -2198,7 +2198,7 @@
       "outcome": "not-distinguished",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origin cases.",
+      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origins, and writes that no page started.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
@@ -2209,7 +2209,7 @@
       "outcome": "not-observed",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
-      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origin cases.",
+      "reason": "This changes the origin, browser or fetch-site checks. The driver uses a same-origin browser request. A further refusal of a valid operator is permitted by this law. The wrapper access tests exercise foreign and absent origins, and writes that no page started.",
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
