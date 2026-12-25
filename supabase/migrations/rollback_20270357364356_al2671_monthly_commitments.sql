@@ -1,4 +1,4 @@
--- Rollback of 20270357368200_al2671_monthly_commitments.sql: puts
+-- Rollback of 20270357364356_al2671_monthly_commitments.sql: puts
 -- public.crm_relationships_page and public.staff_crm_person_record back as they
 -- were before it and drops the reader it added.
 --
