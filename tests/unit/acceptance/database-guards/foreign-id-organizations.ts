@@ -315,6 +315,9 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
     }),
+    "authz.service_account_capability_grants": () => ({
+      capability: "partners.add",
+    }),
     "private.accounting_account_commands": ({ rows, marker }) => ({
       command_id: rows.get("private.accounting_accounts")?.account_id,
       account_id: rows.get("private.accounting_accounts")?.account_id,
@@ -655,6 +658,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       target: "people_import",
       gate_id: "sweep_gate",
       evidence_reference: `${marker}/evidence`,
+    }),
+    "public.imports_migration_held_rows": ({ rows }) => ({
+      ...importStaging(rows),
+      plan_revision: 1,
+      row_number: rows.get("public.imports_migration_staged_rows")?.row_number,
+      record_revision: "r1",
+      state: "held",
     }),
     "public.imports_migration_import_steps": () => ({
       ...runEvidence,
