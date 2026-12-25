@@ -40,6 +40,14 @@ const TABLES = [
   "sweep_findings",
 ];
 
+const HOURLY_IMPORTS = `
+      create or replace function tenant_guard.sweep_sources()
+      returns table (source text, place integer, cadence text,
+                     classes public.imports_migration_retention_class[], tables text[])
+      language sql immutable set search_path = ''
+      as $$ values ('imports', 1, 'hourly',
+              array['import_draft', 'run_staging']::public.imports_migration_retention_class[], array[]::text[]) $$;`;
+
 describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
 
@@ -269,12 +277,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       create or replace function public.import_sweep_cadences()
       returns table (cadence text, lasts interval) language sql immutable set search_path = ''
       as $$ values ('daily', interval '1 day'), ('hourly', interval '1 hour') $$;
-      create or replace function tenant_guard.sweep_sources()
-      returns table (source text, place integer, cadence text,
-                     classes public.imports_migration_retention_class[], tables text[])
-      language sql immutable set search_path = ''
-      as $$ values ('imports', 1, 'hourly',
-              array['import_draft', 'run_staging']::public.imports_migration_retention_class[], array[]::text[]) $$;
+      ${HOURLY_IMPORTS}
     `);
     await sweeps.sweep();
 
@@ -288,6 +291,26 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       { sweep_cadence: "hourly", state: "finished", seen_count: 1 },
     ]);
     await expect(answersOf(db, id)).resolves.toEqual(["would_delete"]);
+  });
+
+  it("lets no sweep delete an artifact that another cadence sweeps", async () => {
+    const found = await setup();
+    const { id } = await finishedImport(found.world);
+    await age(db, id, 31);
+    await found.sweeps.startDeleting("run_staging");
+    const anchor = await claimed(found, found.world.A);
+    await found.sweeps.work.rpc("report_import_sweep_page", anchor);
+    await db.query(HOURLY_IMPORTS);
+
+    await expect(
+      found.sweeps.work.rpc("delete_import_sweep_artifact", {
+        ...anchor,
+        p_source: "imports",
+        p_artifact_id: id,
+        p_piece: 1000,
+      }),
+    ).resolves.toMatchObject({ code: "22023" });
+    await expect(logOf(db, id)).resolves.toEqual([]);
   });
 
   describe("the catalog", () => {
