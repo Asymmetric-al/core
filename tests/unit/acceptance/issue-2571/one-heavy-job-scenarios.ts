@@ -5,14 +5,29 @@ import { z } from "zod";
 
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
-import { NOT_STARTED_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
+import {
+  IMPORT_WORDS,
+  NOT_STARTED_WORDS,
+  WAITING_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { deliver, drain, outbox, recover } from "../issue-2547/harness";
+import { requestWaitingImports } from "../../../../packages/api/src/workflows/waiting-imports";
+import {
+  clientOf as serviceClientOf,
+  deliver,
+  drain,
+  outbox,
+  recover,
+} from "../issue-2547/harness";
 import type { SentEvent } from "../issue-2547/harness";
 import { selfImportVersion } from "../issue-2551/fixtures";
-import { change as changeSwitch, REGISTRY } from "../issue-2552/harness";
+import {
+  change as changeSwitch,
+  clientOf,
+  REGISTRY,
+} from "../issue-2552/harness";
 import {
   pressConfirm,
   readImport,
@@ -36,7 +51,10 @@ const RUNNING = { outcome: "refused", code: "other_import_running" };
 const AFTER_ANOTHER_PERSON =
   /^Waiting to start, after .+'s people import \(started .+\)\. /iu;
 
-const BY_ITSELF = /^This import starts by itself in a few minutes\. /u;
+const BY_ITSELF = /^This import starts by itself when its turn comes\. /u;
+const GIVEN_UP_AFTER = 10;
+const NOTHING_ASKED = { requested: 0, failed: 0 };
+const ASKED_ONCE = { requested: 1, failed: 0 };
 
 export function describeOneHeavyJob(
   title: string,
@@ -141,16 +159,61 @@ export function describeOneHeavyJob(
       );
     };
 
-    const takeUpAgain = async ({ box }: Setting) => {
-      await scan(world, box);
-      await world.work.expireLeases();
-      await recover(world.work, box);
-
+    const keepImports = ({ box }: Setting) => {
       const again = box.events.filter(
         ({ data }) => subjectSchema.parse(data).subject.type === "import",
       );
 
       box.events.splice(0, box.events.length, ...again);
+    };
+
+    const takeUpAgain = async (all: Setting) => {
+      await scan(world, all.box);
+      await world.work.expireLeases();
+      await recover(world.work, all.box);
+      keepImports(all);
+    };
+
+    const askAgain = async ({ box }: Setting, limit?: number) =>
+      await requestWaitingImports(
+        { client: serviceClientOf(world.work), dispatcher: box.dispatcher },
+        limit,
+      );
+
+    const giveUp = async (all: Setting) => {
+      await scan(world, all.box);
+
+      for (let sends = 0; sends <= GIVEN_UP_AFTER; sends += 1) {
+        await world.work.expireLeases();
+        await recover(world.work, all.box);
+      }
+
+      keepImports(all);
+    };
+
+    const failingAt = (failing: string): typeof world.work => ({
+      ...world.work,
+      rpc: async (name, args) => {
+        if (name === failing) {
+          throw new Error("The worker died");
+        }
+
+        return await world.work.rpc(name, args);
+      },
+    });
+
+    const pausedWhileWriting = async (all: Setting) => {
+      const event = firstEvent(all);
+
+      await expect(
+        deliver(failingAt("record_import_outcomes"), all.job, all.box, event),
+      ).rejects.toThrow();
+      await changeSwitch(world, world.A, "people_import", false);
+      await expect(run(all, event)).resolves.toEqual({
+        outcome: "stopped",
+        reason: "not_switched_on",
+      });
+      await turnOn(world);
     };
 
     const nextIsAsked = async () => {
@@ -339,12 +402,14 @@ export function describeOneHeavyJob(
         string,
         string,
         string,
+        string,
         (all: Setting, two: string) => Promise<void>,
       ])[] = [
         [
           "the right of the person who confirmed is gone",
           "authority_lost",
           NOT_STARTED_WORDS.happened.authority_lost,
+          NOT_STARTED_WORDS.nextStep,
           async ({ s }) => {
             s.take("imports.run");
             await Promise.resolve();
@@ -354,6 +419,7 @@ export function describeOneHeavyJob(
           "the assignment of the person who confirmed has ended",
           "authority_lost",
           NOT_STARTED_WORDS.happened.authority_lost,
+          NOT_STARTED_WORDS.nextStep,
           async ({ s }) => {
             await world.endAssignment(world.A);
             await s.handToColleague();
@@ -363,6 +429,7 @@ export function describeOneHeavyJob(
           "the check is older than a day",
           "check_out_of_date",
           NOT_STARTED_WORDS.happened.check_out_of_date,
+          NOT_STARTED_WORDS.nextStep,
           async (_all, two) => {
             await world.agePlan(two, 25);
           },
@@ -371,6 +438,7 @@ export function describeOneHeavyJob(
           "the rules changed",
           "check_out_of_date",
           NOT_STARTED_WORDS.happened.check_out_of_date,
+          NOT_STARTED_WORDS.nextStep,
           async ({ s }) => {
             s.changePolicy();
             await Promise.resolve();
@@ -380,6 +448,7 @@ export function describeOneHeavyJob(
           "the fields changed",
           "check_out_of_date",
           NOT_STARTED_WORDS.happened.check_out_of_date,
+          NOT_STARTED_WORDS.nextStep,
           async ({ s }) => {
             s.changeCatalog();
             await Promise.resolve();
@@ -389,6 +458,7 @@ export function describeOneHeavyJob(
           "the file is refused now",
           "file_not_safe",
           OUTCOMES.file_not_safe.reason,
+          "Start a new import with another file.",
           async ({ s }) => {
             s.say("refused");
             await Promise.resolve();
@@ -398,7 +468,7 @@ export function describeOneHeavyJob(
 
       it.each(stops)(
         "stops for a person when %s",
-        async (_change, reason, sentence, alter) => {
+        async (_change, reason, sentence, nextStep, alter) => {
           const { all, two } = await nextIsAsked();
           await alter(all, two);
 
@@ -418,7 +488,7 @@ export function describeOneHeavyJob(
           const { notice } = await statusOf(all.s, two);
 
           expect(notice).toBe(
-            `${sentence} ${NOT_STARTED_WORDS.nothingAdded} ${NOT_STARTED_WORDS.nextStep}`,
+            `${sentence} ${NOT_STARTED_WORDS.nothingAdded} ${nextStep}`,
           );
 
           await takeUpAgain(all);
@@ -579,22 +649,13 @@ export function describeOneHeavyJob(
       const all = setting();
       const { one, two } = await begin(all);
 
-      const dying = {
-        ...world.work,
-        rpc: async (
-          name: string,
-          args: Parameters<typeof world.work.rpc>[1],
-        ) => {
-          if (name === "record_import_outcomes") {
-            throw new Error("The worker died");
-          }
-
-          return await world.work.rpc(name, args);
-        },
-      };
-
       await expect(
-        deliver(dying, all.job, all.box, firstEvent(all)),
+        deliver(
+          failingAt("record_import_outcomes"),
+          all.job,
+          all.box,
+          firstEvent(all),
+        ),
       ).rejects.toThrow();
 
       await expect(requestsOf(two)).resolves.toEqual([]);
@@ -630,6 +691,412 @@ export function describeOneHeavyJob(
       await confirmOne(all.s);
       await expect(requestsOf(two)).resolves.toHaveLength(2);
       await expect(requestsOf(three.id)).resolves.toEqual([]);
+    });
+
+    it("stops for a check that is too old also while the file is still being checked", async () => {
+      const all = setting();
+      const { two, three } = await begin(all, 3);
+
+      await runNext(all);
+      all.s.say("checking");
+      await world.agePlan(two, 25);
+
+      await expect(runNext(all)).resolves.toMatchObject({
+        outcome: "stopped",
+        reason: "check_out_of_date",
+      });
+      await expect(statusOf(all.s, two)).resolves.toMatchObject({
+        code: "stopped",
+      });
+      await expect(requestsOf(three)).resolves.toHaveLength(1);
+    });
+
+    it("holds an import with an old check while its kind is off or the Switch pauses it", async () => {
+      const { all, two } = await nextIsAsked();
+      const event = firstEvent(all);
+      await world.agePlan(two, 25);
+
+      await changeSwitch(world, world.A, "people_import", false);
+      await expect(run(all, event)).resolves.toEqual({ outcome: "paused" });
+      await turnOn(world);
+      all.state.isPaused = true;
+      await expect(run(all, event)).resolves.toEqual({ outcome: "paused" });
+      await expect(statusOf(all.s, two)).resolves.toMatchObject({
+        code: "waiting_to_start",
+      });
+    });
+
+    describe("when a start request was given up", () => {
+      const givenUp = async (count = 2) => {
+        const all = setting();
+        const ids = await begin(all, count);
+        await runNext(all);
+        const events = [...all.box.events];
+        await giveUp(all);
+
+        return {
+          all,
+          ...ids,
+          events: [...events, ...all.box.events.splice(0)],
+        };
+      };
+
+      it("asks for the oldest again, once, and the line goes on", async () => {
+        const { all, two, three } = await givenUp(3);
+
+        await expect(requestsOf(two)).resolves.toMatchObject([
+          { status: "dead_letter" },
+        ]);
+        await expect(askAgain(all)).resolves.toEqual(ASKED_ONCE);
+        await expect(askAgain(all)).resolves.toEqual(NOTHING_ASKED);
+        await expect(requestsOf(two)).resolves.toHaveLength(2);
+        await expect(requestsOf(three)).resolves.toEqual([]);
+        expect(all.box.events).toHaveLength(1);
+
+        await drain(world.work, all.job, all.box);
+        await expect(statusOf(all.s, two)).resolves.toMatchObject({
+          code: "done",
+        });
+        await expect(statusOf(all.s, three)).resolves.toMatchObject({
+          code: "done",
+        });
+        await expect(askAgain(all)).resolves.toEqual(NOTHING_ASKED);
+      });
+
+      it("counts a request that can't be sent, and leaves it to the next scan", async () => {
+        const { all, two } = await givenUp();
+        all.box.state.down = true;
+
+        await expect(askAgain(all)).resolves.toEqual({
+          requested: 0,
+          failed: 1,
+        });
+        await expect(requestsOf(two)).resolves.toMatchObject([
+          { status: "dead_letter" },
+          { status: "failed" },
+        ]);
+        await expect(askAgain(all)).resolves.toEqual(NOTHING_ASKED);
+      });
+
+      it("starts nothing for a late event of that request", async () => {
+        const { all, two, events } = await givenUp();
+
+        expect(events.length).toBeGreaterThan(GIVEN_UP_AFTER / 2);
+
+        for (const event of events) {
+          await expect(run(all, event)).resolves.toMatchObject({
+            outcome: "stopped",
+            reason: "job_request_refused",
+          });
+        }
+
+        expect(all.s.asked).toHaveLength(PEOPLE);
+        await expect(statusOf(all.s, two)).resolves.toMatchObject({
+          code: "waiting_to_start",
+        });
+
+        await expect(askAgain(all)).resolves.toEqual(ASKED_ONCE);
+        await drain(world.work, all.job, all.box);
+        await expect(statusOf(all.s, two)).resolves.toMatchObject({
+          code: "done",
+        });
+      });
+
+      it("leaves a ministry alone while its import runs", async () => {
+        const all = setting();
+        const { one, two } = await begin(all);
+
+        await expect(
+          deliver(
+            failingAt("record_import_outcomes"),
+            all.job,
+            all.box,
+            firstEvent(all),
+          ),
+        ).rejects.toThrow();
+        await giveUp(all);
+
+        await expect(requestsOf(one)).resolves.toMatchObject([
+          { status: "dead_letter" },
+        ]);
+        await expect(askAgain(all)).resolves.toEqual(NOTHING_ASKED);
+        await expect(requestsOf(one)).resolves.toHaveLength(1);
+        await expect(requestsOf(two)).resolves.toEqual([]);
+      });
+
+      it("asks for no more ministries than the limit, and for the rest next time", async () => {
+        const { all, two } = await givenUp();
+        const neighbour = inMinistry(all.s, world.B);
+        const other = await begin(all, 2, neighbour);
+        await runNext(all);
+        await giveUp(all);
+        all.box.events.splice(0);
+
+        await expect(askAgain(all, 1)).resolves.toEqual(ASKED_ONCE);
+
+        const first = [
+          ...(await requestsOf(two)),
+          ...(await requestsOf(other.two)),
+        ];
+
+        expect(first).toHaveLength(3);
+        await expect(askAgain(all, 1)).resolves.toEqual(ASKED_ONCE);
+        await expect(requestsOf(two)).resolves.toHaveLength(2);
+        await expect(requestsOf(other.two)).resolves.toHaveLength(2);
+        await expect(askAgain(all, 1)).resolves.toEqual(NOTHING_ASKED);
+      });
+    });
+
+    describe("while a paused import still writes its batch", () => {
+      it("keeps the next one waiting until that batch ends", async () => {
+        const all = setting();
+        const { two } = await begin(all);
+        await pausedWhileWriting(all);
+
+        await expect(requestsOf(two)).resolves.toHaveLength(1);
+
+        const event = firstEvent(all);
+
+        await expect(run(all, event)).resolves.toEqual({ outcome: "paused" });
+
+        const waiting = await statusOf(all.s, two);
+
+        expect(waiting.code).toBe("waiting_to_start");
+        expect(waiting.notice).toMatch(BY_ITSELF);
+
+        await world.work.expireLeases();
+        await expect(run(all, event)).resolves.toMatchObject({
+          outcome: "completed",
+        });
+        await expect(statusOf(all.s, two)).resolves.toMatchObject({
+          code: "done",
+        });
+      });
+
+      it("lets a new Confirm wait, and stores its request", async () => {
+        const all = setting();
+        await begin(all, 1);
+        await pausedWhileWriting(all);
+
+        const late = await confirmOne(all.s);
+
+        expect(late.status).toBe("waiting_to_start");
+        await expect(requestsOf(late.id)).resolves.toHaveLength(1);
+
+        await world.work.expireLeases();
+        await scan(world, all.box);
+        keepImports(all);
+        await drain(world.work, all.job, all.box);
+        await expect(statusOf(all.s, late.id)).resolves.toMatchObject({
+          code: "done",
+        });
+      });
+    });
+
+    it("starts the next one also when an import ends with a row that was refused", async () => {
+      const all = setting();
+      const { one, two } = await begin(all);
+      let answered = 0;
+
+      all.s.answers.next = () => {
+        answered += 1;
+
+        return answered === 1
+          ? { outcome: "refused", code: "person_exists" }
+          : undefined;
+      };
+
+      await drain(world.work, all.job, all.box);
+      await expect(statusOf(all.s, one)).resolves.toMatchObject({
+        code: "needs_attention",
+      });
+      await expect(statusOf(all.s, two)).resolves.toMatchObject({
+        code: "done",
+      });
+    });
+
+    it("keeps the first reason of a paused import, and asks for the next one once", async () => {
+      const all = setting();
+      const { one, two } = await begin(all);
+      const event = firstEvent(all);
+
+      await changeSwitch(world, world.A, "people_import", false);
+      await run(all, event);
+      await turnOn(world);
+      all.s.take("imports.run");
+
+      await expect(run(all, event)).resolves.toMatchObject({
+        outcome: "stopped",
+        reason: "authority_lost",
+      });
+      await expect(readImport(all.s, one)).resolves.toMatchObject({
+        status: "importing",
+        stopped: "not_switched_on",
+      });
+      await expect(requestsOf(two)).resolves.toHaveLength(1);
+    });
+
+    it("gives the place to the next one when the owner refuses the person", async () => {
+      const all = setting();
+      const { one, two } = await begin(all);
+      all.s.answers.next = () => ({ outcome: "authority_lost" });
+
+      await expect(runNext(all)).resolves.toMatchObject({
+        outcome: "stopped",
+        reason: "authority_lost",
+      });
+      await expect(readImport(all.s, one)).resolves.toMatchObject({
+        status: "importing",
+        stopped: "authority_lost",
+      });
+      await expect(requestsOf(two)).resolves.toHaveLength(1);
+
+      all.s.answers.next = undefined;
+      await drain(world.work, all.job, all.box);
+      await expect(statusOf(all.s, two)).resolves.toMatchObject({
+        code: "done",
+      });
+    });
+
+    it("only waits a moment when the switch of a running import can't be read", async () => {
+      const all = setting();
+      const { one, two } = await begin(all);
+      const event = firstEvent(all);
+
+      const unreadable: typeof world.work = {
+        ...world.work,
+        rpc: async (name, args) =>
+          name === "read_job_imports_switches"
+            ? { code: "57014", message: "canceled" }
+            : await world.work.rpc(name, args),
+      };
+
+      await expect(
+        deliver(unreadable, all.job, all.box, event, LAST_ATTEMPT),
+      ).resolves.toEqual({ outcome: "paused" });
+
+      const record = await readImport(all.s, one);
+
+      expect(record.status).toBe("importing");
+      expect(record.stopped).toBeUndefined();
+      await expect(requestsOf(two)).resolves.toEqual([]);
+
+      await expect(run(all, event)).resolves.toMatchObject({
+        outcome: "completed",
+      });
+      await expect(statusOf(all.s, one)).resolves.toMatchObject({
+        code: "done",
+      });
+    });
+
+    it("stops nothing that runs when a second delivery fails its start check", async () => {
+      const { all, two } = await nextIsAsked();
+      const event = firstEvent(all);
+      let isFirst = true;
+
+      const slower = createPeopleImportJob({
+        owners: {
+          ...all.s.owners,
+          peopleFields: async (subject) => {
+            if (isFirst) {
+              isFirst = false;
+              await expect(
+                deliver(
+                  failingAt("record_import_outcomes"),
+                  all.job,
+                  all.box,
+                  event,
+                ),
+              ).rejects.toThrow();
+              all.s.changePolicy();
+            }
+
+            return await all.s.owners.peopleFields(subject);
+          },
+        },
+        access: all.s.ports.access,
+        registry: REGISTRY,
+      });
+
+      await expect(
+        deliver(world.work, slower, all.box, event, LAST_ATTEMPT),
+      ).resolves.toEqual({ outcome: "paused" });
+
+      const record = await readImport(all.s, two);
+
+      expect(record.status).toBe("importing");
+      expect(record.stopped).toBeUndefined();
+
+      await takeUpAgain(all);
+      await drain(world.work, all.job, all.box);
+      await expect(statusOf(all.s, two)).resolves.toMatchObject({
+        code: "done",
+      });
+    });
+
+    describe("says when it can't tell why an import waits", () => {
+      it("can't read the switch of the kind", async () => {
+        const { all, two } = await nextIsAsked();
+        const { subject, ...caller } = all.s.caller();
+
+        const client = clientOf(
+          async (who, name, args) =>
+            name.includes("switches")
+              ? { code: "57014" }
+              : await world.backend(who, name, args),
+          { staffOf: world.A },
+        );
+
+        await expect(
+          all.s.queries.readImport({ ...caller, subject, client }, two),
+        ).resolves.toMatchObject({
+          notice: `${WAITING_WORDS.kindUnreadable} ${IMPORT_WORDS.canLeave}`,
+        });
+      });
+
+      it("can't read the right of the person who confirmed", async () => {
+        const { all, two } = await nextIsAsked();
+        const person = world.personOf(world.A);
+        await all.s.handToColleague();
+        const { access } = all.s.ports;
+
+        if (access === undefined) {
+          throw new Error("The stage has no access");
+        }
+
+        const queries = createImportQueries({
+          ...all.s.ports,
+          access: {
+            ...access,
+            readAccess: async (subject) => {
+              if (subject.personId === person) {
+                throw new Error("The permission service is unavailable.");
+              }
+
+              return await access.readAccess(subject);
+            },
+          },
+        });
+
+        await expect(
+          queries.readImport(all.s.caller(), two),
+        ).resolves.toMatchObject({
+          notice: `${WAITING_WORDS.rightsUnreadable} ${IMPORT_WORDS.canLeave}`,
+        });
+      });
+    });
+
+    it("sends a person who can't prepare imports to somebody who can", async () => {
+      const { all, two } = await nextIsAsked();
+      await world.agePlan(two, 25);
+      await runNext(all);
+      all.s.take("imports.prepare");
+
+      const { notice } = await statusOf(all.s, two);
+
+      expect(notice).toBe(
+        `${NOT_STARTED_WORDS.happened.check_out_of_date} ${NOT_STARTED_WORDS.nothingAdded} Ask a person who prepares imports to start a new one.`,
+      );
     });
 
     it("tells nobody of another ministry what runs or waits", async () => {

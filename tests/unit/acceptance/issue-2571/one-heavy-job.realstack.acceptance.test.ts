@@ -306,6 +306,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
         const pause = service("stop_import_job", {
           p_dispatch_request_id: await requestOf(one.id),
           p_code: "not_switched_on",
+          p_only_waiting: false,
         });
 
         await expect(
@@ -388,6 +389,26 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
       },
     );
 
+    it("two scans ask for a waiting import once", async () => {
+      const { two } = await turnOfTwo();
+      const givenUp = await requestOf(two.id);
+
+      await db.query(
+        `update ${LEDGER} set status = 'dead_letter', dead_letter_at = now(), lease_expires_at = null where id = $1`,
+        [givenUp],
+      );
+
+      const ask = service("request_waiting_import", {
+        p_dispatch_request_id: givenUp,
+      });
+
+      await expect(race(ask, ask)).resolves.toMatchObject([
+        { data: { outcome: "requested", request: { subject_id: two.id } } },
+        { data: { outcome: "nothing_to_request" } },
+      ]);
+      await expect(requestsOf(two.id)).resolves.toHaveLength(2);
+    });
+
     it("another ministry doesn't wait for a lock of this one", async () => {
       const { world, s, one } = await ministry(1);
       const neighbour = { ...s, caller: () => s.caller(world.B) };
@@ -422,6 +443,28 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
         code: "23505",
         constraint: "imports_migration_imports_one_running",
       });
+    });
+
+    it("keeps the first importer out while a paused import may still write", async () => {
+      const { world, member, one } = await ministry(1);
+      await committed(db, one.press);
+      await lastRows(world, one.id);
+      await committed(
+        db,
+        service("stop_import_job", {
+          p_dispatch_request_id: await requestOf(one.id),
+          p_code: "not_switched_on",
+          p_only_waiting: false,
+        }),
+      );
+
+      await expect(addBatch(db, member)).rejects.toMatchObject({
+        code: "55000",
+        message: "people_import_running",
+      });
+
+      await world.work.expireLeases();
+      await expect(addBatch(db, member)).resolves.toBeDefined();
     });
 
     it("moves a waiting import only on to importing or stopped, and never changes a stopped one", async () => {
@@ -577,8 +620,11 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
           where p.proname = any ($1) order by 1`,
         [
           [
+            "list_given_up_import_starts",
+            "paused_import_still_writes",
             "read_waiting_import",
             "request_next_import",
+            "request_waiting_import",
             "running_heavy_job",
             "start_waiting_import",
             "stop_import",
@@ -590,11 +636,15 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
       const nobody = { ...REQUEST_ONLY, service_role: false };
 
       expect(rows).toEqual([
+        { name: "public.list_given_up_import_starts", ...REQUEST_ONLY },
         { name: "public.read_waiting_import", ...REQUEST_ONLY },
+        { name: "public.request_waiting_import", ...REQUEST_ONLY },
         { name: "public.start_waiting_import", ...REQUEST_ONLY },
         { name: "public.stop_import_job", ...REQUEST_ONLY },
+        { name: "tenant_guard.paused_import_still_writes", ...nobody },
         { name: "tenant_guard.read_waiting_import", ...REQUEST_ONLY },
         { name: "tenant_guard.request_next_import", ...nobody },
+        { name: "tenant_guard.request_waiting_import", ...REQUEST_ONLY },
         { name: "tenant_guard.running_heavy_job", ...nobody },
         { name: "tenant_guard.start_waiting_import", ...REQUEST_ONLY },
         { name: "tenant_guard.stop_import", ...nobody },
@@ -615,7 +665,11 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
       for (const [name, more] of [
         ["read_waiting_import", {}],
         ["start_waiting_import", {}],
-        ["stop_import_job", { p_code: "authority_lost" }],
+        [
+          "stop_import_job",
+          { p_code: "authority_lost", p_only_waiting: false },
+        ],
+        ["request_waiting_import", {}],
       ] as const) {
         const ask = async (request: string): Promise<Answer> =>
           await asService(db, name, {
