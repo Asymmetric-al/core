@@ -168,7 +168,7 @@ type GuestInstead = { href: string } | null;
 const DEFAULT_CENTS = 2500;
 
 const COVER_FEE_LABEL =
-  "Add the card fee so the full amount reaches the ministry";
+  "Add the card fee to cover the estimated processing cost";
 
 const OPEN_STATES = new Set([
   "requires_payment_method",
