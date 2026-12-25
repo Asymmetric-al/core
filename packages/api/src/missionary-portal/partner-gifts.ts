@@ -1,8 +1,8 @@
+import { PartnerGift } from "@asym/database/partner-gift";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { PartnerGift } from "./partner-gift";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
 import type { PortalAssignment } from "../projection/portal";
 import { ApiHttpError } from "../shared/api-http-error";

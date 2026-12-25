@@ -216,7 +216,6 @@
     "./missionary-portal/add-partner": "./src/missionary-portal/add-partner.ts",
     "./missionary-portal/donor": "./src/missionary-portal/donor.ts",
     "./missionary-portal/donors": "./src/missionary-portal/donors.ts",
-    "./missionary-portal/partner-gift": "./src/missionary-portal/partner-gift.ts",
     "./missionary-portal/redaction": "./src/missionary-portal/redaction.ts",
     "./missionary-portal/resource-library": "./src/missionary-portal/resource-library.ts",
     "./missionary-portal/starting-guide": "./src/missionary-portal/starting-guide.ts",

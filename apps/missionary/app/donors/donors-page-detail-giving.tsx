@@ -1,11 +1,8 @@
 "use client";
 
-import {
-  PARTNER_GIFT_LIMIT,
-  PartnerGift,
-} from "@asym/api/missionary-portal/partner-gift";
-import type { PartnerGiftRow } from "@asym/api/missionary-portal/partner-gift";
-import { ownApiFetch } from "@asym/database/own-api";
+import { usePartnerGifts } from "@asym/database/hooks";
+import { PARTNER_GIFT_LIMIT } from "@asym/database/partner-gift";
+import type { PartnerGiftRow } from "@asym/database/partner-gift";
 import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
@@ -24,15 +21,11 @@ import {
   EmptyTitle,
 } from "@asym/ui/components/shadcn/empty";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
 
 import { formatCurrency } from "./donors-model";
 import { emptyGivingTitle } from "./donors-page-model";
 
 import type { Donor } from "./donor-types";
-
-const giftsAnswer = z.object({ gifts: z.array(PartnerGift) });
 
 const COLUMN_LABELS = new Map([
   ["gift_date", "Date"],
@@ -74,24 +67,6 @@ const columns: ColumnDef<PartnerGiftRow>[] = [
   },
 ];
 
-async function loadPartnerGifts(donorId: string) {
-  const response = await ownApiFetch(
-    `/api/missionary/donors/${encodeURIComponent(donorId)}/gifts`,
-  );
-
-  if (!response.ok) {
-    throw new Error("Could not load gifts.");
-  }
-
-  const answer = giftsAnswer.safeParse(await response.json());
-
-  if (!answer.success) {
-    throw new Error("Could not read gifts.");
-  }
-
-  return answer.data.gifts;
-}
-
 function GiftCard({ row }: { row: Row<PartnerGiftRow> }) {
   return (
     <article aria-label={giftTypeLabel(row.original)}>
@@ -126,10 +101,7 @@ function NoGifts({ donor }: { donor: Donor }) {
 }
 
 function PartnerGifts({ donor }: { donor: Donor }) {
-  const gifts = useQuery({
-    queryKey: ["missionary", "partner-gifts", donor.id],
-    queryFn: () => loadPartnerGifts(donor.id),
-  });
+  const gifts = usePartnerGifts(donor.id);
 
   if (gifts.isPending) {
     return <Skeleton className="h-32 w-full" />;

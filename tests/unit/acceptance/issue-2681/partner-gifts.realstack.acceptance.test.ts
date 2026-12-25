@@ -13,7 +13,7 @@ import {
 import { readRowId } from "../../../fixtures/pg-results";
 import { defined } from "../../../../packages/api/tests/fixtures/defined";
 import { partnerGiftsGET } from "../../../../packages/api/src/missionary-portal";
-import { PartnerGift } from "../../../../packages/api/src/missionary-portal/partner-gift";
+import { PartnerGift } from "../../../../packages/database/partner-gift";
 import { postingKit } from "./donor-giving-posting-harness";
 import { readRow, readRows, readText } from "./postgres-result";
 import {

@@ -36,7 +36,7 @@ import {
 import { StrictTableQuery } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { Json } from "@asym/database/types";
-import type { PartnerGiftRow } from "@asym/api/missionary-portal/partner-gift";
+import type { PartnerGiftRow } from "@asym/database/partner-gift";
 import { NO_MONTHLY_SUPPORT } from "../../../../packages/api/tests/fixtures/monthly-support";
 
 interface Row {
