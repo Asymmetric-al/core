@@ -414,6 +414,21 @@ describe("leaving a document gives its edit lock back (FR-183)", () => {
     expect(released).toEqual([]);
   });
 
+  it("believes the page, not an old note of the lock, once another person holds it", () => {
+    Object.assign(fixture.info, {
+      currentEditor: { id: OTHER },
+      documentIsLocked: true,
+      documentLockState: { current: { isLocked: true, user: { id: ME } } },
+    });
+    const view = editor();
+    view.rerender(editorElement());
+
+    expect(fixture.info.currentEditor).toEqual({ id: OTHER });
+    leaveFor("/web-studio/collections/pages");
+    view.unmount();
+    expect(released).toEqual([]);
+  });
+
   const savedBeforeTheLastCheckWasAnswered = () => {
     fixture.modified = true;
     const view = editor();
