@@ -85,12 +85,11 @@ function describeMessage(message: z.infer<typeof messageSchema>): string {
   ].join(" · ");
 }
 
-export async function loadCrmCommunicationTimeline(input: {
+export async function loadCrmCommunications(input: {
   sessionClient: RequestSessionClient;
-  assignment: PortalAssignment;
   donorId: string;
-}): Promise<{ entries: CrmTimelineEntry[]; truncated: boolean }> {
-  const [policies, { data, error }] = await Promise.all([
+}) {
+  const [policies, answer] = await Promise.all([
     loadFieldPolicies({
       sessionClient: input.sessionClient,
       surface: "mission_control",
@@ -101,6 +100,16 @@ export async function loadCrmCommunicationTimeline(input: {
       p_limit: COMMUNICATION_LIMIT + 1,
     }),
   ]);
+
+  return { policies, answer };
+}
+
+export function buildCrmCommunicationTimeline(input: {
+  loaded: Awaited<ReturnType<typeof loadCrmCommunications>>;
+  assignment: PortalAssignment;
+  donorId: string;
+}) {
+  const { data, error } = input.loaded.answer;
 
   if (error) {
     throw toApiHttpError(error, READ_FAILED);
@@ -114,7 +123,7 @@ export async function loadCrmCommunicationTimeline(input: {
           surface: "mission_control",
           recordType: "communication_timeline_staff",
           purpose: "crm.person.communications",
-          policies,
+          policies: input.loaded.policies,
           assignment: input.assignment,
           readableFields: READABLE_FIELDS,
           recordId: input.donorId,

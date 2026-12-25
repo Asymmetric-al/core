@@ -717,6 +717,12 @@ holds no address. These mails leave no row:
 - staff alerts to a login without a live membership in the organization, whatever
   its Party.
 
+CRM staff see the rows of a person's Party on the Activity timeline of the CRM
+record, where the Communication filter shows them alone. A row shows the kind of
+mail, its result and why Core stopped it. Staff who may not see an anonymous
+giver don't get a receipt mail of an anonymous gift, nor any correction notice of
+a person with one. Rows that name a login, such as staff alerts, never appear.
+
 The row's `consent_snapshot` says why the mail was allowed or stopped. It is the
 delivery record's `consent`, the consent gate's own answer, with
 `snapshot_version` and the donor's `preferred_language`, which is `null` unless

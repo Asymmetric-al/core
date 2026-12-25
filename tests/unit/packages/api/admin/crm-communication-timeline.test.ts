@@ -34,6 +34,7 @@ type Answers = {
   activities?: JsonObject[];
   donations?: JsonObject[];
   readerFails?: boolean;
+  donorId?: string;
 };
 
 function open({
@@ -42,6 +43,7 @@ function open({
   activities = [],
   donations = [],
   readerFails = false,
+  donorId = DONOR,
 }: Answers) {
   const asked: JsonObject[] = [];
 
@@ -98,7 +100,7 @@ function open({
 
   const detail = getAdminCrmDonorDetail({
     assignment: staffAssignment(TENANT),
-    donorId: DONOR,
+    donorId,
     isTenantAdministrator: false,
     sessionClient,
     tenantId: TENANT,
@@ -260,6 +262,12 @@ describe("AL-561: recorded messages on the CRM person's timeline", () => {
     await expect(open({ readerFails: true }).detail).rejects.toMatchObject({
       status: 500,
     });
+  });
+
+  it("still answers not found when the person does not exist and the messages can't be read", async () => {
+    await expect(
+      open({ readerFails: true, donorId: "nobody" }).detail,
+    ).rejects.toMatchObject({ status: 404 });
   });
 
   it.each([

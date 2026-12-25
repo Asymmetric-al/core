@@ -308,9 +308,9 @@ describeLive(
       await db.query(
         `WITH mail AS (
            INSERT INTO public.communication_events
-             (tenant_id, recipient_kind, recipient_party_id, direction, channel, kind, status,
+             (tenant_id, recipient_kind, recipient_party_id, direction, channel, kind, status, occurred_at,
               retention_class, actor_kind, idempotency_key)
-           SELECT tenant_id, 'party', party_id, 'outbound', 'email', 'receipt', 'delivered',
+           SELECT tenant_id, 'party', party_id, 'outbound', 'email', 'receipt', 'delivered', now(),
                   'official', 'system', $4
              FROM public.donors WHERE tenant_id = $1 AND id = $2
            RETURNING id, tenant_id

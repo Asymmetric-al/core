@@ -1,7 +1,10 @@
 import { custodyImagePath } from "@asym/database/media-address";
 import { z } from "zod";
 
-import { loadCrmCommunicationTimeline } from "./communication-timeline";
+import {
+  buildCrmCommunicationTimeline,
+  loadCrmCommunications,
+} from "./communication-timeline";
 import {
   buildCrmGiftHistoryRow,
   buildCrmPostedGiftHistoryRow,
@@ -272,7 +275,7 @@ export async function getAdminCrmDonorDetail(input: {
   /** Filters which contribution operations surface inline on gift rows (#270). */
   viewerCapabilities?: string[];
 }): Promise<CrmDonorDetailResponse> {
-  const [record, activityResult, duplicateResult, mail] = await Promise.all([
+  const [record, activityResult, duplicateResult, loaded] = await Promise.all([
     loadCrmPersonRecord(input.sessionClient, input.donorId, GIFT_HISTORY_LIMIT),
     input.sessionClient
       .rpc("staff_donor_activities", {
@@ -294,7 +297,7 @@ export async function getAdminCrmDonorDetail(input: {
       )
       .order("id")
       .limit(10),
-    loadCrmCommunicationTimeline(input),
+    loadCrmCommunications(input),
   ]);
 
   if (!record) {
@@ -303,6 +306,7 @@ export async function getAdminCrmDonorDetail(input: {
 
   assertNoError(activityResult.error, "Failed to load donor activities.");
   assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
+  const messages = buildCrmCommunicationTimeline({ ...input, loaded });
   const activityRows = activityResult.data ?? [];
 
   const timelineActivityTruncated =
@@ -491,7 +495,7 @@ export async function getAdminCrmDonorDetail(input: {
       title: activity.title ?? activity.type ?? "Donor activity",
       visibility: "standard" as const,
     })),
-    ...mail.entries,
+    ...messages.entries,
   ].sort(
     (left, right) =>
       new Date(right.occurredAt || 0).getTime() -
@@ -570,6 +574,6 @@ export async function getAdminCrmDonorDetail(input: {
     support: buildSupportSummary({ record, fundsById, missionariesById }),
     timeline,
     timelineActivityTruncated,
-    timelineCommunicationTruncated: mail.truncated,
+    timelineCommunicationTruncated: messages.truncated,
   };
 }
