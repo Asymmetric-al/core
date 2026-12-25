@@ -138,7 +138,7 @@ const PATCHED = [
   "tenant_guard.money_apply_payment_event(uuid)",
 ];
 
-const ADOPTION = "20270357364359_al3339_parked_payment_adoption.sql";
+const ADOPTION = "20270357364362_al3339_parked_payment_adoption.sql";
 
 const migration = (name: string) =>
   readFileSync(
