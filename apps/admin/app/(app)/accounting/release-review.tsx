@@ -119,7 +119,7 @@ function Changed({
           </div>
         ) : null}
         {dropped.length + added.length === 0 ? (
-          <p>Something about these gifts changed.</p>
+          <p>Something about these gifts, or Asym’s check of them, changed.</p>
         ) : null}
         <Button
           ref={again}
@@ -341,6 +341,7 @@ export function ReleaseReviewSteps({
   const [seen, setSeen] = useState(review);
   const [step, setStep] = useState<0 | 1>(0);
   const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
   const settling = sending.pending || sending.stored !== null;
   const changed = settling ? null : differences(seen, review);
   const included = includedIn(review);
@@ -400,13 +401,17 @@ export function ReleaseReviewSteps({
         pendingLabel="Posting…"
         sending={{ ...sending, stored: null }}
         problems={[]}
-        changeOf={(reason) => ({
+        reasonKept={[reason, setReason]}
+        changeOf={(given) => ({
           legalEntityId: review.legalEntityId,
           postedGiftIds: included.map(({ postedGiftId }) => postedGiftId),
           reviewSha256,
-          reason: oneLine(reason),
+          reason: oneLine(given),
         })}
-        onCancel={() => goTo(1)}
+        onCancel={() => {
+          setReason("");
+          goTo(1);
+        }}
       >
         {children}
       </ChangeForm>

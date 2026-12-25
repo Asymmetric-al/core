@@ -105,7 +105,7 @@ export const RELEASE_BLOCKED: Record<ReleaseBlock, string> = {
   not_recorded:
     "Asym checks new organizations within a few hours. There’s nothing for your team to do. Contact Asym if you still see this tomorrow.",
   disabled:
-    "Asym found a fault in how your gifts are recorded and stopped here, so that your books stay right. Asym has to repair it. Your gifts and receipts go on as usual. Contact Asym if you still see this tomorrow.",
+    "Asym stopped releases here because of how your gifts are recorded, so that your books stay right. Asym has to put it right. Your gifts and receipts go on as usual. Contact Asym if you still see this tomorrow.",
   contract_unsupported: NOT_CONNECTED,
   entity_not_attributed:
     "Your gifts don’t name your legal entity yet. Asym has to add it.",

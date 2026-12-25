@@ -569,7 +569,7 @@ describe("AL-1042: what accounting can use", () => {
     ],
     [
       "disabled",
-      "Asym found a fault in how your gifts are recorded and stopped here, so that your books stay right. Asym has to repair it. Your gifts and receipts go on as usual. Contact Asym if you still see this tomorrow.",
+      "Asym stopped releases here because of how your gifts are recorded, so that your books stay right. Asym has to put it right. Your gifts and receipts go on as usual. Contact Asym if you still see this tomorrow.",
     ],
   ])(
     "says for gifts that are %s who acts, and leaves the other names as they were",
