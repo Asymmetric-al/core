@@ -4,10 +4,12 @@ export {
   useDonorRecurring,
   useMonthlyChange,
   useMonthlyPauseReview,
+  useMonthlyRestart,
   type MonthlyCardSetup,
   type MonthlyChange,
   type MonthlyGiftSource,
   type MonthlyPauseChoice,
+  type MonthlyRestart,
 } from "./donor-recurring";
 
 export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinite";
@@ -101,17 +103,12 @@ export {
   useMemberCareDetailQuery,
   useMemberCareHistory,
   useCarePersonnel,
-  useCareActivity,
-  useCareProfile,
-  useCarePrivateNotes,
   useCreateCareThreadPost,
   useCreateCarePrivateNote,
-  useCreatePrivateNote,
   useCreateOrUpdateCareGoal,
   useLogCareActivity,
   useUpsertCareRequirement,
   useSetManualAttentionFlag,
-  useLogActivity,
 } from "./member-care";
 
 export {
