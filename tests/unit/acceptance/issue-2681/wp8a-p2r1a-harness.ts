@@ -37,10 +37,10 @@ const RECEIPT_DISCLOSURES_ROLLBACK =
   "supabase/migrations/rollback_20270357210000_al578_receipt_disclosures.sql";
 
 const RETURNED_GIFT_REASON =
-  "supabase/migrations/20270357364364_al2671_returned_gift_reason.sql";
+  "supabase/migrations/20270357364720_al2671_returned_gift_reason.sql";
 
 const RETURNED_GIFT_REASON_ROLLBACK =
-  "supabase/migrations/rollback_20270357364364_al2671_returned_gift_reason.sql";
+  "supabase/migrations/rollback_20270357364720_al2671_returned_gift_reason.sql";
 
 function transactionBody(file: string) {
   const sql = readFileSync(file, "utf-8");
