@@ -746,6 +746,7 @@ export function memoryWorld(
             content: { ordinal },
             source_id: sourceId,
             decision,
+            reason_code: reason,
             fitted_record_ids: fitted,
           }) =>
             outcomes.has(ordinal)
@@ -758,6 +759,9 @@ export function memoryWorld(
                       decision === "add_as_new" && fitted !== null
                         ? [...fitted]
                         : null,
+                    chosen:
+                      decision === "use_match" &&
+                      reason !== "address_from_service",
                   },
                 ],
         ),

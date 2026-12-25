@@ -8,11 +8,11 @@ import type {
 import { ADDITION_RESULTS, PERSON_REFUSALS } from "./import-owners";
 import type {
   AdditionResult,
+  BoundWrite,
   HouseholdAnswer,
   HouseholdMember,
   ImportOwners,
   ImportWrite,
-  PersonFilledIn,
   PersonRefusal,
   RowReason,
 } from "./import-owners";
@@ -34,8 +34,6 @@ export interface WrittenRow {
 type ChunkRow = ImportChunkRows["rows"][number];
 
 export type MatchedRow = Exclude<ChunkRow, { planned: "new" }>;
-
-type BoundWrite = ImportWrite & Pick<PersonFilledIn, "binding">;
 
 const CHANGED = "changed_since_check";
 
@@ -321,7 +319,7 @@ export async function fillInRow(
   }
 
   if (!isChanged) {
-    const { binding: _, ...write } = bound;
+    const { binding: _binding, chosen: _chosen, ...write } = bound;
 
     await addEach(
       progress,

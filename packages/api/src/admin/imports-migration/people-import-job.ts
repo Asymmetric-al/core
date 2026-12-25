@@ -50,6 +50,7 @@ interface RowToWrite {
   readonly row: ChunkRow;
   readonly source: OpenSource | undefined;
   readonly sourceId: string | undefined;
+  readonly chosen: boolean;
   readonly separateFrom: readonly string[];
   readonly isProtected: boolean;
 }
@@ -161,7 +162,10 @@ export function createPeopleImportJob({
         }
 
         const { importId } = facts;
-        const { row, source, sourceId, separateFrom, isProtected } = writing;
+
+        const { row, source, sourceId, chosen, separateFrom, isProtected } =
+          writing;
+
         const { ordinal, effects } = row;
 
         const origin = { kind: "import", importId, row: ordinal } as const;
@@ -190,7 +194,12 @@ export function createPeopleImportJob({
             : await bindingOf(facts, actingPerson, source, sourceId);
 
         if (row.planned !== "new") {
-          return await fillInRow(owners, { ...write, binding }, chunk, row);
+          return await fillInRow(
+            owners,
+            { ...write, binding, chosen },
+            chunk,
+            row,
+          );
         }
 
         const answer = personAnswer.parse(
@@ -299,6 +308,7 @@ export function createPeopleImportJob({
         row,
         source,
         sourceId: its.source_id ?? undefined,
+        chosen: its.chosen,
         separateFrom,
         people: row.planned === "new" ? separateFrom : [row.record_id],
       };

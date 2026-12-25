@@ -20,7 +20,8 @@
 -- 5. read_import_chunk also hands out the rows that write to a matched person, with the
 --    record, the revision the plan saw and the planned changes, and what each column means.
 --    read_import_chunk_sources gives the source ID of those rows too, so that the owner of
---    People binds everybody the import writes to.
+--    People binds everybody the import writes to, and says whether a member chose this
+--    person: a decision that was only about an address is no choice of a person.
 --    record_import_outcomes accepts only an outcome that fits the group of the row, and
 --    counts the moved rows in the transaction that records them.
 -- 6. read_import_review_rows and read_import_review_records list a kept row under kept, and
@@ -637,7 +638,8 @@ BEGIN
       SELECT coalesce(pg_catalog.jsonb_agg(
                pg_catalog.jsonb_build_object(
                  'row', s.row_number, 'source_id', s.file_source_id,
-                 'separate_from', CASE WHEN s.decision = 'add_as_new' THEN s.fitted_record_ids END)
+                 'separate_from', CASE WHEN s.decision = 'add_as_new' THEN s.fitted_record_ids END,
+                 'chosen', coalesce(s.decision = 'use_match' AND s.reason_code <> 'address_from_service', false))
                ORDER BY s.position), '[]'::jsonb)
         FROM public.imports_migration_staged_rows AS s
        WHERE v_kind = 'import'

@@ -190,13 +190,7 @@ export function describeBound(
         bindings.saved().map(({ sourceId, target: { id } }) => [sourceId, id]),
       );
 
-    const bindTo = async (
-      importId: string,
-      sourceId: string,
-      personId: string,
-    ) => {
-      expect((await readImport(s, importId)).sourceNamespaceId).toBeDefined();
-
+    const bindId = async (sourceId: string, personId: string) => {
       await bindings.owners.bindingCommand.record({
         namespace: {
           tenantId: world.A,
@@ -213,6 +207,30 @@ export function describeBound(
         runId: randomUUID(),
       });
     };
+
+    const bindTo = async (
+      importId: string,
+      sourceId: string,
+      personId: string,
+    ) => {
+      expect((await readImport(s, importId)).sourceNamespaceId).toBeDefined();
+      await bindId(sourceId, personId);
+    };
+
+    const merge = (from: string, into: string) => {
+      bindings.merge(
+        world.A,
+        { kind: "person", id: from },
+        { kind: "person", id: into },
+      );
+    };
+
+    const phonesOf = (name: string) =>
+      s.crm
+        .personOf(idOf(name))
+        .details.flatMap(({ field, values }) =>
+          field === "phone" ? values : [],
+        );
 
     const nothingWritten = (name: string) => {
       const { details, evidence, fields, households, restrictions } =
@@ -376,6 +394,137 @@ export function describeBound(
           ]);
         },
       );
+    });
+
+    describe("two IDs of one system for one person", () => {
+      const TWICE: readonly Row[] = [
+        { first_name: "Ana", donor: "D-1", phone: "555-0101" },
+        { first_name: "Ana", donor: "D-2", phone: "555-0102", no_mail: "yes" },
+      ];
+
+      it("in one file: the second row isn't written, and the next file asks", async () => {
+        people.know("Ana");
+        const { id } = await plan(TWICE);
+        await run(id);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "not_filled_in", CHANGED],
+        ]);
+        expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
+        expect(phonesOf("Ana")).toEqual(["555-0101"]);
+        expect(s.crm.personOf(idOf("Ana")).restrictions.size).toBe(0);
+        await expect(outcomesOf(id, "not_filled_in")).resolves.toMatchObject([
+          { row: 3, notes: [NOT_SAVED] },
+        ]);
+
+        const { plan: next } = await plan(TWICE.slice(1));
+        expect(next?.groups).toMatchObject({ needs_decision: 1, fill_in: 0 });
+      });
+
+      it.each([false, true])(
+        "from another import since the check, the row isn't written (the other record was merged into them: %s)",
+        async (isMerged) => {
+          const ana = people.know("Ana");
+
+          const { id } = await plan([
+            { first_name: "Ana", donor: "D-2", phone: "555-0101" },
+          ]);
+
+          const holder = isMerged ? randomUUID() : ana;
+          await bindTo(id, "D-9", holder);
+
+          if (isMerged) {
+            merge(holder, ana);
+          }
+
+          await run(id);
+
+          nothingWritten("Ana");
+          await expect(stored(id)).resolves.toEqual([
+            [2, "not_filled_in", CHANGED],
+          ]);
+          expect(boundIds()).toEqual({ "D-9": holder });
+        },
+      );
+
+      it("that are both theirs already keep everything working", async () => {
+        const ana = people.know("Ana");
+        await bindId("D-1", ana);
+        await bindId("D-2", ana);
+        const { id } = await plan(TWICE);
+        await run(id);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "filled_in", null],
+        ]);
+        expect(phonesOf("Ana")).toEqual(["555-0101", "555-0102"]);
+      });
+
+      it("one of which came with a record that was merged into them, still fills them in", async () => {
+        const ana = people.know("Ana");
+        const old = randomUUID();
+        await bindId("D-1", old);
+        await bindId("D-2", ana);
+        merge(old, ana);
+        const { id } = await plan(TWICE);
+        await run(id);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "filled_in", null],
+        ]);
+        expect(boundIds()).toEqual({ "D-1": old, "D-2": ana });
+      });
+
+      it.each([
+        ["nothing else", undefined, {}],
+        [
+          "an address from a change-of-address service",
+          true,
+          { street: "1 Main St", postcode: "02134" },
+        ],
+      ])(
+        "are fine when somebody chose this person, with %s",
+        async (_, addressService, cells) => {
+          const ana = people.know("Ana");
+          await bindId("D-9", ana);
+
+          const { id } = await plan(
+            [{ first_name: "Ana", donor: "D-1", phone: "555-0101", ...cells }],
+            addressService,
+          );
+
+          await decide(id, 2, "use_match");
+          await run(id);
+
+          await expect(stored(id)).resolves.toEqual([[2, "filled_in", null]]);
+          expect(boundIds()).toEqual({ "D-1": ana, "D-9": ana });
+        },
+      );
+
+      it("aren't settled by a decision that was only about an address", async () => {
+        people.know("Ana");
+
+        const { id } = await plan(
+          [
+            { first_name: "Ana", donor: "D-1", street: "1 Main St" },
+            { first_name: "Ana", donor: "D-2", street: "2 Main St" },
+          ],
+          true,
+        );
+
+        await decide(id, 2, "use_match");
+        await decide(id, 3, "use_match");
+        await run(id);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "not_filled_in", CHANGED],
+        ]);
+        expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
+      });
     });
 
     describe("a person who became protected since the check", () => {
