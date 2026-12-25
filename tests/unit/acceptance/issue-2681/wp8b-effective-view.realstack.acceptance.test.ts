@@ -2,7 +2,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { buildMailDependencies } from "../../../../packages/api/src/email/gateway-core";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Client } from "pg";
@@ -4505,6 +4505,25 @@ describe.skipIf(!ADMIN_URL)(
     const EFFECTIVE_READERS_FILE =
       "supabase/migrations/20270178010000_al2681_effective_view_and_fee_readers.sql";
 
+    const lineReaderFile = (pattern: RegExp) =>
+      path.join(
+        "supabase/migrations",
+        must(
+          readdirSync("supabase/migrations").find((name) => pattern.test(name)),
+        ),
+      );
+
+    const LINE_READER_FILE = lineReaderFile(
+      /^\d+_al3450_gift_lines_by_key\.sql$/,
+    );
+
+    const LINE_READER_ROLLBACK = lineReaderFile(
+      /^rollback_\d+_al3450_gift_lines_by_key\.sql$/,
+    );
+
+    const LINE_READER_D18 =
+      "D-18, AL-3450: verify the live line reader, which reads each asked gift by its key, before restoring the body before it.";
+
     const EFFECTIVE_READERS_D18 =
       "D-18, AL-2681: verify the live keyed line reader, then unwind the keyed effective view and fee readers before checking the staff-action reader bodies.";
 
@@ -4681,9 +4700,23 @@ describe.skipIf(!ADMIN_URL)(
       180_000,
     );
 
-    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18} ${WP5_EXPAND_READERS_D18} ${EFFECTIVE_READERS_D18} ${NET_INITIAL_POSTING_D18} ${STAFF_LEDGER_PAGES_D18})`, () =>
+    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18} ${WP5_EXPAND_READERS_D18} ${LINE_READER_D18} ${EFFECTIVE_READERS_D18} ${NET_INITIAL_POSTING_D18} ${STAFF_LEDGER_PAGES_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
+
+        const liveKeyedReader = await db.query<{ prosrc: string }>(
+          "SELECT prosrc FROM pg_catalog.pg_proc WHERE oid = 'public.line_based_gift_lines(uuid,uuid[])'::regprocedure",
+        );
+
+        expect(readFileSync(LINE_READER_FILE, "utf-8")).toContain(
+          must(liveKeyedReader.rows[0]).prosrc,
+        );
+
+        const lineReaderDown = /\nBEGIN;\n([\s\S]+)\nCOMMIT;/.exec(
+          readFileSync(LINE_READER_ROLLBACK, "utf-8"),
+        )?.[1];
+
+        await db.query(must(lineReaderDown));
         await unwindImportedGiftCorrections(db);
         await unwindGiftDateAtPayment(db);
 

@@ -62,6 +62,8 @@ const planNode = z.looseObject({
   "Actual Loops": z.number(),
   "Rows Removed by Filter": z.number().optional(),
   "Rows Removed by Index Recheck": z.number().optional(),
+  "Shared Hit Blocks": z.number().optional(),
+  "Shared Read Blocks": z.number().optional(),
   Filter: z.string().optional(),
   "Join Filter": z.string().optional(),
   Output: z.array(z.string()).optional(),

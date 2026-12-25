@@ -121,6 +121,11 @@ const laterChanges = () =>
       "DO $patch$",
       "$patch$;",
     ),
+    between(
+      migrationNamed(/^\d+_al3450_gift_lines_by_key\.sql$/),
+      "CREATE OR REPLACE FUNCTION public.line_based_gift_lines(",
+      "$function$;",
+    ),
   ].join("\n");
 
 const downBody = () =>
