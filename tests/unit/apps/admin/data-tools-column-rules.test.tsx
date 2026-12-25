@@ -348,6 +348,7 @@ describe("#2559 a refused column on the Columns step", () => {
 
     expect(screen.getByText(happened)).toBeDefined();
     expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByText(/^No field in Asym/)).toBeNull();
   });
 });
 

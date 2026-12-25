@@ -223,6 +223,7 @@ function BlankTokens({
   ]);
 
   const [typed, setTyped] = useState("");
+  const [isOpen, setIsOpen] = useState(chosen.length > 0);
 
   const choose = (token: string, isChosen: boolean) => {
     const others = chosen.filter((each) => !isSame(each, token));
@@ -251,7 +252,7 @@ function BlankTokens({
   };
 
   return (
-    <Collapsible defaultOpen={chosen.length > 0}>
+    <Collapsible open={isOpen} onOpenChange={setIsOpen}>
       <CollapsibleTrigger
         render={<Button type="button" variant="ghost" size="sm" />}
         className="-ml-3"

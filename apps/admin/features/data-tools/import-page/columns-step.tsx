@@ -241,7 +241,9 @@ export function ColumnsStep({
           <h4 id={`${id}-others`} className="font-medium">
             {COLUMN_WORDS.leftOut}
           </h4>
-          <p className="text-muted-foreground">{COLUMN_WORDS.leftOutNote}</p>
+          {others.every(({ refused }) => refused !== undefined) ? null : (
+            <p className="text-muted-foreground">{COLUMN_WORDS.leftOutNote}</p>
+          )}
           <ul className="list-disc pl-5">
             {others.map((each) => (
               <li key={each.column} className="wrap-anywhere">

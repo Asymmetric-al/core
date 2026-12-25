@@ -585,6 +585,9 @@ async function picture(page: Page, name: string) {
 async function checkEachLook(page: Page, name: string) {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
+    await page.evaluate((isDark) => {
+      document.documentElement.classList.toggle("dark", isDark);
+    }, colorScheme === "dark");
 
     for (const width of [1280, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 800 });
@@ -606,6 +609,9 @@ async function checkEachLook(page: Page, name: string) {
   }
 
   await page.emulateMedia({ colorScheme: "light" });
+  await page.evaluate(() => {
+    document.documentElement.classList.remove("dark");
+  });
 }
 
 test("sets the rules of each column with the keyboard, and plans by them", async ({
