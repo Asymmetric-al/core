@@ -15,6 +15,7 @@ import { mediaPurge } from "./functions/media-purge";
 import { memberInvitationDispatch } from "./functions/member-invitation";
 import { moneySchedule } from "./functions/money-schedule";
 import { receiptFileSchedule } from "./functions/receipt-file-schedule";
+import { settlementSchedule } from "./functions/settlement-schedule";
 import { websiteRecheck } from "./functions/website-recheck";
 import { workflowSmoke } from "./functions/workflow-smoke";
 import { inngest } from "./inngest/client";
@@ -44,6 +45,7 @@ export const functions = [
   receiptFileSchedule,
   mediaPurge,
   fileCleanup,
+  settlementSchedule,
   givingContractCheck,
 ];
 
