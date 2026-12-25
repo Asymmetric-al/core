@@ -456,10 +456,14 @@ function inboxAt(plan: History) {
 const READ_INBOX = "read the inbox";
 const READ_DEFERRED = "read the deferred inbox list";
 const READ_DUE = "read the due request queue";
+const READ_ATTACHMENT_RETRIES = "read the retrying attachment list";
 const PARK_BATCH = "park the exhausted requests";
 const sendOf = (id: unknown) => `send ${String(id)}`;
 const releaseOf = (id: unknown) => `release the claim of ${String(id)}`;
 const outcomeOf = (id: unknown) => `record the outcome of ${String(id)}`;
+
+const endAttachmentRetryOf = (id: unknown) =>
+  `end the attachment retry of ${String(id)}`;
 
 function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
   return failures.map((failure) => {
@@ -490,6 +494,14 @@ function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
 
       case "scan-ledger": {
         return READ_DUE;
+      }
+
+      case "scan-attachment-retries": {
+        return READ_ATTACHMENT_RETRIES;
+      }
+
+      case "end-attachment-retry": {
+        return endAttachmentRetryOf(failure.requestId);
       }
 
       case "dead-letter": {
