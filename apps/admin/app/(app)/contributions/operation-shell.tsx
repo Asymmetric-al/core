@@ -59,11 +59,13 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import type { ReactNode } from "react";
+import { toast } from "sonner";
 
 import {
   contributionDetailQueryKey,
@@ -1474,6 +1476,54 @@ function classifyOperationRequestError(
   };
 }
 
+const LATE_PROBLEM_TOAST = {
+  duration: Infinity,
+  action: { label: "Dismiss", onClick: () => undefined },
+};
+
+const LATE_RESULT_TOASTS = {
+  success: toast.success,
+  pending: toast.info,
+  warning: toast.warning,
+  failure: toast.error,
+} satisfies Record<OperationResultTone, typeof toast.success>;
+
+function reportLateResult(
+  title: string,
+  result: ContributionActionResult,
+  operation: OperationDefinition,
+) {
+  const { headline, tone } = resolveResultPresentation(result, operation);
+  const referenceId = result.providerOutcome?.referenceId;
+  const needsAction = tone === "warning" || tone === "failure";
+
+  if (!needsAction) {
+    LATE_RESULT_TOASTS[tone](title, { description: headline });
+
+    return;
+  }
+
+  LATE_RESULT_TOASTS[tone](title, {
+    ...LATE_PROBLEM_TOAST,
+    description: referenceId
+      ? `${headline} Provider reference: ${referenceId}`
+      : headline,
+  });
+}
+
+function reportLateFailure(
+  title: string,
+  failure: Extract<ShellPhase, { name: "failure" }>,
+  operation: OperationDefinition,
+) {
+  toast.error(title, {
+    description: failure.unknown
+      ? `${heldWriteTitle(operation.actionType)}. ${failure.message}`
+      : failure.message,
+    ...LATE_PROBLEM_TOAST,
+  });
+}
+
 /**
  * Quiet explanation for a disabled submit while required inputs are still
  * untouched (field errors appear once the staffer visits a field).
@@ -1675,6 +1725,7 @@ function useContributionOperationSession({
   });
 
   const [idempotencyKey, setIdempotencyKey] = useState("");
+  const openDraftRef = useRef<string | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [draftRevision, setDraftRevision] = useState<string | null>(null);
   const [receiptReview, setReceiptReview] = useState<string | null>(null);
@@ -1725,7 +1776,19 @@ function useContributionOperationSession({
     }
   }
 
+  useLayoutEffect(() => {
+    openDraftRef.current = open ? idempotencyKey : null;
+
+    return () => {
+      openDraftRef.current = null;
+    };
+  }, [open, idempotencyKey]);
+
   const detail = detailQuery.data;
+
+  const { phrase: giftDatePhrase } = useContributionDateText(
+    detail?.shared ?? { giftDate: "" },
+  );
 
   const receiptAction = useMemo(
     () =>
@@ -1903,6 +1966,13 @@ function useContributionOperationSession({
       return;
     }
 
+    const lateTitle = `${
+      operationCopy(operation, detail.shared.receiptStatus, detail.receiptState)
+        .title
+    }: ${formatSharedContributionAmount(detail.shared.amountCents, detail.shared.currencyCode)} from ${
+      detail.shared.donorName ?? "Unknown donor"
+    } ${giftDatePhrase}`;
+
     setPhase({ name: "submitting" });
     let result: ContributionActionResult;
 
@@ -1945,7 +2015,12 @@ function useContributionOperationSession({
       // Failure preserves the entered form state for recovery (ADR-CD-033).
       const requestError = error instanceof Error ? error : null;
       const failure = classifyOperationRequestError(requestError);
-      setPhase(failure);
+
+      if (openDraftRef.current === idempotencyKey) {
+        setPhase(failure);
+      } else {
+        reportLateFailure(lateTitle, failure, operation);
+      }
 
       if (isUnknownOutcome(requestError)) {
         detailReread.afterWriteError(
@@ -1965,11 +2040,16 @@ function useContributionOperationSession({
       return;
     }
 
-    setPhase({
-      name: "success",
-      result,
-      refreshFailed: false,
-    });
+    if (openDraftRef.current === idempotencyKey) {
+      setPhase({
+        name: "success",
+        result,
+        refreshFailed: false,
+      });
+    } else {
+      reportLateResult(lateTitle, result, operation);
+    }
+
     runDetached(refreshAfterOperation(result));
 
     if (
@@ -1983,6 +2063,10 @@ function useContributionOperationSession({
   const handleReloadLatestDetail = async () => {
     const keepDraft = draftStillValid;
     const refreshed = await detailQuery.refetch();
+
+    if (openDraftRef.current !== idempotencyKey) {
+      return;
+    }
 
     if (refreshed.isError) {
       const reason =
