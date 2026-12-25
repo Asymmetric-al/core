@@ -903,6 +903,29 @@ describe("#2561 words for a person who can't act", () => {
     expect(screen.getByText("Choose another file.")).toBeDefined();
   });
 
+  it.each([
+    ["View", null],
+    ["Prepare", PREPARED],
+  ])(
+    "sends a person with %s to who may start an import that only updates",
+    async (_, prepared) => {
+      const view = importWith({ fill_in: 3 }, { prepared });
+
+      server.shows({
+        ...view,
+        plan: view.plan && { ...view.plan, updates: 3 },
+      });
+      await openReview(server);
+
+      expect(screen.getByText("You can't start this import.")).toBeDefined();
+      expect(
+        screen.getByText("Ask a person who may start imports."),
+      ).toBeDefined();
+      expect(screen.queryByText("This file has no rows to add.")).toBeNull();
+      expect(screen.queryByText("Choose another file.")).toBeNull();
+    },
+  );
+
   it.each([true, false])(
     "offers a new check only to a person who may prepare: %s",
     async (prepares) => {

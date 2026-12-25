@@ -70,6 +70,7 @@ export type PersonRefusal = (typeof PERSON_REFUSALS)[number];
 
 export const ROW_REASONS = [
   ...PERSON_REFUSALS,
+  "restriction_partly_saved",
   "row_unfinished",
   "nothing_written",
 ] as const;

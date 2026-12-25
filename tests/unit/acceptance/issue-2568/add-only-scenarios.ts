@@ -325,12 +325,21 @@ export function describeAddOnly(
             ["phone", true],
             ["phone_2", false],
           ],
+          [
+            "Becomes the main one. What is in Asym now stays beside it.",
+            undefined,
+          ],
         ],
-        ["the first is there already", ["phone_2"], [["phone_2", false]]],
+        [
+          "the first is there already",
+          ["phone_2"],
+          [["phone_2", false]],
+          [undefined],
+        ],
       ])(
         "gets only the first phone of the row as the new main phone when %s",
-        async (_, wanted, expected) => {
-          people.know("Ana");
+        async (_, wanted, expected, notes) => {
+          people.know("Ana", { phone: "555-0100" });
           s.offer([
             ...FIELDS,
             {
@@ -384,12 +393,59 @@ export function describeAddOnly(
             ),
           );
 
+          const { rows } = await rowsIn(id, "fill_in");
+
+          expect(rows[0]?.changes?.map(({ note }) => note)).toEqual(notes);
+
           await run(id);
           expect(
-            detailsOf("Ana").map(({ field, isPrimary }) => [field, isPrimary]),
+            detailsOf("Ana")
+              .slice(1)
+              .map(({ field, isPrimary }) => [field, isPrimary]),
           ).toEqual(expected);
         },
       );
+
+      it("gets no new main phone when the first of two columns for one field is there already", async () => {
+        people.know("Ana", { phone: "555-0100" });
+
+        s.answers.validate = () => ({
+          outcome: "accepted",
+          changes: [{ field: "phone", kept: false, result: "555-0199" }],
+        });
+
+        const mapped = await toColumns(
+          s,
+          "First name,Phone,Phone,Main phone\nAna,555-0100,555-0199,yes",
+          1,
+        );
+
+        const { id } = await checkRows(
+          s,
+          target(
+            saved(
+              await s.commands.confirmColumns(s.caller(), {
+                ...target(mapped),
+                columns: ["first_name", "phone", "phone", "phone_first"].map(
+                  (field, index) => ({ column: index + 1, field }),
+                ),
+              }),
+            ),
+          ),
+        );
+
+        const { rows } = await rowsIn(id, "fill_in");
+
+        expect(rows[0]?.changes?.map(({ note }) => note)).toEqual([
+          "Will be added beside what is in Asym now.",
+        ]);
+
+        await run(id);
+        expect(detailsOf("Ana")).toEqual([
+          { field: "phone", values: ["555-0100"], isPrimary: true },
+          { field: "phone", values: ["555-0199"], isPrimary: false },
+        ]);
+      });
 
       it("isn't recorded when the owner answers about other fields than it was asked", async () => {
         people.know("Ana");
@@ -436,6 +492,31 @@ export function describeAddOnly(
             result: "555-0199",
             note: "Will be added beside what is in Asym now.",
           },
+        ]);
+      });
+
+      it("sees in the review which new detail becomes the main one", async () => {
+        for (const name of ["Ana", "Ben", "Cy"]) {
+          people.know(name, {
+            phone: "555-0100",
+            email: `${name}@example.org`,
+          });
+        }
+
+        const { id } = await plan([
+          { first_name: "Ana", phone: "555-0199", phone_first: "yes" },
+          { first_name: "Ben", phone: "555-0198", phone_first: "no" },
+          { first_name: "Cy", email: "cy@new.example.org", phone_first: "yes" },
+        ]);
+
+        const { rows } = await rowsIn(id, "fill_in");
+
+        expect(
+          rows.map(({ changes }) => changes?.map(({ note }) => note)),
+        ).toEqual([
+          ["Becomes the main one. What is in Asym now stays beside it."],
+          ["Will be added beside what is in Asym now."],
+          ["Will be added beside what is in Asym now."],
         ]);
       });
     });
@@ -1355,27 +1436,195 @@ export function describeAddOnly(
         await expect(stored(id)).resolves.toEqual([[2, "added", null]]);
       });
 
-      it("a refused restriction of a matched person shows on their row", async () => {
+      it("nothing else of a matched person's row is written when their restriction can't be saved", async () => {
         people.know("Ana");
+        people.know("Ben", { employer: "Southside" });
         s.crm.hooks.answer = ({ port }) =>
           port === "restrictPerson"
-            ? { outcome: "refused", code: "restriction_not_saved" }
+            ? { outcome: "refused", code: "owner_refused" }
             : undefined;
 
+        const row = {
+          phone: "555-0199",
+          list: "Newsletter",
+          household: "H1",
+          opted_in: "2021-04-01",
+          no_mail: "yes",
+        };
+
         const id = await imported([
+          { first_name: "Ana", ...row },
+          { first_name: "Ben", employer: "Northside", ...row },
+        ]);
+
+        expect(s.crm.asked.map(({ port }) => port)).toEqual([
+          "restrictPerson",
+          "restrictPerson",
+        ]);
+        expect(detailsOf("Ana")).toEqual([]);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", "restriction_not_saved"],
+          [3, "not_filled_in", "restriction_not_saved"],
+        ]);
+        await expect(view(id)).resolves.toMatchObject({
+          status: { code: "needs_attention" },
+          outcomes: { filledIn: 0, notFilledIn: 2 },
+        });
+
+        const words = {
+          happened:
+            "We couldn't save that this person doesn't want to be contacted, so we changed nothing.",
+          nextStep: "Save it on their record in the People list.",
+        };
+
+        await expect(outcomesOf(id, "not_filled_in")).resolves.toMatchObject({
+          rows: [
+            { row: 2, ...words },
+            { row: 3, ...words },
+          ],
+        });
+      });
+
+      it.each([
+        ["no_mail", "no_contact"],
+        ["no_contact", "no_mail"],
+      ])(
+        "says what was saved when only one of two restrictions was: %s refused",
+        async (refusedOne, savedOne) => {
+          const ana = people.know("Ana");
+          s.crm.hooks.answer = ({ port, request }) =>
+            port === "restrictPerson" && request.restriction === refusedOne
+              ? { outcome: "refused", code: "restriction_not_saved" }
+              : undefined;
+
+          const id = await imported([
+            {
+              first_name: "Ana",
+              phone: "555-0199",
+              no_mail: "yes",
+              no_contact: "yes",
+            },
+          ]);
+
+          expect([...s.crm.personOf(ana).restrictions]).toEqual([savedOne]);
+          expect(detailsOf("Ana")).toEqual([]);
+          await expect(stored(id)).resolves.toEqual([
+            [2, "not_filled_in", "restriction_partly_saved"],
+          ]);
+          await expect(outcomesOf(id, "not_filled_in")).resolves.toMatchObject({
+            rows: [
+              {
+                row: 2,
+                happened:
+                  "We could save only a part of how this person doesn't want to be contacted. We changed nothing else.",
+                nextStep: "Save the rest on their record in the People list.",
+              },
+            ],
+          });
+        },
+      );
+
+      it("a person who was merged or archived since the check is refused, and gets nothing", async () => {
+        const ana = people.know("Ana");
+
+        const { id } = await plan([
           { first_name: "Ana", phone: "555-0199", no_mail: "yes" },
         ]);
 
-        await expect(outcomesOf(id, "filled_in")).resolves.toMatchObject({
-          rows: [
-            {
-              row: 2,
-              notes: [
-                "We couldn't write everything in this row. Check this person in the People list.",
-              ],
-            },
-          ],
+        s.crm.gone.add(ana);
+        await run(id);
+
+        expect(s.crm.personOf(ana)).toMatchObject({
+          details: [],
+          restrictions: new Set(),
         });
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", "restriction_not_saved"],
+        ]);
+      });
+
+      it.each(["person_exists", "email_taken"] as const)(
+        "a new person refused as %s has a note about their restriction, only for who may see the file",
+        async (code) => {
+          s.answers.next = () => ({ outcome: "refused", code });
+
+          const id = await imported([
+            { first_name: "Bo", no_mail: "yes", no_contact: "x" },
+            { first_name: "Cy", no_mail: "yes", no_contact: "no" },
+            { first_name: "Di", no_mail: "no" },
+          ]);
+
+          const notes = async () => {
+            const { rows } = await outcomesOf(id, "not_added");
+
+            return rows.map((row) => row.notes);
+          };
+
+          await expect(notes()).resolves.toEqual([
+            [
+              "Your file says yes under No mail and No contact. We didn't save that.",
+            ],
+            ["Your file says yes under No mail. We didn't save that."],
+            [],
+          ]);
+
+          s.take("imports.prepare");
+          await expect(notes()).resolves.toEqual([[], [], []]);
+        },
+      );
+
+      it("each of two restrictions of a row is sent, with an identity of its own", async () => {
+        const ana = people.know("Ana");
+        const both = { no_mail: "yes", no_contact: "yes" };
+
+        await imported([
+          { first_name: "Ana", ...both },
+          { first_name: "New", ...both },
+        ]);
+
+        expect([...s.crm.personOf(ana).restrictions]).toEqual([
+          "no_mail",
+          "no_contact",
+        ]);
+        expect(
+          new Set(s.crm.asked.map(({ request }) => request.identity)).size,
+        ).toBe(2);
+        expect(s.asked.map(({ restrictions }) => restrictions)).toEqual([
+          ["no_mail", "no_contact"],
+        ]);
+      });
+
+      it("every word for yes restricts, and every word for no doesn't", async () => {
+        const yes = ["yes", "y", "true", "1", "x", " YES "];
+        const no = ["no", "n", "false", "0", " NO "];
+
+        for (const word of [...yes, ...no]) {
+          people.know(`Known ${word.trim()}`);
+        }
+
+        await imported(
+          [...yes, ...no].flatMap((word) => [
+            { first_name: `Known ${word.trim()}`, no_mail: word },
+            { first_name: `New ${word.trim()}`, no_mail: word },
+          ]),
+        );
+
+        const restrictedKnown = s.crm.asked.map(
+          ({ request }) => request.origin.row,
+        );
+
+        const newPeople = s.asked.map(({ origin, restrictions }) => [
+          origin.row,
+          restrictions,
+        ]);
+
+        expect(restrictedKnown).toEqual(yes.map((_, index) => 2 + index * 2));
+        expect(newPeople).toEqual(
+          [...yes, ...no].map((_, index) => [
+            3 + index * 2,
+            index < yes.length ? ["no_mail"] : [],
+          ]),
+        );
       });
 
       it("a restriction of a matched person is sent when the plan doesn't list it", async () => {
@@ -1562,6 +1811,60 @@ export function describeAddOnly(
     });
 
     describe("without the right", () => {
+      it.each([
+        ["between two restrictions", "restrictPerson"],
+        ["after the restrictions", "fillInPerson"],
+      ] as const)(
+        "leaves a row undecided when it ends %s, so that a resume sends all of it",
+        async (_, endsAt) => {
+          const ana = people.know("Ana");
+
+          const { id } = await plan([
+            {
+              first_name: "Ana",
+              phone: "555-0199",
+              no_mail: "yes",
+              no_contact: "yes",
+            },
+          ]);
+
+          s.crm.hooks.answer = ({ port, request }) =>
+            port === endsAt &&
+            (port !== "restrictPerson" || request.restriction === "no_contact")
+              ? { outcome: "authority_lost" }
+              : undefined;
+
+          await expect(run(id)).resolves.toMatchObject([
+            { outcome: "stopped", reason: "authority_lost" },
+          ]);
+          expect(s.crm.personOf(ana).restrictions).toContain("no_mail");
+          expect(detailsOf("Ana")).toEqual([]);
+          await expect(stored(id)).resolves.toEqual([]);
+          await expect(view(id)).resolves.toMatchObject({
+            status: { code: "importing" },
+            outcomes: { filledIn: 0, notFilledIn: 0, kept: 0 },
+          });
+        },
+      );
+
+      it("leaves a row undecided when one restriction was refused before it ended", async () => {
+        people.know("Ana");
+
+        const { id } = await plan([
+          { first_name: "Ana", no_mail: "yes", no_contact: "yes" },
+        ]);
+
+        s.crm.hooks.answer = ({ request }) =>
+          "restriction" in request && request.restriction === "no_contact"
+            ? { outcome: "authority_lost" }
+            : { outcome: "refused", code: "restriction_not_saved" };
+
+        await expect(run(id)).resolves.toMatchObject([
+          { outcome: "stopped", reason: "authority_lost" },
+        ]);
+        await expect(stored(id)).resolves.toEqual([]);
+      });
+
       it("records what was written, and leaves the row that was refused undecided", async () => {
         people.know("Ana");
         people.know("Ben");

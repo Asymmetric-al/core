@@ -250,6 +250,21 @@ export async function fillInRow(
 
   await addEach(progress, restricting(owners, write, personId, writes));
 
+  const stops = progress.now();
+
+  if (!stops.isLost && stops.code !== undefined) {
+    return {
+      outcome: {
+        row: ordinal,
+        matched: "not_filled_in",
+        reasonCode: stops.wrote
+          ? "restriction_partly_saved"
+          : "restriction_not_saved",
+      },
+      isLost: false,
+    };
+  }
+
   if (additions.length > 0 && !progress.now().isLost) {
     const answer = fillInAnswer.parse(
       await owners.fillInPerson({
@@ -281,6 +296,10 @@ export async function fillInRow(
         }
       }
     }
+  }
+
+  if (progress.now().isLost) {
+    return { outcome: undefined, isLost: true };
   }
 
   await addEach(

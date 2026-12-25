@@ -39,7 +39,7 @@ type Used = readonly {
 }[];
 
 function usedValues(
-  { fields }: ColumnUse,
+  { fields }: Pick<ColumnUse, "fields">,
   effects: readonly PersonValue[],
 ): Used {
   const known = new Map(fields.map((field) => [field.key, field]));
@@ -154,6 +154,38 @@ export function ownPortWrites(
   };
 }
 
+const flaggedIn = (used: Used, kind: "makes_current" | "makes_primary") =>
+  new Set(
+    used.flatMap(({ field, value }) =>
+      field.kind === kind && isYes(value.value) ? [detailOf(field)] : [],
+    ),
+  );
+
+const mainValues = (used: Used): ReadonlySet<PersonValue | undefined> =>
+  new Set(
+    [...flaggedIn(used, "makes_primary")].map(
+      (detail) =>
+        used.find(
+          ({ field }) =>
+            (field.kind === "email" || field.kind === "phone") &&
+            detailOf(field) === detail,
+        )?.value,
+    ),
+  );
+
+export function newMainValues(
+  use: Pick<ColumnUse, "fields">,
+  effects: readonly PersonValue[],
+  changes: readonly FieldChange[],
+): readonly PersonValue[] {
+  const all = usedValues(use, effects);
+  const main = mainValues(all);
+
+  return toWrite(all, changes).flatMap(({ value }) =>
+    main.has(value) ? [value] : [],
+  );
+}
+
 export function personAdditions(
   use: ColumnUse,
   effects: readonly PersonValue[],
@@ -162,27 +194,8 @@ export function personAdditions(
 ): readonly PersonAddition[] {
   const all = usedValues(use, effects);
 
-  const flagged = (kind: "makes_current" | "makes_primary") =>
-    new Set(
-      all.flatMap(({ field, value }) =>
-        field.kind === kind && isYes(value.value) ? [detailOf(field)] : [],
-      ),
-    );
-
-  const main = flagged("makes_primary");
-
-  const primary = new Set(
-    [...main].map(
-      (detail) =>
-        all.find(
-          ({ field }) =>
-            (field.kind === "email" || field.kind === "phone") &&
-            detailOf(field) === detail,
-        )?.value,
-    ),
-  );
-
-  const current = flagged("makes_current");
+  const primary = mainValues(all);
+  const current = flaggedIn(all, "makes_current");
   const additions: PersonAddition[] = [];
   const addresses = new Set<string>();
 

@@ -69,6 +69,7 @@ export function createPeopleOwner() {
   const asked: Asked[] = [];
   const outbox: string[] = [];
   const emails = new Map<string, string>();
+  const gone = new Set<string>();
 
   const filledIn = new Map<string, FillInAnswer>();
   const added = new Map<string, AdditionAnswer>();
@@ -233,6 +234,13 @@ export function createPeopleOwner() {
 
     hooks.before?.(call);
 
+    const { request } = call;
+    const id = "record" in request ? request.record.id : request.personId;
+
+    if (gone.has(id)) {
+      return { outcome: "refused", code: "owner_refused" };
+    }
+
     const given = hooks.answer?.(call);
 
     if (given !== undefined) {
@@ -322,6 +330,7 @@ export function createPeopleOwner() {
     outbox,
     people,
     emails,
+    gone,
     hooks,
     personOf,
     add: (id: string, person: ImportedPerson) => {

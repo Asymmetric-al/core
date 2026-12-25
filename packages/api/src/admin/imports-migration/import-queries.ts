@@ -19,6 +19,7 @@ import type {
   MatchReason,
   PeopleField,
   PeopleFieldKind,
+  PersonValue,
   RowReason,
 } from "./import-owners";
 import {
@@ -47,11 +48,13 @@ import {
   KEPT_WORDS,
   KIND_WORDS,
   MATCHED_BY_WORDS,
+  NOT_RESTRICTED_WORDS,
   NOT_WRITTEN_WORDS,
   notOpenRows,
   PROBLEM_WORDS,
   REASON_WORDS,
   REFUSAL_WORDS,
+  restrictionsNotSaved,
   startWords,
   STATUS_WORDS,
 } from "./import-words";
@@ -68,6 +71,7 @@ import {
 import type { Sights } from "./record-sight";
 import { choicesOf, createReviewRecords } from "./review-records";
 import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
+import { newMainValues } from "./row-writes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { checkTarget, staffSwitchReader } from "./switch-state";
@@ -386,6 +390,37 @@ const makesCurrent = (
     );
   });
 
+const mainFields = (
+  { cells, changes }: ReviewRow,
+  now: readonly PersonValue[],
+  fields: KnownFields,
+): ReadonlySet<string> => {
+  const brought = cells.flatMap(({ field, value }) =>
+    field === null ? [] : [{ field, value }],
+  );
+
+  const partOf = (key: string) => {
+    const known = fields.get(key);
+
+    return known === undefined ? key : detailOf(known);
+  };
+
+  return new Set(
+    newMainValues({ fields: [...fields.values()] }, brought, changes ?? [])
+      .filter(({ field, value }) => {
+        const present = now.filter(
+          (detail) => partOf(detail.field) === partOf(field),
+        );
+
+        return (
+          present.length > 0 &&
+          present.every((detail) => detail.value.trim() !== value.trim())
+        );
+      })
+      .map(({ field }) => field),
+  );
+};
+
 const besideNote = (row: ReviewRow, field: PeopleField, fields: KnownFields) =>
   isAddressKind(field.kind) && makesCurrent(row, field, fields)
     ? ADDITION_WORDS.movedHere
@@ -409,6 +444,8 @@ function changesOf(
     return undefined;
   }
 
+  const main = mainFields(row, sight.now, fields);
+
   return changes.map((change) => {
     const now = joined(sight.now, change.field);
     const known = fields.get(change.field);
@@ -425,6 +462,14 @@ function changesOf(
 
     if (known?.kind === "household_id" && isAlone(row, fields)) {
       return { ...shown, result: now, note: undefined };
+    }
+
+    if (main.has(change.field)) {
+      return {
+        ...shown,
+        result: change.result,
+        note: ADDITION_WORDS.becomesMain,
+      };
     }
 
     return {
@@ -577,21 +622,50 @@ const ABOUT_ADDING: ReadonlySet<RowReason> = new Set([
   "restriction_not_saved",
 ]);
 
+const FOUND_IN_ASYM: ReadonlySet<RowReason | null> = new Set([
+  "email_taken",
+  "person_exists",
+] as const);
+
+const reasonWords = (code: RowReason, outcome: RowOutcome) => {
+  if (outcome === "not_added" || !ABOUT_ADDING.has(code)) {
+    return REFUSAL_WORDS[code];
+  }
+
+  return outcome === "not_filled_in" && code === "restriction_not_saved"
+    ? NOT_RESTRICTED_WORDS
+    : NOT_WRITTEN_WORDS;
+};
+
+const unsavedRestrictions = (
+  { cells, outcome_code: code }: ReviewRow,
+  outcome: RowOutcome,
+  fields: KnownFields,
+) => {
+  if (outcome !== "not_added" || !FOUND_IN_ASYM.has(code)) {
+    return [];
+  }
+
+  const labels = cells.flatMap(({ field, value }) => {
+    const known = field === null ? undefined : fields.get(field);
+
+    return known?.kind === "restriction" && isYes(value) ? [known.label] : [];
+  });
+
+  return labels.length === 0 ? [] : [restrictionsNotSaved(labels)];
+};
+
 function outcomeRow(
   row: ReviewRow,
   outcome: RowOutcome,
   sights: Sights,
-  fields: KnownFields,
+  { fields, seesCells }: { fields: KnownFields; seesCells: boolean },
 ): OutcomeView["rows"][number] {
   const { outcome_code: code } = row;
-
-  const isUnfinished =
-    outcome !== "not_added" && code !== null && ABOUT_ADDING.has(code);
-
-  const refusal = code === null ? null : REFUSAL_WORDS[code];
-  const reason = isUnfinished ? NOT_WRITTEN_WORDS : refusal;
+  const reason = code === null ? null : reasonWords(code, outcome);
 
   const notes = [
+    ...(seesCells ? unsavedRestrictions(row, outcome, fields) : []),
     ...(isAlone(row, fields) ? [ADDITION_WORDS.householdAlone] : []),
     ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
   ];
@@ -1013,10 +1087,12 @@ export function createImportQueries({
         (await fieldsFor(subject)).map((field) => [field.key, field]),
       );
 
+      const seesCells = await holds(subject, "imports.prepare");
+
       return {
         outcome: "found",
         rows: (found?.listed ?? []).map(({ row, sights }) =>
-          outcomeRow(row, outcome, sights, fields),
+          outcomeRow(row, outcome, sights, { fields, seesCells }),
         ),
         nextAfterRow: found?.nextAfterRow,
         notOpen: found?.notOpen,

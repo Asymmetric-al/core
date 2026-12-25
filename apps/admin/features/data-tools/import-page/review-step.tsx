@@ -66,16 +66,16 @@ function NoConfirm({
     );
   }
 
+  const hasNoRows = plan.new + plan.updates === 0;
+
   return (
     <div className="text-sm">
       <p className="font-medium">
-        {plan.new === 0 ? FILE_WORDS.noRows : REVIEW_WORDS.noRun}
+        {hasNoRows ? FILE_WORDS.noRows : REVIEW_WORDS.noRun}
       </p>
-      {plan.new === 0 && onOpen === undefined ? null : (
+      {hasNoRows && onOpen === undefined ? null : (
         <p className="text-muted-foreground">
-          {plan.new === 0
-            ? FILE_WORDS.noRowsNextStep
-            : REVIEW_WORDS.noRunNextStep}
+          {hasNoRows ? FILE_WORDS.noRowsNextStep : REVIEW_WORDS.noRunNextStep}
         </p>
       )}
     </div>

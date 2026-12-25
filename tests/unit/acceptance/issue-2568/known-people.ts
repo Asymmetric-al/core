@@ -41,6 +41,7 @@ export const FIELDS: readonly PeopleField[] = [
   field("household", "Household ID", "household_id"),
   field("second", "Person 2", "household_person"),
   field("no_mail", "No mail", "restriction"),
+  field("no_contact", "No contact", "restriction"),
   field("opted_in", "Opt-in date", "opt_in_date"),
 ];
 

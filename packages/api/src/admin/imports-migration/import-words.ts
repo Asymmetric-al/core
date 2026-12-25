@@ -106,6 +106,7 @@ export const KEPT_WORDS = "The value in Asym stays.";
 export const ADDITION_WORDS = {
   beside: "Will be added beside what is in Asym now.",
   movedHere: "The address in Asym now gets an end date.",
+  becomesMain: "Becomes the main one. What is in Asym now stays beside it.",
   householdAlone:
     "This import brings no second person with this household ID, so it makes no household.",
   doNotContact: "This person asked not to be contacted. That stays as it is.",
@@ -156,6 +157,11 @@ export const REFUSAL_WORDS: Readonly<
       "We didn't add this person, because we couldn't save that they don't want to be contacted.",
     nextStep: "Add them in the People list.",
   },
+  restriction_partly_saved: {
+    happened:
+      "We could save only a part of how this person doesn't want to be contacted. We changed nothing else.",
+    nextStep: "Save the rest on their record in the People list.",
+  },
   owner_refused: {
     happened: "This person couldn't be added.",
     nextStep: "Add them in the People list.",
@@ -175,6 +181,12 @@ export const REFUSAL_WORDS: Readonly<
 };
 
 export const NOT_WRITTEN_WORDS = REFUSAL_WORDS.row_unfinished;
+
+export const NOT_RESTRICTED_WORDS = {
+  happened:
+    "We couldn't save that this person doesn't want to be contacted, so we changed nothing.",
+  nextStep: "Save it on their record in the People list.",
+} as const;
 
 export const NEW_IMPORT_WORDS = {
   title: "New import",
@@ -417,6 +429,9 @@ export const choiceNotPossible = (fields: readonly string[]): string => {
     ? `The value for ${fields[0]} can't be used for this choice.`
     : `The values for ${inWords.format(fields)} can't be used for this choice.`;
 };
+
+export const restrictionsNotSaved = (fields: readonly string[]): string =>
+  `Your file says yes under ${inWords.format(fields)}. We didn't save that.`;
 
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;
