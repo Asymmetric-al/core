@@ -23518,6 +23518,7 @@ export type Database = {
         Args: {
           p_account_id: string | null;
           p_class: string | null;
+          p_object_id: string | null;
           p_ticket: string | null;
         };
         Returns: Json;

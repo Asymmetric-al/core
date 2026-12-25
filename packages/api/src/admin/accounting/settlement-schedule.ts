@@ -91,7 +91,11 @@ const startAnswer = z.union([
 ]);
 
 const pageAnswer = z.union([
-  z.object({ outcome: z.literal("kept"), next: nextRead }),
+  z.object({
+    outcome: z.literal("kept"),
+    next: nextRead,
+    unread: z.enum(["malformed", "no_answer", "read_failed"]).nullable(),
+  }),
   z.object({
     outcome: z.enum([
       "arithmetic",
@@ -104,6 +108,7 @@ const pageAnswer = z.union([
 
 type ProviderFailure =
   | "access_lost"
+  | "access_refused"
   | "key_refused"
   | "malformed"
   | "no_answer"
@@ -167,11 +172,61 @@ function providerFailure(cause: unknown): ProviderFailure {
     return "no_answer";
   }
 
-  if (status === 401 || status === 403) {
+  if (status === 401) {
     return "key_refused";
   }
 
+  if (status === 403) {
+    return "access_refused";
+  }
+
   return status === 429 ? "rate_limited" : "read_failed";
+}
+
+async function inTime<T>(read: () => Promise<T>): Promise<T> {
+  const answer = await withinDeadline(read, ACCOUNT_READ_DEADLINE_MS);
+
+  if (answer.timedOut) {
+    throw new Error("settlement_read_no_answer");
+  }
+
+  return answer.value;
+}
+
+const OF_ONE_PAYOUT: ReadonlySet<ProviderFailure> = new Set<ProviderFailure>([
+  "malformed",
+  "no_answer",
+  "read_failed",
+]);
+
+async function readPayout(
+  provider: SettlementReader,
+  account: string,
+  id: string,
+) {
+  try {
+    const { item, requestId } = await inTime(
+      async () => await provider.retrievePayout(account, id),
+    );
+
+    if (item && item.id !== id) {
+      throw new SettlementEvidenceMalformedError(id);
+    }
+
+    return { id, item, requestId };
+  } catch (error) {
+    const failure = providerFailure(error);
+
+    if (!OF_ONE_PAYOUT.has(failure)) {
+      throw error;
+    }
+
+    return {
+      id,
+      item: { id, created: null, unread: failure },
+      requestId: null,
+    };
+  }
 }
 
 async function readNext(
@@ -181,16 +236,13 @@ async function readNext(
 ) {
   if (next.stage === "payout_reads") {
     const answers = await Promise.all(
-      next.payouts.map(async (id) => ({
-        id,
-        ...(await provider.retrievePayout(account, id)),
-      })),
+      next.payouts.map(async (id) => await readPayout(provider, account, id)),
     );
 
     return {
       account,
       stage: next.stage,
-      request_id: answers.find((a) => a.item)?.requestId ?? null,
+      request_id: answers.find((a) => a.requestId)?.requestId ?? null,
       items: answers.flatMap((a) => (a.item ? [a.item] : [])),
       missing: answers.flatMap((a) => (a.item ? [] : [a.id])),
     };
@@ -202,10 +254,11 @@ async function readNext(
     startingAfter: next.starting_after,
   };
 
-  const page =
+  const page = await inTime(async () =>
     next.stage === "balance"
       ? await provider.listBalance(account, window)
-      : await provider.listPayouts(account, window);
+      : await provider.listPayouts(account, window),
+  );
 
   return {
     account,
@@ -257,12 +310,14 @@ export async function runSettlementSchedule(deps: {
     read: AccountRead,
     ticket: string,
     failure: ProviderFailure | "page_refused",
+    objectId: string | null = null,
   ) {
     read.state = failure;
     await call("record_settlement_failure", {
       p_account_id: read.id,
       p_ticket: ticket,
       p_class: failure,
+      p_object_id: objectId,
     });
   }
 
@@ -288,18 +343,16 @@ export async function runSettlementSchedule(deps: {
     let page;
 
     try {
-      page = await withinDeadline(
-        async () => await readNext(provider, account, next),
-        ACCOUNT_READ_DEADLINE_MS,
-      );
+      page = await readNext(provider, account, next);
     } catch (error) {
-      await stopRead(read, ticket, providerFailure(error));
-
-      return null;
-    }
-
-    if (page.timedOut) {
-      await stopRead(read, ticket, "no_answer");
+      await stopRead(
+        read,
+        ticket,
+        providerFailure(error),
+        error instanceof SettlementEvidenceMalformedError
+          ? error.objectId
+          : null,
+      );
 
       return null;
     }
@@ -310,7 +363,7 @@ export async function runSettlementSchedule(deps: {
       data = await call("record_settlement_page", {
         p_account_id: read.id,
         p_ticket: ticket,
-        p_page: page.value,
+        p_page: page,
       });
     } catch (error) {
       if (error instanceof DatabaseCallError && error.refused) {
@@ -331,7 +384,7 @@ export async function runSettlementSchedule(deps: {
     }
 
     read.pages += 1;
-    read.state = kept.next ? "reading" : "complete";
+    read.state = kept.unread ?? (kept.next ? "reading" : "complete");
 
     return kept.next ? { ticket, account, next: kept.next } : null;
   }
@@ -368,6 +421,10 @@ export async function runSettlementSchedule(deps: {
 
   const provider = open.length > 0 && hasTime() ? deps.reader() : null;
 
+  const keyIsRefused = () =>
+    accounts.some(({ state }) => state === "key_refused") ||
+    accounts.filter(({ state }) => state === "access_refused").length > 1;
+
   async function runRound(reader: SettlementReader) {
     const unfinished: AccountRead[] = [];
 
@@ -382,7 +439,7 @@ export async function runSettlementSchedule(deps: {
 
       await readRound(read, reader);
 
-      if (read.state === "key_refused") {
+      if (keyIsRefused()) {
         return [];
       }
 

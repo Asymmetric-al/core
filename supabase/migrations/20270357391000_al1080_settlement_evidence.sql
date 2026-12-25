@@ -28,6 +28,16 @@
 -- begins three days before complete_until, and for payouts 35 days before the end of
 -- the last list, so a pause of any length leaves no gap.
 --
+-- When something can't be read. A payout that can't be read, on the list or by its ID,
+-- is gone past: unread_payouts names it, and it is asked once in every pass. While one
+-- is named, payouts_complete_until, hints_read_until and last_complete_pass_at stay
+-- where they are. When a whole payout stage fails, the pass ends there, and the next
+-- one reads the balance first. A balance movement is never gone past, because
+-- complete_until promises that none is missing: its page is asked again.
+-- A kept payout the provider no longer knows is named in unread_payouts as missing and
+-- asked again after one hour, two, four and so on up to 30 days, or sooner when an
+-- event names it. It holds nothing back.
+--
 -- What is not kept: the provider's description, names, addresses, card or bank
 -- digits, metadata, statement text and trace value. A page that carries any field but
 -- the named ones is refused.
@@ -83,10 +93,13 @@ CREATE TABLE private.settlement_accounts (
   last_failure_at TIMESTAMPTZ,
   last_failure_class TEXT
     CONSTRAINT settlement_accounts_failure_class_check CHECK (last_failure_class IN (
-      'access_lost', 'arithmetic', 'key_refused', 'malformed', 'no_answer',
-      'page_refused', 'rate_limited', 'read_failed'
+      'access_lost', 'access_refused', 'arithmetic', 'key_refused', 'malformed',
+      'no_answer', 'page_refused', 'rate_limited', 'read_failed'
     )),
   last_failure_object_id TEXT,
+  unread_payouts JSONB NOT NULL DEFAULT '{}'
+    CONSTRAINT settlement_accounts_unread_check
+      CHECK (pg_catalog.jsonb_typeof(unread_payouts) = 'object'),
   ticket UUID,
   lease_until TIMESTAMPTZ,
   PRIMARY KEY (id),
@@ -118,6 +131,10 @@ COMMENT ON TABLE private.settlement_accounts IS
   'How far Core has read the balance and the payouts of one provider account and mode: the pass under way, what is complete, the last failure and the lease (AL-1080).';
 COMMENT ON COLUMN private.settlement_accounts.complete_until IS
   'Every balance movement created before this moment is kept. It moves only when the last page of a pass over the balance is stored.';
+COMMENT ON COLUMN private.settlement_accounts.payouts_complete_until IS
+  'Every payout created before this moment is kept. It moves only when a pass ends and no payout is unread.';
+COMMENT ON COLUMN private.settlement_accounts.unread_payouts IS
+  'The payouts Core asked for and could not read, by payout ID. class missing: Core keeps the payout and the provider no longer knows it. Any other class says why the read failed. since: the first answer of this class. asked_at: the last one. tries: how many in a row. ask_after: when a missing one is asked again.';
 
 CREATE TABLE private.processor_payouts (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -347,10 +364,12 @@ AS $$
   END
 $$;
 
--- The next payouts to read by their ID: still open, or named by an event since the
--- last complete pass, and not on the list this pass has read. Ten minutes of overlap
--- keep an event whose transaction committed late.
-CREATE FUNCTION private.settlement_payouts_to_read(p_account_id UUID, p_after TEXT)
+-- The next payouts to read by their ID: still open, named by an event since the last
+-- complete pass, or not read before, and not on the list this pass has read. Ten
+-- minutes of overlap keep an event whose transaction committed late. None is asked
+-- twice in one pass, and a missing one not before its time, unless an event names it.
+CREATE FUNCTION private.settlement_payouts_to_read(
+  p_account_id UUID, p_after TEXT, p_unread JSONB)
 RETURNS TEXT[]
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
@@ -359,7 +378,7 @@ AS $$
       SELECT c.payout_id
         FROM private.settlement_accounts AS s
         CROSS JOIN LATERAL (
-          SELECT p.payout_id
+          SELECT p.payout_id, NULL::TIMESTAMPTZ AS named_at
             FROM private.processor_payouts AS p
            WHERE p.settlement_account_id = s.id
              AND (p.status IN ('pending', 'in_transit')
@@ -370,8 +389,8 @@ AS $$
                   AND later.payout_id = p.payout_id
                   AND later.revision > p.revision
              )
-          UNION
-          SELECT e.raw_payload #>> '{data,object,id}'
+          UNION ALL
+          SELECT e.raw_payload #>> '{data,object,id}', e.received_at
             FROM public.stripe_connect_events AS e
            WHERE e.tenant_id = s.tenant_id
              AND e.provider_account_id = s.provider_account_id
@@ -380,20 +399,72 @@ AS $$
              AND e.received_at <= s.pass_started_at
              AND (s.hints_read_until IS NULL
                   OR e.received_at > s.hints_read_until - INTERVAL '10 minutes')
+          UNION ALL
+          SELECT k.payout_id, NULL FROM pg_catalog.jsonb_object_keys(p_unread) AS k(payout_id)
         ) AS c
+        CROSS JOIN LATERAL (
+          SELECT (p_unread #>> ARRAY[c.payout_id, 'asked_at'])::TIMESTAMPTZ AS asked_at,
+                 (p_unread #>> ARRAY[c.payout_id, 'ask_after'])::TIMESTAMPTZ AS ask_after
+        ) AS u
        WHERE s.id = p_account_id
-         AND c.payout_id ~ '^po_[A-Za-z0-9_]+$'
+         AND c.payout_id ~ '^po_[A-Za-z0-9_]{1,250}$'
          AND (p_after IS NULL OR c.payout_id COLLATE "C" > p_after COLLATE "C")
-         AND NOT EXISTS (
-           SELECT 1 FROM private.processor_payouts AS listed
-            WHERE listed.settlement_account_id = s.id
-              AND listed.payout_id = c.payout_id
-              AND listed.provider_created_at < s.pass_until
-              AND (s.payouts_from IS NULL OR listed.provider_created_at >= s.payouts_from)
-         )
+         AND CASE WHEN u.asked_at IS NULL THEN NOT EXISTS (
+               SELECT 1 FROM private.processor_payouts AS listed
+                WHERE listed.settlement_account_id = s.id
+                  AND listed.payout_id = c.payout_id
+                  AND listed.provider_created_at < s.pass_until
+                  AND (s.payouts_from IS NULL OR listed.provider_created_at >= s.payouts_from)
+             )
+             ELSE u.asked_at < s.pass_started_at
+              AND (u.ask_after IS NULL OR u.ask_after <= s.pass_started_at
+                   OR c.named_at > u.asked_at) END
+       GROUP BY c.payout_id
        ORDER BY c.payout_id COLLATE "C"
        LIMIT 10
     ) AS n
+$$;
+
+-- The unread payouts after a page: what it answered goes, what it could not read is
+-- named, and so is a kept payout the provider no longer knows. A payout Core never
+-- kept and the provider does not know leaves no trace.
+CREATE FUNCTION private.settlement_unread_payouts(
+  p_account_id UUID, p_unread JSONB, p_items JSONB, p_missing JSONB, p_now TIMESTAMPTZ)
+RETURNS JSONB
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+  WITH answered AS (
+    SELECT i.item ->> 'id' AS payout_id, i.item ->> 'unread' AS class
+      FROM pg_catalog.jsonb_array_elements(p_items) AS i(item)
+     UNION ALL
+    SELECT m.payout_id, CASE WHEN EXISTS (
+             SELECT 1 FROM private.processor_payouts AS p
+              WHERE p.settlement_account_id = p_account_id AND p.payout_id = m.payout_id
+           ) THEN 'missing' END
+      FROM pg_catalog.jsonb_array_elements_text(p_missing) AS m(payout_id)
+  )
+  SELECT COALESCE(pg_catalog.jsonb_object_agg(e.payout_id, e.entry), '{}'::JSONB)
+    FROM (
+      SELECT o.payout_id, o.entry
+        FROM pg_catalog.jsonb_each(p_unread) AS o(payout_id, entry)
+       WHERE NOT EXISTS (SELECT 1 FROM answered AS a WHERE a.payout_id = o.payout_id)
+       UNION ALL
+      SELECT a.payout_id, pg_catalog.jsonb_build_object(
+               'class', a.class, 'since', COALESCE(same.entry -> 'since', pg_catalog.to_jsonb(p_now)),
+               'asked_at', p_now, 'tries', t.tries,
+               'ask_after', CASE WHEN a.class = 'missing' THEN
+                 p_now + LEAST(INTERVAL '30 days',
+                   INTERVAL '1 hour' * pg_catalog.power(2, LEAST(t.tries, 11) - 1)) END)
+        FROM answered AS a
+        LEFT JOIN LATERAL (
+          SELECT p_unread -> a.payout_id AS entry
+           WHERE p_unread #>> ARRAY[a.payout_id, 'class'] = a.class
+        ) AS same ON TRUE
+        CROSS JOIN LATERAL (
+          SELECT COALESCE((same.entry ->> 'tries')::INTEGER, 0) + 1 AS tries
+        ) AS t
+       WHERE a.class IS NOT NULL
+    ) AS e
 $$;
 
 -- What the worker reads next, or NULL when the pass is complete.
@@ -521,6 +592,24 @@ AS $$
   ELSE FALSE END
 $$;
 
+-- A payout the worker could not read: its ID, why, and on a list also when it was
+-- created, so that the page keeps its order. Nothing else of it may come in.
+CREATE FUNCTION private.settlement_unread_payout_ok(p_item JSONB, p_listed BOOLEAN)
+RETURNS BOOLEAN
+LANGUAGE sql IMMUTABLE PARALLEL SAFE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT CASE WHEN pg_catalog.jsonb_typeof(p_item) = 'object' THEN COALESCE(
+    p_item ?& ARRAY['id', 'created', 'unread']
+    AND p_item - ARRAY['id', 'created', 'unread'] = '{}'::JSONB
+    AND pg_catalog.jsonb_typeof(p_item -> 'id') = 'string'
+    AND p_item ->> 'id' ~ '^po_[A-Za-z0-9_]{1,250}$'
+    AND p_item ->> 'unread' IN ('malformed', 'no_answer', 'read_failed')
+    AND CASE WHEN p_listed THEN pg_catalog.jsonb_typeof(p_item -> 'created') = 'number'
+               AND p_item ->> 'created' ~ '^(0|[1-9][0-9]{0,10})$'
+             ELSE pg_catalog.jsonb_typeof(p_item -> 'created') = 'null' END, FALSE)
+  ELSE FALSE END
+$$;
+
 -- Both keep a page and answer how many revisions it added.
 CREATE FUNCTION private.keep_settlement_components(
   p_tenant_id UUID, p_account_id UUID, p_items JSONB, p_request_id TEXT)
@@ -626,20 +715,24 @@ REVOKE ALL ON FUNCTION
   private.settlement_component_class(TEXT, TEXT),
   private.settlement_organization_active(UUID),
   private.settlement_read_refusal(UUID, TEXT, BOOLEAN),
-  private.settlement_payouts_to_read(UUID, TEXT),
+  private.settlement_payouts_to_read(UUID, TEXT, JSONB),
+  private.settlement_unread_payouts(UUID, JSONB, JSONB, JSONB, TIMESTAMPTZ),
   private.settlement_next_read(UUID),
   private.settlement_component_ok(JSONB),
   private.settlement_payout_ok(JSONB),
+  private.settlement_unread_payout_ok(JSONB, BOOLEAN),
   private.keep_settlement_components(UUID, UUID, JSONB, TEXT),
   private.keep_processor_payouts(UUID, UUID, JSONB, TEXT)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION
   private.settlement_organization_active(UUID),
   private.settlement_read_refusal(UUID, TEXT, BOOLEAN),
-  private.settlement_payouts_to_read(UUID, TEXT),
+  private.settlement_payouts_to_read(UUID, TEXT, JSONB),
+  private.settlement_unread_payouts(UUID, JSONB, JSONB, JSONB, TIMESTAMPTZ),
   private.settlement_next_read(UUID),
   private.settlement_component_ok(JSONB),
   private.settlement_payout_ok(JSONB),
+  private.settlement_unread_payout_ok(JSONB, BOOLEAN),
   private.keep_settlement_components(UUID, UUID, JSONB, TEXT),
   private.keep_processor_payouts(UUID, UUID, JSONB, TEXT)
   TO tenant_guard;
@@ -740,6 +833,7 @@ DECLARE
   v_from TIMESTAMPTZ;
   v_last JSONB;
   v_bad TEXT;
+  v_class TEXT;
   v_kept INTEGER;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
@@ -796,7 +890,8 @@ BEGIN
   IF pg_catalog.jsonb_array_length(v_items) > 100 OR EXISTS (
     SELECT 1 FROM pg_catalog.jsonb_array_elements(v_items) AS i(item)
      WHERE NOT CASE WHEN v_stage = 'balance' THEN private.settlement_component_ok(i.item)
-                    ELSE private.settlement_payout_ok(i.item) END
+                    ELSE private.settlement_payout_ok(i.item)
+                      OR private.settlement_unread_payout_ok(i.item, v_stage = 'payouts') END
   ) THEN
     RAISE EXCEPTION 'settlement_page_malformed' USING ERRCODE = '22023',
       DETAIL = 'A page holds at most 100 items, each with exactly the named facts.';
@@ -881,9 +976,29 @@ BEGIN
     v_kept := private.keep_settlement_components(
       p_tenant_id, v_state.id, v_items, p_page ->> 'request_id');
   ELSE
-    v_kept := private.keep_processor_payouts(
-      p_tenant_id, v_state.id, v_items, p_page ->> 'request_id');
+    SELECT private.keep_processor_payouts(p_tenant_id, v_state.id,
+             COALESCE(pg_catalog.jsonb_agg(i.item), '[]'::JSONB), p_page ->> 'request_id')
+      INTO v_kept
+      FROM pg_catalog.jsonb_array_elements(v_items) AS i(item)
+     WHERE NOT i.item ? 'unread';
+    v_state.unread_payouts := private.settlement_unread_payouts(v_state.id,
+      v_state.unread_payouts, v_items,
+      CASE v_stage WHEN 'payout_reads' THEN p_page -> 'missing' ELSE '[]'::JSONB END, v_now);
+    SELECT i.item ->> 'id', i.item ->> 'unread' INTO v_bad, v_class
+      FROM pg_catalog.jsonb_array_elements(v_items) WITH ORDINALITY AS i(item, place)
+     WHERE i.item ? 'unread' ORDER BY i.place LIMIT 1;
+    IF FOUND THEN
+      v_state.last_failure_at := v_now;
+      v_state.last_failure_class := v_class;
+      v_state.last_failure_object_id := v_bad;
+    END IF;
   END IF;
+  v_class := (
+    SELECT u.entry ->> 'class'
+      FROM pg_catalog.jsonb_each(v_state.unread_payouts) AS u(payout_id, entry)
+     WHERE u.entry ->> 'class' <> 'missing'
+       AND (u.entry ->> 'asked_at')::TIMESTAMPTZ >= v_state.pass_started_at
+     ORDER BY u.payout_id COLLATE "C" LIMIT 1);
 
   v_state.pass_pages := v_state.pass_pages + 1;
   v_state.lease_until := v_now + INTERVAL '2 minutes';
@@ -899,16 +1014,17 @@ BEGIN
       v_state.complete_until := v_state.pass_until;
       v_state.pass_stage := 'payouts';
     ELSE
-      IF v_stage = 'payouts' THEN
-        v_state.payouts_complete_until := v_state.pass_until;
-      END IF;
       v_state.pass_payouts := private.settlement_payouts_to_read(v_state.id,
-        v_state.pass_payouts[pg_catalog.cardinality(v_state.pass_payouts)]);
+        v_state.pass_payouts[pg_catalog.cardinality(v_state.pass_payouts)],
+        v_state.unread_payouts);
       v_state.pass_stage := 'payout_reads';
       IF v_state.pass_payouts IS NULL THEN
-        v_state.hints_read_until := v_state.pass_started_at;
-        v_state.last_complete_pass_at := pg_catalog.clock_timestamp();
-        v_state.last_complete_pass_pages := v_state.pass_pages;
+        IF v_class IS NULL THEN
+          v_state.payouts_complete_until := v_state.pass_until;
+          v_state.hints_read_until := v_state.pass_started_at;
+          v_state.last_complete_pass_at := pg_catalog.clock_timestamp();
+          v_state.last_complete_pass_pages := v_state.pass_pages;
+        END IF;
         v_state.pass_stage := NULL;
         v_state.pass_started_at := NULL;
         v_state.pass_until := NULL;
@@ -930,14 +1046,18 @@ BEGIN
          hints_read_until = v_state.hints_read_until,
          last_complete_pass_at = v_state.last_complete_pass_at,
          last_complete_pass_pages = v_state.last_complete_pass_pages,
+         last_failure_at = v_state.last_failure_at,
+         last_failure_class = v_state.last_failure_class,
+         last_failure_object_id = v_state.last_failure_object_id,
+         unread_payouts = v_state.unread_payouts,
          last_page_at = v_now, ticket = v_state.ticket, lease_until = v_state.lease_until
    WHERE s.id = v_state.id;
   RETURN pg_catalog.jsonb_build_object('outcome', 'kept', 'kept', v_kept,
-    'next', private.settlement_next_read(v_state.id));
+    'unread', v_class, 'next', private.settlement_next_read(v_state.id));
 END $$;
 
 CREATE FUNCTION tenant_guard.record_settlement_failure(
-  p_tenant_id UUID, p_account_id UUID, p_ticket UUID, p_class TEXT)
+  p_tenant_id UUID, p_account_id UUID, p_ticket UUID, p_class TEXT, p_object_id TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
 AS $$
@@ -959,9 +1079,21 @@ BEGIN
     RAISE EXCEPTION 'settlement_failure_class' USING ERRCODE = '22023',
       DETAIL = 'A failure names its class. Only the database finds an arithmetic one.';
   END IF;
+  IF p_object_id !~ '^(po|txn)_[A-Za-z0-9_]{1,250}$' THEN
+    RAISE EXCEPTION 'settlement_failure_object' USING ERRCODE = '22023',
+      DETAIL = 'A failure names a payout or a balance movement by its ID, or nothing.';
+  END IF;
   UPDATE private.settlement_accounts AS s
      SET last_failure_at = pg_catalog.clock_timestamp(), last_failure_class = p_class,
-         last_failure_object_id = NULL, ticket = NULL, lease_until = NULL
+         last_failure_object_id = p_object_id, ticket = NULL, lease_until = NULL,
+         pass_started_at = CASE s.pass_stage WHEN 'balance' THEN s.pass_started_at END,
+         pass_until = CASE s.pass_stage WHEN 'balance' THEN s.pass_until END,
+         balance_from = CASE s.pass_stage WHEN 'balance' THEN s.balance_from END,
+         payouts_from = CASE s.pass_stage WHEN 'balance' THEN s.payouts_from END,
+         pass_cursor = CASE s.pass_stage WHEN 'balance' THEN s.pass_cursor END,
+         pass_cursor_created = CASE s.pass_stage WHEN 'balance' THEN s.pass_cursor_created END,
+         pass_payouts = NULL,
+         pass_stage = CASE s.pass_stage WHEN 'balance' THEN s.pass_stage END
    WHERE s.provider_account_id = v_account.provider_account_id
      AND s.livemode = v_account.livemode
      AND s.ticket = p_ticket AND s.lease_until > pg_catalog.clock_timestamp();
@@ -972,12 +1104,12 @@ END $$;
 REVOKE ALL ON FUNCTION
   tenant_guard.start_settlement_read(UUID, UUID),
   tenant_guard.record_settlement_page(UUID, UUID, UUID, JSONB),
-  tenant_guard.record_settlement_failure(UUID, UUID, UUID, TEXT)
+  tenant_guard.record_settlement_failure(UUID, UUID, UUID, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION
   tenant_guard.start_settlement_read(UUID, UUID),
   tenant_guard.record_settlement_page(UUID, UUID, UUID, JSONB),
-  tenant_guard.record_settlement_failure(UUID, UUID, UUID, TEXT)
+  tenant_guard.record_settlement_failure(UUID, UUID, UUID, TEXT, TEXT)
   TO service_role;
 
 RESET ROLE;
@@ -1053,7 +1185,8 @@ BEGIN
   RETURN tenant_guard.record_settlement_page(v_tenant, p_account_id, p_ticket, p_page);
 END $$;
 
-CREATE FUNCTION public.record_settlement_failure(p_account_id UUID, p_ticket UUID, p_class TEXT)
+CREATE FUNCTION public.record_settlement_failure(
+  p_account_id UUID, p_ticket UUID, p_class TEXT, p_object_id TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
@@ -1064,20 +1197,21 @@ BEGIN
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
   END IF;
-  RETURN tenant_guard.record_settlement_failure(v_tenant, p_account_id, p_ticket, p_class);
+  RETURN tenant_guard.record_settlement_failure(
+    v_tenant, p_account_id, p_ticket, p_class, p_object_id);
 END $$;
 
 REVOKE ALL ON FUNCTION
   public.settlement_due_work(INTEGER),
   public.start_settlement_read(UUID),
   public.record_settlement_page(UUID, UUID, JSONB),
-  public.record_settlement_failure(UUID, UUID, TEXT)
+  public.record_settlement_failure(UUID, UUID, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION
   public.settlement_due_work(INTEGER),
   public.start_settlement_read(UUID),
   public.record_settlement_page(UUID, UUID, JSONB),
-  public.record_settlement_failure(UUID, UUID, TEXT)
+  public.record_settlement_failure(UUID, UUID, TEXT, TEXT)
   TO service_role;
 
 COMMIT;

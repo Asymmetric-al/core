@@ -11,7 +11,11 @@ import {
   seedTwoTenants,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Fixture } from "../issue-2681/wp8a-rest2a-harness";
-import { readCommand, readText } from "../issue-2681/postgres-result";
+import {
+  readCommand,
+  readRowId,
+  readText,
+} from "../issue-2681/postgres-result";
 import {
   DAY,
   RECORD,
@@ -198,7 +202,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
          SELECT $1, $2, 'txn_volume' || n, 1, 1000, 59, 941, 'usd', 'payments', 'charge', 'charge',
                 'available', now() - interval '1 day', now(), '[]', $3, now()
            FROM generate_series(1, $4) AS n`,
-        [fx.A.tenant, readText(row.rows[0]?.id), sha("volume"), VOLUME],
+        [fx.A.tenant, readText(readRowId(row.rows[0])), sha("volume"), VOLUME],
       );
       await db.query("ANALYZE private.settlement_components");
       await db.query(

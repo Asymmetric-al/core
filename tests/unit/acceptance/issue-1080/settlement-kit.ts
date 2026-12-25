@@ -177,7 +177,7 @@ export const RECORD =
   "SELECT public.record_settlement_page($1::uuid, $2::uuid, $3::jsonb) AS r";
 
 export const FAIL =
-  "SELECT public.record_settlement_failure($1::uuid, $2::uuid, $3) AS r";
+  "SELECT public.record_settlement_failure($1::uuid, $2::uuid, $3, $4) AS r";
 
 export const start = (db: pg.Client, id: string) => said(db, START, [id]);
 
@@ -210,7 +210,14 @@ export type Provider = {
   components: ComponentFacts[];
   payouts: PayoutFacts[];
   pageSize?: number;
+  unread?: string[];
 };
+
+export const unreadPayout = (
+  id: string,
+  created: number | null,
+  why = "malformed",
+) => ({ id, created, unread: why });
 
 const newestFirst = (
   left: { created: number; id: string },
@@ -219,7 +226,13 @@ const newestFirst = (
 
 export function answerOf(account: string, next: Next, provider: Provider) {
   if (next.stage === "payout_reads") {
-    const found = provider.payouts.filter((p) => next.payouts.includes(p.id));
+    const found = provider.payouts
+      .filter((p) => next.payouts.includes(p.id))
+      .map((p) =>
+        provider.unread?.includes(p.id)
+          ? unreadPayout(p.id, null, "read_failed")
+          : p,
+      );
 
     return {
       account,
@@ -250,7 +263,13 @@ export function answerOf(account: string, next: Next, provider: Provider) {
   return listed(
     account,
     next,
-    inside.slice(from, from + size),
+    inside
+      .slice(from, from + size)
+      .map((item) =>
+        provider.unread?.includes(item.id)
+          ? unreadPayout(item.id, item.created)
+          : item,
+      ),
     inside.length > from + size,
   );
 }

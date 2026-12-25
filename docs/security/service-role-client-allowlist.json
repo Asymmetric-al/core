@@ -358,7 +358,7 @@
       "kind": "workflow_admin_wrapper",
       "count": 1,
       "lines": [
-        19
+        242
       ],
       "path_ref": "P20-40-settlement-schedule",
       "reason": "The settlement schedule admitted under coordinator ruling W8-R46 (25 December 2026) on the pattern of W8-R40: exactly one site, one step-free */30 function with no retries, one run at a time and a time budget, off unless SETTLEMENT_EVIDENCE_ENABLED is true; a missed run catches up on the next. Its client calls only public.settlement_due_work, public.start_settlement_read, public.record_settlement_page and public.record_settlement_failure, with no table read or write. Only service_role may run them, and each derives the organization from the account row, never from an event or a caller. It only reads at the provider and stores evidence only: no posting and no change of a gift, a receipt or a payment's state. A second site or a direct table access needs a new ruling, and switching it on in a hosted environment stays a release decision of the owner. Pinned by tests/unit/packages/api/workflows/settlement-schedule-admin.test.ts and tests/unit/acceptance/issue-1080/settlement-evidence.realstack.acceptance.test.ts.",

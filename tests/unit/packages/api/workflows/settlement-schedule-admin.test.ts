@@ -45,7 +45,12 @@ async function scheduleWith(enabled: string) {
     ],
     [
       "record_settlement_page",
-      () => ({ outcome: "kept", kept: 0, next: later.shift() ?? null }),
+      () => ({
+        outcome: "kept",
+        kept: 0,
+        unread: null,
+        next: later.shift() ?? null,
+      }),
     ],
     ["record_settlement_failure", () => ({ outcome: "recorded" })],
   ]);

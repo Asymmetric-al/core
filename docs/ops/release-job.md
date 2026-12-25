@@ -3906,16 +3906,28 @@ in the ticks of every other half hour, as `money-schedule` does, and logs
 does not stop the others. What was kept stays kept, and the next run goes on
 from the last page the database holds.
 
-| Reason            | What happened                                                             | What to do                                                                                |
-| ----------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `key_refused`     | Stripe refused the platform's key. The run stopped, as it is the same key | Check the test key of the `admin` project                                                 |
-| `rate_limited`    | Stripe answered 429                                                       | Nothing if the next run passes                                                            |
-| `no_answer`       | Stripe did not answer in ten seconds                                      | Nothing if the next run passes                                                            |
-| `read_failed`     | Stripe answered with another error                                        | Look at the Stripe status page and the account                                            |
-| `malformed`       | An object from Stripe lacks a fact Core needs, or has it in another form  | Compare the API version in `packages/api/src/stripe/api-version.ts` with Stripe's changes |
-| `page_refused`    | The database refused a page: another order, window, account or live mode  | Nothing was written. Report it with the account; do not change the checkpoint by hand     |
-| `arithmetic`      | A movement's amount less its fee is not its net. Its page was not kept    | Read `last_failure_object_id` in `private.settlement_accounts` and look it up at Stripe   |
-| `database_failed` | A command could not be reached or gave an answer the job does not know    | Look at the database first                                                                |
+| Reason            | What happened                                                                                         | What to do                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `key_refused`     | Stripe answered 401 to the platform's key. The run stopped, as all share it                           | Check the test key of the `admin` project                                                     |
+| `access_refused`  | Stripe answered 403 for an account that still has its connection. A second such account stops the run | One account: look at its permissions at Stripe. Two or more: check the permissions of the key |
+| `rate_limited`    | Stripe answered 429                                                                                   | Nothing if the next run passes                                                                |
+| `no_answer`       | Stripe did not answer in ten seconds                                                                  | Nothing if the next run passes                                                                |
+| `read_failed`     | Stripe answered with another error                                                                    | Look at the Stripe status page and the account                                                |
+| `malformed`       | An object from Stripe lacks a fact Core needs, or has it in another form                              | Compare the API version in `packages/api/src/stripe/api-version.ts` with Stripe's changes     |
+| `page_refused`    | The database refused a page: another order, window, account or live mode                              | Nothing was written. Report it with the account; do not change the checkpoint by hand         |
+| `arithmetic`      | A movement's amount less its fee is not its net. Its page was not kept                                | Read `last_failure_object_id` in `private.settlement_accounts` and look it up at Stripe       |
+| `database_failed` | A command could not be reached or gave an answer the job does not know                                | Look at the database first                                                                    |
+
+One payout that can't be read doesn't keep the rest. Core goes past it and names
+it in `unread_payouts` of `private.settlement_accounts`, with the reason, and
+asks for it once in every pass. The run counts as failed until it can be read,
+and `payouts_complete_until` stays where it is. A balance movement that can't be
+read is different: the balance stops before its page, because `complete_until`
+promises that nothing is missing. `last_failure_object_id` names the object.
+
+`unread_payouts` also names a payout Core keeps and Stripe no longer knows, with
+the class `missing`. That is no failure of the run. Core asks again after an
+hour, two, four and so on up to 30 days, or sooner when an event names it.
 
 An account whose access is lost or whose binding is disconnected is no failure
 of the run. Its reading stops, and `complete_until` in

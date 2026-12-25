@@ -20,19 +20,22 @@ import { requireWorkflowAdminClient } from "../admin-client";
 import { inngest } from "../inngest/client";
 
 const wholeNumber = z.number().int();
+const moment = z.number().int().min(0).max(99_999_999_999);
+const word = z.string().regex(/^[a-z][a-z0-9_]{0,99}$/);
+const currency = z.string().regex(/^[a-z]{3}$/);
+const reference = z.string().regex(/^[A-Za-z0-9_]{1,255}$/);
+const payoutKey = z.string().regex(/^po_[A-Za-z0-9_]{1,250}$/);
+const transactionKey = z.string().regex(/^txn_[A-Za-z0-9_]{1,250}$/);
 
 const objectId = z
   .union([
-    z.string(),
-    z.object({ id: z.string() }).transform((object) => object.id),
+    reference,
+    z.object({ id: reference }).transform((object) => object.id),
   ])
   .nullish()
   .transform((id) => id ?? null);
 
-const absentText = z
-  .string()
-  .nullish()
-  .transform((text) => text ?? null);
+const absentText = reference.nullish().transform((text) => text ?? null);
 
 const source = z
   .union([
@@ -48,24 +51,24 @@ const source = z
 
 const balanceTransaction = z
   .object({
-    id: z.string(),
+    id: transactionKey,
     amount: wholeNumber,
     fee: wholeNumber,
     net: wholeNumber,
-    currency: z.string(),
-    balance_type: z.string(),
-    type: z.string(),
-    reporting_category: z.string(),
-    status: z.string(),
-    created: wholeNumber,
-    available_on: wholeNumber,
+    currency,
+    balance_type: word,
+    type: word,
+    reporting_category: word,
+    status: word,
+    created: moment,
+    available_on: moment,
     exchange_rate: z.number().nullable(),
     source,
     fee_details: z.array(
       z.object({
         amount: wholeNumber,
-        currency: z.string(),
-        type: z.string(),
+        currency,
+        type: word,
       }),
     ),
   })
@@ -82,17 +85,17 @@ const balanceTransaction = z
   }));
 
 const providerPayout = z.object({
-  id: z.string(),
+  id: payoutKey,
   amount: wholeNumber,
-  currency: z.string(),
-  status: z.string(),
+  currency,
+  status: word,
   automatic: z.boolean(),
-  method: z.string(),
-  type: z.string(),
-  source_type: z.string(),
-  reconciliation_status: z.string(),
-  created: wholeNumber,
-  arrival_date: wholeNumber,
+  method: word,
+  type: word,
+  source_type: word,
+  reconciliation_status: word,
+  created: moment,
+  arrival_date: moment,
   livemode: z.boolean(),
   balance_transaction: objectId,
   failure_balance_transaction: objectId,
@@ -102,9 +105,16 @@ const providerPayout = z.object({
   destination: objectId,
 });
 
-const PROVIDER_ID = /^[A-Za-z0-9_]{1,255}$/;
+const unreadablePayout = z
+  .object({
+    id: payoutKey,
+    created: moment,
+    livemode: z.unknown(),
+  })
+  .refine(({ livemode }) => livemode !== true)
+  .transform(({ id, created }) => ({ id, created, unread: "malformed" }));
 
-const namedObject = z.object({ id: z.string().regex(PROVIDER_ID) });
+const namedObject = z.object({ id: z.union([payoutKey, transactionKey]) });
 
 async function evidence<Facts extends JsonObject>(
   facts: z.ZodType<Facts>,
@@ -117,7 +127,7 @@ async function evidence<Facts extends JsonObject>(
     const named = namedObject.safeParse(received);
 
     throw new SettlementEvidenceMalformedError(
-      named.success ? named.data.id : "unnamed",
+      named.success ? named.data.id : null,
     );
   }
 
@@ -135,6 +145,23 @@ const component = (received: Stripe.BalanceTransaction) =>
 
 const payout = (received: Stripe.Payout) =>
   evidence(providerPayout, received, (rest) => rest);
+
+async function listedPayout(received: Stripe.Payout) {
+  try {
+    return await payout(received);
+  } catch (error) {
+    const unread = unreadablePayout.safeParse(received);
+
+    if (
+      !(error instanceof SettlementEvidenceMalformedError) ||
+      !unread.success
+    ) {
+      throw error;
+    }
+
+    return unread.data;
+  }
+}
 
 const answeredRequest = z
   .object({ lastResponse: z.object({ requestId: z.string() }) })
@@ -183,7 +210,7 @@ export function settlementReaderFor(secretKey: string): SettlementReader {
       });
 
       return {
-        items: await Promise.all(listed.data.map(payout)),
+        items: await Promise.all(listed.data.map(listedPayout)),
         hasMore: listed.has_more,
         requestId: answeredRequest.parse(listed),
       };

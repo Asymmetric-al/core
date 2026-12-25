@@ -25,6 +25,7 @@ import {
   seedTwoTenants,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Fixture } from "../issue-2681/wp8a-rest2a-harness";
+import { readRow } from "../issue-2681/postgres-result";
 import {
   deliverer,
   providerEvent,
@@ -85,7 +86,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           values,
         );
 
-        return { data: rows[0]?.r, error: null };
+        return { data: readRow(rows[0]).r, error: null };
       } catch (error) {
         const { code, message } = readFailure(error);
 
@@ -232,6 +233,102 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       expect(payouts.filter((row) => row.payout_id === old.id)).toMatchObject([
         { revision: 1, amount: "5000", status: "failed" },
       ]);
+    });
+
+    const providerRow = (facts: ReturnType<typeof payout>) => ({
+      ...facts,
+      object: "payout",
+    });
+
+    const movement = (facts: ReturnType<typeof component>) => ({
+      ...facts,
+      object: "balance_transaction",
+      source: facts.source_id,
+      fee_details: facts.fee_parts,
+    });
+
+    it("keeps reading the balance and the other payouts while the provider refuses one payout for good", async () => {
+      const open = [1, 2, 3].map((n) =>
+        payout({ created: nowSeconds() - (60 + n) * DAY, status: "pending" }),
+      );
+
+      const bad = open[1]?.id ?? "";
+      const broken = payout({ created: nowSeconds() - DAY });
+      const lines = [component()];
+      let status = "pending";
+
+      stripeRequest.mockImplementation(
+        async (_method, path, params, options) => {
+          if (options?.stripeAccount !== fx.A.account) {
+            return { has_more: false, data: [] };
+          }
+
+          if (path === "/v1/balance_transactions") {
+            return { has_more: false, data: lines.map(movement) };
+          }
+
+          if (path === "/v1/payouts") {
+            const all = [
+              { ...providerRow(broken), method: null },
+              ...open.map(providerRow),
+            ];
+
+            const from = JSON.stringify(params).includes('"gte"') ? 1 : 4;
+
+            return { has_more: false, data: all.slice(0, from) };
+          }
+
+          const found = open.find((p) => path.endsWith(p.id));
+
+          if (!found || (found.id === bad && status === "paid")) {
+            throw Object.assign(new Error(DONOR), { statusCode: 400 });
+          }
+
+          return { ...providerRow(found), status };
+        },
+      );
+
+      await db.query(
+        "UPDATE private.settlement_accounts SET complete_until = NULL, payouts_complete_until = NULL WHERE tenant_id = $1",
+        [fx.A.tenant],
+      );
+      await later();
+      await expect(
+        run(settlementReaderFor("sk_test_1")),
+      ).resolves.toMatchObject({ failed: ["malformed"] });
+      status = "paid";
+      await db.query(
+        "UPDATE private.settlement_accounts SET payouts_complete_until = now() WHERE tenant_id = $1",
+        [fx.A.tenant],
+      );
+
+      for (const amount of [701, 702]) {
+        lines.unshift(component({ amount, created: nowSeconds() - DAY }));
+        await later();
+        stripeRequest.mockClear();
+        const result = await run(settlementReaderFor("sk_test_1"));
+        expect(result.failed).toHaveLength(1);
+        expect(
+          stripeRequest.mock.calls.filter(([, path]) => path.endsWith(bad)),
+        ).toHaveLength(1);
+        const amounts = await kept(db, "settlement_components", fx.A.tenant);
+        expect(amounts.map((r) => r.amount)).toContain(String(amount));
+      }
+
+      const rows = await kept(db, "processor_payouts", fx.A.tenant);
+      expect(
+        rows.filter(
+          (r) =>
+            r.status === "paid" &&
+            open.some((p) => p.id === r.payout_id && p.id !== bad),
+        ),
+      ).toHaveLength(2);
+      const row = await state(db, fx.A.account);
+      expect(row.unread_payouts).toMatchObject({
+        [bad]: { class: "read_failed", tries: 2 },
+        [broken.id]: { class: "malformed", tries: 3 },
+      });
+      expect(JSON.stringify([sent, row])).not.toContain(DONOR);
     });
 
     it("keeps why one account failed and completes the other", async () => {

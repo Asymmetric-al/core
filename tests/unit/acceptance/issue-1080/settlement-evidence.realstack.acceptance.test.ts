@@ -17,7 +17,7 @@ import {
   seedTwoTenants,
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side } from "../issue-2681/wp8a-rest2a-harness";
-import { readRow, readRows } from "../issue-2681/postgres-result";
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import {
   DAY,
   FAIL,
@@ -36,6 +36,7 @@ import {
   said,
   start,
   state,
+  unreadPayout,
 } from "./settlement-kit";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
@@ -580,6 +581,392 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
+    const unreadOf = async () =>
+      (await state(db, A.account)).unread_payouts ?? {};
+
+    const moveBack = async (...columns: string[]) =>
+      await db.query(
+        `UPDATE private.settlement_accounts SET ${columns
+          .map((name) => `${name} = ${name} - interval '1 hour'`)
+          .join(", ")} WHERE provider_account_id = $1`,
+        [A.account],
+      );
+
+    const askedByID = (asked: { stage: string; payouts: string[] }[]) =>
+      asked.flatMap((n) => (n.stage === "payout_reads" ? n.payouts : []));
+
+    it("goes past one payout on the list that can't be read, names it, and reads the balance on in the next pass", async () => {
+      const [newest, bad, oldest] = [1, 2, 3].map((days) =>
+        payout({ created: nowSeconds() - days * DAY }),
+      );
+
+      const before = component();
+      const payouts = [newest, bad, oldest].flatMap((p) => (p ? [p] : []));
+      const badId = bad?.id ?? "";
+
+      const provider = {
+        components: [before],
+        payouts,
+        pageSize: 1,
+        unread: [badId],
+      };
+
+      const first = await readAll(db, id, A.account, provider);
+
+      expect(first.answer).toMatchObject({
+        outcome: "kept",
+        unread: "malformed",
+        next: null,
+      });
+      expect(askedByID(first.asked)).toStrictEqual([]);
+
+      const keptIds = async () =>
+        (await kept(db, "processor_payouts", A.tenant)).map((r) => r.payout_id);
+
+      await expect(keptIds()).resolves.toStrictEqual(
+        payouts.flatMap((p) => (p.id === badId ? [] : [p.id])).toSorted(),
+      );
+      await expect(state(db, A.account)).resolves.toMatchObject({
+        pass_stage: null,
+        payouts_complete_until: null,
+        hints_read_until: null,
+        last_complete_pass_at: null,
+        last_failure_class: "malformed",
+        last_failure_object_id: badId,
+        unread_payouts: { [badId]: { class: "malformed", tries: 1 } },
+      });
+
+      await moveBack("complete_until");
+      const { complete_until: until } = await state(db, A.account);
+
+      const second = await readAll(db, id, A.account, {
+        ...provider,
+        components: [component({ created: nowSeconds() - DAY }), before],
+      });
+
+      await expect(
+        kept(db, "settlement_components", A.tenant),
+      ).resolves.toHaveLength(2);
+      const now = await state(db, A.account);
+      expect(Number(now.complete_until)).toBeGreaterThan(Number(until));
+      expect(now.payouts_complete_until).toBeNull();
+      expect(askedByID(second.asked)).toStrictEqual([]);
+
+      const repaired = await readAll(db, id, A.account, {
+        ...provider,
+        unread: [],
+      });
+
+      expect(repaired.answer).toMatchObject({ unread: null, next: null });
+      await expect(keptIds()).resolves.toHaveLength(3);
+      const last = await state(db, A.account);
+      expect(last.unread_payouts).toStrictEqual({});
+      expect(last.payouts_complete_until).toStrictEqual(last.complete_until);
+      expect(last.last_complete_pass_at).toBeInstanceOf(Date);
+    });
+
+    it("goes past one kept payout that can't be read by its ID, asks it once in each pass and reads the others", async () => {
+      const open = Array.from({ length: 12 }, () =>
+        payout({ created: nowSeconds() - 60 * DAY, status: "pending" }),
+      );
+
+      const badId = open.map((p) => p.id).toSorted()[0] ?? "";
+      await readAll(db, id, A.account, { components: [], payouts: open });
+      await moveBack("complete_until", "payouts_complete_until");
+      const before = await state(db, A.account);
+
+      const provider = {
+        components: [component()],
+        payouts: open.map((p) => ({ ...p, status: "paid" })),
+        unread: [badId],
+      };
+
+      const { asked, answer } = await readAll(db, id, A.account, provider);
+      expect(askedByID(asked).filter((p) => p === badId)).toHaveLength(1);
+      expect(answer).toMatchObject({ unread: "read_failed", next: null });
+      const rows = await kept(db, "processor_payouts", A.tenant);
+      expect(rows.filter((r) => r.status === "paid")).toHaveLength(11);
+      const after = await state(db, A.account);
+      expect(after).toMatchObject({
+        last_failure_class: "read_failed",
+        last_failure_object_id: badId,
+        unread_payouts: { [badId]: { class: "read_failed", tries: 1 } },
+      });
+      expect(after.payouts_complete_until).toStrictEqual(
+        before.payouts_complete_until,
+      );
+      expect(after.hints_read_until).toStrictEqual(before.hints_read_until);
+      expect(Number(after.complete_until)).toBeGreaterThan(
+        Number(before.complete_until),
+      );
+
+      const next = await readAll(db, id, A.account, provider);
+      expect(next.asked[0]?.stage).toBe("balance");
+      expect(askedByID(next.asked)).toStrictEqual([badId]);
+      await expect(unreadOf()).resolves.toMatchObject({
+        [badId]: { tries: 2 },
+      });
+      await readAll(db, id, A.account, { ...provider, unread: [] });
+      await expect(unreadOf()).resolves.toStrictEqual({});
+      expect(
+        Number((await state(db, A.account)).payouts_complete_until),
+      ).toBeGreaterThan(Number(before.payouts_complete_until));
+    });
+
+    it("keeps asking for a payout only an event named until it can be read", async () => {
+      const named = payout({ created: nowSeconds() - 380 * DAY });
+      await readAll(db, id, A.account, { components: [], payouts: [] });
+      await hint(db, A, named.id);
+      const provider = { components: [], payouts: [named] };
+      await readAll(db, id, A.account, { ...provider, unread: [named.id] });
+      await expect(unreadOf()).resolves.toHaveProperty(named.id);
+      const { asked } = await readAll(db, id, A.account, provider);
+      expect(askedByID(asked)).toStrictEqual([named.id]);
+      await expect(unreadOf()).resolves.toStrictEqual({});
+      await expect(
+        kept(db, "processor_payouts", A.tenant),
+      ).resolves.toHaveLength(1);
+    });
+
+    it.each(["payouts", "payout_reads"])(
+      "ends the pass when the whole %s stage fails, and reads the balance first in the next one",
+      async (stage) => {
+        const open = payout({
+          created: nowSeconds() - 60 * DAY,
+          status: "pending",
+        });
+
+        const provider = { components: [], payouts: [open] };
+        await readAll(db, id, A.account, provider);
+        await moveBack("complete_until", "payouts_complete_until");
+        const before = await state(db, A.account);
+        let answer = await start(db, id);
+        const { ticket } = answer;
+
+        while (nextOf(answer).stage !== stage) {
+          answer = await record(
+            db,
+            id,
+            ticket,
+            answerOf(A.account, nextOf(answer), provider),
+          );
+        }
+
+        await expect(
+          said(db, FAIL, [id, ticket, "read_failed", null]),
+        ).resolves.toStrictEqual({ outcome: "recorded" });
+        const after = await state(db, A.account);
+        expect(after.pass_stage).toBeNull();
+        expect(after.payouts_complete_until).toStrictEqual(
+          before.payouts_complete_until,
+        );
+        expect(after.hints_read_until).toStrictEqual(before.hints_read_until);
+        const late = component();
+
+        const next = await readAll(db, id, A.account, {
+          ...provider,
+          components: [late],
+        });
+
+        expect(next.asked[0]?.stage).toBe("balance");
+        expect(askedByID(next.asked)).toStrictEqual([open.id]);
+        await expect(
+          kept(db, "settlement_components", A.tenant),
+        ).resolves.toMatchObject([{ component_id: late.id }]);
+      },
+    );
+
+    it("does not go past a balance movement that can't be read: it names it and goes on from the same page", async () => {
+      const provider = { components: items(3), payouts: [], pageSize: 2 };
+      const first = await start(db, id);
+
+      const second = await record(
+        db,
+        id,
+        first.ticket,
+        answerOf(A.account, nextOf(first), provider),
+      );
+
+      const bad = provider.components[2]?.id ?? "";
+
+      await expect(
+        record(
+          db,
+          id,
+          first.ticket,
+          listed(A.account, nextOf(second), [
+            unreadPayout(bad, nowSeconds() - 3 * DAY),
+          ]),
+        ),
+      ).resolves.toMatchObject({ message: "settlement_page_malformed" });
+      await expect(
+        said(db, FAIL, [id, first.ticket, "malformed", bad]),
+      ).resolves.toStrictEqual({ outcome: "recorded" });
+      await expect(state(db, A.account)).resolves.toMatchObject({
+        complete_until: null,
+        last_failure_class: "malformed",
+        last_failure_object_id: bad,
+      });
+      const again = await readAll(db, id, A.account, provider);
+      expect(again.asked[0]).toStrictEqual(nextOf(second));
+      await expect(
+        kept(db, "settlement_components", A.tenant),
+      ).resolves.toHaveLength(3);
+    });
+
+    it("records a kept payout the provider no longer knows, and asks again at a growing distance", async () => {
+      const gone = payout({
+        created: nowSeconds() - 60 * DAY,
+        status: "pending",
+      });
+
+      const none = { components: [], payouts: [] };
+      await readAll(db, id, A.account, { components: [], payouts: [gone] });
+
+      const pass = async () =>
+        askedByID((await readAll(db, id, A.account, none)).asked);
+
+      const entry = async () =>
+        readRow(
+          (
+            await db.query(
+              `SELECT u ->> 'class' AS class, (u ->> 'tries')::int AS tries,
+                      extract(epoch FROM (u ->> 'ask_after')::timestamptz
+                        - (u ->> 'asked_at')::timestamptz)::int AS wait,
+                      (u ->> 'since')::timestamptz <= (u ->> 'asked_at')::timestamptz AS since
+                 FROM (SELECT unread_payouts -> $2 AS u FROM private.settlement_accounts
+                        WHERE provider_account_id = $1) AS s`,
+              [A.account, gone.id],
+            )
+          ).rows[0],
+        );
+
+      const wait = async (asked: string, after: string) =>
+        await db.query(
+          `UPDATE private.settlement_accounts SET unread_payouts = jsonb_set(jsonb_set(unread_payouts,
+             ARRAY[$2, 'asked_at'], to_jsonb(now() - $3::interval)),
+             ARRAY[$2, 'ask_after'], to_jsonb(now() + $4::interval))
+            WHERE provider_account_id = $1`,
+          [A.account, gone.id, asked, after],
+        );
+
+      await expect(pass()).resolves.toStrictEqual([gone.id]);
+      await expect(entry()).resolves.toStrictEqual({
+        class: "missing",
+        tries: 1,
+        wait: 3600,
+        since: true,
+      });
+      const row = await state(db, A.account);
+      expect(row.last_failure_class).toBeNull();
+      expect(row.payouts_complete_until).toStrictEqual(row.complete_until);
+      await expect(pass()).resolves.toStrictEqual([]);
+      await wait("1 hour", "-1 second");
+      await expect(pass()).resolves.toStrictEqual([gone.id]);
+      await expect(entry()).resolves.toMatchObject({ tries: 2, wait: 7200 });
+      await expect(pass()).resolves.toStrictEqual([]);
+
+      await wait("1 hour", "1 hour");
+      await hint(db, A, gone.id);
+      await expect(pass()).resolves.toStrictEqual([gone.id]);
+      await expect(entry()).resolves.toMatchObject({ tries: 3 });
+      await expect(pass()).resolves.toStrictEqual([]);
+
+      await db.query(
+        "UPDATE private.settlement_accounts SET unread_payouts = jsonb_set(unread_payouts, ARRAY[$2, 'tries'], '40') WHERE provider_account_id = $1",
+        [A.account, gone.id],
+      );
+      await wait("40 days", "-1 second");
+      await pass();
+      await expect(entry()).resolves.toMatchObject({
+        tries: 41,
+        wait: 30 * DAY,
+      });
+      await wait("40 days", "-1 second");
+      await readAll(db, id, A.account, { components: [], payouts: [gone] });
+      await expect(unreadOf()).resolves.toStrictEqual({});
+      await expect(
+        kept(db, "processor_payouts", A.tenant),
+      ).resolves.toHaveLength(1);
+    });
+
+    it("stays silent about an event's payout the provider does not know and Core never kept", async () => {
+      await hint(db, A, "po_unknown");
+
+      const { asked } = await readAll(db, id, A.account, {
+        components: [],
+        payouts: [],
+      });
+
+      expect(askedByID(asked)).toStrictEqual(["po_unknown"]);
+      await expect(state(db, A.account)).resolves.toMatchObject({
+        unread_payouts: {},
+        last_failure_class: null,
+      });
+    });
+
+    it("refuses a page of a later pass with an item older than its lower bound", async () => {
+      const old = component({ created: nowSeconds() - 10 * DAY });
+      await readAll(db, id, A.account, { components: [], payouts: [] });
+      const first = await start(db, id);
+      const next = nextOf(first);
+      expect(next.created_gte).toBeGreaterThan(old.created);
+      await expect(
+        record(
+          db,
+          id,
+          first.ticket,
+          listed(A.account, next, [
+            component({ created: next.created_gte ?? 0 }),
+            old,
+          ]),
+        ),
+      ).resolves.toMatchObject({
+        refused: "22023",
+        message: "settlement_page_order",
+      });
+      await expect(
+        kept(db, "settlement_components", A.tenant),
+      ).resolves.toStrictEqual([]);
+    });
+
+    it("takes nothing but the ID, the time and the reason for a payout that can't be read", async () => {
+      const first = await start(db, id);
+
+      const second = await record(
+        db,
+        id,
+        first.ticket,
+        listed(A.account, nextOf(first), []),
+      );
+
+      const mark = unreadPayout("po_bad", nowSeconds() - DAY);
+
+      for (const item of [
+        { ...mark, description: "Ann Donor" },
+        { ...mark, created: null },
+        { ...mark, id: "Ann Donor" },
+        { ...mark, unread: "Ann Donor" },
+        { ...mark, unread: "missing" },
+      ]) {
+        await expect(
+          record(
+            db,
+            id,
+            first.ticket,
+            listed(A.account, nextOf(second), [item]),
+          ),
+        ).resolves.toMatchObject({ message: "settlement_page_malformed" });
+      }
+
+      await expect(
+        said(db, FAIL, [id, first.ticket, "malformed", "Ann Donor"]),
+      ).resolves.toMatchObject({
+        refused: "22023",
+        message: "settlement_failure_object",
+      });
+    });
+
     it("refuses a live account in every command", async () => {
       await db.query(
         `INSERT INTO public.payment_onboarding_intents
@@ -605,7 +992,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         refused,
       );
       await expect(
-        said(db, FAIL, [live, ticket, "read_failed"]),
+        said(db, FAIL, [live, ticket, "read_failed", null]),
       ).resolves.toMatchObject(refused);
     });
 
@@ -674,15 +1061,15 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
     it("keeps why a read ended and lets the next one begin", async () => {
       const first = await start(db, id);
       await expect(
-        said(db, FAIL, [id, first.ticket, "guess"]),
+        said(db, FAIL, [id, first.ticket, "guess", null]),
       ).resolves.toMatchObject({
         refused: "23514",
       });
       await expect(
-        said(db, FAIL, [id, first.ticket, "access_lost"]),
+        said(db, FAIL, [id, first.ticket, "access_lost", null]),
       ).resolves.toStrictEqual({ outcome: "recorded" });
       await expect(
-        said(db, FAIL, [id, first.ticket, "access_lost"]),
+        said(db, FAIL, [id, first.ticket, "access_lost", null]),
       ).resolves.toStrictEqual({ outcome: "lease_lost" });
       await expect(state(db, A.account)).resolves.toMatchObject({
         last_failure_class: "access_lost",
@@ -800,12 +1187,14 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         payouts: [payout()],
       });
       const failed = await start(db, id);
-      await said(db, FAIL, [id, failed.ticket, "read_failed"]);
+      await said(db, FAIL, [id, failed.ticket, "read_failed", null]);
       const after = await written();
 
       expect(
         [...after]
-          .flatMap(([name, rows]) => (rows === before.get(name) ? [] : [name]))
+          .flatMap(([name, rows]) =>
+            rows === before.get(name) ? [] : [readText(name)],
+          )
           .toSorted(),
       ).toStrictEqual([
         "private.processor_payouts",

@@ -2,6 +2,7 @@ import type { JsonObject } from "@asym/database/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Stripe } from "../../../../../packages/api/node_modules/stripe/esm/stripe.esm.node";
+import { SettlementEvidenceMalformedError } from "../../../../../packages/api/src/admin/accounting/settlement-malformed-error";
 import { runSettlementSchedule } from "../../../../../packages/api/src/admin/accounting/settlement-schedule";
 import type {
   SettlementReader,
@@ -125,7 +126,7 @@ describe("the settlement schedule", () => {
       settlement_due_work: () => due(1),
       start_settlement_read: () => ok(reading("acct_one")),
       record_settlement_page: () =>
-        ok({ outcome: "kept", kept: 0, next: later.shift() }),
+        ok({ outcome: "kept", kept: 0, unread: null, next: later.shift() }),
     });
 
     const result = await runSettlementSchedule({
@@ -187,6 +188,7 @@ describe("the settlement schedule", () => {
         return ok({
           outcome: "kept",
           kept: 0,
+          unread: null,
           next: pages > 0 ? readOf({ starting_after: `txn_${pages}` }) : null,
         });
       },
@@ -219,7 +221,7 @@ describe("the settlement schedule", () => {
         start_settlement_read: ({ p_account_id }) =>
           ok(reading(p_account_id === idOf(1) ? "acct_1" : "acct_2")),
         record_settlement_page: () =>
-          ok({ outcome: "kept", kept: 0, next: null }),
+          ok({ outcome: "kept", kept: 0, unread: null, next: null }),
         record_settlement_failure: () => ok({ outcome: "recorded" }),
       });
 
@@ -251,6 +253,7 @@ describe("the settlement schedule", () => {
         p_account_id: idOf(1),
         p_ticket: TICKET,
         p_class: failure,
+        p_object_id: null,
       });
       expect(JSON.stringify([result, calls])).not.toContain("Ann Donor");
     },
@@ -278,6 +281,225 @@ describe("the settlement schedule", () => {
       1,
     );
   });
+
+  const refusedFor = (...refused: number[]) => {
+    const { call, calls } = rpc({
+      settlement_due_work: () => due(1, 2, 3, 4),
+      start_settlement_read: ({ p_account_id }) =>
+        ok(
+          reading(`acct_${[1, 2, 3, 4].find((n) => idOf(n) === p_account_id)}`),
+        ),
+      record_settlement_page: () =>
+        ok({ outcome: "kept", kept: 0, unread: null, next: null }),
+      record_settlement_failure: () => ok({ outcome: "recorded" }),
+    });
+
+    const run = async (code?: string) =>
+      await runSettlementSchedule({
+        rpc: call,
+        reader: () =>
+          reader({
+            listBalance: async (account) => {
+              if (refused.includes(Number(account.at(-1)))) {
+                throw refusal(403, code);
+              }
+
+              return emptyPage;
+            },
+          }),
+      });
+
+    return { calls, run };
+  };
+
+  it("counts one 403 for its own account only and reads the others", async () => {
+    const { calls, run } = refusedFor(1);
+    const result = await run("more_permissions_required_for_application");
+    expect(result.accounts.map((a) => a.state)).toStrictEqual([
+      "access_refused",
+      "complete",
+      "complete",
+      "complete",
+    ]);
+    expect(result.failed).toStrictEqual(["access_refused"]);
+    expect(
+      calls.find((c) => c.fn === "record_settlement_failure")?.args.p_class,
+    ).toBe("access_refused");
+  });
+
+  it("stops the run at a second 403 from another account", async () => {
+    const result = await refusedFor(1, 3, 4).run();
+    expect(result.accounts.map((a) => a.state)).toStrictEqual([
+      "access_refused",
+      "complete",
+      "access_refused",
+    ]);
+  });
+
+  it("does not stop the run for accounts that took their access back", async () => {
+    const result = await refusedFor(1, 2, 3).run("account_invalid");
+    expect(result.accounts.map((a) => a.state)).toStrictEqual([
+      "access_lost",
+      "access_lost",
+      "access_lost",
+      "complete",
+    ]);
+    expect(result.failed).toStrictEqual([]);
+  });
+
+  const readById = (
+    retrievePayout: SettlementReader["retrievePayout"],
+    unread: string | null,
+  ) => {
+    const { call, calls } = rpc({
+      settlement_due_work: () => due(1),
+      start_settlement_read: () =>
+        ok({
+          ...reading("acct_1"),
+          next: { stage: "payout_reads", payouts: ["po_a", "po_b", "po_c"] },
+        }),
+      record_settlement_page: () =>
+        ok({ outcome: "kept", kept: 1, unread, next: null }),
+      record_settlement_failure: () => ok({ outcome: "recorded" }),
+    });
+
+    return {
+      calls,
+      result: runSettlementSchedule({
+        rpc: call,
+        reader: () => reader({ retrievePayout }),
+      }),
+    };
+  };
+
+  it.each([
+    ["read_failed", refusal(400)],
+    ["read_failed", refusal(500)],
+    ["no_answer", refusal()],
+    ["malformed", new SettlementEvidenceMalformedError("po_b")],
+  ])(
+    "names one payout as unread for %s and hands on the others",
+    async (why, error) => {
+      const { calls, result } = readById(async (_account, id) => {
+        if (id === "po_b") {
+          throw error;
+        }
+
+        return { item: { id }, requestId: "req_1" };
+      }, why);
+
+      await expect(result).resolves.toMatchObject({
+        accounts: [{ pages: 1, state: why }],
+        failed: [why],
+      });
+      expect(
+        calls.find((c) => c.fn === "record_settlement_page")?.args.p_page,
+      ).toStrictEqual({
+        account: "acct_1",
+        stage: "payout_reads",
+        request_id: "req_1",
+        items: [
+          { id: "po_a" },
+          { id: "po_b", created: null, unread: why },
+          { id: "po_c" },
+        ],
+        missing: [],
+      });
+      expect(JSON.stringify(calls)).not.toContain("Ann Donor");
+    },
+  );
+
+  it("names a payout as malformed when the provider answers with another one", async () => {
+    const { calls, result } = readById(
+      async (_account, id) => ({
+        item: { id: id === "po_b" ? "po_other" : id },
+        requestId: null,
+      }),
+      "malformed",
+    );
+
+    await result;
+    expect(
+      calls.find((c) => c.fn === "record_settlement_page")?.args.p_page,
+    ).toMatchObject({
+      items: [{ id: "po_a" }, { id: "po_b", unread: "malformed" }, {}],
+    });
+  });
+
+  it("does not let one payout that never answers keep the others", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    try {
+      const { calls, result } = readById(
+        async (_account, id) =>
+          id === "po_b"
+            ? await Promise.withResolvers<never>().promise
+            : { item: { id }, requestId: null },
+        "no_answer",
+      );
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(result).resolves.toMatchObject({ failed: ["no_answer"] });
+      expect(
+        calls.find((c) => c.fn === "record_settlement_page")?.args.p_page,
+      ).toMatchObject({
+        items: [
+          { id: "po_a" },
+          { id: "po_b", unread: "no_answer" },
+          { id: "po_c" },
+        ],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["access_lost", refusal(403, "account_invalid")],
+    ["access_refused", refusal(403)],
+    ["key_refused", refusal(401)],
+    ["rate_limited", refusal(429)],
+  ])(
+    "ends the read of the account when a payout answers %s",
+    async (failure, error) => {
+      const { calls, result } = readById(async () => {
+        throw error;
+      }, null);
+
+      await expect(result).resolves.toMatchObject({
+        accounts: [{ pages: 0, state: failure }],
+      });
+      expect(calls.map((c) => c.fn)).not.toContain("record_settlement_page");
+    },
+  );
+
+  it.each([
+    ["txn_bad", "txn_bad"],
+    [null, null],
+  ])(
+    "records the object that is malformed when it has an ID (%s)",
+    async (named, recorded) => {
+      const { call, calls } = rpc({
+        settlement_due_work: () => due(1),
+        start_settlement_read: () => ok(reading("acct_1")),
+        record_settlement_failure: () => ok({ outcome: "recorded" }),
+      });
+
+      await runSettlementSchedule({
+        rpc: call,
+        reader: () =>
+          reader({
+            listBalance: async () => {
+              throw new SettlementEvidenceMalformedError(named);
+            },
+          }),
+      });
+      expect(calls.at(-1)?.args).toMatchObject({
+        p_class: "malformed",
+        p_object_id: recorded,
+      });
+    },
+  );
 
   it("records a page the database refuses, and fails on one that does not add up", async () => {
     const { call, calls } = rpc({
@@ -437,6 +659,8 @@ const window = {
   startingAfter: "txn_0",
 };
 
+const digestText: unknown = expect.stringMatching(/^[0-9a-f]{64}$/);
+
 describe("the settlement reader", () => {
   it("refuses a live key", () => {
     expect(() => settlementReaderFor("sk_live_1")).toThrow(
@@ -490,7 +714,7 @@ describe("the settlement reader", () => {
           source_livemode: false,
           payment_intent: "pi_1",
           fee_parts: [{ amount: 59, currency: "usd", type: "stripe_fee" }],
-          sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+          sha256: digestText,
         },
       ],
     });
@@ -550,7 +774,7 @@ describe("the settlement reader", () => {
         reversed_by: null,
         failure_code: null,
         destination: "ba_1",
-        sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+        sha256: digestText,
       },
     ]);
     expect(JSON.stringify(page)).not.toMatch(/Ann|6789/);
@@ -562,6 +786,62 @@ describe("the settlement reader", () => {
     await expect(
       read.retrievePayout("acct_1", "po_gone"),
     ).resolves.toStrictEqual({ item: null, requestId: null });
+  });
+
+  it("hands on the ID and the time of a payout on the list it can't read, in its place", async () => {
+    stripeRequest.mockResolvedValue({
+      data: [
+        { ...providerPayout, id: "po_3" },
+        { ...providerPayout, id: "po_2", method: null },
+        { ...providerPayout, id: "po_x", status: "Ann Donor" },
+        providerPayout,
+      ],
+      has_more: false,
+    });
+
+    const page = await settlementReaderFor("sk_test_1").listPayouts(
+      "acct_1",
+      window,
+    );
+
+    expect(page.items.map((item) => item.id)).toStrictEqual([
+      "po_3",
+      "po_2",
+      "po_x",
+      "po_1",
+    ]);
+    expect(page.items.slice(1, 3)).toStrictEqual([
+      { id: "po_2", created: 1_699_999_000, unread: "malformed" },
+      { id: "po_x", created: 1_699_999_000, unread: "malformed" },
+    ]);
+    expect(JSON.stringify(page)).not.toContain("Ann");
+  });
+
+  it.each([
+    ["no usable ID", { id: "Ann Donor", method: null }, "unnamed"],
+    ["no time", { created: null }, "po_1"],
+    ["the live mode", { livemode: true, method: null }, "po_1"],
+  ])(
+    "refuses the list when a payout it can't read has %s",
+    async (_, over, name) => {
+      stripeRequest.mockResolvedValue({
+        data: [{ ...providerPayout, ...over }],
+        has_more: false,
+      });
+      await expect(
+        settlementReaderFor("sk_test_1").listPayouts("acct_1", window),
+      ).rejects.toThrow(new RegExp(`^settlement_evidence_malformed ${name}$`));
+    },
+  );
+
+  it("names no object whose ID is not one of the provider's", async () => {
+    stripeRequest.mockResolvedValue({
+      data: [{ ...transaction, id: "AnnDonor", amount: null }],
+      has_more: false,
+    });
+    await expect(
+      settlementReaderFor("sk_test_1").listBalance("acct_1", window),
+    ).rejects.toMatchObject({ objectId: null });
   });
 
   it("names the object that is malformed and nothing else of it", async () => {
