@@ -1041,6 +1041,44 @@ async function checkEachLook(page: Page, name: string) {
   });
 }
 
+test("offers the field of a column whose heading may not be shown", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  imports().offer([
+    {
+      key: "class_year",
+      label: "Class of 2025",
+      cardinality: "single",
+      kind: "text",
+      required: false,
+    },
+  ]);
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    "Class of 2025,SSN\nNorth,900-12-3456\nSouth,900-12-3457",
+  );
+  await expect(page.getByText("900-12-345")).toHaveCount(0);
+  await page.getByRole("radio", { name: "Row 1", exact: true }).click();
+  await button(page, "Use this row").click();
+  await expect(heading(page, "Confirm your columns")).toBeFocused();
+
+  const use = column(page, "Column 1").getByRole("radio", {
+    name: "Use as Class of 2025",
+    exact: true,
+  });
+
+  await press(page, use, "Space");
+  await expect(use).toBeChecked();
+  await check(page);
+  await press(page, button(page, "Check the rows"));
+  await expect(heading(page, "Review and import")).toBeFocused();
+  await expect(groupCount(page, "New")).toHaveText("New2");
+  expect(imports().failures).toEqual([]);
+});
+
 test("sets the rules of each column with the keyboard, and plans by them", async ({
   page,
 }) => {

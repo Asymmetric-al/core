@@ -23,6 +23,7 @@ import {
   checkRows,
   confirmHeader,
   MATCHES,
+  PEOPLE_FIELDS,
   readSentFile,
   readWith,
   saved,
@@ -1450,6 +1451,131 @@ export function describeFileStep(
         ).resolves.toEqual(refused("unexpected_failure"));
         await expect(viewOf(s, sent.import.id)).resolves.toMatchObject({
           prepared: { mapping: undefined },
+        });
+      });
+
+      describe("under a heading that Core hides", () => {
+        const HIDDEN = "CLASS  OF 2025";
+        const NAMES = `First name,Last name,Email,${HIDDEN},SSN`;
+        const ROWS = "\nAna,Reyes,ana@example.org,North,";
+
+        const offered = async (content: string) => {
+          const s = stage(world);
+          s.offer([
+            ...PEOPLE_FIELDS,
+            {
+              key: "class_year",
+              label: "Class of 2025",
+              cardinality: "single",
+              kind: "text",
+              required: false,
+            },
+          ]);
+
+          const sent = accepted(await upload(s, await start(s), content));
+          s.calls.length = 0;
+
+          return { s, sent };
+        };
+
+        const rewritten = (s: Stage, from: string, to: string) => {
+          for (const file of s.files.values()) {
+            file.bytes = bytesOf(
+              new TextDecoder().decode(file.bytes).replace(from, to),
+            );
+          }
+        };
+
+        it("find their field by the real name, which is kept nowhere", async () => {
+          const { s, sent } = await offered(
+            `Export,of,May,,\n${NAMES}${ROWS.repeat(20_000)}`,
+          );
+
+          const named = saved(await confirmHeader(s, sent.import, 2));
+
+          expect(s.calls).toEqual(["verdict", "read"]);
+
+          const view = await viewOf(s, sent.import.id);
+
+          expect(view).toMatchObject({
+            prepared: {
+              mapping: {
+                columns: [
+                  { header: "First name", proposed: "first_name" },
+                  {},
+                  {},
+                  { header: "Column 4", proposed: "class_year" },
+                  { proposed: null },
+                ],
+              },
+            },
+          });
+
+          const reviewed = await s.commands.confirmColumns(s.caller(), {
+            ...target(named),
+            columns: [
+              ...MATCHES.slice(0, 3),
+              { column: 4, field: "class_year" },
+              { column: 5, field: null },
+            ],
+          });
+
+          expect(saved(reviewed).revision).toBe(named.revision + 1);
+
+          const kept = JSON.stringify([
+            named,
+            view,
+            reviewed,
+            await world.recorded(),
+            await world.work.requests(),
+          ]);
+
+          expect(kept).toContain("Column 4");
+          expect(kept).not.toContain(HIDDEN);
+        });
+
+        it("read nothing again when no heading of the chosen row is hidden", async () => {
+          const { s, sent } = await offered(
+            "First name,Last name,,Order 7\nAna,Reyes,,x\nBen,Okoro,,y",
+          );
+
+          saved(await confirmHeader(s, sent.import, 1));
+          expect(s.calls).toEqual(["verdict"]);
+        });
+
+        it.each([
+          ["another number of columns", 20_000, `${HIDDEN},`, "CLASS,OF 2025,"],
+          ["other bytes", 1, "Reyes", "Okoro"],
+        ])(
+          "are taken from no file with %s than the one that was read",
+          async (_, count, from, to) => {
+            const { s, sent } = await offered(`${NAMES}${ROWS.repeat(count)}`);
+
+            rewritten(s, from, to);
+
+            await expect(confirmHeader(s, sent.import, 1)).resolves.toEqual(
+              refused("file_not_safe"),
+            );
+            await expect(viewOf(s, sent.import.id)).resolves.toMatchObject({
+              prepared: { mapping: undefined },
+            });
+          },
+        );
+
+        it("are taken from no file that custody holds in another generation", async () => {
+          const { s, sent } = await offered(`${NAMES}${ROWS}`);
+
+          for (const file of s.files.values()) {
+            file.sealed &&= {
+              ...file.sealed,
+              generation: "another",
+            };
+          }
+
+          await expect(confirmHeader(s, sent.import, 1)).resolves.toEqual(
+            refused("file_not_safe"),
+          );
+          expect(s.calls).toEqual(["verdict"]);
         });
       });
 

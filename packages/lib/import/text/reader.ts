@@ -115,6 +115,7 @@ export async function readFirstRows(
   source: Pick<ImportTextPartsSource, "parts">,
   { separator, encoding }: Omit<ImportTextOptions, "headerRow">,
   profile: ImportTargetProfile,
+  lastRow = Number.POSITIVE_INFINITY,
 ): Promise<ImportTextResult<readonly ImportTextRow[]>> {
   const { bounds } = resolveProfile(profile);
   const readRecords = createRecordReader(separator, bounds);
@@ -138,7 +139,7 @@ export async function readFirstRows(
         rows.push(record.value);
       }
 
-      if (rows.length === FIRST_ROWS) {
+      if (rows.length === FIRST_ROWS || record.value.ordinal >= lastRow) {
         return { ok: true, value: rows };
       }
     }

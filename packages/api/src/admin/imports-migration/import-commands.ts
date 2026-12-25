@@ -20,6 +20,7 @@ import {
   chosenEncoding,
   notReadYet,
   openCleanFile,
+  readHeadings,
   requiredKeys,
   reviewOf,
 } from "./import-files";
@@ -40,7 +41,7 @@ import type {
   Saved,
 } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
-import { CHOICE_WORDS } from "./import-words";
+import { CHOICE_WORDS, columnName } from "./import-words";
 import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
 import { readSights, reviewPages, seesMatch } from "./record-sight";
@@ -455,13 +456,23 @@ export function createImportCommands({
         return refuse("nothing_to_add");
       }
 
+      const names = below.columns.some(
+        ({ column, header }) => header === columnName(column),
+      )
+        ? await readHeadings(file, options, below.columns.length)
+        : below.columns.map(({ header }) => header);
+
+      if ("outcome" in names) {
+        return names;
+      }
+
       return await opened.records.recordColumns(target, {
         ...options,
-        columns: below.columns.map((column) => ({
+        columns: below.columns.map((column, index) => ({
           ...column,
           proposed:
             column.refused === undefined
-              ? sameName(fields, column.header)
+              ? sameName(fields, names[index] ?? "")
               : null,
           field: null,
         })),

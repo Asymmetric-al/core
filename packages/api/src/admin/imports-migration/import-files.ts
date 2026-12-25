@@ -385,6 +385,27 @@ export function notReadYet({
   return encodingConfirmed ? undefined : refuse("letters_not_confirmed");
 }
 
+export async function readHeadings(
+  { accepted, source, isChanged }: CleanFile,
+  { headerRow, ...options }: ImportTextOptions,
+  width: number,
+): Promise<readonly string[] | Refused> {
+  const read = await readFirstRows(
+    source(),
+    options,
+    accepted.target,
+    headerRow,
+  );
+
+  const names = read.ok
+    ? read.value.find(({ ordinal }) => ordinal === headerRow)?.cells
+    : undefined;
+
+  return isChanged() || names?.length !== width
+    ? refuse("file_not_safe")
+    : names;
+}
+
 export const planFile = async (
   { accepted, source }: CleanFile,
   options: ImportTextOptions,
