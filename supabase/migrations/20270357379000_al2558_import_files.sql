@@ -392,7 +392,8 @@ BEGIN
        SET read_stopped = outcome
      WHERE u.tenant_id = upload.tenant_id
        AND u.environment = upload.environment
-       AND u.id = upload.id;
+       AND u.id = upload.id
+       AND u.state IN ('waiting', 'clean');
   END IF;
 END;
 $$;
@@ -1080,7 +1081,8 @@ BEGIN
        SET read_stopped = p_code
      WHERE u.tenant_id = v_upload.tenant_id
        AND u.environment = v_upload.environment
-       AND u.id = v_upload.id;
+       AND u.id = v_upload.id
+       AND u.state IN ('waiting', 'clean');
   END IF;
 
   RETURN pg_catalog.jsonb_build_object('outcome', 'stopped', 'tenant_id', v_upload.tenant_id);

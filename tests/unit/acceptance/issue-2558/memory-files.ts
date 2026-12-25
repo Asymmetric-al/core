@@ -425,8 +425,14 @@ export function memoryFiles(
       return { data: { outcome: "replaced" } };
     }
 
+    const stopReading = (reason: string) => {
+      if (file.state === "waiting" || file.state === "clean") {
+        file.read_stopped = reason;
+      }
+    };
+
     if (!isProved(file.read_assignment_id)) {
-      file.read_stopped = "authority_lost";
+      stopReading("authority_lost");
 
       return { data: { outcome: "authority_lost" } };
     }
@@ -476,7 +482,7 @@ export function memoryFiles(
       }
 
       default: {
-        file.read_stopped = text.parse(args.p_code);
+        stopReading(text.parse(args.p_code));
 
         return { data: { outcome: "stopped", tenant_id: tenant } };
       }

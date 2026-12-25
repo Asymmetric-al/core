@@ -695,6 +695,43 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("finds no upload of one import in another import of the same person", async () => {
+      const { member, importId } = await opened();
+      const { session } = await finishedIn(ask, member, importId);
+
+      const open = await sentIn(ask, member, importId, {
+        p_expected_revision: 2,
+      });
+
+      const other = await newImport(ask, member);
+
+      for (const [name, args] of [
+        ["record_data_import_upload_part", partArgs(open, 0, 10)],
+        ["finish_data_import_upload", { ...open, ...sealed }],
+        ["cancel_data_import_upload", open],
+        [
+          "request_data_import_file_read",
+          {
+            ...session,
+            p_operation_id: randomUUID(),
+            p_expected_revision: 1,
+            p_separator: ";",
+          },
+        ],
+        ["confirm_data_import_file_encoding", session],
+      ] satisfies [string, Arguments][]) {
+        await expect(
+          ask(member, name, { ...args, p_import_id: other }),
+          name,
+        ).resolves.toEqual({ outcome: "not_found" });
+      }
+
+      await expect(rowOf(open.p_upload_id)).resolves.toMatchObject({
+        state: "receiving",
+        import_id: importId,
+      });
+    });
+
     it("needs the switch for every command", async () => {
       const world = await realWorld(db);
       await turnOn(world);
@@ -1030,6 +1067,49 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it.each(["infected", "refused"])(
+      "keeps what the check said about a file that is %s, for a read that ends and one that stops",
+      async (state) => {
+        const { world, member, importId } = await opened();
+        const { session, request } = await finishedIn(ask, member, importId);
+        const token = await claim(world, request);
+        await expect(verdict(world, request, state)).resolves.toMatchObject({
+          state,
+        });
+
+        const stopped = {
+          p_dispatch_request_id: request,
+          p_code: "file_not_readable",
+        };
+
+        await db.query("savepoint told");
+        await expect(
+          service(world, "stop_import_file_read", stopped),
+        ).resolves.toMatchObject({ outcome: "stopped" });
+        await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+          state,
+          read_stopped: null,
+        });
+        await db.query("rollback to savepoint told");
+        await world.endAssignment(world.A);
+
+        for (const [name, args] of [
+          ["read_import_file_job", {}],
+          ["record_import_file_verdict", { p_verdict: "clean" }],
+          ["finish_import_file_read", { p_fencing_token: token, ...FOUND }],
+          ["stop_import_file_read", { p_code: "file_not_readable" }],
+        ] as const) {
+          await expect(
+            service(world, name, { p_dispatch_request_id: request, ...args }),
+            name,
+          ).resolves.toEqual({ outcome: "authority_lost" });
+          await expect(rowOf(session.p_upload_id), name).resolves.toMatchObject(
+            { state, row_count: null, read_stopped: null },
+          );
+        }
+      },
+    );
+
     it("says whether somebody is still reading", async () => {
       const { member, importId } = await opened();
 
@@ -1294,6 +1374,50 @@ describe.skipIf(!ADMIN_URL)("#2558 two at the same moment", () => {
       late: { outcome: "changed_elsewhere" },
     });
   });
+
+  it.each([
+    [
+      "part",
+      "record_data_import_upload_part",
+      { p_from_byte: 5, p_received_bytes: 10 },
+      5,
+    ],
+    ["end", "finish_data_import_upload", sealed, 10],
+  ] satisfies [string, string, Arguments, number][])(
+    "takes no %s of a file from a person whose assignment just ended",
+    async (_what, name, args, received) => {
+      const { member, importId } = await opened();
+      const session = await startIn(ask, member, importId);
+
+      await ask(
+        member,
+        "record_data_import_upload_part",
+        partArgs(session, 0, received),
+      );
+
+      const { late } = await race(
+        async (client) =>
+          await client.query(
+            "update authz.memberships set is_active = false where id = $1",
+            [member.assignment],
+          ),
+        async (client) =>
+          await committed(client, member, name, {
+            ...session,
+            ...args,
+          }),
+      );
+
+      expect(late.outcome).toMatch(/^42501 /u);
+
+      const { rows } = await db.query(
+        `select state, received_bytes::int as received from ${UPLOADS} where id = $1`,
+        [session.p_upload_id],
+      );
+
+      expect(rows).toEqual([{ state: "receiving", received }]);
+    },
+  );
 
   it("ends one upload once, and of two uploads only the first", async () => {
     const { world, member, importId } = await opened();
