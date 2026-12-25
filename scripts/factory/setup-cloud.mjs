@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 
 /** Prepare native instructions and optionally dependencies, without running a product trial. */
 export function runSetupCloud({
-  args = [],
+  args = /** @type {readonly string[]} */ ([]),
   sourceRoot = root,
   home,
   codexHome,
