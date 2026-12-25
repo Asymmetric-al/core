@@ -112,8 +112,12 @@ function dataApi(tables: Record<string, Row[]>, beforeRead?: BeforeRead) {
   return createFakeSupabaseClient(dataApiFetch(tables, beforeRead));
 }
 
-function strictPagedFetch(table: string, rows: readonly Row[]): typeof fetch {
-  let read = 0;
+function strictDataApiFetch(
+  tables: Record<string, Row[]>,
+  beforeRead?: BeforeRead,
+  foreignTables: Record<string, Row[]> = {},
+): typeof fetch {
+  const readsByTable = new Map<string, number>();
 
   return async (input, init) => {
     if (init?.method !== undefined && init.method !== "GET") {
@@ -121,15 +125,25 @@ function strictPagedFetch(table: string, rows: readonly Row[]): typeof fetch {
     }
 
     const { pathname, searchParams } = postgrestRequestUrl(input);
-    const target = pathname.slice("/rest/v1/".length);
-    read += 1;
+    const table = pathname.slice("/rest/v1/".length);
+    const rows = tables[table];
+
+    if (!rows) {
+      throw new Error(`Unexpected table ${table}`);
+    }
+
+    const read = (readsByTable.get(table) ?? 0) + 1;
+    readsByTable.set(table, read);
+    await beforeRead?.(table, read);
+
+    const combined = [...(foreignTables[table] ?? []), ...rows];
 
     const client = strictTableClient(
-      { [table]: read % 2 === 0 ? rows.toReversed() : [...rows] },
+      { [table]: read % 2 === 0 ? combined.toReversed() : combined },
       { cap: MAX_ROWS },
     );
 
-    const query = client.from(target).select(searchParams.get("select") ?? "*");
+    const query = client.from(table).select(searchParams.get("select") ?? "*");
 
     for (const [column, filter] of searchParams) {
       if (["select", "limit", "offset"].includes(column)) {
@@ -143,19 +157,33 @@ function strictPagedFetch(table: string, rows: readonly Row[]): typeof fetch {
         }
       } else if (filter.startsWith("eq.")) {
         query.eq(column, filter.slice(3));
+      } else if (filter.startsWith("in.(")) {
+        query.in(column, filter.slice(4, -1).split(","));
       } else {
-        throw new Error(`Unexpected filter ${column}=${filter} on ${target}`);
+        throw new Error(`Unexpected filter ${column}=${filter} on ${table}`);
       }
     }
 
-    const offset = Number(searchParams.get("offset") ?? 0);
-    const limit = Number(searchParams.get("limit") ?? MAX_ROWS);
-    query.range(offset, offset + limit - 1);
+    if (searchParams.has("offset") || searchParams.has("limit")) {
+      const offset = Number(searchParams.get("offset") ?? 0);
+      const limit = Number(searchParams.get("limit") ?? MAX_ROWS);
+      query.range(offset, offset + limit - 1);
+    }
 
     const { data, error } = await query;
 
     return Response.json(error ?? data, { status: error ? 400 : 200 });
   };
+}
+
+function strictDataApi(
+  tables: Record<string, Row[]>,
+  beforeRead?: BeforeRead,
+  foreignTables?: Record<string, Row[]>,
+) {
+  return createFakeSupabaseClient(
+    strictDataApiFetch(tables, beforeRead, foreignTables),
+  );
 }
 
 const pad = (index: number) => String(index).padStart(5, "0");
@@ -231,33 +259,6 @@ function settingsRow(index: number) {
   };
 }
 
-function supportTables(tables: Record<string, Row[]>) {
-  return {
-    support_conversations: [],
-    support_conversation_labels: [],
-    support_labels: [],
-    support_agents: [],
-    support_teams: [],
-    support_messages: [],
-    support_message_attachments: [],
-    email_inbound_messages: [],
-    ...tables,
-  };
-}
-
-const inTenant = <T>(
-  tables: Record<string, Row[]>,
-  fn: () => Promise<T>,
-  beforeRead?: BeforeRead,
-) =>
-  runWithSupportHubRequestContext(
-    {
-      tenantId: TENANT,
-      sessionClient: dataApi(supportTables(tables), beforeRead),
-    },
-    fn,
-  );
-
 function supportMessage(index: number, conversationId = "conv-00000") {
   return {
     tenant_id: TENANT,
@@ -294,6 +295,83 @@ function labelJoin(conversationIndex: number, labelIndex: number) {
     ).toISOString(),
   };
 }
+
+function supportTables(tables: Record<string, Row[]>) {
+  return {
+    support_conversations: [],
+    support_conversation_labels: [],
+    support_labels: [],
+    support_agents: [],
+    support_teams: [],
+    support_messages: [],
+    support_message_attachments: [],
+    email_inbound_messages: [],
+    ...tables,
+  };
+}
+
+function foreignSupportTables() {
+  return {
+    support_conversations: [
+      { ...conversation(0), tenant_id: OTHER_TENANT, id: "other-conv-00000" },
+    ],
+    support_conversation_labels: [
+      { ...labelJoin(0, 0), tenant_id: OTHER_TENANT },
+    ],
+    support_labels: [
+      { ...label(0), tenant_id: OTHER_TENANT, id: "other-label-00000" },
+    ],
+    support_agents: [
+      { ...settingsRow(0), tenant_id: OTHER_TENANT, id: "other-agent-00000" },
+    ],
+    support_teams: [
+      { ...settingsRow(0), tenant_id: OTHER_TENANT, id: "other-team-00000" },
+    ],
+    support_messages: [
+      {
+        ...supportMessage(0),
+        tenant_id: OTHER_TENANT,
+        id: "other-msg-00000",
+        inbound_email_id: null,
+      },
+    ],
+    support_message_attachments: [
+      {
+        tenant_id: OTHER_TENANT,
+        id: "other-file-00000",
+        message_id: "msg-00000",
+        filename: "other.pdf",
+        content_type: "application/pdf",
+        size_bytes: 1,
+        url: null,
+      },
+    ],
+    email_inbound_messages: [
+      {
+        tenant_id: OTHER_TENANT,
+        id: "inbound-00000",
+        attachment_retrieval_status: "failed",
+      },
+    ],
+  };
+}
+
+const inTenant = <T>(
+  tables: Record<string, Row[]>,
+  fn: () => Promise<T>,
+  beforeRead?: BeforeRead,
+) =>
+  runWithSupportHubRequestContext(
+    {
+      tenantId: TENANT,
+      sessionClient: strictDataApi(
+        supportTables(tables),
+        beforeRead,
+        foreignSupportTables(),
+      ),
+    },
+    fn,
+  );
 
 function ticket(index: number) {
   return {
@@ -516,9 +594,9 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
         id: `other-${pad(index)}`,
       }));
 
-      const sessionClient = createFakeSupabaseClient(
-        strictPagedFetch(table, [...rows, ...foreignRows]),
-      );
+      const sessionClient = strictDataApi({
+        [table]: [...rows, ...foreignRows],
+      });
 
       const listed = await runWithSupportHubRequestContext(
         { tenantId: TENANT, sessionClient },
@@ -534,7 +612,13 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
   );
 
   it("keeps the database error code when a later page of labels is refused", async () => {
-    const answer = dataApiFetch({ support_labels: upTo(1100, label) });
+    const answer = strictDataApiFetch({
+      support_labels: [
+        ...upTo(1100, label),
+        { ...label(0), tenant_id: OTHER_TENANT, id: "other-label-00000" },
+      ],
+    });
+
     let reads = 0;
 
     const sessionClient = createFakeSupabaseClient(async (input, init) => {
@@ -644,7 +728,7 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
 
     vi.stubGlobal(
       "fetch",
-      dataApiFetch(
+      strictDataApiFetch(
         supportTables({
           support_conversations: upTo(1500, conversation),
           support_messages: messages,
@@ -657,6 +741,7 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
             inFlight -= 1;
           }
         },
+        foreignSupportTables(),
       ),
     );
 

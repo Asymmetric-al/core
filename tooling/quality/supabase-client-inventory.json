@@ -15162,17 +15162,17 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
     "scope": "test",
-    "line": 256,
-    "column": 22,
-    "kind": "call",
-    "name": "dataApi",
+    "line": 179,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "strictDataApi",
     "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
     "scope": "test",
-    "line": 519,
-    "column": 29,
+    "line": 184,
+    "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
     "database": "generated"
@@ -15180,7 +15180,25 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
     "scope": "test",
-    "line": 540,
+    "line": 367,
+    "column": 22,
+    "kind": "call",
+    "name": "strictDataApi",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
+    "scope": "test",
+    "line": 597,
+    "column": 29,
+    "kind": "call",
+    "name": "strictDataApi",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
+    "scope": "test",
+    "line": 624,
     "column": 27,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -15189,7 +15207,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
     "scope": "test",
-    "line": 813,
+    "line": 898,
     "column": 7,
     "kind": "call",
     "name": "dataApi",
@@ -15198,7 +15216,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
     "scope": "test",
-    "line": 830,
+    "line": 915,
     "column": 7,
     "kind": "call",
     "name": "dataApi",
@@ -15207,7 +15225,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/row-cap-paging.test.ts",
     "scope": "test",
-    "line": 856,
+    "line": 941,
     "column": 7,
     "kind": "call",
     "name": "dataApi",
