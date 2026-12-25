@@ -106,14 +106,6 @@
       "count": 11
     }
   },
-  "apps/missionary/features/feed/components/comments-dialog.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-restyle": {
-      "count": 4
-    }
-  },
   "packages/missionary/components/tasks/task-details-sheet.tsx": {
     "shadcn/no-arbitrary-values": {
       "count": 1
