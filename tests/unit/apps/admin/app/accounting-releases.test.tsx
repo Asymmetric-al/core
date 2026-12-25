@@ -584,7 +584,7 @@ describe("AL-1062: the review of the gifts to release", () => {
     await refresh();
     await expect(
       view.findByText(
-        "Something about these gifts, or Asym’s check of them, changed.",
+        "Something about these gifts, how they are recorded, or Asym’s check of them changed.",
       ),
     ).resolves.toBeTruthy();
   });

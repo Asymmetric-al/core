@@ -119,7 +119,10 @@ function Changed({
           </div>
         ) : null}
         {dropped.length + added.length === 0 ? (
-          <p>Something about these gifts, or Asym’s check of them, changed.</p>
+          <p>
+            Something about these gifts, how they are recorded, or Asym’s check
+            of them changed.
+          </p>
         ) : null}
         <Button
           ref={again}
