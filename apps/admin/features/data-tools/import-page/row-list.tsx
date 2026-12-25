@@ -21,9 +21,11 @@ interface RowPage {
 
 export function useRowPages<Page extends RowPage>({
   queryKey,
+  hidden,
   read,
 }: {
   queryKey: readonly unknown[];
+  hidden: boolean;
   read: (afterRow: number, signal: AbortSignal) => Promise<Page>;
 }) {
   return useInfiniteQuery({
@@ -31,7 +33,7 @@ export function useRowPages<Page extends RowPage>({
     queryFn: async ({ pageParam, signal }) => await read(pageParam, signal),
     initialPageParam: 0,
     getNextPageParam: ({ nextAfterRow }) => nextAfterRow,
-    placeholderData: keepPreviousData,
+    placeholderData: hidden ? undefined : keepPreviousData,
     retry: askAgain,
     gcTime: 0,
   });
