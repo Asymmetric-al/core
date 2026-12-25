@@ -73,6 +73,7 @@ describe("the large-table list", () => {
     "private.import_bindings",
     "private.donor_giving",
     "private.donor_email_provenance",
+    "private.recurring_proofs",
     "private.giving_month",
     "private.receipt_reissues",
     "public.payment_observations",
