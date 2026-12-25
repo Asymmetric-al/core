@@ -3,10 +3,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  accountingNamesInMigrations,
-  wordsOf,
-} from "../issue-3702/accounting-names";
+import { wordsOf } from "../issue-3702/accounting-names";
+import { accountingNamesInMigrations } from "../issue-3702/accounting-names-in-migrations";
 import { appSources } from "../issue-3702/accounting-imports";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");

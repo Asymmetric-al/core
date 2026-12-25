@@ -1,7 +1,3 @@
-import { readFileSync, readdirSync } from "node:fs";
-
-const MIGRATIONS = new URL("../../../../supabase/migrations/", import.meta.url);
-
 const ACCOUNTING_NAME = new RegExp(
   [
     "accounting",
@@ -22,9 +18,6 @@ const ACCOUNTING_NAME = new RegExp(
   "u",
 );
 
-const CREATED =
-  /^\s*CREATE (?:OR REPLACE )?(?:TABLE|FUNCTION|PROCEDURE|VIEW|MATERIALIZED VIEW|TYPE|DOMAIN|SEQUENCE)\s+(?:IF NOT EXISTS\s+)?"?(?:private|public|tenant_guard|authz|platform)"?\."?([a-z_0-9]+)/gimu;
-
 const SQL_TEXT_OR_COMMENT = /'(?:[^']|'')*'|--[^\n]*|\/\*[\s\S]*?\*\//gu;
 
 export const WHAT_TO_DO =
@@ -44,23 +37,3 @@ export const sqlWordsOf = (sql: string) =>
       part.startsWith("'") ? part : " ",
     ),
   );
-
-export function accountingNamesInMigrations() {
-  const names = new Set<string>();
-
-  for (const file of readdirSync(MIGRATIONS)) {
-    if (!file.endsWith(".sql") || file.startsWith("rollback_")) {
-      continue;
-    }
-
-    const sql = readFileSync(new URL(file, MIGRATIONS), "utf-8");
-
-    for (const [, name = ""] of sql.matchAll(CREATED)) {
-      if (isAccountingName(name)) {
-        names.add(name);
-      }
-    }
-  }
-
-  return names;
-}
