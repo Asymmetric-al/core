@@ -191,7 +191,8 @@ AS $$
 $$;
 
 -- These gifts, without one whose start failed. unconfirmed: no first payment is
--- known yet.
+-- known yet. The two counts are asked per gift; as EXISTS the planner may answer
+-- them for all gifts at once, by reading the whole table.
 CREATE FUNCTION private.recurring_begun_gifts(p_tenant uuid, p_groups uuid[])
 RETURNS TABLE (group_id uuid, pred_group_id uuid, donor_id uuid, is_anonymous boolean, started_on date, state text, targets uuid[])
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
@@ -202,9 +203,9 @@ AS $$
             JOIN public.recurring_schedule_epochs AS e ON e.tenant_id = c.tenant_id AND e.cohort_id = c.id
            WHERE c.tenant_id = s.tenant_id AND c.group_id = s.id AND e.epoch_num = 1),
          CASE WHEN s.commitment_status = 'cancelled' THEN 'stopped'
-              WHEN s.commitment_status <> 'pending' OR EXISTS (
-                SELECT FROM public.recurring_invoices AS i
-                 WHERE i.tenant_id = s.tenant_id AND i.group_id = s.id AND i.paid_cents > 0) THEN 'running'
+              WHEN s.commitment_status <> 'pending' OR (
+                SELECT pg_catalog.count(*) FROM public.recurring_invoices AS i
+                 WHERE i.tenant_id = s.tenant_id AND i.group_id = s.id AND i.paid_cents > 0) > 0 THEN 'running'
               ELSE 'unconfirmed' END,
          ARRAY(SELECT COALESCE(l.fund_id, l.missionary_id)
                  FROM public.recurring_lines AS l
@@ -213,11 +214,11 @@ AS $$
     FROM public.recurring_groups AS s
    WHERE s.tenant_id = p_tenant AND s.id = ANY (p_groups)
      AND NOT s.needs_proof AND s.commitment_status <> 'not_started'
-     AND NOT (s.commitment_status = 'pending' AND EXISTS (
-       SELECT FROM public.recurring_cohorts AS c
+     AND NOT (s.commitment_status = 'pending' AND (
+       SELECT pg_catalog.count(*) FROM public.recurring_cohorts AS c
          JOIN public.recurring_provider_ops AS o ON o.tenant_id = c.tenant_id AND o.cohort_id = c.id
         WHERE c.tenant_id = s.tenant_id AND c.group_id = s.id AND o.request_kind = 'create_subscription'
-          AND o.status IN ('refused', 'dead_letter', 'abandoned') AND NOT o.unknown_out))
+          AND o.status IN ('refused', 'dead_letter', 'abandoned') AND NOT o.unknown_out) > 0)
    ORDER BY s.created_at, s.id;
 $$;
 

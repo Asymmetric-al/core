@@ -682,6 +682,9 @@ describe.skipIf(!ADMIN_URL)(
             [next.group],
           );
 
+          await expect(kit.ready(old)).resolves.toMatchObject({
+            restarted_as: [{ group_id: next.group, state: "running" }],
+          });
           await expect(kit.again(old)).resolves.toMatchObject(EXISTS);
         }));
 
