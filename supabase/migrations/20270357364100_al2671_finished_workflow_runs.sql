@@ -9,12 +9,15 @@
 --    it did nothing before.
 --    Such a delivery does not say which request made it, and all requests that
 --    name the same one share it. So a run shows a delivery only when that was
---    opened after the request and no other handed over request can have made it.
---    A run that is still open a day after it was handed over carries the code
---    receipt_resend_unconfirmed: the worker is done within minutes, an earlier
---    refusal left no record, and a delivery whose outcome is not known by then
---    stays that way until somebody looks into it. If the provider reports the
---    outcome later, the run shows that.
+--    opened after the request. One that failed counts for all of them, because no
+--    other mail was made for any. One that was sent, or is still open, counts only
+--    where no other handed over request can have made it; another request that
+--    is recorded as failed cannot, unless this one is too.
+--    A receipt resend that is still open a day after it was handed over, with or
+--    without a receipt version, carries the code receipt_resend_unconfirmed: the
+--    worker is done within minutes, an earlier refusal left no record, and a
+--    delivery whose outcome is not known by then stays that way until somebody
+--    looks into it. If the provider reports the outcome later, the run shows it.
 -- 2. An invitation that was revoked or had expired before its email was made
 --    carries the code invitation_closed_before_email: the worker mails an open
 --    invitation only, so nothing is still to come from that run.
@@ -198,10 +201,11 @@ BEGIN
                AND invite.minted_at IS NULL
                AND (invite.status <> 'issued' OR invite.expires_at <= pg_catalog.now())
              THEN 'invitation_closed_before_email'
-             WHEN r.unversioned_receipt
+             WHEN (r.unversioned_receipt OR r.receipt_facts_id IS NOT NULL)
                AND COALESCE(r.dispatched_at, r.created_at) < pg_catalog.now() - interval '1 day'
                AND (receipt.status IN ('submitting', 'unknown')
-                    OR (COALESCE(receipt.status, 'pending') = 'pending' AND mail.outcome IS NULL))
+                    OR (COALESCE(receipt.status, 'pending') = 'pending' AND mail.outcome IS NULL
+                        AND failed_receipt.failed_dispatch_id IS NULL))
              THEN 'receipt_resend_unconfirmed'
            END,
            r.created_at,
@@ -240,18 +244,27 @@ BEGIN
                    AND l.resend_of::text IS NOT DISTINCT FROM r.resend_of
                    AND (r.resend_of IS NOT NULL OR l.idempotency_key = r.first_receipt_key)
                    AND l.requested_at >= r.created_at
-                   AND NOT EXISTS (
-                     SELECT 1
-                       FROM public.workflow_dispatch_requests AS other
-                      WHERE other.tenant_id = r.tenant_id
-                        AND other.subject_type = r.subject_type
-                        AND other.subject_id = r.subject_id
-                        AND other.workflow_name = r.workflow_name
-                        AND other.status = 'dispatched'
-                        AND other.id <> r.id
-                        AND NOT (other.context ? 'factsId')
-                        AND other.context->>'resendOf' IS NOT DISTINCT FROM r.resend_of
-                        AND other.created_at <= l.requested_at
+                   AND (
+                     (l.status IN ('bounced', 'complained', 'suppressed', 'failed', 'not_sent')
+                      AND l.error_code IS DISTINCT FROM 'receipt_already_accepted')
+                     OR NOT EXISTS (
+                       SELECT 1
+                         FROM public.workflow_dispatch_requests AS other
+                         LEFT JOIN private.workflow_mail_outcomes AS ended
+                           ON ended.tenant_id = other.tenant_id
+                          AND ended.dispatch_id = other.id
+                          AND ended.outcome = 'receipt_failed'
+                        WHERE other.tenant_id = r.tenant_id
+                          AND other.subject_type = r.subject_type
+                          AND other.subject_id = r.subject_id
+                          AND other.workflow_name = r.workflow_name
+                          AND other.status = 'dispatched'
+                          AND other.id <> r.id
+                          AND NOT (other.context ? 'factsId')
+                          AND other.context->>'resendOf' IS NOT DISTINCT FROM r.resend_of
+                          AND other.created_at <= l.requested_at
+                          AND (ended.dispatch_id IS NULL OR mail.outcome IS NOT NULL)
+                     )
                    )
                END
          ORDER BY l.requested_at DESC, l.id DESC
