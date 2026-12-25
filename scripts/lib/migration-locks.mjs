@@ -150,6 +150,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per file row of every checked import plan, up to millions in one file",
   "public.imports_migration_plan_decisions":
     "one row per decision about a file row of a checked import plan",
+  "public.imports_migration_held_rows":
+    "one row per file row that is held for review in a checked import plan",
   "public.imports_migration_row_outcomes":
     "one row per file row an import has dealt with, kept as run evidence",
 });

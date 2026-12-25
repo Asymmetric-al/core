@@ -66,6 +66,9 @@ export const GROUP_WORDS: Readonly<Record<ReviewGroup, string>> = {
   held: "Held for review",
 };
 
+export const HELD_ROW_WORDS =
+  "Held for review: someone who can see the matching records will review these rows. Nothing has changed for them.";
+
 export const REASON_WORDS: Readonly<
   Record<MatchReason, { readonly happened: string; readonly nextStep: string }>
 > = {
@@ -212,19 +215,50 @@ export const COLUMN_WORDS = {
   next: "Check the rows",
   checking: "Checking the rows…",
   inBackground: "We're checking your rows. You can leave this page.",
+  notStarted:
+    "This check hasn't started yet. You can leave this page, or ask for the check again.",
+  finished: "Your rows are checked.",
 } as const;
 
 export const REVIEW_WORDS = {
   counts: "What this import will do",
   rows: "Rows in your file",
-  toAdd: "People to add",
-  toFix: "Rows to fix",
   fixInFile: "Fix these rows in your file. Then choose the file again.",
+  notYet: "You can't start this import yet.",
   noRun: "You can't start this import.",
   noRunNextStep: "Ask a person who may start imports.",
   starting: "Starting this import…",
   checkAgain: "Check the rows again",
   showMore: "Show more rows",
+  search: "Search these rows",
+  searchHidden:
+    "You can't search while values are hidden. Switch Hide values off to search.",
+  problem: "Problem",
+  everyProblem: "All problems",
+  reason: "Reason",
+  everyReason: "All reasons",
+  byReason: "Decide all rows with the same reason",
+  inAsym: "In Asym",
+  noPerson: "There is no single person to compare with.",
+  ifMatched: "If you use the person in Asym",
+  field: "Field",
+  empty: "Empty",
+  removed: "Removed",
+  noChange: "Nothing changes.",
+  changes: "Changes",
+  yourDecision: "Your decision",
+  changeDecision: "Change this decision",
+  keepDecision: "Keep this decision",
+  decidedByOther:
+    "Somebody else decided this row while you were looking at it.",
+  decideAgain: "Decide again, or keep their decision.",
+  decidedByYou: "You already decided this row.",
+  decideAgainYours: "Decide again, or keep your decision.",
+  checkedAgain: "Your file was checked again. Look at the new numbers first.",
+  askToCheck: "Ask a person who prepares imports to check the rows again.",
+  fewerValues: "Show fewer values",
+  back: "Go back",
+  changeLater: "You can change each decision until you start the import.",
 } as const;
 
 export const RESULT_WORDS = {
@@ -233,6 +267,7 @@ export const RESULT_WORDS = {
   added: "Added",
   notAdded: "Not added",
   waiting: "Still to do",
+  others: "Rows this import didn't add",
   showEach: "Show each row",
   hideEach: "Hide the rows",
 } as const;
@@ -277,6 +312,57 @@ export const notOpenRows = (group: ReviewGroup, count: number): string => {
   return count === 1
     ? "1 more row is about a person you can't open."
     : `${whole(count)} more rows are about people you can't open.`;
+};
+
+const rowsIn = (count: number): string =>
+  `${whole(count)} ${count === 1 ? "row" : "rows"}`;
+
+export const rowsShown = (count: number, more: boolean): string => {
+  const shown = count === 0 ? "No rows shown." : `${rowsIn(count)} shown.`;
+
+  return more ? `${shown} More rows are below.` : shown;
+};
+
+export const rowsToFix = (count: number): string =>
+  `${rowsIn(count)} ${count === 1 ? "needs" : "need"} fixing`;
+
+export const rowsToDecide = (count: number): string =>
+  `${rowsIn(count)} ${count === 1 ? "needs" : "need"} your decision`;
+
+export const allValues = (count: number): string =>
+  `Show all ${whole(count)} values`;
+
+export const decisionMade = (choice: string): string => `Decision: ${choice}`;
+
+export const rowDecided = (row: number, choice: string): string =>
+  `${rowName(row)} decided: ${choice}.`;
+
+export const choiceForRows = (choice: string, count: number): string =>
+  `${choice}: ${rowsIn(count)}`;
+
+export const askForRows = (count: number): string =>
+  count === 1 ? "Decide 1 row?" : `Decide ${whole(count)} rows?`;
+
+export const reasonDecided = ({
+  decided,
+  others,
+  notPossible,
+}: {
+  readonly decided: number;
+  readonly others: number;
+  readonly notPossible: number;
+}): string => {
+  const said = [
+    decided > 0 ? `${rowsIn(decided)} decided.` : undefined,
+    others > 0
+      ? `Somebody else decided ${rowsIn(others)} meanwhile.`
+      : undefined,
+    notPossible > 0
+      ? `This choice isn't possible for ${rowsIn(notPossible)}. Decide ${notPossible === 1 ? "it" : "them"} one by one.`
+      : undefined,
+  ].filter((sentence) => sentence !== undefined);
+
+  return said.length === 0 ? "No row was left to decide." : said.join(" ");
 };
 
 const inWords = new Intl.ListFormat("en-US");

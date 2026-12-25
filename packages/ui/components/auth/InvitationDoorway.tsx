@@ -1,12 +1,15 @@
 "use client";
 
+import { signOutClientSession } from "@asym/auth/client-session";
 import {
   appPathname,
   isServeUnderPathsEnabled,
   loadDocument,
   withAppBasePath,
 } from "@asym/database/document-reload";
+import { readBrowserSessionSignal } from "@asym/database/document-session";
 import { ownApiFetch } from "@asym/database/own-api";
+import { signInPathAfter } from "@asym/database/session-end";
 import {
   captureAndStripInviteFragment,
   consumeInviteFragment,
@@ -27,6 +30,9 @@ import {
 import { hasCodeText, hasErrorText } from "../../lib/api-body";
 import { isObjectValue, isText } from "../../lib/guards";
 import { ButtonLink } from "../shadcn/button";
+
+const SIGN_OUT_FAILED =
+  "We couldn’t sign you out. You may still be signed in. Try again in a few minutes.";
 
 export interface InvitationDoorwayProps {
   selector: string;
@@ -62,6 +68,22 @@ async function readAcceptResponse(response: Response): Promise<AcceptResponse> {
     redirectPath: hasRedirectPathText(raw) ? raw.redirectPath : undefined,
   };
 }
+
+function subscribeToReturn(notify: () => void) {
+  window.addEventListener("focus", notify);
+  window.addEventListener("pageshow", notify);
+  document.addEventListener("visibilitychange", notify);
+
+  return () => {
+    window.removeEventListener("focus", notify);
+    window.removeEventListener("pageshow", notify);
+    document.removeEventListener("visibilitychange", notify);
+  };
+}
+
+const readSession = () => readBrowserSessionSignal() ?? null;
+
+const readServerSession = () => null;
 
 function createInviteFragmentStore() {
   let current: { selector: string; verifier: string | null } | null = null;
@@ -112,15 +134,31 @@ export function InvitationDoorway({
   const checkedHash = fragment !== null;
   const verifier = fragment?.verifier;
 
+  const session = React.useSyncExternalStore(
+    subscribeToReturn,
+    readSession,
+    readServerSession,
+  );
+
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [isSigningOut, startSigningOut] = React.useTransition();
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [needsSignIn, setNeedsSignIn] = React.useState(false);
+
+  const [refusedSession, setRefusedSession] = React.useState<string | null>(
+    null,
+  );
+
   const submissionRef = React.useRef(false);
 
-  const signInTarget = `${withAppBasePath(loginHref)}?next=${encodeURIComponent(`/invite/${selector}`)}`;
+  const next = `next=${encodeURIComponent(`/invite/${selector}`)}`;
+  const signInTarget = `${withAppBasePath(loginHref)}?${next}`;
+  const offersSignOut = session !== null && session !== refusedSession;
 
   const accept = React.useCallback(
     async (acceptedVerifier: string) => {
+      const askingSession = readSession();
+
       const response = await ownApiFetch("/api/invitations/accept", {
         method: "POST",
         credentials: "same-origin",
@@ -136,6 +174,7 @@ export function InvitationDoorway({
       if (!response.ok) {
         if (response.status === 401 || payload.code === "UNAUTHENTICATED") {
           setNeedsSignIn(true);
+          setRefusedSession(askingSession);
           setErrorMessage(
             "Sign in with the invited email address, then reopen your full invitation link to accept.",
           );
@@ -186,6 +225,20 @@ export function InvitationDoorway({
       });
   }, [accept, verifier]);
 
+  const handleSignOut = () => {
+    setErrorMessage(null);
+    startSigningOut(async () => {
+      const { redirected } = await signOutClientSession({
+        notify: () => undefined,
+        redirectTo: `${signInPathAfter("signed_out")}&${next}`,
+      });
+
+      if (!redirected) {
+        setErrorMessage(SIGN_OUT_FAILED);
+      }
+    });
+  };
+
   const feedback =
     checkedHash && !verifier
       ? "This invitation link is incomplete. Open the full link you received to accept it."
@@ -199,9 +252,12 @@ export function InvitationDoorway({
         verifier && (
           <p className="text-center text-sm text-muted-foreground">
             This link works only if you’ve verified the invited email address on
-            your account. If you’re signed out, sign in and reopen your full
-            invitation link. If you need an account, ask the person who invited
-            you for a new invitation by email.
+            your account.{" "}
+            {offersSignOut
+              ? "You’re signed in. If the invitation is for a different account, sign out, sign in with that account and reopen your full invitation link."
+              : "If you’re signed out, sign in and reopen your full invitation link."}{" "}
+            If you need an account, ask the person who invited you for a new
+            invitation by email.
           </p>
         )
       )}
@@ -220,13 +276,24 @@ export function InvitationDoorway({
           <AuthButton
             type="button"
             loading={isSubmitting}
-            disabled={!checkedHash || !verifier || isSubmitting}
+            disabled={!checkedHash || !verifier || isSubmitting || isSigningOut}
             onClick={handleAccept}
           >
             Accept invitation
           </AuthButton>
 
-          {verifier && (
+          {verifier && offersSignOut && (
+            <AuthButton
+              variant="secondary"
+              loading={isSigningOut}
+              disabled={isSubmitting || isSigningOut}
+              onClick={handleSignOut}
+            >
+              Sign out and continue
+            </AuthButton>
+          )}
+
+          {verifier && !offersSignOut && (
             <ButtonLink
               variant={needsSignIn ? "outline" : "link"}
               className={needsSignIn ? "w-full" : "self-center"}

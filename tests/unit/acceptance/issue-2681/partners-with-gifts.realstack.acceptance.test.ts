@@ -635,6 +635,24 @@ describe.skipIf(!ADMIN_URL)(
       await post(side, partners.restricted, toOwner);
       await post(side, partners.asksToBeUnnamed, toOwner);
 
+      const secondFund = await fundOf(owner);
+
+      for (const [amount, ...stops] of [
+        [440, ownFund, secondFund],
+        [450, ownFund, otherFund, ownFund],
+      ] as const) {
+        const moved = await post(side, giver, [{ fund: ownFund, amount }]);
+
+        for (const [index, fund] of stops.slice(1).entries()) {
+          await correct(finance, moved.id, {
+            action: "fund_correction",
+            line: moved.lines[0],
+            from: stops[index],
+            fund,
+          });
+        }
+      }
+
       const monthly = await giftIntake(db, side, {
         lines: [{ amount: 60 }],
         status: "completed",
@@ -690,6 +708,8 @@ describe.skipIf(!ADMIN_URL)(
           ["Gave twice", 700, "One-Time"],
           ["Gives in every way", 1300, "One-Time"],
           ["Gives in every way", 3500, "One-Time"],
+          ["Gives in every way", 440, "One-Time"],
+          ["Gives in every way", 450, "One-Time"],
           ["Gives in every way", 60, "Recurring"],
           ["Gives in every way", 850, "One-Time"],
         ]);

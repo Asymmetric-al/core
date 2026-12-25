@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { reloadDocument } from "./document-reload";
+import { loadDocument, reloadDocument } from "./document-reload";
+import { readBrowserSessionSignal } from "./document-session";
 
 /**
  * The one bounded reload every scope guard uses (council on the joined
@@ -200,6 +201,8 @@ export function pruneRefusedDocumentReloadClaims(
 /** Whether this document has begun its reload: one per document. */
 let reloadBegun = false;
 
+let leaving: { owedReload: DocumentReloadCause | null } | null = null;
+
 /**
  * Reloads the document if this tab may (`claimDocumentReload`); `false`
  * when the bound is reached, and the caller then offers a way out.
@@ -216,6 +219,12 @@ export function requestDocumentReload(
     return true;
   }
 
+  if (leaving && readBrowserSessionSignal() === null) {
+    leaving.owedReload = cause;
+
+    return true;
+  }
+
   if (!claimDocumentReload(cause)) {
     return false;
   }
@@ -224,4 +233,37 @@ export function requestDocumentReload(
   reloadDocument();
 
   return true;
+}
+
+export interface DocumentLeave {
+  readonly go: () => void;
+  readonly stay: () => void;
+}
+
+function forgetNavigation() {
+  reloadBegun = false;
+  leaving = null;
+}
+
+export function leaveInsteadOfReloading(href: string): DocumentLeave {
+  const leave: NonNullable<typeof leaving> = { owedReload: null };
+  leaving = leave;
+  reloadBegun = false;
+
+  return {
+    go() {
+      reloadBegun = true;
+      window.addEventListener("pagehide", forgetNavigation, { once: true });
+      loadDocument(href);
+    },
+    stay() {
+      if (leaving === leave) {
+        leaving = null;
+      }
+
+      if (leave.owedReload) {
+        requestDocumentReload(leave.owedReload);
+      }
+    },
+  };
 }

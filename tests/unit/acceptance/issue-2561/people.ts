@@ -29,7 +29,7 @@ export const KINDS = {
   Mailbox: { group: "needs_decision", match: "uncertain" },
   Taken: { group: "needs_decision", match: "uncertain" },
   Loose: { group: "needs_decision", match: "uncertain" },
-  Held: { group: "held", match: "held" },
+  Held: { group: "held", match: "matched" },
   Unfit: { group: "needs_decision", match: "uncertain" },
   Stuck: { group: "needs_decision", match: "uncertain" },
   Neither: { group: "needs_fixing", match: "uncertain" },
@@ -94,9 +94,11 @@ const isKind = (values: readonly PersonValue[], ...kinds: KindName[]) =>
 
 export const NOW_VALUE = "now-only@asym.example.org";
 
-export function knownPeople(s: Stage) {
+export function knownPeople(s: Pick<Stage, "answers">) {
   const revisions = new Map<string, string>();
   const hidden = new Map<string, RecordSight>();
+  const staff = new Set<string>();
+  const deceased = new Set<string>();
 
   const recordOf = (values: readonly PersonValue[]) => {
     const id = recordIdOf(firstName(values));
@@ -106,7 +108,10 @@ export function knownPeople(s: Stage) {
 
   s.answers.match = ({ values }): MatchAnswer => {
     if (isKind(values, "Held")) {
-      return { match: "held" };
+      const record = recordOf(values);
+      staff.add(record.id);
+
+      return { match: "matched", by: "owner_rule", record };
     }
 
     if (isKind(values, "Gone")) {
@@ -162,6 +167,9 @@ export function knownPeople(s: Stage) {
     };
   };
 
+  s.answers.staff = (recordId) => staff.has(recordId);
+  s.answers.deceased = (recordId) => deceased.has(recordId);
+
   s.answers.sight = (recordId): RecordSight =>
     hidden.get(recordId) ?? {
       sight: "seen",
@@ -172,6 +180,15 @@ export function knownPeople(s: Stage) {
   return {
     show: (name: string) => {
       hidden.delete(recordIdOf(name));
+    },
+    joinStaff: (name: string) => {
+      staff.add(recordIdOf(name));
+    },
+    leaveStaff: (name: string) => {
+      staff.delete(recordIdOf(name));
+    },
+    markDeceased: (name: string) => {
+      deceased.add(recordIdOf(name));
     },
     changeRecord: (name: string) => {
       revisions.set(recordIdOf(name), "r2");
