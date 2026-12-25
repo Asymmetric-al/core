@@ -25,7 +25,7 @@ const SSN =
 
 const CARD_GROUPS = /^(?:444[1-4]|4444[1-3]|46[45]|448|484|844|88)$/u;
 
-const LONGEST_CARD_GROUP = 8;
+const START_OF_CARD_GROUPS = /^(?:4{1,4}|46|48|84?)$/u;
 
 const FEWEST_GROUPS = { close: 2, other: 3 };
 
@@ -169,7 +169,6 @@ function cardAt(
     digits += part;
 
     if (
-      part.length > LONGEST_CARD_GROUP ||
       digits.length > CARD_DIGITS.most ||
       !gaps.slice(-1).every(isTouchingGap)
     ) {
@@ -180,6 +179,10 @@ function cardAt(
 
     if (CARD_GROUPS.test(sizes) && isCardNumber(digits) && canJoin(gaps)) {
       return groups.slice(first, next + 1);
+    }
+
+    if (!START_OF_CARD_GROUPS.test(sizes)) {
+      return undefined;
     }
   }
 

@@ -1104,7 +1104,7 @@ describe("the version of the rules", () => {
     ).toEqual({
       version: "1",
       digest:
-        "fc45694fd682dd7abb78c74022ecd3ba03f602cca89afbb146d67f8ddce15a67",
+        "fad7ae252220b940955b8c474e3a55fe938e8650ce3832480e5b4abaef245ec6",
     });
   });
 });

@@ -256,13 +256,13 @@ describe("the row that names the columns", () => {
     ).resolves.toMatchObject({ outcome: "recorded" });
   });
 
-  it("finds a refused name above any number of blank rows", async () => {
+  it("finds a refused name below any number of blank rows", async () => {
     const world = await stagedImport();
     const blank = Array.from({ length: 60 }, () => ",,");
 
     const { id } = await toColumns(
       world,
-      [",SSN,", ...blank, "Name,Reference,City", "Ann,x,Rome"].join("\n"),
+      [...blank, ",SSN,", "Name,Reference,City", "Ann,x,Rome"].join("\n"),
       62,
     );
 
@@ -403,6 +403,13 @@ describe("a refused name below the row that names the columns", () => {
       { row: 2 },
       { row: 3 },
     ]);
+    await expect(
+      world.queries.readRows(world.caller(), {
+        importId: id,
+        planRevision: 1,
+        group: "needs_fixing",
+      }),
+    ).resolves.toMatchObject({ rows: [{ cells: [] }, { cells: [] }] });
     expect(JSON.stringify(world.matched)).not.toMatch(/Ann|12345678/u);
   });
 
