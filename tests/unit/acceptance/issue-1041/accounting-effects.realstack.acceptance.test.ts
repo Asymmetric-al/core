@@ -1869,7 +1869,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(rows.map((row) => readText(readRow(row).name))).toStrictEqual([
         "private.accounting_gift_admission",
+        "private.accounting_gift_changes_since",
+        "private.accounting_gift_changes_unfinished",
         "private.accounting_gift_content",
+        "private.accounting_gift_disputes",
         "private.accounting_gift_kind",
         "private.accounting_gifts_not_released",
         "private.accounting_mapping_coverage",
@@ -1882,10 +1885,13 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_release_evidence",
         "private.accounting_release_lines",
         "private.accounting_terms_sets",
+        "private.native_books_waiting_for",
+        "private.native_package_findings",
         "tenant_guard.admit_posted_gift_to_accounting",
         "tenant_guard.create_accounting_release",
         "tenant_guard.read_accounting_release",
         "tenant_guard.read_accounting_release_review",
+        "tenant_guard.read_opening_package",
       ]);
     });
   },
