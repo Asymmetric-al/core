@@ -10,6 +10,11 @@ export interface CellRange {
   readonly last: CellPlace;
 }
 
+export interface Areas {
+  readonly start: (range: CellRange, name: number) => void;
+  readonly nameAt: (place: CellPlace) => number | null;
+}
+
 const PLACE = /^([A-Z]{1,3})([1-9]\d{0,6})$/u;
 
 const LETTERS = 26;
@@ -54,4 +59,24 @@ export function readRange(reference: string): CellRange {
   }
 
   return { first, last };
+}
+
+export function createAreas(): Areas {
+  const until = new Uint32Array(LAST_COLUMN + 1);
+  const names = new Uint32Array(LAST_COLUMN + 1);
+
+  return {
+    start({ first, last }, name) {
+      for (let column = first.column; column <= last.column; column += 1) {
+        if ((until[column] ?? 0) >= first.row) {
+          throw new WorkbookStopError("workbook_damaged");
+        }
+      }
+
+      until.fill(last.row, first.column, last.column + 1);
+      names.fill(name, first.column, last.column + 1);
+    },
+    nameAt: ({ row, column }) =>
+      (until[column] ?? 0) < row ? null : (names[column] ?? null),
+  };
 }

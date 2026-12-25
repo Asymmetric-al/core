@@ -9,6 +9,7 @@ export interface ModuleRules {
   readonly imports: ReadonlyMap<string, ReadonlySet<string>>;
   readonly globals: ReadonlySet<string>;
   readonly characters: ReadonlySet<string>;
+  readonly refusesHiddenCode?: true;
 }
 
 function importProblems(
@@ -121,6 +122,44 @@ function wordProblems(
   return problems;
 }
 
+function hiddenCodeProblems(
+  tree: ts.SourceFile,
+  { refusesHiddenCode }: ModuleRules,
+): string[] {
+  const problems: string[] = [];
+
+  const visit = (node: ts.Node) => {
+    if (
+      (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) &&
+      node.text === "constructor"
+    ) {
+      problems.push("uses constructor");
+    }
+
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword
+    ) {
+      problems.push("loads code at run time");
+    }
+
+    if (
+      ts.isMetaProperty(node) &&
+      node.keywordToken === ts.SyntaxKind.ImportKeyword
+    ) {
+      problems.push("uses import.meta");
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  if (refusesHiddenCode === true) {
+    visit(tree);
+  }
+
+  return problems;
+}
+
 export function moduleProblems(sources: Sources, rules: ModuleRules): string[] {
   return [...sources]
     .filter(([file]) => file.startsWith(rules.folder))
@@ -144,6 +183,7 @@ export function moduleProblems(sources: Sources, rules: ModuleRules): string[] {
         ...loaded.map((specifier) => `loads ${specifier} at run time`),
         ...globalProblems(file, text, rules),
         ...wordProblems(tree, rules),
+        ...hiddenCodeProblems(tree, rules),
       ].map((problem) => `${file}: ${problem}`);
     });
 }

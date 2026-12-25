@@ -64,6 +64,13 @@ describe("#2087 S1 the module", () => {
     ["const run = eval(formula);", "uses eval"],
     ["const run = new Function(formula);", "uses Function"],
     ["globalThis.fetch(name);", "uses globalThis"],
+    ['const run = (() => 0).constructor("x")();', "uses constructor"],
+    ['const name = "constructor";', "uses constructor"],
+    ["const name = `constructor`;", "uses constructor"],
+    ["const { constructor: make } = [];", "uses constructor"],
+    ["const more = await import(name);", "loads code at run time"],
+    [`const more = await import(\`node:\${name}\`);`, "loads code at run time"],
+    ['const place = import.meta.resolve("x");', "uses import.meta"],
   ])("refuses %s", (line, problem) => {
     expect(readerProblems(withLine(INDEX, line))).toContain(
       `${INDEX}: ${problem}`,

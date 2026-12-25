@@ -1,6 +1,15 @@
-import type { WorkbookBounds } from "./bounds";
+import { isBlank } from "../text/records";
+import type { Budget, SheetBudgets, WorkbookBounds } from "./bounds";
 import { readDate } from "./dates";
-import { LAST_COLUMN, LAST_ROW, readPlace } from "./references";
+import { changesDigits, PLAIN_STYLE } from "./formats";
+import {
+  createAreas,
+  LAST_COLUMN,
+  LAST_ROW,
+  readPlace,
+  readRange,
+} from "./references";
+import type { Areas } from "./references";
 import { WorkbookStopError } from "./stop";
 import { MAIN_NAMESPACE } from "./tables";
 import type { CellStyles, MergedCells, SharedStrings } from "./tables";
@@ -17,9 +26,8 @@ interface CellValue {
 
 interface FoundCell extends CellValue {
   readonly column: number;
-}
-
-interface ReadCell extends CellValue {
+  readonly formula: string | null;
+  readonly missing: boolean;
   readonly marks: readonly ImportWorkbookMark[];
 }
 
@@ -27,17 +35,12 @@ export interface FoundRow {
   readonly ordinal: number;
   readonly bytes: number;
   readonly cells: readonly FoundCell[];
-  readonly marks: readonly ImportWorkbookMark[];
 }
 
 export interface SheetTables {
   readonly strings: SharedStrings;
   readonly styles: CellStyles;
   readonly from1904: boolean;
-}
-
-export interface SlotCount {
-  slots: number;
 }
 
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?$/u;
@@ -53,6 +56,10 @@ const BOOLEANS = new Map([
 
 const SHORTEST_SHARED_SLICE = 13;
 
+const SPREAD_FORMULAS = new Set(["array", "dataTable"]);
+
+const NO_MARKS: readonly ImportWorkbookMark[] = [];
+
 const textOnly = (text: string): CellValue => ({ text, shared: null });
 
 const detached = (text: string) =>
@@ -65,12 +72,13 @@ function damaged(): never {
 function createCellReader(
   { strings, styles, from1904 }: SheetTables,
   bounds: WorkbookBounds,
+  startArea: (reference: string) => void,
 ) {
   const saved = createTextReader(bounds);
   const formula = createTextReader(bounds);
   const inline = createTextReader(bounds);
   let type = "n";
-  let style = "none";
+  let style = PLAIN_STYLE;
 
   const startOnce = (reader: typeof saved) => () => {
     if (reader.started()) {
@@ -116,46 +124,23 @@ function createCellReader(
     return plainValue(saved.started() ? saved.take() : "");
   };
 
-  const asDate = (stored: string): string | null =>
-    style === "day" ? readDate(stored, from1904) : null;
-
-  const holdsDate = ({ text }: CellValue) =>
-    type === "n" && style !== "none" && text !== "";
-
-  const readFormula = (column: number, found: CellValue): ReadCell => {
-    const missing = found.text === "" && type !== "str";
-    const failed = type === "e" ? "error" : "value";
-
-    const value =
-      found.shared === null ? found.text : strings.read(found.shared);
-
-    return {
-      ...textOnly(`=${formula.take()}`),
-      marks: [
-        {
-          kind: "formula",
-          column,
-          saved: missing ? "missing" : failed,
-          value: holdsDate(found) ? (asDate(value) ?? value) : value,
-        },
-      ],
-    };
-  };
-
-  const readPlain = (column: number, found: CellValue): ReadCell => {
-    if (type === "e") {
-      return { ...found, marks: [{ kind: "error", column }] };
+  const readNumber = (
+    column: number,
+    stored: string,
+  ): Pick<FoundCell, "text" | "marks"> => {
+    if (style.date === "none") {
+      return {
+        text: stored,
+        marks: changesDigits(style, stored)
+          ? [{ kind: "digits", column }]
+          : NO_MARKS,
+      };
     }
 
-    if (!holdsDate(found)) {
-      return { ...found, marks: [] };
-    }
-
-    const { text: stored } = found;
-    const date = asDate(stored);
+    const date = style.date === "day" ? readDate(stored, from1904) : null;
 
     return {
-      ...textOnly(date ?? stored),
+      text: date ?? stored,
       marks: [{ kind: "date", column, stored, read: date !== null }],
     };
   };
@@ -171,27 +156,42 @@ function createCellReader(
       }
 
       type = t;
-      style = "none";
+      style = PLAIN_STYLE;
 
       if (styles !== null) {
         style =
-          styles[Number(s ?? 0)] ?? (s === undefined ? "none" : damaged());
+          styles[Number(s ?? 0)] ?? (s === undefined ? PLAIN_STYLE : damaged());
       }
 
       saved.clear();
       formula.clear();
       inline.clear();
     },
-    close(column: number): ReadCell {
-      const found = readValue();
+    close(column: number): FoundCell {
+      const { text, shared } = readValue();
 
-      return formula.started()
-        ? readFormula(column, found)
-        : readPlain(column, found);
+      return {
+        column,
+        text,
+        shared,
+        formula: formula.started() ? formula.take() : null,
+        missing: text === "" && type !== "str",
+        marks: type === "e" ? [{ kind: "error", column }] : NO_MARKS,
+        ...(type === "n" && text !== "" && readNumber(column, text)),
+      };
     },
     children: {
       v: { open: startOnce(saved), text: saved.add },
-      f: { open: startOnce(formula), text: formula.add },
+      f: {
+        open: ({ t: kind, ref = "" }: XmlAttributes) => {
+          startOnce(formula)();
+
+          if (kind !== undefined && SPREAD_FORMULAS.has(kind)) {
+            startArea(ref);
+          }
+        },
+        text: formula.add,
+      },
       is: {
         open: startOnce(inline),
         children: {
@@ -207,15 +207,45 @@ function createRowReader(
   tables: SheetTables,
   bounds: WorkbookBounds,
   merged: MergedCells,
-  count: SlotCount,
+  budgets: SheetBudgets,
 ) {
-  const cell = createCellReader(tables, bounds);
   let rows: FoundRow[] = [];
   let ordinal = 0;
   let column = 0;
   let bytes = 0;
   let cells: FoundCell[] = [];
-  let marks: ImportWorkbookMark[] = [];
+  let areas: Areas | null = null;
+  let tableFound = false;
+
+  const startArea = (reference: string) => {
+    const range = readRange(reference);
+    const { first, last } = range;
+
+    if (
+      first.row !== ordinal ||
+      first.column > column ||
+      last.column < column
+    ) {
+      damaged();
+    }
+
+    if (first.row !== last.row || first.column !== last.column) {
+      budgets.formulaAreas.take(1);
+    }
+
+    areas ??= createAreas();
+    areas.start(range, 0);
+  };
+
+  const cell = createCellReader(tables, bounds, startArea);
+
+  const addBytes = (added: number) => {
+    bytes += added;
+
+    if (bytes > bounds.workbook.maxRowBytes) {
+      throw new WorkbookStopError("row_exceeded");
+    }
+  };
 
   const openCell = (attributes: XmlAttributes) => {
     const { r: reference } = attributes;
@@ -237,41 +267,55 @@ function createRowReader(
       damaged();
     }
 
-    count.slots += 1;
-
-    if (count.slots > bounds.maxSlots) {
-      throw new WorkbookStopError("slots_exceeded");
-    }
+    budgets.slots.take(1);
 
     ({ column } = place);
     cell.open(attributes);
   };
 
   const closeCell = () => {
-    const { text, shared, marks: found } = cell.close(column);
+    const found = cell.close(column);
+    const { text, shared, formula } = found;
 
-    if (
-      (text === "" && found.length === 0) ||
-      merged.covers({ row: ordinal, column })
-    ) {
+    if (merged.covers({ row: ordinal, column })) {
       return;
     }
 
-    bytes +=
-      shared === null
+    addBytes(
+      (shared === null
         ? Buffer.byteLength(text)
-        : (tables.strings.bytesOf(shared) ?? 0);
+        : (tables.strings.bytesOf(shared) ?? 0)) +
+        (formula === null ? 0 : Buffer.byteLength(formula) + 1),
+    );
+    cells.push(found);
+  };
 
-    for (const mark of found) {
-      bytes += mark.kind === "formula" ? Buffer.byteLength(mark.value) : 0;
-      marks.push(mark);
+  const calculated = (found: FoundCell): FoundCell => {
+    const inArea =
+      found.formula === null &&
+      areas !== null &&
+      areas.nameAt({ row: ordinal, column: found.column }) !== null;
+
+    if (!inArea) {
+      return found;
     }
 
-    if (bytes > bounds.workbook.maxRowBytes) {
-      throw new WorkbookStopError("row_exceeded");
-    }
+    addBytes(1);
 
-    cells.push({ column, text, shared });
+    return { ...found, formula: "" };
+  };
+
+  const closeRow = () => {
+    const known = areas === null ? cells : cells.map(calculated);
+
+    const filled = known.filter(
+      ({ text, formula, marks }) =>
+        text !== "" || formula !== null || marks.length > 0,
+    );
+
+    if (filled.length > 0) {
+      rows.push({ ordinal, bytes, cells: filled });
+    }
   };
 
   return {
@@ -279,6 +323,13 @@ function createRowReader(
       worksheet: {
         children: {
           sheetData: {
+            open: () => {
+              if (tableFound) {
+                damaged();
+              }
+
+              tableFound = true;
+            },
             children: {
               row: {
                 open: ({ r }: XmlAttributes) => {
@@ -296,13 +347,8 @@ function createRowReader(
                   column = 0;
                   bytes = 0;
                   cells = [];
-                  marks = [];
                 },
-                close: () => {
-                  if (cells.length > 0) {
-                    rows.push({ ordinal, bytes, cells, marks });
-                  }
-                },
+                close: closeRow,
                 children: {
                   c: {
                     open: openCell,
@@ -331,9 +377,9 @@ export async function* sheetRows(
   tables: SheetTables,
   bounds: WorkbookBounds,
   merged: MergedCells,
-  count: SlotCount,
+  budgets: SheetBudgets,
 ): AsyncGenerator<readonly FoundRow[], void> {
-  const reader = createRowReader(tables, bounds, merged, count);
+  const reader = createRowReader(tables, bounds, merged, budgets);
 
   for await (const _block of parseXml(
     member,
@@ -344,17 +390,56 @@ export async function* sheetRows(
   }
 }
 
+function shownMarks(
+  { column, formula, missing, marks }: FoundCell,
+  value: string,
+): readonly ImportWorkbookMark[] {
+  if (formula === null) {
+    return marks;
+  }
+
+  const failed = marks.some(({ kind }) => kind === "error") ? "error" : "value";
+
+  return [
+    {
+      kind: "formula",
+      column,
+      saved: missing ? "missing" : failed,
+      value,
+    },
+    ...marks.filter(({ kind }) => kind === "digits"),
+  ];
+}
+
 export function completeRow(
-  { ordinal, cells: found, marks }: FoundRow,
+  { ordinal, cells: found }: FoundRow,
   strings: SharedStrings,
   width: number,
-): ImportWorkbookRow {
-  const cells = Array.from<string>({
-    length: Math.max(width, found.at(-1)?.column ?? 0),
-  }).fill("");
+  filledSlots: Budget,
+): ImportWorkbookRow | null {
+  const values = found.map(({ text, shared }) =>
+    shared === null ? text : strings.read(shared),
+  );
 
-  for (const { column, text, shared } of found) {
-    cells[column - 1] = shared === null ? text : strings.read(shared);
+  if (
+    found.every(({ formula }) => formula === null) &&
+    values.every((value) => isBlank(value))
+  ) {
+    return null;
+  }
+
+  const length = Math.max(width, found.at(-1)?.column ?? 0);
+
+  filledSlots.take(length - found.length);
+
+  const cells = Array.from<string>({ length }).fill("");
+  const marks: ImportWorkbookMark[] = [];
+
+  for (const [index, cell] of found.entries()) {
+    const value = values[index] ?? "";
+
+    cells[cell.column - 1] = cell.formula === null ? value : `=${cell.formula}`;
+    marks.push(...shownMarks(cell, value));
   }
 
   return { ordinal, cells, malformedColumns: [], marks };

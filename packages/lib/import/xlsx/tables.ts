@@ -1,7 +1,8 @@
+import { createBudget } from "./bounds";
 import type { Budget, WorkbookBounds } from "./bounds";
-import { styleOfFormat } from "./dates";
-import type { DateStyle } from "./dates";
-import { LAST_COLUMN, readRange } from "./references";
+import { PLAIN_STYLE, styleOfFormat } from "./formats";
+import type { CellStyle } from "./formats";
+import { createAreas, readRange } from "./references";
 import type { CellPlace, CellRange } from "./references";
 import { WorkbookStopError } from "./stop";
 import { createTextReader } from "./text";
@@ -16,6 +17,12 @@ const PAGE = 65_536;
 const ENTRY_BYTES = 8;
 const RANGE_BYTES = 128;
 const MERGE_WORD = "mergeCell";
+const BUILT_IN_FORMATS = 164;
+
+const BUILT_IN_STYLES = Array.from(
+  { length: BUILT_IN_FORMATS },
+  (_none, format) => styleOfFormat(format, undefined),
+);
 
 export interface SharedStrings {
   readonly bytesOf: (index: number) => number | undefined;
@@ -120,7 +127,7 @@ export async function readSharedStrings(
   return table;
 }
 
-export type CellStyles = readonly DateStyle[] | null;
+export type CellStyles = readonly CellStyle[] | null;
 
 function formatNumber(value: string | undefined): number {
   if (value === undefined || !/^\d{1,9}$/u.test(value)) {
@@ -139,7 +146,7 @@ export async function readStyles(
     return null;
   }
 
-  const codes = new Map<number, string>();
+  const styles = new Map<number, CellStyle>();
   const formats: number[] = [];
 
   await readXml(
@@ -153,8 +160,14 @@ export async function readStyles(
               children: {
                 numFmt: {
                   open: ({ numFmtId, formatCode = "" }) => {
-                    budget.take(RANGE_BYTES + formatCode.length * 2);
-                    codes.set(formatNumber(numFmtId), formatCode);
+                    if (formatCode.length > bounds.workbook.maxFormatLength) {
+                      throw new WorkbookStopError("xml_unsafe");
+                    }
+
+                    const format = formatNumber(numFmtId);
+
+                    budget.take(RANGE_BYTES);
+                    styles.set(format, styleOfFormat(format, formatCode));
                   },
                 },
               },
@@ -176,14 +189,9 @@ export async function readStyles(
     bounds,
   );
 
-  const styles = new Map(
-    [...new Set(formats)].map((format) => [
-      format,
-      styleOfFormat(format, codes.get(format)),
-    ]),
+  return formats.map(
+    (format) => styles.get(format) ?? BUILT_IN_STYLES[format] ?? PLAIN_STYLE,
   );
-
-  return formats.map((format) => styles.get(format) ?? "none");
 }
 
 async function mentionsMerges(member: ZipMember): Promise<boolean> {
@@ -210,38 +218,25 @@ function createMergedCells(ranges: readonly CellRange[]): MergedCells {
     (left, right) => left.first.row - right.first.row,
   );
 
-  const until = new Uint32Array(LAST_COLUMN + 1);
-  const owner = new Uint32Array(LAST_COLUMN + 1);
+  const areas = createAreas();
   let started = 0;
 
-  const start = (index: number, { first, last }: CellRange) => {
-    for (let column = first.column; column <= last.column; column += 1) {
-      if ((until[column] ?? 0) >= first.row) {
-        throw new WorkbookStopError("workbook_damaged");
-      }
-    }
-
-    until.fill(last.row, first.column, last.column + 1);
-    owner.fill(index, first.column, last.column + 1);
-  };
-
   return {
-    covers({ row, column }) {
+    covers(place) {
       let next = inOrder[started];
 
-      while (next !== undefined && next.first.row <= row) {
-        start(started, next);
+      while (next !== undefined && next.first.row <= place.row) {
+        areas.start(next, started);
         started += 1;
         next = inOrder[started];
       }
 
-      if ((until[column] ?? 0) < row) {
-        return false;
-      }
+      const first = inOrder[areas.nameAt(place) ?? -1]?.first;
 
-      const first = inOrder[owner[column] ?? 0]?.first;
-
-      return first?.row !== row || first.column !== column;
+      return (
+        first !== undefined &&
+        (first.row !== place.row || first.column !== place.column)
+      );
     },
   };
 }
@@ -252,6 +247,8 @@ export async function readMergedCells(
   budget: Budget,
 ): Promise<MergedCells> {
   const ranges: CellRange[] = [];
+
+  const areas = createBudget(bounds.workbook.maxMergedAreas, "tables_exceeded");
 
   if (await mentionsMerges(member)) {
     await readXml(
@@ -265,6 +262,7 @@ export async function readMergedCells(
                 children: {
                   mergeCell: {
                     open: ({ ref = "" }) => {
+                      areas.take(1);
                       budget.take(RANGE_BYTES);
                       ranges.push(readRange(ref));
                     },

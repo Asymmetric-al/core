@@ -24,6 +24,13 @@ export interface ImportWorkbookBounds {
   readonly maxRowBytes: number;
   readonly maxXmlDepth: number;
   readonly maxXmlAttributes: number;
+  readonly maxXmlPrefixes: number;
+  readonly maxNameLength: number;
+  readonly maxFormatLength: number;
+  readonly maxMergedAreas: number;
+  readonly maxFormulaAreas: number;
+  readonly maxFilledSlots: number;
+  readonly maxTextBytes: number;
 }
 
 export interface ImportTargetField {

@@ -160,6 +160,27 @@ describe("#2087 A2 what an archive really holds", () => {
     ).resolves.toBe("ratio_exceeded");
   });
 
+  it("takes a ratio that is exactly the limit", async () => {
+    const make = (length: number) =>
+      workbook({
+        ...good,
+        added: [
+          { path: "zeros.bin", content: Buffer.alloc(20_000) },
+          { path: "p.bin", content: Buffer.alloc(length), stored: true },
+        ],
+      });
+
+    const size = expandedSize + 20_000;
+    const length = size - 2 * make(0).length;
+    const profile = profileWith({}, { maxExpansionRatio: 2 });
+
+    expect(size + length).toBe(2 * make(length).length);
+    await expect(codeOf(make(length), profile)).resolves.toBe("read");
+    await expect(codeOf(make(length - 1), profile)).resolves.toBe(
+      "ratio_exceeded",
+    );
+  });
+
   it("takes 4,096 members and refuses one more, whatever the count says", async () => {
     const members = (count: number): Member[] => {
       const base = membersOf(good);
@@ -418,6 +439,37 @@ describe("#2087 A3 unsafe archives", () => {
     await expect(
       codeOf(withMember({ path: Buffer.from([0xff]), content: "x" })),
     ).resolves.toBe("archive_unsafe");
+  });
+
+  it("refuses a second name for a member, and takes the same one", async () => {
+    const field = (name: string) => {
+      const start = Buffer.from([
+        0x75,
+        0x70,
+        5 + name.length,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+      ]);
+
+      return Buffer.concat([start, Buffer.from(name)]);
+    };
+
+    const same = field("[Content_Types].xml");
+    const other = field("xl/evil.xml");
+
+    await expect(
+      codeOf(workbook(good, { localExtra: same, directoryExtra: same })),
+    ).resolves.toBe("read");
+    await expect(
+      codeOf(workbook(good, { directoryExtra: other })),
+    ).resolves.toBe("archive_unsafe");
+    await expect(codeOf(workbook(good, { localExtra: other }))).resolves.toBe(
+      "archive_unsafe",
+    );
   });
 
   it.each([

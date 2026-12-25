@@ -19,6 +19,7 @@ export const readerProblems = (sources: Sources) =>
     folder: READER,
     ownFile: /^(?:\.\/[a-z]+|\.\.\/text(?:\/[a-z]+)?)$/u,
     imports: new Map([
+      ["node:timers/promises", new Set(["setImmediate"])],
       ["node:zlib", new Set(["crc32", "createInflateRaw"])],
       ["saxes", new Set(["SaxesParser"])],
     ]),
@@ -53,6 +54,7 @@ export const readerProblems = (sources: Sources) =>
       "undefined",
     ]),
     characters: new Set(),
+    refusesHiddenCode: true,
   });
 
 function namesFrom(text: string, specifier: string): string[] {

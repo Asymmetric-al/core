@@ -28,11 +28,18 @@ const LIMIT_NAMES = new Set([
 const WORKBOOK_LIMIT_NAMES = new Set([
   "maxExpandedBytes",
   "maxExpansionRatio",
+  "maxFilledSlots",
+  "maxFormatLength",
+  "maxFormulaAreas",
   "maxHeldBytes",
   "maxMembers",
+  "maxMergedAreas",
+  "maxNameLength",
   "maxRowBytes",
+  "maxTextBytes",
   "maxXmlAttributes",
   "maxXmlDepth",
+  "maxXmlPrefixes",
 ]);
 
 const PROFILE_POSITIONS = new Map([

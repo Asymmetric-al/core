@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { crc32, createInflateRaw } from "node:zlib";
 
 import type { ImportWorkbookBounds } from "../text";
@@ -19,6 +20,8 @@ const LONG_DESCRIPTOR = 16;
 const LARGE_16 = 0xff_ff;
 const LARGE_32 = 0xff_ff_ff_ff;
 const LARGE_FILE_FIELD = 0x00_01;
+const SECOND_NAME_FIELD = 0x70_75;
+const SECOND_NAME_START = 9;
 
 const ENCRYPTED_OR_PATCHED = 0x20_61;
 const SIZES_FOLLOW = 0x00_08;
@@ -58,7 +61,7 @@ interface LocatedMember extends ZipMember {
 
 export const foldPath = (path: string) => path.normalize("NFC").toLowerCase();
 
-function safePath(name: Buffer): string {
+function safePath(name: Buffer, maxNameLength: number): string {
   let path: string;
 
   try {
@@ -72,6 +75,7 @@ function safePath(name: Buffer): string {
   const segments = path.replace(/\/$/u, "").split("/");
 
   if (
+    path.length > maxNameLength ||
     path.includes("\\") ||
     DRIVE.test(path) ||
     CONTROL.test(path) ||
@@ -83,15 +87,25 @@ function safePath(name: Buffer): string {
   return path;
 }
 
-function refuseLargeFileField(extra: Buffer): void {
+function checkExtraFields(extra: Buffer, name: Buffer): void {
   let at = 0;
 
   while (at + 4 <= extra.length) {
-    if (extra.readUInt16LE(at) === LARGE_FILE_FIELD) {
+    const kind = extra.readUInt16LE(at);
+    const next = at + 4 + extra.readUInt16LE(at + 2);
+
+    if (kind === LARGE_FILE_FIELD) {
       throw new WorkbookStopError("archive_unsupported");
     }
 
-    at += 4 + extra.readUInt16LE(at + 2);
+    if (
+      kind === SECOND_NAME_FIELD &&
+      !extra.subarray(at + SECOND_NAME_START, next).equals(name)
+    ) {
+      throw new WorkbookStopError("archive_unsafe");
+    }
+
+    at = next;
   }
 }
 
@@ -117,6 +131,7 @@ function locate(
   entry: Buffer,
   name: Buffer,
   directoryStart: number,
+  maxNameLength: number,
 ): LocatedMember {
   const flags = entry.readUInt16LE(8);
   const method = entry.readUInt16LE(10);
@@ -136,7 +151,7 @@ function locate(
 
   refuseSpecialFile(entry.readUInt16LE(4), entry.readUInt32LE(38));
 
-  const path = safePath(name);
+  const path = safePath(name, maxNameLength);
 
   if (
     start + LOCAL_SIZE > directoryStart ||
@@ -168,7 +183,7 @@ function locate(
     throw new WorkbookStopError("archive_unsupported");
   }
 
-  refuseLargeFileField(bytes.subarray(nameEnd, dataStart));
+  checkExtraFields(bytes.subarray(nameEnd, dataStart), name);
 
   return {
     path,
@@ -248,7 +263,10 @@ function checkLayout(
   }
 }
 
-function readDirectory(bytes: Buffer, maxMembers: number): LocatedMember[] {
+function readDirectory(
+  bytes: Buffer,
+  { maxMembers, maxNameLength }: ImportWorkbookBounds,
+): LocatedMember[] {
   const [start, end, declared] = directoryRange(bytes);
   const members: LocatedMember[] = [];
   let at = start;
@@ -274,15 +292,12 @@ function readDirectory(bytes: Buffer, maxMembers: number): LocatedMember[] {
       throw new WorkbookStopError("archive_damaged");
     }
 
-    refuseLargeFileField(bytes.subarray(extraStart, commentStart));
+    const name = bytes.subarray(nameStart, extraStart);
+
+    checkExtraFields(bytes.subarray(extraStart, commentStart), name);
 
     members.push(
-      locate(
-        bytes,
-        bytes.subarray(at, nameStart),
-        bytes.subarray(nameStart, extraStart),
-        start,
-      ),
+      locate(bytes, bytes.subarray(at, nameStart), name, start, maxNameLength),
     );
 
     at = next;
@@ -304,6 +319,8 @@ export async function* contentOf({
   if (!deflated) {
     for (let at = 0; at < packed.length; at += CHUNK) {
       yield packed.subarray(at, at + CHUNK);
+
+      await nextTurn();
     }
 
     return;
@@ -368,7 +385,7 @@ export async function openArchive(
   bytes: Buffer,
   bounds: ImportWorkbookBounds,
 ): Promise<ZipArchive> {
-  const members = readDirectory(bytes, bounds.maxMembers);
+  const members = readDirectory(bytes, bounds);
   const byPath = new Map<string, ZipMember>();
 
   for (const member of members) {

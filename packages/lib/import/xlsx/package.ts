@@ -62,6 +62,15 @@ function damaged(): never {
   throw new WorkbookStopError("workbook_damaged");
 }
 
+function checkLengths(
+  { workbook }: WorkbookBounds,
+  ...names: readonly string[]
+): void {
+  if (names.some(({ length }) => length > workbook.maxNameLength)) {
+    throw new WorkbookStopError("xml_unsafe");
+  }
+}
+
 async function readTypes(
   archive: ZipArchive,
   bounds: WorkbookBounds,
@@ -81,6 +90,8 @@ async function readTypes(
       if (type === undefined || name === undefined) {
         damaged();
       }
+
+      checkLengths(bounds, type, name);
 
       const folded = foldPath(name.replace(/^\//u, ""));
 
@@ -111,10 +122,15 @@ async function readTypes(
 
   return {
     all: [...defaults.values(), ...overrides.values()],
-    typeOf: (path: string) =>
-      overrides.get(foldPath(path)) ??
-      defaults.get(foldPath(path).replace(/^.*\./su, "")) ??
-      "",
+    typeOf: (path: string) => {
+      const folded = foldPath(path);
+
+      return (
+        overrides.get(folded) ??
+        defaults.get(folded.slice(folded.lastIndexOf(".") + 1)) ??
+        ""
+      );
+    },
   };
 }
 
@@ -140,7 +156,7 @@ async function readRelations(
   bounds: WorkbookBounds,
   budget: Budget,
 ): Promise<ReadonlyMap<string, Relation>> {
-  const folder = source.replace(/[^/]*$/u, "");
+  const folder = source.slice(0, source.lastIndexOf("/") + 1);
 
   const member = archive.find(
     `${folder}_rels/${source.slice(folder.length)}.rels`,
@@ -174,6 +190,8 @@ async function readRelations(
                 ) {
                   damaged();
                 }
+
+                checkLengths(bounds, id, type, target);
 
                 budget.take(
                   ENTRY_BYTES + (id.length + type.length + target.length) * 2,
@@ -345,7 +363,7 @@ export async function openWorkbook(
   }
 
   const archive = await openArchive(bytes, bounds.workbook);
-  const budget = createBudget(bounds);
+  const budget = createBudget(bounds.workbook.maxHeldBytes, "tables_exceeded");
   const types = await readTypes(archive, bounds, budget);
 
   refuseOtherFormats(archive, types.all);

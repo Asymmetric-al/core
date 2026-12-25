@@ -181,6 +181,11 @@ describe("#2087 A8 what a cell means", () => {
       '<c r="A2" t="inlineStr"><is><t>a</t></is><v>2</v></c>',
     ],
     ["an inline string of another type", '<c r="A2"><is><t>a</t></is></c>'],
+    ["an element inside a value", '<c r="A2"><v>1<x>9</x>3</v></c>'],
+    [
+      "an element inside a text",
+      '<c r="A2" t="inlineStr"><is><t>a<x/>b</t></is></c>',
+    ],
     ["a cell of another row", '<c r="A3"><v>1</v></c>'],
     ["a cell twice", '<c r="A2"><v>1</v></c><c r="A2"><v>2</v></c>'],
     ["cells out of order", '<c r="B2"><v>1</v></c><c r="A2"><v>2</v></c>'],
@@ -239,6 +244,138 @@ describe("#2087 A7 formulas", () => {
     },
   );
 
+  const calculated = (column: number, value: string, saved = "value") => ({
+    kind: "formula",
+    column,
+    saved,
+    value,
+  });
+
+  it.each(["array", "dataTable"])(
+    "marks every cell in the area of one formula, t=%s",
+    async (type) => {
+      const bytes = workbook({
+        styles: STYLES,
+        sheets: [
+          {
+            rows: [
+              row(1, text("A1", "H")),
+              row(
+                2,
+                `<c r="B2"><f t="${type}" ref="B2:C4">X*2</f><v>1</v></c>`,
+                '<c r="C2"><v>2</v></c>',
+                '<c r="D2"><v>3</v></c>',
+              ),
+              row(
+                3,
+                '<c r="A3"><v>4</v></c>',
+                '<c r="B3" s="1"><v>45322</v></c>',
+                '<c r="C3" t="e"><v>#N/A</v></c>',
+              ),
+              row(4, '<c r="B4"/>', text("C4", "t")),
+              row(5, '<c r="B5"><v>5</v></c>'),
+            ].join(""),
+          },
+        ],
+      });
+
+      const reading = await read(bytes);
+
+      expect(reading).toMatchObject({
+        text: { formulaCells: 6 },
+        rows: [
+          {
+            cells: ["", "=X*2", "=", "3"],
+            marks: [calculated(2, "1"), calculated(3, "2")],
+          },
+          {
+            cells: ["4", "=", "="],
+            marks: [
+              calculated(2, "2024-01-31"),
+              calculated(3, "#N/A", "error"),
+            ],
+          },
+          {
+            cells: ["", "=", "="],
+            marks: [calculated(2, "", "missing"), calculated(3, "t")],
+          },
+          { cells: ["", "5"], marks: [] },
+        ],
+      });
+    },
+  );
+
+  it("marks the cells left of the formula that their area belongs to", async () => {
+    const [found] = await rowsOf(
+      oneCell(
+        '<c r="A2"><v>0</v></c><c r="B2"><v>1</v></c><c r="C2"/><c r="D2"><f t="array" ref="B2:D3">X</f><v>3</v></c>',
+      ),
+    );
+
+    expect(found?.cells).toEqual(["0", "=", "=", "=X"]);
+    expect(found?.marks).toEqual([
+      calculated(2, "1"),
+      calculated(3, "", "missing"),
+      calculated(4, "3"),
+    ]);
+  });
+
+  it("marks every cell that shares a formula", async () => {
+    const rows = await rowsOf(
+      workbook({
+        sheets: [
+          {
+            rows: `${row(1, text("A1", "H"))}<row><c><f t="shared" ref="A2:A3" si="0">B2*2</f><v>1</v></c></row><row><c><f t="shared" si="0"/><v>2</v></c></row>`,
+          },
+        ],
+      }),
+    );
+
+    expect(rows.map(({ cells, marks }) => [cells, marks])).toEqual([
+      [["=B2*2"], [calculated(1, "1")]],
+      [["="], [calculated(1, "2")]],
+    ]);
+  });
+
+  it.each([
+    ["starts above its formula", "A1:A3"],
+    ["does not hold its formula", "B2:B3"],
+    ["is no area", "x"],
+    ["is not stated", ""],
+  ])("refuses an area that %s", async (_name, area) => {
+    await expect(
+      codeOf(oneCell(`<c r="A2"><f t="array" ref="${area}">X</f><v>1</v></c>`)),
+    ).resolves.toBe("workbook_damaged");
+  });
+
+  it("marks the digits of a saved value that its format changes", async () => {
+    const found = await cellOf('<c r="A2" s="0"><f>A1</f><v>0.5</v></c>', {
+      styles: '<cellXfs><xf numFmtId="9"/></cellXfs>',
+    });
+
+    expect(found?.marks).toEqual([
+      calculated(1, "0.5"),
+      { kind: "digits", column: 1 },
+    ]);
+  });
+
+  it("refuses two areas of formulas that overlap", async () => {
+    const second = (area: string) =>
+      workbook({
+        sheets: [
+          {
+            rows:
+              row(1, text("A1", "H")) +
+              row(2, '<c r="A2"><f t="array" ref="A2:B4">X</f><v>1</v></c>') +
+              row(4, `<c r="C4"><f t="array" ref="${area}">X</f><v>1</v></c>`),
+          },
+        ],
+      });
+
+    await expect(codeOf(second("C4:D4"))).resolves.toBe("read");
+    await expect(codeOf(second("B4:C4"))).resolves.toBe("workbook_damaged");
+  });
+
   it("counts the formulas of the chosen sheet", async () => {
     const formulas = (count: number) =>
       row(1, text("A1", "Sum")) +
@@ -280,6 +417,67 @@ describe("#2087 A7 formulas", () => {
         styles: STYLES,
       }),
     ).resolves.toEqual(formula("value", "2024-01-31", "TODAY()"));
+  });
+});
+
+describe("#2087 digits that a person sees otherwise", () => {
+  const formatted = async (format: string, value: string) => {
+    const code = format
+      .replaceAll("&", "&amp;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("<", "&lt;");
+
+    const found = await cellOf(`<c r="A2" s="0"><v>${value}</v></c>`, {
+      styles: format.startsWith("id ")
+        ? `<cellXfs><xf numFmtId="${format.slice(3)}"/></cellXfs>`
+        : `<numFmts><numFmt numFmtId="200" formatCode="${code}"/></numFmts><cellXfs><xf numFmtId="200"/></cellXfs>`,
+    });
+
+    expect(found?.value).toBe(value);
+
+    return found?.marks;
+  };
+
+  it.each([
+    ["00000", "2134"],
+    ["00000", "-2134"],
+    ["00.00", "5"],
+    ["000-00-0000", "123456789"],
+    ["[<=9999999]###-####;(###) ###-####", "5551234"],
+    ['0"."00', "555"],
+    ["0\\-000", "1234"],
+    ["0%", "0.5"],
+    ["0.00%", "0.5"],
+    ["# ?/?", "0.5"],
+    ["id 9", "0.07"],
+    ["id 10", "0.5"],
+    ["id 12", "0.5"],
+    ["id 13", "0.5"],
+  ])("marks %s on %s", async (format, value) => {
+    await expect(formatted(format, value)).resolves.toEqual([
+      { kind: "digits", column: 1 },
+    ]);
+  });
+
+  it.each([
+    ["00000", "12345"],
+    ["0", "5"],
+    ["0.00", "5"],
+    ["#,##0.00", "1234.5"],
+    ['"$"#,##0.00', "1234.5"],
+    ["[$€-407] #,##0.00;[Red]-[$€-407] #,##0.00", "-1234.5"],
+    ["#\\ ##0.00", "1234.5"],
+    ['_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)', "1234.5"],
+    ['0" kg"', "5"],
+    ["0.00E+00", "12345"],
+    ["General;[Red]-General", "5"],
+    ["@", "5"],
+    ['0"100%"', "5"],
+    ["id 4", "5"],
+    ["id 44", "5"],
+    ["id 11", "5"],
+  ])("does not mark %s on %s", async (format, value) => {
+    await expect(formatted(format, value)).resolves.toEqual([]);
   });
 });
 
@@ -376,6 +574,48 @@ describe("#2087 rows and columns", () => {
     ]);
     await expect(
       codeOf(merged('<mergeCell ref="A2:B3"/><mergeCell ref="B3:C3"/>')),
+    ).resolves.toBe("workbook_damaged");
+  });
+
+  it("keeps merged areas beside and below each other apart", async () => {
+    const line = (at: number) =>
+      row(
+        at,
+        ...["A", "B", "C", "D"].map((name) => text(`${name}${at}`, name)),
+      );
+
+    const rows = await rowsOf(
+      workbook({
+        sheets: [
+          {
+            rows: [1, 2, 3, 4, 5].map((at) => line(at)).join(""),
+            after:
+              '<mergeCells><mergeCell ref="B4:D4"/><mergeCell ref="C2:D3"/><mergeCell ref="A2:A4"/></mergeCells>',
+          },
+        ],
+      }),
+    );
+
+    expect(rows.map(({ cells }) => cells)).toEqual([
+      ["A", "B", "C", ""],
+      ["", "B", "", ""],
+      ["", "B", "", ""],
+      ["A", "B", "C", "D"],
+    ]);
+  });
+
+  it("refuses a second table in one sheet", async () => {
+    await expect(
+      codeOf(
+        workbook({
+          sheets: [
+            {
+              rows: simpleRows,
+              after: `<sheetData>${row(3, text("A3", "second"))}</sheetData>`,
+            },
+          ],
+        }),
+      ),
     ).resolves.toBe("workbook_damaged");
   });
 

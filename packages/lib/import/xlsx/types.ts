@@ -19,6 +19,7 @@ export type ImportWorkbookErrorCode =
   | "row_exceeded"
   | "sheet_unknown"
   | "tables_exceeded"
+  | "text_exceeded"
   | "workbook_binary"
   | "workbook_damaged"
   | "workbook_macros"
@@ -70,6 +71,7 @@ export type ImportWorkbookMark =
       readonly value: string;
     }
   | { readonly kind: "error"; readonly column: number }
+  | { readonly kind: "digits"; readonly column: number }
   | {
       readonly kind: "date";
       readonly column: number;

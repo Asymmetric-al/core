@@ -105,6 +105,13 @@ try {
         maxRowBytes: 1_048_576,
         maxXmlDepth: 64,
         maxXmlAttributes: 256,
+        maxXmlPrefixes: 256,
+        maxNameLength: 1024,
+        maxFormatLength: 1024,
+        maxMergedAreas: 10_000,
+        maxFormulaAreas: 10_000,
+        maxFilledSlots: 20_000_000,
+        maxTextBytes: 1_000_000_000,
       },
     },
   )) {

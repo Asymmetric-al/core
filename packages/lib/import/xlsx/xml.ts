@@ -1,5 +1,8 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
+
 import { SaxesParser } from "saxes";
 
+import type { ImportWorkbookBounds } from "../text";
 import { blocksInParts } from "../text/blocks";
 import { createDecoder } from "../text/encoding";
 import type { ImportTextEncoding } from "../text/types";
@@ -25,13 +28,11 @@ interface XmlSchema {
   readonly root: Readonly<Record<string, XmlNode>>;
 }
 
-type Prefixes = ReadonlyMap<string, string>;
+type HiddenPrefixes = ReadonlyMap<string, string | undefined>;
 
 const NAMESPACE_ATTRIBUTE = /^xmlns(?::|$)/u;
 
 const STRICT = "http://purl.oclc.org/ooxml/";
-
-const NO_PREFIXES: Prefixes = new Map([["", ""]]);
 
 const FIVE_ENTITIES = {
   amp: "&",
@@ -43,18 +44,6 @@ const FIVE_ENTITIES = {
 
 Object.setPrototypeOf(FIVE_ENTITIES, null);
 
-function prefixesWith(outer: Prefixes, attributes: XmlAttributes): Prefixes {
-  const inner = new Map(outer);
-
-  for (const [name, namespace] of Object.entries(attributes)) {
-    if (NAMESPACE_ATTRIBUTE.test(name)) {
-      inner.set(name.slice(6), namespace);
-    }
-  }
-
-  return inner;
-}
-
 function namesEncoding(declared: string, encoding: ImportTextEncoding) {
   const name = declared.toLowerCase();
 
@@ -63,9 +52,54 @@ function namesEncoding(declared: string, encoding: ImportTextEncoding) {
   );
 }
 
-function createWalker(schema: XmlSchema, maxDepth: number) {
+function createPrefixes(maxPrefixes: number) {
+  const known = new Map([["", ""]]);
+  const scopes: (HiddenPrefixes | null)[] = [];
+
+  return {
+    known,
+    open(attributes: XmlAttributes | null) {
+      if (attributes === null) {
+        scopes.push(null);
+
+        return;
+      }
+
+      const hidden = new Map<string, string | undefined>();
+
+      for (const [name, namespace] of Object.entries(attributes)) {
+        if (NAMESPACE_ATTRIBUTE.test(name)) {
+          const prefix = name.slice(6);
+
+          hidden.set(prefix, known.get(prefix));
+          known.set(prefix, namespace);
+        }
+      }
+
+      if (known.size > maxPrefixes) {
+        throw new WorkbookStopError("xml_unsafe");
+      }
+
+      scopes.push(hidden);
+    },
+    close() {
+      for (const [prefix, namespace] of scopes.pop() ?? []) {
+        if (namespace === undefined) {
+          known.delete(prefix);
+        } else {
+          known.set(prefix, namespace);
+        }
+      }
+    },
+  };
+}
+
+function createWalker(
+  schema: XmlSchema,
+  { maxXmlDepth, maxXmlPrefixes }: ImportWorkbookBounds,
+) {
   const nodes: (XmlNode | undefined)[] = [];
-  const scopes: Prefixes[] = [];
+  const prefixes = createPrefixes(maxXmlPrefixes);
 
   const childOf = (uri: string, local: string): XmlNode | undefined => {
     const siblings = nodes.length === 0 ? schema.root : nodes.at(-1)?.children;
@@ -80,15 +114,18 @@ function createWalker(schema: XmlSchema, maxDepth: number) {
   return {
     current: () => nodes.at(-1),
     open(name: string, attributes: XmlAttributes, declares: boolean) {
-      if (nodes.length === maxDepth) {
+      if (nodes.length === maxXmlDepth) {
         throw new WorkbookStopError("xml_unsafe");
       }
 
-      const outer = scopes.at(-1) ?? NO_PREFIXES;
-      const prefixes = declares ? prefixesWith(outer, attributes) : outer;
+      if (nodes.at(-1)?.text !== undefined) {
+        throw new WorkbookStopError("workbook_damaged");
+      }
+
+      prefixes.open(declares ? attributes : null);
 
       const colon = name.indexOf(":");
-      const uri = prefixes.get(colon === -1 ? "" : name.slice(0, colon));
+      const uri = prefixes.known.get(colon === -1 ? "" : name.slice(0, colon));
 
       if (uri === undefined) {
         throw new WorkbookStopError("workbook_damaged");
@@ -103,12 +140,11 @@ function createWalker(schema: XmlSchema, maxDepth: number) {
       }
 
       nodes.push(node);
-      scopes.push(prefixes);
 
       node?.open?.(
         attributes,
         (namespace, local) =>
-          [...prefixes].flatMap(([prefix, known]) => {
+          [...prefixes.known].flatMap(([prefix, known]) => {
             const value = attributes[`${prefix}:${local}`];
 
             return prefix === "" || known !== namespace || value === undefined
@@ -119,7 +155,7 @@ function createWalker(schema: XmlSchema, maxDepth: number) {
     },
     close() {
       nodes.pop()?.close?.();
-      scopes.pop();
+      prefixes.close();
     },
   };
 }
@@ -132,7 +168,7 @@ function createParser(schema: XmlSchema, bounds: WorkbookBounds) {
     defaultXMLVersion: "1.0",
   });
 
-  const walker = createWalker(schema, bounds.workbook.maxXmlDepth);
+  const walker = createWalker(schema, bounds.workbook);
   const longest = longestRawText(bounds);
   let encoding: ImportTextEncoding = "utf-8";
   let attributes = 0;
@@ -226,6 +262,8 @@ export async function* parseXml(
     }
 
     parser.write(decoded.content, decoded.encoding, block.last);
+
+    await nextTurn();
 
     yield block.bytes.length;
   }

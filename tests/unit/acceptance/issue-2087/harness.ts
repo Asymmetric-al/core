@@ -46,6 +46,13 @@ export const workbookBounds: ImportWorkbookBounds = {
   maxRowBytes: MEBIBYTE,
   maxXmlDepth: 32,
   maxXmlAttributes: 64,
+  maxXmlPrefixes: 64,
+  maxNameLength: 1024,
+  maxFormatLength: 1024,
+  maxMergedAreas: 10_000,
+  maxFormulaAreas: 10_000,
+  maxFilledSlots: 500_000,
+  maxTextBytes: 128 * MEBIBYTE,
 };
 
 export function profileWith(

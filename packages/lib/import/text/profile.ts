@@ -9,6 +9,13 @@ function resolveWorkbook({
   maxRowBytes,
   maxXmlDepth,
   maxXmlAttributes,
+  maxXmlPrefixes,
+  maxNameLength,
+  maxFormatLength,
+  maxMergedAreas,
+  maxFormulaAreas,
+  maxFilledSlots,
+  maxTextBytes,
 }: ImportWorkbookBounds): ImportWorkbookBounds {
   const limits = {
     maxFileBytes,
@@ -19,6 +26,13 @@ function resolveWorkbook({
     maxRowBytes,
     maxXmlDepth,
     maxXmlAttributes,
+    maxXmlPrefixes,
+    maxNameLength,
+    maxFormatLength,
+    maxMergedAreas,
+    maxFormulaAreas,
+    maxFilledSlots,
+    maxTextBytes,
   };
 
   for (const limit of Object.values(limits)) {

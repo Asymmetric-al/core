@@ -5,6 +5,7 @@ import type {
 } from "../text";
 import { resolveProfile } from "../text/profile";
 import { WorkbookStopError } from "./stop";
+import type { ImportWorkbookErrorCode } from "./types";
 
 export interface WorkbookBounds extends ImportTextBounds {
   readonly workbook: ImportWorkbookBounds;
@@ -16,7 +17,14 @@ export interface WorkbookProfile {
 }
 
 export interface Budget {
-  readonly take: (bytes: number) => void;
+  readonly take: (amount: number) => void;
+}
+
+export interface SheetBudgets {
+  readonly slots: Budget;
+  readonly filledSlots: Budget;
+  readonly text: Budget;
+  readonly formulaAreas: Budget;
 }
 
 export function resolveWorkbookProfile(
@@ -32,16 +40,29 @@ export function resolveWorkbookProfile(
   return { target, bounds: { ...target.bounds, workbook } };
 }
 
-export function createBudget({ workbook }: WorkbookBounds): Budget {
-  let left = workbook.maxHeldBytes;
+export function createBudget(
+  limit: number,
+  code: ImportWorkbookErrorCode,
+): Budget {
+  let left = limit;
 
   return {
-    take(bytes) {
-      left -= bytes;
+    take(amount) {
+      left -= amount;
 
       if (left < 0) {
-        throw new WorkbookStopError("tables_exceeded");
+        throw new WorkbookStopError(code);
       }
     },
   };
 }
+
+export const createSheetBudgets = ({
+  maxSlots,
+  workbook,
+}: WorkbookBounds): SheetBudgets => ({
+  slots: createBudget(maxSlots, "slots_exceeded"),
+  filledSlots: createBudget(workbook.maxFilledSlots, "slots_exceeded"),
+  text: createBudget(workbook.maxTextBytes, "text_exceeded"),
+  formulaAreas: createBudget(workbook.maxFormulaAreas, "tables_exceeded"),
+});
