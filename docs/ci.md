@@ -703,9 +703,8 @@ bun run openspec:validate
   workspace typechecks and `typecheck:programs` qualify. A Next workspace
   also runs `next typegen` first. The gate rejects `noCheck`.
   The unit matrix compiles the root programs and verifies one checked root
-  per active central test. The native Codex setup tests
-  (`tests/unit/scripts/factory-*.test.ts`) have typed lint only.
-  Capability-registry negative fixtures assert expected diagnostics.
+  per active central test. Capability-registry negative fixtures assert
+  expected diagnostics.
   For scopes outside the ordinary compiler gate, CI checks the exact paths
   so an addition, removal or rename needs review even at the same count.
   After an intentional change run `node scripts/verify/typescript-programs.mts --write`
@@ -1292,20 +1291,44 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   never unprotected):
   1. Put the push triggers for `develop` back first. Without the queue nothing
      else tests the commit that lands. Revert commit `e95d838060` (AL-3537)
-     through the queue, and delete the two files Git reports as conflicts,
-     `develop-landed.yml` and its test. That returns `develop` to the push
-     triggers of `ci.yml`, `local-supabase.yml` and `api-contract.yml`. Do not
-     revert the whole pull request: #3557 landed inside #3572, and that merge
-     also holds the alert for failed runs on `develop`. Do not continue until
-     the push of the revert to `develop` has started all three workflows.
+     through the queue. Git reports conflicts. Delete `develop-landed.yml` and
+     its test. In `local-supabase.yml` only the comment at the top conflicts:
+     keep today's text and correct what it says about the push to `develop`.
+     If another file conflicts by then, keep today's text and put back only
+     the push to `develop`. The revert returns `develop` to the push triggers
+     of `ci.yml`, `local-supabase.yml` and `api-contract.yml`. Do not revert
+     the whole pull request: #3557 landed inside #3572, and that merge also
+     holds the alert for failed runs on `develop`. Do not continue until the
+     push of the revert to `develop` has started all three workflows.
   2. Put the long tests back on pull requests. They run only in the queue, so
-     without it a pull request would merge on skipped checks. Revert the change
-     that moved them (AL-3450, pull request #3529) through the queue, then open
-     or update one pull request into `develop` and confirm that all eight
-     required checks ran and none was skipped. Do not continue until they did.
+     without it a pull request would merge on skipped checks. The change that
+     moved them (AL-3450, pull request #3529) no longer reverts cleanly, so
+     write a new one and land it through the queue:
+     - Every [long test](#where-the-long-tests-run) except `smoke`, which
+       follows `migrate`, has a group in its job-level `if:` that keeps it off
+       most pull requests:
+       `github.event_name != 'pull_request' || github.base_ref == 'production'`.
+       In most of these jobs the group goes on with
+       `|| github.event.pull_request.head.repo.full_name != github.repository`.
+       Remove the whole group, including that last part, in `ci.yml`,
+       `ci-integration.yml`, `local-supabase.yml` and `api-contract.yml`. Keep
+       the other conditions (`always()`, the `merge_group` one and the group
+       that compares the repository with `==`), and delete an `if:` that has
+       none left.
+     - Make `deferTestsToQueue` in `scripts/verify/ci-build-policy.mjs` return
+       `false`, so that `ci-gate` stops accepting skipped tests.
+     - Update the tests and documents that state the rule.
+       `git diff --name-only 4aac3ab883^1 4aac3ab883` lists the tests and some
+       of the documents. `git grep -il 'merge queue' -- '*.md'` finds the rest.
+       Leave dated records as they are.
+
+     Then open or update one pull request into `develop` and confirm that all
+     eight required checks ran and none was skipped. Do not continue until they
+     did.
+
   3. In the classic `develop` rule, tick **Require branches to be up to date
-     before merging**. Every pull request that ran before the revert must now
-     update, which runs its long tests.
+     before merging**. Every pull request that ran before step 2 landed must
+     now update, which runs its long tests.
   4. Empty the queue: remove each entry, or let it drain. GitHub's
      documentation does not say what happens to entries when the rule goes away.
   5. Disable the `develop merge queue` ruleset. The first readback above no
