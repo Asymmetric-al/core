@@ -377,45 +377,62 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("checks only the pages that could show the image: forty more live pages add no check", async () => {
-      const cases = [
-        ["page", images.page, { admitted: 1, checks: 1 }],
-        ["photo", images.photo, { admitted: 1, checks: 1 }],
-        ["update", images.update, { admitted: 1, checks: 1 }],
-        ["withdrawn", images.withdrawnPage, { admitted: 0, checks: 0 }],
-        ["unused", images.unused, { admitted: 0, checks: 0 }],
-        ["foreign", images.foreign, { admitted: 0, checks: 0 }],
-        ["unknown", images.unknown, { admitted: 0, checks: 0 }],
-      ] as const;
+    it.each([
+      ["the plan PostgreSQL picks", []],
+      [
+        "a plan that scans every release",
+        ["enable_indexscan", "enable_bitmapscan", "jit"],
+      ],
+      [
+        "a plan that scans and hashes every release",
+        ["enable_indexscan", "enable_bitmapscan", "enable_nestloop", "jit"],
+      ],
+    ])(
+      "checks only the pages that could show the image, with %s: forty more live pages add no check",
+      async (_label, disabled) => {
+        const cases = [
+          ["page", images.page, { admitted: 1, checks: 1 }],
+          ["photo", images.photo, { admitted: 1, checks: 1 }],
+          ["update", images.update, { admitted: 1, checks: 1 }],
+          ["withdrawn", images.withdrawnPage, { admitted: 0, checks: 0 }],
+          ["unused", images.unused, { admitted: 0, checks: 0 }],
+          ["foreign", images.foreign, { admitted: 0, checks: 0 }],
+          ["unknown", images.unknown, { admitted: 0, checks: 0 }],
+        ] as const;
 
-      const expected = cases.map(([name, , cost]) => ({ name, ...cost }));
+        const expected = cases.map(([name, , cost]) => ({ name, ...cost }));
 
-      const measured = async () => {
-        const costs = [];
+        const measured = async () => {
+          const costs = [];
 
-        for (const [name, asset] of cases) {
-          costs.push({ name, ...(await servabilityChecks(asset)) });
-        }
+          for (const [name, asset] of cases) {
+            costs.push({ name, ...(await servabilityChecks(asset)) });
+          }
 
-        return costs;
-      };
+          return costs;
+        };
 
-      await within(async () => {
-        await expect(measured()).resolves.toEqual(expected);
+        await within(async () => {
+          for (const setting of disabled) {
+            await db.query(`set local ${setting} = off`);
+          }
 
-        for (let index = 0; index < 40; index += 1) {
-          await insertRelease(db, id, {
-            tenant: id.TA,
-            site: id.sites.a,
-            path: `/more-${index}`,
-            kind: "page",
-            workers: [id.workers.ok],
-          });
-        }
+          await expect(measured()).resolves.toEqual(expected);
 
-        await expect(measured()).resolves.toEqual(expected);
-      });
-    });
+          for (let index = 0; index < 40; index += 1) {
+            await insertRelease(db, id, {
+              tenant: id.TA,
+              site: id.sites.a,
+              path: `/more-${index}`,
+              kind: "page",
+              workers: [id.workers.ok],
+            });
+          }
+
+          await expect(measured()).resolves.toEqual(expected);
+        });
+      },
+    );
 
     it.each([
       ["profile photo", images.photo],

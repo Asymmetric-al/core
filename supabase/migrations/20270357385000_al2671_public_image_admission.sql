@@ -10,6 +10,8 @@
 --    checks each of those pages, stopping at the first that is served. The
 --    three cases, the rule of each and the servability check are those of
 --    20270111010000. Admission is still live on every request.
+--    The check takes the organization from the page, not from the release, so
+--    that no plan can run it on a release that is not one of those pages.
 --
 -- Before, one image read 970 buffers on a Site with 24 live pages and 72,000
 -- with 2,000. Now it reads about 150 on either. An image that very many pages
@@ -136,7 +138,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
                     CASE WHEN page.path = '/' THEN 'home' ELSE pg_catalog.substr(page.path, 2) END
                   ) = (page.path COLLATE "C")
               AND private.site_release_servable(
-                    r.tenant_id,
+                    page.tenant_id,
                     r.referenced_worker_ids || r.ministry_assignment_id,
                     r.referenced_fund_ids || r.fund_id,
                     r.reach
