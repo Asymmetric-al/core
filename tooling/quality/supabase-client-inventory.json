@@ -8498,7 +8498,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/a4b-task-follower-naming.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1212,
+    "line": 1260,
     "column": 36,
     "kind": "call",
     "name": "createRequestSessionClient",
