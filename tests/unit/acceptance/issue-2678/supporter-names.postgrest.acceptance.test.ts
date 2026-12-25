@@ -484,7 +484,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(column.status).toBe(403);
         await expect(column.json()).resolves.toMatchObject({
           code: "42501",
-          message: "permission denied for function donor_is_restricted_party",
+          message: "permission denied for table donors",
         });
 
         const rpc = await api("rest/v1/rpc/donor_is_restricted_party", {
