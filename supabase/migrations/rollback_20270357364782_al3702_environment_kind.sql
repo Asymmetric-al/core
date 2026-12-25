@@ -1,4 +1,4 @@
--- Rollback for 20270357364759_al3702_environment_kind.sql: imports and accounting
+-- Rollback for 20270357364782_al3702_environment_kind.sql: imports and accounting
 -- ask private.accounting_environment_marker() again, as before. No row is read or
 -- written.
 
