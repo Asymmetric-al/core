@@ -640,6 +640,24 @@ describe("tests and examples", () => {
     expect(text).toContain("tests/helpers/mail.ts");
   });
 
+  it.each(["docs", ".agents", ".claude", ".cursor"])(
+    "fails when production code imports a mail helper from %s",
+    (folder) => {
+      const text = problems(
+        {
+          [`${folder}/examples/mail.ts`]: helper["tests/helpers/mail.ts"],
+          "packages/api/src/a.ts": `import { post } from "../../../${folder}/examples/mail"; export const x = post;`,
+        },
+        ROWS,
+        NONPRODUCTION_CLASSES,
+      );
+
+      expect(text).toContain(
+        `packages/api/src/a.ts is production code and imports \`post\` from ${folder}/examples/mail.ts`,
+      );
+    },
+  );
+
   it("needs an owner, a review date, a trigger, and one of expiry or reason", () => {
     const [entry] = CLASSES;
 

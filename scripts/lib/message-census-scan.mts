@@ -60,8 +60,8 @@ const CODE_OR_BARE = /(?:\.[cm]?[jt]sx?|\/[^/.]+|\.(?:test|spec))$/;
 const DECLARATIONS = /\.d\.[cm]?ts$/;
 const ROUTE = /(?:^|\/)app\/(?:.*\/)?route\.[cm]?[jt]sx?$/;
 
-const TEST_WORD =
-  /\b(?:from|import|require)\s*\(?\s*["'\u0060][^"'\u0060\n]*(?:\btests?\/|__tests__|\.test\b|\.spec\b)[^"'\u0060\n]*["'\u0060]/;
+const NONPRODUCTION_WORD =
+  /\b(?:from|import|require)\s*\(?\s*["'\u0060][^"'\u0060\n]*(?:\b(?:tests?|docs)\/|\.(?:agents|claude|cursor)\/|__tests__|\.test\b|\.spec\b)[^"'\u0060\n]*["'\u0060]/;
 
 const EXTENSIONS = [
   "",
@@ -505,7 +505,7 @@ function scanTestImports(
   return files.flatMap((file) => {
     const text = tree.read(file);
 
-    if (!TEST_WORD.test(text)) {
+    if (!NONPRODUCTION_WORD.test(text)) {
       return [];
     }
 
