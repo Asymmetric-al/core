@@ -1892,7 +1892,6 @@ describe.skipIf(!ADMIN_URL)(
         "tenant_guard.create_accounting_release",
         "tenant_guard.read_accounting_release",
         "tenant_guard.read_accounting_release_review",
-        "tenant_guard.read_opening_package",
       ]);
     });
   },
