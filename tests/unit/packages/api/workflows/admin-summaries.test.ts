@@ -104,6 +104,7 @@ describe("workflow summary notification overrides", () => {
           workflow_notification_policies: [],
           support_inbound_routing_reviews: [],
           support_audit_log: [],
+          support_messages: [],
           email_inbound_messages: [
             {
               tenant_id: "tenant-1",
@@ -163,7 +164,12 @@ describe("workflow summary notification overrides", () => {
       tenant_id: string,
       inbound_email_id: string,
       status: string,
-    ) => ({ tenant_id, inbound_email_id, status });
+    ) => ({
+      tenant_id,
+      inbound_email_id,
+      status,
+      created_at: "2026-12-01T00:00:00.000Z",
+    });
 
     const client = createFakeSupabaseClient(
       summaryReadFetch(
@@ -176,6 +182,7 @@ describe("workflow summary notification overrides", () => {
             review("tenant-2", released, "pending"),
           ],
           support_audit_log: [],
+          support_messages: [],
           email_inbound_messages: [delivered, held, released].map((id) => ({
             tenant_id: "tenant-1",
             id,
@@ -214,7 +221,12 @@ describe("workflow summary notification overrides", () => {
     ]);
   });
 
-  it.each(["email_inbound_messages", "support_inbound_routing_reviews"])(
+  it.each([
+    "email_inbound_messages",
+    "support_inbound_routing_reviews",
+    "support_audit_log",
+    "support_messages",
+  ])(
     "rejects a failed %s read instead of showing the email as processing",
     async (table) => {
       const client = createFakeSupabaseClient(async (input) => {
@@ -301,6 +313,7 @@ describe("workflow summary notification overrides", () => {
               support_message_id: null,
             },
           ],
+          support_messages: [],
           support_audit_log: [
             ...Array.from({ length: 1000 }, (_, i) =>
               audit(`old-${i}`, {
@@ -320,6 +333,7 @@ describe("workflow summary notification overrides", () => {
               metadata: { inboundEmailId: otherId, dispatchRequestId: "moved" },
             }),
             audit("stopped"),
+            audit("reviewed"),
           ],
         },
         undefined,
@@ -329,7 +343,7 @@ describe("workflow summary notification overrides", () => {
               ...email,
               dispatch_request_id: "first",
               state: "completed",
-              created_at: "2026-12-02T00:00:00.000001Z",
+              created_at: "2026-12-02T00:00:00.001Z",
             },
             { ...email, dispatch_request_id: "second" },
             { ...email, dispatch_request_id: "latest", state: "completed" },
@@ -339,6 +353,11 @@ describe("workflow summary notification overrides", () => {
             { ...email, dispatch_request_id: "stale" },
             { ...email, dispatch_request_id: "moved" },
             { ...email, dispatch_request_id: "stopped", state: "dead_letter" },
+            {
+              ...email,
+              dispatch_request_id: "reviewed",
+              state: "action_required",
+            },
           ]),
       ),
     );
@@ -361,8 +380,150 @@ describe("workflow summary notification overrides", () => {
       ["stale", "processing", null],
       ["moved", "processing", null],
       ["stopped", "dead_letter", null],
+      ["reviewed", "failed", "inbound_routing_failed"],
     ]);
   });
+
+  const at = (hour: number) => `2026-12-02T0${hour}:00:00.000Z`;
+
+  it.each([
+    {
+      result: "a later run delivered the email",
+      runs: [["later", 2, "completed"]],
+      state: "completed",
+      settled: 3,
+      shown: ["failed", "completed"],
+    },
+    {
+      result: "a later run delivered the email before this run left progress",
+      runs: [["later", 2, "completed"]],
+      state: "processing",
+      settled: 3,
+      shown: ["failed", "completed"],
+    },
+    {
+      result:
+        "a later run delivered the email and an attachment retry followed",
+      runs: [
+        ["retry", 4, "processing"],
+        ["later", 2, "completed"],
+      ],
+      state: "completed",
+      settled: 3,
+      shown: ["failed", "processing", "completed"],
+    },
+    {
+      result: "a later run delivered the email and then failed on attachments",
+      runs: [["later", 2, "failed"]],
+      state: "completed",
+      settled: 3,
+      shown: ["failed", "failed"],
+    },
+    {
+      result: "a later run was held for review",
+      runs: [["later", 2, "action_required"]],
+      state: "action_required",
+      settled: 3,
+      shown: ["failed", "action_required"],
+    },
+    {
+      result: "its own replay delivered the email before an attachment retry",
+      runs: [["retry", 3, "completed"]],
+      state: "completed",
+      settled: 2,
+      shown: ["completed", "completed"],
+    },
+    {
+      result: "its own replay was held for review before an attachment retry",
+      runs: [["retry", 3, "action_required"]],
+      state: "action_required",
+      settled: 2,
+      shown: ["action_required", "action_required"],
+    },
+  ] as const)(
+    "judges a run whose routing failed by who settled the email: $result",
+    async ({ runs, state, settled, shown }) => {
+      const inboundId = "11111111-1111-4111-8111-111111111111";
+      const otherId = "22222222-2222-4222-8222-222222222222";
+      const held = runs[0][2] === "action_required";
+
+      const run = (id: string, hour: number, runState: string) => ({
+        ...rows[0],
+        product_area: "email",
+        workflow_name: "email/inbound-email.process.requested",
+        subject_type: "email_inbound_message",
+        subject_id: inboundId,
+        dispatch_request_id: id,
+        state: runState,
+        last_error_code: null,
+        created_at: at(hour),
+      });
+
+      const client = createFakeSupabaseClient(
+        summaryReadFetch(
+          {
+            workflow_notification_policies: [],
+            support_audit_log: [],
+            email_inbound_messages: [
+              {
+                tenant_id: "tenant-1",
+                id: inboundId,
+                routing_failure_dispatch_id: "first",
+                support_message_id: held ? null : "message-1",
+              },
+            ],
+            support_inbound_routing_reviews: held
+              ? [
+                  {
+                    tenant_id: "tenant-1",
+                    inbound_email_id: inboundId,
+                    status: "pending",
+                    created_at: at(settled),
+                  },
+                ]
+              : [],
+            support_messages: [
+              {
+                tenant_id: "tenant-1",
+                id: "message-1",
+                inbound_email_id: inboundId,
+                created_at: at(settled),
+                posted_at: at(0),
+              },
+              {
+                tenant_id: "tenant-2",
+                id: "message-1",
+                inbound_email_id: inboundId,
+                created_at: at(9),
+                posted_at: at(9),
+              },
+            ],
+          },
+          undefined,
+          async () =>
+            Response.json([
+              ...runs.map(([id, hour, runState]) => run(id, hour, runState)),
+              { ...run("other", 1, "processing"), subject_id: otherId },
+              run("first", 1, state),
+            ]),
+        ),
+      );
+
+      const response = await summaries(client);
+      const body = workflowSummariesAnswerSchema.parse(await response.json());
+
+      const states = new Map(
+        body.summaries.map((row) => [row.dispatchRequestId, row]),
+      );
+
+      expect(
+        ["first", ...runs.map(([id]) => id)].map((id) => states.get(id)?.state),
+      ).toEqual(shown);
+      expect(states.get("first")?.lastErrorCode).toBe(
+        shown[0] === "failed" ? "inbound_routing_failed" : null,
+      );
+    },
+  );
 
   it("rejects failed policy reads without disclosing database details (D-18: AL-2677 WP4b Wave 3: summaries are read on the caller's session)", async () => {
     const reads: URL[] = [];

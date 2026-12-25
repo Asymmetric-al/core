@@ -211,6 +211,8 @@ export class WorkflowLedgerTable {
   readonly inbox: InboxMessage[] = [];
   readonly endedRetries: Fields[] = [];
   retryEndFails = false;
+  retryScanFault: "emails" | "dispatches" | null = null;
+  private retryLookupFails = false;
   readonly deferredInboxes: DeferredInbox[] = [];
   readonly inboxOutcomes: { settingsId: string; outcome: string }[] = [];
   inboxFault: InboxFault | null = null;
@@ -232,6 +234,12 @@ export class WorkflowLedgerTable {
 
       if (deadLetterPatch) {
         this.beforeDeadLetter?.(deadLetterPatch, exactCount);
+      }
+
+      if (op === "read" && this.retryLookupFails) {
+        this.retryLookupFails = false;
+
+        return { data: null, error: { message: "scripted retry failure" } };
       }
 
       if (op === this.fault) {
@@ -770,11 +778,32 @@ export class WorkflowLedgerTable {
       ? { data: null, error: { message: "scripted inbox failure" } }
       : null;
   }
+  private retryScan() {
+    if (this.retryScanFault === "emails") {
+      return { data: null, error: { message: "scripted retry failure" } };
+    }
+
+    this.retryLookupFails = this.retryScanFault === "dispatches";
+
+    return {
+      data: this.retryLookupFails
+        ? [
+            {
+              id: "99999999-9999-4999-8999-999999999999",
+              tenant_id: "99999999-9999-4999-8999-999999999999",
+              resend_email_id: "provider-1",
+              attachment_retrieval_attempts: 1,
+            },
+          ]
+        : [],
+      error: null,
+    };
+  }
   private inboxTable() {
     return auxQuery(
       (count, eqFilters) => {
         if (eqFilters.get("attachment_retrieval_status") === "retrying") {
-          return { data: [], error: null };
+          return this.retryScan();
         }
 
         return (

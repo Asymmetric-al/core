@@ -443,6 +443,25 @@ describe("ledger-backed dispatch recovery", () => {
       );
     });
 
+    it.each(["emails", "dispatches"] as const)(
+      "reports a failed read of the waiting %s and still ends every exhausted dispatch",
+      async (fault) => {
+        const { table, retry, others, options } = exhaustedBatch();
+        table.retryScanFault = fault;
+
+        await expect(
+          runDispatchRecoveryScan({ client: table.client() }, options),
+        ).rejects.toMatchObject({
+          failures: [{ operation: "scan-attachment-retries" }],
+          summary: { failed: 1, deadLettered: 4 },
+        });
+        expect(table.endedRetries).toHaveLength(1);
+        expect([retry, ...others].map((row) => row.status)).toEqual(
+          Array.from({ length: 4 }, () => "dead_letter"),
+        );
+      },
+    );
+
     it("keeps the dispatch for the next scan when its email can't be updated, and still ends the others", async () => {
       const { table, retry, others, options } = exhaustedBatch();
       table.retryEndFails = true;

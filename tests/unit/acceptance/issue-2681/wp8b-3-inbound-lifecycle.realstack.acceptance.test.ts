@@ -1209,6 +1209,122 @@ describe.skipIf(!ADMIN_URL)(
       }),
     );
 
+    const staffSummaries = async (emailId: string) => {
+      const staff = await caller(db, active, "admin");
+
+      const session = sessionClient(replay.url, await humanContext(db, staff));
+
+      const states = async () => {
+        const request = new NextRequest(
+          "https://admin.example.test/api/workflows/summaries",
+        );
+
+        const auth: OperationContext["auth"] = {
+          tenantId: active,
+          userId: staff.user,
+          profileId: staff.user,
+          email: null,
+          isAuthenticated: true,
+          role: "admin",
+          memberships: membershipsForRole("admin", active),
+        };
+
+        const response = await readWorkflowSummaries({
+          sessionClient: summaryClient(session),
+          auth,
+          request,
+          requestId: "req-routing-summary",
+          audit: createAuditLogger(auth, request),
+          isPlatformOperator: async () => false,
+        });
+
+        expect(response.status).toBe(200);
+
+        return Object.fromEntries(
+          workflowSummariesAnswerSchema
+            .parse(await response.json())
+            .summaries.filter((row) => row.subjectId === emailId)
+            .map((row) => [
+              row.dispatchRequestId,
+              [row.state, row.lastErrorCode],
+            ]),
+        );
+      };
+
+      return { staff, session, states };
+    };
+
+    it(
+      "keeps an exhausted routing dispatch failed in staff summaries when a saved route delivers the email",
+      tracked(async () => {
+        const { mail, router } = await routable(active);
+        await webhook(mail);
+        const original = requiredFixture(sent()[0]);
+        const first = requiredFixture(original.dispatchRequestId);
+        const { staff, session, states } = await staffSummaries(mail.id);
+        await db.query(
+          "INSERT INTO public.support_agents(tenant_id,id,user_id,name,email) VALUES($1,$2,$3,'Agent',$4)",
+          [
+            active,
+            `agent-${staff.user}`,
+            staff.user,
+            `${staff.user}@example.org`,
+          ],
+        );
+
+        try {
+          await failRouting(original);
+          await recordInboundProcessingFailure(
+            dispatchClient(client),
+            {
+              tenantId: active,
+              inboundEmailRowId: mail.id,
+              dispatchRequestId: first,
+            },
+            "inbound_routing_failed",
+          );
+
+          const saved = await session.rpc(
+            "support_save_inbound_route_and_resume",
+            {
+              p_tenant_id: active,
+              p_inbound_email_id: mail.id,
+              p_inbox_id: `inbox-${active}`,
+              p_scope: "recipient",
+              p_match_value: mail.recipient,
+            },
+          );
+
+          expect(saved.error).toBeNull();
+          await scan();
+          const resumed = requiredFixture(sent()[1]);
+          const second = requiredFixture(resumed.dispatchRequestId);
+          expect(second).not.toBe(first);
+          wire.route.mockImplementationOnce(router.routeInboundToSupportHub);
+          expect((await work(resumed)).result).toMatchObject({
+            routing: { status: "routed" },
+          });
+
+          const marker = await db.query(
+            "SELECT routing_failure_dispatch_id AS id FROM public.email_inbound_messages WHERE id = $1",
+            [mail.id],
+          );
+
+          expect(marker.rows).toEqual([{ id: first }]);
+          await expect(states()).resolves.toEqual({
+            [first]: ["failed", "inbound_routing_failed"],
+            [second]: ["completed", null],
+          });
+        } finally {
+          await clearSupport(active);
+          await db.query(
+            "DELETE FROM public.support_inbound_routes WHERE tenant_id = $1",
+            [active],
+          );
+        }
+      }),
+    );
+
     it(
       "keeps every exhausted routing dispatch failed in staff summaries after a retry replaces the marker",
       tracked(async () => {
@@ -1224,12 +1340,7 @@ describe.skipIf(!ADMIN_URL)(
             "inbound_routing_failed",
           );
 
-        const staff = await caller(db, active, "admin");
-
-        const session = sessionClient(
-          replay.url,
-          await humanContext(db, staff),
-        );
+        const { session, states } = await staffSummaries(mail.id);
 
         const retry = (failed: string) =>
           session.rpc("support_retry_inbound_routing", {
@@ -1237,43 +1348,6 @@ describe.skipIf(!ADMIN_URL)(
             p_inbound_email_id: mail.id,
             p_expected_dispatch_id: failed,
           });
-
-        const states = async () => {
-          const request = new NextRequest(
-            "https://admin.example.test/api/workflows/summaries",
-          );
-
-          const auth: OperationContext["auth"] = {
-            tenantId: active,
-            userId: staff.user,
-            profileId: staff.user,
-            email: null,
-            isAuthenticated: true,
-            role: "admin",
-            memberships: membershipsForRole("admin", active),
-          };
-
-          const response = await readWorkflowSummaries({
-            sessionClient: summaryClient(session),
-            auth,
-            request,
-            requestId: "req-routing-summary",
-            audit: createAuditLogger(auth, request),
-            isPlatformOperator: async () => false,
-          });
-
-          expect(response.status).toBe(200);
-
-          return Object.fromEntries(
-            workflowSummariesAnswerSchema
-              .parse(await response.json())
-              .summaries.filter((row) => row.subjectId === mail.id)
-              .map((row) => [
-                row.dispatchRequestId,
-                [row.state, row.lastErrorCode],
-              ]),
-          );
-        };
 
         try {
           await failRouting(original);

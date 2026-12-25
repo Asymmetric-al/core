@@ -48,18 +48,49 @@ const MESSAGE_STATES = new Set<WorkflowSummaryState>([
   "action_required",
 ]);
 
-export function canProjectInboundRouting(summary: WorkflowRunSummary) {
+function isInboundEmailRun(summary: WorkflowRunSummary) {
   return (
-    (UNFINISHED_STATES.has(summary.state) ||
-      MESSAGE_STATES.has(summary.state)) &&
     summary.workflowName === EMAIL_INBOUND_PROCESS_EVENT &&
     summary.subjectType === "email_inbound_message"
   );
 }
 
+export function canProjectInboundRouting(summary: WorkflowRunSummary) {
+  return (
+    (UNFINISHED_STATES.has(summary.state) ||
+      MESSAGE_STATES.has(summary.state)) &&
+    isInboundEmailRun(summary)
+  );
+}
+
+function settledByLaterRun(
+  summary: WorkflowRunSummary,
+  runs: WorkflowRunSummary[],
+  settledAt: string | undefined,
+) {
+  if (settledAt === undefined) {
+    return false;
+  }
+
+  const created = Date.parse(summary.createdAt);
+  const settled = Date.parse(settledAt);
+
+  return runs.some((run) => {
+    const started = Date.parse(run.createdAt);
+
+    return (
+      isInboundEmailRun(run) &&
+      run.subjectId === summary.subjectId &&
+      started > created &&
+      started <= settled
+    );
+  });
+}
+
 export function projectInboundRoutingFailure(
   summary: WorkflowRunSummary,
   inbound: Awaited<ReturnType<typeof loadInboundEmailOutcomes>>,
+  runs: WorkflowRunSummary[],
 ): WorkflowRunSummary {
   if (!canProjectInboundRouting(summary)) {
     return summary;
@@ -75,17 +106,19 @@ export function projectInboundRoutingFailure(
     inbound.failedDispatches.get(summary.subjectId) ===
     summary.dispatchRequestId
   ) {
-    if (!UNFINISHED_STATES.has(summary.state)) {
-      return summary;
+    const state = UNFINISHED_STATES.has(summary.state)
+      ? inbound.outcomes.get(summary.subjectId)
+      : summary.state;
+
+    if (state !== "completed" && state !== "action_required") {
+      return failed;
     }
 
-    const state = inbound.outcomes.get(summary.subjectId);
+    const settledAt = inbound.settledAt[state].get(summary.subjectId);
 
-    if (state === "completed" || state === "action_required") {
-      return { ...summary, state };
-    }
-
-    return failed;
+    return settledByLaterRun(summary, runs, settledAt)
+      ? failed
+      : { ...summary, state };
   }
 
   return inbound.failedRuns.get(summary.dispatchRequestId) === summary.subjectId
@@ -108,35 +141,46 @@ export async function loadInboundEmailOutcomes(
   const failedDispatches = new Map<string, string | null>();
   const failedRuns = new Map<string, string>();
 
+  const settledAt = {
+    completed: new Map<string, string>(),
+    action_required: new Map<string, string>(),
+  };
+
   if (subjectIds.length === 0) {
-    return { outcomes, failedDispatches, failedRuns };
+    return { outcomes, failedDispatches, failedRuns, settledAt };
   }
 
-  const [emailResult, reviewResult, auditResult] = await Promise.all([
-    client
-      .from("email_inbound_messages")
-      .select(
-        "id, body_retrieval_status, support_message_id, routing_failure_dispatch_id",
-      )
-      .eq("tenant_id", tenantId)
-      .in("id", subjectIds),
-    client
-      .from("support_inbound_routing_reviews")
-      .select("inbound_email_id")
-      .eq("tenant_id", tenantId)
-      .eq("status", "pending")
-      .in("inbound_email_id", subjectIds),
-    failures === undefined
-      ? { data: [], error: null }
-      : client
-          .from("support_audit_log")
-          .select("metadata")
-          .eq("tenant_id", tenantId)
-          .is("conversation_id", null)
-          .eq("verb", "inbound_routing_failed")
-          .gte("created_at", failures.since)
-          .in("metadata->>dispatchRequestId", failures.dispatchIds),
-  ]);
+  const [emailResult, reviewResult, messageResult, auditResult] =
+    await Promise.all([
+      client
+        .from("email_inbound_messages")
+        .select(
+          "id, body_retrieval_status, support_message_id, routing_failure_dispatch_id",
+        )
+        .eq("tenant_id", tenantId)
+        .in("id", subjectIds),
+      client
+        .from("support_inbound_routing_reviews")
+        .select("inbound_email_id, created_at")
+        .eq("tenant_id", tenantId)
+        .eq("status", "pending")
+        .in("inbound_email_id", subjectIds),
+      client
+        .from("support_messages")
+        .select("id, created_at")
+        .eq("tenant_id", tenantId)
+        .in("inbound_email_id", subjectIds),
+      failures === undefined
+        ? { data: [], error: null }
+        : client
+            .from("support_audit_log")
+            .select("metadata")
+            .eq("tenant_id", tenantId)
+            .is("conversation_id", null)
+            .eq("verb", "inbound_routing_failed")
+            .gte("created_at", failures.since)
+            .in("metadata->>dispatchRequestId", failures.dispatchIds),
+    ]);
 
   if (emailResult.error) {
     throw new Error("workflow_summaries_failed: email_inbound_messages");
@@ -146,6 +190,10 @@ export async function loadInboundEmailOutcomes(
     throw new Error(
       "workflow_summaries_failed: support_inbound_routing_reviews",
     );
+  }
+
+  if (messageResult.error) {
+    throw new Error("workflow_summaries_failed: support_messages");
   }
 
   if (auditResult.error) {
@@ -162,16 +210,29 @@ export async function loadInboundEmailOutcomes(
     }
   }
 
-  const reviewHeld = new Set(
-    (reviewResult.data ?? []).map((review) => review.inbound_email_id),
+  for (const review of reviewResult.data ?? []) {
+    settledAt.action_required.set(review.inbound_email_id, review.created_at);
+  }
+
+  const messagesCreatedAt = new Map(
+    (messageResult.data ?? []).map((message) => [
+      message.id,
+      message.created_at,
+    ]),
   );
 
   for (const row of emailResult.data ?? []) {
     failedDispatches.set(row.id, row.routing_failure_dispatch_id);
 
     if (row.support_message_id) {
+      const deliveredAt = messagesCreatedAt.get(row.support_message_id);
+
       outcomes.set(row.id, "completed");
-    } else if (reviewHeld.has(row.id)) {
+
+      if (deliveredAt) {
+        settledAt.completed.set(row.id, deliveredAt);
+      }
+    } else if (settledAt.action_required.has(row.id)) {
       // Held for tenant routing review: the one state in the pipeline that
       // needs a person must never look like routine progress.
       outcomes.set(row.id, "action_required");
@@ -182,5 +243,5 @@ export async function loadInboundEmailOutcomes(
     }
   }
 
-  return { outcomes, failedDispatches, failedRuns };
+  return { outcomes, failedDispatches, failedRuns, settledAt };
 }

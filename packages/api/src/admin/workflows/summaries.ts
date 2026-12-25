@@ -159,7 +159,9 @@ async function loadSummaries(
     },
   );
 
-  return summaries.map((row) => projectInboundRoutingFailure(row, inbound));
+  return summaries.map((row) =>
+    projectInboundRoutingFailure(row, inbound, summaries),
+  );
 }
 
 /**

@@ -26,6 +26,7 @@ describe("inbound email outcomes", () => {
       tenant_id: tenantId,
       inbound_email_id: id,
       status,
+      created_at: "2026-12-01T00:00:00.000Z",
     });
 
     const client = createFakeSupabaseClient(
@@ -41,6 +42,7 @@ describe("inbound email outcomes", () => {
           review(TENANT_ID, "resolved", "resolved"),
           review(OTHER_TENANT_ID, "waiting-elsewhere", "pending"),
         ],
+        support_messages: [],
       }),
     );
 

@@ -101,6 +101,8 @@ export async function findDeadLetteredAttachmentRetries(
       .select("*")
       .eq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
       .eq("status", "dead_letter")
+      .in("tenant_id", [...new Set(page.map((email) => email.tenant_id))])
+      .eq("subject_type", "email_inbound_message")
       .in(
         "subject_id",
         page.map((email) => email.id),

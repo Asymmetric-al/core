@@ -282,6 +282,7 @@ const summaryTables = new Set([
   "email_inbound_messages",
   "support_inbound_routing_reviews",
   "support_audit_log",
+  "support_messages",
 ]);
 
 function summaryTransport(
