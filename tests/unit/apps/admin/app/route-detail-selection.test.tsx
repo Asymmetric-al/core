@@ -44,7 +44,7 @@ import {
   PathnameContext,
   SearchParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { useMemo, useSyncExternalStore } from "react";
 
 let ContributionsPage: ComponentType;
@@ -287,7 +287,10 @@ function makeCrmDetail(
   };
 }
 
-function renderRecords(selection: CrmSelection, Drawer = DetailDrawer) {
+function renderRecords(
+  selection: CrmSelection,
+  Drawer: ComponentProps<typeof CrmWorkspace>["Drawer"] = DetailDrawer,
+) {
   const grid = queries.grid();
   const detail = queries.detail();
 
