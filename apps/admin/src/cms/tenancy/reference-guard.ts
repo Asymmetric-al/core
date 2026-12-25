@@ -19,6 +19,8 @@ export const CANONICAL_UUID =
 
 const FIELD_TARGETS = ["site-presentations", "media", "pages"] as const;
 const STAMPED_FIELDS = new Set(["createdBy", "updatedBy"]);
+const INSIDE_TEXT = /\.root(?:\..*)?$/;
+const SECTION_FIELD = /^layout\.(\d+)\.(\w)(\w*)$/;
 
 type FieldTarget = (typeof FIELD_TARGETS)[number];
 
@@ -518,6 +520,34 @@ async function readTargets(
   return found;
 }
 
+function textFieldLabel(path: string): string | undefined {
+  if (path === "content") {
+    return "Body text";
+  }
+
+  const [, section, initial = "", rest = ""] = SECTION_FIELD.exec(path) ?? [];
+
+  return section === undefined
+    ? undefined
+    : `Section ${Number(section) + 1} > ${initial.toUpperCase()}${rest}`;
+}
+
+export function refusalAtTextField(refusal: FieldRefusal): FieldRefusal {
+  if (!INSIDE_TEXT.test(refusal.path)) {
+    return refusal;
+  }
+
+  const path = refusal.path.replace(INSIDE_TEXT, "");
+
+  return { ...refusal, path, label: textFieldLabel(path) };
+}
+
+function textRefusalMessageFor(relationTo: FieldTarget): string {
+  return relationTo === "pages"
+    ? "A link in this text leads to a page that was deleted or is not on this Site. Change or remove that link."
+    : "This text shows media that was deleted or is not in this organization. Remove it or choose other media.";
+}
+
 function refusalMessageFor(relationTo: string): string {
   switch (relationTo) {
     case "site-presentations": {
@@ -571,7 +601,9 @@ export async function checkReferences(
       if (!sameTenant || !sameSite) {
         refusals.push({
           path: reference.path,
-          message: refusalMessageFor(relationTo),
+          message: INSIDE_TEXT.test(reference.path)
+            ? textRefusalMessageFor(relationTo)
+            : refusalMessageFor(relationTo),
         });
       }
     }

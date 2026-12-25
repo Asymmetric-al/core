@@ -388,4 +388,30 @@ describe("the guard refuses a reference to another organization or another Site"
       })),
     );
   });
+
+  it.each([
+    [
+      "pages" as const,
+      PAGE,
+      "A link in this text leads to a page that was deleted or is not on this Site. Change or remove that link.",
+    ],
+    [
+      "media" as const,
+      MEDIA,
+      "This text shows media that was deleted or is not in this organization. Remove it or choose other media.",
+    ],
+  ])(
+    "says what is wrong with a text that names missing %s",
+    async (relationTo, id, message) => {
+      const path = "layout.0.body.root.children.0.children.1";
+
+      await expect(
+        checkReferences(await readingAs([]), [{ path, relationTo, id }], {
+          tenant,
+          site,
+          asActor: true,
+        }),
+      ).resolves.toEqual([{ path, message }]);
+    },
+  );
 });

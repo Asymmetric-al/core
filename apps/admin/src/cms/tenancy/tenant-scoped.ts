@@ -12,6 +12,7 @@ import {
   checkReferences,
   collectReferences,
   idOf,
+  refusalAtTextField,
 } from "./reference-guard";
 import { refuse } from "./refusal";
 import { recordLoadedSave, refuseStaleSave } from "./stale-save";
@@ -224,7 +225,11 @@ export function guardReferences(
     }
 
     if (refusals.length > 0) {
-      refuse(req, collection.slug, firstRefusalPerPath(refusals));
+      refuse(
+        req,
+        collection.slug,
+        firstRefusalPerPath(refusals.map(refusalAtTextField)),
+      );
     }
 
     return data;
