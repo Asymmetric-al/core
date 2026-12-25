@@ -497,6 +497,24 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it("leaves a settled end alone when the payment is written on a gift again", () =>
+      inTx(db, async () => {
+        const { f, last } = await settledEnd("refund", {
+          status: "failed",
+          currency: "eur",
+        });
+
+        await enterAs(db, "tenant_guard", f.A.tenant);
+        await db.query(
+          "update public.donations set stripe_payment_intent_id=stripe_payment_intent_id where id=$1",
+          [f.id],
+        );
+        await role(db, null);
+        await expect(kit.event(last)).resolves.toMatchObject({
+          status: "ignored",
+        });
+      }));
+
     it("lists an older total that counts a refund whose failure was settled", () =>
       inTx(db, async () => {
         const { f, id } = await settledEnd("refund", {
