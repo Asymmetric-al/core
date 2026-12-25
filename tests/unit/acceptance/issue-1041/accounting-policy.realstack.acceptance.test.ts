@@ -421,7 +421,8 @@ describe.skipIf(!ADMIN_URL)(
         const rows = readRows(
           (
             await db.query(
-              'SELECT source_family, choice, answers, starting_answer FROM private.accounting_policy_choices() ORDER BY choice COLLATE "C"',
+              `SELECT source_family, choice, answers, starting_answer FROM private.accounting_policy_choices()
+                WHERE source_family = 'posted_contributions' ORDER BY choice COLLATE "C"`,
             )
           ).rows,
         );
@@ -1172,7 +1173,8 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const { rows } = await db.query(
-          "SELECT DISTINCT answers FROM private.accounting_policy_choices()",
+          "SELECT DISTINCT answers FROM private.accounting_policy_choices() WHERE source_family = $1",
+          [POLICY_SOURCE],
         );
 
         expect(rows).toEqual([{ answers: [...POLICY_ANSWERS] }]);

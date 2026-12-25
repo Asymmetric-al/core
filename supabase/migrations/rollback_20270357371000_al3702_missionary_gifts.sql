@@ -296,7 +296,11 @@ DECLARE
 BEGIN
   SELECT c.contract_version
     INTO v_contract
-    FROM private.accounting_source_contracts() AS c
+    FROM (
+      SELECT s.source_family, s.contract_version FROM private.accounting_source_contracts() AS s
+      UNION ALL
+      SELECT 'corrections', 1
+    ) AS c
    WHERE c.source_family = p_source_family;
 
   IF NOT FOUND THEN
@@ -316,7 +320,7 @@ BEGIN
     RETURN;
   ELSIF EXISTS (
     SELECT 1 FROM pg_catalog.jsonb_object_keys(p_choices) AS given(choice)
-     WHERE given.choice <> 'native_books' AND NOT EXISTS (
+     WHERE (given.choice <> 'native_books' OR p_source_family = 'corrections') AND NOT EXISTS (
        SELECT 1 FROM private.accounting_policy_choices() AS k
         WHERE k.source_family = p_source_family AND k.choice = given.choice
      )
@@ -337,6 +341,66 @@ BEGIN
             AND (p_choices ->> k.choice) = ANY (k.answers)) IS NOT TRUE
   ) THEN
     problem := 'choice_answer_unknown';
+    RETURN;
+  END IF;
+
+  IF p_source_family = 'corrections' THEN
+    content := pg_catalog.jsonb_build_object(
+      'rules_version', 1,
+      'source_family', p_source_family,
+      'contract_version', v_contract,
+      'books', 'core_ledger',
+      'choices', p_choices,
+      'causes', (
+        SELECT pg_catalog.jsonb_object_agg(k.cause, k.settled_by)
+          FROM private.correction_causes() AS k
+      ),
+      'also_for', pg_catalog.jsonb_build_array('late_first_booking'),
+      'months', pg_catalog.jsonb_build_object(
+        'open', pg_catalog.jsonb_build_object(
+          'treatments', pg_catalog.jsonb_build_array('own_date'),
+          'recommended', 'own_date'
+        ),
+        'soft_closed', pg_catalog.jsonb_build_object(
+          'treatments', pg_catalog.jsonb_build_array('own_date'),
+          'waits_for', 'accounting.adjust_closed_periods',
+          'needs_a_reason', pg_catalog.jsonb_build_array(
+            'accounting_policy_or_mapping_correction')
+        ),
+        'hard_closed', CASE p_choices ->> 'hard_closed_month'
+          WHEN 'first_open_month' THEN pg_catalog.jsonb_build_object(
+            'treatments', pg_catalog.jsonb_build_array('first_open_month'),
+            'recommended', 'first_open_month')
+          WHEN 'reopen_own_month' THEN pg_catalog.jsonb_build_object(
+            'treatments', pg_catalog.jsonb_build_array('reopen_own_month'),
+            'recommended', 'reopen_own_month')
+          WHEN 'either_first_open_month_suggested' THEN pg_catalog.jsonb_build_object(
+            'treatments', pg_catalog.jsonb_build_array('first_open_month', 'reopen_own_month'),
+            'recommended', 'first_open_month')
+          ELSE pg_catalog.jsonb_build_object('treatments', '[]'::JSONB)
+        END,
+        'before_opening', CASE p_choices ->> 'before_opening'
+          WHEN 'first_open_month' THEN pg_catalog.jsonb_build_object(
+            'treatments', pg_catalog.jsonb_build_array('first_open_month'),
+            'recommended', 'first_open_month')
+          ELSE pg_catalog.jsonb_build_object('treatments', '[]'::JSONB)
+        END
+      ),
+      'no_treatment', 'accountant_decides',
+      'first_open_month', 'first_after_the_last_closed_month',
+      'date_in_first_open_month', 'first_day',
+      'into_a_later_fiscal_year', 'person_decides_each_time_with_a_reason',
+      'not_the_suggested_way', 'person_gives_a_reason',
+      'dates_kept', pg_catalog.jsonb_build_array(
+        'source_effective', 'discovery', 'accounting_effective', 'provider_posting'),
+      'provider_posting_date', 'none_these_books_have_no_provider',
+      'never', pg_catalog.jsonb_build_array(
+        'judges_whether_an_error_is_material', 'opens_or_closes_a_month',
+        'changes_what_is_released'),
+      'acceptance', 'Our organization and its accountant decide how late events and corrections '
+        'reach our books in Asym. We confirm these rules. Asym applies them, does not certify '
+        'them, and never decides whether an error is material.'
+    )::TEXT;
     RETURN;
   END IF;
 
@@ -1969,7 +2033,10 @@ REVOKE ALL ON FUNCTION private.native_entry_reversed_lines(UUID, UUID)
 GRANT EXECUTE ON FUNCTION private.native_entry_reversed_lines(UUID, UUID)
   TO tenant_guard;
 
-CREATE OR REPLACE FUNCTION private.native_entry_request(p_entry JSONB)
+CREATE OR REPLACE FUNCTION private.native_entry_request_within(
+  p_entry JSONB,
+  p_line_limit INTEGER
+)
 RETURNS JSONB
 LANGUAGE plpgsql
 STABLE
@@ -2004,7 +2071,7 @@ BEGIN
   END IF;
 
   IF v_valid AND p_entry ->> 'correction' IS DISTINCT FROM 'reversal' THEN
-    v_valid := pg_catalog.jsonb_array_length(p_entry -> 'lines') <= 200
+    v_valid := pg_catalog.jsonb_array_length(p_entry -> 'lines') <= p_line_limit
       AND NOT EXISTS (
         SELECT 1
           FROM pg_catalog.jsonb_array_elements(p_entry -> 'lines') AS l(line)
@@ -2067,9 +2134,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION private.native_entry_request(JSONB)
+REVOKE ALL ON FUNCTION private.native_entry_request_within(JSONB, INTEGER)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.native_entry_request(JSONB)
+GRANT EXECUTE ON FUNCTION private.native_entry_request_within(JSONB, INTEGER)
   TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.native_entry_check(
@@ -2199,6 +2266,7 @@ BEGIN
       WHEN v_original.id IS NULL THEN '{"reason": "entry_unknown"}'::JSONB
       WHEN p_origin = 'by_hand' AND v_original.origin = 'source_fact'
         THEN '{"reason": "entry_from_source"}'::JSONB
+      WHEN v_original.origin = 'opening' THEN '{"reason": "entry_is_opening"}'::JSONB
       WHEN v_next IS NOT NULL THEN pg_catalog.jsonb_build_object(
         'reason', 'entry_already_corrected', 'entry_id', v_next)
       WHEN entry.correction = 'reversal' AND entry.entry_date < v_original.entry_date
@@ -2459,7 +2527,8 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
 DECLARE
-  v_request JSONB := private.native_entry_request(p_entry);
+  v_request JSONB := private.native_entry_request_within(
+    p_entry, CASE WHEN p_origin = 'opening' THEN 500 ELSE 200 END);
   v_check RECORD;
   v_entry private.accounting_entries;
 BEGIN

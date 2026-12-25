@@ -7,6 +7,7 @@ import {
 } from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { underFirstRules } from "../issue-1041/accounting-policy-harness";
+import { CORRECTION_MIGRATION } from "../issue-1090/correction-policy-harness";
 import {
   callReleases,
   giftIn,
@@ -50,6 +51,7 @@ import {
   linesFor,
   postedFor,
   released,
+  OPENINGS_MIGRATION,
   sqlOf,
 } from "./posted-gifts-harness";
 
@@ -608,8 +610,19 @@ describe.skipIf(!ADMIN_URL)(
     describe("the migration", () => {
       const up = sqlOf(POSTING_MIGRATION);
       const down = sqlOf(`rollback_${POSTING_MIGRATION}`);
-      const later = `${sqlOf(MISSIONARY_MIGRATION)}\n${TERMS_OWNER}`;
-      const laterUndone = `${sqlOf(`rollback_${MISSIONARY_MIGRATION}`)}\n${TERMS_OWNER}`;
+
+      const LATER = [
+        CORRECTION_MIGRATION,
+        OPENINGS_MIGRATION,
+        MISSIONARY_MIGRATION,
+      ];
+
+      const later = [...LATER.map(sqlOf), TERMS_OWNER].join("\n");
+
+      const laterUndone = [
+        ...LATER.toReversed().map((name) => sqlOf(`rollback_${name}`)),
+        TERMS_OWNER,
+      ].join("\n");
 
       const definitions = async () =>
         readRows(

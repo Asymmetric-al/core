@@ -37,7 +37,7 @@ export interface Sending<Change> {
   onStored: (asWritten: boolean) => void;
 }
 
-export type Fate = "stored" | "earlier" | "overtaken" | "unknown";
+export type Fate = "stored" | "earlier" | "overtaken" | "later" | "unknown";
 
 export interface ChangeTitles {
   refused: string;
@@ -51,7 +51,9 @@ export interface ChangeRules<Change, Shown, Answer = void> {
   fateOf: (sent: Sent<Change>, shown: Shown) => Fate;
   titlesOf: (change: Change) => ChangeTitles;
   overtaken: string;
+  editable?: string;
   repeatable?: boolean;
+  staysOpen?: boolean;
   finalWords?: (stored: Change | null) => string;
 }
 
@@ -117,7 +119,7 @@ function ChangeProblem({
 
   const refusal = isNotAllowed(error) ? NOT_ALLOWED : error.message;
   const said = unanswered && fate === "overtaken" ? overtaken : refusal;
-  const unconfirmed = unanswered && fate === "unknown";
+  const unconfirmed = unanswered && (fate === "unknown" || fate === "later");
 
   return (
     <Alert variant="destructive">
@@ -247,7 +249,18 @@ export function useChange<Change, Shown, Answer = void>(
       const seen = await fateNow(sent);
       const fate = used && sent.earlier.length > 0 ? "earlier" : seen;
 
-      if (fate === "unknown" || (fate === "stored" && lost)) {
+      if (
+        fate === "unknown" ||
+        fate === "later" ||
+        (fate === "stored" && lost)
+      ) {
+        return;
+      }
+
+      if (fate === "overtaken" && rules.staysOpen) {
+        setSettled(fate);
+        forget(sent);
+
         return;
       }
 
@@ -347,7 +360,7 @@ export function useChange<Change, Shown, Answer = void>(
       setAnnounced(rules.titlesOf(stored.change).saved);
       finish(null);
     } else {
-      setKept(EDITABLE);
+      setKept(rules.editable ?? EDITABLE);
     }
   };
 

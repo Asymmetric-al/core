@@ -5,6 +5,8 @@ import {
   booksChangedSchema,
   booksRefusalSchema,
 } from "./answer";
+import { openingPackageArgument } from "./opening-rows";
+
 import type { BooksAnswers } from "./answer";
 
 const decisionRow = z
@@ -26,8 +28,7 @@ const preparationRow = z
     preparation: z.number(),
     content: z.object({
       rules_version: z.literal(1),
-      path: z.literal("from_nothing"),
-      opening: z.literal("zero"),
+      path: z.string(),
       answers: z.strictObject({
         outside_books: z.string(),
         basis: z.string(),
@@ -59,6 +60,7 @@ const preparationRow = z
         z.literal("no_year_close_with_offline_gifts_yet"),
       ]),
     }),
+    attested: z.boolean(),
     content_sha256: z.string(),
     attested_at: z.string(),
     attested_by_name: z.string().nullable(),
@@ -67,6 +69,8 @@ const preparationRow = z
   })
   .transform(({ content, ...row }) => ({
     preparation: row.preparation,
+    path: content.path,
+    attested: row.attested,
     answers: {
       outsideBooks: content.answers.outside_books,
       basis: content.answers.basis,
@@ -86,6 +90,8 @@ const preparationRow = z
     decision: row.decision,
   }));
 
+const attestationRow = z.object({ text: z.string(), sha256: z.string() });
+
 export const accountingBooksRow = z
   .object({
     outcome: z.literal("found"),
@@ -97,7 +103,11 @@ export const accountingBooksRow = z
     earlier_activity: z.array(z.string()),
     refusal: z.string().nullable(),
     can_start: z.boolean(),
-    attestation: z.object({ text: z.string(), sha256: z.string() }),
+    attestation: attestationRow,
+    package_attestations: z.object({
+      none: attestationRow,
+      exist: attestationRow,
+    }),
     preparations: z.array(preparationRow),
   })
   .transform((row) => ({
@@ -110,6 +120,7 @@ export const accountingBooksRow = z
     refusal: row.refusal,
     canStart: row.can_start,
     attestation: row.attestation,
+    packageAttestations: row.package_attestations,
     preparations: row.preparations,
   }))
   .pipe(accountingBooksSchema);
@@ -134,17 +145,23 @@ export const booksRefusedRow = z.object({
   reason: booksRefusalSchema,
 });
 
-export const booksAnswersArgument = (answers: BooksAnswers) => ({
-  outside_books: answers.outsideBooks,
-  basis: answers.basis,
-  currency: answers.currency,
-  foreign_items: answers.foreignItems,
-  field_offices: answers.fieldOffices,
-  fiscal_year_first_month: answers.fiscalYearFirstMonth,
-  opening_date: answers.openingDate,
-  chart: answers.chart.map(({ accountRole, number, name }) => ({
-    account_role: accountRole,
-    number,
-    name,
-  })),
-});
+export function booksAnswersArgument(answers: BooksAnswers) {
+  const asked = {
+    outside_books: answers.outsideBooks,
+    basis: answers.basis,
+    currency: answers.currency,
+    foreign_items: answers.foreignItems,
+    field_offices: answers.fieldOffices,
+    fiscal_year_first_month: answers.fiscalYearFirstMonth,
+    opening_date: answers.openingDate,
+    chart: answers.chart.map(({ accountRole, number, name }) => ({
+      account_role: accountRole,
+      number,
+      name,
+    })),
+  };
+
+  return answers.openingPackage
+    ? { ...asked, package: openingPackageArgument(answers.openingPackage) }
+    : asked;
+}

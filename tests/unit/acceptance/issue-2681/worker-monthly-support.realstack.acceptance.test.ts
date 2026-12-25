@@ -1102,29 +1102,43 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("says that a gift is paused, not that it is uncollected, when the partner paused it and the provider holds it too, as Home counts it", () =>
-      inTx(db, async () => {
-        const { A } = await seedTwoTenants(db);
-        const owner = await missionaryIn(A);
-        const donor = await partnerOf(owner, "Some Partner");
-        const gift = await monthly(owner, { donor, amount: 900 });
-        const resumesOn = dayFrom(40);
-        await hold(owner, gift, resumesOn);
-        await atProvider(gift.leg, "paused");
+    it.each([
+      { name: "with no end", resumesOn: null },
+      { name: "until a later day", resumesOn: dayFrom(40) },
+    ])(
+      "says that a gift the partner paused $name is not being collected once its subscription is paused at the provider, as Home counts it",
+      ({ resumesOn }) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const owner = await missionaryIn(A);
+          const donor = await partnerOf(owner, "Some Partner");
+          const gift = await monthly(owner, { donor, amount: 900 });
+          await hold(owner, gift, resumesOn);
 
-        await expect(panelAnswer(owner, [donor])).resolves.toMatchObject([
-          {
-            next_date: null,
-            pause: { resumes_on: resumesOn, indefinite: false },
-            uncollected: false,
-          },
-        ]);
-        await expect(standings(owner)).resolves.toMatchObject({
-          current: NONE,
-          paused: { giver_count: 1 },
-          uncollected: NONE,
-        });
-      }));
+          await expect(panelAnswer(owner, [donor])).resolves.toMatchObject([
+            {
+              pause: { resumes_on: resumesOn, indefinite: resumesOn === null },
+              uncollected: false,
+            },
+          ]);
+          await expect(standings(owner)).resolves.toMatchObject({
+            current: NONE,
+            paused: { giver_count: 1 },
+            uncollected: NONE,
+          });
+
+          await atProvider(gift.leg, "paused");
+
+          await expect(panelAnswer(owner, [donor])).resolves.toMatchObject([
+            { next_date: null, pause: null, uncollected: true },
+          ]);
+          await expect(standings(owner)).resolves.toMatchObject({
+            current: NONE,
+            paused: NONE,
+            uncollected: { giver_count: 1 },
+          });
+        }),
+    );
 
     it("gives no coming date, not even a skipped one, for a gift the provider does not collect", () =>
       inTx(db, async () => {

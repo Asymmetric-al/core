@@ -1,6 +1,6 @@
 # Tasks
 
-Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3 and 6.5 are built, and the parts of 1.3, 2.2, 2.3, 3.1, 3.5 and 6.3 that they name. No entity can start Native books yet: the one
+Only tasks 1.1, 1.2, 2.1, 4.1, 4.2, 4.3 and 6.5 are built, and the parts of 1.3, 2.2, 2.3, 3.1, 3.5, 6.1 and 6.3 that they name. No entity can start Native books yet: the one
 readiness answer (`private.native_books_can_start`) stays "no" until the books can be
 used. Every group is test-first: write the failing test, then the code. Each group
 ships its commands together with the finance screens that use them.
@@ -149,12 +149,19 @@ and 6.1.
       accrued-expenses account, with the list of unpaid bills as evidence. The first
       slice of 1.2 offers only the first day of the present or the next fiscal year as
       the opening date. The approver chooses here how often restrictions are released.
+      Built and tested: the three ways to open, the balances with the evidence for
+      each, the approval that posts one balanced opening entry, and the refusal while
+      Core holds gifts dated since the opening, or a refund, a dispute or another
+      change of an earlier gift since then (6.2). Not built: the choice of how
+      often restrictions are released.
 - [ ] 6.2 Book once each: a payout that spans the opening, a refund of an earlier
       gift, a gift staged before the opening and approved after it, and a gift dated
       after the opening date that Giving posted before the opening was approved.
       Refuse an opening while the former books hold anything dated on or after its
       date. Prove that gift history imported after the opening gets no release and is
-      booked no second time.
+      booked no second time. Let a person settle a refund or dispute message that
+      Giving will never work off, with a reason and an audit row: until then an
+      opening waits for it, and nobody can end that wait by hand.
 - [ ] 6.3 Add manual and reversing entries, with a preview. Book a gift in kind once,
       by an entry that names it. Record a promise as a journal entry with a
       workpaper. Add the two entries that move a posted gift's amount: from its

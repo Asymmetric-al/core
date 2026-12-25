@@ -94,6 +94,7 @@ const REACHES_A_BOOKED_GIFT = [
   "approve_native_books",
   "change_accounting_account",
   "create_accounting_release",
+  "keep_opening_file",
   "post_accounting_entry",
   "prepare_native_books",
   "preview_accounting_entry",
@@ -110,6 +111,7 @@ const REACHES_A_BOOKED_GIFT = [
   "read_accounting_report",
   "read_accounting_report_gaps",
   "read_accounting_report_lines",
+  "read_opening_package",
 ];
 
 const TOUCHES_ANOTHER_DIGEST = [
@@ -147,8 +149,10 @@ const TOUCHES_ANOTHER_DIGEST = [
   "missionary_task_command",
   "open_bank_statement_file",
   "open_data_import_plan",
+  "open_opening_file",
   "pause_recurring_gift",
   "pending_bank_statement_file",
+  "pending_opening_file",
   "pin_organization_fund",
   "place_accounting_login",
   "read_accounting_policy",
@@ -515,6 +519,22 @@ describe.skipIf(!ADMIN_URL)(
           name: "change_accounting_account",
           args: adding(org),
           expected: '"outcome":"applied"',
+        },
+        {
+          name: "read_opening_package",
+          args: { ...place, p_preparation: 1 },
+          expected: '"ok":true',
+        },
+        {
+          name: "keep_opening_file",
+          args: {
+            ...place,
+            p_file_id: randomUUID(),
+            p_shows: "accountant_schedule",
+            p_label: "Closing balances",
+            p_correlation_id: randomUUID(),
+          },
+          expected: '"ok":',
         },
         {
           name: "prepare_native_books",

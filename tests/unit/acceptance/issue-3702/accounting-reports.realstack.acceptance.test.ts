@@ -71,6 +71,7 @@ import {
   REPORT_CALLS,
   askLines,
   callReports,
+  figuresOf,
   fillBooks,
   linesOf,
   reportOf,
@@ -103,70 +104,6 @@ const columnRows = (
 ) => list.map(({ account, columns }) => [account.number, ...across(columns)]);
 
 const THIS_YEAR = { lastMonth: LAST_MONTH } as const;
-
-function figuresOf(report: AccountingReport): Figure[] {
-  const trial = trialBalance(report);
-
-  const columnsOf = ({ without, with: held, total }: Columns) => [
-    without,
-    held,
-    total,
-  ];
-
-  const positions = [
-    financialPosition(report),
-    ...report.funds.map(({ fundId }) => financialPosition(report, fundId)),
-  ];
-
-  const changes = [
-    activities(report),
-    ...report.funds.map(({ fundId }) => activities(report, fundId)),
-  ];
-
-  return [
-    ...[...trial.accounts, ...trial.earlier].map(({ figure }) => figure),
-    ...positions.flatMap((one) => [
-      ...[...one.cash, ...one.otherAssets, ...one.liabilities].map(
-        ({ figure }) => figure,
-      ),
-      one.cashTotal,
-      one.assets,
-      one.liabilitiesTotal,
-      one.without,
-      one.withRestrictions,
-      one.netAssets,
-      one.liabilitiesAndNetAssets,
-      ...one.loans.flatMap(({ owed, owes }) => [owed, owes]),
-    ]),
-    ...changes.flatMap((one) => [
-      ...[
-        ...one.income,
-        ...one.reductions,
-        ...one.releases,
-        ...one.expenses,
-        ...one.expenses.flatMap(({ accounts }) => accounts),
-      ].flatMap(({ columns }) => columnsOf(columns)),
-      ...[
-        one.incomeTotal,
-        one.releasesTotal,
-        one.expensesTotal,
-        one.change,
-        one.start,
-        one.end,
-        ...(one.opening ? [one.opening] : []),
-      ].flatMap(columnsOf),
-    ]),
-    ...activitiesByFund(report).flatMap(
-      ({ income, releases, expenses, change, end }) => [
-        income,
-        releases,
-        expenses,
-        change,
-        end,
-      ],
-    ),
-  ];
-}
 
 describe.skipIf(!ADMIN_URL)(
   "AL-3702: the first three reports of the books kept in Asym",
@@ -345,7 +282,6 @@ describe.skipIf(!ADMIN_URL)(
           expect(across(year.expensesTotal)).toEqual([2390, 0, 2390]);
           expect(across(year.change)).toEqual([210, -400, -190]);
           expect(across(year.start)).toEqual([12_550, 6000, 18_550]);
-          expect(year.opening).toBeNull();
           expect(across(year.end)).toEqual([12_760, 5600, 18_360]);
           expect(year.leftOut).toBe(5);
           expect(
@@ -380,10 +316,7 @@ describe.skipIf(!ADMIN_URL)(
               ]),
             ),
           ).toEqual([[["5100", true, 450]]]);
-          expect(across(year.start)).toEqual([0, 0, 0]);
-          expect(year.opening && across(year.opening)).toEqual([
-            10_000, 4000, 14_000,
-          ]);
+          expect(across(year.start)).toEqual([10_000, 4000, 14_000]);
           expect(across(year.change)).toEqual([2550, 2000, 4550]);
           expect(across(year.end)).toEqual([12_550, 6000, 18_550]);
           expect(report.designations).toEqual([]);
@@ -700,6 +633,8 @@ describe.skipIf(!ADMIN_URL)(
           const book = await emptyBook(db);
           const { org } = book;
 
+          const openingCents = { without: 70_001, with: 0, total: 70_001 };
+
           const opening: BookEntry = {
             date: OPENED,
             origin: "opening",
@@ -780,12 +715,11 @@ describe.skipIf(!ADMIN_URL)(
                   ["with", "withRestrictions"],
                   ["total", "netAssets"],
                 ] as const) {
-                  const openingCents = change.opening?.[column].cents ?? 0;
                   expect(change.end[column].cents).toBe(position[held].cents);
                   expect(change.start[column].cents).toBe(
-                    before ? before[held].cents : 0,
+                    before ? before[held].cents : openingCents[column],
                   );
-                  expect(change.change[column].cents + openingCents).toBe(
+                  expect(change.change[column].cents).toBe(
                     change.end[column].cents - change.start[column].cents,
                   );
                   expect(

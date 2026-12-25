@@ -133,6 +133,8 @@ const PREPARATION = {
   attestedAt: "2026-12-23T10:00:00Z",
   attestedByName: "Ada Finance",
   waitingFor: ["books_not_usable_yet"],
+  path: "from_nothing",
+  attested: true,
   decision: null,
 };
 
@@ -146,6 +148,10 @@ const BOOKS = {
   refusal: null,
   canStart: false,
   attestation: { text: "I confirm these answers.", sha256: DIGEST },
+  packageAttestations: {
+    none: { text: "These are all its balances.", sha256: DIGEST },
+    exist: { text: "The old books are closed.", sha256: DIGEST },
+  },
   preparations: [],
 };
 

@@ -1,0 +1,302 @@
+"use client";
+
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@asym/ui/components/shadcn/table";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { useId } from "react";
+
+import { inDollars } from "./amounts";
+import { counted } from "./bank-words";
+import { Day } from "./moment";
+import { disputesId } from "./opening-missing";
+import {
+  accountTitle,
+  balanceWords,
+  disputeWords,
+  excessWords,
+} from "./opening-words";
+
+import type { OpeningReview } from "@asym/api/admin/accounting/opening-answer";
+
+interface LookProps {
+  review: OpeningReview;
+  nameOf: (fundId: string) => string;
+}
+
+function Row({
+  title,
+  debit,
+  credit,
+}: {
+  title: string;
+  debit: number;
+  credit: number;
+}) {
+  return (
+    <TableRow>
+      <TableHead scope="row">
+        <div className="font-normal whitespace-normal wrap-anywhere">
+          {title}
+        </div>
+        {debit === credit ? null : (
+          <div className="font-normal whitespace-normal border-l-2 border-destructive pl-2">
+            {excessWords(debit - credit)}
+          </div>
+        )}
+      </TableHead>
+      {[debit, credit].map((amount, index) => (
+        <TableCell key={index === 0 ? "debit" : "credit"}>
+          <div className="text-right tabular-nums">{inDollars(amount)}</div>
+        </TableCell>
+      ))}
+    </TableRow>
+  );
+}
+
+function AgainstOldBooks({ review }: { review: OpeningReview }) {
+  const headingId = useId();
+
+  const known = review.lines.filter(
+    ({ balance, closingBalance }) =>
+      balance !== null && closingBalance !== null,
+  );
+
+  const different = known.filter(
+    ({ balance, closingBalance }) => balance !== closingBalance,
+  );
+
+  const same = known.length - different.length;
+  const unknown = review.lines.length - known.length;
+
+  const notClosed = review.lines.filter(
+    ({ closingBalance }) => closingBalance === null,
+  ).length;
+
+  const closing = review.lines.reduce(
+    (sum, { closingBalance }) => sum + (closingBalance ?? 0),
+    0,
+  );
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <h4 id={headingId} className="text-sm font-medium">
+        Against your old books
+      </h4>
+      <p className="text-sm">
+        {known.length > 0
+          ? `${counted(same, "line opens", "lines open")} with the balance the old books closed with. ${counted(different.length, "line differs", "lines differ")}. `
+          : null}
+        {unknown > 0
+          ? `${counted(unknown, "line misses", "lines miss")} one of the two amounts.`
+          : null}
+      </p>
+      {different.length > 0 ? (
+        <ul
+          aria-labelledby={headingId}
+          className="flex list-disc flex-col gap-1 pl-5 text-sm"
+        >
+          {different.map((line) => (
+            <li key={line.line} className="wrap-anywhere">
+              Line {line.line}, {accountTitle(line)}: closed at{" "}
+              {balanceWords(line.closingBalance ?? 0)}, opens at{" "}
+              {balanceWords(line.balance ?? 0)}.{" "}
+              {line.reason ? `Why: ${line.reason}` : "No reason yet."}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="text-sm">
+        In the closing balances of the old books:{" "}
+        {notClosed > 0
+          ? `${counted(notClosed, "line has", "lines have")} no amount yet.`
+          : excessWords(closing).replace(/^./u, (first) => first.toLowerCase())}
+      </p>
+    </section>
+  );
+}
+
+export function OpeningLook({ review, nameOf }: LookProps) {
+  const headingId = useId();
+
+  if (review.lines.length === 0) {
+    return null;
+  }
+
+  const sidesOf = (lines: OpeningReview["lines"]) => ({
+    debit: lines.reduce((sum, line) => sum + Math.max(line.balance ?? 0, 0), 0),
+    credit: lines.reduce(
+      (sum, line) => sum + Math.max(-(line.balance ?? 0), 0),
+      0,
+    ),
+  });
+
+  const withoutFund = review.lines.filter(({ fundId }) => fundId === null);
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+      <h3 id={headingId} className="text-sm font-medium">
+        The whole opening
+      </h3>
+      <Table>
+        <TableCaption className="sr-only">
+          The opening balances of each fund, and in total
+        </TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Fund</TableHead>
+            <TableHead>
+              <div className="text-right">Debit</div>
+            </TableHead>
+            <TableHead>
+              <div className="text-right">Credit</div>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {review.funds.map((fund) => (
+            <Row
+              key={fund.fundId}
+              title={nameOf(fund.fundId)}
+              debit={fund.debitAmount}
+              credit={fund.creditAmount}
+            />
+          ))}
+          {withoutFund.length > 0 ? (
+            <Row title="No fund yet" {...sidesOf(withoutFund)} />
+          ) : null}
+        </TableBody>
+        <TableFooter>
+          <Row title="Total" {...sidesOf(review.lines)} />
+        </TableFooter>
+      </Table>
+      {review.outsideBooks === "exist" ? (
+        <AgainstOldBooks review={review} />
+      ) : null}
+    </section>
+  );
+}
+
+export function GiftsBefore({ review, nameOf }: LookProps) {
+  const headingId = useId();
+
+  if (review.giftsBefore.length === 0) {
+    return null;
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1">
+        <h3 id={headingId} className="text-sm font-medium">
+          Gifts Asym holds from before the opening
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          What went back to donors before the opening is left out. Asym doesn’t
+          add these gifts for you. They belong in the opening only as far as
+          your balances already include them.
+        </p>
+      </div>
+      <ul
+        aria-labelledby={headingId}
+        className="flex flex-col divide-y divide-border text-sm"
+      >
+        {review.giftsBefore.map(({ fundId, gifts, amount }) => (
+          <li
+            key={fundId}
+            className="flex flex-wrap justify-between gap-x-4 py-2"
+          >
+            <span className="min-w-0 wrap-anywhere">{nameOf(fundId)}</span>
+            <span className="tabular-nums">
+              {counted(gifts, "gift")}, {inDollars(amount)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function DisputedGift({
+  giftId,
+  giftDate,
+  reference,
+}: OpeningReview["openDisputes"][number]) {
+  return giftId === null ? (
+    <>
+      <p>
+        A gift of <Day on={giftDate} /> that isn’t posted yet
+      </p>
+      <p className="text-muted-foreground">
+        It has no page in Asym yet. On the line, answer that the gift is only in
+        your own records, and put this reference into its name:
+      </p>
+      <p className="select-all">{reference}</p>
+    </>
+  ) : (
+    <Link
+      href={`/contributions/${giftId}`}
+      className="underline underline-offset-4"
+    >
+      Open the gift of <Day on={giftDate} />
+    </Link>
+  );
+}
+
+export function OpenDisputes({
+  id,
+  review: { openDisputes },
+}: {
+  id: string;
+  review: OpeningReview;
+}) {
+  const headingId = disputesId(id);
+
+  if (openDisputes.length === 0) {
+    return null;
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1">
+        <h3
+          id={headingId}
+          tabIndex={-1}
+          className="text-sm font-medium outline-none"
+        >
+          Open disputes that your balances don’t hold in full
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Asym knows of these open disputes on gifts from before the opening.
+          Check whether your balances hold the money each one keeps back, and
+          name the gift on that line. Asym doesn’t add it for you, and lists it
+          here until your lines hold the whole amount.
+        </p>
+      </div>
+      <ul
+        aria-labelledby={headingId}
+        className="flex flex-col divide-y divide-border text-sm"
+      >
+        {openDisputes.map((dispute, index) => (
+          <li
+            key={`${dispute.reference}-${index}`}
+            className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2"
+          >
+            <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+              <DisputedGift {...dispute} />
+            </div>
+            <span className="tabular-nums wrap-anywhere">
+              {disputeWords(dispute)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

@@ -55,7 +55,11 @@ import {
 import type { Org } from "./chart-of-accounts-harness";
 import { confirmNativePolicy, rowsOf } from "./native-books-harness";
 import { MISSIONARY_MIGRATION } from "./missionary-gifts-harness";
-import { POSTING_MIGRATION, sqlOf } from "./posted-gifts-harness";
+import {
+  OPENINGS_MIGRATION,
+  POSTING_MIGRATION,
+  sqlOf,
+} from "./posted-gifts-harness";
 
 const MIGRATION = "20270357352695_al3702_expense_function.sql";
 
@@ -991,7 +995,9 @@ describe.skipIf(!ADMIN_URL)("AL-3702: what each expense was for", () => {
 
     const up = sqlOf(MIGRATION);
     const down = sqlOf(`rollback_${MIGRATION}`);
-    const LATER = [POSTING_MIGRATION, MISSIONARY_MIGRATION];
+
+    const LATER = [POSTING_MIGRATION, OPENINGS_MIGRATION, MISSIONARY_MIGRATION];
+
     const laterAgain = LATER.map(sqlOf);
 
     const laterUndone = LATER.toReversed().map((name) =>

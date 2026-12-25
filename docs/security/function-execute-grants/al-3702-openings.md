@@ -1,0 +1,45 @@
+## AL-3702 openings: books that open with an organization's own balances
+
+| Function                                                             | Security | EXECUTE grantees (exact)                |
+| -------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `private.accounting_gift_changes_since(uuid, uuid, date)`            | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_gift_changes_unfinished(uuid, uuid)`             | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_gift_disputes(uuid, uuid)`                       | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_gifts_held(uuid, uuid, date, date)`              | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_gifts_left(uuid, uuid, date, uuid[])`            | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.accounting_opening_complete()`                              | DEFINER  | `postgres` (owner)                      |
+| `private.gift_change_happened_at(public.posted_gift_entries)`        | INVOKER  | `postgres` (owner)                      |
+| `private.gift_refund_made_at(private.gift_refunds)`                  | INVOKER  | `postgres` (owner)                      |
+| `private.native_books_path_refusal(uuid, uuid, boolean)`             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.native_entry_request_within(jsonb, integer)`                | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.native_opening_lines(jsonb)`                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.native_package_attestation(text)`                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.native_package_findings(uuid, uuid, jsonb)`                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.native_package_lines(jsonb)`                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.native_package_problem(jsonb)`                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.keep_opening_file(uuid, uuid, uuid, text, text, uuid)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.open_opening_file(uuid, uuid)`                         | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.pending_opening_file(uuid, uuid)`                      | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.read_opening_package(uuid, uuid, bigint)`              | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.start_opening_file(uuid, text, text, bigint)`          | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.keep_opening_file(uuid, uuid, uuid, text, text, uuid)`       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.open_opening_file(uuid)`                                     | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.pending_opening_file(uuid)`                                  | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.read_opening_package(uuid, uuid, bigint)`                    | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.start_opening_file(text, text, bigint)`                      | INVOKER  | `postgres` (owner), `authenticated`     |
+
+Migration `20270357370000_al3702_openings.sql` adds five guarded human commands with their `public` wrappers. `read_opening_package` needs `accounting.view` and writes nothing. `keep_opening_file` needs `accounting.manage_setup` and writes one row and one audit row, or nothing. Saving and approving an opening have no command of their own: `prepare_native_books` and `approve_native_books` do both, with the same owner, mode, arguments and grantees as before.
+
+The last three are the file commands of the private file store for the kind `opening_evidence`. `start_opening_file` and `pending_opening_file` need `accounting.manage_setup`. `open_opening_file` asks only for `admin.dashboard.access` at its start, because the file store itself judges the right to read and records every opening it allows or refuses. It gives a file only to a person who holds `accounting.manage_setup` and may act for the Legal Entity the file was kept for. Every answer of it leaves an audit row without a file name.
+
+No request role reads `private.accounting_opening_files`, the service role included. Its rows never change and are never removed, for every role.
+
+`private.accounting_gifts_held` answers yes or no: whether the entered organization holds a gift for one Legal Entity in a range of dates. It and `private.accounting_earlier_activity`, which now asks it, never say which gift. `private.accounting_gift_changes_since` answers yes or no in the same way: whether a refund, a dispute or another change of a gift happened on or after a day. `private.accounting_gift_changes_unfinished` lists the refunds and disputes that Core knows of and has not finished recording: the ID of the gift and a day, nothing else. All of these, and the two below, read the entered organization only and refuse another one.
+
+`private.accounting_gifts_left` gives what is left of earlier gifts by Fund, and `private.accounting_gift_disputes` the disputes on them: IDs, dates, states and amounts, no donor, no worker and nothing of a provider. `read_opening_package` shows a part of both. The reasons, references and labels a person writes leave the database only through `read_opening_package`; no audit row and no error holds them. A Fund that serves one worker comes back without its name.
+
+`private.gift_change_happened_at` and `private.gift_refund_made_at` give the day the payment provider made a refund or decided a dispute. Only `postgres` may call them, so only the definers above do, for rows of the organization that is entered.
+
+`private.accounting_opening_complete()` is a trigger function and nobody may call it. When a transaction commits it refuses, for every role that writes, approved books whose opening entry is missing or differs from their package, and an opening entry without an approved package.
+
+The migration replaces these functions with the same owner, mode and grantees: `private.accounting_earlier_activity`, `private.native_books_opening`, `private.native_books_waiting_for`, `private.native_entry_role_problem`, `private.native_entry_request`, `private.native_entry_check`, `private.post_native_entry`, `tenant_guard.read_accounting_books`, `tenant_guard.prepare_native_books` and `tenant_guard.approve_native_books`.

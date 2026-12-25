@@ -66,7 +66,7 @@ export interface Confirmation {
   rules: PolicyRules;
 }
 
-function reasonFor(replacing: boolean, reason: string) {
+export function reasonFor(replacing: boolean, reason: string) {
   if (replacing && !reason) {
     return "Say why the rules change.";
   }
@@ -203,7 +203,7 @@ function Changes({
   );
 }
 
-function RulesNotShown({
+export function RulesNotShown({
   problem,
   onRetry,
 }: {
@@ -395,7 +395,10 @@ export function GiftRulesForm({
             rules={shown.proposed}
             title="The rules you’re confirming"
           />
-          <NotCovered rules={shown.proposed} />
+          <NotCovered
+            rules={shown.proposed}
+            inAsym={setup.proposed.choices.nativeBooks !== undefined}
+          />
         </>
       ) : null}
       {choices === null ? (
