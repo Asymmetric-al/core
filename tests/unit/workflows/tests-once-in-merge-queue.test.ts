@@ -57,6 +57,8 @@ const LONG_TESTS = {
   ".github/workflows/local-supabase.yml": [
     "local-supabase",
     "local-supabase-auth-mail-a",
+    "local-supabase-auth-mail-b-1",
+    "local-supabase-auth-mail-b-2",
     "local-supabase-auth-mail-b",
   ],
 };

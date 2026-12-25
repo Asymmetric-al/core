@@ -231,6 +231,24 @@
 - [x] 14.7 Red first: leave `schema-fingerprint.realstack`, which took 12 of
       the longest run's 24 minutes, to the merge queue, so a change that edits
       it stays clear of the job's 30-minute limit.
+- [x] 14.8 Red first: from 24 to 25 December 2026 twelve changes broke the
+      queue themselves, and none had run the failing test on its pull request.
+      Add the seven tests that scan the source, the browser specs or the schema
+      and that would have stopped seven of the twelve.
+
+## 15. The slow mail job split (AL-3450)
+
+- [x] 15.1 Measure the minutes of each auth-mail spec over 16 spread and 6 slow
+      queue runs per job and record them in `design.md` §11.
+- [x] 15.2 Red first: each configured spec in exactly one mail job; the gate's
+      condition, needs and answer for each result; and the new jobs in the pins
+      of the setup steps, the runtime order and the queue rule. (13 failed
+      before the split.) Then split `local-supabase-auth-mail-b` into two jobs
+      and make the required name their gate.
+- [x] 15.3 Update `docs/ci.md` and `docs/ai/rules/testing.md`.
+- [ ] 15.4 After the merge, confirm on GitHub that a pull request skips the two
+      jobs and the gate, that a queue run starts both and the gate reads them,
+      and record their times.
 
 ## 16. Web Studio's browser tests before the queue (AL-3618)
 
