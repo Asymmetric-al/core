@@ -53,7 +53,7 @@
 --    day it began to hold money, and its end from the day the provider decided it. The
 --    provider's messages say these days (private.gift_refund_made_at,
 --    private.gift_dispute_days), in whatever order Giving worked them off;
---    20270357364775 finds them.
+--    20270357365200 finds them.
 -- 10. The package has to carry each gift with an open dispute, as the specification asks:
 --    a receivable by gift and Fund. private.native_package_disputes(...) answers how much,
 --    and both the refusal and the list on the page read it. The disputes of one gift are
