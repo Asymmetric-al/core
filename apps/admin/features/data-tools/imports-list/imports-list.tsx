@@ -8,7 +8,7 @@ import {
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { listKey, readImports } from "../import-page/import-api";
 import { Problem, TryAgain } from "../import-page/parts";
@@ -28,18 +28,36 @@ const saidOf = ({ any, total }: ListAnswer): string => {
 export function ImportsList() {
   const announce = useStatusAnnouncer();
   const summary = useRef<HTMLParagraphElement>(null);
+  const isTryingAgain = useRef(false);
+  const [wasRefused, setWasRefused] = useState(false);
   const address = useListAddress();
+
+  const showSummary = useCallback((line: HTMLParagraphElement | null) => {
+    summary.current = line;
+
+    if (line !== null && isTryingAgain.current) {
+      isTryingAgain.current = false;
+      line.focus();
+    }
+  }, []);
 
   const list = useQuery({
     queryKey: listKey(address.query),
     queryFn: async ({ signal }) => await readImports(address.query, signal),
-    placeholderData: (previous) => previous,
+    placeholderData: (previous) => (wasRefused ? undefined : previous),
+    refetchOnWindowFocus: true,
     staleTime: 0,
     gcTime: 0,
   });
 
   const { data } = list;
   const isLoading = list.isPending || list.isPlaceholderData;
+  const isRefused = list.isError || (wasRefused && isLoading);
+
+  if (isRefused !== wasRefused) {
+    setWasRefused(isRefused);
+  }
+
   const said = isLoading || data === undefined ? "" : saidOf(data);
 
   useEffect(() => {
@@ -49,7 +67,15 @@ export function ImportsList() {
   if (list.isError) {
     return (
       <Problem error={list.error} otherwise={LIST_WORDS.notLoaded}>
-        <TryAgain query={list} />
+        <TryAgain
+          query={{
+            refetch: async () => {
+              isTryingAgain.current = true;
+
+              return await list.refetch();
+            },
+          }}
+        />
       </Problem>
     );
   }
@@ -75,7 +101,7 @@ export function ImportsList() {
         />
       )}
       <p
-        ref={summary}
+        ref={showSummary}
         tabIndex={-1}
         className="text-sm text-muted-foreground outline-none"
       >

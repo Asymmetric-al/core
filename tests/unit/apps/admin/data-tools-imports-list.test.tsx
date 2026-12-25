@@ -14,12 +14,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NewImport } from "../../../../apps/admin/features/data-tools/import-page/new-import";
 import { ImportsList } from "../../../../apps/admin/features/data-tools/imports-list/imports-list";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { QueryClientProvider } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type { ListAnswer } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -97,11 +95,7 @@ const open = async (address = "", page: ReactNode = <ImportsList />) => {
         addresses.push(queryString);
       }}
     >
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
+      <QueryClientProvider client={getQueryClient()}>
         <AppRouterContext value={ROUTER}>{page}</AppRouterContext>
       </QueryClientProvider>
     </NuqsTestingAdapter>,
@@ -165,6 +159,7 @@ afterEach(async () => {
   await pass(5000);
   observer.disconnect();
   cleanup();
+  getQueryClient().clear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -300,6 +295,11 @@ describe("the Imports list page", () => {
     await pass();
     expect(asked).toHaveLength(1);
 
+    fireEvent.change(from, { target: { value: "20266-11-04" } });
+    await pass();
+    expect(asked).toHaveLength(1);
+    expect(from.getAttribute("max")).toBe("9999-12-31");
+
     fireEvent.change(from, { target: { value: "2026-11-04" } });
     await pass();
     expect(asked.at(-1)).toMatch(/from=2026-11-04/);
@@ -346,7 +346,11 @@ describe("the Imports list page", () => {
       }),
     ).toBeTruthy();
     expect(screen.getByText(/adds new people from a file/)).toBeTruthy();
-    expect(screen.getByText(/records gifts/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "A Gift file prepares gifts your ministry received outside Asym, such as checks and cash, for review.",
+      ),
+    ).toBeTruthy();
     expect(
       screen.queryByRole("heading", {
         name: "No import matches these filters.",
@@ -433,9 +437,70 @@ describe("the Imports list page", () => {
     expect(screen.queryByText(ROW.name)).toBeNull();
   });
 
+  it("keeps no earlier answer for a filter somebody comes back to", async () => {
+    await open();
+    const attention = screen.getByRole("button", { name: "Needs attention" });
+    fireEvent.click(attention);
+    await pass();
+    expect(screen.getByText(ROW.name)).toBeTruthy();
+
+    reply = async () => await Promise.withResolvers<Response>().promise;
+    fireEvent.click(attention);
+    await pass();
+
+    expect(addresses.at(-1)).toBe("");
+    expect(asked).toHaveLength(3);
+    expect(screen.queryByText(ROW.name)).toBeNull();
+  });
+
+  it("shows a filter value it doesn't know as no filter", async () => {
+    await open("?kind=bogus&status=bogus&person=bogus");
+
+    for (const [name, every] of [
+      ["Kind", "All kinds"],
+      ["Status", "All statuses"],
+      ["Started by", "Everyone"],
+    ]) {
+      expect(screen.getByRole("combobox", { name }).textContent).toContain(
+        every,
+      );
+    }
+  });
+
+  it("brings nothing of an earlier answer back when somebody tries again after a refusal", async () => {
+    await open();
+    const { reason, nextStep, status } = OUTCOMES.access_refused;
+    reply = () =>
+      Response.json(
+        { error: reason, code: "access_refused", nextStep },
+        { status },
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention" }));
+    await pass();
+
+    const { promise, resolve: finish } = Promise.withResolvers<Response>();
+    reply = async () => await promise;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await pass();
+
+    expect(screen.queryByRole("group", { name: "Filter imports" })).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Loading your imports…");
+
+    finish(Response.json(LIST));
+    await pass();
+    expect(document.activeElement?.textContent).toBe("1 import");
+    expect(screen.getByText(ROW.name)).toBeTruthy();
+
+    reply = async () => await Promise.withResolvers<Response>().promise;
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention" }));
+    await pass();
+    expect(screen.getByRole("group", { name: "Filter imports" })).toBeTruthy();
+  });
+
   it("offers to try again after a failure", async () => {
     reply = () => new Response("", { status: 500 });
     await open();
+    await pass(8000);
     expect(screen.getByText("We couldn't load your imports.")).toBeTruthy();
 
     reply = () => Response.json(LIST);

@@ -280,7 +280,7 @@ for (const width of [1280, 320]) {
         name: "Your ministry has no imports yet.",
       }),
     ).toBeVisible();
-    await expect(main(page).getByText(/^A Gift file records/)).toBeVisible();
+    await expect(main(page).getByText(/^A Gift file prepares/)).toBeVisible();
     await expect(link(page, "Start a Gift file")).toHaveCount(0);
     await check(page, `empty-${width}`);
 
@@ -306,15 +306,22 @@ test("gives a View holder the list and no action", async ({ page }) => {
   await check(page, "empty-view");
 });
 
-test("asks for no list for a person who may only prepare", async ({ page }) => {
-  const { asked } = await serve(page, "prepareOnly");
-  await page.goto(LIST);
-  await expect(
-    main(page).getByText(
-      "You can start an import, but you don't have access to the list of imports.",
-    ),
-  ).toBeVisible();
-  await expect(link(page, "New import")).toBeVisible();
-  await check(page, "prepare-only");
-  expect(asked).toEqual([]);
-});
+for (const [persona, starts] of [
+  ["prepareOnly", 1],
+  ["runOnly", 0],
+] as const) {
+  test(`asks for no list for a person without View: ${persona}`, async ({
+    page,
+  }) => {
+    const { asked } = await serve(page, persona);
+    await page.goto(LIST);
+    await expect(
+      main(page).getByText(
+        "You don't have access to the list of imports. Ask the person who manages access for your ministry.",
+      ),
+    ).toBeVisible();
+    await expect(link(page, "New import")).toHaveCount(starts);
+    await check(page, persona);
+    expect(asked).toEqual([]);
+  });
+}

@@ -19,6 +19,7 @@ import type { Filters } from "./list-address";
 
 const EVERY = "every";
 const FIRST_DAY = "1900-01-01";
+const LAST_DAY = "9999-12-31";
 
 type Options = ListAnswer["filters"]["kinds"];
 
@@ -83,13 +84,17 @@ function DayFilter({
       <Input
         id={id}
         type="date"
+        max={LAST_DAY}
         className="h-auto py-2"
         value={typed.over === value ? typed.text : (value ?? "")}
         onChange={({ target }) => {
           const day = target.value;
           setTyped({ over: value, text: day });
 
-          if (day === "" || day >= FIRST_DAY) {
+          if (
+            day === "" ||
+            (day.length === FIRST_DAY.length && day >= FIRST_DAY)
+          ) {
             onChange(day === "" ? null : day);
           }
         }}
