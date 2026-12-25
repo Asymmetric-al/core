@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import {
@@ -446,10 +447,12 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        return readRows(answer.opened).map((found) => ({
-          kind: readText(found.kind),
-          id: readText(found.case_id),
-        }));
+        return readRows(z.array(z.unknown()).parse(answer.opened)).map(
+          (found) => ({
+            kind: readText(found.kind),
+            id: readText(found.case_id),
+          }),
+        );
       }
 
       const settle = async (org: Books, found: string) => {
