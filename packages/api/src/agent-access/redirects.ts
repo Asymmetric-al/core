@@ -2,15 +2,15 @@ const MAX_LENGTH = 2048;
 const VISIBLE_ASCII = /^[\u0021-\u007E]+$/;
 
 const LOOPBACK =
-  /^http:\/\/(?<host>127\.0\.0\.1|\[::1\]|localhost)(?::(?<port>[1-9]\d{0,4}))?(?<rest>[/?].*)?$/;
+  /^http:\/\/(?<host>127\.0\.0\.1|\[::1\]|localhost)(?::[1-9]\d{0,4})?(?<rest>[/?].*)?$/;
 
 const WEBSITE = /^https:\/\/[^/?@\\]+(?:[/?]|$)/;
 const OUR_FIELDS = ["code", "state", "iss", "error", "error_description"];
 
 function withoutPort(address: string): string | null {
-  const { host, port, rest = "" } = LOOPBACK.exec(address)?.groups ?? {};
+  const { host, rest = "" } = LOOPBACK.exec(address)?.groups ?? {};
 
-  return host && Number(port ?? 80) <= 65_535 ? `${host}${rest}` : null;
+  return host ? `${host}${rest}` : null;
 }
 
 export function isUsableRedirect(address: string): boolean {

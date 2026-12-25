@@ -486,7 +486,9 @@ describe("reading a program's document", () => {
     await expect(read()).resolves.toEqual({ ok: false, reason: "unreadable" });
   });
 
-  it("answers when the server hangs up or changes the protocol", async () => {
+  it("answers at once when the server hangs up or changes the protocol", async () => {
+    const started = performance.now();
+
     answer = (request) => {
       request.socket.destroy();
     };
@@ -500,6 +502,7 @@ describe("reading a program's document", () => {
     };
 
     await expect(read()).resolves.toEqual({ ok: false, reason: "unreadable" });
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it("tells a wrong document from one it can't read", async () => {
