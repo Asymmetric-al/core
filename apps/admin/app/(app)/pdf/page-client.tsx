@@ -485,6 +485,9 @@ interface PDFStudioHeaderActions {
   onOpenDeleteDialog: () => void;
 }
 
+const PDF_CANVAS_HINT =
+  "Scroll left or right within the editor below for tools.";
+
 interface PDFStudioHeaderSectionProps {
   metadata: PDFMetadata;
   status: PDFStudioHeaderStatus;
@@ -520,6 +523,7 @@ export function PDFStudioHeaderSection({
     onOpenDeleteDialog,
   },
 }: PDFStudioHeaderSectionProps) {
+  const showCanvasHint = isEditorReady && engine === "unlayer";
   const exportNoteId = useId();
   const brandingNoteId = useId();
   const saveShortcut = useShortcutHint(PDF_STUDIO_SHORTCUTS.save);
@@ -733,12 +737,12 @@ export function PDFStudioHeaderSection({
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={onNewTemplate}>
                 <Plus className="size-4 mr-2" />
-                New document
+                New template
               </DropdownMenuItem>
               {nativeBuilderEnabled && (
                 <DropdownMenuItem onClick={onNewNativeTemplate}>
                   <Sparkles className="size-4 mr-2" />
-                  New native document
+                  New native template
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
@@ -777,30 +781,22 @@ export function PDFStudioHeaderSection({
       </header>
       {pdfExportBlocked ? (
         <Alert role="note" variant="warning" className="shrink-0">
-          <AlertDescription id={exportNoteId}>
-            {FREE_MODE_PDF_EXPORT_NOTE}
+          <AlertDescription>
+            <div>
+              <span id={exportNoteId}>{FREE_MODE_PDF_EXPORT_NOTE}</span>
+              {showCanvasHint && (
+                <span className="lg:hidden"> {PDF_CANVAS_HINT}</span>
+              )}
+            </div>
           </AlertDescription>
         </Alert>
       ) : null}
-      {isEditorReady && (
+      {!pdfExportBlocked && showCanvasHint && (
         <p
           role="note"
-          className={cn(
-            "shrink-0 border-b px-4 py-2 text-sm text-muted-foreground",
-            engine === "asym_pdf_document_builder" ? "md:hidden" : "lg:hidden",
-          )}
+          className="shrink-0 border-b px-4 py-2 text-sm text-muted-foreground lg:hidden"
         >
-          {engine === "asym_pdf_document_builder" ? (
-            <>
-              PDF Studio works best on a larger screen. The editor remains
-              available below.
-            </>
-          ) : (
-            <>
-              Scroll left or right within the editor below to reach the full
-              document canvas and tools.
-            </>
-          )}
+          {PDF_CANVAS_HINT}
         </p>
       )}
     </>
@@ -984,11 +980,9 @@ export function PDFSaveDialogSection({
                     description: e.target.value,
                   }))
                 }
-                placeholder="Brief description of this template's purpose…"
               />
               <FieldDescription id={`${fieldId}-description-hint`}>
-                A brief description helps team members understand when to use
-                this template.
+                Tell team members when to use this template.
               </FieldDescription>
             </Field>
           </FieldGroup>
@@ -1051,7 +1045,6 @@ function PDFExportDialogSection({
   open,
   onOpenChange,
   engine,
-  studioConfig,
   exportedHtml,
   copiedHtml,
   isCopyingHtml,
@@ -1061,7 +1054,6 @@ function PDFExportDialogSection({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   engine: PDFTemplateEngine;
-  studioConfig: StudioReadyConfig | null;
   exportedHtml: string;
   copiedHtml: boolean;
   isCopyingHtml: boolean;
@@ -1091,17 +1083,9 @@ function PDFExportDialogSection({
             </span>
           </DialogTitle>
           <DialogDescription>
-            <span className="flex flex-wrap items-center gap-2">
-              {engine === "asym_pdf_document_builder"
-                ? "Copy or download the native document source."
-                : "Copy or download the generated HTML code for your document template."}
-              {studioConfig?.export.cleanupCss && (
-                <span className="inline-flex items-center gap-1 text-success bg-success/10 px-2 py-0.5 rounded-full text-xs font-medium">
-                  <Sparkles className="size-3" />
-                  Optimized
-                </span>
-              )}
-            </span>
+            {engine === "asym_pdf_document_builder"
+              ? "Copy or download the template’s JSON source."
+              : "Copy or download the generated HTML."}
           </DialogDescription>
         </DialogHeader>
         <StudioExportedHtmlPreview
@@ -2530,7 +2514,6 @@ export function PDFWorkspace({
           dispatchUi({ type: "set_show_export_dialog", value: open })
         }
         engine={metadata.engine}
-        studioConfig={studioConfig}
         exportedHtml={exportedHtml}
         copiedHtml={copiedHtml}
         isCopyingHtml={isCopyingHtml}
