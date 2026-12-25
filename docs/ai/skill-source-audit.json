@@ -4178,8 +4178,8 @@
       "sourcePath": "skills/unslop/SKILL.md",
       "rawSkillHash": "fba6d17aefcc4035d883821f02766e01063b46d40ac7e5a492c1d5e97c4e3daf",
       "lockHash": "a049f4f167ff2d8108ce50c4cb067b002855755ef0f3e2c76ae5424c0bd0b317",
-      "entrypointHash": "15c8d905cff01d6b6725e75a238456a97a2dff16505235544f963a551d9e79e1",
-      "treeHash": "cec1b74db88640568830e7f56b8a0abc50277d9eca9c28c28a682a4b494ec00d",
+      "entrypointHash": "40a01fd87c7d43280e80434ee7d879be5fd1502c1b45b6445945085244489baa",
+      "treeHash": "c78f68819db199a199335b722e55c46d1f86adb6286dd02e11a69100971ecdfc",
       "license": {
         "identifier": "CC-BY-4.0",
         "status": "notice-preserved",
@@ -4411,8 +4411,8 @@
       "sourcePath": ".agents/skills/impeccable",
       "rawSkillHash": "903ebc632bb33cc27010f1f678c9b90bb1fb3555e3e006b6417c1fe820975815",
       "lockHash": "903ebc632bb33cc27010f1f678c9b90bb1fb3555e3e006b6417c1fe820975815",
-      "entrypointHash": "a51fbe137820e8d957cff83c13f0cf663e23c373688f0969f2120b3d1196f752",
-      "treeHash": "eff8c735ee981db16625e20fa8838ac8e6ac92c4bd3d2cb3d1fa9f94b9b2d373",
+      "entrypointHash": "ca3dd31e9d960570c457ac16efaf51b8533f8d2a995fedab3a6bed74a21e6578",
+      "treeHash": "2505a1636571a6282ac22bc50737520ab0895b341956fe95fe163f44b50865b6",
       "license": {
         "identifier": "Apache-2.0",
         "status": "notice-preserved",
@@ -9504,8 +9504,8 @@
       "sourcePath": "docs/ai/skills/rechart/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "0df24ec0c7bcac0de77e68aa83b726eca8450d8f9d933b9cefb7df6c60d6a4d6",
-      "treeHash": "b84ae44b3c72f6972074d86b3bc58b2fde4dddfb1f7f88b6592891ebe09a06f2",
+      "entrypointHash": "f11c14aecbec49fe4b63e2666e9759bcfafd45b53b857660be2a651d71564806",
+      "treeHash": "a8472b0fafa2273ceef206ede4a3feb1f9c395ff1afd95a2e186e878c11a3464",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
