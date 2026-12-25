@@ -7,9 +7,11 @@
 --    opens checkout for a person or a fund and checkout takes no gift for them,
 --    by the same question it asks about the page's own person or fund
 --    (private.giving_config_for). It reads primaryCtaHref, buttonHref and url,
---    as the function's other answer about links does, and of a link that names
---    both a person and a fund the person, as readCheckoutTarget in
---    packages/lib/payments/checkout-designations.ts does.
+--    as the function's other answer about links does. Whom a link is for it
+--    reads as checkout does (readCheckoutTarget in
+--    packages/lib/payments/checkout-designations.ts): missionary_id, then
+--    workerId, then fund_id, each by its first value; a name written otherwise
+--    says nothing to checkout, and neither does a person that is no ID.
 -- 2. public.site_pages_withdrawn_for_safety: its text from 20270357348200 with
 --    one change to safety_hold_lifted. Besides the workers and funds stored
 --    with the release it asks about those the text links to today. A full
@@ -18,8 +20,9 @@
 --
 -- Limits. The first knows what the database holds: a closed fund, a missing
 -- payment account. It cannot see that the donor app itself was started with
--- giving switched off. The second still does not look at the pages a text
--- links to.
+-- giving switched off. It reads an address as it is written: one that a browser
+-- first shortens to checkout ("/team/../checkout?...") gets no answer; Core
+-- writes none. The second still does not look at the pages a text links to.
 --
 -- Locks: object locks on the two functions; no table lock, no row written.
 --
@@ -100,12 +103,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       FROM public.web_studio_organization_giving_fund(p_tenant_id) AS f
   ),
   checkout_links AS MATERIALIZED (
-    SELECT DISTINCT l.release_id,
-           CASE
-             WHEN pg_catalog.cardinality(t.worker_ids) > 0
-             THEN pg_catalog.jsonb_build_object('missionary_id', t.worker_ids[1])
-             ELSE pg_catalog.jsonb_build_object('fund_id', t.fund_ids[1])
-           END AS target
+    SELECT DISTINCT l.release_id, t.target
       FROM live AS l
       JOIN public.site_releases AS r
         ON r.tenant_id = p_tenant_id AND r.id = l.release_id
@@ -115,13 +113,42 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
              'strict $.**.url'
            ]::pg_catalog.jsonpath[]) AS f(field)
      CROSS JOIN LATERAL pg_catalog.jsonb_path_query(r.body, f.field) AS v(link)
-     CROSS JOIN LATERAL private.extract_core_links_from_body(
-             p_tenant_id, pg_catalog.jsonb_build_object('url', v.link)
+     CROSS JOIN LATERAL pg_catalog.regexp_match(
+             CASE WHEN pg_catalog.jsonb_typeof(v.link) = 'string' THEN v.link #>> '{}' END,
+             '^(?:[Hh][Tt][Tt][Pp][Ss]?://([^/?#]+))?/checkout/?[?]([^#]*)'
+           ) AS m(part)
+     CROSS JOIN LATERAL (
+             SELECT CASE
+                      WHEN w.person ~* w.id_form
+                      THEN pg_catalog.jsonb_build_object('missionary_id', pg_catalog.lower(w.person))
+                      WHEN w.fund ~* w.id_form
+                      THEN pg_catalog.jsonb_build_object('fund_id', pg_catalog.lower(w.fund))
+                    END AS target
+               FROM (
+                 SELECT COALESCE(
+                          pg_catalog.max(q.value) FILTER (WHERE q.name = 'missionary_id'),
+                          pg_catalog.max(q.value) FILTER (WHERE q.name = 'workerId')
+                        ) AS person,
+                        pg_catalog.max(q.value) FILTER (WHERE q.name = 'fund_id') AS fund,
+                        '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' AS id_form
+                   FROM (
+                     SELECT DISTINCT ON (n.name) n.name,
+                            NULLIF(pg_catalog.btrim(private.plain_link_text(
+                              pg_catalog.regexp_replace(p.pair, '^[^=]*=?', '')
+                            )), '') AS value
+                       FROM pg_catalog.unnest(pg_catalog.string_to_array(
+                              pg_catalog.replace(m.part[2], '+', ' '), '&'
+                            )) WITH ORDINALITY AS p(pair, place)
+                      CROSS JOIN LATERAL private.plain_link_text(
+                              pg_catalog.split_part(p.pair, '=', 1)
+                            ) AS n(name)
+                      ORDER BY n.name, p.place
+                   ) AS q
+               ) AS w
            ) AS t
      WHERE pg_catalog.strpos(r.body::text, '/checkout') > 0
-       AND pg_catalog.jsonb_typeof(v.link) = 'string'
-       AND (v.link #>> '{}') ~ '^([Hh][Tt][Tt][Pp][Ss]?://[^/?#]+)?/checkout/?[?]'
-       AND pg_catalog.cardinality(t.worker_ids || t.fund_ids) > 0
+       AND t.target IS NOT NULL
+       AND private.is_core_publish_host(p_tenant_id, m.part[1])
   ),
   checkout_off AS MATERIALIZED (
     SELECT c.target

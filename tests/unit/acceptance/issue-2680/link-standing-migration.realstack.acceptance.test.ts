@@ -29,7 +29,7 @@ const REPLACED = [
   {
     name: "public.web_studio_release_standing",
     source: "_al2671_link_advice",
-    added: 45,
+    added: 69,
     removed: 1,
   },
   {

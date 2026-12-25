@@ -349,7 +349,28 @@ describe.skipIf(!ADMIN_URL)(
         const person = `/checkout?missionary_id=${id.workers.ok}`;
         const button = (buttonHref: string) => ({ blocks: [{ buttonHref }] });
 
+        const nobody = id.workers.dnp;
+        const noFund = randomUUID();
+
+        const publishEach = async (links: Record<string, string>) => {
+          const releases: Record<string, string> = {};
+
+          for (const [name, query] of Object.entries(links)) {
+            releases[name] = await publish(`/give-${name}`, {
+              body: button(`/checkout?${query}`),
+            });
+          }
+
+          return releases;
+        };
+
         const toFund = {
+          ...(await publishEach({
+            "other-name": `fund_id=${id.funds.open}&worker_id=${nobody}&WorkerId=${nobody}`,
+            "no-person": `missionary_id=somebody&workerId=${nobody}&fund_id=${id.funds.open}`,
+            "first-fund": `fund_id=${id.funds.open}&fund_id=${noFund}&fund_id=${id.funds.closed}`,
+            "coded-fund": `fund%5Fid=+${id.funds.open.toUpperCase()}%20#give`,
+          })),
           button: await publish("/give-button", { body: button(fund) }),
           hero: await publish("/give-hero", {
             body: { blocks: [{ primaryCtaHref: `${fund}&amount=50` }] },
@@ -363,6 +384,11 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const toPerson = {
+          ...(await publishEach({
+            "first-name": `workerId=${nobody}&missionary_id=${id.workers.ok}`,
+            "second-name": `missionary_id=&workerId=${id.workers.ok}&worker_id=${nobody}`,
+            "first-person": `missionary_id=${id.workers.ok}&missionary_id=${nobody}&missionary_id=${randomUUID()}`,
+          })),
           button: await publish("/give-person", { body: button(person) }),
           both: await publish("/give-both", {
             body: button(`${fund}&workerId=${id.workers.ok}`),
@@ -374,6 +400,10 @@ describe.skipIf(!ADMIN_URL)(
           partner: await publish("/give-partner", {
             body: button(`https://partner.example${fund}`),
           }),
+          ...(await publishEach({
+            "unread-name": `worker_id=${nobody}&fundId=${noFund}`,
+            "no-ids": "missionary_id=somebody&fund_id=something",
+          })),
           empty: await publish("/give-anyone", { body: button("/checkout") }),
           page: await publish("/give-read", {
             body: button(`/team/checkout?fund_id=${id.funds.open}`),
