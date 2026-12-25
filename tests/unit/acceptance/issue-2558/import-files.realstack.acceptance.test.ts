@@ -1,0 +1,1183 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
+
+import type { JsonObject } from "@asym/database/types";
+import * as pg from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { z } from "zod";
+
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { asService, call } from "../issue-2547/database-world";
+import { claimArgs, dataOf } from "../issue-2547/harness";
+import type { Arguments } from "../issue-2552/harness";
+import { turnOn } from "../issue-2557/harness";
+import {
+  addMember,
+  callAs,
+  codeOf,
+  committedRows,
+  realWorld,
+  removeWorld,
+} from "../issue-2557/real-world";
+import type { Member, RealWorld } from "../issue-2557/real-world";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
+const UPLOADS = "public.imports_migration_uploads";
+const ROLLBACK = "rollback_20270357379000_al2558_import_files.sql";
+const FORWARD = "20270357379000_al2558_import_files.sql";
+
+const DIGEST = "a".repeat(64);
+const OTHER_DIGEST = "b".repeat(64);
+
+const STATES = [
+  "receiving",
+  "cancelled",
+  "waiting",
+  "clean",
+  "refused",
+  "infected",
+] as const;
+
+const FORWARD_STEPS = new Set([
+  "receiving>cancelled",
+  "receiving>waiting",
+  "waiting>clean",
+  "waiting>refused",
+  "waiting>infected",
+]);
+
+const answerSchema = z.looseObject({
+  outcome: z.string(),
+  import: z.looseObject({ id: z.string(), revision: z.number() }).optional(),
+  upload: z
+    .looseObject({
+      id: z.string(),
+      state: z.string(),
+      received_bytes: z.number(),
+    })
+    .optional(),
+  request_id: z.string().nullable().optional(),
+});
+
+type Answer = z.output<typeof answerSchema>;
+
+const inMigration = (name: string) =>
+  readFileSync(
+    path.resolve(import.meta.dirname, "../../../../supabase/migrations", name),
+    "utf-8",
+  );
+
+const withoutTransaction = (sql: string) =>
+  sql.replace(/^BEGIN;$/mu, "").replace(/^COMMIT;$/mu, "");
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "#2558: the migrate job supplies the admin database URL",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+const asked = async (
+  client: pg.Client,
+  member: Member,
+  name: string,
+  args: Arguments,
+): Promise<Answer> => {
+  const answer = await callAs(client, member, name, {
+    p_tenant_id: member.tenant,
+    ...args,
+  });
+
+  return answerSchema.parse(
+    "code" in answer
+      ? { outcome: `${answer.code} ${answer.message}` }
+      : answer.data,
+  );
+};
+
+const committed = async (
+  client: pg.Client,
+  member: Member,
+  name: string,
+  args: Arguments,
+): Promise<Answer> => {
+  await client.query("begin");
+  const answer = await asked(client, member, name, args);
+  await client.query("commit");
+
+  return answer;
+};
+
+type Ask = (member: Member, name: string, args: Arguments) => Promise<Answer>;
+
+const newImport = async (ask: Ask, member: Member) => {
+  const importId = randomUUID();
+
+  await ask(member, "start_data_import", {
+    p_operation_id: importId,
+    p_kind: "people_import",
+  });
+
+  return importId;
+};
+
+const startArgs = (importId: string, changes: Arguments = {}): Arguments => ({
+  p_operation_id: randomUUID(),
+  p_import_id: importId,
+  p_expected_revision: 1,
+  p_file_name: "People of Bangkok.csv",
+  p_file_type: "csv",
+  p_file_bytes: 10,
+  p_profile_id: "staff-import",
+  p_profile_version: "2",
+  ...changes,
+});
+
+const startIn = async (
+  ask: Ask,
+  member: Member,
+  importId: string,
+  changes: Arguments = {},
+) => {
+  const { upload } = await ask(
+    member,
+    "start_data_import_upload",
+    startArgs(importId, changes),
+  );
+
+  return { p_import_id: importId, p_upload_id: upload?.id ?? "" };
+};
+
+const partArgs = (session: Arguments, from: number, received: number) => ({
+  ...session,
+  p_from_byte: from,
+  p_received_bytes: received,
+});
+
+const sealed = { p_file_sha256: DIGEST, p_generation: "g1" };
+
+const sentIn = async (
+  ask: Ask,
+  member: Member,
+  importId: string,
+  changes: Arguments = {},
+) => {
+  const session = await startIn(ask, member, importId, changes);
+  await ask(member, "record_data_import_upload_part", partArgs(session, 0, 10));
+
+  return session;
+};
+
+const finishedIn = async (
+  ask: Ask,
+  member: Member,
+  importId: string,
+  changes: Arguments = {},
+) => {
+  const session = await sentIn(ask, member, importId, changes);
+
+  const finished = await ask(member, "finish_data_import_upload", {
+    ...session,
+    ...sealed,
+  });
+
+  return { session, finished, request: finished.request_id ?? "" };
+};
+
+const FOUND = {
+  p_separator: ",",
+  p_text_encoding: "windows-1252",
+  p_row_count: 3,
+  p_column_ends: [3, 0],
+  p_samples: ["José"],
+};
+
+describe.skipIf(!ADMIN_URL)(
+  "#2558 the files of an import on a real database",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+
+    beforeAll(async () => {
+      await db.connect();
+    });
+
+    beforeEach(async () => {
+      await db.query("begin");
+    });
+
+    afterEach(async () => {
+      await db.query("rollback");
+    });
+
+    afterAll(async () => {
+      await db.end();
+    });
+
+    const ask: Ask = async (member, name, args) =>
+      await asked(db, member, name, args);
+
+    const attempt = async (
+      sql: string,
+      values: unknown[] = [],
+      as = "postgres",
+    ) => {
+      await db.query("savepoint attempt");
+
+      try {
+        await db.query(`set local role ${as}`);
+        await db.query(sql, values);
+        await db.query("reset role");
+        await db.query("release savepoint attempt");
+
+        return "";
+      } catch (error) {
+        await db.query("rollback to savepoint attempt");
+
+        return codeOf(error);
+      }
+    };
+
+    const rowOf = async (id: unknown) => {
+      const { rows } = await db.query(
+        `select to_jsonb(u) as row from ${UPLOADS} u where u.id = $1`,
+        [id],
+      );
+
+      return z.object({ row: z.record(z.string(), z.json()) }).parse(rows[0])
+        .row;
+    };
+
+    const importOf = async (id: string) => {
+      const { rows } = await db.query(
+        "select to_jsonb(i) as row from public.imports_migration_imports i where i.id = $1",
+        [id],
+      );
+
+      return z.object({ row: z.record(z.string(), z.json()) }).parse(rows[0])
+        .row;
+    };
+
+    const opened = async () => {
+      const world = await realWorld(db);
+      await turnOn(world);
+      await turnOn(world, world.B);
+      const member = world.staffOf(world.A);
+
+      return { world, member, importId: await newImport(ask, member) };
+    };
+
+    const service = async (world: RealWorld, name: string, args: JsonObject) =>
+      z
+        .looseObject({ outcome: z.string() })
+        .parse(dataOf(await world.work.rpc(name, args)));
+
+    const claim = async (world: RealWorld, request: string) =>
+      z.object({ fencing_token: z.number() }).parse(
+        dataOf(
+          await world.work.rpc("claim_workflow_chunk", {
+            ...claimArgs(world.A, request),
+            p_chunk_size: 100,
+          }),
+        ),
+      ).fencing_token;
+
+    const verdict = async (
+      world: RealWorld,
+      request: string,
+      state = "clean",
+    ) =>
+      await service(world, "record_import_file_verdict", {
+        p_dispatch_request_id: request,
+        p_verdict: state,
+      });
+
+    const read = async (
+      world: RealWorld,
+      request: string,
+      changes: JsonObject = {},
+    ) => {
+      await verdict(world, request);
+
+      return await service(world, "finish_import_file_read", {
+        p_dispatch_request_id: request,
+        p_fencing_token: await claim(world, request),
+        ...FOUND,
+        ...changes,
+      });
+    };
+
+    it("gives no client role and no worker a way to the table", async () => {
+      for (const as of ["anon", "authenticated", "service_role"]) {
+        for (const sql of [
+          `select 1 from ${UPLOADS}`,
+          `update ${UPLOADS} set state = 'clean'`,
+          `delete from ${UPLOADS}`,
+          `insert into ${UPLOADS} default values`,
+        ]) {
+          await expect(attempt(sql, [], as)).resolves.toBe("42501");
+        }
+      }
+    });
+
+    it("starts the 24 hours and the class of an unfinished upload with its first moment", async () => {
+      const { member, importId } = await opened();
+      const before = new Date();
+      const { p_upload_id: id } = await startIn(ask, member, importId);
+      const row = await rowOf(id);
+
+      expect(row).toMatchObject({
+        state: "receiving",
+        retention_class: "unfinished_upload",
+        received_bytes: 0,
+        profile_id: "staff-import",
+        profile_version: "2",
+        file_sha256: null,
+        started_by: member.user,
+      });
+      expect(
+        Date.parse(z.string().parse(row.started_at)),
+      ).toBeGreaterThanOrEqual(before.getTime() - 5000);
+
+      for (const change of [
+        "started_at = now()",
+        "retention_class = 'import_file'",
+        "retention_class = null",
+      ]) {
+        await expect(
+          attempt(`update ${UPLOADS} set ${change} where id = $1`, [id]),
+        ).resolves.toMatch(/^23/u);
+      }
+    });
+
+    it("stores no upload without its class", async () => {
+      const { member, importId, world } = await opened();
+
+      const insert = async (retention: string | null) =>
+        await attempt(
+          `insert into ${UPLOADS} (tenant_id, environment, import_id, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class)
+         values ($1, 'preview', $2, $3, 1, $4, 'a.csv', 'csv', 1, 'staff-import', '2', $5)`,
+          [world.A, importId, randomUUID(), member.user, retention],
+        );
+
+      await expect(insert(null)).resolves.toBe("23502");
+      await expect(insert("import_file")).resolves.toBe("23514");
+      await expect(insert("unfinished_upload")).resolves.toBe("");
+    });
+
+    it("moves a file forward only", async () => {
+      const { member, importId } = await opened();
+      const { session } = await finishedIn(ask, member, importId);
+
+      await db.query(
+        `alter table ${UPLOADS} disable trigger imports_migration_uploads_guard`,
+      );
+
+      const constraints = await db.query(
+        `select conname from pg_constraint where conrelid = '${UPLOADS}'::regclass and contype = 'c' and conname like '%\\_check'`,
+      );
+
+      for (const row of constraints.rows) {
+        const { conname } = z.object({ conname: z.string() }).parse(row);
+        await db.query(`alter table ${UPLOADS} drop constraint ${conname}`);
+      }
+
+      for (const from of STATES) {
+        for (const to of STATES) {
+          await db.query("savepoint pair");
+          await db.query("set local session_replication_role = replica");
+          await db.query(
+            `alter table ${UPLOADS} disable trigger imports_migration_uploads_forward_only`,
+          );
+          await db.query(`update ${UPLOADS} set state = $2 where id = $1`, [
+            session.p_upload_id,
+            from,
+          ]);
+          await db.query(
+            `alter table ${UPLOADS} enable always trigger imports_migration_uploads_forward_only`,
+          );
+
+          const isAllowed = from === to || FORWARD_STEPS.has(`${from}>${to}`);
+
+          await expect(
+            attempt(`update ${UPLOADS} set state = $2 where id = $1`, [
+              session.p_upload_id,
+              to,
+            ]),
+            `${from} to ${to}`,
+          ).resolves.toBe(isAllowed ? "" : "23514");
+          await db.query("rollback to savepoint pair");
+        }
+      }
+    });
+
+    it("fixes the size, the digest and the generation of a finished file", async () => {
+      const { member, importId } = await opened();
+      const { session } = await finishedIn(ask, member, importId);
+
+      for (const change of [
+        `file_sha256 = '${OTHER_DIGEST}'`,
+        "generation = 'g2'",
+        "file_bytes = 11, received_bytes = 11",
+        "finished_at = now() + interval '1 day'",
+        "profile_version = '1'",
+        "id = gen_random_uuid()",
+      ]) {
+        await expect(
+          attempt(`update ${UPLOADS} set ${change} where id = $1`, [
+            session.p_upload_id,
+          ]),
+          change,
+        ).resolves.toBe("23514");
+      }
+
+      await expect(
+        ask(member, "finish_data_import_upload", {
+          ...session,
+          ...sealed,
+          p_file_sha256: OTHER_DIGEST,
+        }),
+      ).resolves.toEqual({
+        outcome: "22023 imports: the bytes of a file never change",
+      });
+    });
+
+    it("gives a repeated start its first session, and another person none", async () => {
+      const { world, member, importId } = await opened();
+      const args = startArgs(importId);
+      const first = await ask(member, "start_data_import_upload", args);
+
+      const session = {
+        p_import_id: importId,
+        p_upload_id: first.upload?.id ?? "",
+      };
+
+      await ask(
+        member,
+        "record_data_import_upload_part",
+        partArgs(session, 0, 4),
+      );
+
+      await expect(
+        ask(member, "start_data_import_upload", args),
+      ).resolves.toMatchObject({
+        outcome: "existing",
+        upload: { id: first.upload?.id, received_bytes: 4 },
+      });
+      await expect(
+        ask(member, "start_data_import_upload", { ...args, p_file_bytes: 11 }),
+      ).resolves.toMatchObject({ outcome: "22023 operation_id_is_used" });
+
+      const colleague = await addMember(db, world.A, { admin: true });
+
+      await expect(
+        ask(colleague, "start_data_import_upload", args),
+      ).resolves.toMatchObject({ outcome: "22023 operation_id_is_used" });
+
+      for (const [name, more] of [
+        [
+          "record_data_import_upload_part",
+          { p_from_byte: 4, p_received_bytes: 10 },
+        ],
+        ["finish_data_import_upload", sealed],
+        ["cancel_data_import_upload", {}],
+      ] as const) {
+        await expect(
+          ask(colleague, name, { ...session, ...more }),
+        ).resolves.toEqual({
+          outcome: "not_found",
+        });
+      }
+    });
+
+    it("takes a part only where the last one ended", async () => {
+      const { member, importId } = await opened();
+      const session = await startIn(ask, member, importId);
+
+      const part = async (from: number, received: number) => {
+        const answer = await ask(
+          member,
+          "record_data_import_upload_part",
+          partArgs(session, from, received),
+        );
+
+        return answer.upload?.received_bytes ?? answer.outcome;
+      };
+
+      await expect(part(0, 4)).resolves.toBe(4);
+      await expect(part(0, 6)).resolves.toBe(4);
+      await expect(part(6, 8)).resolves.toBe(4);
+      await expect(part(4, 4)).resolves.toBe(4);
+      await expect(part(4, 11)).resolves.toMatch(/^23514/u);
+      await expect(part(4, 10)).resolves.toBe(10);
+    });
+
+    it("makes a finished upload the file of the import and asks for its read, or neither", async () => {
+      const { world, member, importId } = await opened();
+      const short = await startIn(ask, member, importId);
+
+      await expect(
+        ask(member, "finish_data_import_upload", { ...short, ...sealed }),
+      ).resolves.toMatchObject({ outcome: expect.stringMatching(/^23514/u) });
+      await expect(importOf(importId)).resolves.toMatchObject({
+        status: "draft",
+        file_id: null,
+        revision: 1,
+      });
+
+      const { session, finished, request } = await finishedIn(
+        ask,
+        member,
+        importId,
+      );
+
+      expect(finished).toMatchObject({
+        outcome: "recorded",
+        import: { revision: 2 },
+        upload: {
+          state: "waiting",
+          retention_class: "import_file",
+          file_name: null,
+        },
+      });
+      await expect(importOf(importId)).resolves.toMatchObject({
+        status: "checking_file",
+        file_id: session.p_upload_id,
+        file_name: "People of Bangkok.csv",
+        file_bytes: 10,
+      });
+
+      const [row] = await world.work.requests();
+
+      expect(row).toMatchObject({
+        id: request,
+        product_area: "imports-migration",
+        subject_type: "import_file",
+        subject_id: session.p_upload_id,
+        context: {
+          planRevision: 1,
+          chunk: 1,
+          actorId: world.personOf(world.A),
+        },
+      });
+      expect(JSON.stringify(row)).not.toMatch(/Bangkok|csv|aaaa/u);
+
+      await expect(
+        ask(member, "finish_data_import_upload", { ...session, ...sealed }),
+      ).resolves.toMatchObject({
+        outcome: "existing",
+        import: { revision: 2 },
+        request_id: request,
+      });
+      await expect(world.work.requests()).resolves.toHaveLength(1);
+    });
+
+    it("changes nothing when the import got another file after the upload began", async () => {
+      const { member, importId } = await opened();
+      const late = await sentIn(ask, member, importId);
+      const { session } = await finishedIn(ask, member, importId);
+
+      await expect(
+        ask(member, "finish_data_import_upload", { ...late, ...sealed }),
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
+      await expect(importOf(importId)).resolves.toMatchObject({
+        file_id: session.p_upload_id,
+        revision: 2,
+      });
+      await expect(rowOf(late.p_upload_id)).resolves.toMatchObject({
+        state: "receiving",
+      });
+      await expect(
+        ask(member, "start_data_import_upload", startArgs(importId)),
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
+    });
+
+    it("gives up an unfinished upload, and never a finished one", async () => {
+      const { member, importId } = await opened();
+      const session = await sentIn(ask, member, importId);
+
+      for (const _ of [1, 2]) {
+        await expect(
+          ask(member, "cancel_data_import_upload", session),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+      }
+
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+        state: "cancelled",
+        file_name: null,
+        retention_class: "unfinished_upload",
+      });
+      await expect(
+        ask(
+          member,
+          "record_data_import_upload_part",
+          partArgs(session, 10, 10),
+        ),
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
+      await expect(
+        ask(member, "finish_data_import_upload", { ...session, ...sealed }),
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
+
+      const { session: kept } = await finishedIn(ask, member, importId);
+
+      await expect(
+        ask(member, "cancel_data_import_upload", kept),
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
+    });
+
+    it("answers another ministry as if the upload were not there", async () => {
+      const { world, member, importId } = await opened();
+      const { session } = await finishedIn(ask, member, importId);
+      const stranger = world.staffOf(world.B);
+      const own = await newImport(ask, stranger);
+
+      for (const [name, args] of [
+        ["start_data_import_upload", startArgs(importId)],
+        ["record_data_import_upload_part", partArgs(session, 0, 10)],
+        ["finish_data_import_upload", { ...session, ...sealed }],
+        ["cancel_data_import_upload", session],
+        ["read_data_import_file", { p_import_id: importId }],
+        [
+          "request_data_import_file_read",
+          { ...session, p_operation_id: randomUUID(), p_separator: ";" },
+        ],
+        ["confirm_data_import_file_encoding", session],
+      ] satisfies [string, Arguments][]) {
+        const others = [
+          args,
+          { ...args, p_import_id: randomUUID() },
+          ...("p_upload_id" in args ? [{ ...args, p_import_id: own }] : []),
+        ];
+
+        for (const given of others) {
+          await expect(ask(stranger, name, given), name).resolves.toEqual({
+            outcome: "not_found",
+          });
+        }
+      }
+    });
+
+    it("needs the switch for every command", async () => {
+      const world = await realWorld(db);
+      await turnOn(world);
+      const member = world.staffOf(world.A);
+      const importId = await newImport(ask, member);
+      const { session } = await finishedIn(ask, member, importId);
+
+      await db.query(
+        `insert into public.imports_migration_switch_changes
+       select (jsonb_populate_record(s, jsonb_build_object('revision', s.revision + 1, 'was_on', true, 'is_on', false, 'id', gen_random_uuid(), 'operation_id', gen_random_uuid()))).*
+         from public.imports_migration_switch_changes s where s.tenant_id = $1 and s.target = 'people_import' order by s.revision desc limit 1`,
+        [world.A],
+      );
+
+      for (const [name, args] of [
+        ["start_data_import_upload", startArgs(importId)],
+        ["record_data_import_upload_part", partArgs(session, 0, 10)],
+        ["finish_data_import_upload", { ...session, ...sealed }],
+        ["cancel_data_import_upload", session],
+        [
+          "request_data_import_file_read",
+          { ...session, p_operation_id: randomUUID(), p_separator: ";" },
+        ],
+        ["confirm_data_import_file_encoding", session],
+      ] satisfies [string, Arguments][]) {
+        await expect(ask(member, name, args), name).resolves.toEqual({
+          outcome: "not_switched_on",
+        });
+      }
+    });
+
+    it("stores a verdict once, and no other one after it", async () => {
+      const { world, member, importId } = await opened();
+      const { session, request } = await finishedIn(ask, member, importId);
+
+      await expect(verdict(world, request, "infected")).resolves.toMatchObject({
+        outcome: "recorded",
+        state: "infected",
+      });
+      await expect(verdict(world, request, "clean")).resolves.toMatchObject({
+        state: "infected",
+      });
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+        state: "infected",
+      });
+      await expect(
+        ask(member, "request_data_import_file_read", {
+          ...session,
+          p_operation_id: randomUUID(),
+          p_separator: ";",
+        }),
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
+    });
+
+    it("keeps what was read only for a clean file, and only from the worker that holds the lease", async () => {
+      const { world, member, importId } = await opened();
+      const { session, request } = await finishedIn(ask, member, importId);
+      const token = await claim(world, request);
+
+      const finish = async (fencing: number) =>
+        await world.work.rpc("finish_import_file_read", {
+          p_dispatch_request_id: request,
+          p_fencing_token: fencing,
+          ...FOUND,
+        });
+
+      await expect(finish(token)).resolves.toMatchObject({ code: "23514" });
+      await verdict(world, request);
+      await expect(finish(token + 1)).resolves.toMatchObject({
+        code: "55000",
+        message: "workflow_chunk_lease_lost",
+      });
+      await expect(finish(token)).resolves.toMatchObject({
+        data: { outcome: "recorded" },
+      });
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+        state: "clean",
+        row_count: 3,
+        column_ends: [3, 0],
+        encoding_confirmed: false,
+        samples: ["José"],
+      });
+      await expect(finish(token)).resolves.toMatchObject({
+        data: { outcome: "replaced" },
+      });
+    });
+
+    it("asks for the encoding only when it is not certain, and forgets the samples with the answer", async () => {
+      const { world, member, importId } = await opened();
+      const { session, request } = await finishedIn(ask, member, importId);
+
+      await expect(
+        ask(member, "confirm_data_import_file_encoding", session),
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
+      await read(world, request);
+
+      for (const _ of [1, 2]) {
+        await expect(
+          ask(member, "confirm_data_import_file_encoding", session),
+        ).resolves.toMatchObject({
+          outcome: "recorded",
+          upload: { encoding_confirmed: true, samples: null },
+        });
+      }
+
+      const second = await opened();
+      const other = await finishedIn(ask, second.member, second.importId);
+      await read(second.world, other.request, { p_text_encoding: "utf-8" });
+
+      await expect(rowOf(other.session.p_upload_id)).resolves.toMatchObject({
+        encoding_confirmed: true,
+        samples: null,
+      });
+    });
+
+    it("reads a file again for another separator, and the earlier read then has no place", async () => {
+      const { world, member, importId } = await opened();
+      const { session, request } = await finishedIn(ask, member, importId);
+      await read(world, request);
+      await ask(member, "confirm_data_import_file_encoding", session);
+
+      const again = {
+        ...session,
+        p_operation_id: randomUUID(),
+        p_separator: ";",
+      };
+
+      const asked2 = await ask(member, "request_data_import_file_read", again);
+
+      expect(asked2).toMatchObject({
+        outcome: "recorded",
+        upload: {
+          state: "clean",
+          separator: ";",
+          read_revision: 2,
+          row_count: null,
+          text_encoding: "windows-1252",
+          encoding_confirmed: true,
+        },
+      });
+      await expect(
+        ask(member, "request_data_import_file_read", again),
+      ).resolves.toMatchObject({
+        outcome: "existing",
+        request_id: asked2.request_id,
+        upload: { read_revision: 2 },
+      });
+      await expect(
+        service(world, "read_import_file_job", {
+          p_dispatch_request_id: request,
+        }),
+      ).resolves.toEqual({ outcome: "replaced" });
+      await expect(
+        service(world, "read_import_file_job", {
+          p_dispatch_request_id: asked2.request_id ?? "",
+        }),
+      ).resolves.toMatchObject({
+        outcome: "found",
+        acting_profile_id: world.personOf(world.A),
+        file: { file_sha256: DIGEST, profile_version: "2" },
+      });
+    });
+
+    it("stops a read with its code, and lets a person ask for it again", async () => {
+      const { world, member, importId } = await opened();
+      const { session, request } = await finishedIn(ask, member, importId);
+      await verdict(world, request);
+
+      const stop = async () =>
+        await service(world, "stop_import_file_read", {
+          p_dispatch_request_id: request,
+          p_code: "file_not_readable",
+        });
+
+      await expect(stop()).resolves.toMatchObject({ outcome: "stopped" });
+      await expect(stop()).resolves.toEqual({ outcome: "replaced" });
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+        read_stopped: "file_not_readable",
+        row_count: null,
+      });
+      await expect(
+        ask(member, "request_data_import_file_read", {
+          ...session,
+          p_operation_id: randomUUID(),
+          p_separator: null,
+        }),
+      ).resolves.toMatchObject({
+        upload: { read_stopped: null, read_revision: 2 },
+      });
+    });
+
+    it("gives the worker of an import no file of another import, and no answer without a request", async () => {
+      const { world, member, importId } = await opened();
+      const { request } = await finishedIn(ask, member, importId);
+
+      await finishedIn(ask, member, importId, { p_expected_revision: 2 });
+
+      for (const [name, args] of [
+        ["read_import_file_job", {}],
+        ["record_import_file_verdict", { p_verdict: "clean" }],
+        ["stop_import_file_read", { p_code: "file_not_readable" }],
+      ] as const) {
+        await expect(
+          service(world, name, { p_dispatch_request_id: request, ...args }),
+          name,
+        ).resolves.toEqual({ outcome: "replaced" });
+        await expect(
+          service(world, name, {
+            p_dispatch_request_id: randomUUID(),
+            ...args,
+          }),
+          name,
+        ).resolves.toEqual({ outcome: "unknown_anchor" });
+      }
+    });
+
+    it("says whether somebody is still reading", async () => {
+      const { member, importId } = await opened();
+
+      const reading = async () => {
+        const answer = await callAs(db, member, "read_data_import_file", {
+          p_tenant_id: member.tenant,
+          p_import_id: importId,
+        });
+
+        return z
+          .object({
+            data: z.looseObject({ reading: z.boolean(), file: z.json() }),
+          })
+          .parse(answer).data;
+      };
+
+      await expect(reading()).resolves.toMatchObject({
+        file: null,
+        reading: false,
+      });
+      const { request } = await finishedIn(ask, member, importId);
+      await expect(reading()).resolves.toMatchObject({ reading: true });
+      await db.query(
+        "update public.workflow_dispatch_requests set status = 'dead_letter', dead_letter_at = now() where id = $1",
+        [request],
+      );
+      await expect(reading()).resolves.toMatchObject({ reading: false });
+    });
+
+    it("refuses its rollback over an upload, and else leaves nothing behind", async () => {
+      const { member, importId } = await opened();
+      await startIn(ask, member, importId);
+      const rollback = withoutTransaction(inMigration(ROLLBACK));
+
+      await db.query("savepoint kept");
+      await expect(db.query(rollback)).rejects.toThrow("An upload is recorded");
+      await db.query("rollback to savepoint kept");
+
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        `alter table ${UPLOADS} disable trigger user; delete from ${UPLOADS}; alter table ${UPLOADS} enable trigger user`,
+      );
+      await db.query("set constraints all immediate");
+
+      const names = async () => {
+        const { rows } = await db.query(
+          `select p.oid::regprocedure::text as name from pg_proc p where p.proname ~ 'import_(upload|file)|imports_migration_upload'
+         union all select c.oid::regclass::text from pg_class c where c.relname like 'imports_migration_uploads%'
+         union all select record_type || '.' || field_key || '.' || surface from public.field_policies where record_type = 'imports_migration_uploads'
+         order by 1`,
+        );
+
+        return rows;
+      };
+
+      const before = await names();
+      expect(before.length).toBeGreaterThan(100);
+      await db.query(rollback);
+
+      const kept = await names();
+
+      expect(
+        kept.map((row) => z.object({ name: z.string() }).parse(row).name),
+      ).toEqual([
+        "public.issue_import_upload(text,uuid)",
+        "public.record_data_import_file(uuid,uuid,uuid,integer,uuid,text,text,bigint)",
+        "tenant_guard.issue_import_upload(uuid,text,uuid)",
+        "tenant_guard.record_data_import_file(uuid,uuid,uuid,integer,uuid,text,text,bigint)",
+      ]);
+      await db.query(withoutTransaction(inMigration(FORWARD)));
+      await expect(names()).resolves.toHaveLength(before.length);
+    });
+  },
+);
+
+describe.skipIf(!ADMIN_URL)("#2558 two at the same moment", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const first = new pg.Client({ connectionString: ADMIN_URL });
+  const second = new pg.Client({ connectionString: ADMIN_URL });
+  const worlds: RealWorld[] = [];
+  let before: Record<string, number> = {};
+
+  beforeAll(async () => {
+    await Promise.all([db.connect(), first.connect(), second.connect()]);
+  });
+
+  beforeEach(async () => {
+    before = await committedRows(db);
+  });
+
+  afterEach(async () => {
+    for (const world of worlds.splice(0)) {
+      await removeWorld(db, world);
+    }
+
+    const left = await committedRows(db);
+
+    if (!isDeepStrictEqual(left, before)) {
+      throw new Error(`Rows were left behind: ${JSON.stringify(left)}`);
+    }
+  });
+
+  afterAll(async () => {
+    await Promise.all([db.end(), first.end(), second.end()]);
+  });
+
+  const ask: Ask = async (member, name, args) =>
+    await committed(db, member, name, args);
+
+  const opened = async () => {
+    const world = await realWorld(db, { commits: true });
+    worlds.push(world);
+    await turnOn(world);
+    const member = world.staffOf(world.A);
+
+    return { world, member, importId: await newImport(ask, member) };
+  };
+
+  const waitsFor = async (client: pg.Client) => {
+    const { rows } = await client.query("select pg_backend_pid() as pid");
+    const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
+
+    return async () => {
+      await expect
+        .poll(async () => {
+          const found = await db.query(
+            "select cardinality(pg_blocking_pids($1)) as blockers",
+            [pid],
+          );
+
+          return z.object({ blockers: z.number() }).parse(found.rows[0])
+            .blockers;
+        })
+        .toBeGreaterThan(0);
+    };
+  };
+
+  const race = async <Early>(
+    one: (client: pg.Client) => Promise<Early>,
+    two: (client: pg.Client) => Promise<Answer>,
+  ) => {
+    const isWaiting = await waitsFor(second);
+    await first.query("begin");
+    const early = await one(first);
+    const late = two(second);
+    await isWaiting();
+    await first.query("commit");
+
+    return { early, late: await late };
+  };
+
+  const stateOf = async (id: unknown) => {
+    const { rows } = await db.query(
+      `select state from ${UPLOADS} where id = $1`,
+      [id],
+    );
+
+    return z.object({ state: z.string() }).parse(rows[0]).state;
+  };
+
+  it("lets either the end or the cancel of an upload win", async () => {
+    const { member, importId } = await opened();
+    const finish = { p_file_sha256: DIGEST, p_generation: "g1" };
+    const one = await sentIn(ask, member, importId);
+
+    await expect(
+      race(
+        async (client) =>
+          await asked(client, member, "cancel_data_import_upload", one),
+        async (client) =>
+          await committed(client, member, "finish_data_import_upload", {
+            ...one,
+            ...finish,
+          }),
+      ),
+    ).resolves.toMatchObject({
+      early: { outcome: "recorded" },
+      late: { outcome: "changed_elsewhere" },
+    });
+    await expect(stateOf(one.p_upload_id)).resolves.toBe("cancelled");
+
+    const two = await sentIn(ask, member, importId);
+
+    await expect(
+      race(
+        async (client) =>
+          await asked(client, member, "finish_data_import_upload", {
+            ...two,
+            ...finish,
+          }),
+        async (client) =>
+          await committed(client, member, "cancel_data_import_upload", two),
+      ),
+    ).resolves.toMatchObject({
+      early: { outcome: "recorded" },
+      late: { outcome: "changed_elsewhere" },
+    });
+    await expect(stateOf(two.p_upload_id)).resolves.toBe("waiting");
+  });
+
+  it("ends one upload once, and of two uploads only the first", async () => {
+    const { world, member, importId } = await opened();
+    const one = await sentIn(ask, member, importId);
+    const two = await sentIn(ask, member, importId);
+
+    const finish = async (client: pg.Client, session: Arguments) =>
+      await asked(client, member, "finish_data_import_upload", {
+        ...session,
+        ...sealed,
+      });
+
+    const finishAlone = async (client: pg.Client, session: Arguments) =>
+      await committed(client, member, "finish_data_import_upload", {
+        ...session,
+        ...sealed,
+      });
+
+    await expect(
+      race(
+        async (client) => await finish(client, one),
+        async (client) => await finishAlone(client, one),
+      ),
+    ).resolves.toMatchObject({
+      early: { outcome: "recorded" },
+      late: { outcome: "existing", import: { revision: 2 } },
+    });
+    await expect(world.work.requests()).resolves.toHaveLength(1);
+    await expect(finishAlone(second, two)).resolves.toEqual({
+      outcome: "changed_elsewhere",
+    });
+    await expect(stateOf(two.p_upload_id)).resolves.toBe("receiving");
+  });
+
+  it("stores no verdict for a file that was just replaced", async () => {
+    const { member, importId } = await opened();
+    const { session, request } = await finishedIn(ask, member, importId);
+
+    const next = await sentIn(ask, member, importId, {
+      p_expected_revision: 2,
+    });
+
+    const { late } = await race(
+      async (client) =>
+        await asked(client, member, "finish_data_import_upload", {
+          ...next,
+          ...sealed,
+        }),
+      async (client) =>
+        answerSchema.parse(
+          dataOf(
+            await asService(client, "record_import_file_verdict", {
+              p_dispatch_request_id: request,
+              p_verdict: "clean",
+            }),
+          ),
+        ),
+    );
+
+    expect(late).toEqual({ outcome: "replaced" });
+    await expect(stateOf(session.p_upload_id)).resolves.toBe("waiting");
+
+    const { rows } = await db.query(
+      "select id from public.workflow_dispatch_requests where subject_id = $1",
+      [next.p_upload_id],
+    );
+
+    const { id } = z.object({ id: z.string() }).parse(rows[0]);
+
+    const third = await sentIn(ask, member, importId, {
+      p_expected_revision: 3,
+    });
+
+    const { early } = await race(
+      async (client) => {
+        await client.query("set local role service_role");
+
+        const answer = await call(client, "record_import_file_verdict", {
+          p_dispatch_request_id: id,
+          p_verdict: "clean",
+        });
+
+        await client.query("reset role");
+
+        return answer;
+      },
+      async (client) =>
+        await committed(client, member, "finish_data_import_upload", {
+          ...third,
+          ...sealed,
+        }),
+    );
+
+    expect(early).toMatchObject({ outcome: "recorded", state: "clean" });
+    await expect(stateOf(third.p_upload_id)).resolves.toBe("waiting");
+    await expect(stateOf(next.p_upload_id)).resolves.toBe("clean");
+  });
+});

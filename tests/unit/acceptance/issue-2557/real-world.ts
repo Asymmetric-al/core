@@ -19,6 +19,7 @@ import type { World } from "./harness";
 
 export const RECORDS = [
   "imports",
+  "uploads",
   "import_steps",
   "mapping_versions",
   "plan_revisions",

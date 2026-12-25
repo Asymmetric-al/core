@@ -14,7 +14,13 @@ export const failureSchema = z.object({
   message: z.string(),
 });
 
-const JSON_ARGUMENTS = new Set(["p_result", "p_outcomes", "p_rows"]);
+const JSON_ARGUMENTS = new Set([
+  "p_result",
+  "p_outcomes",
+  "p_rows",
+  "p_column_ends",
+  "p_samples",
+]);
 
 export const call = async (
   client: pg.Client,

@@ -1,0 +1,31 @@
+## AL-2558 import files
+
+| Function                                                                                           | Security | EXECUTE grantees (exact)                |
+| -------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `tenant_guard.start_data_import_upload(uuid, uuid, uuid, integer, text, text, bigint, text, text)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.record_data_import_upload_part(uuid, uuid, uuid, bigint, bigint)`                    | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.finish_data_import_upload(uuid, uuid, uuid, text, text)`                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.cancel_data_import_upload(uuid, uuid, uuid)`                                         | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.read_data_import_file(uuid, uuid)`                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.request_data_import_file_read(uuid, uuid, uuid, uuid, text)`                         | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.confirm_data_import_file_encoding(uuid, uuid, uuid)`                                 | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.read_import_file_job(uuid, uuid)`                                                    | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.record_import_file_verdict(uuid, uuid, text)`                                        | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.finish_import_file_read(uuid, uuid, bigint, text, text, integer, jsonb, jsonb)`      | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.stop_import_file_read(uuid, uuid, text)`                                             | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `private.guard_imports_migration_upload()`                                                         | INVOKER  | `postgres` (owner)                      |
+| `tenant_guard.hold_import_upload(uuid, uuid, uuid, uuid)`                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.hold_import_file(uuid, uuid, bigint, boolean)`                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `public.start_data_import_upload(uuid, uuid, uuid, integer, text, text, bigint, text, text)`       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.record_data_import_upload_part(uuid, uuid, uuid, bigint, bigint)`                          | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.finish_data_import_upload(uuid, uuid, uuid, text, text)`                                   | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.cancel_data_import_upload(uuid, uuid, uuid)`                                               | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.read_data_import_file(uuid, uuid)`                                                         | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.request_data_import_file_read(uuid, uuid, uuid, uuid, text)`                               | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.confirm_data_import_file_encoding(uuid, uuid, uuid)`                                       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.read_import_file_job(uuid)`                                                                | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.record_import_file_verdict(uuid, text)`                                                    | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.finish_import_file_read(uuid, bigint, text, text, integer, jsonb, jsonb)`                  | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.stop_import_file_read(uuid, text)`                                                         | INVOKER  | `postgres` (owner), `service_role`      |
+
+Migration `20270357379000_al2558_import_files.sql` adds the files of an import: the upload, its File safety verdict and what the background read found. It replaces no function. The seven commands and reads for staff are under `imports.commit`. `tenant_guard.hold_import_upload` locks the import and the upload for the six that change something, checks the switch, and answers an upload of another person as if it were not there where only the person who started it may go on. `finish_data_import_upload` makes the file the file of the import through the present `tenant_guard.record_data_import_file`, in one transaction with the request for its read. The worker entries take the stored dispatch request as their anchor and derive the organization from it. `tenant_guard.hold_import_file` checks the request, the lease, the import and the file for them. `finish_import_file_read` also needs the live fencing token of the chunk's lease. The trigger function is called by its trigger only.
