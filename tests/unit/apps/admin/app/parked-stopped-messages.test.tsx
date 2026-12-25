@@ -168,6 +168,27 @@ test("never sends a person to raise a gift above what was paid", async () => {
   expect(text).not.toContain("Correct it");
 });
 
+test("keeps the list readable when a message offers a decision this page doesn't know", async () => {
+  request.mockResolvedValue(
+    Response.json({
+      items: [
+        row({ settle: "something_new" }),
+        {
+          ...row({ settle: "outside_core" }),
+          id: "00000000-0000-4000-8000-000000000302",
+        },
+      ],
+      next: null,
+    }),
+  );
+  const [unknown, known] = await show().findAllByRole("listitem");
+  const settling = { name: "Settle without a change" };
+
+  expect(unknown.textContent).toContain("Refund of $40.00");
+  expect(within(unknown).queryByRole("button", settling)).toBeNull();
+  expect(within(known).getByRole("button", settling)).toBeTruthy();
+});
+
 test("gives a cause it doesn't know its own sentence", async () => {
   request.mockResolvedValue(
     Response.json({ items: [row({ cause: "something_new" })], next: null }),

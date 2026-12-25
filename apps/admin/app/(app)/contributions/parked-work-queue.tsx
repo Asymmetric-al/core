@@ -169,7 +169,8 @@ const parkedProviderWorkItemSchema = z.looseObject({
           "no_money_moved",
           "superseded",
         ])
-        .optional(),
+        .optional()
+        .catch(undefined),
       canRetry: z.boolean(),
       canIdentify: z.boolean(),
       requestOpen: z.boolean().optional(),
