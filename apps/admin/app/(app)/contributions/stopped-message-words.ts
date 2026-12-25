@@ -54,12 +54,19 @@ const causes = new Map<string, string>([
     "total_incomplete",
     "The refunds Core holds for this payment don't add up to this total.",
   ],
-  ["ready", "Nothing stops this message now."],
+  [
+    "settled_otherwise",
+    "A person settled a later message that already told how one of these refunds ended.",
+  ],
+  ["ready", "What stopped this message is gone."],
 ]);
 
 const steps = new Map<string, string>([
-  ["not_read", "Try it again."],
-  ["ready", "Try it again."],
+  [
+    "not_read",
+    "Try it again. Once Giving can read the message, it records it itself.",
+  ],
+  ["ready", "Try it again. Giving then records it itself."],
   ["earlier_gift", NOT_YET],
   [
     "payment_not_recorded",
@@ -84,9 +91,9 @@ const settleSteps: Record<
   superseded:
     "Core holds a later message about the same case. Settle this one. Nothing changes on the gift.",
   no_money_moved:
-    "The message says that no money moved, and Core has nothing to undo. Settle it. Nothing changes on a gift.",
+    "The message says that no money moved, and Core has nothing to undo. Settle it. Nothing changes on a gift, and an older message about the same case that arrives later doesn't change it either.",
   outside_core:
-    "If the payment was taken outside Core, settle the message. If it is a gift, record the payment first; Giving then takes this message up by itself.",
+    "If the payment was taken outside Core, settle the message. If it is a gift, record the payment first. Should the payment be recorded later, Core takes the message up again.",
 };
 
 const told: Record<
@@ -183,6 +190,10 @@ function nextStep(message: ParkedProviderMessage): string {
 
   if (message.giftLowered) {
     return "The gift was corrected to less than was paid. Correct it to what was really paid first, then try again.";
+  }
+
+  if (message.cause === "no_gift" && message.requestOpen) {
+    return "Core asked for a payment on this account and doesn't know yet how that ended. Wait until it is known; then this message can be settled if the payment wasn't taken through Core.";
   }
 
   if (message.cause === "no_gift") {

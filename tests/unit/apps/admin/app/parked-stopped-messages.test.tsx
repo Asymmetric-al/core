@@ -180,6 +180,66 @@ test("gives a cause it doesn't know its own sentence", async () => {
   expect(text).not.toContain("something_new");
 });
 
+test.each([
+  [
+    "a payment that may still turn out to be Core's",
+    { cause: "no_gift", canRetry: false, requestOpen: true },
+    "Core asked for a payment on this account and doesn't know yet how that ended.",
+  ],
+  [
+    "a failed refund Giving can record",
+    { told: "failed", cause: "ready" },
+    "Try it again. Giving then records it itself.",
+  ],
+  [
+    "a message Giving couldn't read",
+    { told: "failed", cause: "not_read" },
+    "Once Giving can read the message, it records it itself.",
+  ],
+  [
+    "a refund whose payment isn't recorded",
+    { told: "failed", cause: "payment_not_recorded", canRetry: false },
+    "Giving takes this message up by itself once the payment is recorded.",
+  ],
+  [
+    "a total with a refund a person settled",
+    { what: "refund_total", cause: "settled_otherwise" },
+    "A person settled a later message that already told how one of these refunds ended.",
+  ],
+])("says why %s can't be settled", async (_, message, words) => {
+  request.mockResolvedValue(
+    Response.json({ items: [row(message)], next: null }),
+  );
+  const ui = show();
+  const item = await ui.findByRole("listitem");
+
+  expect(item.textContent).toContain(words);
+  expect(item.textContent).not.toContain("Settle it");
+  expect(
+    within(item).queryByRole("button", { name: "Settle without a change" }),
+  ).toBeNull();
+});
+
+test.each([
+  [
+    "outside_core",
+    "no_gift",
+    "Should the payment be recorded later, Core takes the message up again.",
+  ],
+  [
+    "no_money_moved",
+    "other_currency",
+    "an older message about the same case that arrives later doesn't change it either.",
+  ],
+])("says what follows from settling as %s", async (settle, cause, words) => {
+  request.mockResolvedValue(
+    Response.json({ items: [row({ settle, cause })], next: null }),
+  );
+  const ui = show();
+
+  expect((await ui.findByRole("listitem")).textContent).toContain(words);
+});
+
 test("tries a message again, says that it runs in the background, and moves the focus there", async () => {
   const sent = answer(
     [row({})],

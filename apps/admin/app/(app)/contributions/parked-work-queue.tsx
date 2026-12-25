@@ -172,6 +172,7 @@ const parkedProviderWorkItemSchema = z.looseObject({
         .optional(),
       canRetry: z.boolean(),
       canIdentify: z.boolean(),
+      requestOpen: z.boolean().optional(),
       amount: z.number().optional(),
       currency: z.string().optional(),
       core: z

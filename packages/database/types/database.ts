@@ -528,6 +528,7 @@ export interface ParkedProviderMessage {
   settle?: ParkedMessageSettlement;
   canRetry: boolean;
   canIdentify: boolean;
+  requestOpen?: boolean;
   amount?: MoneyCents;
   currency?: string;
   core?: {
