@@ -221,6 +221,37 @@ async function chooseWorker(view: ReturnType<typeof show>, name: RegExp) {
 }
 
 describe("Members screen", () => {
+  it("finds a member without typing the accents (FR-76)", async () => {
+    const member = (key: string, name: string) => ({
+      id: `u-${key}`,
+      membership_id: `m-${key}`,
+      user_id: `u-${key}`,
+      tenant_id: "t-1",
+      display_name: name,
+      email: `${key}@example.org`,
+      role: "staff",
+      staff_role: "finance",
+      is_tenant_admin: false,
+      updated_at: "2026-11-23T09:00:00.000Z",
+    });
+
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.startsWith("/api/admin/members/invitations")
+          ? { invitations: [] }
+          : { users: [member("a", "Ana Quiñones"), member("b", "Sam Other")] },
+    }));
+
+    const view = show();
+    await view.findByText("Sam Other");
+    fireEvent.change(view.getByLabelText("Search members"), {
+      target: { value: "quinones" },
+    });
+    expect(view.getByText("Ana Quiñones")).toBeTruthy();
+    expect(view.queryByText("Sam Other")).toBeNull();
+  });
+
   it("renders the Members heading, lists staff and missionaries keyed by membership_id, and never collapses multi-row people", async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (url.startsWith("/api/admin/members/invitations")) {

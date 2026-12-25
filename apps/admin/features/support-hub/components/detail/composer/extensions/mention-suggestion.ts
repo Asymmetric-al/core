@@ -1,3 +1,4 @@
+import { foldForSearch } from "@asym/lib/search-text";
 import { Mention } from "@asym/ui/components/shadcn/rich-text-editor";
 
 import { buildSuggestionRenderer } from "./use-suggestion-renderer";
@@ -18,9 +19,9 @@ function matchesAgent(agent: SupportAssignee, query: string): boolean {
     return true;
   }
 
-  const haystack = `${agent.name} ${agent.email ?? ""}`.toLowerCase();
-
-  return haystack.includes(query.toLowerCase());
+  return foldForSearch(`${agent.name} ${agent.email ?? ""}`).includes(
+    foldForSearch(query),
+  );
 }
 
 export function buildMentionExtension({

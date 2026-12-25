@@ -242,15 +242,25 @@ export async function getSupportMetadata(
   };
 }
 
-export async function listSupportTickets(
+async function readSupportTickets(
   supabase: SupportSupabaseClient,
   tenantId: string,
-  params: SupportTicketListParams = {},
-): Promise<SupportTicket[]> {
-  let query = supabase
-    .from("support_tickets")
-    .select("*")
-    .eq("tenant_id", tenantId);
+  params: SupportTicketListParams,
+  searchedByDatabase: boolean,
+) {
+  const term = params.search?.trim() ?? "";
+  const tags = supportTagSearchVariants(term);
+
+  const tickets =
+    term && searchedByDatabase
+      ? supabase.rpc("search_support_tickets", {
+          p_tenant_id: tenantId,
+          p_term: term,
+          p_tags: tags,
+        })
+      : supabase.from("support_tickets");
+
+  let query = tickets.select("*").eq("tenant_id", tenantId);
 
   if (params.queueId) {
     query = query.eq("queue_id", params.queueId);
@@ -260,31 +270,36 @@ export async function listSupportTickets(
     query = query.eq("status", params.status);
   }
 
-  if (params.search) {
-    const term = params.search.trim();
+  if (term && !searchedByDatabase) {
+    const pattern = postgrestQuoted(likeContainsPattern(term));
 
-    if (term) {
-      const pattern = postgrestQuoted(likeContainsPattern(term));
-
-      const tagClauses = supportTagSearchVariants(term).map(
-        (variant) => `tags.cs.${postgrestTextArray([variant])}`,
-      );
-
-      query = query.or(
-        [
-          `subject.ilike.${pattern}`,
-          `summary.ilike.${pattern}`,
-          `contact_name_snapshot.ilike.${pattern}`,
-          `contact_email_snapshot.ilike.${pattern}`,
-          ...tagClauses,
-        ].join(","),
-      );
-    }
+    query = query.or(
+      [
+        `subject.ilike.${pattern}`,
+        `summary.ilike.${pattern}`,
+        `contact_name_snapshot.ilike.${pattern}`,
+        `contact_email_snapshot.ilike.${pattern}`,
+        ...tags.map((tag) => `tags.cs.${postgrestTextArray([tag])}`),
+      ].join(","),
+    );
   }
 
-  const { data, error } = await query.order("updated_at", {
-    ascending: false,
-  });
+  return await query.order("updated_at", { ascending: false });
+}
+
+export async function listSupportTickets(
+  supabase: SupportSupabaseClient,
+  tenantId: string,
+  params: SupportTicketListParams = {},
+): Promise<SupportTicket[]> {
+  const read = (searchedByDatabase: boolean) =>
+    readSupportTickets(supabase, tenantId, params, searchedByDatabase);
+
+  let { data, error } = await read(true);
+
+  if (error?.code === "PGRST202") {
+    ({ data, error } = await read(false));
+  }
 
   if (error) {
     throw supportReadError(

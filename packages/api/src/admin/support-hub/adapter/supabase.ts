@@ -15,6 +15,7 @@ import {
   toJsonObject,
 } from "@asym/database/types";
 import type { Json, Tables, TablesUpdate } from "@asym/database/types";
+import { foldForSearch } from "@asym/lib/search-text";
 import { z } from "zod";
 
 import { SupportCannedResponseError } from "../canned-response-error";
@@ -840,17 +841,15 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
 
       return conversations.filter((conversation) => {
         if (filter.q && filter.q.trim().length > 0) {
-          const needle = filter.q.toLowerCase();
+          const needle = foldForSearch(filter.q);
 
           const haystack = [
             conversation.subject,
             conversation.externalContactName ?? "",
             conversation.externalContactEmail,
-          ]
-            .join(" ")
-            .toLowerCase();
+          ].join(" ");
 
-          if (!haystack.includes(needle)) {
+          if (!foldForSearch(haystack).includes(needle)) {
             return false;
           }
         }

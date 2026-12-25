@@ -86,6 +86,22 @@ const model: SupportHubReadModel = {
 };
 
 describe("support hub derived model", () => {
+  it("finds a ticket by its contact's name without the accents (FR-76)", () => {
+    const [ticket] = model.tickets;
+
+    if (!ticket) {
+      throw new Error("The model has no ticket.");
+    }
+
+    const named = { ...ticket, contactId: null, contactName: "Ana Quiñones" };
+
+    for (const search of ["quinones", "Quiñones"]) {
+      expect(filterSupportTickets([named], { search })).toEqual([named]);
+    }
+
+    expect(filterSupportTickets([named], { search: "quintero" })).toEqual([]);
+  });
+
   it.each([
     ["2026-04-30T13:00:00.000Z", "2026-05-01T13:00:00.000Z", "1 day ago"],
     ["2026-04-30T13:00:00.000Z", "2026-05-22T13:00:00.000Z", "22 days ago"],

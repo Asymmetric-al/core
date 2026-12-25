@@ -91,13 +91,14 @@ function serializeAdminCrmReportCsv(
   report: { completeness: AdminCrmReportCompleteness; rows: ExportRow[] },
   tenantId: string = assignment.tenantId,
   fields = keys,
+  search: string | null = null,
 ) {
   const slice = "donors";
 
   return serialize(
     {
       slice,
-      search: null,
+      search,
       rows: report.rows.map((row) => ({
         anonymous: false,
         revision: reportGroupRevision({
@@ -127,6 +128,30 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
   const csv = serializeAdminCrmReportCsv({
     completeness: completeReport,
     rows,
+  });
+
+  it("keeps a donor whose name the search finds without its accents (FR-76)", () => {
+    const [donor] = rows;
+
+    if (!donor) {
+      throw new Error("No donor row to rename.");
+    }
+
+    const searched = serializeAdminCrmReportCsv(
+      {
+        completeness: completeReport,
+        rows: [
+          { ...donor, id: "a", label: "Ana Quiñones" },
+          { ...donor, id: "b", label: "Ana Quintero" },
+        ],
+      },
+      assignment.tenantId,
+      keys,
+      "quinones",
+    );
+
+    expect(searched).toContain("Ana Quiñones");
+    expect(searched).not.toContain("Ana Quintero");
   });
 
   it("prepends a UTF-8 BOM so Excel renders non-ASCII names", () => {

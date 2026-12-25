@@ -4,6 +4,7 @@ import {
   TenantLink as Link,
   useTenantRouter as useRouter,
 } from "@asym/auth/tenant-navigation";
+import { foldForSearch } from "@asym/lib/search-text";
 import {
   DataGridPanel,
   DataGridRowPrimary,
@@ -301,7 +302,7 @@ export function CarePersonnelGrid({
   );
 
   const rows = useMemo(() => {
-    const query = search.trim().toLowerCase();
+    const query = foldForSearch(search.trim());
 
     const due = new Set(
       getPeopleNeedingAttention({
@@ -324,7 +325,7 @@ export function CarePersonnelGrid({
           (region === "all" || person.region === region) &&
           (!query ||
             [person.name, person.role, person.location, person.region].some(
-              (value) => value.toLowerCase().includes(query),
+              (value) => foldForSearch(value).includes(query),
             )),
       );
   }, [

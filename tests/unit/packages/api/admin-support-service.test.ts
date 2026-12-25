@@ -56,6 +56,27 @@ function supportReads(result: SupportResult) {
   return { client, requests };
 }
 
+const NO_TICKET_SEARCH = () =>
+  Response.json({ code: "PGRST202" }, { status: 404 });
+
+function searchBeforeTicketFunction() {
+  const requests: URL[] = [];
+
+  const client = createFakeSupabaseClient(async (input) => {
+    const url = postgrestRequestUrl(input);
+
+    if (url.pathname === "/rest/v1/rpc/search_support_tickets") {
+      return NO_TICKET_SEARCH();
+    }
+
+    requests.push(url);
+
+    return Response.json([]);
+  });
+
+  return { client, requests };
+}
+
 function ticketWriter(result: SupportResult) {
   const rpc = vi.fn<(name: string, args: Record<string, Json>) => void>();
 
@@ -232,8 +253,42 @@ describe("admin support service tenant isolation", () => {
     ).resolves.toBeNull();
   });
 
+  it("sends the term as it was typed to the database's ticket search and filters what it finds (FR-76)", async () => {
+    const calls: { url: URL; body: unknown }[] = [];
+
+    const client = createFakeSupabaseClient(async (input, init) => {
+      calls.push({
+        url: postgrestRequestUrl(input),
+        body: await new Request(input, init).json(),
+      });
+
+      return Response.json([]);
+    });
+
+    await listSupportTickets(client, TENANT_A, {
+      queueId: "donor_care",
+      status: "open",
+      search: ' Quiñones_"% ',
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url.pathname).toBe("/rest/v1/rpc/search_support_tickets");
+    expect(calls[0]?.body).toEqual({
+      p_tenant_id: TENANT_A,
+      p_term: 'Quiñones_"%',
+      p_tags: ['Quiñones_"%', 'quiñones_"%', 'QUIÑONES_"%'],
+    });
+    expect([...(calls[0]?.url.searchParams ?? [])]).toEqual([
+      ["select", "*"],
+      ["tenant_id", `eq.${TENANT_A}`],
+      ["queue_id", "eq.donor_care"],
+      ["status", "eq.open"],
+      ["order", "updated_at.desc"],
+    ]);
+  });
+
   it("filters ticket lists by tenant before other filters and matches tags as quoted PostgREST data (D-18: support search now uses shared LIKE escaping and quoted array literals)", async () => {
-    const { client, requests } = supportReads({ data: [], error: null });
+    const { client, requests } = searchBeforeTicketFunction();
 
     await listSupportTickets(client, TENANT_A, {
       queueId: "donor_care",
@@ -301,7 +356,12 @@ describe("admin support service tenant isolation", () => {
     ];
 
     const client = createFakeSupabaseClient(async (input) => {
-      const { searchParams } = postgrestRequestUrl(input);
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (pathname === "/rest/v1/rpc/search_support_tickets") {
+        return NO_TICKET_SEARCH();
+      }
+
       const filters: ((row: (typeof rows)[number]) => boolean)[] = [];
 
       for (const [column, value] of searchParams) {
@@ -360,7 +420,7 @@ describe("admin support service tenant isolation", () => {
   });
 
   it("quotes PostgREST control characters, LIKE wildcards and literal null as data without stripping (D-18: replaces lossy punctuation stripping with quoting and LIKE escaping)", async () => {
-    const { client, requests } = supportReads({ data: [], error: null });
+    const { client, requests } = searchBeforeTicketFunction();
 
     await listSupportTickets(client, TENANT_A, {
       search: 'vip},subject.eq."pwn',
@@ -391,7 +451,7 @@ describe("admin support service tenant isolation", () => {
   ])(
     "carries %s literally in all four ilike filters and quoted tags.cs filters while keeping tenant_id scope",
     async (character, expectedIlike, expectedArray) => {
-      const { client, requests } = supportReads({ data: [], error: null });
+      const { client, requests } = searchBeforeTicketFunction();
 
       await listSupportTickets(client, TENANT_A, {
         search: `a${character}b`,
@@ -412,7 +472,7 @@ describe("admin support service tenant isolation", () => {
   );
 
   it('quotes literal "null" safely as a text array element instead of dropping tag search', async () => {
-    const { client, requests } = supportReads({ data: [], error: null });
+    const { client, requests } = searchBeforeTicketFunction();
 
     await listSupportTickets(client, TENANT_A, {
       search: "null",
