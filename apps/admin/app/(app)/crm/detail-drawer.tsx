@@ -359,7 +359,13 @@ function topRecipientName(
       name: row.fundName,
       amountCents: row.amountCents,
     })),
-  ];
+  ].filter((recipient) => recipient.amountCents > 0);
+
+  const currencies = detail?.support.givingByCurrency?.length ?? 0;
+
+  if (currencies > 1 && recipients.length > 1) {
+    return null;
+  }
 
   for (const recipient of recipients) {
     if (recipient.amountCents > (top?.amountCents ?? 0)) {

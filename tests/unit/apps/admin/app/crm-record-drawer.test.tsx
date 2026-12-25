@@ -758,6 +758,42 @@ describe("CRM record drawer", () => {
       CrmDonorDetailResponse["support"]["givingByCurrency"]
     >;
 
+    const inTwoCurrencies: Giving = ["USD", "CAD"].map((currencyCode) => ({
+      currencyCode,
+      lifetimeCents: 9000,
+      unlistedCents: 0,
+    }));
+
+    it.each([
+      ["ranks no recipient above another", 9000, null],
+      ["still names the only one", 0, "Ruth Okafor"],
+    ])("%s", (_rule, toFund, name) => {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            support: {
+              ...detailWith().support,
+              givingByCurrency: inTwoCurrencies,
+              byFund: [
+                { fundId: "f-1", fundName: "Clean Water", amountCents: toFund },
+              ],
+              byMissionary: [
+                {
+                  missionaryId: "m-1",
+                  missionaryName: "Ruth Okafor",
+                  amountCents: 10_000,
+                },
+              ],
+            },
+          }),
+        ),
+      );
+
+      const label = within(renderDrawer()).queryByText("Gives most to");
+
+      expect(label?.nextElementSibling?.textContent ?? null).toBe(name);
+    });
+
     function lifetimeStat(givingByCurrency: Giving) {
       hooks.detail.mockReturnValue(
         query(
