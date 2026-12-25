@@ -471,7 +471,7 @@ describe("Web Studio published page address from Core heads", () => {
   it.each([
     [
       false,
-      "Visitors can’t give to the person or fund this page is about right now. Finish setting up giving.",
+      "Visitors can’t give right now to a person or fund this page is about or links to. Finish setting up giving.",
     ],
     [
       true,

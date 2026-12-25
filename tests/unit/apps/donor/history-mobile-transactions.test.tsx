@@ -72,7 +72,7 @@ test("shows the actual transaction identity, formatted amount/date and status in
   expect(screen.getAllByText("No fund")).toHaveLength(2);
   expect(screen.queryByText(/^General (support|fund)$/)).toBeNull();
   expect(screen.getAllByText("Payment")).toHaveLength(3);
-  expect(screen.getByText("Page 1 of 1")).toBeTruthy();
+  expect(screen.queryByText(/^Page \d+ of \d+$/)).toBeNull();
 });
 
 // WP2b, AL-2675: the receipt route is the app's own API, so the control

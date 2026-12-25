@@ -5,7 +5,12 @@
 # A production build bakes NEXT_PUBLIC_SUPABASE_URL in, so each app is built
 # here against the Supabase stub (tests/e2e/fixtures/supabase-stub.mjs), then
 # started on the loopback name and its spec run; the specs' production block
-# (prerendered shells, form sign-in, the D-19 guard) runs only this way.
+# (prerendered shells, form sign-in, the D-19 guard) runs only this way, and so
+# does the one Web Studio case that needs the stub's session refresh. CI runs
+# it for a production release (tenant-address-production in ci-integration.yml);
+# on a develop pull request scripts/e2e/run-staff-idle-limit.mjs runs Mission
+# Control's spec, without the cases that need a Payload database or the testing
+# API.
 #
 # Needs: a Payload database on this machine for Mission Control's Web Studio
 # case, migrated with `bun run cms:migrate`, in PAYLOAD_DATABASE_URI. Ports below 49152, all
@@ -83,10 +88,12 @@ for app in "${apps[@]}"; do
     admin)
       port="${TENANT_E2E_ADMIN_PORT:-24432}"
       base_var=PLAYWRIGHT_ADMIN_BASE_URL
+      specs=(tests/e2e/admin-tenant-address.spec.ts tests/e2e/cms-web-studio-tenant.spec.ts --grep 'admin-tenant-address\.spec|stub only')
       ;;
     missionary)
       port="${TENANT_E2E_MISSIONARY_PORT:-24442}"
       base_var=PLAYWRIGHT_MISSIONARY_BASE_URL
+      specs=(tests/e2e/missionary-tenant-address.spec.ts)
       ;;
   esac
   echo "==> ${app}: production build against the Supabase stub"
@@ -107,8 +114,8 @@ for app in "${apps[@]}"; do
   }
   env "${base_var}=http://localhost:${port}" \
     node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test \
-    -c "playwright.${app}.config.ts" "tests/e2e/${app}-tenant-address.spec.ts" \
-    --project="${app}-boneyard" --retries=0 "$@" || status=1
+    -c "playwright.${app}.config.ts" "${specs[@]}" \
+    --project="${app}-boneyard" --retries=0 --workers=1 "$@" || status=1
   kill -TERM -- "-$server" 2>/dev/null || true
 done
 exit "$status"

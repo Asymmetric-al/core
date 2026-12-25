@@ -33,6 +33,10 @@ test("explains the disconnected pipeline and keeps the real Locations destinatio
     screen.getByText(/continue managing applicants in your existing process/i),
   ).toBeTruthy();
   expect(
+    screen.queryByText(/public map/i),
+    "No public page renders locations, so the hub must not promise a public map",
+  ).toBeNull();
+  expect(
     screen.getByRole("link", { name: "Manage locations" }).getAttribute("href"),
   ).toBe("/mobilize/locations");
   expect(
