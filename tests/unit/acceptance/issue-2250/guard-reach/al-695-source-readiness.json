@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-695 (20270357364600): tenant_guard.check_posted_gifts_contract proves Giving's own rules for the posted gifts of one Legal Entity and records the result with private.record_accounting_source_readiness, the one writer of the readiness trail: a postgres-owned SECURITY INVOKER function with an empty search path. The guard's INSERT on the trail passes only the policy tenant_guard_giving_declares, which admits a row of the entered organization and of the family posted_contributions."
+    "AL-695 (20270357365415): tenant_guard.check_posted_gifts_contract proves Giving's own rules for the posted gifts of one Legal Entity and records the result with private.record_accounting_source_readiness, the one writer of the readiness trail: a postgres-owned SECURITY INVOKER function with an empty search path. The guard's INSERT on the trail passes only the policy tenant_guard_giving_declares, which admits a row of the entered organization and of the family posted_contributions."
   ],
   "entries": [
     "private.record_accounting_source_readiness(uuid,uuid,text,bigint,boolean,text,integer,boolean,text[],text,timestamp with time zone,timestamp with time zone,text,text) EXECUTE"
