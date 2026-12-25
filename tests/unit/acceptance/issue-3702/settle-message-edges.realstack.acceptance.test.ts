@@ -222,28 +222,35 @@ describe.skipIf(!ADMIN_URL)("the edges of settling a stopped message", () => {
           ["failed", FIRST + 50],
         ],
       ],
-    ] as const)("keeps a total on the list when the refund %s", (_, told) =>
-      inTx(db, async () => {
-        const f = await kit.gift();
-        const id = reference("re");
-        const stopped = await total(f, 4000);
+    ] as const)(
+      "asks for a look at the provider when the refund %s",
+      (_, told) =>
+        inTx(db, async () => {
+          const f = await kit.gift();
+          const id = reference("re");
+          const stopped = await total(f, 4000);
 
-        for (const [status, created] of told) {
-          await kit.refund(f, { id, status, created: FIRST }, created);
-        }
+          for (const [status, created] of told) {
+            await kit.refund(f, { id, status, created: FIRST }, created);
+          }
 
-        await expect(kit.refundRows(f)).resolves.toMatchObject([
-          { state: "failed" },
-        ]);
-        const seen = await kit.stopped(f.finance, stopped);
+          await expect(kit.refundRows(f)).resolves.toMatchObject([
+            { state: "failed" },
+          ]);
+          const seen = await kit.stopped(f.finance, stopped);
 
-        expect(seen.message.cause).toBe("total_incomplete");
-        expect(seen.message.settle).toBeUndefined();
-        await expect(kit.settle(f.finance, seen)).resolves.toMatchObject({
-          ok: false,
-          hint: "PARKED_MESSAGE_HOLDS_MONEY",
-        });
-      }),
+          expect(seen.message).toMatchObject({
+            cause: "total_incomplete",
+            settle: "refunds_fit",
+            countedRefunds: [{ amount: 4000, state: "failed" }],
+          });
+          await expect(
+            kit.settle(f.finance, seen, "already_recorded"),
+          ).resolves.toMatchObject({
+            ok: false,
+            hint: "PARKED_MESSAGE_HOLDS_MONEY",
+          });
+        }),
     );
   });
 

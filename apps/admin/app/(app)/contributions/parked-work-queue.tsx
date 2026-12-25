@@ -165,6 +165,7 @@ const parkedProviderWorkItemSchema = z.looseObject({
       settle: z
         .enum([
           "already_recorded",
+          "refunds_fit",
           "outside_core",
           "no_money_moved",
           "superseded",
@@ -186,6 +187,18 @@ const parkedProviderWorkItemSchema = z.looseObject({
       giftAmount: z.number().optional(),
       giftCurrency: z.string().optional(),
       giftLowered: z.boolean().optional(),
+      countedRefunds: z
+        .array(
+          z.object({
+            amount: z.number().optional(),
+            on: z.string(),
+            state: z.string(),
+          }),
+        )
+        .optional(),
+      returnedBy: z
+        .object({ amount: z.number().optional(), failedAt: z.string() })
+        .optional(),
       contributionId: z.string().optional(),
       seen: z.string(),
     })
@@ -351,6 +364,10 @@ function messageActions(message: ParkedProviderMessage): Action[] {
 function confirmationLabel(action: Action, item: ParkedProviderWorkItem) {
   if (action === "abandon" && item.message?.settle === "outside_core") {
     return "I checked that this payment was taken outside Core";
+  }
+
+  if (action === "abandon" && item.message?.settle === "refunds_fit") {
+    return "I checked in Stripe that this payment has no other refund";
   }
 
   return action === "identify"

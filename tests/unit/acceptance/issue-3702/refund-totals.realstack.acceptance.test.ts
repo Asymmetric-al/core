@@ -1,0 +1,584 @@
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import {
+  ADMIN_URL,
+  asCaller,
+  endClean,
+  giftOf,
+  IN_MIGRATE_JOB,
+  inTx,
+  outcomeOf,
+} from "../issue-2681/wp8a-rest2a-harness";
+import { readRow, readStagedGift } from "../issue-2681/postgres-result";
+import { answerOf, reference, settleKit } from "./settle-message-harness";
+
+const AT = 1_700_000_000;
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
+  const db = new Client({ connectionString: ADMIN_URL });
+  const kit = settleKit(db);
+
+  beforeAll(() => db.connect());
+
+  afterAll(() => endClean(db));
+
+  async function charged(options: Parameters<typeof kit.gift>[0] = {}) {
+    const f = await kit.gift(options);
+
+    return { ...f, charge: reference("ch") };
+  }
+
+  type Gift = Awaited<ReturnType<typeof charged>>;
+
+  const refund = async (
+    f: Gift,
+    id: string,
+    status: string,
+    second: number,
+    { amount = 4000, charge = f.charge, type = "refund.updated" } = {},
+  ) =>
+    await kit.deliver(
+      f,
+      type,
+      { object: "refund", id, status, amount, charge },
+      { created: AT + second },
+    );
+
+  const total = async (
+    f: Gift,
+    cents: number,
+    second: number,
+    charge = f.charge,
+  ) =>
+    await kit.deliver(
+      f,
+      "charge.refunded",
+      { object: "charge", id: charge, amount: 10_000, amount_refunded: cents },
+      { created: AT + second },
+    );
+
+  async function stop(sent: { id: string; outcome: unknown }) {
+    expect(sent.outcome).toBe("waiting_for_evidence");
+    await kit.lastAttempt(sent.id);
+    expect((await kit.run(sent.id)).outcome).toBe("needs_review");
+
+    return sent.id;
+  }
+
+  const ended = (id: string, how: string) =>
+    expect(kit.event(id)).resolves.toMatchObject({
+      status: "processed",
+      outcome: { outcome: "total_explained", total: how },
+    });
+
+  const allowPosting = async (f: Gift) =>
+    outcomeOf(
+      await asCaller(
+        db,
+        f.admin,
+        "select public.set_auto_posting_enabled($1,true,'Post eligible gifts') r",
+        [f.A.tenant],
+      ),
+    );
+
+  const post = async (f: Gift) =>
+    await kit.post(readStagedGift(await giftOf(db, f.id)).id);
+
+  const open = async (f: Gift) =>
+    readRow(
+      (
+        await db.query(
+          "select count(*)::int n from public.stripe_connect_events where tenant_id=$1 and processing_status not in ('processed','ignored')",
+          [f.A.tenant],
+        )
+      ).rows[0],
+    ).n;
+
+  function permutations<T>(all: readonly T[]): T[][] {
+    return all.length === 0
+      ? [[]]
+      : all.flatMap((one, index) =>
+          permutations(all.toSpliced(index, 1)).map((rest) => [one, ...rest]),
+        );
+  }
+
+  const ordinary = ["created", "total", "updated", "charge updated"] as const;
+
+  it.each(permutations(ordinary).map((order) => [order.join(", "), order]))(
+    "needs nobody after an ordinary refund told as %s",
+    (_, order) =>
+      inTx(db, async () => {
+        const f = await charged();
+        const id = reference("re");
+
+        for (const step of order) {
+          if (step === "total") {
+            await total(f, 4000, 1);
+          } else if (step === "created") {
+            await refund(f, id, "succeeded", 1, { type: "refund.created" });
+          } else {
+            await refund(f, id, "succeeded", 60, {
+              type:
+                step === "updated" ? "refund.updated" : "charge.refund.updated",
+            });
+          }
+        }
+
+        await expect(open(f)).resolves.toBe(0);
+        await expect(kit.items(f.finance)).resolves.toEqual([]);
+        await allowPosting(f);
+        await expect(post(f)).resolves.toMatchObject({ outcome: "posted" });
+        await expect(kit.money(f)).resolves.toMatchObject({ refunded: 4000 });
+      }),
+  );
+
+  it("stops when a refund message is missing, and ends once it comes", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      const id = await stop(await total(f, 4000, 1));
+      const seen = await kit.stopped(f.finance, id);
+
+      expect(seen.message.cause).toBe("total_incomplete");
+      expect(seen.message.settle).toBeUndefined();
+      await allowPosting(f);
+      await expect(post(f)).resolves.toMatchObject({ outcome: "waiting" });
+      await refund(f, reference("re"), "succeeded", 1);
+      await ended(id, "explained");
+      await expect(open(f)).resolves.toBe(0);
+      await expect(kit.decisions(id)).resolves.toEqual([]);
+      await expect(kit.money(f)).resolves.toMatchObject({ posted: 10_000 });
+    }));
+
+  it("keeps the higher total of one second when only one of two equal refunds is known", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      const unknown = await total(f, 4000, 1);
+      await refund(f, reference("re"), "succeeded", 1);
+      const both = await stop(await total(f, 8000, 1));
+
+      await ended(unknown.id, "explained");
+      const { message } = await kit.stopped(f.finance, both);
+
+      expect(message.cause).toBe("total_incomplete");
+      expect(message.settle).toBeUndefined();
+    }));
+
+  it("counts every refund told by its second, and no later one", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      await refund(f, reference("re"), "succeeded", 1, { amount: 3000 });
+      const between = await total(f, 3000, 2);
+      await refund(f, reference("re"), "succeeded", 3, { amount: 2000 });
+      const last = await total(f, 5000, 3);
+      const early = await total(f, 5000, 2);
+
+      await ended(between.id, "explained");
+      await ended(last.id, "explained");
+      await ended(early.id, "covered");
+      await expect(open(f)).resolves.toBe(0);
+    }));
+
+  it("doesn't count a refund too many", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      await refund(f, reference("re"), "succeeded", 1);
+      await refund(f, reference("re"), "succeeded", 1, { amount: 2000 });
+
+      expect((await total(f, 4000, 1)).outcome).toBe("waiting_for_evidence");
+    }));
+
+  it("leaves a refund that was on its way by then to a person", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      const id = reference("re");
+      await refund(f, id, "pending", 1);
+      const sent = await total(f, 4000, 2);
+      await refund(f, id, "succeeded", 5);
+      const stopped = await stop(sent);
+      const seen = await kit.stopped(f.finance, stopped);
+
+      expect(seen.message.settle).toBe("already_recorded");
+      answerOf(await kit.settle(f.finance, seen));
+      await expect(open(f)).resolves.toBe(0);
+    }));
+
+  it.each(["before", "after"])(
+    "ends a lower total when the later, higher one comes %s it",
+    (when) =>
+      inTx(db, async () => {
+        const f = await charged();
+        const id = reference("re");
+        await refund(f, id, "succeeded", 3);
+        await refund(f, reference("re"), "succeeded", 3, { amount: 2000 });
+
+        if (when === "before") {
+          await total(f, 6000, 4);
+        }
+
+        const lower = await total(f, 4000, 1);
+
+        if (when === "after") {
+          await stop(lower);
+          await total(f, 6000, 4);
+        }
+
+        await ended(lower.id, "covered");
+        await expect(open(f)).resolves.toBe(0);
+      }),
+  );
+
+  it("isn't covered by an earlier, a lower or another charge's total", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      const other = reference("ch");
+      await refund(f, reference("re"), "succeeded", 2);
+      await refund(f, reference("re"), "succeeded", 2, {
+        amount: 5000,
+        charge: other,
+      });
+      await ended((await total(f, 4000, 2)).id, "explained");
+      await ended((await total(f, 5000, 2, other)).id, "explained");
+
+      for (const [cents, second] of [
+        [3000, 3],
+        [4500, 1],
+      ] as const) {
+        const sent = await total(f, cents, second);
+
+        expect(sent.outcome).toBe("waiting_for_evidence");
+      }
+    }));
+
+  it("isn't covered by a higher total that nothing explains", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      const lower = await stop(await total(f, 4000, 1));
+      const higher = await total(f, 8000, 2);
+
+      expect(higher.outcome).toBe("waiting_for_evidence");
+      await refund(f, reference("re"), "succeeded", 2);
+      const { message } = await kit.stopped(f.finance, lower);
+
+      expect(message.cause).toBe("total_incomplete");
+    }));
+
+  it("doesn't take the refund of another charge for its own", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      await refund(f, reference("re"), "succeeded", 1, {
+        charge: reference("ch"),
+      });
+
+      const id = await stop(await total(f, 4000, 1));
+      const { message } = await kit.stopped(f.finance, id);
+
+      expect(message.settle).toBeUndefined();
+    }));
+
+  it("ends a total whose refund fails later, and one told after the failure without it", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      const id = reference("re");
+      await refund(f, id, "pending", 1);
+      await refund(f, id, "succeeded", 1);
+      await refund(f, id, "failed", 5);
+      await refund(f, reference("re"), "succeeded", 7, { amount: 1000 });
+
+      await ended((await total(f, 4000, 3)).id, "explained");
+      await ended((await total(f, 1000, 7)).id, "explained");
+      expect((await total(f, 5000, 8)).outcome).toBe("waiting_for_evidence");
+    }));
+
+  it("doesn't take a list for its own rule", () =>
+    inTx(db, async () => {
+      const f = await charged();
+      await refund(f, reference("re"), "succeeded", 1);
+
+      const listed = await kit.deliver(
+        f,
+        "charge.refunded",
+        {
+          object: "charge",
+          id: f.charge,
+          amount_refunded: 4000,
+          refunds: { has_more: true, data: [] },
+        },
+        { created: AT + 1 },
+      );
+
+      expect(listed.outcome).toBe("waiting_for_evidence");
+    }));
+
+  describe("when a failure is told late", () => {
+    async function hidden(settledByPerson: boolean) {
+      const f = await charged();
+      await allowPosting(f);
+      const id = reference("re");
+
+      if (settledByPerson) {
+        await refund(f, id, "pending", 1);
+        await refund(f, id, "succeeded", 5);
+        const sent = await stop(await total(f, 4000, 3));
+        const seen = await kit.stopped(f.finance, sent);
+        answerOf(await kit.settle(f.finance, seen, "already_recorded"));
+
+        return { f, id, sent };
+      }
+
+      await refund(f, id, "succeeded", 1);
+      const { id: sent } = await total(f, 4000, 3);
+      await ended(sent, "explained");
+
+      return { f, id, sent };
+    }
+
+    it.each([
+      ["Giving ended", false],
+      ["a person settled as recorded", true],
+    ] as const)(
+      "puts back a total that %s and nothing explains now",
+      (_, byPerson) =>
+        inTx(db, async () => {
+          const { f, id, sent } = await hidden(byPerson);
+          const { posted } = await kit.money(f);
+          const decided = await kit.decisions(sent);
+          await refund(f, id, "failed", 2);
+          const back = await kit.stopped(f.finance, sent);
+
+          expect(back.message).toMatchObject({
+            cause: "total_incomplete",
+            returnedBy: { amount: 4000 },
+          });
+          expect(back.message.settle).not.toBe("already_recorded");
+          await expect(kit.money(f)).resolves.toMatchObject({ posted });
+          await expect(kit.decisions(sent)).resolves.toEqual(decided);
+          expect(decided).toHaveLength(byPerson ? 1 : 0);
+          await expect(kit.tasks(sent)).resolves.toContainEqual(
+            expect.objectContaining({ status: "open" }),
+          );
+        }),
+    );
+
+    it.each([false, true])(
+      "ends it again once the missing refund is told (%s)",
+      (byPerson) =>
+        inTx(db, async () => {
+          const { f, id, sent } = await hidden(byPerson);
+          await refund(f, id, "failed", 2);
+          await refund(f, reference("re"), "succeeded", 3);
+          await ended(sent, "explained");
+          await expect(open(f)).resolves.toBe(0);
+        }),
+    );
+
+    it("looks back once, and leaves alone what a person settled after a look at the provider", () =>
+      inTx(db, async () => {
+        const { f, id, sent } = await hidden(true);
+        await refund(f, id, "failed", 2);
+        const back = await kit.stopped(f.finance, sent);
+
+        expect(back.message.settle).toBe("refunds_fit");
+        answerOf(await kit.settle(f.finance, back));
+        await refund(f, id, "failed", 2, { type: "charge.refund.updated" });
+        const next = reference("re");
+        await refund(f, next, "succeeded", 1, { amount: 1000 });
+        await refund(f, next, "failed", 2, { amount: 1000 });
+        await expect(kit.event(sent)).resolves.toMatchObject({
+          status: "ignored",
+          outcome: { settled_as: "refunds_fit" },
+        });
+        await expect(kit.decisions(sent)).resolves.toHaveLength(2);
+      }));
+
+    it("leaves a total alone that was told before the failure or still fits", () =>
+      inTx(db, async () => {
+        const f = await charged();
+        const id = reference("re");
+        await refund(f, id, "succeeded", 1);
+        const first = await total(f, 4000, 1);
+        await refund(f, reference("re"), "succeeded", 5, { amount: 1000 });
+        const low = await total(f, 1000, 6);
+
+        expect(low.outcome).toBe("waiting_for_evidence");
+        await refund(f, id, "failed", 4);
+        await ended(first.id, "explained");
+        await ended(low.id, "explained");
+      }));
+
+    it("leaves a total settled that was told before the failure", () =>
+      inTx(db, async () => {
+        const { f, id, sent } = await hidden(true);
+        await refund(f, id, "failed", 6);
+        await expect(kit.event(sent)).resolves.toMatchObject({
+          status: "ignored",
+          outcome: { settled_as: "already_recorded" },
+        });
+      }));
+
+    it("keeps a settled total whose paid refund only was on its way by then", () =>
+      inTx(db, async () => {
+        const { f, sent } = await hidden(true);
+        const other = reference("re");
+        await refund(f, other, "succeeded", 4, { amount: 1000 });
+        await refund(f, other, "failed", 5, { amount: 1000 });
+        const late = reference("re");
+        await refund(f, late, "pending", 2, { amount: 500 });
+        await refund(f, late, "failed", 2, { amount: 500 });
+        await expect(kit.event(sent)).resolves.toMatchObject({
+          status: "ignored",
+          outcome: { settled_as: "already_recorded" },
+        });
+      }));
+  });
+
+  describe("a total that only some of the known refunds fit", () => {
+    type Told = readonly [amount: number, last: string, made: number];
+
+    async function stoppedAt(cents: number, second: number, told: Told[]) {
+      const f = await charged();
+
+      for (const [amount, last, made] of told) {
+        const id = reference("re");
+        await refund(f, id, "pending", made, { amount });
+
+        if (last !== "pending") {
+          await refund(f, id, last, made + 1, { amount });
+        }
+      }
+
+      return { f, sent: await stop(await total(f, cents, second)) };
+    }
+
+    it.each([
+      [
+        "one that failed beside one that was paid",
+        6000,
+        [
+          [4000, "failed", 1],
+          [2000, "succeeded", 3],
+        ],
+        [
+          [4000, "failed"],
+          [2000, "confirmed"],
+        ],
+      ],
+      [
+        "one still on its way",
+        3000,
+        [
+          [4000, "succeeded", 1],
+          [3000, "pending", 3],
+        ],
+        [[3000, "pending"]],
+      ],
+      [
+        "the set that leaves the fewest out",
+        4000,
+        [
+          [4000, "failed", 1],
+          [1000, "failed", 2],
+          [3000, "failed", 3],
+        ],
+        [
+          [1000, "failed"],
+          [3000, "failed"],
+        ],
+      ],
+      [
+        "the earlier of two equal ones",
+        2000,
+        [
+          [2000, "failed", 3],
+          [2000, "pending", 1],
+        ],
+        [[2000, "pending"]],
+      ],
+    ] as const)("is a person's own decision: %s", (_, cents, told, counted) =>
+      inTx(db, async () => {
+        const { f, sent } = await stoppedAt(cents, 9, [...told]);
+        const seen = await kit.stopped(f.finance, sent);
+
+        expect(seen.message).toMatchObject({
+          cause: "total_incomplete",
+          settle: "refunds_fit",
+          countedRefunds: counted.map(([amount, state]) => ({
+            amount,
+            state,
+          })),
+        });
+        await expect(
+          kit.settle(f.finance, seen, "already_recorded"),
+        ).resolves.toMatchObject({
+          ok: false,
+          hint: "PARKED_MESSAGE_HOLDS_MONEY",
+        });
+        answerOf(await kit.settle(f.finance, seen));
+        await expect(kit.event(sent)).resolves.toMatchObject({
+          status: "ignored",
+          outcome: { settled_as: "refunds_fit" },
+        });
+      }),
+    );
+
+    it("is never ended by Giving, also on a new try", () =>
+      inTx(db, async () => {
+        const { f, sent } = await stoppedAt(4000, 9, [[4000, "failed", 1]]);
+        await kit.retry(f.finance, await kit.stopped(f.finance, sent));
+        await kit.run(sent);
+        const again = await kit.stopped(f.finance, sent);
+
+        expect(again.message.settle).toBe("refunds_fit");
+      }));
+
+    it.each([
+      ["no set of them fits", 6500, 9],
+      ["one of them came only after it", 6000, 2],
+    ])("stays with support when %s", (_, cents, second) =>
+      inTx(db, async () => {
+        const { f, sent } = await stoppedAt(cents, second, [
+          [4000, "failed", 1],
+          [2000, "failed", 5],
+        ]);
+
+        const { message } = await kit.stopped(f.finance, sent);
+
+        expect(message.settle).toBeUndefined();
+        expect(message).not.toHaveProperty("countedRefunds");
+      }),
+    );
+
+    it.each([
+      [12, "refunds_fit"],
+      [13, undefined],
+    ])("tries %i refunds of one charge: %s", (count, settle) =>
+      inTx(db, async () => {
+        const told = Array.from(
+          { length: count },
+          (_, index) => [100, "failed", index * 2 + 1] as const,
+        );
+
+        const { f, sent } = await stoppedAt(300, 60, told);
+        const { message } = await kit.stopped(f.finance, sent);
+
+        expect(message.settle).toBe(settle);
+      }),
+    );
+
+    it("names the days and not the amounts when the organization hides the amount", () =>
+      inTx(db, async () => {
+        const { f, sent } = await stoppedAt(4000, 9, [[4000, "failed", 1]]);
+        await db.query(
+          "update public.field_policies set visible=false where surface='mission_control' and record_type='donations' and field_key='amount'",
+        );
+        const { message } = await kit.stopped(f.finance, sent);
+
+        expect(message.countedRefunds).toMatchObject([{ state: "failed" }]);
+        expect(message.countedRefunds).not.toMatchObject([{ amount: 4000 }]);
+      }));
+  });
+});

@@ -51,6 +51,7 @@ const messageChoice = z.union([
     seen: digest,
     as: z.enum([
       "already_recorded",
+      "refunds_fit",
       "outside_core",
       "no_money_moved",
       "superseded",

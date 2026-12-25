@@ -84,7 +84,7 @@ const steps = new Map<string, string>([
 ]);
 
 const settleSteps: Record<
-  NonNullable<ParkedProviderMessage["settle"]>,
+  Exclude<NonNullable<ParkedProviderMessage["settle"]>, "refunds_fit">,
   string
 > = {
   already_recorded: "Settle it. Nothing changes on the gift.",
@@ -183,7 +183,39 @@ function held(message: ParkedProviderMessage): string {
   return `Core holds this ${noun}${state ? ` as ${state}` : ""}${sum}.${elsewhere(message)}`;
 }
 
-function nextStep(message: ParkedProviderMessage): string {
+type DayWords = (at: string) => string;
+
+function fittingRefunds(message: ParkedProviderMessage, day: DayWords) {
+  const named = (message.countedRefunds ?? []).map((one) => {
+    const amount = parkedMoney(one.amount, message.currency);
+    const state = refundStates.get(one.state) ?? "in a state Core can't name";
+
+    return `${amount ? `of ${amount} ` : ""}on ${day(one.on)} (${state})`;
+  });
+
+  const list = [named.slice(0, -1).join(", "), named.at(-1)]
+    .filter(Boolean)
+    .join(" and ");
+
+  return `This total fits the ${named.length === 1 ? "refund" : "refunds"} ${list}. Check in Stripe that this payment has no other refund, then settle it. Nothing changes on the gift.`;
+}
+
+function causeOf(message: ParkedProviderMessage, day: DayWords) {
+  if (message.returnedBy && message.cause === "total_incomplete") {
+    const { amount, failedAt } = message.returnedBy;
+    const money = parkedMoney(amount, message.currency);
+
+    return `A refund ${money ? `of ${money} ` : ""}failed on ${day(failedAt)}. This total no longer fits what Core holds.`;
+  }
+
+  return causes.get(message.cause) ?? UNKNOWN_CAUSE;
+}
+
+function nextStep(message: ParkedProviderMessage, day: DayWords): string {
+  if (message.settle === "refunds_fit") {
+    return fittingRefunds(message, day);
+  }
+
   if (message.settle) {
     return settleSteps[message.settle];
   }
@@ -209,7 +241,10 @@ function nextStep(message: ParkedProviderMessage): string {
   return steps.get(message.cause) ?? SUPPORT;
 }
 
-export function stoppedMessageWords(message: ParkedProviderMessage) {
+export function stoppedMessageWords(
+  message: ParkedProviderMessage,
+  day: DayWords,
+) {
   const amount = parkedMoney(message.amount, message.currency);
   const paid = parkedMoney(message.giftAmount, message.giftCurrency);
   const noun = nouns[message.what];
@@ -218,9 +253,9 @@ export function stoppedMessageWords(message: ParkedProviderMessage) {
   return {
     title: amount ? `${noun}${joined}${amount}` : noun,
     told: message.told ? (told[message.what][message.told] ?? null) : null,
-    cause: causes.get(message.cause) ?? UNKNOWN_CAUSE,
+    cause: causeOf(message, day),
     held: held(message),
     paid: paid ? `${paid} was paid for the gift.` : null,
-    next: nextStep(message),
+    next: nextStep(message, day),
   };
 }

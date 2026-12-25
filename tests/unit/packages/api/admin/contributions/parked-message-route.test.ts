@@ -43,6 +43,7 @@ const post = (value: JsonObject) =>
 describe("a decision about a stopped refund or dispute message", () => {
   it.each([
     ["abandon", { seen, as: "outside_core" }],
+    ["abandon", { seen, as: "refunds_fit" }],
     ["retry", { seen }],
     ["retry", { seen, identify: true }],
   ])("passes %s with what the person saw", async (action, message) => {
