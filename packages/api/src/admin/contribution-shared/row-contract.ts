@@ -106,6 +106,11 @@ export const WITHHELD_GIVER_NAME = "Anonymous";
 
 export const UNKNOWN_GIVER_NAME = "Unknown donor";
 
+export interface SharedContributionRefundBasis {
+  originalAmountCents: number;
+  correctionCents?: number;
+}
+
 export interface BuildSharedContributionRowFieldsInput {
   donation: SharedContributionDonationInput;
   donor: SharedContributionDonorInput | null;
@@ -121,7 +126,7 @@ export interface BuildSharedContributionRowFieldsInput {
   stagedGift: SharedContributionStagedGiftInput | null;
   corrections?: SharedContributionCorrectionInput[];
   /** Original provider charge when donation.amount contains corrected values. */
-  refundBasis?: { originalAmountCents: number };
+  refundBasis?: SharedContributionRefundBasis;
   amountNetOfRefunds?: boolean;
   isPosted?: boolean;
   dispute?: SharedContributionDispute;
@@ -350,6 +355,10 @@ export function normalizeSharedCrmPostStatus(
   return null;
 }
 
+export function correctedGiftCents(basis: SharedContributionRefundBasis) {
+  return basis.originalAmountCents + (basis.correctionCents ?? 0);
+}
+
 export function deriveSharedRefundState(
   donation: Pick<SharedContributionDonationInput, "amount" | "refund_amount">,
 ): SharedContributionRefundState {
@@ -528,7 +537,9 @@ export function buildSharedContributionRowFields(
   const giftDate = donation.gift_date ?? "";
 
   const refundState = deriveSharedRefundState({
-    amount: input.refundBasis?.originalAmountCents ?? donation.amount,
+    amount: input.refundBasis
+      ? correctedGiftCents(input.refundBasis)
+      : donation.amount,
     refund_amount: donation.refund_amount,
   });
 

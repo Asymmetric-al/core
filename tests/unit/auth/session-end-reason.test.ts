@@ -590,6 +590,27 @@ describe("signing out", () => {
     },
   );
 
+  it("ends a page still covered for an expired session, though that session's cookies are gone already (AL-2671, FR-155)", async () => {
+    const expired = await openWithSession("/account");
+    const jar = browserAfter(expired);
+    expect(endToldBy(jar)).toMatchObject({ reason: "expired" });
+    expect(jar).not.toHaveProperty(SESSION);
+    passes(1);
+
+    const signedOut = await press(
+      Object.entries(jar)
+        .map(([name, value]) => `${name}=${value}`)
+        .join("; "),
+    );
+
+    expect(signedOut.status).toBe(200);
+    expect(endToldBy(browserAfter(expired, signedOut))).toEqual({
+      reason: "signed_out",
+      signal: await signalOf("session-a"),
+      at: Date.now(),
+    });
+  });
+
   it("writes nothing when nobody is signed in", async () => {
     const response = await press("theme=dark");
 
