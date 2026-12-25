@@ -1,4 +1,4 @@
--- Rollback of 20270357368000_al2671_returned_gift_reason.sql: puts the function
+-- Rollback of 20270357364360_al2671_returned_gift_reason.sql: puts the function
 -- back as it was before it. Stored sentences stay as they are: "Full amount
 -- returned before posting." is true of each of those gifts, and the audit entry
 -- of the closing still says what closed it.

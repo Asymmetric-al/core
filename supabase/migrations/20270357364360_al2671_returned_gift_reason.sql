@@ -8,9 +8,8 @@
 -- "Full amount returned before posting." for both. The sentence for a gift
 -- closed as "refunded" stays. Rows that hold a longer sentence get the new one.
 --
--- No screen shows the sentence of a closed gift, and nothing compares it. The
--- status, the amounts and the audit entry, which says what closed the gift, are
--- as before.
+-- The current app does not show the sentence of a closed gift; an older release
+-- shows the new one. Nothing compares it. Status and amounts are as before.
 --
 -- The function keeps its signature, owner, grants, security, volatility and
 -- search path. It is changed in place from the definition in force, and the
