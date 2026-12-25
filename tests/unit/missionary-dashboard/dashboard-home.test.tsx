@@ -509,6 +509,9 @@ describe("missionary home", () => {
     await expect(
       within(chart).findByText("We couldn’t load your giving chart."),
     ).resolves.toBeTruthy();
+    expect(within(chart).getByText(/^The last 13 months\./).textContent).toBe(
+      "The last 13 months.",
+    );
   });
 
   it("puts urgent work before the totals in reading order", async () => {

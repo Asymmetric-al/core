@@ -19,14 +19,15 @@ function showScopes(
   scopeKind: string,
   scopeId: string,
   control: React.ReactElement,
+  inboxes = [
+    { id: "inbox-1", name: "General Inbox" },
+    { id: "inbox-2", name: "Second Inbox" },
+  ],
 ) {
   const { client, wrapper } = supportQueries();
   client.setQueryData(keys.agents, []);
   client.setQueryData(keys.labels, []);
-  client.setQueryData(keys.inboxes, [
-    { id: "inbox-1", name: "General Inbox" },
-    { id: "inbox-2", name: "Second Inbox" },
-  ]);
+  client.setQueryData(keys.inboxes, inboxes);
   client.setQueryData(keys.teams, [{ id: "team-1", name: "Care team" }]);
   const updated = vi.fn<(next: { searchParams: URLSearchParams }) => void>();
   render(
@@ -187,6 +188,21 @@ describe("ReportScopeSelect", () => {
       expect(params?.get("from")).toBe("2026-04-01T00:00:00.000Z");
     },
   );
+
+  it("counts every inbox when a linked agent opens Messages and no inbox exists", async () => {
+    const updated = showScopes(
+      "agent",
+      "agent-1",
+      <ReportScopeSelect lockKind="inbox" />,
+      [],
+    );
+
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce());
+    const params = updated.mock.calls[0]?.[0].searchParams;
+    expect(params?.has("scopeKind")).toBe(false);
+    expect(params?.has("scopeId")).toBe(false);
+    expect(screen.getByText("All inboxes")).toBeTruthy();
+  });
 
   it("persists All when a linked scope is unsupported by the report", async () => {
     const updated = showScopes(

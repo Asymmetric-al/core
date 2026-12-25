@@ -128,12 +128,11 @@ function commitmentLineText({
     return "We couldn’t load what partners have committed, so there’s no commitment line.";
   }
 
-  if (noCommitments) {
+  if (noCommitments || !metrics.currency) {
     return null;
   }
 
-  return metrics.currency &&
-    metrics.currency === committedCurrency &&
+  return metrics.currency === committedCurrency &&
     committedCents !== null &&
     committedCents > 0
     ? "The dashed line is what partners have committed each month right now."
