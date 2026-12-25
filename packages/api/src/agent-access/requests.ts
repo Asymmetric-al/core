@@ -1,4 +1,4 @@
-import { CAPABILITY_REGISTRY } from "@asym/auth/capabilities";
+import { isCapability } from "@asym/auth/context";
 
 import { parseClientAddress } from "./client-address";
 import { readFields, readForm } from "./fields";
@@ -10,7 +10,7 @@ import { secretDigest } from "./secrets";
 
 import type { OAuthErrorCode } from "./errors";
 import type { Fields } from "./fields";
-import type { Capability } from "@asym/auth/capabilities";
+import type { Capability } from "@asym/auth/context";
 
 const STATE = /^[\u0020-\u007E]{1,1024}$/;
 const IGNORED_SCOPE = "offline_access";
@@ -58,10 +58,6 @@ export type TokenRequest =
 
 function refused(error: OAuthErrorCode): Refused {
   return { ok: false, error };
-}
-
-function isCapability(name: string): name is Capability {
-  return Object.hasOwn(CAPABILITY_REGISTRY, name);
 }
 
 function readScope(scope: string | null): Capability[] | null {

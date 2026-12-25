@@ -1,4 +1,4 @@
-import type { Capability } from "@asym/auth/capabilities";
+import type { Capability } from "@asym/auth/context";
 
 export function serverMetadata(
   issuer: string,
