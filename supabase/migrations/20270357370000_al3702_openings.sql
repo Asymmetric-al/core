@@ -48,7 +48,15 @@
 --    What counts is the day something happened (private.gift_change_happened_at), not
 --    the day Core wrote it down: a refund of December that Core works off in January
 --    belongs to December.
--- 10. Where an organization wants two persons, everyone who saved a version of a package
+-- 10. The package has to carry each gift with an open dispute, as the specification asks:
+--    a receivable by gift and Fund. private.native_package_disputes(...) answers how much,
+--    and both the refusal and the list on the page read it. The disputes of one gift are
+--    added up and shared the way Giving shares a loss: over what was left of each line
+--    before the opening, by private.split_by_weight, summed by the line's present Fund.
+--    Too much is as wrong as too little. What the provider took over what was left belongs to no
+--    line: it is shown and stops nothing. A gift that isn't posted has no Funds yet, so
+--    its total counts. The share of a Fund that serves one worker can't be carried.
+-- 11. Where an organization wants two persons, everyone who saved a version of a package
 --    is the first one, not only the last. The version before it can hold the same lines.
 --    Giving a package up doesn't change who wrote its numbers: whoever brought a line
 --    into it counts as well while the package being approved holds that line too.
@@ -309,6 +317,7 @@ RETURNS TABLE (
   donation_id UUID,
   gift_date DATE,
   status TEXT,
+  currency TEXT,
   amount BIGINT,
   opened_on DATE,
   last_change_on DATE
@@ -328,7 +337,8 @@ BEGIN
   -- A warning and an inquiry that was closed hold no money. The provider says when a
   -- dispute began; without that, its last known message is the only date there is.
   RETURN QUERY
-    SELECT g.id, d.id, COALESCE(g.gift_date, d.gift_date), c.status, c.amount_cents,
+    SELECT g.id, d.id, COALESCE(g.gift_date, d.gift_date), c.status, c.currency,
+           c.amount_cents,
            (LEAST(CASE
               WHEN pg_catalog.jsonb_typeof(e.raw_payload #> '{data,object,created}') = 'number'
                AND e.raw_payload #>> '{data,object,created}' ~ '^[1-9][0-9]{0,10}$'
@@ -694,7 +704,7 @@ CREATE FUNCTION private.accounting_gifts_left(
   p_before DATE,
   p_gift_ids UUID[]
 )
-RETURNS TABLE (posted_gift_id UUID, fund_id UUID, amount BIGINT)
+RETURNS TABLE (posted_gift_id UUID, line_number INTEGER, fund_id UUID, amount BIGINT)
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
@@ -716,40 +726,47 @@ BEGIN
 
   RETURN QUERY
     WITH gift AS (
-      SELECT g.id, g.amount
+      SELECT g.id
         FROM public.posted_gifts AS g
        WHERE g.tenant_id = p_tenant_id
          AND g.legal_entity_id = p_legal_entity_id
          AND g.gift_date < p_before
          AND (p_gift_ids IS NULL OR g.id = ANY (p_gift_ids))
-    ), change AS (
-      SELECT e.posted_gift_id AS gift_id, e.posted_gift_line_id AS line_id,
-             pg_catalog.sum(e.amount_delta_cents) AS delta
+    ), entry AS (
+      SELECT e.id, e.posted_gift_id AS gift_id, e.posted_gift_line_id AS line_id,
+             e.amount_delta_cents AS delta,
+             CASE WHEN (e.effective_at AT TIME ZONE v_zone)::DATE < p_before THEN TRUE
+               ELSE (private.gift_change_happened_at(e) AT TIME ZONE v_zone)::DATE < p_before
+             END AS earlier
         FROM gift
         JOIN public.posted_gift_entries AS e
           ON e.tenant_id = p_tenant_id AND e.posted_gift_id = gift.id
-       WHERE CASE WHEN (e.effective_at AT TIME ZONE v_zone)::DATE < p_before THEN TRUE
-               ELSE (private.gift_change_happened_at(e) AT TIME ZONE v_zone)::DATE < p_before
-             END
-       GROUP BY e.posted_gift_id, e.posted_gift_line_id
-    ), whole AS (
-      SELECT gift.id, gift.amount + COALESCE(pg_catalog.sum(c.delta), 0) AS amount
-        FROM gift
-        LEFT JOIN change AS c ON c.gift_id = gift.id
-       GROUP BY gift.id, gift.amount
-    ), part AS (
-      SELECT t.posted_gift_id AS gift_id, t.fund_id,
-             pg_catalog.sum(t.amount + COALESCE(c.delta, 0)) AS amount
-        FROM gift
-        JOIN private.posted_gift_line_targets AS t
-          ON t.tenant_id = p_tenant_id AND t.posted_gift_id = gift.id
-        LEFT JOIN change AS c ON c.gift_id = gift.id AND c.line_id = t.id
-       GROUP BY t.posted_gift_id, t.fund_id
+    ), change AS (
+      SELECT e.line_id, pg_catalog.sum(e.delta) AS delta
+        FROM entry AS e
+       WHERE e.earlier AND e.line_id IS NOT NULL
+       GROUP BY e.line_id
+    ), replayed AS (
+      -- An old change names no line. Giving's own rule says which lines it took from.
+      SELECT h.line_id, h.cents
+        FROM (
+          SELECT e.gift_id,
+                 COALESCE(pg_catalog.array_agg(e.id) FILTER (WHERE NOT e.earlier),
+                          ARRAY[]::UUID[]) AS later
+            FROM entry AS e
+           GROUP BY e.gift_id
+          HAVING pg_catalog.bool_or(e.earlier AND e.line_id IS NULL)
+        ) AS o
+       CROSS JOIN LATERAL private.historic_designated_balances(
+         p_tenant_id, o.gift_id, o.later) AS h
     )
-    -- An old change names no line. No Fund can then keep more than the whole gift has.
-    SELECT p.gift_id, p.fund_id, GREATEST(0, LEAST(p.amount, w.amount))::BIGINT
-      FROM part AS p
-      JOIN whole AS w ON w.id = p.gift_id;
+    SELECT t.posted_gift_id, t.line_number, t.fund_id,
+           GREATEST(0, COALESCE(h.cents, t.amount + COALESCE(c.delta, 0)))::BIGINT
+      FROM gift
+      JOIN private.posted_gift_line_targets AS t
+        ON t.tenant_id = p_tenant_id AND t.posted_gift_id = gift.id
+      LEFT JOIN change AS c ON c.line_id = t.id
+      LEFT JOIN replayed AS h ON h.line_id = t.id;
 END;
 $$;
 
@@ -759,7 +776,7 @@ REVOKE ALL ON FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[])
 GRANT EXECUTE ON FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[]) TO tenant_guard;
 
 COMMENT ON FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[]) IS
-  'What each gift of a Legal Entity dated before a day still had in each Fund when that day began: its lines minus what went back or was corrected until then. NULL asks for every gift (AL-3702).';
+  'What each line of a gift of a Legal Entity dated before a day still had when that day began, and its Fund today: its amount minus what went back or was corrected until then. NULL asks for every gift (AL-3702).';
 
 CREATE OR REPLACE FUNCTION private.accounting_earlier_activity(
   p_tenant_id UUID,
@@ -998,6 +1015,119 @@ GRANT EXECUTE ON FUNCTION private.native_opening_lines(JSONB) TO tenant_guard;
 COMMENT ON FUNCTION private.native_opening_lines(JSONB) IS
   'The lines of the opening entry that a package gives, and the line of the package each one comes from. The approval posts them and the commit check compares them. Task 7.1 finds the restriction behind a line of the opening through line (AL-3702).';
 
+CREATE FUNCTION private.native_package_disputes(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_answers JSONB
+)
+RETURNS TABLE (
+  gift_id UUID,
+  reference UUID,
+  gift_date DATE,
+  disputed BIGINT,
+  beyond BIGINT,
+  fund_id UUID,
+  of_one_worker BOOLEAN,
+  share BIGINT,
+  carried BIGINT,
+  missing BIGINT
+)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+SET jit = off
+AS $$
+  -- These books are in US dollars and hold no gift in another currency.
+  WITH dispute AS MATERIALIZED (
+    SELECT c.donation_id, c.posted_gift_id, c.gift_date, a.opening_date,
+           pg_catalog.sum(c.amount)::BIGINT AS amount
+      FROM (
+        SELECT (p_answers ->> 'opening_date')::DATE AS opening_date
+         WHERE pg_catalog.jsonb_exists(p_answers, 'package')
+      ) AS a
+     CROSS JOIN private.accounting_gift_disputes(p_tenant_id, p_legal_entity_id) AS c
+     WHERE c.status = 'open'
+       AND c.currency = 'usd'
+       AND c.gift_date < a.opening_date
+       AND c.opened_on < a.opening_date
+     GROUP BY c.donation_id, c.posted_gift_id, c.gift_date, a.opening_date
+  ), kept AS MATERIALIZED (
+    SELECT k.posted_gift_id, pg_catalog.sum(k.amount)::BIGINT AS total,
+           pg_catalog.array_agg(k.fund_id ORDER BY k.line_number) AS funds,
+           pg_catalog.array_agg(k.amount ORDER BY k.line_number) AS weights
+      FROM (
+        SELECT pg_catalog.min(d.opening_date) AS opening_date,
+               pg_catalog.array_agg(d.posted_gift_id) AS ids
+          FROM dispute AS d
+         WHERE d.posted_gift_id IS NOT NULL
+        HAVING pg_catalog.count(*) > 0
+      ) AS n
+     CROSS JOIN private.accounting_gifts_left(
+       p_tenant_id, p_legal_entity_id, n.opening_date, n.ids) AS k
+     WHERE k.amount > 0
+     GROUP BY k.posted_gift_id
+  ), line AS MATERIALIZED (
+    SELECT l.fund_id, l.balance, l.gift_id, pg_catalog.lower(l.gift_reference) AS named
+      FROM private.native_package_lines(p_answers) AS l
+     WHERE l.account_role = 'processor_dispute_receivable' AND l.balance <> 0
+  ), part AS (
+    -- Giving shares a lost dispute over what is left of each line of the gift.
+    SELECT d.donation_id, s.fund_id, s.cents AS share, 0::BIGINT AS carried
+      FROM dispute AS d
+      JOIN kept AS k ON k.posted_gift_id = d.posted_gift_id
+     CROSS JOIN LATERAL ROWS FROM (
+       pg_catalog.unnest(k.funds),
+       pg_catalog.unnest(private.split_by_weight(LEAST(d.amount, k.total), k.weights))
+     ) AS s(fund_id, cents)
+    UNION ALL
+    SELECT d.donation_id, NULL, d.amount, 0
+      FROM dispute AS d
+     WHERE d.posted_gift_id IS NULL
+    UNION ALL
+    -- A gift that isn't posted has no address a line could give, so a person's own words
+    -- name it when they hold the reference shown to them.
+    SELECT d.donation_id, CASE WHEN d.posted_gift_id IS NOT NULL THEN l.fund_id END,
+           0, l.balance
+      FROM dispute AS d
+      JOIN line AS l
+        ON l.gift_id IN (d.posted_gift_id, d.donation_id)
+        OR pg_catalog.strpos(l.named, d.donation_id::TEXT) > 0
+        OR l.named = d.posted_gift_id::TEXT
+     WHERE d.posted_gift_id IS NULL OR l.fund_id IS NOT NULL
+  ), summed AS (
+    SELECT d.posted_gift_id, d.donation_id, d.gift_date, d.amount,
+           CASE WHEN d.posted_gift_id IS NULL THEN 0
+             ELSE GREATEST(0, d.amount - COALESCE(k.total, 0)) END AS beyond,
+           w.fund_id, w.of_one_worker, w.share, w.carried
+      FROM dispute AS d
+      LEFT JOIN kept AS k ON k.posted_gift_id = d.posted_gift_id
+      LEFT JOIN (
+        SELECT p.donation_id, CASE WHEN f.id IS NULL THEN p.fund_id END AS fund_id,
+               f.id IS NOT NULL AS of_one_worker,
+               pg_catalog.sum(p.share)::BIGINT AS share,
+               pg_catalog.sum(p.carried)::BIGINT AS carried
+          FROM part AS p
+          LEFT JOIN public.funds AS f
+            ON f.tenant_id = p_tenant_id AND f.id = p.fund_id AND f.fund_kind = 'missionary'
+         GROUP BY 1, 2, 3
+      ) AS w ON w.donation_id = d.donation_id
+  )
+  -- No line may name a Fund that serves one worker, so its share always misses.
+  SELECT s.posted_gift_id, s.donation_id, s.gift_date, s.amount, s.beyond, s.fund_id,
+         COALESCE(s.of_one_worker, FALSE), COALESCE(s.share, 0), COALESCE(s.carried, 0),
+         CASE WHEN s.of_one_worker THEN s.share ELSE COALESCE(s.share - s.carried, 0) END
+    FROM summed AS s;
+$$;
+
+ALTER FUNCTION private.native_package_disputes(UUID, UUID, JSONB) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.native_package_disputes(UUID, UUID, JSONB)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.native_package_disputes(UUID, UUID, JSONB) TO tenant_guard;
+
+COMMENT ON FUNCTION private.native_package_disputes(UUID, UUID, JSONB) IS
+  'What an opening package has to carry of each gift with an open dispute, by Fund: the share as Giving would share the loss, what the lines carry, and what misses (below zero when it is too much). beyond is what the provider took over what was left of the gift; it belongs to no line. No Fund: the gift is not posted, or the Fund serves one worker (AL-3702).';
+
 CREATE FUNCTION private.native_package_findings(
   p_tenant_id UUID,
   p_legal_entity_id UUID,
@@ -1025,7 +1155,7 @@ AS $$
       LEFT JOIN private.accounting_policy_in_force(
         p_tenant_id, p_legal_entity_id, 'posted_contributions') AS v ON TRUE
   ), gift_part AS MATERIALIZED (
-    SELECT k.*
+    SELECT k.posted_gift_id, k.fund_id, pg_catalog.sum(k.amount)::BIGINT AS amount
       FROM (
         SELECT pg_catalog.min(l.opening_date) AS opening_date, pg_catalog.array_agg(g.id) AS ids
           FROM line AS l
@@ -1037,6 +1167,7 @@ AS $$
      CROSS JOIN private.accounting_gifts_left(
        p_tenant_id, p_legal_entity_id, n.opening_date, n.ids) AS k
      WHERE n.ids IS NOT NULL
+     GROUP BY k.posted_gift_id, k.fund_id
   ), unfinished AS MATERIALIZED (
     SELECT DISTINCT u.donation_id
       FROM (SELECT 1 WHERE EXISTS (SELECT 1 FROM line AS l WHERE l.gift_id IS NOT NULL)) AS n
@@ -1072,7 +1203,8 @@ AS $$
       LEFT JOIN gift_part AS k
         ON k.posted_gift_id = g.id AND k.fund_id = l.fund_id
   ), found AS (
-    SELECT 1 AS part, c.line, x.place, x.reason, NULL::UUID AS fund_id, x.amount
+    SELECT 1 AS part, c.line, x.place, x.reason, NULL::UUID AS fund_id, x.amount,
+           NULL::UUID AS reference
       FROM checked AS c
      CROSS JOIN LATERAL (VALUES
        (1, CASE
@@ -1144,22 +1276,25 @@ AS $$
              THEN 'gift_change_unfinished' END, NULL)
      ) AS x(place, reason, amount)
     UNION ALL
-    SELECT 2, NULL, 1, 'lines_missing', NULL, NULL
+    SELECT 2, NULL, 1, 'lines_missing', NULL, NULL, NULL
      WHERE pg_catalog.jsonb_exists(p_answers, 'package')
        AND NOT EXISTS (SELECT 1 FROM line AS l WHERE l.balance <> 0)
     UNION ALL
-    SELECT 2, NULL, 2, 'fund_unbalanced', l.fund_id, pg_catalog.sum(l.balance)::BIGINT
+    SELECT 2, NULL, 2, 'fund_unbalanced', l.fund_id, pg_catalog.sum(l.balance)::BIGINT,
+           NULL
       FROM line AS l
      WHERE l.fund_id IS NOT NULL
      GROUP BY l.fund_id
     HAVING pg_catalog.sum(l.balance) <> 0
     UNION ALL
-    SELECT 2, NULL, 3, 'closing_unbalanced', NULL, pg_catalog.sum(l.closing_balance)::BIGINT
+    SELECT 2, NULL, 3, 'closing_unbalanced', NULL, pg_catalog.sum(l.closing_balance)::BIGINT,
+           NULL
       FROM line AS l
      WHERE l.old_books
     HAVING pg_catalog.sum(l.closing_balance) <> 0
     UNION ALL
-    SELECT 2, NULL, 4, 'fund_loans_unequal', NULL, pg_catalog.sum(l.balance)::BIGINT
+    SELECT 2, NULL, 4, 'fund_loans_unequal', NULL, pg_catalog.sum(l.balance)::BIGINT,
+           NULL
       FROM line AS l
      WHERE l.account_role IN ('due_from_other_funds', 'due_to_other_funds')
     HAVING pg_catalog.sum(l.balance) <> 0
@@ -1168,14 +1303,21 @@ AS $$
              WHEN 'none' THEN NULL
              WHEN 'exist' THEN 'old_books_not_closed'
              ELSE 'old_books_not_answered'
-           END, NULL, NULL
+           END, NULL, NULL, NULL
      WHERE pg_catalog.jsonb_exists(p_answers, 'package')
        AND p_answers ->> 'outside_books' = 'exist'
+    UNION ALL
+    SELECT 2, NULL, 6,
+           CASE WHEN d.of_one_worker THEN 'fund_of_one_worker' ELSE 'dispute_not_carried' END,
+           d.fund_id, d.missing, d.reference
+      FROM private.native_package_disputes(p_tenant_id, p_legal_entity_id, p_answers) AS d
+     WHERE d.missing <> 0
   )
   SELECT COALESCE(pg_catalog.jsonb_agg(
            pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
-             'reason', f.reason, 'line', f.line, 'fund_id', f.fund_id, 'amount', f.amount))
-           ORDER BY f.part, f.line, f.place, f.fund_id), '[]'::JSONB)
+             'reason', f.reason, 'line', f.line, 'fund_id', f.fund_id, 'amount', f.amount,
+             'reference', f.reference))
+           ORDER BY f.part, f.line, f.place, f.reference, f.fund_id), '[]'::JSONB)
     FROM found AS f
    WHERE f.reason IS NOT NULL;
 $$;
@@ -1186,7 +1328,7 @@ REVOKE ALL ON FUNCTION private.native_package_findings(UUID, UUID, JSONB)
 GRANT EXECUTE ON FUNCTION private.native_package_findings(UUID, UUID, JSONB) TO tenant_guard;
 
 COMMENT ON FUNCTION private.native_package_findings(UUID, UUID, JSONB) IS
-  'What an opening package still lacks, by line or by Fund, or an empty list. Always empty for books that start from nothing. Codes, places, Funds and amounts only (AL-3702).';
+  'What an opening package still lacks, by line, by Fund or by gift with an open dispute, or an empty list. Always empty for books that start from nothing. Codes, places, Funds, amounts and IDs only (AL-3702).';
 
 CREATE OR REPLACE FUNCTION private.native_books_opening(
   p_legal_entity_id UUID,
@@ -2889,7 +3031,8 @@ BEGIN
                'gifts', t.gifts,
                'amount', t.amount) ORDER BY f.name, t.fund_id), '[]'::JSONB)
         FROM (
-          SELECT k.fund_id, pg_catalog.count(*) AS gifts, pg_catalog.sum(k.amount) AS amount
+          SELECT k.fund_id, pg_catalog.count(DISTINCT k.posted_gift_id) AS gifts,
+                 pg_catalog.sum(k.amount) AS amount
             FROM private.accounting_gifts_left(
               v_ctx.tenant_id, v_entity, v_shown.opening_date, NULL) AS k
             JOIN public.posted_gifts AS g
@@ -2905,27 +3048,29 @@ BEGIN
     ),
     'open_disputes', CASE WHEN v_outcome IS NULL THEN (
       SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-               'gift_id', c.posted_gift_id,
-               'reference', c.donation_id,
-               'gift_date', c.gift_date,
-               'amount', c.amount,
-               'carried', n.carried) ORDER BY c.gift_date, c.donation_id), '[]'::JSONB)
-        FROM private.accounting_gift_disputes(v_ctx.tenant_id, v_entity) AS c
-       CROSS JOIN LATERAL (
-         -- A gift that isn't posted has no address a line could give, so a person's own
-         -- words name it when they hold the reference shown here.
-         SELECT COALESCE(pg_catalog.sum(l.balance), 0)::BIGINT AS carried
-           FROM private.native_package_lines(v_answers) AS l
-          WHERE l.account_role = 'processor_dispute_receivable'
-            AND (l.gift_id IN (c.posted_gift_id, c.donation_id)
-                 OR pg_catalog.strpos(
-                      pg_catalog.lower(l.gift_reference), c.donation_id::TEXT) > 0
-                 OR pg_catalog.lower(l.gift_reference) = c.posted_gift_id::TEXT)
-       ) AS n
-       WHERE c.status = 'open'
-         AND c.gift_date < v_shown.opening_date
-         AND c.opened_on < v_shown.opening_date
-         AND n.carried <> c.amount
+               'gift_id', t.gift_id,
+               'reference', t.reference,
+               'gift_date', t.gift_date,
+               'amount', t.disputed,
+               'beyond', t.beyond,
+               'parts', t.parts) ORDER BY t.gift_date, t.reference), '[]'::JSONB)
+        FROM (
+          SELECT c.gift_id, c.reference, c.gift_date, c.disputed, c.beyond,
+                 COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                   'fund_id', c.fund_id,
+                   'fund_name', f.name,
+                   'of_one_worker', c.of_one_worker,
+                   'amount', c.share,
+                   'carried', c.carried) ORDER BY c.of_one_worker, f.name, c.fund_id)
+                   FILTER (WHERE c.share <> 0 OR c.carried <> 0), '[]'::JSONB) AS parts
+            FROM private.native_package_disputes(v_ctx.tenant_id, v_entity, v_answers) AS c
+            LEFT JOIN public.funds AS f
+              ON f.tenant_id = v_ctx.tenant_id
+             AND f.legal_entity_id = v_entity
+             AND f.id = c.fund_id
+           GROUP BY c.gift_id, c.reference, c.gift_date, c.disputed, c.beyond
+          HAVING c.beyond > 0 OR pg_catalog.bool_or(c.missing <> 0)
+        ) AS t
     ) ELSE '[]'::JSONB END,
     'version', v_shown.preparation - v_first + 1,
     'versions', (

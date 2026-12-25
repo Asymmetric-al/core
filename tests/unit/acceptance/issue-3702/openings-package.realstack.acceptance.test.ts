@@ -23,7 +23,6 @@ import {
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
 import { addFund } from "./chart-of-accounts-harness";
-import type { Org } from "./chart-of-accounts-harness";
 import { LAST_OPENING, NEXT_OPENING, OPENING } from "./native-books-answers";
 import {
   DECISIONS,
@@ -56,6 +55,7 @@ import {
   saved,
   simple,
   uploaded,
+  workerFund,
 } from "./openings-harness";
 
 const refused = (reason: string) => ({ outcome: "refused", reason });
@@ -489,7 +489,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
     it("refuses a Fund that serves one worker and never says its name", async () => {
       await inTx(db, async () => {
         const { org, fund } = await openingOrg(db);
-        const worker = await workerFund(org);
+        const worker = await workerFund(db, org);
 
         const preparation = await saved(db, org, [
           ...simple(fund),
@@ -509,21 +509,6 @@ describe.skipIf(!ADMIN_URL)("AL-3702: preparing an opening package", () => {
       });
     });
   });
-
-  const workerFund = async (org: Org) => {
-    await role(db, null);
-    const fund = randomUUID();
-    await db.query("SET LOCAL session_replication_role = replica");
-    await db.query(
-      `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, currency, fund_kind,
-         missionary_id, restriction_class, fund_code)
-       VALUES ($1, $2, $3, 'Worker of the north', 'usd', 'missionary', gen_random_uuid(), 'unrestricted', 'workers-own')`,
-      [fund, org.tenant, org.entity],
-    );
-    await db.query("SET LOCAL session_replication_role = origin");
-
-    return fund;
-  };
 
   describe("what the whole opening still lacks", () => {
     it("says that there are no lines", async () => {

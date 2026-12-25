@@ -9,7 +9,7 @@ import { AlertCircle, CircleCheck } from "lucide-react";
 
 import { counted } from "./bank-words";
 import { ProblemLinks } from "./books-form";
-import { Moment } from "./moment";
+import { Moment, useDayName } from "./moment";
 import { lineId } from "./opening-lines";
 import { findingWords, fundNames } from "./opening-words";
 
@@ -22,6 +22,9 @@ import type {
 const LINKS_SHOWN = 8;
 
 export const disputesId = (id: string) => `${id}-disputes`;
+
+export const disputeId = (id: string, reference: string) =>
+  `${disputesId(id)}-${reference}`;
 
 function whatNext(
   review: OpeningReview,
@@ -68,12 +71,15 @@ function NothingMissing({
       <AlertCircle aria-hidden="true" />
       <AlertTitle>Check the open disputes</AlertTitle>
       <AlertDescription>
-        <p>No line misses anything, but these balances may not be complete.</p>
+        <p>
+          No line misses anything. But the payment provider took more than what
+          was left of a gift, and that part belongs on no line that names it.
+        </p>
         <ProblemLinks
           problems={[
             {
               id: disputesId(id),
-              message: `Asym knows of ${counted(disputes, "open dispute")} that your balances don’t hold in full`,
+              message: `See ${counted(disputes, "gift")} with such a dispute`,
             },
           ]}
         />
@@ -95,6 +101,7 @@ export function StillMissing({
   canManage: boolean;
 }) {
   const nameOf = fundNames(review);
+  const dayName = useDayName();
   const { findings } = review;
 
   if (findings.length === 0) {
@@ -108,9 +115,13 @@ export function StillMissing({
     );
   }
 
-  const placeOf = ({ line, fundId, reason }: OpeningFinding) => {
+  const placeOf = ({ line, fundId, reason, reference }: OpeningFinding) => {
     if (line !== null) {
       return lineId(id, line);
+    }
+
+    if (reference !== null) {
+      return disputeId(id, reference);
     }
 
     if (fundId !== null) {
@@ -120,9 +131,34 @@ export function StillMissing({
     return reason.startsWith("old_books") ? `${id}-old-books` : `${id}-lines`;
   };
 
-  const ofTheWhole = findings.filter(({ line }) => line === null);
+  const wordsOf = (finding: OpeningFinding) => {
+    const words = findingWords(finding, nameOf);
+
+    if (finding.line !== null) {
+      return `Line ${finding.line}: ${words}`;
+    }
+
+    const gift = review.openDisputes.find(
+      ({ reference }) => reference === finding.reference,
+    );
+
+    return gift ? `Gift of ${dayName(gift.giftDate)}. ${words}` : words;
+  };
+
+  const ofDisputes = findings.filter(({ reference }) => reference !== null);
+
+  const ofTheWhole = findings.filter(
+    ({ line, reference }) => line === null && reference === null,
+  );
+
   const ofLines = findings.filter(({ line }) => line !== null);
-  const shown = [...ofTheWhole, ...ofLines.slice(0, LINKS_SHOWN)];
+
+  const shown = [
+    ...ofTheWhole,
+    ...ofDisputes.slice(0, LINKS_SHOWN),
+    ...ofLines.slice(0, LINKS_SHOWN),
+  ];
+
   const others = findings.length - shown.length;
 
   return (
@@ -135,16 +171,14 @@ export function StillMissing({
         <ProblemLinks
           problems={shown.map((finding) => ({
             id: placeOf(finding),
-            message:
-              finding.line === null
-                ? findingWords(finding, nameOf)
-                : `Line ${finding.line}: ${findingWords(finding, nameOf)}`,
+            message: wordsOf(finding),
           }))}
         />
         {others > 0 ? (
           <p>
-            And {counted(others, "other thing")}. Each one stands at its line
-            below, where you can show only the lines that miss something.
+            And {counted(others, "other thing")}. Each one stands below at its
+            line, where you can show only the lines that miss something, or at
+            its gift under “Open disputes”.
           </p>
         ) : null}
       </AlertDescription>

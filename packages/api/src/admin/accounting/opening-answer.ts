@@ -52,6 +52,7 @@ export const OPENING_FINDINGS = [
   "gift_amount_too_large",
   "gift_owed_too_much",
   "gift_change_unfinished",
+  "dispute_not_carried",
   "lines_missing",
   "fund_unbalanced",
   "closing_unbalanced",
@@ -65,6 +66,7 @@ const openingFindingSchema = z.object({
   line: z.number().int().positive().nullable(),
   fundId: z.string().nullable(),
   amount: z.number().int().nullable(),
+  reference: z.string().nullable(),
 });
 
 export type OpeningFinding = z.infer<typeof openingFindingSchema>;
@@ -123,7 +125,16 @@ export const openingReviewSchema = z.object({
       reference: z.string(),
       giftDate: z.string(),
       amount: cents,
-      carried: z.number().int(),
+      beyond: cents,
+      parts: z.array(
+        z.object({
+          fundId: z.string().nullable(),
+          fundName: z.string().nullable(),
+          ofOneWorker: z.boolean(),
+          amount: cents,
+          carried: z.number().int(),
+        }),
+      ),
     }),
   ),
   version: z.number().int().positive(),

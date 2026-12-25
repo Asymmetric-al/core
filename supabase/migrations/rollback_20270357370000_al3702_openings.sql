@@ -1416,6 +1416,7 @@ REVOKE ALL ON FUNCTION private.post_native_entry(UUID, UUID, TEXT, tenant_guard.
 GRANT EXECUTE ON FUNCTION private.post_native_entry(UUID, UUID, TEXT, tenant_guard.command_context, JSONB, TEXT, UUID, UUID) TO tenant_guard;
 
 DROP FUNCTION private.native_package_findings(UUID, UUID, JSONB);
+DROP FUNCTION private.native_package_disputes(UUID, UUID, JSONB);
 DROP FUNCTION private.native_opening_lines(JSONB);
 DROP FUNCTION private.native_package_lines(JSONB);
 DROP FUNCTION private.native_package_problem(JSONB);

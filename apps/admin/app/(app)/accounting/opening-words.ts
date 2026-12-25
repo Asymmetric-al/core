@@ -66,6 +66,8 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
     "This is more than what was left of the gift in this fund before the opening.",
   gift_owed_too_much:
     "Together with another line, more is owed on this gift in this fund than was left of it before the opening.",
+  dispute_not_carried:
+    "The money the payment provider keeps back in an open dispute has to be on a line that names the gift.",
   gift_change_unfinished:
     "Asym hasn’t finished recording a refund or a dispute of this gift. Until it has, what is left of the gift isn’t certain, so this line can’t be complete.",
   lines_missing: "Add the balances.",
@@ -113,31 +115,64 @@ export function findingWords(
     return `${words} It is ${inDollars(amount)} too much.`;
   }
 
+  if (reason === "fund_of_one_worker" && amount !== null) {
+    return `${inDollars(amount)} of an open dispute belongs to a fund that serves one worker. Asym can’t keep books for such a fund yet, so these books can’t open with it.`;
+  }
+
+  if (reason === "dispute_not_carried" && amount !== null) {
+    const missing = `${words} ${
+      amount > 0
+        ? `${inDollars(amount)} is missing.`
+        : `It is ${inDollars(-amount)} too much.`
+    }`;
+
+    return fundId === null ? missing : `${fundNameOf(fundId)}: ${missing}`;
+  }
+
   const said =
     amount === null || amount === 0 ? words : `${words} ${excessWords(amount)}`;
 
   return fundId === null ? said : `${fundNameOf(fundId)}: ${said}`;
 }
 
-export function disputeWords({
+type DisputePart = OpeningReview["openDisputes"][number]["parts"][number];
+
+const apart = (missing: number) =>
+  `${inDollars(Math.abs(missing))} ${missing > 0 ? "missing" : "too much"}`;
+
+export function disputePartWords({
   amount,
   carried,
-}: OpeningReview["openDisputes"][number]) {
-  const disputed = `${inDollars(amount)} disputed`;
+  ofOneWorker,
+}: DisputePart) {
+  if (ofOneWorker) {
+    return `${inDollars(amount)}, which these books can’t hold yet`;
+  }
+
+  if (carried === amount) {
+    return `${inDollars(amount)}, all on your lines`;
+  }
 
   if (carried === 0) {
-    return `${disputed}, on no line yet`;
+    return `${inDollars(amount)}, on no line yet`;
   }
 
   if (carried < 0) {
-    return `${disputed}, on the wrong side of your lines`;
+    return `${inDollars(amount)}, on the wrong side of your lines`;
   }
 
-  const difference = inDollars(Math.abs(amount - carried));
+  return `${inDollars(amount)}, ${inDollars(carried)} on your lines: ${apart(amount - carried)}`;
+}
 
-  return `${disputed}, ${inDollars(carried)} on your lines: ${difference} ${
-    carried < amount ? "missing" : "too much"
-  }`;
+export function disputePartName(
+  { fundId, ofOneWorker }: DisputePart,
+  fundNameOf: (fundId: string) => string,
+) {
+  if (ofOneWorker) {
+    return "Funds that serve one worker";
+  }
+
+  return fundId === null ? "Any funds, together" : fundNameOf(fundId);
 }
 
 const STARTS_AT_ZERO = new Set([

@@ -641,6 +641,7 @@ const finding = (
   line: null,
   fundId: null,
   amount: null,
+  reference: null,
   ...given,
 });
 
@@ -955,13 +956,8 @@ describe("AL-3702: what an opening still misses", () => {
     keep({ lines: [BANK, line({ account: "3100", balance: -100_000 })] });
     world.review = {
       findings: [
-        { reason: "evidence_missing", line: 2, fundId: null, amount: null },
-        {
-          reason: "fund_unbalanced",
-          line: null,
-          fundId: GENERAL,
-          amount: 25_000,
-        },
+        finding("evidence_missing", { line: 2 }),
+        finding("fund_unbalanced", { fundId: GENERAL, amount: 25_000 }),
       ],
     };
     const view = await opening();
@@ -1031,14 +1027,7 @@ describe("AL-3702: what an opening still misses", () => {
   it("asks whether the old books hold anything after the opening, and stands by a yes", async () => {
     keep(COMPLETE, { outsideBooks: "exist" });
     world.review = {
-      findings: [
-        {
-          reason: "old_books_not_answered",
-          line: null,
-          fundId: null,
-          amount: null,
-        },
-      ],
+      findings: [finding("old_books_not_answered")],
     };
     const view = await opening();
 
@@ -1049,14 +1038,7 @@ describe("AL-3702: what an opening still misses", () => {
     expect(sent).toHaveLength(0);
     choose(view, QUESTION, "Yes, they do");
     world.review = {
-      findings: [
-        {
-          reason: "old_books_not_closed",
-          line: null,
-          fundId: null,
-          amount: null,
-        },
-      ],
+      findings: [finding("old_books_not_closed")],
     };
     click(view, "Save answer");
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -1800,32 +1782,56 @@ describe("AL-3702: a colleague saves while a person types", () => {
 });
 
 describe("AL-3702: what the page says about an opening", () => {
-  const disputeOn = (
-    given: Partial<OpeningReview["openDisputes"][number]> = {},
-  ): OpeningReview["openDisputes"][number] => ({
-    giftId: GIFT,
-    reference: LETTER,
-    giftDate: "2025-11-03",
+  const STATED = "These are all the balances this legal entity begins with.";
+
+  type Dispute = OpeningReview["openDisputes"][number];
+
+  const partOf = (
+    given: Partial<Dispute["parts"][number]> = {},
+  ): Dispute["parts"][number] => ({
+    fundId: WELLS,
+    fundName: "Wells",
+    ofOneWorker: false,
     amount: 7500,
     carried: 0,
     ...given,
   });
 
-  it("lists the open disputes that no line names, and doesn't call the balances complete", async () => {
+  const disputeOn = (given: Partial<Dispute> = {}): Dispute => ({
+    giftId: GIFT,
+    reference: LETTER,
+    giftDate: "2025-11-03",
+    amount: 7500,
+    beyond: 0,
+    parts: [partOf()],
+    ...given,
+  });
+
+  const notCarried = finding("dispute_not_carried", {
+    fundId: WELLS,
+    amount: 7500,
+    reference: LETTER,
+  });
+
+  it("asks for the open dispute that no line carries, and leads to its gift by keyboard", async () => {
     keep(COMPLETE);
-    world.review = {
-      openDisputes: [disputeOn()],
-    };
+    world.review = { findings: [notCarried], openDisputes: [disputeOn()] };
     const view = await opening();
+    expect(view.getByText("1 thing is still missing")).toBeTruthy();
     expect(view.queryByText("The balances are complete")).toBeNull();
-    expect(view.getByText("Check the open disputes")).toBeTruthy();
+    expect(view.queryByText(STATED)).toBeNull();
+
     fireEvent.click(
       view.getByRole("link", {
-        name: "Asym knows of 1 open dispute that your balances don’t hold in full",
+        name: "Gift of November 3, 2025. Wells: The money the payment provider keeps back in an open dispute has to be on a line that names the gift. $75.00 is missing.",
       }),
     );
-    await focused("Open disputes that your balances don’t hold in full");
-    expect(view.getByText("$75.00 disputed, on no line yet")).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toContain(
+        "Wells: $75.00, on no line yet",
+      ),
+    );
+    expect(view.getByText("$75.00 disputed")).toBeTruthy();
     expect(
       view
         .getByRole("link", { name: "Open the gift of November 3, 2025" })
@@ -1833,14 +1839,47 @@ describe("AL-3702: what the page says about an opening", () => {
     ).toBe(`/contributions/${GIFT}`);
   });
 
-  it("doesn't offer a gift that isn't posted as one to name, and says how a line can name it", async () => {
+  it("says that too much stands on the lines", async () => {
     keep(COMPLETE);
-    world.review = { openDisputes: [disputeOn({ giftId: null })] };
+    world.review = {
+      findings: [{ ...notCarried, amount: -500 }],
+      openDisputes: [disputeOn({ parts: [partOf({ carried: 8000 })] })],
+    };
     const view = await opening();
+    expect(
+      view.getByRole("link", { name: /It is \$5\.00 too much\.$/u }),
+    ).toBeTruthy();
+    expect(
+      view.getByText("Wells: $75.00, $80.00 on your lines: $5.00 too much"),
+    ).toBeTruthy();
+  });
+
+  it("asks for the whole amount of a gift that isn't posted, and says how a line can name it", async () => {
+    keep(COMPLETE);
+    world.review = {
+      findings: [
+        finding("dispute_not_carried", { amount: 7500, reference: LETTER }),
+      ],
+      openDisputes: [
+        disputeOn({
+          giftId: null,
+          parts: [partOf({ fundId: null, fundName: null })],
+        }),
+      ],
+    };
+    const view = await opening();
+    expect(
+      view.getByRole("link", {
+        name: "Gift of November 3, 2025. The money the payment provider keeps back in an open dispute has to be on a line that names the gift. $75.00 is missing.",
+      }),
+    ).toBeTruthy();
     expect(view.getByText(/that isn’t posted yet/u).textContent).toBe(
       "A gift of November 3, 2025 that isn’t posted yet",
     );
     expect(view.queryByRole("link", { name: /^Open the gift/u })).toBeNull();
+    expect(
+      view.getByText("Any funds, together: $75.00, on no line yet"),
+    ).toBeTruthy();
     expect(
       view.getByText(
         "It has no page in Asym yet. On the line, answer that the gift is only in your own records, and put this reference into its name:",
@@ -1849,20 +1888,96 @@ describe("AL-3702: what the page says about an opening", () => {
     expect(view.getByText(LETTER)).toBeTruthy();
   });
 
-  it.each([
-    [1, "$75.00 disputed, $0.01 on your lines: $74.99 missing"],
-    [8000, "$75.00 disputed, $80.00 on your lines: $5.00 too much"],
-    [-7500, "$75.00 disputed, on the wrong side of your lines"],
-  ])(
-    "says how far a line of %s cents is from what is disputed",
-    async (carried, words) => {
-      keep(COMPLETE);
-      world.review = { openDisputes: [disputeOn({ carried })] };
-      const view = await opening();
-      expect(view.getByText(words)).toBeTruthy();
-      expect(view.queryByText("The balances are complete")).toBeNull();
-    },
-  );
+  it("says that the share of a fund that serves one worker can't open, without the fund", async () => {
+    keep(COMPLETE);
+    world.review = {
+      findings: [
+        finding("fund_of_one_worker", { amount: 3000, reference: LETTER }),
+      ],
+      openDisputes: [
+        disputeOn({
+          parts: [
+            partOf({ amount: 4500, carried: 4500 }),
+            partOf({
+              fundId: null,
+              fundName: null,
+              ofOneWorker: true,
+              amount: 3000,
+            }),
+          ],
+        }),
+      ],
+    };
+    const view = await opening();
+    expect(
+      view.getByRole("link", {
+        name: "Gift of November 3, 2025. $30.00 of an open dispute belongs to a fund that serves one worker. Asym can’t keep books for such a fund yet, so these books can’t open with it.",
+      }),
+    ).toBeTruthy();
+    expect(view.getByText("Wells: $45.00, all on your lines")).toBeTruthy();
+    expect(
+      view.getByText(
+        "Funds that serve one worker: $30.00, which these books can’t hold yet",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows what the provider took over what was left of a gift, and still lets the balances be stated", async () => {
+    keep(COMPLETE);
+    world.review = {
+      openDisputes: [
+        disputeOn({
+          beyond: 2500,
+          parts: [partOf({ amount: 5000, carried: 5000 })],
+        }),
+      ],
+    };
+    const view = await opening();
+    expect(view.queryByText("The balances are complete")).toBeNull();
+    expect(view.getByText("Check the open disputes")).toBeTruthy();
+    fireEvent.click(
+      view.getByRole("link", { name: "See 1 gift with such a dispute" }),
+    );
+    await focused("Open disputes");
+    expect(
+      view.getByText(/^\$25\.00 is more than what was left of this gift\./u),
+    ).toBeTruthy();
+    expect(view.getByText(STATED)).toBeTruthy();
+  });
+
+  it("shows eight findings about disputes and says where the others are", async () => {
+    keep(COMPLETE);
+
+    const references = Array.from(
+      { length: 10 },
+      (_, index) => `gift-${index}`,
+    );
+
+    world.review = {
+      findings: references.map((reference) => ({ ...notCarried, reference })),
+      openDisputes: references.map((reference) => disputeOn({ reference })),
+    };
+
+    const view = await opening();
+    expect(
+      view.getAllByRole("link", { name: /\$75\.00 is missing\.$/u }),
+    ).toHaveLength(8);
+    expect(
+      view.getByText(/^And 2 other things\. .*under “Open disputes”\.$/u),
+    ).toBeTruthy();
+  });
+
+  it("says that a line on the wrong side doesn't carry it", async () => {
+    keep(COMPLETE);
+    world.review = {
+      findings: [{ ...notCarried, amount: 15_000 }],
+      openDisputes: [disputeOn({ parts: [partOf({ carried: -7500 })] })],
+    };
+    const view = await opening();
+    expect(
+      view.getByText("Wells: $75.00, on the wrong side of your lines"),
+    ).toBeTruthy();
+  });
 
   it("says how much more is owed on one gift than is left of it", async () => {
     keep({ lines: [{ ...BANK, giftId: GIFT }] });
