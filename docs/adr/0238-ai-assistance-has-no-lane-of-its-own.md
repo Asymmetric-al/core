@@ -21,7 +21,10 @@ that read `profiles.tenant_id`, which this plan removes.
    reads and acts strictly within the live authority ceiling of the human
    principal it serves (`Phase 12 EffectiveAccess` ∩ agent token scope ∩ active
    tenant/Legal Entity/assignment), through the same policies and the same
-   canonical domain commands as that person.
+   canonical domain commands as that person. An external agent proves whom it
+   serves with a stored credential of its own instead of that person's token
+   (amended 2026-12-25,
+   [ADR-0224](0224-caller-token-server-lanes-and-sql-commands.md), Amendments).
 2. **Risk-tiered autonomy & dual attribution (`ADR-0240`, amended 2026-11-30).**
    Rather than holding every write unconditionally, Core applies risk-tiered
    autonomy by default (configurable per tenant and per agent token): Tier 1

@@ -25,7 +25,8 @@ caller's own token with SQL command functions. It chose the third (plan, decisio
 1. **Server work for a signed-in person runs on that person's token.** A server
    handler, Web Studio's Core calls and an AI assistant acting for a person use
    the caller-token client. The same row-level security that protects the
-   browser protects the server.
+   browser protects the server. An agent outside the app proves itself with a
+   credential of its own (amended 2026-12-25; see Amendments).
 2. **Governed writes are SQL command functions.** Money, memberships, audit,
    care, consent and Support Hub audit tables have no insert, update or delete
    grant for signed-in users. A command re-checks in the database the caller's
@@ -44,7 +45,8 @@ caller's own token with SQL command functions. It chose the third (plan, decisio
    Site, for a guest gift's intake, or, for a signed-in gift on Core's donor name, its designation (amended 2026-12-06, AL-2671 N5 part 2 pull request 2; before, the Site or home record, the donor-portal host record's ID meaning the organization's home domain, amended 2026-11-24)). The guard-owned function reads
    the anchor again under its own policy and refuses if the two disagree.
    Deferred work whose writes were not decided when the person acted stores that
-   person's assignment and resolves it again before it writes.
+   person's assignment and resolves it again before it writes. Agents outside the
+   app have a third kind of entry (amended 2026-12-25; see Amendments).
 5. **Two named system entries complete a person's or a visitor's request.** Gift
    intake from the public site derives the tenant from the Site row for a guest
    or, for a signed-in gift on Core's donor name, from its designation, the fund
@@ -103,6 +105,39 @@ check use them. The catalog gate fails any function in `tenant_guard` or
 PostgREST hands a request's claims to the database; the tests compare it with
 `auth.uid()` case by case. See docs/security/tenant-guard.md, "What the guard
 role holds".
+
+### 2026-12-25: a stored agent credential also proves who is asking (AL-2898)
+
+Decided by the owner on 25 December 2026. ADR-0240 wants agents that also work
+while their owner is not signed in, but a staff sign-in ends after at most 12
+hours. A Supabase Auth token cannot be given to an agent either, because it
+opens the Data API directly. So an agent outside the app (over MCP or with
+`asym`) presents a credential of its own. An assistant inside the app, in a
+person's session, stays on that person's token.
+
+Agents get their own kind of entry, beside those for people and for workers:
+
+- **Only Core's server may call it.** It is executable only by the service key
+  and is a system entry, not an addition to the platform allowlist. The server
+  passes the digest of the credential. It passes no organization, legal entity,
+  owner, agent or right as a fact.
+- **The database proves everything on every request.** The guard-owned function
+  finds the stored credential and derives its agent, owner, organization and
+  legal entity. It refuses unless the credential has not ended, the agent is
+  active, and the owner's assignment is live.
+- **The agent never holds more than its owner.** It may do what the
+  credential's scope, the agent's own grants and the owner's rights at that
+  moment all allow, within the permanent floors of ADR-0240. When the owner
+  loses a right, the agent loses it with the next request.
+- **It runs the same command as the person would,** with the same checks. The
+  audit row names the agent, the credential's ID and the owner.
+- **It is never fresh human proof.** What needs a person's fresh proof, or a
+  second person, still needs that person.
+
+Core stores only digests of a credential. Its lifetime, its rotation and the
+ways to end it follow ADR-0240. This is no privileged lane and no new database
+role: ADR-0225 and ADR-0238 keep their rules. Nothing is built by this
+amendment.
 
 ## Source
 

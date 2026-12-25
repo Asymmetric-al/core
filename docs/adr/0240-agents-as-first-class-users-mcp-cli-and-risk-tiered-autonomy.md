@@ -102,11 +102,30 @@ Rather than locking Core forever to draft-only AI or exposing unguarded autonomo
 - **Replaces blanket "every AI mutation must wait for approval":** Amends `ADR-0238`, `platform-product-intent`, `platform-boundaries`, and `Phase 40` from rigid draft-only AI to risk-tiered, tenant- and token-configurable autonomy while keeping the zero-separate-privileged-lane and human-owner-ceiling invariants intact.
 - **Incremental delivery starting in Phase 31:** Every new domain capability registers typed, dry-runnable, idempotent commands once into Core's shared command registry so Web UI, REST/GraphQL, Remote MCP Server, and `asym` CLI stay permanently congruent without building four parallel APIs.
 
+## Amendments
+
+### 2026-12-25: three points that the first slices need (AL-2898)
+
+- **An agent works with a stored credential of its own,** also while its owner is
+  not signed in. The database checks it on every request
+  ([ADR-0224](./0224-caller-token-server-lanes-and-sql-commands.md), amendment of
+  the same day). Decided by the owner on 25 December 2026.
+- **"People only" is the default for a new capability.** Section 2 says that
+  every new capability automatically becomes accessible to agents once its domain
+  qualifies. Since the note of 22 December 2026 on
+  [#2898](https://github.com/Asymmetric-al/core/issues/2898), it becomes
+  accessible when its entry in the command registry opens it to agents.
+- **People confirm where they work.** Section 6 names Mission Control and MCP
+  elicitation. A donor confirms what their own agent prepared in the donor
+  portal, a missionary in the missionary workspace. Staff cannot confirm for
+  them.
+
 ## Related Decisions
 
 - [ADR-0099 — Claim-level expense truth and purpose-routed tenant AI](./0099-claim-level-expense-truth-and-purpose-routed-tenant-ai.md)
 - [ADR-0133 — Source-bounded Public Page writing assistance](./0133-source-bounded-public-page-writing-assistance.md)
 - [ADR-0209 — Static field policies and subtract-only projection](./0209-static-field-policies-and-subtract-only-projection.md)
 - [ADR-0211 — Distinct human approval for projection widening](./0211-distinct-human-approval-for-projection-widening.md)
+- [ADR-0224 — Human server work runs on the caller's token](./0224-caller-token-server-lanes-and-sql-commands.md)
 - [ADR-0238 — An AI assistant has no lane of its own](./0238-ai-assistance-has-no-lane-of-its-own.md)
 - Canonical OpenSpec: `openspec/specs/platform-product-intent/spec.md`, `openspec/specs/platform-boundaries/spec.md`, `openspec/specs/platform-surfaces/spec.md`
