@@ -172,11 +172,12 @@ const dropped = () => Promise.reject(new TypeError("network dropped"));
 const refused = (status: number, body: { error: string; code?: string }) =>
   replies.push(() => Promise.resolve(Response.json(body, { status })));
 
-const earlierVersionSaved = () =>
-  refused(409, {
-    code: "idempotency_conflict",
-    error: "An earlier version of this note was already saved.",
-  });
+const EARLIER_VERSION_SAVED = {
+  code: "idempotency_conflict",
+  error: "An earlier version of this note was already saved.",
+};
+
+const earlierVersionSaved = () => refused(409, EARLIER_VERSION_SAVED);
 
 const noteText = () =>
   screen.getByLabelText<HTMLTextAreaElement>("Activity note").value;
@@ -224,20 +225,24 @@ describe("partner note submission key is scoped to one draft (ISM-06, #3339)", (
         }),
     );
 
+    const settle = async (response: Response) => {
+      await act(async () => {
+        answer(response);
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: /Post/ })
+            .getAttribute("aria-disabled"),
+        ).not.toBe("true"),
+      );
+    };
+
     return {
-      succeed: async () => {
-        await act(async () => {
-          answer(Response.json({ ok: true }, { status: 201 }));
-          await Promise.resolve();
-        });
-        await waitFor(() =>
-          expect(
-            screen
-              .getByRole("button", { name: /Post/ })
-              .getAttribute("aria-disabled"),
-          ).not.toBe("true"),
-        );
-      },
+      succeed: () => settle(Response.json({ ok: true }, { status: 201 })),
+      meetEarlierVersion: () =>
+        settle(Response.json(EARLIER_VERSION_SAVED, { status: 409 })),
     };
   };
 
@@ -379,7 +384,7 @@ describe("partner note submission key is scoped to one draft (ISM-06, #3339)", (
   );
 
   it.each([400, 403, 404, 409])(
-    "a %i that names no used key says that the note failed",
+    "a %i that names no used key says that the note failed, and the next try sends the same key",
     async (status) => {
       const warned = vi.spyOn(toast, "warning");
       const failed = vi.spyOn(toast, "error");
@@ -392,8 +397,48 @@ describe("partner note submission key is scoped to one draft (ISM-06, #3339)", (
       expect(failed).toHaveBeenCalledExactlyOnceWith("Failed to add activity");
       expect(warned).not.toHaveBeenCalled();
       expect(noteText()).toBe("Met");
+
+      await post();
+      expect(sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+      expect(sent[1]?.key).toBe(sent[0]?.key);
     },
   );
+
+  it("words typed while Post is pending survive an answer that an earlier version was saved, and go out under a new key", async () => {
+    await mount();
+    choose("Select first partner");
+    type("Met");
+    const reply = deferred();
+    await press();
+    type("Met for lunch");
+    await reply.meetEarlierVersion();
+
+    expect(noteText()).toBe("Met for lunch");
+    await post();
+    expect(sent[1]?.body).toContain("Met for lunch");
+    expect(sent[1]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(sent[1]?.key).not.toBe(sent[0]?.key);
+  });
+
+  it("an answer that an earlier version was saved leaves the draft of the partner opened since as it is, with its key", async () => {
+    const minted = vi.spyOn(crypto, "randomUUID");
+    await mount();
+    choose("Select first partner");
+    type("Met");
+    const reply = deferred();
+    await press();
+    choose("Select second partner");
+    type("Called");
+    const draftKey: unknown = minted.mock.results.at(-1)?.value;
+    await reply.meetEarlierVersion();
+
+    expect(noteText()).toBe("Called");
+    await post();
+    expect(sent[1]?.donor).toBe("donor-2");
+    expect(sent[1]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(sent[1]?.key).toBe(draftKey);
+    expect(sent[1]?.key).not.toBe(sent[0]?.key);
+  });
 
   it("the same words again after a confirmed save are a new note under a new key", async () => {
     await mount();

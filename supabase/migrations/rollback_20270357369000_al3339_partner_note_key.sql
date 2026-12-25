@@ -7,7 +7,9 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 DROP FUNCTION public.record_missionary_partner_activity(uuid, uuid, text, text, text, timestamptz, uuid);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.record_missionary_partner_activity(uuid, uuid, text, text, text, timestamptz, uuid);
+RESET ROLE;
 
 NOTIFY pgrst, 'reload schema';
 

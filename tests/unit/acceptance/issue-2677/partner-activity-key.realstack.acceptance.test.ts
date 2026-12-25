@@ -5,7 +5,15 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { readColumn, readRow } from "../../../fixtures/pg-results";
 import { addPartnerHarness } from "../issue-2678/add-partner.harness";
-import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
+import {
+  ADMIN_URL,
+  backendPid,
+  fixtureIds,
+  fixtureSql,
+  IN_MIGRATE_JOB,
+  USERS,
+  waitsOn,
+} from "../issue-2678/harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -34,8 +42,9 @@ describe.skipIf(!ADMIN_URL)(
       key: string | null,
       note: string,
       type = "call",
+      title = "Logged Call",
     ) =>
-      `select coalesce((select to_jsonb(a) from public.record_missionary_partner_activity('${tenant}', '${donor}', '${type}', 'Logged Call', '${note}', clock_timestamp(), ${key ? `'${key}'` : "null"}) a), 'null'::jsonb) r`;
+      `select coalesce((select to_jsonb(a) from public.record_missionary_partner_activity('${tenant}', '${donor}', '${type}', '${title}', '${note}', clock_timestamp(), ${key ? `'${key}'` : "null"}) a), 'null'::jsonb) r`;
 
     const activities = async (donor: string) =>
       (
@@ -152,6 +161,17 @@ describe.skipIf(!ADMIN_URL)(
           hint: "partner_activity_key",
         });
 
+        const otherTitle = await attempt(
+          id,
+          as,
+          record(id.TA, donor, key, "Called", "call", "Phone Call"),
+        );
+
+        expect(otherTitle).toMatchObject({
+          code: "23505",
+          hint: "partner_activity_key",
+        });
+
         const otherCaller = await attempt(
           id,
           caller(id, "UM2", "mM2", "TA"),
@@ -200,34 +220,97 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("a key replay re-applies the partner's visibility: once the partner is restricted, the stored note is not answered", () =>
+    const HIDDEN = [
+      [
+        "is anonymous to the missionary",
+        `update public.donors set giving_preferences = '{"defaultAnonymousToRecipient": true}'::jsonb where tenant_id = $1 and id = $2`,
+      ],
+      [
+        "is a restricted person",
+        "update public.parties p set security_level = 'restricted', security_level_source = 'manual', public_alias = 'Partner in a closed country' from public.donors d where p.tenant_id = $1 and d.tenant_id = $1 and d.id = $2 and p.id = d.party_id",
+      ],
+      [
+        "belongs to another missionary",
+        "update public.donors set ministry_assignment_id = (select m.id from public.missionaries m where m.tenant_id = $1 and m.id <> donors.ministry_assignment_id) where tenant_id = $1 and id = $2",
+      ],
+    ] as const;
+
+    const written = async (tenant: string) =>
+      (
+        await db.query<{ notes: number; logs: number }>(
+          `select (select count(*) from public.donor_activities where tenant_id = $1)::int notes,
+                  (select count(*) from public.crm_command_logs where tenant_id = $1)::int logs`,
+          [tenant],
+        )
+      ).rows[0];
+
+    it.each(HIDDEN)(
+      "a partner who %s gets no note, with a new key or with none, and nothing is written",
+      (_label, hide) =>
+        tx(async (id) => {
+          const as = caller(id, "UM", "mM", "TA");
+          const added = await attempt(id, as, partner(id.TA, randomUUID()));
+          const donor = String(readRow(added.r).donorId);
+          const hidden = await db.query(hide, [id.TA, donor]);
+          expect(hidden.rowCount).toBe(1);
+          const before = await written(id.TA);
+
+          for (const key of [randomUUID(), null]) {
+            await expect(
+              attempt(id, as, record(id.TA, donor, key, "Visited")),
+            ).resolves.toEqual({ code: null, hint: null, r: null });
+          }
+
+          await expect(written(id.TA)).resolves.toEqual(before);
+        }),
+    );
+
+    it("another missionary of the same organization cannot add a note to the partner, with a new key or with none, and nothing is written", () =>
       tx(async (id) => {
         const as = caller(id, "UM", "mM", "TA");
         const added = await attempt(id, as, partner(id.TA, randomUUID()));
         const donor = String(readRow(added.r).donorId);
-        const key = randomUUID();
+        const before = await written(id.TA);
 
-        const first = await attempt(
-          id,
-          as,
-          record(id.TA, donor, key, "Visited"),
-        );
+        for (const key of [randomUUID(), null]) {
+          await expect(
+            attempt(
+              id,
+              caller(id, "UM2", "mM2", "TA"),
+              record(id.TA, donor, key, "Visited"),
+            ),
+          ).resolves.toEqual({ code: null, hint: null, r: null });
+        }
 
-        expect(first.code).toBeNull();
-
-        await db.query(
-          "update public.donors set giving_preferences = '{\"defaultAnonymousToRecipient\": true}'::jsonb where id = $1",
-          [donor],
-        );
-
-        const replay = await attempt(
-          id,
-          as,
-          record(id.TA, donor, key, "Visited"),
-        );
-
-        expect(replay).toMatchObject({ code: null, r: null });
+        await expect(written(id.TA)).resolves.toEqual(before);
       }));
+
+    it.each(HIDDEN)(
+      "a stored note is not answered again once its partner %s, and nothing is written",
+      (_label, hide) =>
+        tx(async (id) => {
+          const as = caller(id, "UM", "mM", "TA");
+          const added = await attempt(id, as, partner(id.TA, randomUUID()));
+          const donor = String(readRow(added.r).donorId);
+          const visited = record(id.TA, donor, randomUUID(), "Visited");
+          const first = await attempt(id, as, visited);
+          const again = await attempt(id, as, visited);
+
+          expect(readRow(first.r).description).toBe("Visited");
+          expect(readColumn(again.r, "id")).toBe(readColumn(first.r, "id"));
+
+          const hidden = await db.query(hide, [id.TA, donor]);
+          expect(hidden.rowCount).toBe(1);
+          const before = await written(id.TA);
+
+          await expect(attempt(id, as, visited)).resolves.toEqual({
+            code: null,
+            hint: null,
+            r: null,
+          });
+          await expect(written(id.TA)).resolves.toEqual(before);
+        }),
+    );
 
     it("the same words for another partner under a used key are refused and nothing is written", () =>
       tx(async (id) => {
@@ -348,7 +431,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(activities(donor)).resolves.toHaveLength(1);
       }));
 
-    it("two tries at the same moment wait for each other: the key is locked until the first one ends", () =>
+    it("the key itself is locked until the command that sent it ends, whoever sends it next", () =>
       tx(async (id) => {
         const as = caller(id, "UM", "mM", "TA");
         const added = await attempt(id, as, partner(id.TA, randomUUID()));
@@ -367,5 +450,98 @@ describe.skipIf(!ADMIN_URL)(
         await attempt(id, as, record(id.TA, donor, key, "Called"));
         await expect(free()).resolves.toBe(false);
       }));
+
+    it("two sessions that send one note under one key at once store it once, and both get the stored note", async () => {
+      const id: ReturnType<typeof fixtureIds> & Record<string, string> =
+        fixtureIds();
+
+      const key = randomUUID();
+      const second = new Client({ connectionString: ADMIN_URL });
+      await db.query(fixtureSql(id));
+
+      try {
+        await second.connect();
+
+        const start = async (client: Client) => {
+          await client.query("begin");
+          await client.query("set local role authenticated");
+          await client.query(
+            "select set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true)",
+            [
+              JSON.stringify({ sub: id.UM, role: "authenticated" }),
+              JSON.stringify({
+                "x-asym-tenant": id.TA,
+                "x-asym-assignment": id.mM,
+              }),
+            ],
+          );
+        };
+
+        await start(other);
+        const added = await other.query(partner(id.TA, randomUUID()));
+        await other.query("commit");
+        const { donorId } = readRow(readColumn(added.rows[0], "r"));
+        const donor = String(donorId);
+        const note = record(id.TA, donor, key, "Called");
+        const firstPid = await backendPid(other);
+        const secondPid = await backendPid(second);
+
+        await start(other);
+        await start(second);
+        const one = await other.query(note);
+        const racing = second.query(note);
+        await waitsOn(db, secondPid, firstPid);
+        await other.query("commit");
+        const two = await racing;
+        await second.query("commit");
+
+        const stored = readRow(readColumn(one.rows[0], "r"));
+        expect(stored.description).toBe("Called");
+        expect(readColumn(two.rows[0], "r")).toEqual(stored);
+        await expect(activities(donor)).resolves.toEqual([
+          { id: stored.id, description: "Called" },
+        ]);
+
+        const logs = await db.query(
+          "select resource_id from public.crm_command_logs where tenant_id = $1 and idempotency_key = $2",
+          [id.TA, key],
+        );
+
+        expect(logs.rows).toEqual([{ resource_id: stored.id }]);
+      } finally {
+        await other.query("rollback").catch(() => undefined);
+        await second.query("rollback").catch(() => undefined);
+        await second.end().catch(() => undefined);
+
+        for (const table of [
+          "public.crm_command_logs",
+          "public.donor_feed_preferences",
+          "public.follows",
+          "public.donor_activities",
+          "public.donor_pledges",
+          "public.donations",
+          "public.giving_target_entity_locks",
+          "public.account_links",
+          "public.donors",
+          "public.missionaries",
+          "public.parties",
+          "public.legal_entities",
+          "authz.memberships",
+        ]) {
+          await db.query(
+            `delete from ${table} where tenant_id = any($1::uuid[])`,
+            [[id.TA, id.TB]],
+          );
+        }
+
+        await db.query(
+          "delete from public.tenants where id = any($1::uuid[])",
+          [[id.TA, id.TB]],
+        );
+        await db.query("delete from auth.users where id = any($1::uuid[])", [
+          USERS.map((user) => id[user]),
+        ]);
+      }
+    });
   },
 );
