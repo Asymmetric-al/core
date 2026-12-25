@@ -2085,7 +2085,7 @@ export function usePDFStudioController() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    toast.success("HTML downloaded");
+    toast.success(isNative ? "JSON downloaded" : "HTML downloaded");
   }, [exportedHtml, metadata.engine, metadata.name]);
 
   const handlePreview = useCallback(

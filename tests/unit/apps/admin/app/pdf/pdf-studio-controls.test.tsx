@@ -25,6 +25,7 @@ import {
 } from "@testing-library/react";
 import { useImperativeHandle, useLayoutEffect } from "react";
 import type { Ref } from "react";
+import { toast } from "sonner";
 import { setPlatform } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   afterEach,
@@ -851,5 +852,37 @@ describe("PDF Studio controls", () => {
     expect(screen.queryByText("No saved PDF templates yet.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it("announces JSON downloaded for native templates and HTML downloaded for Unlayer templates", () => {
+    const toastSuccess = vi.spyOn(toast, "success");
+
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:pdf-studio-download");
+
+    const revokeObjectUrl = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockReturnValue(undefined);
+
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockReturnValue(undefined);
+
+    try {
+      const { result } = renderHook(() => studio.usePDFStudioController());
+
+      act(() => result.current.handleDownloadHtml());
+      expect(toastSuccess).toHaveBeenLastCalledWith("HTML downloaded");
+
+      act(() => result.current.handleNewNativeTemplate());
+      act(() => result.current.handleDownloadHtml());
+      expect(toastSuccess).toHaveBeenLastCalledWith("JSON downloaded");
+    } finally {
+      toastSuccess.mockRestore();
+      createObjectUrl.mockRestore();
+      revokeObjectUrl.mockRestore();
+      anchorClick.mockRestore();
+    }
   });
 });
