@@ -29,7 +29,6 @@ export {
   isReactEmailDesignJSON,
   normalizeEmailBuilderKind,
   type EmailBuilderKind,
-  type EmailDesignEnvelope,
   type EmailStudioDesignDocument,
   type EmailStudioEditorHandle,
   type EmailStudioExportOptions,

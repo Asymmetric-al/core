@@ -39,6 +39,29 @@ const request: SupportReportRequest = {
 
 afterEach(cleanup);
 
+test.each(["agent", "inbox", "label"] as const)(
+  "withholds the report while the linked %s is unavailable",
+  (kind) => {
+    const { client, wrapper, fetchSupport } = reportQueries();
+    client.setQueryData(keys.teams, []);
+    client.setQueryData(keys.agents, []);
+    client.setQueryData(keys.inboxes, []);
+    client.setQueryData(keys.reports("volume", "missing"), {
+      conversations: [],
+      messages: [],
+    });
+
+    const { result } = renderHook(
+      () => useSupportReport({ ...request, scope: { kind, id: "missing" } }),
+      { wrapper },
+    );
+
+    expect(fetchSupport).not.toHaveBeenCalled();
+    expect(result.current.isReady).toBe(false);
+    expect(result.current.isError).toBe(true);
+  },
+);
+
 test("keeps an unselected team report unavailable instead of presenting All as the team", () => {
   const { client, wrapper, fetchSupport } = reportQueries();
   client.setQueryData(keys.teams, [care]);

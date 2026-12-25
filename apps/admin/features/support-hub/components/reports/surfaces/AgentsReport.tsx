@@ -23,7 +23,7 @@ const UNASSIGNED_KEY = "unassigned";
 const UNASSIGNED_INBOX_HREF = "/support?view=unassigned";
 
 export function AgentsReport() {
-  const { request } = useSupportReportRouteState();
+  const { request } = useSupportReportRouteState(["all"]);
   const series = useSupportReport(request("agent-mix"));
   const data = series.data;
 

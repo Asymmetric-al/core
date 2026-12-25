@@ -33,8 +33,7 @@ const UNDATED = {
 beforeEach(() => {
   const request: typeof fetch = async (path, init) => {
     if (
-      (path !== "/api/posts/post-1/comments" &&
-        path !== "/api/posts/update-1/comments") ||
+      path !== "/api/posts/update-1/comments" ||
       (init?.method ?? "GET") !== "GET" ||
       init?.cache !== "no-store"
     ) {
@@ -90,33 +89,6 @@ describe("a comment with no creation time (post_comments.created_at is nullable;
           open
           onOpenChange={vi.fn<() => void>()}
           canComment={false}
-        />
-      </QueryClientProvider>,
-    );
-    await screen.findByText(UNDATED.content);
-    expect(rowText(DATED.content), "a dated comment shows its age").toMatch(
-      /ago/,
-    );
-    expect(
-      rowText(UNDATED.content),
-      "a comment with no creation time shows no time, not an age counted from 1970",
-    ).not.toMatch(/ago|1970/);
-  });
-
-  it("the missionary workspace's comments dialog shows it with no time", async () => {
-    const { CommentsDialog } =
-      await import("../../../../apps/missionary/features/feed/components/comments-dialog");
-
-    render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <CommentsDialog
-          postId="post-1"
-          open
-          onOpenChange={vi.fn<() => void>()}
         />
       </QueryClientProvider>,
     );

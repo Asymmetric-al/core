@@ -123,7 +123,6 @@
 
   --touch-target-min: 44px;
   --touch-target-recommended: 48px;
-  --touch-spacing-min: 8px;
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -138,11 +137,9 @@
   --space-20: 5rem;
   --space-24: 6rem;
 
-  --gap-xs: var(--space-1);
   --gap-sm: var(--space-2);
   --gap-md: var(--space-3);
   --gap-lg: var(--space-4);
-  --gap-xl: var(--space-6);
 
   --section-gap: var(--space-4);
   --card-padding: var(--space-3);
@@ -245,11 +242,9 @@
 @media (min-width: 768px) {
   :root {
     --container-padding: 1.5rem;
-    --gap-xs: var(--space-2);
     --gap-sm: var(--space-2);
     --gap-md: var(--space-4);
     --gap-lg: var(--space-5);
-    --gap-xl: var(--space-6);
     --section-gap: var(--space-6);
     --card-padding: var(--space-4);
   }
@@ -258,11 +253,9 @@
 @media (min-width: 1024px) {
   :root {
     --container-padding: 2.5rem;
-    --gap-xs: var(--space-2);
     --gap-sm: var(--space-3);
     --gap-md: var(--space-5);
     --gap-lg: var(--space-6);
-    --gap-xl: var(--space-8);
     --section-gap: var(--space-8);
     --card-padding: var(--space-6);
   }

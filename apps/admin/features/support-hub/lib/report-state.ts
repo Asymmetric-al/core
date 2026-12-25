@@ -95,8 +95,23 @@ interface UseSupportReportRouteStateReturn {
  * filter in the URL so agents can deep-link to a date window + scope +
  * group-by + business-hours pass.
  */
-export function useSupportReportRouteState(): UseSupportReportRouteStateReturn {
+export function useSupportReportRouteState(
+  kinds?: SupportReportScopeKind[],
+): UseSupportReportRouteStateReturn {
   const [query, setStateRaw] = useQueryStates(reportParsers);
+
+  const clearScope =
+    kinds !== undefined &&
+    (!kinds.includes(query.scopeKind) ||
+      (query.scopeKind === "all" && query.scopeId !== ""));
+
+  React.useEffect(() => {
+    if (clearScope) {
+      setStateRaw({ scopeKind: null, scopeId: null }).catch(
+        globalThis.reportError,
+      );
+    }
+  }, [clearScope, setStateRaw]);
 
   const today = React.useSyncExternalStore(
     subscribeToToday,
@@ -118,8 +133,14 @@ export function useSupportReportRouteState(): UseSupportReportRouteStateReturn {
   }, [query.from, query.to, today]);
 
   const state = React.useMemo<SupportReportRouteState>(
-    () => ({ ...query, from: range.from, to: range.to }),
-    [query, range],
+    () => ({
+      ...query,
+      from: range.from,
+      to: range.to,
+      scopeKind: clearScope ? "all" : query.scopeKind,
+      scopeId: clearScope ? "" : query.scopeId,
+    }),
+    [query, range, clearScope],
   );
 
   const setState = React.useCallback(

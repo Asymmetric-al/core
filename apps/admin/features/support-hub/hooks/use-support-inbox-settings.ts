@@ -29,8 +29,11 @@ interface UseSupportInboxesReturn {
   refetch: () => Promise<SupportReadOutcome>;
 }
 
-export function useSupportInboxes(): UseSupportInboxesReturn {
+export function useSupportInboxes(options?: {
+  enabled: boolean;
+}): UseSupportInboxesReturn {
   const query = useQuery({
+    ...options,
     queryKey: supportHubQueryKeys.inboxes,
     queryFn: async () =>
       (await supportApiGet("/api/admin/support/inboxes", supportInboxesAnswer))

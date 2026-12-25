@@ -11,7 +11,7 @@ import {
 
 let payloadPromise: ReturnType<typeof getPayload> | null = null;
 
-export class PayloadClientInitializationError extends Error {
+class PayloadClientInitializationError extends Error {
   readonly statusCode: number;
 
   constructor(

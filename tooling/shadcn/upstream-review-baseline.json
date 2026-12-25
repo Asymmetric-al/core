@@ -1885,7 +1885,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "localSha256": "38bf93dced7586cd6c679fafde8b674e9ba89188f1a61bc554b923de3b299f43",
+      "localSha256": "1893088277b0f74f8a6a1a52b616c47bbdb78108918d0b46264fc5583f04f540",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/map.tsx",
@@ -2112,7 +2112,7 @@
     },
     {
       "path": "packages/ui/styles/globals.css",
-      "localSha256": "f31d02374da98aef95bdd3716f8ae86110a54c950157ecec9591492d8db5849e",
+      "localSha256": "bfd2a21b325bc8b1e55aaa7aedd8570ddc4e0a167aa90e5bd6d2fe7cd7b151a7",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": ["packages/ui/styles/globals.css", "docs/ai/rules/frontend.md"]
     }
@@ -2160,7 +2160,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "sha256": "38bf93dced7586cd6c679fafde8b674e9ba89188f1a61bc554b923de3b299f43"
+      "sha256": "1893088277b0f74f8a6a1a52b616c47bbdb78108918d0b46264fc5583f04f540"
     },
     {
       "path": "packages/ui/components/primitives/motion-preset.tsx",
@@ -2500,7 +2500,7 @@
     },
     {
       "path": "packages/ui/styles/globals.css",
-      "sha256": "f31d02374da98aef95bdd3716f8ae86110a54c950157ecec9591492d8db5849e"
+      "sha256": "bfd2a21b325bc8b1e55aaa7aedd8570ddc4e0a167aa90e5bd6d2fe7cd7b151a7"
     },
     {
       "path": "tests/e2e/ui-sdk-pattern-conformance.spec.ts",

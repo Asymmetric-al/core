@@ -245,7 +245,7 @@ await build({
 
         if (
           workspaceFile?.match(
-            /\/(ConversationAssigneeMenu|ReportFilters|ReportScopeSelect)\.tsx$/,
+            /\/((ConversationAssigneeMenu|ReportFilters|ReportScopeSelect)\.tsx|use-report-scope\.ts)$/,
           ) &&
           /\/(use-support-agents|use-support-mutations|use-support-inbox-settings|use-support-labels|current-agent|report-state)$/.test(
             source,

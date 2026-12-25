@@ -442,7 +442,10 @@ about 88 runner-minutes for each push that finished.
   its time limit stays unreported: the run and its jobs both read `cancelled`,
   as a replaced run's do, and telling them apart takes a call for each
   cancelled job. It finds the issue by a marker in the body, as the Shadscan
-  report does, and needs no checkout. Two faster forms were rejected. The
+  report does. AL-3618 changed two things here: a cancelled run that had
+  started a job is reported, and a failure that repeats is counted instead of
+  posted again, which needs a checkout of the script and the workflows
+  (`docs/ci.md`, "After a commit lands"). Two faster forms were rejected. The
   runner guard (rule R3) lets no `workflow_run` workflow write. A last job in
   each workflow that a push starts would give `ci-integration.yml` and
   `oracles.yml` a write permission that their tests forbid, and a mistake in it

@@ -25,6 +25,7 @@ export type RecurringCommand =
   | GuestIntakeCommand
   | "begin_recurring_gift"
   | "checkout_shown_terms"
+  | "recurring_restart_terms"
   | "signed_in_recurring_gift_for_fund"
   | "signed_in_recurring_gift_for_worker";
 
@@ -87,6 +88,9 @@ const schema = z
     sourceSiteId: uuid.nullish(),
     challengeToken: z.string().trim().min(1),
     fundTerms: shownFundTermsSchema,
+    restart: z
+      .object({ groupId: uuid, known: z.array(uuid).max(100) })
+      .optional(),
   })
   .refine((body) => body.lines.length + Number(body.coverFees) <= 20);
 
@@ -139,6 +143,17 @@ function intakeLine(line: z.infer<typeof destination>) {
   };
 }
 
+function restartContact(restart: z.infer<typeof schema>["restart"]) {
+  return restart
+    ? {
+        restart: {
+          group_id: restart.groupId.toLowerCase(),
+          known: restart.known.map((id) => id.toLowerCase()),
+        },
+      }
+    : {};
+}
+
 export function recurringCommand(
   host: string,
   body: z.infer<typeof schema>,
@@ -163,6 +178,7 @@ export function recurringCommand(
     last_name: body.contact.lastName || null,
     address: body.contact.address ?? null,
     ...shownTermsContact(body.fundTerms),
+    ...restartContact(body.restart),
   };
 
   const amount = quote.chargedAmountCents;
@@ -219,6 +235,12 @@ export function recurringCommand(
 const failure = (status: number, error: string) =>
   Response.json({ error }, { status });
 
+const RESTART_REFUSALS = new Map([
+  ["restart_unavailable", 404],
+  ["restart_not_ready", 409],
+  ["restart_exists", 409],
+]);
+
 const unavailable = () => failure(503, "giving_unavailable");
 const unknown = () => failure(409, "payment_unconfirmed");
 
@@ -257,7 +279,8 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
         guest
           ? body.mode !== "guest" ||
             body.surface !== "website" ||
-            Boolean(body.sourceSiteId)
+            Boolean(body.sourceSiteId) ||
+            body.restart !== undefined
           : body.mode !== "signed_in" || body.surface !== "donor_account"
       ) {
         return failure(400, "invalid_request");
@@ -344,6 +367,12 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
           answer.error.message === "idempotency_key_reused"
         ) {
           return failure(409, "idempotency_key_reused");
+        }
+
+        const restartRefusal = RESTART_REFUSALS.get(answer.error.message);
+
+        if (restartRefusal !== undefined) {
+          return failure(restartRefusal, answer.error.message);
         }
 
         if (answer.error.code === "22023") {

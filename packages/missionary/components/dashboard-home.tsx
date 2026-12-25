@@ -116,18 +116,23 @@ function commitmentLineText({
   committedCents,
   committedCurrency,
   commitmentsFailed,
+  noCommitments,
 }: {
   metrics: DonationMetrics;
   committedCents: number | null;
   committedCurrency: string | null;
   commitmentsFailed: boolean;
+  noCommitments: boolean;
 }) {
   if (commitmentsFailed) {
     return "We couldn’t load what partners have committed, so there’s no commitment line.";
   }
 
-  return metrics.currency &&
-    metrics.currency === committedCurrency &&
+  if (noCommitments || !metrics.currency) {
+    return null;
+  }
+
+  return metrics.currency === committedCurrency &&
     committedCents !== null &&
     committedCents > 0
     ? "The dashed line is what partners have committed each month right now."
@@ -135,7 +140,8 @@ function commitmentLineText({
 }
 
 function GivingTrendCard(props: Parameters<typeof commitmentLineText>[0]) {
-  const { metrics, committedCents, committedCurrency } = props;
+  const { metrics, commitmentsFailed, noCommitments } = props;
+  const nothingToCompare = commitmentsFailed || noCommitments;
   const titleId = React.useId();
 
   return (
@@ -145,7 +151,9 @@ function GivingTrendCard(props: Parameters<typeof commitmentLineText>[0]) {
           <h2 id={titleId}>Giving by month</h2>
         </CardTitle>
         <CardDescription className="col-span-full">
-          The last 13 months. {commitmentLineText(props)}
+          {["The last 13 months.", commitmentLineText(props)]
+            .filter(Boolean)
+            .join(" ")}
         </CardDescription>
         <CardAction className="-mt-1.5">
           <Link
@@ -165,8 +173,10 @@ function GivingTrendCard(props: Parameters<typeof commitmentLineText>[0]) {
         >
           <GivingBreakdownChartContent
             metrics={metrics}
-            committedCents={committedCents}
-            committedCurrency={committedCurrency}
+            committedCents={nothingToCompare ? undefined : props.committedCents}
+            committedCurrency={
+              nothingToCompare ? undefined : props.committedCurrency
+            }
           />
         </LoadOrRetry>
       </CardContent>
@@ -288,6 +298,11 @@ function DashboardHomeContent({
   const committedCurrency = support?.monthlyCommittedCurrency ?? null;
   const commitmentsFailed = snapshot?.support?.monthlyPartnerCount === null;
 
+  const noCommitments =
+    snapshot?.support?.monthlyPartnerCount === 0 &&
+    committedCents === null &&
+    committedCurrency === null;
+
   const formatDay = (value: string) =>
     localeFormat.formatDate(value, SHORT_DAY);
 
@@ -352,6 +367,7 @@ function DashboardHomeContent({
               committedCents={committedCents}
               committedCurrency={committedCurrency}
               commitmentsFailed={commitmentsFailed}
+              noCommitments={noCommitments}
             />
           </div>
         </div>

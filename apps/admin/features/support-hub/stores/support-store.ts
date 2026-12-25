@@ -13,20 +13,6 @@ import {
   SUPPORT_AUTOMATION_ACTION_KINDS,
   SUPPORT_AUTOMATION_CONDITION_KINDS,
   SUPPORT_AUTOMATION_TRIGGERS,
-  supportAgentsCollection,
-  supportAutomationRulesCollection,
-  supportBusinessHoursCollection,
-  supportCannedResponsesCollection,
-  supportConversationsCollection,
-  supportInboxSettingsCollection,
-  supportInboxesCollection,
-  supportLabelsCollection,
-  supportMacrosCollection,
-  supportNotificationPreferencesCollection,
-  supportSavedViewsCollection,
-  supportSignaturesCollection,
-  supportSlaPoliciesCollection,
-  supportTeamsCollection,
 } from "@asym/database/hooks";
 import { z } from "zod";
 
@@ -38,54 +24,7 @@ import {
 
 import type { SupportReplyPayload } from "../models/editor-payload";
 
-interface SupportCollections {
-  readonly conversations: typeof supportConversationsCollection;
-  readonly labels: typeof supportLabelsCollection;
-  readonly macros: typeof supportMacrosCollection;
-  readonly cannedResponses: typeof supportCannedResponsesCollection;
-  readonly savedViews: typeof supportSavedViewsCollection;
-  readonly inboxes: typeof supportInboxesCollection;
-  readonly inboxSettings: typeof supportInboxSettingsCollection;
-  readonly teams: typeof supportTeamsCollection;
-  readonly agents: typeof supportAgentsCollection;
-  readonly businessHours: typeof supportBusinessHoursCollection;
-  readonly slaPolicies: typeof supportSlaPoliciesCollection;
-  readonly signatures: typeof supportSignaturesCollection;
-  readonly automationRules: typeof supportAutomationRulesCollection;
-  readonly notificationPreferences: typeof supportNotificationPreferencesCollection;
-}
-
-const collections: SupportCollections = {
-  conversations: supportConversationsCollection,
-  labels: supportLabelsCollection,
-  macros: supportMacrosCollection,
-  cannedResponses: supportCannedResponsesCollection,
-  savedViews: supportSavedViewsCollection,
-  inboxes: supportInboxesCollection,
-  inboxSettings: supportInboxSettingsCollection,
-  teams: supportTeamsCollection,
-  agents: supportAgentsCollection,
-  businessHours: supportBusinessHoursCollection,
-  slaPolicies: supportSlaPoliciesCollection,
-  signatures: supportSignaturesCollection,
-  automationRules: supportAutomationRulesCollection,
-  notificationPreferences: supportNotificationPreferencesCollection,
-};
-
-/**
- * Single namespaced surface for everything the hooks layer consumes.
- * `supportStore.collections` exposes optional TanStack DB read caches over the
- * adapter-backed `/api/admin/support/**` routes. Thread messages stay on
- * `useSupportMessages`. Privileged writes stay server-command owned in
- * `use-support-mutations.ts`.
- *
- * Do not write through these collections: every support write is a server
- * route call in `use-support-mutations.ts`, which then invalidates the
- * support query cache. This file owns the typed input contracts and the
- * collection registry.
- */
 export const supportStore = {
-  collections,
   inputs: {
     assignConversation: z.object({
       conversationId: z.string().min(1),

@@ -4,10 +4,6 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
-import {
-  QueryClient as MissionaryQueryClient,
-  QueryClientProvider as MissionaryQueryClientProvider,
-} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -132,11 +128,11 @@ describe("comment custody avatars under app base paths (R11)", () => {
     });
   });
 
-  it("prefixes worker custody avatar_url with CORE_APP_BASE_PATH in missionary CommentsDialog while preserving donor URLs", async () => {
+  it("prefixes worker custody avatar_url with CORE_APP_BASE_PATH in @asym/ui CommentsDialog reading the comments route under that path, while preserving donor URLs", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     send.mockImplementation(async (input, init) => {
       if (
-        input !== "/missionary/api/posts/post-1/comments" ||
+        input !== "/missionary/api/posts/update-1/comments" ||
         (init?.method ?? "GET") !== "GET" ||
         init?.cache !== "no-store"
       ) {
@@ -147,22 +143,25 @@ describe("comment custody avatars under app base paths (R11)", () => {
     });
 
     const { CommentsDialog } =
-      await import("../../../../apps/missionary/features/feed/components/comments-dialog");
+      await import("../../../../packages/ui/components/ministry-update/comments-dialog");
+
+    const { httpEngagementTransport } =
+      await import("../../../../packages/ui/components/ministry-update/engagement-transport");
 
     render(
-      <MissionaryQueryClientProvider
+      <QueryClientProvider
         client={
-          new MissionaryQueryClient({
-            defaultOptions: { queries: { retry: false } },
-          })
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
         }
       >
         <CommentsDialog
-          postId="post-1"
+          updateId="update-1"
+          transport={httpEngagementTransport}
           open
           onOpenChange={vi.fn<() => void>()}
+          canComment={false}
         />
-      </MissionaryQueryClientProvider>,
+      </QueryClientProvider>,
     );
     await screen.findByText("Worker reply");
     await waitFor(() => {

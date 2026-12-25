@@ -109,12 +109,6 @@ function isReduced(reduceMotion: boolean | null): boolean {
   return reduceMotion === true;
 }
 
-export interface HeroEntranceMotionProps {
-  initial: { opacity: number; y: number };
-  animate: { opacity: number; y: number };
-  transition: Transition;
-}
-
 export interface FadeRiseInViewMotionProps {
   initial: { opacity: number; y: number };
   whileInView: { opacity: number; y: number };
@@ -127,27 +121,6 @@ export interface ScaleFadeInViewMotionProps {
   whileInView: { opacity: number; scale: number };
   viewport: { once: boolean };
   transition: Transition;
-}
-
-/** Mount: fade + small rise. When reduced motion, no tween. */
-export function propsHeroEntrance(
-  reduceMotion: boolean | null,
-  delay = 0,
-  y = 8,
-): HeroEntranceMotionProps {
-  if (isReduced(reduceMotion)) {
-    return {
-      initial: { opacity: 1, y: 0 },
-      animate: { opacity: 1, y: 0 },
-      transition: { duration: 0 },
-    };
-  }
-
-  return {
-    initial: { opacity: 0, y },
-    animate: { opacity: 1, y: 0 },
-    transition: { ...transitionStandard, delay },
-  };
 }
 
 /** In-view: fade + rise. */

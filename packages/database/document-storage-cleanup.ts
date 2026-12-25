@@ -21,7 +21,7 @@ const STAFF_IDLE_STORAGE_KEYS = [
   "asym-staff-end-acknowledged",
 ] as const;
 
-export interface ClearScopedBrowserStorageOptions {
+interface ClearScopedBrowserStorageOptions {
   reloadClaims?: "all" | "crossing";
   owner?: string | null;
   liveOwner?: string | null;

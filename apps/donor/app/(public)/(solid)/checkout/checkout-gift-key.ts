@@ -13,6 +13,7 @@ export type GiftKeyInputs = {
   mode: "guest" | "signed_in";
   contact: { email: string; firstName?: string; lastName?: string };
   sourceSiteId: string | null;
+  restart?: { groupId: string };
 };
 
 type StoredKey = {
@@ -27,6 +28,7 @@ type StoredKey = {
   target: string | null;
   mode?: "guest" | "signed_in";
   owner?: string;
+  restartOf?: string;
 };
 
 type KeyRead =
@@ -89,6 +91,7 @@ export type StoredPayment = {
   target: { kind: "fund" | "missionary"; id: string } | null;
   mode?: "guest" | "signed_in";
   owner?: string;
+  restartOf?: string;
 };
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -300,6 +303,10 @@ export function rememberedPayment(
     payment.owner = held.owner;
   }
 
+  if (isStoredString(held.restartOf)) {
+    payment.restartOf = held.restartOf;
+  }
+
   return payment;
 }
 
@@ -336,6 +343,7 @@ export async function digestGiftInputs(inputs: GiftKeyInputs): Promise<string> {
       trimmed(inputs.contact.lastName),
     ],
     sourceSiteId: inputs.sourceSiteId,
+    restart: inputs.restart ? [inputs.restart.groupId] : undefined,
   });
 
   const bytes = new TextEncoder().encode(canonical);
@@ -412,6 +420,10 @@ function readKey(shared: StorageLike | null, name: string): KeyRead {
 
   if (isStoredString(value.owner) && value.owner.length > 0) {
     entry.owner = value.owner;
+  }
+
+  if (isStoredString(value.restartOf)) {
+    entry.restartOf = value.restartOf;
   }
 
   return { state: "found", entry };
@@ -891,6 +903,7 @@ export function createGiftBook(
     },
     mode: "guest" | "signed_in",
     owner?: string,
+    restartOf?: string,
   ): GiftClaim {
     const { name } = claimed;
     const tab = given.tab ?? null;
@@ -1052,6 +1065,10 @@ export function createGiftBook(
       entry.owner = owner;
     }
 
+    if (restartOf) {
+      entry.restartOf = restartOf;
+    }
+
     if (!write(shared, name, entry)) {
       return refuse(Boolean(kept), kept || null);
     }
@@ -1171,6 +1188,7 @@ export function createGiftBook(
         given,
         inputs.mode,
         owner,
+        inputs.restart?.groupId,
       );
     } catch (error) {
       claimed.release();
@@ -1641,8 +1659,40 @@ export function createGiftBook(
     }
   }
 
+  async function forgetSettledRestarts(
+    shared: ListedStorage | null,
+    scope: string,
+    groupId: string,
+  ) {
+    const settled = entriesOf(shared).filter(
+      ([, entry]) =>
+        entry.target === scope &&
+        entry.restartOf === groupId &&
+        entry.known &&
+        !unsettled(entry),
+    );
+
+    for (const [, entry] of settled) {
+      await forget(shared, entry.key);
+    }
+  }
+
+  function sentRestart(shared: ListedStorage | null, groupId: string) {
+    const listed = listKeys(shared);
+
+    return (
+      listed === null ||
+      listed.unreadable ||
+      listed.entries.some(
+        ([, entry]) => entry.restartOf === groupId && !neverSent(entry),
+      )
+    );
+  }
+
   return {
     claim,
+    forgetSettledRestarts,
+    sentRestart,
     keyFor,
     holds,
     markHandedOut,

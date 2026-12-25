@@ -28,44 +28,19 @@ const HOOK_CASES = [
       "out.push(total, activities, requirements, contacts);",
     ],
   },
-  {
-    hook: "useCareActivity",
-    call: 'useCareActivity("p-1")',
-    data: "MemberCareActivity[]",
-    extras: [],
-  },
-  {
-    hook: "useCareProfile",
-    call: 'useCareProfile("p-1")',
-    data: "MemberCarePersonnel | null",
-    extras: [],
-  },
-  {
-    hook: "useCarePrivateNotes",
-    call: 'useCarePrivateNotes("p-1")',
-    data: "MemberCarePrivateNote[]",
-    extras: [],
-  },
 ] as const;
 
 const IMPORTS = `import {
-  useCareActivity,
   useCarePersonnel,
-  useCarePrivateNotes,
-  useCareProfile,
   type MemberCareActivity,
   type MemberCareLastContacts,
   type MemberCarePersonnel,
-  type MemberCarePrivateNote,
   type MemberCareRequirement,
 } from "./member-care";
 `;
 
 const CONTROL_IMPORTS = `import {
-  useCareActivity,
   useCarePersonnel,
-  useCarePrivateNotes,
-  useCareProfile,
 } from "./member-care";
 `;
 

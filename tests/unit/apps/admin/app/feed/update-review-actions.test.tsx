@@ -338,6 +338,36 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
     );
   });
 
+  it("reserves Published for the approved, unrestricted update across Queue and All posts", async () => {
+    stubServer();
+    mount();
+    await screen.findByText("Waiting update");
+    expect(screen.queryByText("Published")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+    await screen.findByText("Held update");
+    const published = screen.getByText("Published").closest("li");
+    assert.instanceOf(published, HTMLElement);
+    expect(within(published).getByText("Live update")).toBeTruthy();
+    expect(within(published).getByText("Approved")).toBeTruthy();
+  });
+
+  it.each([
+    ["rejected", "Not approved"],
+    ["withdrawn", "Withdrawn"],
+  ])(
+    "shows a %s decision without Published in All posts",
+    async (state, label) => {
+      const { queue } = stubServer();
+      queue.live.review_state = state;
+      mount();
+      await screen.findByText("Waiting update");
+      fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+      await screen.findByText(label);
+      expect(screen.queryByText("Published")).toBeNull();
+    },
+  );
+
   it("marks a withheld update in All posts and says who still sees it (fix round C5)", async () => {
     stubServer();
     mount();

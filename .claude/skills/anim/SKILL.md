@@ -74,7 +74,6 @@ Pre-built `Transition` objects: `transitionStandard`, `transitionSlow`, `transit
 
 Reduced-motion-aware helpers:
 
-- `propsHeroEntrance(reduceMotion, delay?, y?)` — fade + small rise.
 - `propsFadeRiseInView(reduceMotion, options?)` — fade + rise on scroll-in.
 - `propsScaleFadeInView(reduceMotion, options?)` — fade + scale from `SCALE_ENTRANCE`.
 

@@ -5,19 +5,14 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import {
-  useCareActivity,
   useCarePersonnel,
-  useCarePrivateNotes,
-  useCareProfile,
   useMemberCareDashboardQuery,
   useMemberCareDetailQuery,
 } from "../../../../packages/database/hooks/member-care";
 import type {
   MemberCareActivity,
   MemberCareDashboardResponse,
-  MemberCareDetailResponse,
   MemberCarePersonnel,
-  MemberCarePrivateNote,
 } from "../../../../packages/database/hooks/member-care";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
@@ -25,9 +20,7 @@ import { getAdminSurfaceQueryKey } from "../../../../packages/database/query-key
 
 const PERSON_ID = "p-1";
 const DASHBOARD_URL = "/api/admin/member-care/dashboard";
-const DETAIL_URL = `/api/admin/member-care/directory/${PERSON_ID}`;
 const DASHBOARD_KEY = getAdminSurfaceQueryKey("memberCareDashboard");
-const DETAIL_KEY = [...getAdminSurfaceQueryKey("memberCareDetail"), PERSON_ID];
 
 function person(id: string, name: string): MemberCarePersonnel {
   return {
@@ -65,32 +58,11 @@ function activity(id: string, personnelId: string): MemberCareActivity {
   };
 }
 
-function note(id: string): MemberCarePrivateNote {
-  return {
-    id,
-    personnelId: PERSON_ID,
-    content: "Prayer for the family",
-    date: "2026-12-01",
-    authorId: "staff-1",
-    authorName: "Jo Staff",
-  };
-}
-
 const DASHBOARD: MemberCareDashboardResponse = {
   lastContacts: {},
   personnelTotal: 2,
   personnel: [person(PERSON_ID, "Ana Diaz"), person("p-2", "Ben Ode")],
   activities: [activity("a-1", PERSON_ID), activity("a-2", "p-2")],
-  goals: [],
-  requirements: [],
-};
-
-const DETAIL: MemberCareDetailResponse = {
-  openGoalCount: 0,
-  next: {},
-  personnel: person(PERSON_ID, "Ana Diaz"),
-  activities: [activity("a-1", PERSON_ID)],
-  privateNotes: [note("n-1")],
   goals: [],
   requirements: [],
 };
@@ -122,8 +94,7 @@ const QUERY_FIELDS_BESIDE_DATA = [
 ] as const;
 
 type QueryFields = Pick<
-  | ReturnType<typeof useMemberCareDashboardQuery>
-  | ReturnType<typeof useMemberCareDetailQuery>,
+  ReturnType<typeof useMemberCareDashboardQuery>,
   (typeof QUERY_FIELDS_BESIDE_DATA)[number]
 >;
 
@@ -152,36 +123,6 @@ const CASES: Case[] = [
     },
     useView: () => useCarePersonnel(),
     useRaw: () => useMemberCareDashboardQuery(),
-  },
-  {
-    name: "useCareActivity",
-    url: DASHBOARD_URL,
-    key: DASHBOARD_KEY,
-    seed: DASHBOARD,
-    changed: {
-      ...DASHBOARD,
-      activities: [...DASHBOARD.activities, activity("a-3", PERSON_ID)],
-    },
-    useView: () => useCareActivity(PERSON_ID),
-    useRaw: () => useMemberCareDashboardQuery(),
-  },
-  {
-    name: "useCareProfile",
-    url: DETAIL_URL,
-    key: DETAIL_KEY,
-    seed: DETAIL,
-    changed: { ...DETAIL, personnel: person(PERSON_ID, "Ana Diaz-Ode") },
-    useView: () => useCareProfile(PERSON_ID),
-    useRaw: () => useMemberCareDetailQuery(PERSON_ID),
-  },
-  {
-    name: "useCarePrivateNotes",
-    url: DETAIL_URL,
-    key: DETAIL_KEY,
-    seed: DETAIL,
-    changed: { ...DETAIL, privateNotes: [...DETAIL.privateNotes, note("n-2")] },
-    useView: () => useCarePrivateNotes(PERSON_ID),
-    useRaw: () => useMemberCareDetailQuery(PERSON_ID),
   },
 ];
 
@@ -327,17 +268,13 @@ describe.each(CASES)("$name", (hook) => {
 
     const rawKeys = Object.keys(result.current.raw);
     expect(rawKeys).toContain("isInitialLoading");
-    expect(Object.keys(result.current.view)).toEqual(
-      hook.name === "useCarePersonnel"
-        ? [
-            ...rawKeys,
-            "personnelTotal",
-            "activities",
-            "requirements",
-            "lastContacts",
-          ]
-        : rawKeys,
-    );
+    expect(Object.keys(result.current.view)).toEqual([
+      ...rawKeys,
+      "personnelTotal",
+      "activities",
+      "requirements",
+      "lastContacts",
+    ]);
   });
 
   it("forwards the fields of a result cached before it mounted", async () => {
@@ -439,48 +376,12 @@ describe.each(CASES)("$name", (hook) => {
   });
 });
 
-test("keeps useCareActivity's filtered list the same array across renders while the activities are unchanged", async () => {
-  getQueryClient().setQueryData(DASHBOARD_KEY, DASHBOARD);
-
-  const { result, rerender } = renderHook<
-    ReturnType<typeof useCareActivity>["data"],
-    { id?: string }
-  >(({ id }) => useCareActivity(id).data, {
-    wrapper: Wrapper,
-    initialProps: { id: PERSON_ID },
-  });
-
-  const first = result.current;
-  expect(first.map((entry) => entry.id)).toEqual(["a-1"]);
-
-  rerender({ id: PERSON_ID });
-  expect(result.current).toBe(first);
-
-  rerender({ id: undefined });
-  expect(result.current).toBe(DASHBOARD.activities);
-  expect(result.current.map((entry) => entry.id)).toEqual(["a-1", "a-2"]);
-});
-
 test.each([
   {
     name: "useCarePersonnel",
     useBoth: () => ({
       view: useCarePersonnel({ enabled: false }),
       raw: useMemberCareDashboardQuery({ enabled: false }),
-    }),
-  },
-  {
-    name: "useCareProfile",
-    useBoth: () => ({
-      view: useCareProfile(""),
-      raw: useMemberCareDetailQuery(""),
-    }),
-  },
-  {
-    name: "useCarePrivateNotes",
-    useBoth: () => ({
-      view: useCarePrivateNotes(""),
-      raw: useMemberCareDetailQuery(""),
     }),
   },
 ])(
@@ -498,3 +399,19 @@ test.each([
     expect(fetchMock).not.toHaveBeenCalled();
   },
 );
+
+test("sends no detail request without a person id", () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+
+  const { result } = renderHook(() => useMemberCareDetailQuery(""), {
+    wrapper: Wrapper,
+  });
+
+  expect(result.current).toMatchObject({
+    isPending: true,
+    isLoading: false,
+    isEnabled: false,
+  });
+  expect(fetchMock).not.toHaveBeenCalled();
+});
