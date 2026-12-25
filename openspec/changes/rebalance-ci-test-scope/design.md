@@ -608,6 +608,44 @@ setup, seed and Vitest import overhead average about 3.4 minutes per shard):
   saves little or nothing on wall time while the mail jobs take 19 to 20
   minutes.
 
+### 13. Web Studio's browser tests before the queue (AL-3618)
+
+From 11 to 25 December 2026, 36 of about 43 red CI Integration runs on
+`develop` came from two pull requests, #3371 and #3731. Each broke one of the
+two Web Studio steps of `test-e2e`, which ran for the first time after the
+merge, and `develop` stayed red until a repair landed.
+
+- **The pull request runs the two steps, the queue does not.** They take 16 to
+  20 minutes on `develop`, and the tenant step has no retries. In the queue
+  every group would wait for them and a flake would restart the groups behind.
+  On the pull request only its author waits.
+- **A list of files decides.** `scripts/verify/cms-browser-scope.mjs` came from
+  the imports of the specs and of Web Studio and from the files of the two pull
+  requests. 32 of the 200 merges up to 25 December change a file on it, 16%.
+  The four folders and the specs alone select 26, which includes both pull
+  requests; the rest are helpers, seeds and what starts the servers.
+- **What the list leaves out.** The proxy, tenant and session code would add 6
+  of the 200, `next.config.ts` 2, `bun.lock` 3 and `ci-integration.yml` 25. A
+  break through one of them is still found on `develop`.
+- **The steps are copies.** GitHub offers no way to share steps between two
+  jobs except an action, and the rule for required checks reads only one local
+  action, the database setup, which the job uses. A test compares every copied
+  step, the services and the environment with `test-e2e`, so an edit to one
+  alone fails.
+- **The order stays.** The tenant step counts on the CMS step to have compiled
+  Web Studio's views. The job starts no other browser step first, so the CMS
+  step meets cold servers; it has the retries that allow for that, and needed
+  none in the job's first run.
+- **`queue-proof` asks again.** On 23 December run 51410820523 failed although
+  all four queue runs were green: GitHub answered with an empty list 13 seconds
+  after the last one finished, and the three full workflows ran for nothing. A
+  missing result is now asked for up to five times over a minute. A failed read
+  counts as a missing result, because one API error on a green commit would
+  start the same three workflows. Five failed reads end as unproven.
+- **`windows-toolchain.yml` follows its imports.** Its paths left out
+  `scripts/lib/**` and twelve other files that the hooks, the checks and the
+  configurations load. A test now walks those imports.
+
 ## Risks and trade-offs
 
 - Billed minutes for `test-unit` rise by about 3 to 5 per run (§2), because
