@@ -54,6 +54,7 @@ type RecoveryCommands = Pick<
   | "record_workflow_dispatch_outcome"
   | "mark_tenant_email_settings_inbound_proven"
   | "mail_inbound_store"
+  | "inbound_email_record_attachments"
 >;
 
 type CommandHandlers = {
@@ -192,6 +193,10 @@ function createScanClientMock(options: ScanClientOptions) {
           { message: "tenant status unavailable" },
           { status: 400 },
         );
+      }
+
+      if (searchParams.get("attachment_retrieval_status") === "eq.retrying") {
+        return Response.json([]);
       }
 
       if (table === "email_inbound_messages" && options.inboxReadFails) {
@@ -333,6 +338,12 @@ function createScanClientMock(options: ScanClientOptions) {
         data: { released: true, tenant_id: args.p_tenant_id },
         error: null,
       };
+    },
+    inbound_email_record_attachments: () => {
+      const error = new Error("Unexpected attachment result command");
+      transportFailures.push(error);
+
+      throw error;
     },
     mail_inbound_store: () => {
       const error = new Error("Unexpected mail storage command");

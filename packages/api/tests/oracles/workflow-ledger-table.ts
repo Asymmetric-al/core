@@ -73,7 +73,7 @@ type AuxQuery<Row, Single> = Promise<Result<Row[]>> & {
 };
 
 function auxQuery<Row, Single>(
-  many: (count: number) => Result<Row[]>,
+  many: (count: number, filters: Map<string, unknown>) => Result<Row[]>,
   one: (filters: Map<string, unknown>) => Result<Single>,
 ) {
   const eqFilters = new Map<string, unknown>();
@@ -81,7 +81,7 @@ function auxQuery<Row, Single>(
   let count = Infinity;
 
   const resolveMany = async (): Promise<Result<Row[]>> =>
-    updating ? { data: [], error: null } : many(count);
+    updating ? { data: [], error: null } : many(count, eqFilters);
 
   const resolveOne = async () => one(eqFilters);
   let singleCalled = false;
@@ -133,6 +133,7 @@ type Commands = Pick<
   | "record_workflow_dispatch_outcome"
   | "mark_tenant_email_settings_inbound_proven"
   | "mail_inbound_store"
+  | "inbound_email_record_attachments"
 >;
 
 type CommandHandlers = {
@@ -208,6 +209,8 @@ export class WorkflowLedgerTable {
     args: Commands["mail_inbound_store"]["Args"],
   ) => PromiseLike<PostgrestSingleResponse<Json>>;
   readonly inbox: InboxMessage[] = [];
+  readonly endedRetries: Fields[] = [];
+  retryEndFails = false;
   readonly deferredInboxes: DeferredInbox[] = [];
   readonly inboxOutcomes: { settingsId: string; outcome: string }[] = [];
   inboxFault: InboxFault | null = null;
@@ -753,6 +756,15 @@ export class WorkflowLedgerTable {
       error: null,
     };
   }
+  private endRetry(args: Fields): Result<Json> {
+    if (this.retryEndFails) {
+      return { data: null, error: { message: "scripted retry failure" } };
+    }
+
+    this.endedRetries.push(args);
+
+    return { data: { status: "failed", updated: true }, error: null };
+  }
   private inboxFailure(fault: InboxFault): Result | null {
     return this.inboxFault === fault
       ? { data: null, error: { message: "scripted inbox failure" } }
@@ -760,18 +772,26 @@ export class WorkflowLedgerTable {
   }
   private inboxTable() {
     return auxQuery(
-      (count) =>
-        this.inboxFailure("messages") ?? {
-          data: this.inbox
-            .filter((message) => message.initial_dispatch_request_id === null)
-            .slice(0, count)
-            .map(({ id, tenant_id, resend_email_id }) => ({
-              id,
-              tenant_id,
-              resend_email_id,
-            })),
-          error: null,
-        },
+      (count, eqFilters) => {
+        if (eqFilters.get("attachment_retrieval_status") === "retrying") {
+          return { data: [], error: null };
+        }
+
+        return (
+          this.inboxFailure("messages") ?? {
+            data: this.inbox
+              .filter((message) => message.initial_dispatch_request_id === null)
+              .slice(0, count)
+              .map(({ id, tenant_id, resend_email_id }) => ({
+                id,
+                tenant_id,
+                resend_email_id,
+                attachment_retrieval_attempts: 0,
+              })),
+            error: null,
+          }
+        );
+      },
       (eqFilters) => {
         const message = this.inbox.find(
           (item) =>
@@ -856,6 +876,7 @@ export class WorkflowLedgerTable {
         this.claim("acquire_workflow_work_claim", args),
       release_workflow_work_claim: (args) =>
         this.claim("release_workflow_work_claim", args),
+      inbound_email_record_attachments: (args) => this.endRetry(args),
       mail_inbound_store: (args) => {
         if (!this.storeInbound || args.p_message === undefined) {
           throw new UnsupportedLedgerQueryError(

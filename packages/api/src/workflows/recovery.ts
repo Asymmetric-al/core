@@ -11,6 +11,10 @@ import {
 } from "../email/inbound-recovery";
 import type { DeferredRecoveryFailure } from "../email/inbound-recovery";
 
+import {
+  endUndeliveredAttachmentRetry,
+  findDeadLetteredAttachmentRetries,
+} from "./attachment-retry-recovery";
 import { dispatchWorkflowEvent } from "./dispatch";
 import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
@@ -59,9 +63,13 @@ type RecoveryFailure =
         | "resume-inbound"
         | "scan-inbox"
         | "scan-ledger"
+        | "scan-attachment-retries"
         | "dead-letter";
     }
-  | { operation: "dispatch-request"; requestId: string };
+  | {
+      operation: "dispatch-request" | "end-attachment-retry";
+      requestId: string;
+    };
 
 const LISTED_FAILURES = 10;
 
@@ -265,12 +273,6 @@ export async function runDispatchRecoveryScan(
 
   summary.scanned += rows.length;
 
-  // Exhausted rows dead-letter together in one UPDATE; only rows still
-  // inside the attempt budget go through the per-row claim + redispatch.
-  const exhaustedIds = rows
-    .filter((row) => row.dispatch_attempts >= maxAttempts)
-    .map((row) => row.id);
-
   for (const row of rows) {
     if (row.dispatch_attempts >= maxAttempts) {
       continue;
@@ -309,6 +311,38 @@ export async function runDispatchRecoveryScan(
       });
     }
   }
+
+  const deadLettered = await findDeadLetteredAttachmentRetries(
+    deps.client,
+  ).catch(() => {
+    summary.failed++;
+    failures.push({ operation: "scan-attachment-retries" });
+    console.error("[workflows] attachment_retry_scan_failed");
+
+    return [];
+  });
+
+  // Exhausted rows dead-letter together in one UPDATE; only rows still
+  // inside the attempt budget go through the per-row claim + redispatch.
+  const exhausted = rows.filter((row) => row.dispatch_attempts >= maxAttempts);
+  const unended = new Set<string>();
+
+  for (const row of [...deadLettered, ...exhausted]) {
+    try {
+      await endUndeliveredAttachmentRetry(deps.client, row);
+    } catch {
+      summary.failed++;
+      unended.add(row.id);
+      failures.push({ operation: "end-attachment-retry", requestId: row.id });
+      console.error("[workflows] attachment_retry_end_failed", {
+        requestId: row.id,
+      });
+    }
+  }
+
+  const exhaustedIds = exhausted
+    .filter((row) => !unended.has(row.id))
+    .map((row) => row.id);
 
   if (exhaustedIds.length > 0) {
     try {

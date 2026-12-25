@@ -276,3 +276,71 @@ export function recoveryDeps(
     inboundRecovery: inboundRecovery(dispatcher),
   };
 }
+
+const summaryTables = new Set([
+  "workflow_notification_policies",
+  "email_inbound_messages",
+  "support_inbound_routing_reviews",
+  "support_audit_log",
+]);
+
+function summaryTransport(
+  session: ReturnType<typeof serviceClient>,
+): typeof fetch {
+  return async (input, init) => {
+    const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (origin !== FAKE_SUPABASE_URL) {
+      throw new Error("Unexpected summary origin");
+    }
+
+    if (pathname === "/rest/v1/rpc/admin_workflow_run_summaries") {
+      const { data, error } = await session.rpc(
+        "admin_workflow_run_summaries",
+        {},
+      );
+
+      return Response.json(error ?? data, { status: error ? 400 : 200 });
+    }
+
+    const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
+
+    if (init?.method !== "GET" || !table || !summaryTables.has(table)) {
+      throw new Error(`Unexpected summary request ${pathname}`);
+    }
+
+    let query = session.from(table).select(searchParams.get("select") ?? "*");
+
+    for (const [column, filter] of searchParams) {
+      if (column === "select") {
+        continue;
+      }
+
+      const [op, value = ""] = filter.split(/\.(.*)/s);
+
+      if (op === "eq") {
+        query = query.eq(column, value);
+      } else if (op === "gte") {
+        query = query.gte(column, value);
+      } else if (op === "in") {
+        query = query.in(column, value.slice(1, -1).split(","));
+      } else if (filter === "is.null") {
+        query = query.is(column, null);
+      } else {
+        throw new Error(`Unexpected summary filter ${column}=${filter}`);
+      }
+    }
+
+    const single =
+      new Headers(init.headers).get("accept") ===
+      "application/vnd.pgrst.object+json";
+
+    const { data, error } = single ? await query.maybeSingle() : await query;
+
+    return Response.json(error ?? data, { status: error ? 400 : 200 });
+  };
+}
+
+export function summaryClient(session: ReturnType<typeof serviceClient>) {
+  return createFakeSupabaseClient(summaryTransport(session));
+}

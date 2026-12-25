@@ -1,4 +1,5 @@
 import type { getAdminClient } from "@asym/database/supabase/admin";
+import { z } from "zod";
 
 import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 
@@ -36,11 +37,21 @@ export interface WorkflowRunSummary {
 
 type OutcomeBySubjectId = Map<string, WorkflowSummaryState>;
 
+const UNFINISHED_STATES = new Set<WorkflowSummaryState>([
+  "processing",
+  "dispatching",
+  "retrying",
+]);
+
+const MESSAGE_STATES = new Set<WorkflowSummaryState>([
+  "completed",
+  "action_required",
+]);
+
 export function canProjectInboundRouting(summary: WorkflowRunSummary) {
   return (
-    (summary.state === "processing" ||
-      summary.state === "dispatching" ||
-      summary.state === "retrying") &&
+    (UNFINISHED_STATES.has(summary.state) ||
+      MESSAGE_STATES.has(summary.state)) &&
     summary.workflowName === EMAIL_INBOUND_PROCESS_EVENT &&
     summary.subjectType === "email_inbound_message"
   );
@@ -50,40 +61,58 @@ export function projectInboundRoutingFailure(
   summary: WorkflowRunSummary,
   inbound: Awaited<ReturnType<typeof loadInboundEmailOutcomes>>,
 ): WorkflowRunSummary {
+  if (!canProjectInboundRouting(summary)) {
+    return summary;
+  }
+
+  const failed = {
+    ...summary,
+    state: "failed" as const,
+    lastErrorCode: "inbound_routing_failed",
+  };
+
   if (
-    canProjectInboundRouting(summary) &&
     inbound.failedDispatches.get(summary.subjectId) ===
-      summary.dispatchRequestId
+    summary.dispatchRequestId
   ) {
+    if (!UNFINISHED_STATES.has(summary.state)) {
+      return summary;
+    }
+
     const state = inbound.outcomes.get(summary.subjectId);
 
     if (state === "completed" || state === "action_required") {
       return { ...summary, state };
     }
 
-    return {
-      ...summary,
-      state: "failed",
-      lastErrorCode: "inbound_routing_failed",
-    };
+    return failed;
   }
 
-  return summary;
+  return inbound.failedRuns.get(summary.dispatchRequestId) === summary.subjectId
+    ? failed
+    : summary;
 }
+
+const routingFailureAuditSchema = z.object({
+  inboundEmailId: z.string(),
+  dispatchRequestId: z.string(),
+});
 
 export async function loadInboundEmailOutcomes(
   client: SummariesClient,
   tenantId: string,
   subjectIds: string[],
+  failures?: { since: string; dispatchIds: string[] },
 ) {
   const outcomes: OutcomeBySubjectId = new Map();
   const failedDispatches = new Map<string, string | null>();
+  const failedRuns = new Map<string, string>();
 
   if (subjectIds.length === 0) {
-    return { outcomes, failedDispatches };
+    return { outcomes, failedDispatches, failedRuns };
   }
 
-  const [emailResult, reviewResult] = await Promise.all([
+  const [emailResult, reviewResult, auditResult] = await Promise.all([
     client
       .from("email_inbound_messages")
       .select(
@@ -97,6 +126,16 @@ export async function loadInboundEmailOutcomes(
       .eq("tenant_id", tenantId)
       .eq("status", "pending")
       .in("inbound_email_id", subjectIds),
+    failures === undefined
+      ? { data: [], error: null }
+      : client
+          .from("support_audit_log")
+          .select("metadata")
+          .eq("tenant_id", tenantId)
+          .is("conversation_id", null)
+          .eq("verb", "inbound_routing_failed")
+          .gte("created_at", failures.since)
+          .in("metadata->>dispatchRequestId", failures.dispatchIds),
   ]);
 
   if (emailResult.error) {
@@ -107,6 +146,20 @@ export async function loadInboundEmailOutcomes(
     throw new Error(
       "workflow_summaries_failed: support_inbound_routing_reviews",
     );
+  }
+
+  if (auditResult.error) {
+    throw new Error("workflow_summaries_failed: support_audit_log");
+  }
+
+  const subjects = new Set(subjectIds);
+
+  for (const row of auditResult.data ?? []) {
+    const audit = routingFailureAuditSchema.safeParse(row.metadata);
+
+    if (audit.success && subjects.has(audit.data.inboundEmailId)) {
+      failedRuns.set(audit.data.dispatchRequestId, audit.data.inboundEmailId);
+    }
   }
 
   const reviewHeld = new Set(
@@ -129,5 +182,5 @@ export async function loadInboundEmailOutcomes(
     }
   }
 
-  return { outcomes, failedDispatches };
+  return { outcomes, failedDispatches, failedRuns };
 }

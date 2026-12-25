@@ -376,6 +376,95 @@ describe("ledger-backed dispatch recovery", () => {
     },
   );
 
+  describe("attachment retries that will not be delivered", () => {
+    const emailId = "99999999-9999-4999-8999-999999999999";
+
+    const inbound = (overrides: Parameters<typeof recoverableRow>[0]) =>
+      recoverableRow({
+        product_area: "email",
+        workflow_name: "email/inbound-email.process.requested",
+        subject_type: "email_inbound_message",
+        subject_id: emailId,
+        dispatch_attempts: 10,
+        ...overrides,
+      });
+
+    function exhaustedBatch() {
+      const table = new WorkflowLedgerTable();
+      table.now = "2026-06-12T00:00:00.000Z";
+
+      const retry = inbound({
+        idempotency_key: `inbound-email-retry/${emailId}/attachments/attempt-4`,
+        context: { retryKind: "attachments" },
+      });
+
+      const others = [
+        recoverableRow({ id: TENANT_A, dispatch_attempts: 10 }),
+        inbound({
+          id: TENANT_B,
+          idempotency_key: `inbound-email-retry/${emailId}/body/attempt-4`,
+          context: { retryKind: "body" },
+        }),
+        inbound({
+          id: emailId,
+          idempotency_key: `inbound-email-resume/${emailId}/1`,
+        }),
+      ];
+
+      table.rows.push(retry, ...others);
+
+      return { table, retry, others, options: { now: new Date(table.now) } };
+    }
+
+    it("ends only the attachment retry on its email, before any dispatch is dead", async () => {
+      const { table, retry, others, options } = exhaustedBatch();
+      const endedFirst: number[] = [];
+      table.beforeDeadLetter = () => {
+        endedFirst.push(table.endedRetries.length);
+      };
+
+      await expect(
+        runDispatchRecoveryScan({ client: table.client() }, options),
+      ).resolves.toMatchObject({ failed: 0, deadLettered: 4 });
+
+      expect(endedFirst).toEqual([1]);
+      expect(table.endedRetries).toEqual([
+        {
+          p_expected_tenant_id: TENANT_A,
+          p_inbound_email_id: emailId,
+          p_status: "failed",
+          p_attempts: 5,
+          p_count: null,
+          p_error: "inbound_attachments_retry_failed",
+        },
+      ]);
+      expect([retry, ...others].map((row) => row.status)).toEqual(
+        Array.from({ length: 4 }, () => "dead_letter"),
+      );
+    });
+
+    it("keeps the dispatch for the next scan when its email can't be updated, and still ends the others", async () => {
+      const { table, retry, others, options } = exhaustedBatch();
+      table.retryEndFails = true;
+
+      await expect(
+        runDispatchRecoveryScan({ client: table.client() }, options),
+      ).rejects.toMatchObject({
+        failures: [{ operation: "end-attachment-retry", requestId: retry.id }],
+        summary: { failed: 1, deadLettered: 3 },
+      });
+      expect(retry.status).toBe("failed");
+      expect(others.map((row) => row.status)).toEqual(
+        others.map(() => "dead_letter"),
+      );
+
+      table.retryEndFails = false;
+      await runDispatchRecoveryScan({ client: table.client() }, options);
+      expect(retry.status).toBe("dead_letter");
+      expect(table.endedRetries).toHaveLength(1);
+    });
+  });
+
   describe("dead-letter update failures", () => {
     function mixedBatch() {
       const table = new WorkflowLedgerTable();
