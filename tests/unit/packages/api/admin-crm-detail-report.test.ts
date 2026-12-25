@@ -1337,6 +1337,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     });
 
     const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
       crmWritesEnabled: false,
       donorId: "donor-1",
       isTenantAdministrator: false,
