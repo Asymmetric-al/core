@@ -946,7 +946,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   digest and `ghcr.io/asymmetric-al/core-ci-postgrest:v16.4` at the digest of
   `public.ecr.aws/supabase/postgrest:v16.4`.
 - The pull uses the workflow's own token: each service sets `credentials:` to
-  `github.actor` and `github.token`, and each of the five workflows grants
+  `github.actor` and `github.token`, and each of the six workflows grants
   `packages: read`. The runner uses those credentials itself, before the first
   step, and hands them to no step (the `api-contract` job's own login step,
   below, is given the token separately). No repository secret is needed. There is no
@@ -980,7 +980,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   workflow, or an image of `stack.mjs`, names a digest that
   `.github/ci-images.json` does not list, or names the public registry again.
 - _Bump:_ add the new digest to `.github/ci-images.json`, merge, and dispatch
-  the mirror (§ Mirror CI images workflow); then update the eight `image:`
+  the mirror (§ Mirror CI images workflow); then update the fourteen `image:`
   lines and `POSTGRES_IMAGE` (or `POSTGREST_IMAGE`) in `stack.mjs` together.
 - _Local runs:_ `bun run test:api-contract:up` does not pull. Run
   `docker pull` for the two mirrored images first, after `docker login ghcr.io`
