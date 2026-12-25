@@ -7545,16 +7545,7 @@
   {
     "file": "tests/unit/acceptance/issue-2559/commands.acceptance.test.ts",
     "scope": "test",
-    "line": 380,
-    "column": 35,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2559/commands.acceptance.test.ts",
-    "scope": "test",
-    "line": 539,
+    "line": 518,
     "column": 36,
     "kind": "call",
     "name": "caller",
@@ -7599,7 +7590,7 @@
   {
     "file": "tests/unit/acceptance/issue-2559/protected.acceptance.test.ts",
     "scope": "test",
-    "line": 32,
+    "line": 45,
     "column": 50,
     "kind": "call",
     "name": "caller",
@@ -7608,7 +7599,7 @@
   {
     "file": "tests/unit/acceptance/issue-2559/protected.acceptance.test.ts",
     "scope": "test",
-    "line": 76,
+    "line": 80,
     "column": 47,
     "kind": "call",
     "name": "caller",
@@ -7617,7 +7608,16 @@
   {
     "file": "tests/unit/acceptance/issue-2559/protected.acceptance.test.ts",
     "scope": "test",
-    "line": 230,
+    "line": 180,
+    "column": 47,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2559/protected.acceptance.test.ts",
+    "scope": "test",
+    "line": 479,
     "column": 49,
     "kind": "call",
     "name": "caller",
