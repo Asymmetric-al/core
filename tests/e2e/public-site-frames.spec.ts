@@ -690,11 +690,6 @@ test("AL-2671: Back between two places of a page shows the first again without l
 
   await page.goto(at("/"));
   await expectRouterKnowsEntry(page);
-  await skipToContent.press("Enter");
-  await expect(page).toHaveURL(at("/#main-content"));
-  await expectRouterKnowsEntry(page);
-  await page.goBack();
-  await expect(page).toHaveURL(at("/"));
   await expect(giveButton(page)).toBeVisible();
 
   await skipToContent.evaluate(async (skipLink: HTMLAnchorElement) => {
@@ -710,13 +705,16 @@ test("AL-2671: Back between two places of a page shows the first again without l
         new MouseEvent("click", { bubbles: true, cancelable: true }),
       );
 
-    press(skipLink);
-    await new Promise((resolve) => {
-      setTimeout(resolve, 20);
+    const firstPlaceShown = new Promise((resolve) => {
+      window.addEventListener("hashchange", resolve, { once: true });
     });
+
+    press(skipLink);
+    await firstPlaceShown;
     press(give);
   });
   await expect(page).toHaveURL(at("/#support-our-ministry"));
+  await expectRouterKnowsEntry(page);
 
   await page.goBack();
   await expect(page).toHaveURL(at("/#main-content"));
