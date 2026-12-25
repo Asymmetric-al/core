@@ -457,6 +457,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     STAFF,
   ),
   read("staff_organization_funds_awaiting_review", "", STAFF),
+  read("staff_monthly_gifts", "", STAFF),
   read("staff_pledge_givers", "", STAFF),
   read(
     "staff_giving_report_snapshot",
