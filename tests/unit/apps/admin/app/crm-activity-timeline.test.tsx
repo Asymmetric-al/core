@@ -4,6 +4,7 @@
 import { formatCurrency } from "@asym/lib/utils";
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -31,6 +32,7 @@ import type {
   CrmGiftHistoryRow,
   CrmNamedViewsResponse,
   CrmTablePreferencesResponse,
+  CrmTimelineEntry,
 } from "@asym/database/types";
 
 const DONOR_ID = "crm-amount-donor";
@@ -139,6 +141,7 @@ function donorDetail(
         : [],
     giftHistoryTruncated: false,
     timelineActivityTruncated: false,
+    timelineCommunicationTruncated: false,
     timeline: [
       {
         id: `gift:${DONATION_ID}`,
@@ -175,7 +178,35 @@ function donorDetail(
   };
 }
 
+const message = (
+  id: number,
+  change: Partial<CrmTimelineEntry> = {},
+): CrmTimelineEntry => ({
+  id: `communication:${id}`,
+  kind: "communication",
+  occurredAt: "2026-10-01T15:00:00.000Z",
+  title: "Receipt",
+  description: "Email · Delivered",
+  amountCents: null,
+  currencyCode: null,
+  paymentStatus: null,
+  source: "platform",
+  visibility: "standard",
+  ...change,
+});
+
+function detailWith(entries: CrmTimelineEntry[], truncated = false) {
+  const detail = donorDetail(1234);
+  detail.timeline = [...entries, ...detail.timeline];
+  detail.timelineCommunicationTruncated = truncated;
+
+  return detail;
+}
+
 let DetailDrawer: typeof import("../../../../../apps/admin/app/(app)/crm/detail-drawer").DetailDrawer;
+
+let RecordDrawer: typeof import("../../../../../apps/admin/app/(app)/crm/detail-drawer").RecordDrawer;
+
 const queryClients: QueryClient[] = [];
 let unexpectedRequests: string[];
 
@@ -267,7 +298,7 @@ async function renderActivity(detail: CrmDonorDetailResponse) {
 
 describe("CRM Activity timeline money display (#1990)", () => {
   beforeAll(async () => {
-    ({ DetailDrawer } =
+    ({ DetailDrawer, RecordDrawer } =
       await import("../../../../../apps/admin/app/(app)/crm/detail-drawer"));
   }, 120_000);
 
@@ -412,6 +443,148 @@ describe("CRM Activity timeline money display (#1990)", () => {
 
     await within(whole).findByText("Matching native gift timeline entry");
     expect(within(whole).queryByText(note)).toBeNull();
+  });
+
+  const EMPTY =
+    "No messages recorded yet. Core lists email from late December 2026 on.";
+
+  const CUT = "Shows the 50 most recent messages; older ones aren't listed.";
+
+  async function timelineOf(detail: CrmDonorDetailResponse) {
+    const timeline = within(
+      (await renderActivity(detail)).getByRole("region", { name: "Timeline" }),
+    );
+
+    const filter = within(
+      await timeline.findByRole("group", { name: "Filter timeline" }),
+    );
+
+    return {
+      timeline,
+      all: filter.getByRole("button", { name: "All" }),
+      communication: filter.getByRole("button", { name: "Communication" }),
+      titles: () =>
+        timeline
+          .getAllByRole("listitem")
+          .map((item) => item.querySelector("p")?.textContent),
+    };
+  }
+
+  it("lists messages among gifts and notes, and alone under Communication (AL-561)", async () => {
+    const { timeline, all, communication, titles } = await timelineOf(
+      detailWith([
+        message(0, { title: "Updated receipt" }),
+        message(1, { kind: "activity", id: "activity:1", title: "Called" }),
+        message(2, {
+          title: "Account email",
+          description: "Email · Bounced",
+        }),
+      ]),
+    );
+
+    expect(titles()).toEqual([
+      "Updated receipt",
+      "Called",
+      "Account email",
+      "Gift received",
+    ]);
+    expect(all.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(communication);
+
+    expect(titles()).toEqual(["Updated receipt", "Account email"]);
+    expect(timeline.getByText("Email · Bounced")).toBeTruthy();
+    expect(communication.getAttribute("aria-pressed")).toBe("true");
+    expect(all.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(communication);
+    expect(communication.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(all);
+    expect(titles()).toHaveLength(4);
+  });
+
+  it("moves through the filter by keyboard (AL-561)", async () => {
+    const { all, communication, titles } = await timelineOf(
+      detailWith([message(0)]),
+    );
+
+    expect(all.tabIndex).toBe(0);
+    expect(communication.tabIndex).toBe(-1);
+
+    all.focus();
+    fireEvent.keyDown(all, { key: "ArrowRight" });
+    await waitFor(() => expect(document.activeElement).toBe(communication));
+    fireEvent.click(communication, { detail: 0 });
+    expect(titles()).toEqual(["Receipt"]);
+  });
+
+  it("says since when messages are recorded when there are none (AL-561)", async () => {
+    const { timeline, communication } = await timelineOf(donorDetail(1234));
+
+    expect(timeline.queryByText(EMPTY)).toBeNull();
+    fireEvent.click(communication);
+    expect(timeline.getByText(EMPTY)).toBeTruthy();
+    expect(timeline.queryByRole("list")).toBeNull();
+  });
+
+  it("says under both filters when only the newest messages are listed (AL-561)", async () => {
+    const cut = detailWith(
+      Array.from({ length: 50 }, (_, index) => message(index)),
+      true,
+    );
+
+    cut.timelineActivityTruncated = true;
+    const { timeline, communication, titles } = await timelineOf(cut);
+
+    expect(titles()).toHaveLength(51);
+    expect(timeline.getByText(CUT)).toBeTruthy();
+    expect(timeline.getByText(/most recent activities/)).toBeTruthy();
+
+    fireEvent.click(communication);
+    expect(titles()).toHaveLength(50);
+    expect(timeline.getByText(CUT)).toBeTruthy();
+    expect(timeline.queryByText(/most recent activities/)).toBeNull();
+
+    cleanup();
+
+    const whole = await timelineOf(detailWith([message(0)]));
+    expect(whole.timeline.queryByText(CUT)).toBeNull();
+  });
+
+  it("offers no filter while the messages are unread, and Retry when they can't be read (AL-561)", async () => {
+    const drawer = (query: { isError: boolean; error: Error | null }) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <RecordDrawer
+          contact={{
+            ...contact,
+            activities: [
+              {
+                id: "cached",
+                type: "note",
+                title: "Cached note",
+                date: GIFT_DATE,
+              },
+            ],
+          }}
+          createNoteMutation={{ isPending: false, mutateAsync: vi.fn() }}
+          detailQuery={{ data: undefined, refetch, ...query }}
+          onClose={() => {}}
+          onOpenGift={() => {}}
+        />
+      </QueryClientProvider>
+    );
+
+    const refetch = vi.fn(async () => ({ isError: false }));
+    const view = render(drawer({ isError: false, error: null }));
+    await screen.findByText("Cached note");
+    expect(screen.queryByRole("group", { name: "Filter timeline" })).toBeNull();
+    expect(screen.queryByText(EMPTY)).toBeNull();
+
+    view.rerender(drawer({ isError: true, error: new Error("boom") }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("group", { name: "Filter timeline" })).toBeNull();
   });
 
   it("continues treating formatCurrency inputs as dollars", () => {

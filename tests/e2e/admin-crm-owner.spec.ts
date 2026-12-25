@@ -65,6 +65,7 @@ const cleared = {
   giftHistory: [],
   giftHistoryTruncated: false,
   timelineActivityTruncated: false,
+  timelineCommunicationTruncated: false,
   timeline: [],
   duplicateWarnings: [],
   support: {
@@ -519,3 +520,68 @@ for (const first of ["grid", "detail"] as const) {
     });
   }
 }
+
+test("CRM filters the timeline to messages by keyboard and on a phone (AL-561)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.route("**/api/admin/crm/records?*", (route) =>
+    route.fulfill({ json: list(row) }),
+  );
+
+  const entry = {
+    occurredAt: later,
+    description: null,
+    amountCents: null,
+    currencyCode: null,
+    paymentStatus: null,
+    source: "platform",
+    visibility: "standard",
+  } as const;
+
+  await page.route(`**/api/admin/crm/records/${row.id}`, (route) =>
+    route.fulfill({
+      json: {
+        ...cleared,
+        timeline: [
+          {
+            ...entry,
+            id: "communication:0",
+            kind: "communication",
+            title: "Receipt",
+            description:
+              "Email · Stopped by Core: The address is on the do-not-send list",
+          },
+          { ...entry, id: "activity:1", kind: "activity", title: "Called" },
+        ],
+      } satisfies CrmDonorDetailResponse,
+    }),
+  );
+
+  const url = new URL(crm);
+  url.searchParams.set("donor", row.id);
+  await page.goto(url.href, { waitUntil: "domcontentloaded" });
+
+  const timeline = page
+    .getByRole("dialog")
+    .getByRole("region", { name: "Timeline" });
+
+  const all = timeline.getByRole("button", { name: "All", exact: true });
+  const messages = timeline.getByRole("button", { name: "Communication" });
+
+  await expect(timeline.getByRole("listitem")).toHaveCount(2);
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+
+  await all.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(messages).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(messages).toHaveAttribute("aria-pressed", "true");
+  await expect(timeline.getByRole("listitem")).toHaveCount(1);
+  await expect(timeline.getByRole("listitem")).toContainText("Receipt");
+
+  expect(
+    await timeline.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true);
+});
