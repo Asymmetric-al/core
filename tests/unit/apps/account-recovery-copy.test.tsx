@@ -118,6 +118,20 @@ describe("missionary sign-in", () => {
     );
   });
 
+  it("names the Missionary Workspace under the sign-in heading (AL-3338 UI-074)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("Anonymous sign-in must not make a network request");
+      }),
+    );
+
+    const element = await anonymousLoginPage();
+    const props = z.object({ subtitle: z.string() }).parse(element.props);
+
+    expect(props.subtitle).toBe("Access the Missionary Workspace");
+  });
+
   it("shows the account note in place of the register link", () => {
     render(
       <FullLoginCard

@@ -191,7 +191,10 @@ describe.each([
   });
 
   it("names the session that expired after the proxy let the request through, and touches no cookie the next session uses", async () => {
-    h.rpc.mockResolvedValue({ data: { state: "expired" }, error: null });
+    h.rpc.mockResolvedValue({
+      data: { state: "expired", reason: "time_limit" },
+      error: null,
+    });
 
     const response = await handler(
       request(_method, {
@@ -298,7 +301,10 @@ describe.each([
   });
 
   it("leaves the browser's own session alone when a bearer beside it is refused", async () => {
-    h.bearer.mockResolvedValue({ data: { state: "expired" }, error: null });
+    h.bearer.mockResolvedValue({
+      data: { state: "expired", reason: "time_limit" },
+      error: null,
+    });
 
     const response = await handler(
       request(_method, {

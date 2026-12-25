@@ -6,7 +6,6 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
@@ -16,11 +15,13 @@ import { useEffect } from "react";
 
 export default function GlobalError({
   error,
-  reset,
+  retry,
 }: {
-  error: Error & { digest?: string };
-  reset: () => void;
+  error: (Error & { digest?: string }) | null | undefined;
+  retry: () => void;
 }) {
+  const digest = error instanceof Error && error.digest ? error.digest : null;
+
   useEffect(() => {
     Sentry.captureException(error);
     console.error(error);
@@ -29,32 +30,29 @@ export default function GlobalError({
   return (
     <html lang="en">
       <body className="m-0 bg-background font-sans text-foreground">
-        <title>Missionary dashboard error</title>
+        <title>Missionary Workspace error</title>
         <main className="flex min-h-dvh items-center justify-center p-6">
           <div className="w-full max-w-110 text-center">
             <Card>
               <CardHeader>
                 <p className="text-sm font-medium text-muted-foreground">
-                  Missionary Dashboard
+                  Missionary Workspace
                 </p>
                 <CardTitle>
                   <h1 className="text-2xl font-semibold tracking-tight">
-                    Something went wrong
+                    This page couldn’t load
                   </h1>
                 </CardTitle>
-                <CardDescription>
-                  We couldn’t load this page. Try again.
-                </CardDescription>
               </CardHeader>
-              {error.digest ? (
+              {digest ? (
                 <CardContent>
                   <p className="break-all text-xs text-muted-foreground">
-                    Reference: {error.digest}
+                    Reference: {digest}
                   </p>
                 </CardContent>
               ) : null}
               <CardFooter className="justify-center">
-                <Button type="button" onClick={() => reset()}>
+                <Button type="button" onClick={retry}>
                   Try again
                 </Button>
               </CardFooter>

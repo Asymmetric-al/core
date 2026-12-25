@@ -174,7 +174,6 @@ describe("CRM notes workspace", () => {
   beforeEach(() => {
     pending = Promise.withResolvers<Response>();
     vi.stubGlobal("fetch", transport);
-    vi.spyOn(toast, "dismiss");
     seed(notesState());
     vi.stubGlobal(
       "matchMedia",
@@ -447,15 +446,47 @@ describe("CRM notes workspace", () => {
     expect(header.contains(body) || footer.contains(body)).toBe(false);
   });
 
-  it("clears a lingering save toast when a note opens, so it never covers the note", async () => {
-    seed(notesState({ notes: [makeNote(0, { title: "Year-end call plan" })] }));
-    render(<NotesPage />, { wrapper: QueryProvider });
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Year-end call plan/ }),
-    );
-    await screen.findByRole("dialog", { name: "Year-end call plan" });
-    expect(toast.dismiss).toHaveBeenCalledWith();
-  });
+  it.each([
+    {
+      outcome: "saved",
+      answer: () => Response.json({ note: makeNote(50) }),
+      message: "CRM note saved",
+    },
+    {
+      outcome: "refused",
+      answer: () => Response.json({ error: "Not now" }, { status: 422 }),
+      message: "CRM note was not saved",
+    },
+  ])(
+    "clears only the note's own $outcome message when a note opens, so it never covers the note",
+    async ({ answer, message }) => {
+      seed(
+        notesState({ notes: [makeNote(0, { title: "Year-end call plan" })] }),
+      );
+      pending.resolve(response.clone());
+      transport.mockImplementationOnce(async () => answer());
+      toast.warning("Refund gift needs checking", { duration: Infinity });
+      render(<NotesPage />, { wrapper: QueryProvider });
+
+      const shown = () =>
+        toast.getToasts().map((item) => "title" in item && item.title);
+
+      fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+        target: { value: "Gala follow-up" },
+      });
+      fireEvent.change(screen.getByRole("textbox", { name: "Body" }), {
+        target: { value: "Thank the table hosts." },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+      await waitFor(() => expect(shown()).toContain(message));
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /^Year-end call plan/ }),
+      );
+      await screen.findByRole("dialog", { name: "Year-end call plan" });
+      expect(shown()).toEqual(["Refund gift needs checking"]);
+    },
+  );
 
   it("links notes on CRM records back to the record drawer", () => {
     seed(
@@ -682,5 +713,35 @@ describe("CRM notes workspace", () => {
       "/api/admin/crm/notes?limit=50&sort=updatedAt&dir=desc",
       expect.anything(),
     );
+  });
+
+  it("starts at the first note and can load more after a sort returns the same rows mid-load", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
+    seed(notesState({ hasMore: true }));
+    render(<NotesPage />, { wrapper: QueryProvider });
+
+    const table = screen.getByRole("table");
+    const scroller = table.closest('div[style*="overflow: auto"]');
+    assert.isNotNull(scroller);
+
+    const nextPages = () =>
+      transport.mock.calls.filter(([path]) => path.includes("after="));
+
+    const scrollToEnd = () =>
+      fireEvent.scroll(scroller, { target: { scrollTop: 100_000 } });
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(1);
+
+    const header = within(table).getByRole("button", { name: /^Updated/ });
+    header.focus();
+    fireEvent.click(header);
+    pending.resolve(response.clone());
+    await waitFor(() => expect(scroller.scrollTop).toBe(0));
+    expect(document.activeElement).toBe(header);
+    expect(nextPages()).toHaveLength(1);
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(2);
   });
 });

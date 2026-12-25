@@ -77,10 +77,19 @@ describe("CRM drawer data after a refusal", () => {
   const second = donorId(1);
 
   function useRecords() {
+    const grid = useAdminCrmRecordsInfiniteGrid();
+    const donor = useAdminCrmRecordDetail(first);
+    const other = useAdminCrmRecordDetail(second);
+
     return {
-      grid: useAdminCrmRecordsInfiniteGrid(),
-      donor: useAdminCrmRecordDetail(first),
-      other: useAdminCrmRecordDetail(second),
+      grid,
+      donor: {
+        data: donor.data,
+        error: donor.error,
+        isFetching: donor.isFetching,
+        refetch: donor.refetch,
+      },
+      other: { data: other.data },
     };
   }
 

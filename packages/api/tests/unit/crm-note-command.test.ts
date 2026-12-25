@@ -166,6 +166,32 @@ describe("createMissionControlCrmNote", () => {
     ).rejects.toMatchObject({ status });
   });
 
+  it("tells the person when the linked record is gone", async () => {
+    await expect(
+      createMissionControlCrmNote({
+        actor,
+        idempotencyKey: KEY,
+        input: {
+          body: "Summary",
+          linkedRecordId: "donor-1",
+          linkedRecordType: "donor_profile",
+          title: "Meeting",
+        },
+        supabase: client({
+          error: {
+            code: "22023",
+            hint: "linked_record_not_found",
+            message: "tenant_guard: the linked record was not found",
+          },
+        }),
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      message:
+        "The note was not saved because its linked record was not found. Reload the page and try again.",
+    });
+  });
+
   it("fails without a stored note or log ID", async () => {
     for (const data of [null, { note: stored() }, { commandLogId: "log-1" }]) {
       await expect(

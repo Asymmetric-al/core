@@ -13,6 +13,12 @@ export async function listSupportConversations(
   return await supportHubAdapter.conversations.list(filter);
 }
 
+export async function listSupportConversationWindow(
+  filter: SupportConversationFilter = {},
+) {
+  return await supportHubAdapter.conversations.listWindow(filter);
+}
+
 export async function countSupportConversations() {
   return await supportHubAdapter.conversations.count();
 }

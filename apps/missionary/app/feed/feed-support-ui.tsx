@@ -24,7 +24,7 @@ export function UpdatesLoadingState() {
       aria-label="Loading updates"
       className="flex flex-col gap-4"
     >
-      <span className="sr-only">Loading Ministry Updates…</span>
+      <span className="sr-only">Loading updates…</span>
       {[0, 1].map((index) => (
         <Card key={index}>
           <CardContent className="flex flex-col gap-4">

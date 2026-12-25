@@ -16,6 +16,7 @@ export type {
   EveStrictAutoMergeBlockReason,
   EveStrictAutoMergeDecision,
   EveStrictAutoMergeDependencies,
+  EveStrictAutoMergeEscalation,
   EveStrictAutoMergeEvidence,
   EveStrictAutoMergeInput,
   EveStrictAutoMergeResult,

@@ -179,7 +179,7 @@ export async function loadedFollowUps(page) {
   await shown(page.getByText(/Team to-dos are no longer available here\./));
   await shown(
     page.getByText(
-      "Showing up to 100 most recently seen open follow-ups. Counts below cover this list; older items may not be shown. Retired issues are excluded.",
+      "Counts below cover the follow-ups listed here. Retired issues are excluded.",
       { exact: true },
     ),
   );

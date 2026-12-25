@@ -382,6 +382,168 @@ describe("Engineering monitor cards", () => {
   });
 });
 
+function engineeringFinding(index: number) {
+  return {
+    id: `finding-${index}`,
+    tenantId: "tenant-1",
+    monitorId: "monitor-1",
+    runId: "run-1",
+    signalType: "ci_failure",
+    targetId: `check-${index}`,
+    targetRevision: "abc123",
+    firstObservedAt: AT,
+    lastObservedAt: AT,
+    severity: "high",
+    status: "open",
+    dedupeKey: `dedupe-${index}`,
+    policyVersion: 1,
+    safeEvidence: {},
+    decisionSummary: `ci_failure observed for check-${index}.`,
+    observationCount: 1,
+  };
+}
+
+function findingsAnswer(offset: number, length: number) {
+  return {
+    configs: [monitorConfig],
+    findings: Array.from({ length }, (_, index) =>
+      engineeringFinding(offset + index),
+    ),
+    recentRuns: [],
+    requestId: "request-1",
+  };
+}
+
+function findingsPage(offset: number, length: number, total: number) {
+  return {
+    ...findingsAnswer(offset, length),
+    findingsOffset: offset,
+    findingsTotal: total,
+  };
+}
+
+function answeringFindings(newest: unknown, older: () => Response) {
+  const requested: string[] = [];
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      requested.push(url.slice(url.indexOf("/api/")));
+
+      return url.endsWith("?findingsOffset=50")
+        ? older()
+        : Response.json(newest);
+    }),
+  );
+
+  return requested;
+}
+
+describe("Engineering findings list (ISM-47)", () => {
+  it("pages to older findings beyond the 50 most recently observed and back", async () => {
+    const requested = answeringFindings(findingsPage(0, 50, 52), () =>
+      Response.json(findingsPage(50, 2, 52)),
+    );
+
+    show(EveEngineeringMonitorsPanel);
+    await screen.findByText(
+      "Showing findings 1–50 of 52, most recently observed first.",
+    );
+    expect(
+      screen.getByRole("heading", { name: "Recently observed findings" }),
+    ).toBeDefined();
+    expect(screen.queryByText("Current findings")).toBeNull();
+    expect(screen.getAllByText(/^Last observed /)).toHaveLength(50);
+    expect(
+      screen.getByRole("button", { name: "Newer findings" }),
+    ).toHaveProperty("disabled", true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Older findings" }));
+    await screen.findByText("Ci Failure · check-51");
+    expect(
+      screen.getByText(
+        "Showing findings 51–52 of 52, most recently observed first.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText("Ci Failure · check-0")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Older findings" }),
+    ).toHaveProperty("disabled", true);
+    expect(requested).toContain(
+      "/api/admin/eve/engineering-monitors?findingsOffset=50",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Newer findings" }));
+    await screen.findByText("Ci Failure · check-0");
+  });
+
+  it("says a page past the end is empty, with the true total and the way back", async () => {
+    answeringFindings(findingsPage(0, 50, 52), () =>
+      Response.json(findingsPage(50, 0, 30)),
+    );
+
+    show(EveEngineeringMonitorsPanel);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Older findings" }),
+    );
+    await screen.findByText("No findings on this page. 30 findings in all.");
+    expect(screen.queryByText("No engineering-health findings.")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Older findings" }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByRole("button", { name: "Newer findings" }),
+    ).toHaveProperty("disabled", false);
+  });
+
+  it("does not offer paging when every finding is listed", async () => {
+    answering("/api/admin/eve/engineering-monitors", {
+      body: findingsPage(0, 1, 1),
+    });
+
+    show(EveEngineeringMonitorsPanel);
+    await screen.findByText("Ci Failure · check-0");
+    expect(screen.queryByText(/^Showing /)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Older findings" })).toBeNull();
+  });
+
+  it("reads an older API instance's answer, which has no offset or total, during a deploy", async () => {
+    answeringFindings(findingsPage(0, 50, 52), () =>
+      Response.json(findingsAnswer(0, 50)),
+    );
+
+    show(EveEngineeringMonitorsPanel);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Older findings" }),
+    );
+    await screen.findByText("Showing the 50 most recently observed findings.");
+    expect(screen.getByText("Ci Failure · check-0")).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Older findings" }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByRole("button", { name: "Newer findings" }),
+    ).toHaveProperty("disabled", false);
+  });
+
+  it("keeps the way back to newer findings when an older page can't be loaded", async () => {
+    answeringFindings(findingsPage(0, 50, 52), () =>
+      Response.json({ error: "Try later." }, { status: 500 }),
+    );
+
+    show(EveEngineeringMonitorsPanel);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Older findings" }),
+    );
+    await screen.findByText("Try later.");
+    fireEvent.click(screen.getByRole("button", { name: "Newer findings" }));
+    await expect(
+      screen.findByText("Ci Failure · check-0"),
+    ).resolves.toBeDefined();
+  });
+});
+
 describe("Eve settings read each route's answer through the route's schema (review of pull request 2993, the same class)", () => {
   describe.each(cases)(
     "$name",

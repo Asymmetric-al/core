@@ -404,6 +404,33 @@ describe("Mission Control navigation search", () => {
     expect(navigate).toHaveBeenCalledExactlyOnceWith("/crm/notes");
   });
 
+  it.each(["Organization updates", "Org updates"])(
+    "opens Organization updates when staff search for %s",
+    async (query) => {
+      const navigate = vi.fn<(href: string) => void>();
+      const view = render(<Search persona="finance" onNavigate={navigate} />);
+
+      const trigger = view.getAllByRole("button", {
+        name: "Search pages in Mission Control",
+      })[0];
+
+      assert.isDefined(trigger);
+      fireEvent.click(trigger);
+
+      const search = await view.findByRole("combobox", {
+        name: "Search Mission Control pages",
+      });
+
+      fireEvent.change(search, { target: { value: query } });
+      await view.findByRole("option", {
+        name: "Ministry Updates › Org updates",
+        selected: true,
+      });
+      fireEvent.keyDown(search, { key: "Enter" });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith("/feed/org-updates");
+    },
+  );
+
   it("does not intercept typing, composition, repeats, or a scoped handled shortcut", () => {
     const view = render(
       <>

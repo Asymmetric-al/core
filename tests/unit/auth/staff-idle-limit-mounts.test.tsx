@@ -209,7 +209,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
   ],
   [
     "the missionary workspace",
-    "Missionary Dashboard",
+    "Missionary Workspace",
     async () => {
       const { default: RootLayout } =
         await import("../../../apps/missionary/app/layout");
