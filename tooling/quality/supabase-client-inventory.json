@@ -5471,6 +5471,15 @@
   {
     "file": "tests/integration/api-contract/staff-gift-channels.live.test.ts",
     "scope": "test",
+    "line": 176,
+    "column": 9,
+    "kind": "call",
+    "name": "serviceClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/staff-gift-channels.live.test.ts",
+    "scope": "test",
     "line": 209,
     "column": 31,
     "kind": "call",
