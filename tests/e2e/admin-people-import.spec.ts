@@ -572,9 +572,9 @@ test("hides the values of the file, its name and the name of the import", async 
 
 const CELLS = [
   "Contact ID,Name,Birthday,Phone,ZIP,Gets mail,Reference,SSN",
-  "00123,Ana Reyes,03/04/2019,555 010 0199,02134-1000,No,A-1,1",
-  `456,Ben Okoro,05/06/2020,+44 20 7946 0018,00501,Yes,${CARD},2`,
-  "00789,Cora Lindqvist,N/A,555 010 0142,30301,No,A-3,3",
+  "00123,Ana Reyes,03/04/2019,555 010 0199,02134-1000,No,A-1,900-12-3456",
+  `456,Ben Okoro,05/06/2020,+44 20 7946 0018,00501,Yes,${CARD},900-23-4567`,
+  "00789,Cora Lindqvist,N/A,555 010 0142,30301,No,A-3,900-34-5678",
 ].join("\n");
 
 const column = (page: Page, name: string) =>
@@ -628,6 +628,7 @@ test("sets the rules of each column with the keyboard, and plans by them", async
   await startImport(page);
   await giveFile(page, "people.csv", CELLS);
   await expect(page.getByText(CARD)).toHaveCount(0);
+  await expect(page.getByText("900-12-3456")).toHaveCount(0);
   await page.getByRole("radio", { name: "Row 1", exact: true }).click();
   await button(page, "Use this row").click();
   await expect(heading(page, "Confirm your columns")).toBeFocused();
