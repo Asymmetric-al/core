@@ -134,7 +134,7 @@ async function expectPage(page: Page, address: string) {
 
 test.describe("AL-3702: Mission Control for staff without any accounting right", () => {
   test.beforeAll(async () => {
-    test.setTimeout(900_000);
+    test.setTimeout(4 * TIME_FOR_A_COLD_PAGE);
     test.skip(
       test.info().project.name !== "auth-mail-admin",
       "Real local admin sessions only.",
@@ -155,7 +155,9 @@ test.describe("AL-3702: Mission Control for staff without any accounting right",
       );
     }
 
-    await warmUpRoutes(baseURL, ["/login", `/${DEMO}`]);
+    await expect(async () => {
+      await warmUpRoutes(baseURL, ["/login", `/${DEMO}`]);
+    }).toPass({ timeout: 3 * TIME_FOR_A_COLD_PAGE });
   });
 
   test.afterAll(async () => {
