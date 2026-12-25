@@ -221,25 +221,27 @@ async function network(
 const saved = (updatedAt: string) => () =>
   Response.json({ doc: { id: DOC, updatedAt }, message: "Updated." });
 
-const refused = (loadedAt: string) => () =>
-  Response.json(
-    {
-      errors: [
-        {
-          name: "APIError",
-          message: REFUSED,
-          data: {
-            code: "stale_document",
-            collection: "pages",
-            id: DOC,
-            loadedAt,
-            savedAt: COLLEAGUE,
+const refused =
+  (loadedAt: string, collection = "pages") =>
+  () =>
+    Response.json(
+      {
+        errors: [
+          {
+            name: "APIError",
+            message: REFUSED,
+            data: {
+              code: "stale_document",
+              collection,
+              id: DOC,
+              loadedAt,
+              savedAt: COLLEAGUE,
+            },
           },
-        },
-      ],
-    },
-    { status: 409 },
-  );
+        ],
+      },
+      { status: 409 },
+    );
 
 const originalFetch = window.fetch;
 let queryClient: QueryClient;
@@ -468,6 +470,56 @@ describe("AL-2671: a refused save", () => {
     await send(AUTOSAVE);
 
     expect(loadedTimes()).toEqual([OPENED, COLLEAGUE]);
+  });
+});
+
+describe("AL-2671: a media item keeps no versions, so its saves name their start too", () => {
+  const MEDIA_API = `/web-studio/api/media/${DOC}?depth=0`;
+
+  function openMedia() {
+    window.history.replaceState(
+      null,
+      "",
+      `/web-studio/collections/media/${DOC}`,
+    );
+    fixture.info = { ...openedPage(OPENED), collectionSlug: "media" };
+
+    return render(
+      studio(
+        <NativeCollectionEditView
+          studioCollection="media"
+          documentSubViewType="default"
+          formState={{}}
+          viewType="document"
+        />,
+      ),
+    );
+  }
+
+  it("moves on to its own last save", async () => {
+    openMedia();
+    answers.push(saved(SAVED), saved(SAVED_AGAIN));
+    await send(MEDIA_API);
+    await send(MEDIA_API);
+    expect(loadedTimes()).toEqual([OPENED, SAVED]);
+  });
+
+  it("keeps the typed text of a refused save, says so, and offers a reload", async () => {
+    openMedia();
+    const title = screen.getByLabelText<HTMLInputElement>("Title");
+    fireEvent.change(title, { target: { value: "My unsaved words" } });
+    answers.push(refused(OPENED, "media"));
+
+    const explicit = await send(MEDIA_API);
+    await expect(explicit.json()).resolves.toMatchObject({
+      errors: [{ message: REFUSED }],
+    });
+
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toContain(REFUSED);
+    expect(within(notice).getByRole("button", { name: "Reload" })).toBeTruthy();
+    expect(title.value).toBe("My unsaved words");
+    expect(stateLabels({ hidden: true })).toContain("Not saved");
   });
 });
 

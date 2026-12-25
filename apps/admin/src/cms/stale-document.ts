@@ -10,7 +10,7 @@ export const STALE_DOCUMENT_MESSAGE =
 export const LOST_ANSWER_MESSAGE =
   "An earlier save may have gone through without this page hearing back. Copy anything you want to keep, then reload.";
 
-const SAVE_CHECKED_COLLECTIONS = ["pages", "navigation"] as const;
+const SAVE_CHECKED_COLLECTIONS = ["pages", "navigation", "media"] as const;
 
 export type SaveCheckedCollection = (typeof SAVE_CHECKED_COLLECTIONS)[number];
 

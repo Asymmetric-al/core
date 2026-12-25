@@ -1828,6 +1828,10 @@ describe("Phase 5 CRM donor detail and reports", () => {
       expect(parse("2028-02-29")().filters).toMatchObject({
         [bound]: "2028-02-29",
       });
+      expect(parse("2026-04-31T00:00:00.000Z")).toThrow(z.ZodError);
+      expect(parse("2026-04-30T23:30:00.000Z")().filters).toMatchObject({
+        [bound]: "2026-04-30T23:30:00.000Z",
+      });
     },
   );
 

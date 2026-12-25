@@ -77,6 +77,7 @@ import {
   EMPTY_GIVING_LIST_MESSAGE,
 } from "./publish-controls";
 import { AutosaveRetry, hasInvalidField } from "./use-autosave-retry";
+import { useDocumentLockRelease } from "./use-document-lock-release";
 import {
   useDocumentReleaseHead,
   useOpenVersionId,
@@ -1001,6 +1002,22 @@ function NativeDocumentFormBridge({
 
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
 
+  const isLockedByAnother = isLockedByAnotherEditor({
+    currentEditor,
+    documentIsLocked: Boolean(documentIsLocked),
+    userId: user?.id,
+  });
+
+  useDocumentLockRelease({
+    apiRoute: releaseHead.apiRoute,
+    collection: studioConfig.slug,
+    documentId,
+    holder:
+      (documentIsLocked || modified) && !isLockedByAnother && user
+        ? user.id
+        : null,
+  });
+
   const openVersionId = useOpenVersionId(releaseHead, updatedAt);
 
   const saveState = {
@@ -1017,11 +1034,7 @@ function NativeDocumentFormBridge({
     currentUpdatedAt: updatedAt,
     currentVersionId: openVersionId,
     documentId,
-    documentIsLocked: isLockedByAnotherEditor({
-      currentEditor,
-      documentIsLocked: Boolean(documentIsLocked),
-      userId: user?.id,
-    }),
+    documentIsLocked: isLockedByAnother,
     hasDrafts: studioConfig.hasDrafts,
     hasPublishedDoc,
     isTrashed: Boolean(isTrashed),

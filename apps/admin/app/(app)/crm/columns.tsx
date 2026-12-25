@@ -1,5 +1,6 @@
 "use client";
 
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import {
   crmRecordAvatarTransitionName,
   crmRecordTitleTransitionName,
@@ -36,7 +37,6 @@ import {
   crmInitials,
   crmRecordOwner,
   formatCrmDate,
-  formatCrmGiftDay,
   formatCrmMoneyCents,
   normalizeCrmVocabulary,
   crmRecordTypeLabel,
@@ -539,7 +539,7 @@ export function getCrmColumns({
       accessorKey: "lastGiftAt",
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => (
-        <DateCell day={formatCrmGiftDay(row.original.lastGiftAt)} />
+        <DateCell day={formatGiftDay(row.original.lastGiftAt)} />
       ),
       // Room for the sort icon before the next (right-aligned) header.
       size: 124,

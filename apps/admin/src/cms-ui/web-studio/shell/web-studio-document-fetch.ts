@@ -149,6 +149,18 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
 const KEPT_BY_PAYLOAD =
   /\/(?:payload-locked-documents|payload-preferences)(?:\/|$)/;
 
+function leavesWithThePage(
+  method: string,
+  pathname: string,
+  init?: RequestInit,
+): boolean {
+  return (
+    method === "DELETE" &&
+    init?.keepalive === true &&
+    pathname.endsWith("/payload-locked-documents")
+  );
+}
+
 function isPersonsChange(
   method: string,
   pathname: string,
@@ -298,8 +310,16 @@ export function installWebStudioDocumentFetch(
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
 
+    const deliver = leavesWithThePage(
+      requestMethod(input, init),
+      pathname,
+      init,
+    )
+      ? original
+      : send;
+
     const sendWith = (named: Headers, signal?: AbortSignal) =>
-      send(input, {
+      deliver(input, {
         ...init,
         headers: named,
         signal:

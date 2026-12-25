@@ -43,6 +43,7 @@ export {
   applyCrmRowActionPin,
   applyCrmTablePreferencePatch,
   applyCrmViewSettingsPatch,
+  CRM_GIFT_HISTORY_PAYMENT_FILTERS,
 } from "./crm-table-preferences";
 
 export type {

@@ -1220,6 +1220,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         transport.calls.filter((c) => c.options.idempotencyKey === deliveryKey),
       ).toHaveLength(1);
+      await expect(
+        workflowStates(g),
+        "FR-146: a request without a receipt version shows its own delivery's outcome (red on develop: it said processing for good)",
+      ).resolves.toEqual({ [id]: "completed" });
       await expect(logs(g.control)).resolves.toEqual([]);
     });
 
@@ -1273,6 +1277,7 @@ describe.skipIf(!ADMIN_URL)(
       const { g, id } = await repairedFirstReceipt();
       const parent = requiredFixture((await logs(g))[0]);
       await providerEvent(parent, "email.failed", 2);
+      await expect(workflowStates(g)).resolves.toEqual({ [id]: "failed" });
       const before = transport.calls.length;
 
       await run(g, id);
@@ -1295,6 +1300,10 @@ describe.skipIf(!ADMIN_URL)(
         { id: parent.id, status: "failed" },
         { resend_of: parent.id, status: "sent" },
       ]);
+      await expect(
+        workflowStates(g),
+        "FR-146: the later request's delivery says nothing about the first one",
+      ).resolves.toEqual({ [id]: "failed", [retry]: "completed" });
       await expect(logs(g.control)).resolves.toEqual([]);
     });
 
@@ -1369,6 +1378,10 @@ describe.skipIf(!ADMIN_URL)(
         current: { facts_version: 2 },
       });
       await expect(run(g, readText(legacy.id))).resolves.toBe("refused");
+      await expect(
+        workflowStates(g),
+        "FR-146: a refused request without a receipt version has failed (red on develop: it said processing for good)",
+      ).resolves.toEqual({ [readText(legacy.id)]: "failed" });
 
       const claim = await client.rpc("mail_delivery_claim_anchored", {
         ...args,
@@ -1401,6 +1414,64 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(pickedUp.error).toBeNull();
     }
+
+    it("FR-146: a request without a receipt version that names a delivery shows the copy sent for it, and one that failed keeps that outcome whatever was sent before it", async () => {
+      const { g, id: first } = await repairedFirstReceipt();
+      const parent = requiredFixture((await logs(g))[0]);
+
+      const unversioned = async (resendOf: string | null) =>
+        readText(
+          readRow(
+            (
+              await db.query(
+                `insert into public.workflow_dispatch_requests
+                   (tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key,context)
+                 values ($1,'contributions',$2,'staged_gift',$3,$4,$5) returning id`,
+                [
+                  g.tenantId,
+                  CONTRIBUTION_RECEIPT_RESEND_EVENT,
+                  g.stagedGiftId,
+                  `receipt-resend/single/${randomUUID()}`,
+                  {
+                    donationId: g.donationId,
+                    requestedBy: g.finance.assignment,
+                    resendOf,
+                  },
+                ],
+              )
+            ).rows[0],
+          ).id,
+        );
+
+      const copy = await unversioned(parent.id);
+      await run(g, copy);
+      await expect(logs(g)).resolves.toMatchObject([
+        { id: parent.id, status: "sent" },
+        { resend_of: parent.id, status: "sent" },
+      ]);
+
+      const exhausted = await unversioned(null);
+      await markPickedUp(exhausted);
+
+      const recorded = await client.rpc(
+        "mail_delivery_receipt_request_anchored",
+        receiptRequestArgs(
+          {
+            id: exhausted,
+            tenantId: g.tenantId,
+            stagedGiftId: g.stagedGiftId,
+          },
+          "receipt_preparation_failed",
+        ),
+      );
+
+      expect(recorded.error).toBeNull();
+      await expect(workflowStates(g)).resolves.toEqual({
+        [first]: "completed",
+        [copy]: "completed",
+        [exhausted]: "failed",
+      });
+    });
 
     it("records worker exhaustion for the active dispatch only and allows another review without a late delivery", async () => {
       const g = await setup();

@@ -24,7 +24,7 @@
    with no description and still load.
 2. Open this catalog when no scoped instruction names a skill, the choice is
    ambiguous, or skill maintenance is requested.
-3. Load the owning source: `docs/ai/skills/<name>/SKILL.md` for canonical skills or `.agents/skills/<name>/SKILL.md` for ecosystem skills.
+3. Load the owning source: `docs/ai/skills/<name>/SKILL.md` for canonical skills or `.agents/skills/<name>/SKILL.md` for ecosystem skills. If the user names an explicit-only skill in plain words and your client refuses to load it (Claude Code does), ask them to type `/<name>`; do not work around the refusal or substitute another skill.
 4. Follow the reviewed project-local procedure below and each source's provenance; do not blanket-restore aliases or retained snapshots from mutable upstream names.
 5. After editing either source type, run `bun run skills:sync` then `bun run skills:verify` (verify is non-mutating).
 6. A changed skill's payload hashes are recorded in `docs/ai/skill-source-audit.json`, and `tests/unit/docs/skill-inventory-audit.test.ts` fails until they match. After the sync, run `node scripts/update-skill-audit-hashes.mjs --skill <name>` for each changed canonical skill; an ecosystem-origin skill's record is edited by hand. Then run `bunx vitest run tests/unit/docs`.
@@ -170,7 +170,7 @@ For **Supabase**, import only `supabase` and `supabase-postgres-best-practices` 
 - **Swift craft only:** `docs/ai/skills/write-swift/SKILL.md`; unused for Core Next.js apps.
 - **Motion animations (`motion/react`) implementation details:** `docs/ai/skills/motion/SKILL.md`; use only when API details are needed after the applicable craft and repo-contract skills.
 - **Recharts:** `docs/ai/skills/rechart/SKILL.md`
-- **Honest quantitative comparison in charts, dashboards and KPI displays:** `docs/ai/skills/chart-integrity/SKILL.md`; use it when creating, revising or critiquing a comparison someone will act on. `rechart` keeps the library mechanics.
+- **Honest quantitative comparison in charts, dashboards and KPI displays:** `docs/ai/skills/chart-integrity/SKILL.md`; use it when creating, revising or critiquing a comparison someone will act on. `rechart` keeps the library mechanics. For Core product charts use these two, not Claude Code's built-in `dataviz`, which brings its own palette.
 - **ReUI for new pages/sections/features, registry components/examples/Pro blocks, existing ReUI usage, MCP setup, and API/docs research:** `docs/ai/skills/reui/SKILL.md`. Consider ReUI reuse early for new UI alongside the official shadcn skill and Core overlay; preserve exact `base-maia`, `packages/ui` ownership, and shared `DataTableResponsive` for standard tables. Core uses the authenticated `@reui` registry and Pro access; Motion Icons require Ultimate, so use existing Lucide icons. The complete hosted skill bundle is canonicalized here and mirrored through `bun run skills:sync`. Use `bun run skills:refresh-reui` for reviewed scratch staging, [upstream provenance](../skills/reui/references/upstream.md) for promotion/sync, and [documentation routing](../skills/reui/references/docs.md) for live Base UI `.md` APIs and `llms.txt`.
 - **TanStack work:** use the official TanStack CLI plus current official Intent skills when `npx --yes @tanstack/intent@latest list` returns a matching package; otherwise use `tanstack doc` / `tanstack search-docs` and `docs/guides/development/tanstack-integration.md`.
 - **Tiptap rich text editor (`@tiptap/*`, shared editor in `@asym/ui`):** `docs/ai/skills/tiptap/SKILL.md`

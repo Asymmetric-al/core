@@ -111,6 +111,29 @@ describe("admin/crm/gift-history-row-model", () => {
     ]);
   });
 
+  it("finds a gift under its own payment status and no other", () => {
+    const statuses = [
+      "completed",
+      "pending",
+      "failed",
+      "refunded",
+      "reversed",
+    ] as const;
+
+    const gifts = statuses.map((paymentStatus) =>
+      giftRow({ id: paymentStatus, paymentStatus }),
+    );
+
+    expect(
+      statuses.map((paymentStatus) =>
+        deriveGiftHistoryRows({
+          gifts,
+          filtersSort: { ...defaultFiltersSort, paymentStatus },
+        }).map((gift) => gift.id),
+      ),
+    ).toEqual(statuses.map((paymentStatus) => [paymentStatus]));
+  });
+
   it("reuses shared issue filters for the CRM gift history issue views", () => {
     const cleanGift = giftRow({ id: "clean" });
 

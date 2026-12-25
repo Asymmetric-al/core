@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-2259 (20270357377000): the worker entries of a People import prove the stored assignment of the person they act for. tenant_guard.prove_live_assignment turns the refusal of lock_live_assignment into false, so the work can pause. tenant_guard.hold_import is the one gate of the three entries of a confirmed import. Both are postgres-owned SECURITY INVOKER functions with an empty search path that read, lock and update only tables the guard already reads and updates, so the guard gains no table privilege."
+    "AL-2259 (20270357364200): the worker entries of a People import prove the stored assignment of the person they act for. tenant_guard.prove_live_assignment turns the refusal of lock_live_assignment into false, so the work can pause. tenant_guard.hold_import is the one gate of the three entries of a confirmed import. Both are postgres-owned SECURITY INVOKER functions with an empty search path that read, lock and update only tables the guard already reads and updates, so the guard gains no table privilege."
   ],
   "entries": [
     "tenant_guard.hold_import(uuid,uuid,bigint,boolean) EXECUTE",

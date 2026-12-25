@@ -379,6 +379,67 @@ describe("mounted workflow summaries", () => {
     expect(result.counts).toEqual({ urgent: 1, visible: 5 });
   });
 
+  it("FR-146: shows a receipt resend without a result and an invitation closed before its email as finished, each with its own reason, and leaves any other run alone", async () => {
+    const receipt = {
+      ...rows[0],
+      product_area: "contributions",
+      workflow_name: "contributions/receipt-resend.requested",
+      subject_type: "staged_gift",
+      state: "processing",
+      last_error_code: "receipt_resend_unconfirmed",
+    };
+
+    const invitation = {
+      ...rows[0],
+      product_area: "identity",
+      workflow_name: "membership/invitation.requested",
+      subject_type: "membership_invitation",
+      state: "processing",
+      last_error_code: "invitation_closed_before_email",
+    };
+
+    const { response } = await mounted(
+      Response.json([]),
+      administrator,
+      Response.json([
+        receipt,
+        invitation,
+        { ...receipt, last_error_code: invitation.last_error_code },
+        { ...invitation, last_error_code: receipt.last_error_code },
+        { ...invitation, last_error_code: null },
+        { ...receipt, state: "failed" },
+      ]),
+    );
+
+    expect(response.status).toBe(200);
+    const result = workflowSummariesAnswerSchema.parse(await response.json());
+
+    expect(result.summaries).toMatchObject([
+      {
+        state: "unconfirmed",
+        lastErrorCode: null,
+        notification: {
+          level: "visible",
+          reason:
+            "No result was recorded for this receipt resend. Check the gift’s receipt before sending another copy.",
+        },
+      },
+      {
+        state: "not_needed",
+        lastErrorCode: null,
+        notification: {
+          level: "visible",
+          reason:
+            "The invitation was revoked or had expired before its email was sent, so no email went out.",
+        },
+      },
+      { state: "processing", lastErrorCode: "invitation_closed_before_email" },
+      { state: "processing", lastErrorCode: "receipt_resend_unconfirmed" },
+      { state: "processing", lastErrorCode: null },
+      { state: "failed", lastErrorCode: "receipt_resend_unconfirmed" },
+    ]);
+  });
+
   it("says a dispatched run was handed off only when no record keeps its outcome", async () => {
     const running = { ...rows[0], state: "processing", last_error_code: null };
 

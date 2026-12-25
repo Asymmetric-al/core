@@ -19,6 +19,7 @@ import {
   switchOrganization,
   writeHeaders,
 } from "./helpers/web-studio";
+import type { PagePublicationAnswer } from "../../apps/admin/src/cms/page-publication";
 
 const payloadIdSchema = z.union([z.string(), z.number()]);
 
@@ -264,7 +265,8 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         await route.fulfill({
           json: {
             states: Object.fromEntries(ids.map((id) => [id, "shared_by_link"])),
-          },
+            visibility: Object.fromEntries(ids.map((id) => [id, "shown"])),
+          } satisfies PagePublicationAnswer,
         });
       },
     );

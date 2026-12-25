@@ -2,7 +2,7 @@
 -- It refuses while rows are being checked and while a plan waits for Confirm: the earlier
 -- Confirm asks neither what the person saw nor how old the plan is. Roll the application
 -- back first, and run this before the rollback of
--- 20270357377000_al2259_fire_time_assignment.sql.
+-- 20270357364200_al2259_fire_time_assignment.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

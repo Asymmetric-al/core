@@ -108,7 +108,7 @@ describe("AL-2671: a save that did not load the latest text never replaces it (r
       const expectStale = (
         response: Awaited<ReturnType<typeof save>>,
         expected: {
-          collection: "navigation" | "pages";
+          collection: "media" | "navigation" | "pages";
           id: string;
           loadedAt: string | null;
           savedAt: string;
@@ -213,6 +213,100 @@ describe("AL-2671: a save that did not load the latest text never replaces it (r
           savedAt: kept.savedAt,
         });
         await expect(menuRow(menu.id)).resolves.toEqual(kept);
+      });
+
+      describe("a media item, which keeps no versions", () => {
+        const mediaRow = async (id: string) => {
+          const { rows } = await s.admin.query(
+            "select alt, credit, updated_at as saved_at from cms.media where id = $1",
+            [id],
+          );
+
+          return {
+            alt: readColumn(rows[0], "alt"),
+            credit: readColumn(rows[0], "credit"),
+            savedAt: iso(readColumn(rows[0], "saved_at")),
+          };
+        };
+
+        const put = (
+          person: Person,
+          id: string,
+          body: JsonBodyObject,
+          loadedAt?: string,
+        ) =>
+          s.restAs(
+            person,
+            "PATCH",
+            `/web-studio/api/media/${id}?depth=0`,
+            body,
+            loadedAt === undefined
+              ? {}
+              : { headers: { [LOADED_AT]: loadedAt } },
+          );
+
+        it.each([
+          ["another editor", () => ben],
+          ["the same editor in a second tab", () => ana],
+        ])(
+          "refuses a save from %s that loaded it before the newest save, and keeps the newest text",
+          async (_who, second) => {
+            const { id } = await s.media(A);
+            const opened = await mediaRow(id);
+
+            const first = await put(ana, id, { alt: "Newest" }, opened.savedAt);
+
+            expect(first.status, JSON.stringify(first.json)).toBe(200);
+            const kept = await mediaRow(id);
+            expect(kept.alt).toBe("Newest");
+
+            expectStale(
+              await put(second(), id, { alt: "Older" }, opened.savedAt),
+              {
+                collection: "media",
+                id,
+                loadedAt: opened.savedAt,
+                savedAt: kept.savedAt,
+              },
+            );
+            await expect(mediaRow(id)).resolves.toEqual(kept);
+          },
+        );
+
+        it("lets one tab keep saving from its own last save", async () => {
+          const { id } = await s.media(A);
+          const opened = await mediaRow(id);
+          const first = await put(ana, id, { alt: "One" }, opened.savedAt);
+
+          const second = await put(
+            ana,
+            id,
+            { alt: "Two", updatedAt: opened.savedAt },
+            savedAtOf(first),
+          );
+
+          expect(second.status, JSON.stringify(second.json)).toBe(200);
+          await expect(mediaRow(id)).resolves.toMatchObject({ alt: "Two" });
+        });
+
+        it("takes a save that names no start, one item or many, and changes only what it names", async () => {
+          const { id } = await s.media(A);
+          const single = await put(ben, id, { credit: "Ben" });
+          expect(single.status, JSON.stringify(single.json)).toBe(200);
+
+          const many = await s.restAs(
+            ben,
+            "PATCH",
+            `/web-studio/api/media?depth=0&where[id][in]=${id}`,
+            { folder: "Autumn" },
+          );
+
+          expect(many.status, JSON.stringify(many.json)).toBe(200);
+          await expect(mediaRow(id)).resolves.toMatchObject({
+            alt: "Alt",
+            credit: "Ben",
+          });
+        });
       });
 
       it("refuses to restore an older version over a save the versions list had not loaded, and restores from the newest", async () => {
