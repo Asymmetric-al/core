@@ -115,6 +115,10 @@ beforeEach(() => {
       return Promise.resolve(answers.guide());
     }
 
+    if (route === "/api/missionary/support") {
+      return Promise.resolve(Response.json({ state: "not_found" }));
+    }
+
     if (route === "/api/missionary/resources/entry") {
       return Promise.resolve(answers.entry());
     }

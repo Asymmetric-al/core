@@ -21,6 +21,8 @@ const PEOPLE_MIGRATION =
 
 const MISSIONARY_SUPPORT = [
   "apps/missionary/app/api/missionary/support/route.ts",
+  "apps/missionary/app/support/page-client.tsx",
+  "apps/missionary/components/own-support-data.ts",
 ];
 
 const ACCEPTED_WORDS =

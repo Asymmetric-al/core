@@ -12,6 +12,7 @@ import { AppHeader } from "./app-header";
 import { AppSidebar, isActivePath } from "./app-sidebar";
 import { getNavItems } from "./navigation-items";
 import type { UserRole } from "./navigation-items";
+import { useSupportOffered } from "./own-support-data";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -32,8 +33,10 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname();
 
-  const sectionLabel = getNavItems(role, { resources: true }).find((item) =>
-    isActivePath(pathname, item.href),
+  const support = useSupportOffered({ enabled: role === "missionary" });
+
+  const sectionLabel = getNavItems(role, { resources: true, support }).find(
+    (item) => isActivePath(pathname, item.href),
   )?.title;
 
   return (
