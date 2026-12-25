@@ -187,15 +187,17 @@ SET plan_cache_mode = force_custom_plan
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
-  v_search TEXT := NULLIF(pg_catalog.lower(pg_catalog.btrim(p_search)), '');
+  v_search TEXT;
   v_only UUID[];
   v_after_at TIMESTAMPTZ;
   v_after_missionary UUID;
   v_after_name TEXT;
-  v_place INTEGER := 1;
+  v_place INTEGER;
   v_sources JSONB;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'field_accounts.view_assignments');
+  v_search := NULLIF(pg_catalog.lower(pg_catalog.btrim(p_search)), '');
+  v_place := 1;
 
   IF (p_list IN ('assignment', 'uncounted', 'all')) IS NOT TRUE
      OR (p_list = 'assignment') <> (p_support_assignment_id IS NOT NULL)
