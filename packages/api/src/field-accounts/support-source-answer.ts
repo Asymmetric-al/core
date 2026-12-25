@@ -20,7 +20,7 @@ export const supportSourceKindSchema = z.enum(["missionary", "fund"]);
 
 const supportSourceSchema = supportSourceFundSchema.extend({
   kind: supportSourceKindSchema,
-  forMissionary: z.boolean(),
+  missionaryName: z.string().nullable(),
   funds: z.array(supportSourceFundSchema),
 });
 

@@ -175,6 +175,7 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
         "private.field_support_target_link",
         "private.field_support_assignments",
         "private.refuse_posted_fact_mutation",
+        "private.import_person_touch",
         "private.worker_public_name_in_tenant",
         "public.funds",
         "public.missionaries",

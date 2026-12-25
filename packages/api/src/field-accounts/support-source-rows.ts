@@ -35,7 +35,7 @@ export const supportSourcesRow = z
     sources: z.array(
       fundRow.extend({
         kind: supportSourceKindSchema,
-        for_missionary: z.boolean(),
+        missionary_name: z.string().nullable(),
         funds: z.array(fundRow),
       }),
     ),
@@ -46,7 +46,7 @@ export const supportSourcesRow = z
     sources: row.sources.map((source) => ({
       ...fundOf(source),
       kind: source.kind,
-      forMissionary: source.for_missionary,
+      missionaryName: source.missionary_name,
       funds: source.funds.map(fundOf),
     })),
     hasMore: row.has_more,

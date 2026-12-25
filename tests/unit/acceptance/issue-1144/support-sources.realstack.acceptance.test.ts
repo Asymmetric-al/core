@@ -285,7 +285,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(sources.map(({ id }) => id)).toEqual([own, org.fund]);
         expect(sources[0]).toMatchObject({
           name: "Ana's travel",
-          forMissionary: true,
+          missionaryName: "Ana Field",
         });
 
         const all = await listOf(org.finance, {
@@ -298,7 +298,7 @@ describe.skipIf(!ADMIN_URL)(
           id: org.missionary,
           name: "Ana Field",
           isOpen: true,
-          forMissionary: false,
+          missionaryName: null,
           version: 1,
           countsFor: { supportAssignmentId: org.first, label: "East field" },
           funds: [
@@ -356,6 +356,178 @@ describe.skipIf(!ADMIN_URL)(
             { id: org.missionary },
             { id: org.fund, version: 2, countsFor: null },
           ],
+        });
+      });
+    });
+
+    it("still lists a stopped fund that names a missionary under what counts nowhere", async () => {
+      await inTx(db, async () => {
+        const org = await world();
+        const own = await addFund(db, org, "Ana's travel", org.missionary);
+        const { service } = fieldAccountsFor(db, org.finance);
+
+        for (const [version, to] of [
+          [0, org.first],
+          [1, null],
+        ] as const) {
+          await service.setSupportSources(
+            setting(org.entity, to, [source("fund", own, version)]),
+          );
+        }
+
+        const { sources } = await listOf(org.finance, {
+          legalEntityId: org.entity,
+          list: "uncounted",
+        });
+
+        expect(sources.map(({ id, version }) => [id, version])).toEqual([
+          [org.missionary, 0],
+          [own, 2],
+          [org.fund, 0],
+        ]);
+      });
+    });
+
+    it("lists an archived missionary only while gifts to them count somewhere", async () => {
+      await inTx(db, async () => {
+        const org = await world();
+        const { service } = fieldAccountsFor(db, org.finance);
+        const linked = await addMissionary(db, org, "Linked Person");
+        await service.setSupportSources(
+          setting(org.entity, org.first, [source("missionary", linked)]),
+        );
+        await role(db, null);
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          `UPDATE public.parties SET import_archived_at = now()
+            WHERE id IN (SELECT party_id FROM public.missionaries WHERE id = ANY ($1))`,
+          [[org.missionary, linked]],
+        );
+        await db.query("SET LOCAL session_replication_role = origin");
+
+        const idsIn = async (list: string) => {
+          const { sources } = await listOf(org.finance, {
+            legalEntityId: org.entity,
+            list,
+          });
+
+          return sources.map(({ id, isOpen }) => [id, isOpen]);
+        };
+
+        await expect(idsIn("all")).resolves.toEqual([
+          [linked, false],
+          [org.fund, true],
+        ]);
+        await expect(idsIn("uncounted")).resolves.toEqual([[org.fund, true]]);
+      });
+    });
+
+    it("starts a later link after the one before it, also when the clock went back", async () => {
+      await inTx(db, async () => {
+        const org = await world();
+        const { service } = fieldAccountsFor(db, org.finance);
+        const fund = source("fund", org.fund);
+        await service.setSupportSources(setting(org.entity, org.first, [fund]));
+        await role(db, null);
+        await db.query(
+          `INSERT INTO private.field_support_sources
+             (tenant_id, legal_entity_id, target_kind, fund_id, version, support_assignment_id,
+              effective_from, recorded_at, recorded_by, recorded_by_assignment_id, command_id, command_line)
+           VALUES ($1, $2, 'fund', $3, 2, $4, now() + interval '1 hour', now() + interval '1 hour',
+                   $5, $6, gen_random_uuid(), 1)`,
+          [
+            org.tenant,
+            org.entity,
+            org.fund,
+            org.second,
+            org.finance.user,
+            org.finance.assignment,
+          ],
+        );
+        await expect(
+          service.setSupportSources(
+            setting(org.entity, null, [source("fund", org.fund, 2)]),
+          ),
+        ).resolves.toMatchObject({ outcome: "applied" });
+        await role(db, null);
+
+        const { rows } = await db.query(
+          `SELECT version::int AS version,
+                  effective_from > lag(effective_from) OVER (ORDER BY version) AS later
+             FROM private.field_support_sources WHERE fund_id = $1 ORDER BY version`,
+          [org.fund],
+        );
+
+        expect(rows).toEqual([
+          { version: 1, later: null },
+          { version: 2, later: true },
+          { version: 3, later: true },
+        ]);
+      });
+    });
+
+    it("keeps an imported missionary who was linked when the import is undone", async () => {
+      await inTx(db, async () => {
+        const org = await world();
+        const unused = await addMissionary(db, org, "Unused Person");
+        const batch = randomUUID();
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          `INSERT INTO private.import_batches
+             (tenant_id, id, source, request_id, object_key, created_by, actor_id, assignment_id,
+              state, phase, attempt, lease_until, committed_at)
+           VALUES ($1::uuid, $2::uuid, 'legacy', $3, $1::uuid::text || '/' || $2::uuid::text || '/input.ndjson',
+                   $4, $4, $5, 'reversing', 'reverse', 1, now() + interval '1 hour', now())`,
+          [
+            org.tenant,
+            batch,
+            randomUUID(),
+            org.finance.user,
+            org.finance.assignment,
+          ],
+        );
+        await db.query("SET LOCAL session_replication_role = origin");
+
+        for (const [index, person] of [org.missionary, unused].entries()) {
+          await db.query(
+            `INSERT INTO private.import_bindings
+               (tenant_id, source, external_id, kind, row_hash, batch_id, row_no, target_id, party_id)
+             SELECT $1, 'legacy', 'w' || $3::int, 'worker', repeat('a', 64), $2, $3::int, m.id, m.party_id
+               FROM public.missionaries AS m WHERE m.id = $4`,
+            [org.tenant, batch, index + 1, person],
+          );
+        }
+
+        const { service } = fieldAccountsFor(db, org.finance);
+        const person = source("missionary", org.missionary);
+        await expect(
+          service.setSupportSources(setting(org.entity, org.first, [person])),
+        ).resolves.toMatchObject({ outcome: "applied" });
+        await role(db, null);
+
+        const undone: unknown[] = [];
+
+        for (const row of [1, 2]) {
+          await db.query("SET LOCAL ROLE tenant_guard");
+          await db.query("SELECT tenant_guard.enter($1)", [org.tenant]);
+
+          const { rows } = await db.query(
+            "SELECT tenant_guard.archive_import_person($1, $2, $3) ->> 'result' AS result",
+            [org.tenant, batch, row],
+          );
+
+          undone.push(readRow(rows[0]).result);
+          await role(db, null);
+        }
+
+        expect(undone).toEqual(["skipped", "archived"]);
+        await service.setSupportSources(
+          setting(org.entity, null, [source("missionary", org.missionary, 1)]),
+        );
+        await expect(
+          listOf(org.finance, { legalEntityId: org.entity, list: "uncounted" }),
+        ).resolves.toMatchObject({
+          sources: [{ id: org.missionary, isOpen: true }, { id: org.fund }],
         });
       });
     });
@@ -550,6 +722,8 @@ describe.skipIf(!ADMIN_URL)(
           missionary: await addMissionary(db, beside, "Hidden person"),
         };
 
+        await addFund(db, beside, "Hidden fund of Ana", org.missionary);
+
         const { service } = fieldAccountsFor(db, org.finance);
         const tenants = [org.tenant, foreign.tenant];
         await service.listSupportSources({
@@ -621,6 +795,21 @@ describe.skipIf(!ADMIN_URL)(
             service.listSupportSources(asked),
             JSON.stringify(asked),
           ).resolves.toEqual(NOT_FOUND);
+        }
+
+        for (const list of ["all", "uncounted"]) {
+          const { sources } = await listOf(org.finance, {
+            legalEntityId: org.entity,
+            list,
+          });
+
+          expect(
+            sources.map(({ id, funds }) => [id, funds]),
+            list,
+          ).toEqual([
+            [org.missionary, []],
+            [org.fund, []],
+          ]);
         }
 
         const crossed = fieldAccountsFor(db, org.finance, {
@@ -753,8 +942,17 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           listOf(org.finance, { ...all, search: " friend OF " }),
         ).resolves.toMatchObject({
-          sources: [{ id: known }, { forMissionary: true }],
+          sources: [{ id: known }, { missionaryName: "Friend of Tirana" }],
         });
+        expect(
+          listed.sources
+            .filter(({ kind }) => kind === "fund")
+            .map(({ name, missionaryName }) => `${name}: ${missionaryName}`)
+            .toSorted(),
+        ).toEqual([
+          "Friend of Tirana: Friend of Tirana",
+          "Name withheld: Name withheld",
+        ]);
       });
     });
 
@@ -1186,6 +1384,35 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           linkAt(db, org.tenant, source("fund", fund), "infinity"),
         ).resolves.toBeNull();
+      });
+    });
+
+    it("saves nothing for a person whose membership ends while the save waits", async () => {
+      await withTwoSessions(db, async ({ org, s1, s2, pid }) => {
+        const fund = await addFund(db, org);
+
+        const first = await committed(db, () =>
+          assignmentFor(db, org, "East field"),
+        );
+
+        await db.query("RESET ROLE");
+        await s1.query(
+          "UPDATE authz.memberships SET is_active = false WHERE tenant_id = $1",
+          [org.tenant],
+        );
+
+        const waiting = fieldAccountsFor(
+          s2,
+          org.finance,
+        ).service.setSupportSources(
+          setting(org.entity, first, [source("fund", fund)]),
+        );
+
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+        await s1.query("COMMIT");
+        await expect(waiting).resolves.toEqual(NOT_FOUND);
+        await s2.query("COMMIT");
+        await expect(linksOf(db, org.tenant)).resolves.toEqual([]);
       });
     });
 

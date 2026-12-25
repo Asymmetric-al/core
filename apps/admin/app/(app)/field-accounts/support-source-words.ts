@@ -18,12 +18,12 @@ export function namesInWords(names: readonly string[]) {
   return `${first} and ${names.length - NAMES_SHOWN + 1} more`;
 }
 
-export function kindInWords({ kind, forMissionary, isOpen }: SupportSource) {
+export function kindInWords({ kind, missionaryName, isOpen }: SupportSource) {
   if (kind === "missionary") {
     return isOpen ? "Missionary" : "Missionary, archived";
   }
 
-  const fund = forMissionary ? "Fund of a missionary" : "Fund";
+  const fund = missionaryName ? `Fund of ${missionaryName}` : "Fund";
 
   return isOpen ? fund : `${fund}, closed`;
 }

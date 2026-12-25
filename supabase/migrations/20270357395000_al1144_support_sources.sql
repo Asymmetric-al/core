@@ -15,6 +15,9 @@
 --    also when the fund names a missionary: funds.missionary_id can change.
 --    private.accounting_mapping_versions (AL-1055) answers another question:
 --    in which fund the books record a missionary's gifts.
+--    private.import_person_touch marks a linked missionary as used, as on
+--    every other table that names a worker, so that undoing their import
+--    keeps them. It only marks ('latch') and refuses nothing.
 -- 2. private.field_support_target_link(...): the row in force for one target
 --    at one time, or none.
 -- 3. tenant_guard.read_field_support_sources
@@ -121,6 +124,12 @@ CREATE TRIGGER field_support_sources_no_truncate
   EXECUTE FUNCTION private.refuse_posted_fact_mutation();
 ALTER TABLE private.field_support_sources
   ENABLE ALWAYS TRIGGER field_support_sources_no_truncate;
+
+CREATE TRIGGER import_person_touch_missionary_id
+  AFTER INSERT ON private.field_support_sources
+  FOR EACH ROW
+  WHEN (NEW.missionary_id IS NOT NULL)
+  EXECUTE FUNCTION private.import_person_touch('worker', 'missionary_id', 'latch');
 
 COMMENT ON TABLE private.field_support_sources IS
   'Which support assignment gifts to one fund or one missionary count for, one appended row per target and version. The newest version counts from its effective_from on; without a support assignment they count nowhere. It holds no money (AL-1144).';
@@ -266,7 +275,7 @@ BEGIN
                'id', page.id,
                'name', page.name,
                'is_open', page.is_open,
-               'for_missionary', page.place = 2,
+               'missionary_name', CASE WHEN page.place = 2 THEN COALESCE(page.missionary_name, page.name) END,
                'version', COALESCE(page.version, 0),
                'counts_for', (
                  SELECT pg_catalog.jsonb_build_object('support_assignment_id', a.id, 'label', a.label)
@@ -316,7 +325,8 @@ BEGIN
         FROM (
           (SELECT 1 AS place,
                   pg_catalog.row_number() OVER (ORDER BY p.created_at DESC, m.id DESC) AS position,
-                  'missionary' AS kind, m.id, n.name, p.import_archived_at IS NULL AS is_open,
+                  'missionary' AS kind, m.id, n.name, NULL::TEXT AS missionary_name,
+                  p.import_archived_at IS NULL AS is_open,
                   (p.security_level IN ('standard', 'sensitive')) IS NOT TRUE AS is_protected,
                   l.version, l.support_assignment_id
              FROM public.missionaries AS m
@@ -355,7 +365,11 @@ BEGIN
           UNION ALL
           (SELECT 2 AS place,
                   pg_catalog.row_number() OVER (ORDER BY f.missionary_id, f.id) AS position,
-                  'fund' AS kind, f.id, n.name, f.is_active IS TRUE AS is_open,
+                  'fund' AS kind, f.id, n.name,
+                  CASE WHEN p.security_level IN ('standard', 'sensitive')
+                    THEN COALESCE(NULLIF(pg_catalog.btrim(p.display_name), ''), 'Name not set')
+                  END AS missionary_name,
+                  f.is_active IS TRUE AS is_open,
                   (p.security_level IN ('standard', 'sensitive')) IS NOT TRUE AS is_protected,
                   l.version, l.support_assignment_id
              FROM public.funds AS f
@@ -396,7 +410,8 @@ BEGIN
           UNION ALL
           (SELECT 3 AS place,
                   pg_catalog.row_number() OVER (ORDER BY pg_catalog."left"(pg_catalog.lower(f.name), 200), f.id) AS position,
-                  'fund' AS kind, f.id, n.name, f.is_active IS TRUE AS is_open,
+                  'fund' AS kind, f.id, n.name, NULL::TEXT AS missionary_name,
+                  f.is_active IS TRUE AS is_open,
                   false AS is_protected,
                   l.version, l.support_assignment_id
              FROM public.funds AS f
