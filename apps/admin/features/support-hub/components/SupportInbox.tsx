@@ -13,6 +13,7 @@ import { AlertCircle } from "lucide-react";
 import * as React from "react";
 import { z } from "zod";
 
+import { ConversationWindowNotice } from "./alerts/ConversationWindowNotice";
 import { ForYouNotice } from "./alerts/ForYouNotice";
 import { SupportAgentSetupNotice } from "./alerts/SupportAgentSetupNotice";
 import { SupportFailureBanner } from "./SupportFailureBanner";
@@ -869,6 +870,10 @@ function SupportInboxBody({
       <SupportCommandPalette searchRef={paletteSearchRef} />
       <SupportFailureBanner returnFocus={focusViewSwitcher} />
       {setupNoticeAfterInbox ? null : setupNotice}
+      <ConversationWindowNotice
+        surface="inbox"
+        truncatedAt={conversations.truncatedAt}
+      />
       <StatsStrip />
 
       <div className="flex min-h-0 flex-col gap-4 lg:grid lg:grid-cols-12">

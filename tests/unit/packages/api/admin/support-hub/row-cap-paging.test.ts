@@ -4,6 +4,7 @@ import type { Json } from "@asym/database/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { GET as getSupportConversations } from "../../../../../../apps/admin/app/api/admin/support/conversations/route";
 import { GET as getSupportReports } from "../../../../../../apps/admin/app/api/admin/support/reports/route";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
 
@@ -457,11 +458,12 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     );
 
     const listed = await inTenant({ support_conversations: rows }, () =>
-      supabaseSupportHubAdapter.conversations.list({}),
+      supabaseSupportHubAdapter.conversations.listWindow({}),
     );
 
-    expect(listed).toHaveLength(2000);
-    expect(listed.at(-1)?.id).toBe("conv-01999");
+    expect(listed).toMatchObject({ truncated: true, limit: 2000 });
+    expect(listed.conversations).toHaveLength(2000);
+    expect(listed.conversations.at(-1)?.id).toBe("conv-01999");
     expect(warn).toHaveBeenCalledOnce();
   });
 
@@ -473,10 +475,11 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     );
 
     const listed = await inTenant({ support_conversations: rows }, () =>
-      supabaseSupportHubAdapter.conversations.list({}),
+      supabaseSupportHubAdapter.conversations.listWindow({}),
     );
 
-    expect(listed).toHaveLength(2000);
+    expect(listed).toMatchObject({ truncated: false, limit: 2000 });
+    expect(listed.conversations).toHaveLength(2000);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -486,7 +489,7 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
 
     const listed = await inTenant(
       { support_conversations: rows },
-      () => supabaseSupportHubAdapter.conversations.list({}),
+      () => supabaseSupportHubAdapter.conversations.listWindow({}),
       (table, read) => {
         const oldest = rows.at(-1);
 
@@ -496,7 +499,8 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
       },
     );
 
-    expect(listed.map((row) => row.id)).toEqual(
+    expect(listed.truncated).toBe(true);
+    expect(listed.conversations.map((row) => row.id)).toEqual(
       upTo(2000, (index) => `conv-${pad(index)}`),
     );
     expect(warn).toHaveBeenCalledOnce();
@@ -826,8 +830,12 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
 
     vi.spyOn(
       supabaseSupportHubAdapter.conversations,
-      "list",
-    ).mockResolvedValueOnce(batchConversations);
+      "listWindow",
+    ).mockResolvedValueOnce({
+      conversations: batchConversations,
+      truncated: false,
+      limit: 2000,
+    });
     vi.spyOn(
       supabaseSupportHubAdapter.conversations,
       "listMessages",
@@ -948,4 +956,71 @@ describe("ISM-37: Support tickets and contacts past the Data API row cap", () =>
       "contact-01199",
     ]);
   });
+
+  it.each([
+    ["conversations", getSupportConversations, 2000, false],
+    ["conversations", getSupportConversations, 2001, true],
+    ["reports", getSupportReports, 2000, false],
+    ["reports", getSupportReports, 2001, true],
+  ])(
+    "the $0 route says whether the window was cut ($2 conversations)",
+    async (name, GET, count, truncated) => {
+      vi.spyOn(console, "warn").mockReturnValue();
+      vi.spyOn(
+        supabaseSupportHubAdapter.conversations,
+        "listMessages",
+      ).mockResolvedValue([]);
+
+      vi.stubGlobal(
+        "fetch",
+        strictDataApiFetch(
+          supportTables({ support_conversations: upTo(count, conversation) }),
+          undefined,
+          foreignSupportTables(),
+        ),
+      );
+
+      const response = await runWithSupportRouteServices(
+        {
+          readAuth: async () => ({
+            userId: "auth-user-admin",
+            email: "admin@example.test",
+            tenantId: TENANT,
+            role: "admin",
+            assignment: {
+              assignmentId: "00000000-0000-4000-8000-000000000001",
+              tenantId: TENANT,
+              userId: "auth-user-admin",
+              membershipRole: "staff",
+              staffRole: "development",
+              isTenantAdmin: true,
+              revision: "1",
+            },
+            memberships: membershipsForRole("admin", TENANT),
+            profileId: "profile-admin",
+            isAuthenticated: true,
+          }),
+          adapter: supabaseSupportHubAdapter,
+        },
+        () =>
+          GET(
+            new Request(
+              `https://admin.example.test/api/admin/support/${name}`,
+              {
+                headers: {
+                  cookie: "__Host-sb-127-auth-token=session",
+                  authorization: "Bearer fixture",
+                },
+              },
+            ),
+          ),
+      );
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        truncated,
+        limit: 2000,
+      });
+    },
+  );
 });

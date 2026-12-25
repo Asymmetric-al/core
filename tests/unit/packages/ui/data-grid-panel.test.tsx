@@ -13,6 +13,7 @@ import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   DataGridPanel,
+  DataGridRefreshNotice,
   DataGridRowPrimary,
   DataGridSearch,
   DataGridSelectionBar,
@@ -919,6 +920,22 @@ describe("DataGridPanel", () => {
     unmount();
     render(<Grid footer={<p>3 people</p>} />);
     expect(container()?.className).toContain("border-b");
+  });
+});
+
+describe("DataGridRefreshNotice", () => {
+  it.each([
+    ["keeps the grid's side padding by default", undefined, "px-4"],
+    ["drops that padding outside a grid", "px-0", "px-0"],
+  ])("%s", (_, className, padding) => {
+    const { container } = render(
+      <DataGridRefreshNotice
+        className={className}
+        error={{ message: "These rows may be out of date." }}
+      />,
+    );
+
+    expect(container.firstElementChild?.className).toBe(padding);
   });
 });
 
