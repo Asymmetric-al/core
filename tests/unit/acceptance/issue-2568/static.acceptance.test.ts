@@ -32,6 +32,7 @@ const FIRE_TIME =
 
 const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
 const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
+const MATCHING = "20270357364650_al2569_matching.sql";
 
 const sources = repositorySources();
 const modules = [...phase30Files(sources).modules];
@@ -202,6 +203,7 @@ describe("#2568 migration and CI", () => {
       ["private.guard_imports_migration_staged_row", REVIEW_PLAN],
       ["tenant_guard.confirm_data_import", FIRE_TIME],
       ["tenant_guard.read_import_chunk", FIRE_TIME],
+      ["tenant_guard.read_import_chunk_sources", MATCHING],
       ["tenant_guard.record_import_outcomes", FIRE_TIME],
       ["tenant_guard.read_import_review_rows", REVIEW_PLAN],
       ["tenant_guard.read_import_review_records", REVIEW_PLAN],
