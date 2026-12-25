@@ -334,7 +334,7 @@ describe.skipIf(!ADMIN_URL)(
           ...text
             .slice(text.indexOf("Begin list"), text.indexOf("End list"))
             .matchAll(/^-- {3}(?:in |out) ([\w.]+): \S/gm),
-        ].map((line) => line[1]);
+        ].map((line) => line[1] ?? "");
 
         const { rows } = await db.query(
           `select c.table_schema||'.'||c.table_name||'.'||c.column_name place
@@ -872,7 +872,7 @@ describe.skipIf(!ADMIN_URL)(
         const field = await worker(db, A, "high_risk", alias);
 
         const intake = await giftIntake(db, A, {
-          lines: [{ amount: 10_000, worker: field }],
+          lines: [{ amount: 10_000, missionary: field }],
           anonymous: true,
           contact: {
             email: "hidden.donor@example.test",
@@ -895,6 +895,13 @@ describe.skipIf(!ADMIN_URL)(
           { A, pi },
           { status: "failed", currency: "eur" },
         );
+
+        const { rows } = await db.query(
+          "select a.missionary_id worker,g.is_anonymous hidden from public.staged_gifts s join public.donations g on g.id=s.donation_id join public.staged_gift_allocations a on a.staged_gift_id=s.id where s.donation_id=$1 and a.missionary_id is not null",
+          [intake.donationId],
+        );
+
+        expect(rows).toEqual([{ worker: field, hidden: true }]);
 
         const seen = await kit.stopped(finance, id);
         const answer = answerOf(await kit.settle(finance, seen));
