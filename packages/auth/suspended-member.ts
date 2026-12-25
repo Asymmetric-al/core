@@ -24,6 +24,18 @@ async function isMemberOfInactiveTenant(
   return error?.code === "42501" && error.message === TENANT_NOT_ACTIVE;
 }
 
+async function isInSuspendedOrganization(
+  client: ServerSupabaseClient,
+  roleClass: Exclude<RoleClass, "donor">,
+): Promise<boolean> {
+  const { data, error } = await client.rpc(
+    "current_user_in_suspended_organization",
+    { p_role: roleClass },
+  );
+
+  return error === null && data;
+}
+
 async function readSuspendedMember(roleClass: RoleClass): Promise<boolean> {
   const name = await readServerNameTenantState();
 
@@ -67,10 +79,9 @@ async function readSuspendedMember(roleClass: RoleClass): Promise<boolean> {
     return suspended.ok && suspended.assignments.some(isInName);
   }
 
-  return (
-    nameTenantId !== null &&
-    (await isMemberOfInactiveTenant(client, nameTenantId))
-  );
+  return nameTenantId === null
+    ? await isInSuspendedOrganization(client, roleClass)
+    : await isMemberOfInactiveTenant(client, nameTenantId);
 }
 
 export async function isSuspendedMember(
