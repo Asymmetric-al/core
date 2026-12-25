@@ -13,6 +13,12 @@ const BANK_SERVICES = [
   "packages/api/src/admin/accounting/bank-statement-service.ts",
 ];
 
+const CORRECTION_CAUSES =
+  "packages/api/src/admin/accounting/corrections-answer.ts";
+
+const CORRECTIONS_SERVICE =
+  "packages/api/src/admin/accounting/corrections-service.ts";
+
 const OPENING_SERVICE = "packages/api/src/admin/accounting/opening-service.ts";
 
 const DATABASE_NAMES =
@@ -40,9 +46,11 @@ function filesNamingTheDatabase() {
 }
 
 describe("AL-1041: one way in to Accounting", () => {
-  it("names the accounting tables and commands in the services alone, besides the kinds of its files and the generated types", () => {
+  it("names the accounting tables and commands in the services alone, besides the kinds of its files, the cause named after a policy and the generated types", () => {
     expect(filesNamingTheDatabase()).toStrictEqual([
       ...BANK_SERVICES,
+      CORRECTION_CAUSES,
+      CORRECTIONS_SERVICE,
       OPENING_SERVICE,
       SERVICE,
       "packages/api/src/files/kinds.ts",
@@ -122,6 +130,16 @@ describe("AL-1041: one way in to Accounting", () => {
     ]);
   });
 
+  it("asks for the correction rules through the two commands of the policy alone", () => {
+    const service = read(CORRECTIONS_SERVICE);
+
+    expect(service).not.toMatch(/accounting_policy_versions|\.from\(/u);
+    expect(service.match(/\.rpc\(\s*"[a-z_]+"/gu)).toStrictEqual([
+      '.rpc("read_accounting_policy"',
+      '.rpc("confirm_accounting_policy"',
+    ]);
+  });
+
   it("never touches a table of the opening from its service, only its two commands", () => {
     const service = read(OPENING_SERVICE);
 
@@ -144,6 +162,13 @@ describe("AL-1041: one way in to Accounting", () => {
     expect(
       read("apps/admin/app/api/admin/accounting/policy/route.ts").trim(),
     ).toBe('export { GET, POST } from "@asym/api/admin/accounting/policy";');
+    expect(
+      read(
+        "apps/admin/app/api/admin/accounting/policy/corrections/route.ts",
+      ).trim(),
+    ).toBe(
+      'export { GET, POST } from "@asym/api/admin/accounting/corrections";',
+    );
     expect(
       read("apps/admin/app/api/admin/accounting/periods/route.ts").trim(),
     ).toBe('export { GET, POST } from "@asym/api/admin/accounting/periods";');
@@ -280,6 +305,10 @@ describe("AL-1041: one way in to Accounting", () => {
       "entries-rows.ts",
       "index.ts",
       "policy.ts",
+      "policy-responses.ts",
+      "corrections.ts",
+      "corrections-answer.ts",
+      "corrections-rows.ts",
       "books.ts",
       "chart.ts",
       "connection.ts",
@@ -339,6 +368,10 @@ describe("AL-1041: one way in to Accounting", () => {
       "connection-api.ts",
       "connection-words.ts",
       "connection.tsx",
+      "correction-rules-form.tsx",
+      "correction-rules-preview.tsx",
+      "correction-rules-words.ts",
+      "correction-rules.tsx",
       "designations.tsx",
       "donor-terms-api.ts",
       "donor-terms-form.tsx",
@@ -422,6 +455,7 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/admin/accounting/answer",
         "@asym/api/admin/accounting/bank-answer",
         "@asym/api/admin/accounting/chart-answer",
+        "@asym/api/admin/accounting/corrections-answer",
         "@asym/api/admin/accounting/connection-answer",
         "@asym/api/admin/accounting/entries-answer",
         "@asym/api/admin/accounting/native-choices",

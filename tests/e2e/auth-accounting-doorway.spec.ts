@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import type { AccountingConnection } from "../../packages/api/src/admin/accounting/connection-answer";
+import { correctionSetupAnswerSchema } from "../../packages/api/src/admin/accounting/corrections-answer";
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
   createPerson,
@@ -1161,6 +1162,97 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
     await expect(rules.getByText("Yes, up to $25.00")).toBeVisible();
     await expectAccessible(page);
     await capture(page, "books-prepared");
+
+    const corrections = page.getByRole("region", {
+      name: "When something changes later",
+    });
+
+    await proveStaffPassword(page, requirePerson(booksFinance).password);
+
+    const confirmCorrections = corrections.getByRole("button", {
+      name: "Confirm rules",
+    });
+
+    await confirmCorrections.press("Enter");
+
+    const unanswered = corrections
+      .getByRole("alert")
+      .filter({ hasText: "Can’t be confirmed yet" });
+
+    await expect(unanswered).toBeFocused();
+    await expect(unanswered.getByRole("link")).toHaveCount(2);
+    await unanswered.getByRole("link").first().press("Enter");
+
+    const hardClosed = corrections.getByRole("radiogroup", {
+      name: /hard closed/,
+    });
+
+    await expect(hardClosed.getByRole("radio").first()).toBeFocused();
+    await page.route("**/policy/corrections?**", async (route) => {
+      const response = await route.fetch();
+      const answer = correctionSetupAnswerSchema.parse(await response.json());
+
+      if (answer.state !== "found") {
+        await route.fulfill({ response, json: answer });
+
+        return;
+      }
+
+      const chosen = {
+        status: "choose",
+        because: "later_fiscal_year",
+        treatments: ["first_open_month", "reopen_own_month"],
+        recommended: "first_open_month",
+        firstOpenMonth: "2026-11-01",
+        accountingEffectiveDate: null,
+      };
+
+      await route.fulfill({
+        response,
+        json: {
+          ...answer,
+          setup: {
+            ...answer.setup,
+            preview: ["refund_hard_closed", "refund_before_opening"].map(
+              (example) => ({
+                example,
+                happenedOn: "2026-09-30",
+                active: chosen,
+                proposed: chosen,
+              }),
+            ),
+          },
+        },
+      });
+    });
+    await page.keyboard.press("Space");
+    await corrections
+      .getByRole("radiogroup", { name: /before your books began/ })
+      .getByRole("radio")
+      .first()
+      .press("Space");
+    await expect(
+      corrections.getByText(/A person decides and says why/).first(),
+    ).toBeVisible();
+    await expectAccessible(page);
+    await capture(page, "corrections-asked", corrections);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectNoSidewaysScroll(page);
+    expect(await cutOff(corrections)).toBe(false);
+    await expectWholeTitle(page, "Can’t be confirmed yet");
+    await corrections.getByRole("checkbox").press("Space");
+    await page.route("**/policy/corrections", (route) => route.abort());
+    await confirmCorrections.press("Enter");
+    await expectWholeTitle(page, "No answer came back");
+    await expect(confirmCorrections).toBeFocused();
+    await page.unroute("**/policy/corrections");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await confirmCorrections.press("Enter");
+    await expect(corrections.getByText(/^Version 1, confirmed/)).toBeVisible();
+    await expect(corrections.getByRole("heading", { level: 2 })).toBeFocused();
+    await page.unroute("**/policy/corrections?**");
+    await expectAccessible(page);
+    await capture(page, "corrections-confirmed", corrections);
 
     const abandon = books.getByRole("button", { name: "Abandon preparation" });
     await abandon.press("Enter");

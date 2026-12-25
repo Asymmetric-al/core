@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { copyWithTermsOwner } from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { underFirstRules } from "../issue-1041/accounting-policy-harness";
+import { CORRECTION_MIGRATION } from "../issue-1090/correction-policy-harness";
 import {
   callReleases,
   giftIn,
@@ -607,6 +608,8 @@ describe.skipIf(!ADMIN_URL)(
       const down = sqlOf(`rollback_${POSTING_MIGRATION}`);
       const openingsAgain = sqlOf(OPENINGS_MIGRATION);
       const openingsUndone = sqlOf(`rollback_${OPENINGS_MIGRATION}`);
+      const later = sqlOf(CORRECTION_MIGRATION);
+      const laterUndone = sqlOf(`rollback_${CORRECTION_MIGRATION}`);
 
       const definitions = async () =>
         readRows(
@@ -641,6 +644,7 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const now = await definitions();
           await db.query(openingsUndone);
+          await db.query(laterUndone);
           await db.query(down);
           const before = JSON.stringify(await definitions());
           expect(before).toContain("native_entry.v2");
@@ -648,6 +652,7 @@ describe.skipIf(!ADMIN_URL)(
             /posting_intent_id.{0,40}accounting_entries|native_entry_source|accounting_gift_line_credit|p_origin text DEFAULT/u,
           );
           await db.query(up);
+          await db.query(later);
           await db.query(openingsAgain);
           await expect(definitions()).resolves.toEqual(now);
           const org = await keptBooks(db);
@@ -668,6 +673,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           await db.query("ROLLBACK TO SAVEPOINT newest");
           await db.query(openingsUndone);
+          await db.query(laterUndone);
           await db.query(down);
           const earlier = await keptBooks(db);
           await giftIn(db, earlier, -1);

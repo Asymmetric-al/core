@@ -51,6 +51,7 @@ export interface ChangeRules<Change, Shown, Answer = void> {
   fateOf: (sent: Sent<Change>, shown: Shown) => Fate;
   titlesOf: (change: Change) => ChangeTitles;
   overtaken: string;
+  editable?: string;
   repeatable?: boolean;
   staysOpen?: boolean;
   finalWords?: (stored: Change | null) => string;
@@ -359,7 +360,7 @@ export function useChange<Change, Shown, Answer = void>(
       setAnnounced(rules.titlesOf(stored.change).saved);
       finish(null);
     } else {
-      setKept(EDITABLE);
+      setKept(rules.editable ?? EDITABLE);
     }
   };
 

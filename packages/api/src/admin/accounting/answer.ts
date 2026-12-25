@@ -225,6 +225,7 @@ export const policyRefusalSchema = z.enum([
   "choice_missing",
   "choice_answer_unknown",
   "native_choices_not_asked",
+  "books_not_covered",
   "acceptance_missing",
   "reason_missing",
   "reason_not_expected",
