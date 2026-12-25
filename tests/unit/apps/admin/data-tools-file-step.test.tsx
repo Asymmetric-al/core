@@ -177,7 +177,9 @@ const operations = () =>
 const heading = (name: string) => screen.queryByRole("heading", { name });
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval"] });
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+  });
   view = DRAFT;
   received = 0;
   next = new Map();
@@ -307,7 +309,7 @@ describe("#2558 two files at once", () => {
     await pass();
 
     expect(
-      screen.getByText("We take one file at a time. Only the first was taken."),
+      screen.getByText("We take one CSV, TSV or text file at a time."),
     ).toBeDefined();
     expect(screen.queryByText(/^We can't read this type/)).toBeNull();
   });
@@ -339,7 +341,9 @@ describe("#2558 sending a file", () => {
     const bar = screen.getByRole("progressbar", { name: "Sending your file" });
     expect(bar.getAttribute("aria-valuenow")).toBe("33");
     expect(
-      screen.getByText("1 MB of 3 MB sent. Keep this page open."),
+      screen.getByText(
+        "1 MB of 3 MB sent. Stay on this step until your file has arrived.",
+      ),
     ).toBeDefined();
     waits.resolve(uploaded());
   });
@@ -353,7 +357,7 @@ describe("#2558 sending a file", () => {
     });
     once("POST file", uploaded, offline, offline);
     await give();
-    expect(screen.getByText(/^We lost the connection\./)).toBeDefined();
+    expect(screen.getByText(/^We can't send right now\./)).toBeDefined();
     await pass(10_000);
 
     expect(requests("PUT file").map(({ from }) => from)).toEqual([
@@ -364,7 +368,7 @@ describe("#2558 sending a file", () => {
     ]);
     expect(new Set(operations()).size).toBe(1);
     expect(
-      spoken.filter((text) => text.startsWith("We lost the connection")),
+      spoken.filter((text) => text.startsWith("We can't send right now")),
     ).toHaveLength(1);
     expect(heading("Your file")).not.toBeNull();
   });
@@ -390,9 +394,9 @@ describe("#2558 sending a file", () => {
     await give();
     await pass(60_000);
 
-    expect(screen.getAllByText(/^We lost the connection for too/)).not.toEqual(
-      [],
-    );
+    expect(
+      screen.getAllByText(/^We couldn't send your file for a while/),
+    ).not.toEqual([]);
     await press("Continue sending");
     await pass(1000);
     expect(new Set(operations()).size).toBe(1);
@@ -442,7 +446,7 @@ describe("#2558 sending a file", () => {
     },
   );
 
-  it("keeps the session after a refusal it doesn't know, and speaks of no lost connection", async () => {
+  it("keeps the session after a refusal it doesn't know, and doesn't try it again", async () => {
     await open();
     once("PUT file", () =>
       Response.json({ error: "Too many requests" }, { status: 429 }),
@@ -450,7 +454,7 @@ describe("#2558 sending a file", () => {
     await give();
 
     expect(screen.getByText("We couldn't do this.")).toBeDefined();
-    expect(says("We lost the connection")).toEqual([]);
+    expect(says("We can't send right now")).toEqual([]);
     await press("Continue sending");
     expect(new Set(operations()).size).toBe(1);
     expect(heading("Your file")).not.toBeNull();
@@ -464,10 +468,10 @@ describe("#2558 sending a file", () => {
 
     expect(requests("PUT file")).toHaveLength(7);
     expect(
-      screen.getAllByText(/^We lost the connection for too long\./),
+      screen.getAllByText(/^We couldn't send your file for a while\./),
     ).not.toEqual([]);
-    expect(says("We lost the connection.")).toHaveLength(1);
-    expect(says("The connection is back.")).toEqual([]);
+    expect(says("We can't send right now.")).toHaveLength(1);
+    expect(says("Sending goes on.")).toEqual([]);
   });
 
   it("gives up when no part gets the file any further", async () => {
@@ -478,7 +482,7 @@ describe("#2558 sending a file", () => {
 
     expect(requests("PUT file")).toHaveLength(7);
     expect(
-      screen.getAllByText(/^We lost the connection for too long\./),
+      screen.getAllByText(/^We couldn't send your file for a while\./),
     ).not.toEqual([]);
   });
 
@@ -488,8 +492,8 @@ describe("#2558 sending a file", () => {
     await give();
     await pass(10_000);
 
-    expect(says("We lost the connection.")).toHaveLength(1);
-    expect(says("The connection is back.")).toHaveLength(1);
+    expect(says("We can't send right now.")).toHaveLength(1);
+    expect(says("Sending goes on.")).toHaveLength(1);
     expect(heading("Your file")).not.toBeNull();
   });
 
@@ -516,7 +520,7 @@ describe("#2558 sending a file", () => {
     ).not.toEqual([]);
     expect(requests("PUT file")).toHaveLength(1);
     expect(requests("DELETE file")).toHaveLength(1);
-    expect(says("We lost the connection")).toEqual([]);
+    expect(says("We can't send right now")).toEqual([]);
     expect(
       screen.queryByRole("button", { name: "Continue sending" }),
     ).toBeNull();
@@ -571,7 +575,7 @@ describe("#2558 sending a file", () => {
     ).toBeDefined();
   });
 
-  it("speaks of the stopped sending on the File step only, and until the next save", async () => {
+  it("speaks of the stopped sending until the next save", async () => {
     const columns = {
       headerRow: 1,
       separator: ",",

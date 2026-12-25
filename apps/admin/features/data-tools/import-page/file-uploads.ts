@@ -66,14 +66,18 @@ async function untilOnline(milliseconds: number, signal: AbortSignal) {
 export function createFileUploads({
   importId,
   revision,
+  onSending,
+  onEnded,
   onArrived,
   onArrivedBeforeCancel,
   onRefused,
 }: {
   readonly importId: string;
   readonly revision: number;
+  readonly onSending: (uploadId: string | undefined) => void;
+  readonly onEnded: () => void;
   readonly onArrived: () => void;
-  readonly onArrivedBeforeCancel: () => void;
+  readonly onArrivedBeforeCancel: (isAnotherStopped: boolean) => void;
   readonly onRefused: (error: Error) => void;
 }): FileUploads {
   const sessions = new Map<File, Session>();
@@ -85,23 +89,30 @@ export function createFileUploads({
     return session;
   };
 
-  const giveUp = async (file: File) => {
+  const hadArrived = async (file: File) => {
     const uploadId = sessions.get(file)?.uploadId;
     sessions.delete(file);
 
     if (uploadId === undefined) {
-      return;
+      return false;
     }
 
     try {
       await cancelUpload(importId, uploadId);
+
+      return false;
     } catch (error) {
-      if (
-        error instanceof Error &&
-        refusalOf(error)?.code === "changed_elsewhere"
-      ) {
-        onArrivedBeforeCancel();
-      }
+      return (
+        error instanceof Error && refusalOf(error)?.code === "changed_elsewhere"
+      );
+    }
+  };
+
+  const giveUp = async (file: File) => {
+    if (await hadArrived(file)) {
+      const others = [...sessions.keys()];
+      onArrivedBeforeCancel(others.length > 0);
+      await Promise.all(others.map(hadArrived));
     }
   };
 
@@ -110,6 +121,7 @@ export function createFileUploads({
     { signal, onProgress, onConnectionLost },
   ) => {
     const session = sessionOf(file);
+    onSending(session.uploadId);
     let from: number | undefined;
     let furthest = -1;
     let failures = 0;
@@ -150,6 +162,11 @@ export function createFileUploads({
     while (!signal.aborted) {
       try {
         const sent = await sendNext();
+
+        if (session.uploadId === undefined && sessions.get(file) === session) {
+          onSending(sent.uploadId);
+        }
+
         session.uploadId = sent.uploadId;
         from = sent.receivedBytes;
 
@@ -172,6 +189,7 @@ export function createFileUploads({
 
         if (error instanceof FileNotReadAnyMoreError) {
           runDetached(giveUp(file));
+          onEnded();
 
           throw error;
         }
@@ -180,6 +198,10 @@ export function createFileUploads({
           if (error instanceof Error) {
             if (endsTheUpload(error)) {
               sessions.delete(file);
+
+              if (refusalOf(error)?.code !== "changed_elsewhere") {
+                onEnded();
+              }
             }
 
             onRefused(error);

@@ -21,6 +21,7 @@ import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { useEffect, useState } from "react";
 
 import { createFileUploads, FileNotReadAnyMoreError } from "./file-uploads";
+import type { FileUploads } from "./file-uploads";
 import { endsTheUpload, refusalOf } from "./import-api";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -40,10 +41,13 @@ const isReadable = ({ fileName }: FileRefusal) =>
     fileName.toLowerCase().endsWith(extension),
   );
 
-function refusedText(refusals: readonly FileRefusal[]): string {
+function refusedText(
+  refusals: readonly FileRefusal[],
+  isAnotherTaken: boolean,
+): string {
   const [refusal] = refusals;
 
-  if (refusal?.reasons.includes("too-many-files")) {
+  if (refusals.length > 1 || isAnotherTaken) {
     return FILE_WORDS.oneFile;
   }
 
@@ -84,7 +88,11 @@ function failedText(cause: unknown): string {
     return `${refusal.error} ${refusal.nextStep}`;
   }
 
-  return isUnknownOutcome(cause) ? FILE_WORDS.notSent : PAGE_WORDS.notDone;
+  if (!isUnknownOutcome(cause)) {
+    return PAGE_WORDS.notDone;
+  }
+
+  return navigator.onLine ? FILE_WORDS.notSent : FILE_WORDS.notSentOffline;
 }
 
 function resumeText(cause: unknown): string | null {
@@ -106,9 +114,10 @@ function resumeText(cause: unknown): string | null {
 const TRANSFER_WORDS: FileTransferWords = {
   progressLabel: FILE_WORDS.sending,
   resume: resumeText,
-  moving: (progress) => `${sent(progress)} ${FILE_WORDS.keepOpen}`,
-  disconnected: () => FILE_WORDS.connectionLost,
-  reconnected: () => FILE_WORDS.connectionBack,
+  moving: (progress) => `${sent(progress)} ${FILE_WORDS.stayHere}`,
+  disconnected: () =>
+    navigator.onLine ? FILE_WORDS.cantSendNow : FILE_WORDS.connectionLost,
+  reconnected: () => FILE_WORDS.goesOn,
   finished: () => FILE_WORDS.arrived,
   failed: failedText,
 };
@@ -116,24 +125,32 @@ const TRANSFER_WORDS: FileTransferWords = {
 export function ChooseFile({
   view,
   onSending,
+  onEnded,
   onArrived,
   onArrivedBeforeCancel,
   onRefused,
 }: Pick<StepProps, "view"> & {
-  onSending: (isSending: boolean) => void;
+  onSending: (uploads: FileUploads, uploadId: string | undefined) => void;
+  onEnded: () => void;
   onArrived: () => void;
-  onArrivedBeforeCancel: () => void;
+  onArrivedBeforeCancel: (isAnotherStopped: boolean) => void;
   onRefused: (error: Error) => void;
 }) {
-  const [uploads] = useState(() =>
-    createFileUploads({
+  const [uploads] = useState(() => {
+    const created: FileUploads = createFileUploads({
       importId: view.id,
       revision: view.revision,
+      onSending: (uploadId) => {
+        onSending(created, uploadId);
+      },
+      onEnded,
       onArrived,
       onArrivedBeforeCancel,
       onRefused,
-    }),
-  );
+    });
+
+    return created;
+  });
 
   useEffect(() => registerUnsavedWork(uploads.isSending), [uploads]);
 
@@ -147,7 +164,10 @@ export function ChooseFile({
         transfer={{ port: uploads.port, words: TRANSFER_WORDS }}
         onFileChange={(file) => {
           uploads.keepOnly(file);
-          onSending(file !== null);
+
+          if (file === null) {
+            onEnded();
+          }
         }}
         shownFileName={view.hidden ? FILE_WORDS.hiddenName : undefined}
       />

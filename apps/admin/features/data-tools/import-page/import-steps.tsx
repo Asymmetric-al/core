@@ -7,6 +7,7 @@ import {
   FILE_WORDS,
   PAGE_WORDS,
   REVIEW_WORDS,
+  SECOND_STOPPED,
   SENDING_STOPPED,
   STATUS_WORDS,
   STEP_WORDS,
@@ -24,6 +25,7 @@ import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
 import { ColumnsStep } from "./columns-step";
 import { FileStep } from "./file-step";
+import type { FileUploads } from "./file-uploads";
 import { checkRows, importKey, importScope, refusalOf } from "./import-api";
 import { nextTurn, readInTurn } from "./import-turns";
 import { Notice, Problem, TryAgain } from "./parts";
@@ -33,12 +35,23 @@ import { useReviewAddress } from "./review-address";
 import { ReviewStep } from "./review-step";
 import { StatusBadge } from "./status-badge";
 import { useDecisions } from "./use-decisions";
-import type { Prepared } from "./step-props";
+import type { Prepared, StepProps } from "./step-props";
 import { changeProblem, useImportChange } from "./use-import-change";
 
 import { runDetached } from "@/lib/detached";
 
 type Place = "choose" | "file" | "columns" | "review" | "results";
+
+interface Sending {
+  readonly at: number;
+  readonly uploads: FileUploads;
+  readonly uploadId: string | undefined;
+}
+
+interface News {
+  readonly happened: string;
+  readonly nextStep?: string;
+}
 
 const STEP_OF = {
   choose: "file",
@@ -365,8 +378,8 @@ function OpenImport({
     readonly revision: number;
   }>();
 
-  const [sendingAt, setSendingAt] = useState<number>();
-  const [arrivedLate, setArrivedLate] = useState(false);
+  const [sending, setSending] = useState<Sending>();
+  const [news, setNews] = useState<News>();
   const [savedTurn, setSavedTurn] = useState(0);
   const isBehind = turn < savedTurn;
 
@@ -376,23 +389,40 @@ function OpenImport({
     setSavedTurn(next);
   };
 
-  const forgetSending = () => {
-    setSendingAt(undefined);
-    setArrivedLate(false);
+  if (
+    sending?.uploadId !== undefined &&
+    sending.uploadId === view.prepared?.file?.id
+  ) {
+    setSending(undefined);
+  }
+
+  const endSending = () => {
+    setSending(undefined);
+  };
+
+  const forgetNews = () => {
+    setNews(undefined);
+    setSending((known) => (known?.at === view.revision ? known : undefined));
   };
 
   const change = useImportChange({
-    onSaved: async () => {
-      forgetSending();
-      await loadSaved();
-    },
+    onSaved: loadSaved,
     onOutOfDate: refresh,
   });
 
   const heading = useRef<HTMLHeadingElement>(null);
   const address = useReviewAddress();
   const { replaced, checkedAgain } = useNewPlan(view, address.clear);
-  const decisions = useDecisions({ view, hold, refresh, countAgain });
+
+  const decisions = useDecisions({
+    view,
+    hold: () => {
+      forgetNews();
+      hold();
+    },
+    refresh,
+    countAgain,
+  });
 
   const furthest = furthestPlace(view);
 
@@ -403,18 +433,28 @@ function OpenImport({
 
   const pick = (next: Place) => {
     change.reset();
-    forgetSending();
+    forgetNews();
     decisions.leave();
+
+    if (next !== place && sending?.uploads.isSending() === true) {
+      sending.uploads.keepOnly(null);
+      endSending();
+      setNews({ happened: FILE_WORDS.cancelled });
+    }
+
     setPicked({ place: next, revision: view.revision });
   };
 
   const { prepared, plan } = view;
   const outOfDate = refusalOf(change.error)?.code === "check_out_of_date";
 
-  const step = {
+  const step: StepProps = {
     view,
     busy: change.isPending,
-    change: change.mutate,
+    change: (asked) => {
+      forgetNews();
+      change.mutate(asked);
+    },
   };
 
   const replace = () => {
@@ -440,9 +480,8 @@ function OpenImport({
   const file = prepared?.file ?? null;
   const shown = isBehind ? undefined : place;
 
-  const wasStopped = sendingAt !== undefined && sendingAt !== view.revision;
-  const stopped = wasStopped ? SENDING_STOPPED : undefined;
-  const sendingNews = arrivedLate ? ARRIVED_BEFORE_CANCEL : stopped;
+  const wasStopped = sending !== undefined && sending.at !== view.revision;
+  const shownNews = news ?? (wasStopped ? SENDING_STOPPED : undefined);
 
   return (
     <>
@@ -464,25 +503,25 @@ function OpenImport({
         built={isBehind ? PAGE_WORDS.saved : builtFrom(view, place)}
       >
         {isBehind ? <p role="status">{PAGE_WORDS.saved}</p> : null}
-        {STEP_OF[place] !== "file" || sendingNews === undefined ? null : (
-          <Notice
-            title={sendingNews.happened}
-            nextStep={sendingNews.nextStep}
-          />
+        {shownNews === undefined ? null : (
+          <Notice title={shownNews.happened} nextStep={shownNews.nextStep} />
         )}
         {shown === "choose" && prepared !== null ? (
           <ChooseFile
             key={view.revision}
             view={view}
-            onSending={(isSending) => {
-              setSendingAt(isSending ? view.revision : undefined);
+            onSending={(uploads, uploadId) => {
+              setSending({ at: view.revision, uploads, uploadId });
             }}
+            onEnded={endSending}
             onArrived={() => {
-              forgetSending();
+              endSending();
               runDetached(loadSaved());
             }}
-            onArrivedBeforeCancel={() => {
-              setArrivedLate(true);
+            onArrivedBeforeCancel={(isAnotherStopped) => {
+              setNews(
+                isAnotherStopped ? SECOND_STOPPED : ARRIVED_BEFORE_CANCEL,
+              );
               runDetached(refresh());
             }}
             onRefused={(error) => {
@@ -567,17 +606,24 @@ export function ImportSteps({
     refetchInterval: ({ state }) => pollEvery(state.data?.view, state.error),
   });
 
-  const isBroken = found.error !== null;
+  const isLoaded = found.data !== undefined && found.error === null;
+
+  const askOnce = {
+    refetch: async () => {
+      asked.current = true;
+      await found.refetch();
+    },
+  };
 
   useEffect(() => {
-    if (!isBroken && asked.current) {
+    if (isLoaded && asked.current) {
       asked.current = false;
 
       if (document.activeElement === document.body) {
         page.current?.querySelector<HTMLElement>("h3")?.focus();
       }
     }
-  }, [isBroken]);
+  }, [isLoaded]);
 
   if (found.isPending) {
     return (
@@ -590,7 +636,7 @@ export function ImportSteps({
   if (found.data === undefined || isWithdrawn(found.error)) {
     return (
       <Problem error={found.error} otherwise={PAGE_WORDS.notLoaded}>
-        <TryAgain query={found} />
+        <TryAgain query={askOnce} />
       </Problem>
     );
   }
@@ -612,14 +658,7 @@ export function ImportSteps({
           title={PAGE_WORDS.notRefreshed}
           nextStep={PAGE_WORDS.notRefreshedNote}
         >
-          <TryAgain
-            query={{
-              refetch: async () => {
-                asked.current = true;
-                await found.refetch();
-              },
-            }}
-          />
+          <TryAgain query={askOnce} />
         </Notice>
       )}
       {view.prepared === null && view.plan === null ? (

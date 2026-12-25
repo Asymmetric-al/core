@@ -24,6 +24,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 import type { z } from "zod";
 
 import {
+  isUnknownOutcome,
   RefusedWriteError,
   writeRoute,
   writeRouteWithRefusal,
@@ -193,20 +194,41 @@ const fileRoute = (
   query: Readonly<Record<string, string>> = {},
 ) => `${importRoute(importId)}/file?${new URLSearchParams(query)}`;
 
+const isRefusal = (status: number) =>
+  status >= 400 && status < 500 && status !== 408;
+
+const upload = async (send: () => Promise<Response>) => {
+  let status = 0;
+
+  try {
+    return await writeRoute(
+      async () => {
+        const response = await send();
+        status = response.status;
+
+        return response;
+      },
+      uploadAnswer,
+      CHANGE_FAILED,
+    );
+  } catch (error) {
+    throw isUnknownOutcome(error) && isRefusal(status)
+      ? new RefusedWriteError(CHANGE_FAILED.refused, status, null)
+      : error;
+  }
+};
+
 export const startUpload = async (
   { importId, ...edit }: Edit,
   file: File,
   signal: AbortSignal,
 ) =>
-  await writeRoute(
-    () =>
-      ownApiFetch(`${importRoute(importId)}/file`, {
-        ...jsonOf({ ...edit, fileName: file.name, sizeBytes: file.size }),
-        method: "POST",
-        signal,
-      }),
-    uploadAnswer,
-    CHANGE_FAILED,
+  await upload(() =>
+    ownApiFetch(`${importRoute(importId)}/file`, {
+      ...jsonOf({ ...edit, fileName: file.name, sizeBytes: file.size }),
+      method: "POST",
+      signal,
+    }),
   );
 
 export const sendPart = async (
@@ -216,16 +238,13 @@ export const sendPart = async (
   part: BufferSource,
   signal: AbortSignal,
 ) =>
-  await writeRoute(
-    () =>
-      ownApiFetch(fileRoute(importId, { uploadId, from: `${from}` }), {
-        method: "PUT",
-        headers: { "content-type": "application/octet-stream" },
-        body: part,
-        signal,
-      }),
-    uploadAnswer,
-    CHANGE_FAILED,
+  await upload(() =>
+    ownApiFetch(fileRoute(importId, { uploadId, from: `${from}` }), {
+      method: "PUT",
+      headers: { "content-type": "application/octet-stream" },
+      body: part,
+      signal,
+    }),
   );
 
 export const cancelUpload = async (importId: string, uploadId: string) =>

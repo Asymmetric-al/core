@@ -18,8 +18,8 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
 
 import {
   confirmHeaderRow,
@@ -57,7 +57,9 @@ export function HeaderRow({
   file,
 }: PreparedStepProps & { file: PreparedFile }) {
   const id = useId();
+  const root = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
+  const asked = useRef(false);
   const { mapping } = prepared;
   const [chosen, setChosen] = useState<Separator | null>(file.separator);
 
@@ -78,12 +80,23 @@ export function HeaderRow({
       chosen,
     ],
     queryFn: async ({ signal }) => await readFileStart(view.id, chosen, signal),
-    placeholderData: view.hidden ? undefined : keepPreviousData,
     gcTime: 0,
     retry: askAgain,
     refetchInterval: ({ state }) =>
       isBeingChecked(state.error) ? CHECK_AGAIN_MS : false,
   });
+
+  const { isPending, status } = start;
+
+  useEffect(() => {
+    if (status !== "pending" && asked.current) {
+      asked.current = false;
+
+      if (document.activeElement === document.body) {
+        root.current?.closest("section")?.querySelector("h3")?.focus();
+      }
+    }
+  }, [status]);
 
   if (tried === null && chosen === null && start.data?.separator) {
     setTried(start.data.separator);
@@ -96,37 +109,52 @@ export function HeaderRow({
   const isOther = separator !== null && separator !== known;
   const hasRows = found !== undefined && found.length > 0;
   const isUnread = refusalOf(start.error)?.code === "file_over_limits";
+  const isTold = isUnread && (isOther || file.state === "stopped");
+
+  const canChoose =
+    chosen !== null ||
+    found !== undefined ||
+    (!isPending && (isUnread || file.otherSeparator));
+
+  const loading = isPending ? (
+    <div role="status" aria-label={PAGE_WORDS.loading}>
+      <Skeleton className="h-40 w-full" />
+    </div>
+  ) : null;
+
   const headerAt = found?.findIndex(({ row }) => row === headerRow) ?? -1;
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
-      {start.isPending ? (
-        <div role="status" aria-label={PAGE_WORDS.loading}>
-          <Skeleton className="h-40 w-full" />
-        </div>
-      ) : null}
+    <div ref={root} className="flex max-w-2xl flex-col gap-6">
+      {canChoose ? null : loading}
       {beingChecked ? (
         <p role="status" className="text-sm">
           {FILE_WORDS.checking}
         </p>
       ) : (
         <Problem
-          error={isUnread ? null : start.error}
+          error={isTold ? null : start.error}
           otherwise={PAGE_WORDS.notLoaded}
         >
           {start.error !== null && isOutage(start.error) ? (
-            <TryAgain query={start} />
+            <TryAgain
+              query={{
+                refetch: async () => {
+                  asked.current = true;
+                  await start.refetch();
+                },
+              }}
+            />
           ) : null}
         </Problem>
       )}
-      {beingChecked ||
-      (found === undefined && chosen === null && !isUnread) ? null : (
+      {beingChecked || !canChoose ? null : (
         <form
           className="flex flex-col gap-6"
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (busy || start.isPlaceholderData) {
+            if (busy || isPending) {
               return;
             }
 
@@ -203,6 +231,7 @@ export function HeaderRow({
               </div>
             </RadioGroup>
           </FieldSet>
+          {loading}
           {isUnread && chosen !== null && isOther ? (
             <Notice
               title={FILE_WORDS.separatorWrong}

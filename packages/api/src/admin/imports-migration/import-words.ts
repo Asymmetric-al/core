@@ -193,16 +193,19 @@ export const FILE_WORDS = {
   cancelled: "We stopped sending your file.",
   sending: "Sending your file",
   continue: "Continue sending",
-  keepOpen: "Keep this page open.",
+  stayHere: "Stay on this step until your file has arrived.",
   connectionLost:
     "We lost the connection. Sending goes on by itself when it's back.",
-  connectionBack: "The connection is back. Sending goes on.",
+  cantSendNow:
+    "We can't send right now. Sending goes on by itself as soon as it can.",
+  goesOn: "Sending goes on.",
   arrived: "Your file has arrived.",
-  notSent:
+  notSent: "We couldn't send your file for a while. Continue in a few minutes.",
+  notSentOffline:
     "We lost the connection for too long. Continue when you're online again.",
   sendAgain: "Send it again from the start",
   notReadAnyMore: "We can't read this file any more. Choose it again.",
-  oneFile: "We take one file at a time. Only the first was taken.",
+  oneFile: "We take one CSV, TSV or text file at a time.",
   notReadable:
     "We can't read this type of file. Choose a CSV, TSV or text file.",
   yourFile: "Your file",
@@ -250,6 +253,12 @@ export const SENDING_STOPPED = {
 export const ARRIVED_BEFORE_CANCEL = {
   happened: "Your file had already arrived when you stopped it.",
   nextStep: "Choose another file if you don't want to use this one.",
+} as const;
+
+export const SECOND_STOPPED = {
+  happened:
+    "Your first file had already arrived, so we stopped sending the second one.",
+  nextStep: ARRIVED_BEFORE_CANCEL.nextStep,
 } as const;
 
 export const FILE_STATE_WORDS = {
