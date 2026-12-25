@@ -1064,6 +1064,11 @@ run cannot.
   is reported, not a closed one; the count is printed on every run. Each
   workspace's `results.json`, `summary.md` and log are uploaded as the
   `oracle-gaps-<sha>` artifact.
+  The job sets no `ORACLE_GAPS_CONTEXTS`, so the gate tries two fewer changes
+  at once than the runner has CPUs. Each change has ten seconds of clock time,
+  and more of them at once slow each other down: at three on a four-CPU
+  runner, slow runners cut changes short and reported them as `timeout`
+  (AL-3618).
 - `explore` runs weekly (Monday 06:23 UTC) and on manual dispatch:
   `bun run test:oracles --explore` draws fresh seeds and runs ten times the
   histories. Each property's seed is written to the job summary. To replay
@@ -1078,7 +1083,15 @@ history, an observation or a law that accepted text supports, and listed only
 when it cannot be closed; a listed gap that changed, whose code is gone, or
 whose file no oracle owns any more fails until the ledger is corrected. A failure the tool itself caused (an
 internal error, a timeout under load) is recorded on the issue that tracks
-the tool's reliability, not hidden by a retry.
+the tool's reliability, not hidden by a retry. The gate itself runs a change
+that used up its ten seconds once more, alone, and judges that second result
+against the ledger. A second timeout fails the job. A change the ledger lists
+as a `timeout` is not run again, and with more than ten timeouts none is. To
+count the tool's failures, search the job's console log (`gh run view <run id>
+--log`). The gate prints `ran out of time in the full run` once for each change
+it ran again, also in a run that passes, and `more than the 10 the gate runs
+again` once when it ran none again. The uploaded `gate.log` holds only the
+tool's own lines.
 
 The job becomes a required check only by an owner ruling, as `api-contract`
 did. The proposed condition is 30 consecutive completed runs on `develop`
