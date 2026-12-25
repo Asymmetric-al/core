@@ -1,3 +1,4 @@
+import { CRM_GIFT_HISTORY_PAYMENT_FILTERS } from "@asym/database/types";
 import { z } from "zod";
 
 import type {
@@ -35,7 +36,7 @@ export const CRM_GIFT_HISTORY_SYSTEM_VIEW_SETTINGS: CrmGiftHistoryViewSettings =
 
 const sortFieldSchema = z.enum(["giftDate", "amountCents"]);
 const sortDirectionSchema = z.enum(["asc", "desc"]);
-const paymentStatusSchema = z.enum(["all", "completed", "refunded"]);
+const paymentStatusSchema = z.enum(CRM_GIFT_HISTORY_PAYMENT_FILTERS);
 
 const issueFilterSchema = z.enum([
   "all",
