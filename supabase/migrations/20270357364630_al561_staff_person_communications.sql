@@ -52,9 +52,9 @@
 --          WHERE record_type = 'communication_timeline_staff' AND tenant_id IS NULL) = 40
 --     AS committed;
 -- Check ends
---   Version: 20270357393000.
+--   Version: 20270357364630.
 --
--- Down: rollback_20270357393000_al561_staff_person_communications.sql.
+-- Down: rollback_20270357364630_al561_staff_person_communications.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
