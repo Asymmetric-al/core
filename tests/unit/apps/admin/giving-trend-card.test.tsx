@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import "../../../../apps/admin/node_modules/recharts";
 import {
   afterEach,
   beforeEach,
@@ -28,6 +29,12 @@ const PLOT_HEIGHT = 280;
 const X_AXIS_HEIGHT = 30;
 
 beforeEach(() => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    addEventListener() {},
+    matches: media === "(prefers-reduced-motion: reduce)",
+    media,
+    removeEventListener() {},
+  }));
   vi.stubGlobal(
     "ResizeObserver",
     class {

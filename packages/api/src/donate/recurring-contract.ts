@@ -179,6 +179,7 @@ const pause = z.object({
     "resume_blocked",
     "changed",
   ]),
+  confirming: z.boolean().optional(),
   starts_on: z.iso.date().nullable(),
   resumes_on: z.iso.date().nullable(),
   first_date: z.iso.date().nullish(),
@@ -226,6 +227,59 @@ export const RecurringPausePreview = z.object({
 
 export type RecurringPausePreviewRow = z.infer<typeof RecurringPausePreview>;
 
+const startedAgain = z.object({
+  group_id: z.uuid(),
+  started_on: z.iso.date(),
+  state: z.enum(["running", "stopped", "unconfirmed"]),
+});
+
+export type StartedAgain = z.infer<typeof startedAgain>;
+
+const restartTarget = z.union([
+  z.object({ fund_id: z.uuid(), missionary_id: z.never().optional() }),
+  z.object({ missionary_id: z.uuid(), fund_id: z.never().optional() }),
+]);
+
+export const RecurringRestartTerms = z.discriminatedUnion("state", [
+  z.object({
+    group_id: z.uuid(),
+    state: z.enum(["running", "stopping", "unresolved"]),
+  }),
+  z.object({
+    group_id: z.uuid(),
+    state: z.literal("ready"),
+    stopped_on: z.iso.date(),
+    currency,
+    cover_fees: z.boolean(),
+    was_anonymous: z.boolean(),
+    had_final_date: z.boolean(),
+    restarted_as: z.array(
+      startedAgain.extend({
+        started_from: z.uuid(),
+        state: z.enum(["running", "unconfirmed"]),
+        targets: z.array(z.uuid()),
+      }),
+    ),
+    destinations: z
+      .array(
+        z.union([
+          z.intersection(
+            restartTarget,
+            z.object({
+              amount_cents: cents.nullable(),
+              open: z.literal(true),
+              label: z.string().nullable(),
+            }),
+          ),
+          z.object({ amount_cents: cents.nullable(), open: z.literal(false) }),
+        ]),
+      )
+      .min(1),
+  }),
+]);
+
+export type RecurringRestartTermsRow = z.infer<typeof RecurringRestartTerms>;
+
 const commitment = z.object({
   group_id: z.uuid(),
   status,
@@ -248,10 +302,15 @@ const commitment = z.object({
   skipped_dates: z.array(z.iso.date()).optional(),
   paused_dates: z.array(z.iso.date()).optional(),
   pause: pause.nullish(),
+  restart_of: z
+    .object({ group_id: z.uuid(), stopped_on: z.iso.date() })
+    .nullish(),
+  restarted_as: z.array(startedAgain).optional(),
   invoice_status: invoiceStatus.nullable(),
 });
 
 export const VerifiedDonorCommitment = commitment.extend({
+  restart: z.enum(["running", "stopping", "unresolved", "ready"]).nullish(),
   unverified: z.never().optional(),
   can_edit: z.boolean().optional(),
   can_skip: z.boolean().optional(),

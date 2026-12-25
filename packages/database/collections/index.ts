@@ -48,7 +48,6 @@ export type {
   SupportInboxView,
   SupportLabel,
   SupportLabelTone,
-  SupportMacro as SupportHubMacro,
   SupportMacroAction,
   SupportMessage,
   SupportMessageDeliveryState,

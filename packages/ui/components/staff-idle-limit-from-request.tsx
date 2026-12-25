@@ -12,8 +12,9 @@ export async function StaffIdleLimitFromRequest({
 }) {
   const deadlines = readStaffDeadlines(await headers());
 
-  return deadlines ? (
+  return deadlines || holdTypedWork ? (
     <StaffIdleLimit
+      key={deadlines ? "limited" : "unlimited"}
       deadlines={deadlines}
       appName={appName}
       holdTypedWork={holdTypedWork}

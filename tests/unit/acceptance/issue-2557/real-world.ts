@@ -326,6 +326,12 @@ export async function realWorld(
 
       staff.set(tenant, member);
     },
+    endAssignment: async (tenant) => {
+      await db.query(
+        "update authz.memberships set is_active = false where id = $1",
+        [staffOf(tenant).assignment],
+      );
+    },
     heldRows: async (importId) => {
       const { rows } = await db.query(
         `select plan_revision, row_number, record_id, record_revision, state, prepared_by

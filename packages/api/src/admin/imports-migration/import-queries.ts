@@ -106,6 +106,23 @@ export type CheckView =
       readonly nextStep: string;
     };
 
+function noticeOf(
+  { status, stopped }: ImportRecord,
+  rowsAreDeleted: boolean,
+): string | undefined {
+  if (stopped !== undefined) {
+    const { reason, nextStep } = OUTCOMES[stopped];
+
+    return `${reason} ${nextStep}`;
+  }
+
+  if (status === "importing") {
+    return IMPORT_WORDS.canLeave;
+  }
+
+  return rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined;
+}
+
 export interface ImportView {
   readonly outcome: "found";
   readonly id: string;
@@ -418,14 +435,6 @@ function rowView(
   };
 }
 
-function noticeOf(status: string, rowsAreDeleted: boolean): string | undefined {
-  if (status === "importing") {
-    return IMPORT_WORDS.canLeave;
-  }
-
-  return rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined;
-}
-
 export function createImportQueries({
   owners = LIVE_IMPORT_OWNERS,
   access,
@@ -629,7 +638,7 @@ export function createImportQueries({
               })),
         outcomes: { written: record.written, notWritten: record.notWritten },
         confirm: ready ? addPeople(plan.new) : undefined,
-        notice: noticeOf(status, confirmed && mapping === null),
+        notice: noticeOf(record, confirmed && mapping === null),
         prepared: (await holds(subject, "imports.prepare"))
           ? {
               hasFile: record.file !== undefined,

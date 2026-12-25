@@ -2085,20 +2085,24 @@ test("@cms Back with unsaved changes asks once, keeps the text on Stay and goes 
   }
 });
 
-test("@cms two editors of one organization on a document with no versions: the second meets the lock instead of overwriting, and leaving releases it (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({
-  page,
-  browser,
-}) => {
-  await signIn(page);
-  await enter(page, DEMO);
-  const stamp = `wslock-${Date.now()}`;
+async function typeUnsaved(
+  tab: Page,
+  name: string,
+  locks: () => Promise<number>,
+) {
+  const label = tab.getByRole("textbox", { name: /^Label/ }).first();
+  await expect(label).toHaveValue(name);
 
-  // Navigation keeps no versions: an overwrite there could not be undone.
+  await label.fill(`Unsaved ${name}`);
+  await expect.poll(locks).toBe(1);
+}
+
+async function createMenu(page: Page, label: string) {
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
     headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
     data: {
       site: await siteOf(page, base, NO_IDLE_CONNECTION),
-      label: `Lock ${stamp}`,
+      label,
       items: [{ label: "Home", href: "https://example.org/" }],
     },
   });
@@ -2116,6 +2120,19 @@ test("@cms two editors of one organization on a document with no versions: the s
       ).json(),
     ).docs.length;
 
+  return { id, locks };
+}
+
+test("@cms two editors of one organization on a document with no versions: the second meets the lock instead of overwriting, and leaving releases it (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const stamp = `wslock-${Date.now()}`;
+
+  // Navigation keeps no versions: an overwrite there could not be undone.
+  const { id, locks } = await createMenu(page, `Lock ${stamp}`);
   const second = await browser.newContext();
 
   try {
@@ -2198,6 +2215,107 @@ test("@cms two editors of one organization on a document with no versions: the s
     ).toHaveCount(0);
   } finally {
     await closeLoaded(second, "second");
+    await cleanUp(page, "navigation", id);
+  }
+});
+
+test("@cms Back with unsaved text gives the edit lock back, from a menu opened in the list or by its address (FR-183)", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const name = `Lock back ${Date.now()}`;
+  const { id, locks } = await createMenu(page, name);
+  const list = `${base}/web-studio/collections/navigation`;
+  const inList = page.getByRole("link", { name }).first();
+
+  recordBrowserDialogs(page);
+
+  const answerWebStudio = () =>
+    page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Leave anyway" })
+      .click();
+
+  const answeredByBrowser = () =>
+    expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+  const ways = [
+    { open: () => inList.click(), leave: answerWebStudio },
+    { open: () => page.goto(`${list}/${id}`), leave: answeredByBrowser },
+  ] as const;
+
+  try {
+    for (const { leave, open } of ways) {
+      await page.goto(list);
+      await expect(page).toHaveURL(/[?&]limit=10/);
+      await expect(inList).toBeVisible();
+      await open();
+      await typeUnsaved(page, name, locks);
+      await page.goBack({ waitUntil: "commit" });
+      await leave();
+      await page.waitForURL((url) =>
+        url.pathname.endsWith("/web-studio/collections/navigation"),
+      );
+      await expect.poll(locks).toBe(0);
+    }
+  } finally {
+    await cleanUp(page, "navigation", id);
+  }
+});
+
+test("@cms closing the tab gives the edit lock back, also one that was taken over (FR-183)", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const name = `Lock close ${Date.now()}`;
+  const { id, locks } = await createMenu(page, name);
+  const address = `${base}/web-studio/collections/navigation/${id}`;
+  const second = await browser.newContext();
+
+  const closeTab = async (tab: Page) => {
+    recordBrowserDialogs(tab);
+    await tab.close({ runBeforeUnload: true });
+    await expect.poll(() => tab.isClosed()).toBe(true);
+  };
+
+  try {
+    const tab = await page.context().newPage();
+    await tab.goto(address);
+    await typeUnsaved(tab, name, locks);
+    await closeTab(tab);
+    await expect.poll(locks).toBe(0);
+
+    await page.goto(address);
+    await typeUnsaved(page, name, locks);
+
+    const other = await second.newPage();
+    await signInAs(other, "admin", "demoAdmin", base);
+    await second.newPage();
+    await other.goto(address);
+
+    const refreshed = other.waitForResponse((response) => {
+      const headers = response.request().headers();
+
+      return (
+        headers.rsc === "1" &&
+        !("next-router-prefetch" in headers) &&
+        new URL(response.url()).pathname.endsWith(`/navigation/${id}`)
+      );
+    });
+
+    await other.getByRole("button", { name: "Take over" }).click();
+    await refreshed;
+    await typeUnsaved(other, name, locks);
+    await expect(
+      other.getByText("Another editor is active on this document."),
+    ).toHaveCount(0);
+    await closeTab(other);
+    await expect.poll(locks).toBe(0);
+  } finally {
+    await second.close();
     await cleanUp(page, "navigation", id);
   }
 });

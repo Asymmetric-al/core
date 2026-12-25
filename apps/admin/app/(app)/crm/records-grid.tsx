@@ -1,6 +1,7 @@
 "use client";
 
 import { useAdminCrmTagOptions } from "@asym/database/hooks";
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { useIsMobile } from "@asym/lib/hooks/use-mobile";
 import {
   DataGridPanel,
@@ -63,7 +64,6 @@ import {
   crmRecordOwner,
   crmRefreshNotice,
   formatCrmDate,
-  formatCrmGiftDay,
   formatCrmMoneyCents,
   crmRecordTypeLabel,
 } from "./crm-display";
@@ -417,7 +417,7 @@ export function crmRecordCardDate(
   sortId: string | undefined,
 ): string | null {
   if (sortId === "lastGiftAt") {
-    const lastGift = formatCrmGiftDay(record.lastGiftAt);
+    const lastGift = formatGiftDay(record.lastGiftAt);
 
     return lastGift ? `Last gift ${lastGift}` : "No gift yet";
   }

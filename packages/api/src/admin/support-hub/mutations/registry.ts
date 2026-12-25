@@ -10,7 +10,6 @@ import {
   saveSignatureSchema,
   saveSlaPolicySchema,
   saveTeamSchema,
-  toggleAutomationRuleSchema,
 } from "../schemas";
 
 import type {
@@ -23,7 +22,6 @@ import type {
   SaveSignatureInput,
   SaveSlaPolicyInput,
   SaveTeamInput,
-  ToggleAutomationRuleInput,
 } from "../adapter";
 
 /**
@@ -112,11 +110,6 @@ export const deleteSupportSignature = (id: string) =>
 
 export const saveSupportAutomationRule = (input: SaveAutomationRuleInput) =>
   supportHubAdapter.automationRules.save(saveAutomationRuleSchema.parse(input));
-
-export const toggleSupportAutomationRule = (input: ToggleAutomationRuleInput) =>
-  supportHubAdapter.automationRules.toggle(
-    toggleAutomationRuleSchema.parse(input),
-  );
 
 export const deleteSupportAutomationRule = (id: string) =>
   supportHubAdapter.automationRules.delete(id);
