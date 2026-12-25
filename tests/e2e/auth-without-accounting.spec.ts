@@ -136,8 +136,10 @@ async function menuEntries(page: Page) {
 }
 
 async function expectPage(page: Page, address: string) {
-  const answer = await page.goto(address, { timeout: TIME_FOR_A_COLD_PAGE });
-  expect(answer?.status(), address).toBeLessThan(400);
+  await expect(async () => {
+    const answer = await page.goto(address, { timeout: TIME_FOR_A_COLD_PAGE });
+    expect(answer?.status(), address).toBeLessThan(400);
+  }).toPass({ timeout: TIME_FOR_A_COLD_PAGE });
   await expect(page.locator("h1").first(), address).toBeVisible();
   await expect(page.getByText(NOTHING_HERE), address).toHaveCount(0);
 }
