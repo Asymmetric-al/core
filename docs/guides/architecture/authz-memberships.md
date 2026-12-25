@@ -164,7 +164,7 @@ An action with parts of more than one kind has the strictest class.
 
 The one check is `tenant_guard.lock_live_assignment`. The assignment must be of the same person, live, in an active organization, and hold the capability. Another assignment of that person never stands in. Publishing (`tenant_guard.fulfil_site_publish`) holds the same proof in its own text. `tests/unit/packages/api/workflows/deferred-actions.test.ts` fails when an action is missing or listed twice, and when a function named under `proves_assignment` does not reach the check.
 
-A People import whose assignment is no longer live pauses with the reason `authority_lost` and keeps what it already added. A check can be started again by a person with the permission. The command that resumes a paused import is #2576.
+A People import whose assignment is no longer live pauses with the reason `authority_lost`. The people already added stay and are recorded, also when the assignment ended while they were being added. A check can be started again by a person with the permission. The command that resumes a paused import is #2576.
 
 ## Service-account (NHI) principal (preparation, unwired)
 

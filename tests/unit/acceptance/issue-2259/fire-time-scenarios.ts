@@ -1,7 +1,17 @@
+import { randomUUID } from "node:crypto";
+
 import type { JsonObject } from "@asym/database/types";
 import { beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
-import { deliver, drain } from "../issue-2547/harness";
+import type { PersonAnswer } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import {
+  claimArgs,
+  dataOf,
+  deliver,
+  drain,
+  LEASE_LOST,
+} from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import {
   checkRows,
@@ -19,7 +29,9 @@ import {
   confirmedImport,
   nextEvent,
   peopleFile,
+  recordArgs,
 } from "../issue-2557/job-scenarios";
+import type { Confirmed } from "../issue-2557/job-scenarios";
 
 const CHUNK_ROWS = 100;
 
@@ -117,28 +129,225 @@ export function describeFireTime(
       });
     });
 
-    it("stores no result of a part when the assignment ends after the part was read", async () => {
-      const s = await confirmedImport(world, peopleFile(3), 1);
+    const endedBeforeRecording = () =>
+      before(world.work, "record_import_outcomes", async () => {
+        await world.endAssignment(world.A);
+      });
+
+    const rowsOf = async (importId: string) =>
+      (await world.outcomes(importId)).map(({ row_number: row, outcome }) => [
+        row,
+        outcome,
+      ]);
+
+    const askedRows = ({ asked }: Confirmed) =>
+      asked.map(({ origin }) => origin.row);
+
+    const REFUSED: PersonAnswer = { outcome: "refused", code: "person_exists" };
+    const GONE: PersonAnswer = { outcome: "authority_lost" };
+
+    it("records exactly the people who were added when the assignment ends during a part, then pauses", async () => {
+      const s = await confirmedImport(world, peopleFile(CHUNK_ROWS + 1), 1);
       await s.start();
       const expected = stopped();
 
-      await expect(
-        s.drain(
-          before(world.work, "record_import_outcomes", async () => {
-            await world.endAssignment(world.A);
-          }),
-        ),
-      ).resolves.toEqual(expected);
-      await expect(world.outcomes(s.id)).resolves.toEqual([]);
+      await expect(s.drain(endedBeforeRecording())).resolves.toEqual(expected);
+
+      expect(s.asked).toHaveLength(CHUNK_ROWS);
+      const outcomes = await world.outcomes(s.id);
+      expect(outcomes.map(({ added_record_id: person }) => person)).toEqual(
+        s.asked.map(({ identity }) => s.people.get(`${world.A}/${identity}`)),
+      );
 
       await s.recover();
-      expect(s.box.events).toEqual([]);
+      await s.drain();
+      expect(s.asked).toHaveLength(CHUNK_ROWS);
+
+      await s.handToColleague();
+      await expect(s.view()).resolves.toMatchObject({
+        status: { code: "importing" },
+        outcomes: { written: CHUNK_ROWS, notWritten: 0 },
+        notice: CONFIRM_PAUSED,
+      });
+    });
+
+    it("leaves a refused row undecided when the assignment ends during a part", async () => {
+      const s = await confirmedImport(world, peopleFile(3), 1);
+      s.answers.next = ({ origin }) => (origin.row === 3 ? REFUSED : undefined);
+      await s.start();
+      const expected = stopped();
+
+      await expect(s.drain(endedBeforeRecording())).resolves.toEqual(expected);
+
+      expect(askedRows(s)).toEqual([2, 3, 4]);
+      await expect(rowsOf(s.id)).resolves.toEqual([
+        [2, "added"],
+        [4, "added"],
+      ]);
+
+      await s.handToColleague();
+      await expect(s.view()).resolves.toMatchObject({
+        status: { code: "importing" },
+        outcomes: { written: 2, notWritten: 0 },
+        notice: CONFIRM_PAUSED,
+      });
+    });
+
+    it("stores no row, and pauses, when a part has only refused rows and the assignment ends", async () => {
+      const s = await confirmedImport(world, peopleFile(3), 1);
+      s.answers.next = () => REFUSED;
+      await s.start();
+      const expected = stopped();
+
+      await expect(s.drain(endedBeforeRecording())).resolves.toEqual(expected);
+      await expect(rowsOf(s.id)).resolves.toEqual([]);
 
       await s.handToColleague();
       await expect(s.view()).resolves.toMatchObject({
         outcomes: { written: 0, notWritten: 0 },
         notice: CONFIRM_PAUSED,
       });
+    });
+
+    it("finishes an import whose last people were added before the assignment ended", async () => {
+      const s = await confirmedImport(world, peopleFile(3), 1);
+      await s.start();
+
+      await expect(s.drain(endedBeforeRecording())).resolves.toMatchObject([
+        { outcome: "completed", next: "none" },
+      ]);
+
+      await s.handToColleague();
+      await expect(s.view()).resolves.toMatchObject({
+        status: { code: "done" },
+        outcomes: { written: 3, notWritten: 0 },
+        notice: undefined,
+      });
+    });
+
+    it("finishes with the rows left that nobody adds, and sends no further part, when the assignment ended", async () => {
+      const last = CHUNK_ROWS + 2;
+
+      const s = await confirmedImport(
+        world,
+        peopleFile(CHUNK_ROWS + 1),
+        1,
+        ({ answers }) => {
+          answers.match = ({ row }) =>
+            row === last
+              ? {
+                  match: "matched",
+                  by: "source_id",
+                  record: { id: randomUUID(), revision: "r1" },
+                }
+              : { match: "none" };
+        },
+      );
+
+      await s.start();
+      await expect(s.drain(endedBeforeRecording())).resolves.toMatchObject([
+        { outcome: "completed", next: "none" },
+      ]);
+
+      await s.handToColleague();
+      await expect(s.view()).resolves.toMatchObject({
+        status: { code: "needs_attention" },
+        outcomes: { written: CHUNK_ROWS, notWritten: 0 },
+        notice: undefined,
+      });
+    });
+
+    it("stores nothing for a lease that another worker took, also when the assignment ended", async () => {
+      const s = await confirmedImport(world, peopleFile(3), 1);
+      const requests = await world.work.requests();
+
+      const request = z
+        .object({ id: z.string() })
+        .parse(
+          requests.find(
+            ({ subject_id: subject, subject_type: type }) =>
+              type === "import" && subject === s.id,
+          ),
+        ).id;
+
+      const claim = async () =>
+        z.object({ fencing_token: z.number() }).parse(
+          dataOf(
+            await world.work.rpc("claim_workflow_chunk", {
+              ...claimArgs(world.A, request),
+              p_chunk_size: CHUNK_ROWS,
+            }),
+          ),
+        ).fencing_token;
+
+      const stolen = await claim();
+      await world.work.expireLeases();
+      await claim();
+      await world.endAssignment(world.A);
+
+      await expect(
+        world.work.rpc(
+          "record_import_outcomes",
+          recordArgs(request, stolen, [
+            {
+              row_number: 2,
+              outcome: "added",
+              reason_code: null,
+              added_record_id: randomUUID(),
+            },
+          ]),
+        ),
+      ).resolves.toMatchObject(LEASE_LOST);
+      await expect(rowsOf(s.id)).resolves.toEqual([]);
+
+      await s.handToColleague();
+      await expect(s.view()).resolves.toMatchObject({
+        notice: "You can leave this page.",
+      });
+    });
+
+    it.each([
+      [
+        "after two people",
+        4,
+        [
+          [2, "added"],
+          [3, "added"],
+        ],
+      ],
+      ["before the first person", 2, []],
+    ])(
+      "asks for no further person when the owner says that the right is gone, %s",
+      async (_when, goneAt, kept) => {
+        const s = await confirmedImport(world, peopleFile(5), 1);
+        s.answers.next = ({ origin }) =>
+          origin.row === goneAt ? GONE : undefined;
+        await s.start();
+        const expected = stopped();
+
+        await expect(s.drain(endedBeforeRecording())).resolves.toEqual(
+          expected,
+        );
+
+        expect(askedRows(s).at(-1)).toBe(goneAt);
+        await expect(rowsOf(s.id)).resolves.toEqual(kept);
+
+        await s.handToColleague();
+        await expect(s.view()).resolves.toMatchObject({
+          outcomes: { written: kept.length, notWritten: 0 },
+          notice: CONFIRM_PAUSED,
+        });
+      },
+    );
+
+    it("stops at the owner's word also while the assignment still holds, and leaves the row undecided", async () => {
+      const s = await confirmedImport(world, peopleFile(5), 1);
+      s.answers.next = ({ origin }) => (origin.row === 3 ? GONE : undefined);
+      await s.start();
+
+      await expect(s.drain()).resolves.toEqual(stopped());
+      expect(askedRows(s)).toEqual([2, 3]);
+      await expect(rowsOf(s.id)).resolves.toEqual([[2, "added"]]);
     });
 
     it("pauses a check between two parts, and asks nobody about a match", async () => {
