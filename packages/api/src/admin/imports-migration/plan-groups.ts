@@ -40,7 +40,8 @@ interface RefusedChoice {
 
 export type GroupedRow =
   | { readonly planned: "needs_fixing"; readonly fields: readonly string[] }
-  | { readonly planned: "held" | "left_out" | "new" }
+  | { readonly planned: "held"; readonly heldFor: RecordVersion }
+  | { readonly planned: "left_out" | "new" }
   | {
       readonly planned: "needs_decision";
       readonly reason: MatchReason;
@@ -91,8 +92,8 @@ export function groupRow(
     readonly asMatch: ValidationAnswer | undefined;
   },
 ): GroupedRow {
-  if (match.match === "held" || match.match === "left_out") {
-    return { planned: match.match };
+  if (match.match === "left_out") {
+    return { planned: "left_out" };
   }
 
   const refused = [asNew, asMatch].flatMap((answer) =>
