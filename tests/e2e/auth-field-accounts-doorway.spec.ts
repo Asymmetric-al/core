@@ -601,6 +601,13 @@ test.describe("AL-1134, AL-1136 and AL-1137: the Field Accounts doorway in Missi
     await expect(own.getByText(OWN_NOT_STARTED)).toBeVisible();
     await expect(own.getByText(await demoEntityName())).toBeVisible();
     await expect(own.getByText(`Coastal field ${runTag}`)).toHaveCount(0);
+    await expect(own).toHaveTitle("Support account | Missionary Dashboard");
+    await own.goBack();
+    await expect(own).not.toHaveURL(/\/support$/u);
+    await expect(own).not.toHaveTitle(/support/iu);
+    await own.goForward();
+    await expect(own).toHaveTitle("Support account | Missionary Dashboard");
+    await expect(own.getByText(OWN_NOT_STARTED)).toBeVisible();
 
     for (const width of [1280, 320]) {
       await own.setViewportSize({ width, height: 900 });
@@ -644,6 +651,7 @@ test.describe("AL-1134, AL-1136 and AL-1137: the Field Accounts doorway in Missi
     await expect(
       own.getByRole("heading", { name: "Page not found" }),
     ).toBeVisible();
+    await expect(own).not.toHaveTitle(/support/iu);
     await expect(
       own.getByRole("link", { name: "Support account" }),
     ).toHaveCount(0);
@@ -670,6 +678,7 @@ test.describe("AL-1134, AL-1136 and AL-1137: the Field Accounts doorway in Missi
     await expect(
       own.getByRole("heading", { level: 1, name: "Page not found" }),
     ).toBeVisible();
+    await expect(own).not.toHaveTitle(/support/iu);
     await expect(
       own.getByRole("link", { name: "Support account" }),
     ).toHaveCount(0);
