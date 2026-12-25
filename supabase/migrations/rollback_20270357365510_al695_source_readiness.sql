@@ -1,4 +1,4 @@
--- Rollback of 20270357365415_al695_source_readiness.sql: Giving stops telling
+-- Rollback of 20270357365510_al695_source_readiness.sql: Giving stops telling
 -- accounting that its posted gifts are ready.
 --
 -- Rows already in private.accounting_source_readiness_changes stay, because

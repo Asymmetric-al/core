@@ -91,7 +91,7 @@
 -- Recovery. A second run stops at CREATE POLICY (42710) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('public.posted_gifts_contract_due(integer)') IS NOT NULL;
--- Down: rollback_20270357365415_al695_source_readiness.sql.
+-- Down: rollback_20270357365510_al695_source_readiness.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
