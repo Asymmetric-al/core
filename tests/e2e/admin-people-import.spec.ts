@@ -525,6 +525,18 @@ for (const width of [1280, 320]) {
     await chooseColumns(page);
     await press(page, button(page, "Check the rows"));
 
+    const country = page.getByRole("combobox", {
+      name: /^Country of these phone numbers/,
+    });
+
+    await expect(country).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("United States");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(country).toContainText("United States");
+    await press(page, button(page, "Check the rows"));
+
     const question = page.getByRole("radiogroup", {
       name: "Do these addresses come from a change-of-address service?",
     });
