@@ -183,6 +183,7 @@ const judge = (
     expected?: typeof expected;
     ledger?: ReturnType<typeof entry>[];
     exploratory?: boolean;
+    spun?: string[];
   } = {},
 ) =>
   judgeGapRun({
@@ -191,6 +192,7 @@ const judge = (
     report: report(),
     expected,
     ledger: [],
+    spun: [],
     ...overrides,
   });
 
@@ -731,7 +733,6 @@ describe("a run that had both a loop and a budget cut does not say which change 
       report: mixed,
       expected,
       ledger: [],
-      // @ts-expect-error AL-2728: The JavaScript empty-array default infers never[] but this loop must be marked as spun.
       spun: [LOOP],
     });
 
@@ -763,6 +764,7 @@ describe("a change that ran out of time is run once more, alone, and judged on t
     second: ReturnType<typeof result>,
     flaw: Parameters<typeof report>[0] = {},
   ) => ({
+    directory: "/tmp/alone",
     exitCode: 0,
     doneLine: DONE,
     report: report({
@@ -788,7 +790,11 @@ describe("a change that ran out of time is run once more, alone, and judged on t
     return {
       asked,
       settled,
-      verdict: judge({ report: settled.report, ledger }),
+      verdict: judge({
+        report: settled.report,
+        ledger,
+        spun: settled.spun.map(String),
+      }),
     };
   };
 
@@ -806,7 +812,7 @@ describe("a change that ran out of time is run once more, alone, and judged on t
 
     expect(asked).toEqual([LATE]);
     expect(settled.notes).toEqual([
-      "money/index.ts:M1 ran out of time in the full run; run again alone it was framework-error after 1.3 s, and the gate judges that",
+      "money/index.ts:M1 ran out of time in the full run; run again alone it was framework-error after 1.3 s, and the gate judges that (/tmp/alone/summary.md)",
     ]);
     expect(verdict.problems).toEqual([]);
     expect(verdict.listed).toBe(1);
@@ -892,6 +898,32 @@ describe("a change that ran out of time is run once more, alone, and judged on t
       "unlisted gap work-budget at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
     ]);
     expect(verdict.noticed).toBe(0);
+  });
+
+  it("keeps the kill of a change its own run stopped for looping, when the full run also had a budget cut", async () => {
+    const cut = result({
+      id: "money/index.ts:M2",
+      key: "src/money/index.ts#b",
+      laws: ["bounded work"],
+    });
+
+    const { settled, verdict } = await settle(
+      report({
+        evidence: { budget: 1, spin: 0 },
+        results: [result({ outcome: "timeout" }), cut],
+      }),
+      [],
+      alone(result({ laws: ["bounded work"] }), {
+        evidence: { budget: 0, spin: 1 },
+      }),
+    );
+
+    expect(settled.spun).toEqual([LATE]);
+    expect(verdict.budgetCuts).toBe(1);
+    expect(verdict.noticed).toBe(1);
+    expect(verdict.problems).toEqual([
+      "unlisted gap work-budget at src/money/index.ts:10 (money/index.ts:M2): < -> <=",
+    ]);
   });
 
   it.each([
@@ -997,7 +1029,7 @@ describe("a change that ran out of time is run once more, alone, and judged on t
   it("leaves a run that wrote no results to the gate", async () => {
     await expect(
       settleTimeouts(undefined, [], async () => undefined),
-    ).resolves.toEqual({ report: undefined, notes: [] });
+    ).resolves.toEqual({ report: undefined, notes: [], spun: [] });
   });
 });
 
@@ -1079,6 +1111,7 @@ describe("the gate's own arguments", () => {
     ).toEqual({
       workspaces: ["packages/api"],
       single: true,
+      unread: [],
       only: ["a.ts:M3", "b.ts:M1"],
     });
   });
@@ -1087,6 +1120,7 @@ describe("the gate's own arguments", () => {
     expect(parseGapArguments([])).toEqual({
       workspaces: [],
       single: false,
+      unread: [],
       only: [],
     });
   });
@@ -1105,6 +1139,7 @@ describe("the gate's own arguments", () => {
     expect(parseGapArguments(argv)).toEqual({
       workspaces: ["packages/api"],
       single: true,
+      unread: [],
       only: ["a.ts:M3"],
     });
   });
@@ -1354,6 +1389,45 @@ describe("the gate's exit status", () => {
       ],
     ]);
   });
+
+  it.each([
+    {
+      argv: ["packages/a", "--", "--only=a.ts:M3", "--only=a.ts:M4"],
+      unread: "--only=a.ts:M4",
+    },
+    {
+      argv: ["packages/a", "--", "--only", "a.ts:M3", "--only", "a.ts:M4"],
+      unread: "--only a.ts:M4",
+    },
+    {
+      argv: ["packages/a", "--", "--only", "a.ts:M3", "a.ts:M4"],
+      unread: "a.ts:M4",
+    },
+    { argv: ["packages/a", "--verbose"], unread: "--verbose" },
+  ])(
+    "is 1 for $argv, whose $unread it would not judge, and gates nothing",
+    async ({ argv, unread }) => {
+      const errors = quietConsole();
+      const gated: string[] = [];
+
+      const status = await main(argv, {
+        root: twoWorkspaces(),
+        gate: async (_root, workspace: { dir: string }) => {
+          gated.push(workspace.dir);
+
+          return { problems: [] };
+        },
+      });
+
+      expect(status).toBe(1);
+      expect(gated).toEqual([]);
+      expect(errors.mock.calls).toEqual([
+        [
+          `oracle gaps: cannot read ${unread}; name several changes with commas: bun run oracles:gaps <workspace> -- --only <id>,<id>`,
+        ],
+      ]);
+    },
+  );
 
   it("is 1 when the repository holds no oracle workspace", async () => {
     const errors = quietConsole();

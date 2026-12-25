@@ -11,6 +11,7 @@ import {
   ORACLE_DIRECTORY,
   oracleWorkspaces,
 } from "./lib/oracle-source.mjs";
+import { RAN_FILE_VARIABLE } from "./lib/ran-reporter.mjs";
 import { EXPLORE_RUNS_MULTIPLIER, REPOSITORY_SEED } from "./lib/seed.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
@@ -39,6 +40,9 @@ export function parseRunArguments(argv) {
   return {
     workspaces: own.filter((argument) => !argument.startsWith("-")),
     explore: own.includes("--explore"),
+    unread: own.filter(
+      (argument) => argument.startsWith("-") && argument !== "--explore",
+    ),
     passthrough: separator === -1 ? [] : argv.slice(separator + 1),
   };
 }
@@ -56,42 +60,32 @@ export function emptyWorkspaceProblem(workspace) {
     : null;
 }
 
-const filtersByName = (passthrough) =>
-  passthrough.some((argument) =>
-    /^(?:-t|--testNamePattern)(?:=|$)/u.test(argument),
-  );
+const RAN_REPORTER = fileURLToPath(
+  new URL("lib/ran-reporter.mjs", import.meta.url),
+);
 
-const reportArguments = (report, passthrough) => [
+const reporterArguments = (passthrough) => [
   ...(passthrough.some((argument) => argument.startsWith("--reporter"))
     ? []
     : ["--reporter=default"]),
-  "--reporter=json",
-  `--outputFile.json=${report}`,
+  `--reporter=${RAN_REPORTER}`,
 ];
 
-function lawsRun(report) {
-  if (!existsSync(report)) {
-    return 0;
-  }
+const lawsRan = (ranFile) =>
+  existsSync(ranFile) ? Number(readFileSync(ranFile, "utf-8")) : 0;
 
-  const { numPassedTests, numFailedTests } = JSON.parse(
-    readFileSync(report, "utf-8"),
-  );
-
-  return numPassedTests + numFailedTests;
-}
-
-function runWorkspace(root, workspace, env, passthrough) {
+function runWorkspace(root, workspace, env, passthrough, ranFile) {
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
       [
         path.join(root, "node_modules/vitest/vitest.mjs"),
         ...oracleVitestArguments(passthrough),
+        ...(ranFile === null ? [] : reporterArguments(passthrough)),
       ],
       {
         cwd: path.join(root, workspace.dir),
-        env,
+        env: ranFile === null ? env : { ...env, [RAN_FILE_VARIABLE]: ranFile },
         shell: false,
         stdio: ["ignore", "inherit", "inherit"],
       },
@@ -109,7 +103,21 @@ export async function main(
     run = runWorkspace,
   } = {},
 ) {
-  const { workspaces: wanted, explore, passthrough } = parseRunArguments(argv);
+  const {
+    workspaces: wanted,
+    explore,
+    unread,
+    passthrough,
+  } = parseRunArguments(argv);
+
+  if (unread.length > 0) {
+    console.error(
+      `oracles: cannot read ${unread.join(" ")}; name a workspace before the Vitest arguments: bun run test:oracles <workspace> -- -t <property id>`,
+    );
+
+    return 1;
+  }
+
   const all = oracleWorkspaces(root).filter((workspace) => workspace.hasConfig);
   const unknown = wanted.filter((dir) => !all.some((one) => one.dir === dir));
 
@@ -135,9 +143,10 @@ export async function main(
       : `oracles: seed ${env.ORACLE_SEED}`,
   );
 
-  const reports = filtersByName(passthrough)
-    ? mkdtempSync(path.join(os.tmpdir(), "oracle-filter-"))
-    : null;
+  const counts =
+    passthrough.length > 0
+      ? mkdtempSync(path.join(os.tmpdir(), "oracle-ran-"))
+      : null;
 
   let status = 0;
   let ran = 0;
@@ -152,33 +161,28 @@ export async function main(
     }
 
     console.log(`oracles: ${workspace.dir}`);
-    const report = reports && path.join(reports, `${index}.json`);
+    const ranFile = counts && path.join(counts, String(index));
 
-    const code = await run(
-      root,
-      workspace,
-      env,
-      report === null
-        ? passthrough
-        : [...passthrough, ...reportArguments(report, passthrough)],
-    );
+    const code = await run(root, workspace, env, passthrough, ranFile);
 
     if (code !== 0) {
       status = 1;
     }
 
-    if (report !== null) {
-      ran += lawsRun(report);
+    if (ranFile !== null) {
+      ran += lawsRan(ranFile);
     }
   }
 
-  if (reports !== null) {
-    rmSync(reports, { recursive: true, force: true });
+  if (counts === null) {
+    return status;
   }
 
-  if (reports !== null && status === 0 && ran === 0) {
+  rmSync(counts, { recursive: true, force: true });
+
+  if (status === 0 && ran === 0) {
     console.error(
-      "oracles: FAIL no law matched the name filter, so nothing was checked",
+      "oracles: FAIL no law ran with these arguments, so nothing was checked",
     );
 
     return 1;

@@ -1,13 +1,16 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +22,7 @@ import {
   parseRunArguments,
 } from "../../../scripts/oracles/run.mjs";
 
+const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const roots: string[] = [];
 
 afterEach(() => {
@@ -97,6 +101,7 @@ describe("arguments", () => {
     ).toEqual({
       workspaces: ["packages/api"],
       explore: true,
+      unread: [],
       passthrough: ["-t", "money"],
     });
   });
@@ -105,6 +110,7 @@ describe("arguments", () => {
     expect(parseRunArguments([])).toEqual({
       workspaces: [],
       explore: false,
+      unread: [],
       passthrough: [],
     });
   });
@@ -155,8 +161,13 @@ describe("the run's exit status", () => {
       workspace: { dir: string },
       env: Record<string, string | undefined>,
       passthrough: string[],
+      ranFile: string | null,
     ) => {
       runs.push({ dir: workspace.dir, seed: env.ORACLE_SEED, passthrough });
+
+      if (ranFile !== null) {
+        writeFileSync(ranFile, "1");
+      }
 
       return failing.includes(workspace.dir) ? 1 : 0;
     };
@@ -213,6 +224,7 @@ describe("the run's exit status", () => {
         vitest,
         `import { writeFileSync } from "node:fs";
 writeFileSync(${JSON.stringify(seen)}, JSON.stringify([process.cwd(), process.env.ORACLE_SEED, ...process.argv.slice(2)]));
+writeFileSync(process.env.CORE_ORACLE_RAN_FILE, "1");
 ${ending};
 `,
       );
@@ -231,6 +243,8 @@ ${ending};
         "vitest.oracle.config.mjs",
         "--bail",
         "1",
+        "--reporter=default",
+        `--reporter=${path.join(repositoryRoot, "scripts/oracles/lib/ran-reporter.mjs")}`,
       ]);
     },
   );
@@ -241,11 +255,13 @@ ${ending};
     writeFileSync(
       vitest,
       `import { readFileSync, writeFileSync } from "node:fs";
-const flag = "--outputFile.json=";
-const out = process.argv.find((one) => one.startsWith(flag));
-const [numPassedTests, numFailedTests] = JSON.parse(readFileSync("ran.json", "utf-8"));
-if (out) writeFileSync(out.slice(flag.length), JSON.stringify({ numPassedTests, numFailedTests, numTotalTests: 9 }));
-process.exit(numFailedTests);
+const argv = process.argv.slice(2);
+const at = argv.indexOf("-t");
+const [passed, failed] = argv[at + 1] === "money" ? JSON.parse(readFileSync("ran.json", "utf-8")) : [0, 0];
+if (argv.some((one) => one.startsWith("--reporter=") && one.endsWith("ran-reporter.mjs"))) {
+  writeFileSync(process.env.CORE_ORACLE_RAN_FILE, String(passed + failed));
+}
+process.exit(failed);
 `,
     );
   };
@@ -264,22 +280,91 @@ process.exit(numFailedTests);
     return root;
   };
 
-  it.each([
-    ["-t", "money.misspelled"],
-    ["-t=money.misspelled"],
-    ["--testNamePattern", "money.misspelled"],
-    ["--testNamePattern=money.misspelled"],
-  ])("is 1 when no law matches the name filter %s", async (...filter) => {
+  it("is 1 when no law ran with the arguments that were given", async () => {
     const errors = quietConsole();
-    const root = filteredRun({ "packages/a": [0, 0], "packages/b": [0, 0] });
+    const root = filteredRun({ "packages/a": [1, 0], "packages/b": [1, 0] });
 
     await expect(
-      main(["--", ...filter], { root, env: { ...process.env } }),
+      main(["packages/a", "--", "-t", "misspelled"], {
+        root,
+        env: { ...process.env },
+      }),
     ).resolves.toBe(1);
     expect(errors).toHaveBeenCalledExactlyOnceWith(
-      "oracles: FAIL no law matched the name filter, so nothing was checked",
+      "oracles: FAIL no law ran with these arguments, so nothing was checked",
     );
   });
+
+  it("is 0 when only the first selected workspace holds the law, and it passes", async () => {
+    const errors = quietConsole();
+    const root = filteredRun({ "packages/a": [1, 0], "packages/b": [0, 0] });
+
+    await expect(
+      main(["packages/a", "packages/b", "--", "-t", "money"], {
+        root,
+        env: { ...process.env },
+      }),
+    ).resolves.toBe(0);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [["-t", "exact"], 0],
+    [["-t", "misspelled"], 1],
+    [["--test-name-pattern", "misspelled"], 1],
+    [["--t=misspelled"], 1],
+    [["-t", "exact", "--reporter=json", "--outputFile=own.json"], 0],
+  ])(
+    "reads the end of a real Vitest run with %j as %i",
+    async (filter, answer) => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const root = repository({ "packages/a": ["a.oracle.ts"] });
+      const workspace = path.join(root, "packages/a");
+      symlinkSync(
+        path.join(repositoryRoot, "node_modules"),
+        path.join(root, "node_modules"),
+        "junction",
+      );
+      writeFileSync(
+        path.join(workspace, "vitest.oracle.config.mjs"),
+        `export default { test: { include: ["tests/oracles/*.oracle.ts"] } };\n`,
+      );
+      writeFileSync(
+        path.join(workspace, "tests/oracles/a.oracle.ts"),
+        `import { expect, it } from "vitest";\nit("exact", () => expect(1).toBe(1));\n`,
+      );
+
+      await expect(
+        main(["packages/a", "--", ...filter, "--no-fsModuleCache"], {
+          root,
+          env: { ...process.env },
+        }),
+      ).resolves.toBe(answer);
+      expect(existsSync(path.join(workspace, "own.json"))).toBe(
+        filter.includes("--outputFile=own.json"),
+      );
+    },
+    60_000,
+  );
+
+  it.each([["--testNamePattern=money"], ["-t", "money"], ["--verbose"]])(
+    "is 1 for %s before --, and runs nothing",
+    async (...argv) => {
+      const errors = quietConsole();
+      const { runs, run } = runner();
+
+      await expect(
+        main(argv, { root: twoWorkspaces(), env: {}, run }),
+      ).resolves.toBe(1);
+      expect(runs).toEqual([]);
+      expect(errors.mock.calls).toEqual([
+        [
+          `oracles: cannot read ${argv[0]}; name a workspace before the Vitest arguments: bun run test:oracles <workspace> -- -t <property id>`,
+        ],
+      ]);
+    },
+  );
 
   it("is 0 when a law in any selected workspace matches the name filter and passes", async () => {
     const errors = quietConsole();
@@ -305,7 +390,7 @@ process.exit(numFailedTests);
     quietConsole();
     const { runs, run } = runner();
 
-    const status = await main(["packages/b", "--", "--bail", "1"], {
+    const status = await main(["packages/b", "--", "-t", "money"], {
       root: twoWorkspaces(),
       env: { ORACLE_SEED: "7" },
       run,
@@ -313,7 +398,7 @@ process.exit(numFailedTests);
 
     expect(status).toBe(0);
     expect(runs).toEqual([
-      { dir: "packages/b", seed: "7", passthrough: ["--bail", "1"] },
+      { dir: "packages/b", seed: "7", passthrough: ["-t", "money"] },
     ]);
   });
 

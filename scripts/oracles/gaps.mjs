@@ -132,7 +132,7 @@ function secondResult(run, first) {
   );
 }
 
-function timeoutNote({ id }, second) {
+function timeoutNote({ id }, second, directory) {
   if (second === undefined) {
     return `${id} ran out of time in the full run, and its own run gave no result to judge`;
   }
@@ -141,7 +141,7 @@ function timeoutNote({ id }, second) {
     return `${id} ran out of time in the full run, and again when run alone`;
   }
 
-  return `${id} ran out of time in the full run; run again alone it was ${observedOutcome(asDetected(second))} after ${(second.seconds ?? 0).toFixed(1)} s, and the gate judges that`;
+  return `${id} ran out of time in the full run; run again alone it was ${observedOutcome(asDetected(second))} after ${(second.seconds ?? 0).toFixed(1)} s, and the gate judges that (${path.join(directory, "summary.md")})`;
 }
 
 export async function settleTimeouts(report, ledger, runAlone) {
@@ -164,23 +164,30 @@ export async function settleTimeouts(report, ledger, runAlone) {
       notes: [
         `${late.length} changes ran out of time, more than the ${TIMEOUT_RERUN_LIMIT} the gate runs again; the machine, the tool or a law is too slow, so none was run again`,
       ],
+      spun: [],
     };
   }
 
   const replacements = new Map();
   const notes = [];
+  const spun = [];
 
   for (const first of late) {
-    const second = secondResult(await runAlone(first.id), first);
-    notes.push(timeoutNote(first, second));
+    const run = await runAlone(first.id);
+    const second = secondResult(run, first);
+    notes.push(timeoutNote(first, second, run?.directory));
 
     if (second !== undefined) {
       replacements.set(first.id, second);
+
+      if (stoppedByToolAlone(second)) {
+        spun.push(second.id);
+      }
     }
   }
 
   return replacements.size === 0
-    ? { report, notes }
+    ? { report, notes, spun }
     : {
         report: {
           ...report,
@@ -189,6 +196,7 @@ export async function settleTimeouts(report, ledger, runAlone) {
           ),
         },
         notes,
+        spun,
       };
 }
 
@@ -273,7 +281,7 @@ export function judgeGapRun({
   expected,
   ledger,
   exploratory = false,
-  spun = [],
+  spun,
 }) {
   const empty = {
     unlisted: [],
@@ -433,6 +441,10 @@ export function parseGapArguments(argv) {
 
   return {
     workspaces: own.filter((argument) => !argument.startsWith("-")),
+    unread: [
+      ...own.filter((argument) => argument.startsWith("-")),
+      ...(separator === -1 ? [] : rest.slice(separator + 1)),
+    ],
     single,
     only: (separate ? next : (inline ?? "")).split(",").filter(Boolean),
   };
@@ -530,13 +542,17 @@ async function gateWorkspace(root, workspace, only) {
   const runAlone = async (id) => {
     const alone = mkdtempSync(path.join(tmpdir(), "core-oracle-gaps-"));
 
-    return { ...(await gapRun(alone, [id])), report: readReport(alone) };
+    return {
+      ...(await gapRun(alone, [id])),
+      report: readReport(alone),
+      directory: alone,
+    };
   };
 
   const spun = exploratory ? [] : await settleCuts(report, runAlone);
 
   const settled = exploratory
-    ? { report, notes: [] }
+    ? { report, notes: [], spun: [] }
     : await settleTimeouts(report, ledger.gaps, runAlone);
 
   for (const note of settled.notes) {
@@ -549,7 +565,7 @@ async function gateWorkspace(root, workspace, only) {
     expected: plan,
     ledger: ledger.gaps,
     exploratory,
-    spun,
+    spun: [...spun, ...settled.spun],
   });
 
   console.log(
@@ -595,7 +611,7 @@ export async function main(
   argv,
   { root = repositoryRoot, gate = gateWorkspace } = {},
 ) {
-  const { workspaces: wanted, single, only } = parseGapArguments(argv);
+  const { workspaces: wanted, unread, single, only } = parseGapArguments(argv);
 
   if (process.platform === "win32") {
     console.warn(
@@ -615,6 +631,14 @@ export async function main(
   if (single && (only.length === 0 || wanted.length !== 1)) {
     console.error(
       "oracle gaps: --only reruns named changes of one workspace: bun run oracles:gaps <workspace> -- --only <id>",
+    );
+
+    return 1;
+  }
+
+  if (unread.length > 0) {
+    console.error(
+      `oracle gaps: cannot read ${unread.join(" ")}; name several changes with commas: bun run oracles:gaps <workspace> -- --only <id>,<id>`,
     );
 
     return 1;
