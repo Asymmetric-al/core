@@ -381,6 +381,7 @@ describe("#2557 the rows of the file", () => {
       prepared: {
         file: readFile({
           state: "separator_needed",
+          otherSeparator: true,
           separator: null,
           summary: null,
           advice: {
