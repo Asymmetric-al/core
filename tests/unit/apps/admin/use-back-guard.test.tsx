@@ -22,10 +22,14 @@ function Guard() {
   return <FragmentHistory />;
 }
 
-const LONG_AFTER_THE_LAST_MOVE_MS = 1000;
-
 const settle = () =>
-  act(() => vi.advanceTimersByTimeAsync(LONG_AFTER_THE_LAST_MOVE_MS));
+  act(async () => {
+    for (let turn = 0; turn < 40; turn += 1) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 5);
+      });
+    }
+  });
 
 async function traverse(steps: number) {
   history.go(steps);
@@ -57,7 +61,6 @@ async function typeBetweenListAndNext() {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
   page.unsaved = false;
   questions.length = 0;
   onAgreedArrival.mockClear();
@@ -169,6 +172,7 @@ describe("FR-179: the question before Back and Forward", () => {
     await typeBetweenListAndNext();
     const here = shellIndex();
     const go = vi.spyOn(history, "go").mockImplementation(() => {});
+    vi.useFakeTimers();
 
     for (const place of [here - 1, here - 2]) {
       fireEvent.popState(window, { state: { coreShellIndex: place } });
@@ -317,6 +321,7 @@ describe("FR-179: the question before Back and Forward", () => {
     await typeBetweenListAndNext();
     const here = shellIndex();
     const go = vi.spyOn(history, "go").mockImplementation(() => {});
+    vi.useFakeTimers();
 
     const land = (coreShellIndex: number) => {
       fireEvent.popState(window, { state: { coreShellIndex } });
