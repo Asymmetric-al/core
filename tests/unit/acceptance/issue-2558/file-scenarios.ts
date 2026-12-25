@@ -1,0 +1,1099 @@
+import { randomUUID } from "node:crypto";
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { PART_BYTES } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
+import type { UploadResult } from "../../../../packages/api/src/admin/imports-migration/import-file-commands";
+import { createImportFileJob } from "../../../../packages/api/src/admin/imports-migration/import-file-job";
+import type { JobResult } from "../../../../packages/api/src/admin/imports-migration/import-job-request";
+import type { ImportOwners } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type { FileView } from "../../../../packages/api/src/admin/imports-migration/import-queries";
+import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { recordedTelemetry } from "../issue-2545/harness";
+import { deliver, outbox } from "../issue-2547/harness";
+import { change, REGISTRY } from "../issue-2552/harness";
+import {
+  bodyOf,
+  checkRows,
+  confirmHeader,
+  MATCHES,
+  readSentFile,
+  saved,
+  sendFile,
+  stage,
+  start,
+  target,
+  turnOn,
+  upload,
+} from "../issue-2557/harness";
+import type { Stage, World } from "../issue-2557/harness";
+import { LETTERS, LETTERS_FILE, utf16, windows1252 } from "./files";
+import { partsOf } from "./memory-custody";
+
+const refused = (code: string) => ({ outcome: "refused", code });
+
+const LAST_ATTEMPT = 4;
+
+type Sent = Exclude<UploadResult, { readonly outcome: "refused" }>;
+
+function accepted(result: UploadResult): Sent {
+  if (result.outcome === "refused") {
+    throw new Error(result.code);
+  }
+
+  return result;
+}
+
+const LONG_FILE = [
+  "First name,Last name,Email",
+  ...Array.from(
+    { length: 60_000 },
+    (_value, index) => `Ana${index},Reyes,ana${index}@example.org`,
+  ),
+].join("\n");
+
+const bytesOf = (content: string) => new TextEncoder().encode(content);
+
+async function* broken(content: Uint8Array) {
+  yield await Promise.resolve(content);
+  throw new Error("connection lost");
+}
+
+export function describeFileStep(
+  title: string,
+  makeWorld: () => Promise<World> | World,
+) {
+  describe(title, () => {
+    let world: World;
+
+    beforeEach(async () => {
+      world = await makeWorld();
+      await turnOn(world);
+      await turnOn(world, world.B);
+    });
+
+    const viewOf = async (s: Stage, importId: string) => {
+      const view = await s.queries.readImport(s.caller(), importId);
+
+      if (view.outcome === "refused") {
+        throw new Error(view.code);
+      }
+
+      return view;
+    };
+
+    const fileOf = async (s: Stage, importId: string): Promise<FileView> => {
+      const { prepared } = await viewOf(s, importId);
+
+      if (prepared?.file === undefined) {
+        throw new Error("The import has no file");
+      }
+
+      return prepared.file;
+    };
+
+    const begin = async (s: Stage, content: string | Uint8Array) => {
+      const draft = await start(s);
+
+      const request = {
+        ...target(draft),
+        fileName: "people.csv",
+        fileType: "csv",
+        sizeBytes: Buffer.byteLength(content),
+      };
+
+      const begun = accepted(await s.commands.startUpload(s.caller(), request));
+
+      const part = async (
+        from: number,
+        body: AsyncIterable<Uint8Array>,
+        by = s,
+      ) =>
+        await by.commands.sendPart(
+          by.caller(),
+          { importId: draft.id, uploadId: begun.upload.id, from },
+          body,
+        );
+
+      return { draft, request, begun, part };
+    };
+
+    const queued = async (sent: UploadResult | JobResult) => {
+      if (sent.outcome === "refused" || sent.job === undefined) {
+        throw new Error("No job was asked for");
+      }
+
+      const box = outbox();
+      await sendJob(sent.job, box.dispatcher);
+      const [event] = box.events;
+
+      if (event === undefined) {
+        throw new Error("No event was sent");
+      }
+
+      return { box, event };
+    };
+
+    const readingJob = (
+      s: Stage,
+      custody: Partial<ImportOwners["custody"]> = {},
+      telemetry = recordedTelemetry(),
+    ) =>
+      createImportFileJob({
+        owners: { custody: { ...s.owners.custody, ...custody } },
+        access: s.ports.access,
+        registry: REGISTRY,
+        telemetry: telemetry.ports,
+      });
+
+    const run = async (
+      job: ReturnType<typeof createImportFileJob>,
+      { box, event }: Awaited<ReturnType<typeof queued>>,
+      attempt = 0,
+    ) => await deliver(world.work, job, box, event, attempt);
+
+    const runs = async (
+      s: Stage,
+      custody?: Partial<ImportOwners["custody"]>,
+    ) => {
+      const sent = await sendFile(s, target(await start(s)), FILE);
+      const { import: record } = accepted(sent);
+
+      return {
+        id: record.id,
+        record,
+        outcome: await run(readingJob(s, custody), await queued(sent)),
+      };
+    };
+
+    const FILE = "First name,Last name,Email\nAna,Reyes,ana@example.org\n";
+
+    describe("the upload", () => {
+      it("takes a file in parts, and gives it to the import only when it is whole", async () => {
+        const s = stage(world);
+        const content = bytesOf(LONG_FILE);
+        const { draft, begun, part } = await begin(s, content);
+        const received: number[] = [];
+
+        expect(content.length).toBeGreaterThan(2 * PART_BYTES);
+
+        let sent = begun;
+
+        while (!sent.upload.finished) {
+          const { receivedBytes: from } = sent.upload;
+
+          await expect(viewOf(s, draft.id)).resolves.toMatchObject({
+            status: { code: "draft" },
+            revision: draft.revision,
+            prepared: { file: undefined },
+          });
+
+          sent = accepted(
+            await part(from, partsOf(content.slice(from, from + PART_BYTES))),
+          );
+          received.push(sent.upload.receivedBytes);
+        }
+
+        expect(received).toEqual([PART_BYTES, 2 * PART_BYTES, content.length]);
+        expect(sent.import).toMatchObject({
+          status: "checking_file",
+          file: { id: begun.upload.id, name: "people.csv", type: "csv" },
+        });
+        expect(s.files.get(`${world.A}/${begun.upload.id}`)?.bytes).toEqual(
+          content,
+        );
+        await expect(fileOf(s, draft.id)).resolves.toMatchObject({
+          state: "waiting",
+          advice: {
+            happened: "This file is waiting for the File safety check.",
+          },
+        });
+      });
+
+      it("goes on from the last byte that arrived after the connection dropped", async () => {
+        const s = stage(world);
+        const content = bytesOf(LONG_FILE);
+        const { request, part } = await begin(s, content);
+
+        await part(0, partsOf(content.slice(0, PART_BYTES)));
+        await expect(
+          part(PART_BYTES, broken(content.slice(PART_BYTES, PART_BYTES + 10))),
+        ).rejects.toThrow("connection lost");
+
+        const again = accepted(
+          await s.commands.startUpload(s.caller(), request),
+        );
+
+        expect(again.upload).toMatchObject({
+          receivedBytes: PART_BYTES,
+          finished: false,
+        });
+
+        const rest = await sendFile(s, request, content);
+
+        expect(accepted(rest).upload).toEqual({
+          id: again.upload.id,
+          receivedBytes: content.length,
+          finished: true,
+        });
+        expect(s.files.get(`${world.A}/${again.upload.id}`)?.bytes).toEqual(
+          content,
+        );
+      });
+
+      it("stores no part twice, and none that begins in another place", async () => {
+        const s = stage(world);
+        const content = bytesOf(LONG_FILE);
+        const { part } = await begin(s, content);
+        const first = content.slice(0, PART_BYTES);
+
+        await part(0, partsOf(first));
+        s.calls.length = 0;
+
+        for (const from of [0, 10, 2 * PART_BYTES]) {
+          await expect(part(from, partsOf(first))).resolves.toMatchObject({
+            upload: { receivedBytes: PART_BYTES, finished: false },
+          });
+        }
+
+        expect(s.calls).toEqual([]);
+      });
+
+      it("records what custody holds of a part that arrived in half", async () => {
+        const s = stage(world);
+        const { part } = await begin(s, FILE);
+
+        await expect(part(0, bodyOf(FILE.slice(0, 20)))).resolves.toMatchObject(
+          {
+            upload: { receivedBytes: 20, finished: false },
+          },
+        );
+        await expect(part(20, bodyOf(FILE.slice(20)))).resolves.toMatchObject({
+          upload: { receivedBytes: FILE.length, finished: true },
+        });
+      });
+
+      it("records no byte more than the file was said to hold, and no part that is too large", async () => {
+        const s = stage(world);
+
+        const cases = [
+          [FILE, `${FILE}Di,Marsh,\n`],
+          [LONG_FILE, LONG_FILE.slice(0, PART_BYTES + 1)],
+        ] as const;
+
+        for (const [content, sent] of cases) {
+          const { draft, part } = await begin(s, content);
+          const before = await world.recorded();
+
+          await expect(part(0, partsOf(bytesOf(sent)))).resolves.toEqual(
+            refused("file_incomplete"),
+          );
+          await expect(world.recorded()).resolves.toEqual(before);
+          await expect(viewOf(s, draft.id)).resolves.toMatchObject({
+            prepared: { file: undefined },
+          });
+        }
+      });
+
+      it.each([
+        ["has another size", { sizeBytes: 5 }, "file_incomplete"],
+        ["is over the limit", { sizeBytes: 3_000_000_000 }, "file_too_large"],
+      ] as const)(
+        "gives up an upload whose stored file %s",
+        async (_, changes, code) => {
+          const s = stage(world);
+          const { custody } = s.owners;
+
+          const commands = createImportCommands({
+            ...s.ports,
+            owners: {
+              ...s.owners,
+              custody: {
+                ...custody,
+                finish: async (held) => ({
+                  ...(await custody.finish(held)),
+                  ...changes,
+                }),
+              },
+            },
+          });
+
+          const { draft, begun, part } = await begin({ ...s, commands }, FILE);
+
+          await expect(
+            part(0, bodyOf(FILE), { ...s, commands }),
+          ).resolves.toEqual(refused(code));
+          expect(s.files.size).toBe(0);
+          await expect(viewOf(s, draft.id)).resolves.toMatchObject({
+            revision: draft.revision,
+            prepared: { file: undefined },
+          });
+          await expect(
+            s.commands.sendPart(
+              s.caller(),
+              { importId: draft.id, uploadId: begun.upload.id, from: 0 },
+              bodyOf(FILE),
+            ),
+          ).resolves.toEqual(refused("changed_elsewhere"));
+        },
+      );
+
+      it("answers a repeated request like the first, and asks for one read", async () => {
+        const s = stage(world);
+        const { draft, request, begun, part } = await begin(s, FILE);
+
+        await expect(
+          s.commands.startUpload(s.caller(), request),
+        ).resolves.toMatchObject({
+          outcome: "existing",
+          upload: begun.upload,
+        });
+
+        const first = accepted(await part(0, bodyOf(FILE)));
+
+        expect(first.job).toMatchObject({
+          subject: { type: "import_file", id: begun.upload.id },
+        });
+
+        for (const from of [0, FILE.length]) {
+          await expect(part(from, bodyOf(FILE))).resolves.toMatchObject({
+            import: { revision: first.import.revision },
+            upload: { id: begun.upload.id, finished: true },
+          });
+        }
+
+        const requests = await world.work.requests();
+
+        expect(
+          requests.filter(({ subject_type: type }) => type === "import_file"),
+        ).toHaveLength(1);
+        await expect(
+          s.commands.startUpload(s.caller(), { ...request, fileType: "xlsx" }),
+        ).resolves.toEqual(refused("file_type_not_readable"));
+        await expect(viewOf(s, draft.id)).resolves.toMatchObject({
+          revision: first.import.revision,
+        });
+      });
+
+      it("keeps the file that was whole first when two are sent at once", async () => {
+        const s = stage(world);
+        const { draft, request, begun, part } = await begin(s, FILE);
+
+        const second = accepted(
+          await s.commands.startUpload(s.caller(), {
+            ...request,
+            operationId: randomUUID(),
+          }),
+        );
+
+        expect(second.upload.id).not.toBe(begun.upload.id);
+        accepted(await part(0, bodyOf(FILE)));
+
+        await expect(
+          s.commands.sendPart(
+            s.caller(),
+            { importId: draft.id, uploadId: second.upload.id, from: 0 },
+            bodyOf(FILE),
+          ),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+        await expect(fileOf(s, draft.id)).resolves.toMatchObject({
+          id: begun.upload.id,
+        });
+        expect([...s.files.keys()]).toEqual([`${world.A}/${begun.upload.id}`]);
+      });
+
+      it("gives up an upload on Cancel, and changes nothing about a whole file", async () => {
+        const s = stage(world);
+        const { draft, begun, part } = await begin(s, FILE);
+        const place = { importId: draft.id, uploadId: begun.upload.id };
+
+        await part(0, bodyOf(FILE.slice(0, 20)));
+        await expect(
+          s.commands.cancelUpload(s.caller(), place),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+        expect(s.files.size).toBe(0);
+        await expect(part(20, bodyOf(FILE.slice(20)))).resolves.toEqual(
+          refused("changed_elsewhere"),
+        );
+
+        const whole = accepted(await sendFile(s, target(draft), FILE));
+
+        await expect(
+          s.commands.cancelUpload(s.caller(), {
+            importId: draft.id,
+            uploadId: whole.upload.id,
+          }),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+        expect(s.files.size).toBe(1);
+      });
+
+      it("takes parts from nobody but the person who began the upload", async () => {
+        const s = stage(world);
+        const { draft, begun, part } = await begin(s, FILE);
+        const place = { importId: draft.id, uploadId: begun.upload.id };
+        const other: Stage = { ...s, caller: () => s.caller(world.B) };
+
+        s.calls.length = 0;
+        await expect(part(0, bodyOf(FILE), other)).resolves.toEqual(
+          refused("import_not_found"),
+        );
+
+        await s.handToColleague();
+        await expect(part(0, bodyOf(FILE))).resolves.toEqual(
+          refused("import_not_found"),
+        );
+        await expect(
+          s.commands.cancelUpload(s.caller(), place),
+        ).resolves.toEqual(refused("import_not_found"));
+        expect(s.calls).toEqual([]);
+      });
+
+      it("takes a file without a byte, and says that it has no rows", async () => {
+        const s = stage(world);
+        const sent = accepted(await upload(s, await start(s), ""));
+
+        await expect(fileOf(s, sent.import.id)).resolves.toMatchObject({
+          state: "stopped",
+          advice: { nextStep: "Choose what separates the values." },
+        });
+      });
+    });
+
+    describe("the File safety check", () => {
+      it("waits for the verdict without reading a byte, and reads after it", async () => {
+        const s = stage(world);
+        const sent = await sendFile(s, target(await start(s)), FILE);
+        const { id } = accepted(sent).import;
+        const event = await queued(sent);
+
+        s.say("checking");
+        await expect(run(s.fileJob, event)).rejects.toThrow(
+          "workflow_chunk_paused",
+        );
+        await expect(run(s.fileJob, event, LAST_ATTEMPT)).resolves.toEqual({
+          outcome: "paused",
+        });
+        expect(s.calls).not.toContain("read");
+        await expect(fileOf(s, id)).resolves.toMatchObject({
+          state: "waiting",
+          readAgain: false,
+          summary: undefined,
+          advice: {
+            happened: "This file is waiting for the File safety check.",
+            nextStep: "You can leave this page.",
+          },
+        });
+        await expect(viewOf(s, id)).resolves.toMatchObject({
+          status: { label: "Checking file" },
+        });
+        await expect(
+          confirmHeader(s, accepted(sent).import, 1),
+        ).resolves.toEqual(refused("file_being_checked"));
+
+        s.say("clean");
+        await expect(run(s.fileJob, event)).resolves.toMatchObject({
+          outcome: "completed",
+          result: { rows: 2 },
+        });
+        await expect(fileOf(s, id)).resolves.toMatchObject({ state: "read" });
+      });
+
+      it.each([
+        [
+          "infected",
+          "file_infected",
+          "The File safety check found something harmful in this file.",
+        ],
+        ["refused", "file_not_safe", "This file didn't pass our safety check."],
+      ] as const)(
+        "leaves an %s file unread and listed, with one next step",
+        async (verdict, code, happened) => {
+          const s = stage(world);
+          const sent = await sendFile(s, target(await start(s)), FILE);
+          const { import: record } = accepted(sent);
+          const event = await queued(sent);
+
+          s.say(verdict);
+          await expect(run(s.fileJob, event)).resolves.toEqual({
+            outcome: "stopped",
+            reason: code,
+          });
+
+          s.say("clean");
+          await run(s.fileJob, event);
+
+          expect(s.calls).not.toContain("read");
+          await expect(viewOf(s, record.id)).resolves.toMatchObject({
+            prepared: {
+              fileName: "people of may.csv",
+              file: {
+                state: verdict,
+                readAgain: false,
+                summary: undefined,
+                advice: { happened, nextStep: "Choose another file." },
+              },
+            },
+          });
+          await expect(confirmHeader(s, record, 1)).resolves.toEqual(
+            refused(code),
+          );
+          await expect(
+            s.queries.readFileStart(s.caller(), { importId: record.id }),
+          ).resolves.toEqual(refused(code));
+          await expect(
+            s.commands.readAgain(s.caller(), {
+              operationId: randomUUID(),
+              importId: record.id,
+              uploadId: record.file?.id ?? "",
+            }),
+          ).resolves.toEqual(refused("changed_elsewhere"));
+          expect(s.calls).not.toContain("read");
+
+          const next = accepted(await upload(s, record));
+
+          await expect(fileOf(s, record.id)).resolves.toMatchObject({
+            id: next.upload.id,
+            state: "read",
+          });
+        },
+      );
+
+      it.each([
+        ["size", { sizeBytes: 3 }],
+        ["digest", { digest: "b".repeat(64) }],
+        ["generation", { generation: "another" }],
+      ])("refuses a clean verdict about another %s", async (_, changes) => {
+        const s = stage(world);
+        const { verdict } = s.owners.custody;
+
+        const { id, outcome } = await runs(s, {
+          verdict: async (held) => ({ ...(await verdict(held)), ...changes }),
+        });
+
+        expect(outcome).toEqual({
+          outcome: "stopped",
+          reason: "file_not_safe",
+        });
+        expect(s.calls).not.toContain("read");
+        await expect(fileOf(s, id)).resolves.toMatchObject({
+          state: "refused",
+        });
+      });
+
+      it("records nothing it read from bytes that aren't the bytes of the file", async () => {
+        const s = stage(world);
+
+        for (const content of [
+          FILE.replace("Ana", "Eve"),
+          `${FILE}Di,Marsh,`,
+          FILE.slice(0, -4),
+        ]) {
+          const { id } = await runs(s, { read: () => bodyOf(content) });
+
+          await expect(fileOf(s, id)).resolves.toMatchObject({
+            state: "stopped",
+            summary: undefined,
+            advice: { happened: "This file didn't pass our safety check." },
+          });
+        }
+      });
+    });
+
+    describe("what the file holds", () => {
+      const HARD = [
+        "First name,Last name,Email,Note",
+        'Ana,"Reyes ""Rey""",ana@example.org,"One line',
+        'and another"',
+        "😀Ben,Okoro,,=1+1",
+        "Cy,+47,,-5",
+        "Di,@home,,",
+      ].join("\r\n");
+
+      it.each([
+        ["Unicode (UTF-8)", bytesOf(HARD)],
+        ["Unicode (UTF-8)", bytesOf(`\uFEFF${HARD}`)],
+        ["Unicode (UTF-16)", utf16(HARD, "le")],
+        ["Unicode (UTF-16)", utf16(HARD, "be")],
+      ])("shows the rows and columns of a file in %s", async (text, bytes) => {
+        const s = stage(world);
+        const sent = accepted(await upload(s, await start(s), bytes));
+
+        await expect(fileOf(s, sent.import.id)).resolves.toEqual({
+          id: sent.upload.id,
+          state: "read",
+          advice: undefined,
+          readAgain: false,
+          separator: ",",
+          summary: {
+            rows: 5,
+            columns: 4,
+            sheet: "This type of file has one sheet.",
+            text,
+          },
+          letters: undefined,
+        });
+      });
+
+      it("keeps a formula, a quotation mark, a line break and an emoji as the text they are", async () => {
+        const s = stage(world);
+        const sent = accepted(await upload(s, await start(s), HARD));
+
+        const mapped = saved(await confirmHeader(s, sent.import, 1));
+
+        const confirmed = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(mapped),
+            columns: MATCHES,
+          }),
+        );
+
+        await checkRows(s, target(confirmed));
+
+        const values = s.matched.map(({ values: given }) =>
+          given.map(({ value }) => value),
+        );
+
+        expect(values).toEqual([
+          ["Ana", 'Reyes "Rey"', "ana@example.org"],
+          ["😀Ben", "Okoro"],
+          ["Cy", "+47"],
+          ["Di", "@home"],
+        ]);
+      });
+
+      it("asks about letters it isn't sure of, and opens Columns after the answer", async () => {
+        const s = stage(world);
+
+        const sent = accepted(
+          await upload(s, await start(s), windows1252(LETTERS_FILE)),
+        );
+
+        const { import: record } = sent;
+
+        await expect(fileOf(s, record.id)).resolves.toMatchObject({
+          state: "read",
+          summary: {
+            rows: 4,
+            columns: 3,
+            text: "Western European (Windows-1252)",
+          },
+          letters: { samples: LETTERS },
+        });
+        await expect(confirmHeader(s, record, 1)).resolves.toEqual(
+          refused("letters_not_confirmed"),
+        );
+
+        const answer = {
+          importId: record.id,
+          uploadId: sent.upload.id,
+        };
+
+        for (const press of [1, 2]) {
+          await expect(
+            s.commands.confirmLetters(s.caller(), answer),
+            `press ${press}`,
+          ).resolves.toMatchObject({ outcome: "recorded" });
+        }
+
+        await expect(fileOf(s, record.id)).resolves.toMatchObject({
+          summary: { text: "Western European (Windows-1252)" },
+          letters: undefined,
+        });
+
+        await expect(
+          s.queries.readFileStart(s.caller(), { importId: record.id }),
+        ).resolves.toMatchObject({
+          rows: [{}, { cells: ["Zoë", "Müller", "zoe@example.org"] }, {}, {}],
+        });
+
+        const mapped = saved(await confirmHeader(s, record, 1));
+
+        const confirmed = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(mapped),
+            columns: MATCHES.slice(0, 3),
+          }),
+        );
+
+        await checkRows(s, target(confirmed));
+        expect(s.matched[0]?.values.map(({ value }) => value)).toEqual([
+          "Zoë",
+          "Müller",
+          "zoe@example.org",
+        ]);
+      });
+
+      it("finds uncertain letters that stand behind the first part of a long file", async () => {
+        const s = stage(world);
+        const content = windows1252(`${LONG_FILE}\nZoë,Müller,\n`);
+        const sent = accepted(await upload(s, await start(s), content));
+
+        await expect(fileOf(s, sent.import.id)).resolves.toMatchObject({
+          summary: {
+            rows: 60_002,
+            columns: 3,
+            text: "Western European (Windows-1252)",
+          },
+          letters: { samples: ["Zoë", "Müller"] },
+        });
+      });
+
+      it("keeps the answer about the letters when the file is read again", async () => {
+        const s = stage(world);
+
+        const { import: record, upload: file } = accepted(
+          await upload(s, await start(s), windows1252(LETTERS_FILE)),
+        );
+
+        const place = { importId: record.id, uploadId: file.id };
+        await s.commands.confirmLetters(s.caller(), place);
+
+        const again = await s.commands.readAgain(s.caller(), {
+          ...place,
+          operationId: randomUUID(),
+          separator: ";",
+        });
+
+        await readSentFile(s, again);
+        await expect(fileOf(s, record.id)).resolves.toMatchObject({
+          state: "read",
+          separator: ";",
+          summary: { columns: 1, text: "Western European (Windows-1252)" },
+          letters: undefined,
+        });
+      });
+
+      it.each([
+        ["text", { fileType: "txt" }, "Ana,Reyes\nBen,Okoro"],
+        ["one column", {}, "Ana\nBen"],
+      ])(
+        "asks what separates the values of a file with %s, and reads it once for each answer",
+        async (_, changes, content) => {
+          const s = stage(world);
+          const draft = await start(s);
+
+          const sent = await sendFile(
+            s,
+            { ...target(draft), ...changes },
+            content,
+          );
+
+          await readSentFile(s, sent);
+          await expect(fileOf(s, draft.id)).resolves.toMatchObject({
+            state: "stopped",
+            readAgain: false,
+            advice: {
+              happened:
+                "We couldn't tell what separates the values in this file.",
+              nextStep: "Choose what separates the values.",
+            },
+          });
+
+          const answer = {
+            operationId: randomUUID(),
+            importId: draft.id,
+            uploadId: accepted(sent).upload.id,
+            separator: ",",
+          };
+
+          const asked = await s.commands.readAgain(s.caller(), answer);
+
+          await expect(fileOf(s, draft.id)).resolves.toMatchObject({
+            state: "reading",
+            advice: { nextStep: "You can leave this page." },
+          });
+          await readSentFile(s, asked);
+          s.calls.length = 0;
+          const repeated = await s.commands.readAgain(s.caller(), answer);
+          expect(repeated).toMatchObject({ outcome: "existing" });
+          await readSentFile(s, repeated);
+          expect(s.calls).not.toContain("read");
+          await expect(fileOf(s, draft.id)).resolves.toMatchObject({
+            state: "read",
+            separator: ",",
+            summary: { rows: 2 },
+          });
+        },
+      );
+
+      it("takes a header row only for the separator the file was read with", async () => {
+        const s = stage(world);
+        const sent = accepted(await upload(s, await start(s), FILE));
+
+        await expect(
+          s.commands.confirmHeader(s.caller(), {
+            ...target(sent.import),
+            headerRow: 1,
+            separator: ";",
+          }),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+      });
+
+      it("knows a column whose only value stands above the header row as empty", async () => {
+        const s = stage(world);
+        const content = `Export,,of May\n${FILE.replace("Email", "Email,Extra").replace("org", "org,")}`;
+        const sent = accepted(await upload(s, await start(s), content));
+        saved(await confirmHeader(s, sent.import, 2));
+
+        await expect(viewOf(s, sent.import.id)).resolves.toMatchObject({
+          prepared: {
+            mapping: {
+              columns: [
+                { header: "First name", empty: false },
+                { header: "Last name", empty: false },
+                { header: "Email", empty: false },
+                { header: "Extra", empty: true },
+              ],
+            },
+          },
+        });
+      });
+
+      it.each([
+        [
+          "text that nobody can read",
+          "A\u0000,B\nC,D",
+          "We couldn't read the text in this file.",
+          "Save the file again as CSV UTF-8.",
+        ],
+        [
+          "a row that is too large",
+          `a,b\n${"x,".repeat(16_000)}\n${"y".repeat(90_000)},${`${"z".repeat(90_000)},`.repeat(12)}`,
+          "This file holds more than we can take at once.",
+          "Split the file into smaller files.",
+        ],
+      ])(
+        "says what happened with %s, and makes no plan",
+        async (_, content, happened, nextStep) => {
+          const s = stage(world);
+          const sent = accepted(await upload(s, await start(s), content));
+
+          await expect(viewOf(s, sent.import.id)).resolves.toMatchObject({
+            plan: undefined,
+            prepared: {
+              file: {
+                state: "stopped",
+                readAgain: false,
+                summary: undefined,
+                advice: { happened, nextStep },
+              },
+            },
+          });
+          await expect(confirmHeader(s, sent.import, 1)).resolves.toMatchObject(
+            { outcome: "refused" },
+          );
+        },
+      );
+    });
+
+    describe("the read in the background", () => {
+      it("reads for the person who sent the file, and goes on for a colleague who asks again", async () => {
+        const s = stage(world);
+        const sent = await sendFile(s, target(await start(s)), FILE);
+        const { import: record, upload: file } = accepted(sent);
+        const event = await queued(sent);
+
+        await s.handToColleague();
+        s.take("imports.prepare");
+        await expect(run(s.fileJob, event)).resolves.toMatchObject({
+          outcome: "stopped",
+          reason: "authority_lost",
+        });
+        expect(s.calls).not.toContain("read");
+
+        const { commands, queries, ports } = stage(world);
+        const view = await queries.readImport(s.caller(), record.id);
+
+        expect(view).toMatchObject({
+          prepared: {
+            file: {
+              state: "stopped",
+              readAgain: true,
+              advice: {
+                happened:
+                  "The person who sent this file no longer has permission.",
+                nextStep: "Read the file again.",
+              },
+            },
+          },
+        });
+
+        const asked = await commands.readAgain(s.caller(), {
+          operationId: randomUUID(),
+          importId: record.id,
+          uploadId: file.id,
+        });
+
+        expect(asked).toMatchObject({
+          job: { facts: { actorId: world.personOf(world.A) } },
+        });
+
+        const job = createImportFileJob({
+          owners: s.owners,
+          access: ports.access,
+          registry: REGISTRY,
+        });
+
+        await expect(run(job, await queued(asked))).resolves.toMatchObject({
+          outcome: "completed",
+          result: { rows: 2 },
+        });
+      });
+
+      it("ends without effect when another file replaced this one", async () => {
+        const s = stage(world);
+        const sent = await sendFile(s, target(await start(s)), FILE);
+        const { import: record } = accepted(sent);
+        const event = await queued(sent);
+        const next = accepted(await upload(s, record));
+
+        s.calls.length = 0;
+        await expect(run(s.fileJob, event)).resolves.toMatchObject({
+          outcome: "stopped",
+          reason: "changed_elsewhere",
+        });
+        expect(s.calls).toEqual([]);
+        await expect(fileOf(s, record.id)).resolves.toMatchObject({
+          id: next.upload.id,
+          state: "read",
+        });
+      });
+
+      it("stops when People import is switched off, and offers to read again", async () => {
+        const s = stage(world);
+        const sent = await sendFile(s, target(await start(s)), FILE);
+
+        await change(world, world.A, "people_import", false);
+        await expect(run(s.fileJob, await queued(sent))).resolves.toEqual({
+          outcome: "stopped",
+          reason: "not_switched_on",
+        });
+        expect(s.calls).not.toContain("read");
+        await expect(
+          fileOf(s, accepted(sent).import.id),
+        ).resolves.toMatchObject({ state: "stopped", readAgain: true });
+      });
+
+      it("reads a delivered event once, and a failed read again", async () => {
+        const s = stage(world);
+        const sent = await sendFile(s, target(await start(s)), FILE);
+        const event = await queued(sent);
+
+        const failing = readingJob(s, {
+          read: () => broken(bytesOf(FILE.slice(0, 30))),
+        });
+
+        await expect(run(failing, event)).rejects.toThrow("unexpected_failure");
+        await expect(
+          fileOf(s, accepted(sent).import.id),
+        ).resolves.toMatchObject({ state: "reading" });
+
+        await world.work.expireLeases();
+        await expect(run(s.fileJob, event)).resolves.toMatchObject({
+          outcome: "completed",
+          replayed: false,
+        });
+        s.calls.length = 0;
+        await expect(run(s.fileJob, event)).resolves.toMatchObject({
+          outcome: "stopped",
+        });
+        expect(s.calls).not.toContain("read");
+      });
+
+      it("offers to read a file again when nobody reads it", async () => {
+        const s = stage(world);
+        const sent = await sendFile(s, target(await start(s)), FILE);
+        const { import: record, upload: file } = accepted(sent);
+
+        const request = await world.work
+          .requests()
+          .then((requests) =>
+            z
+              .object({ id: z.string() })
+              .parse(requests.find(({ subject_id: id }) => id === file.id)),
+          );
+
+        await world.work.setRequest(request.id, { status: "dead_letter" });
+        await expect(fileOf(s, record.id)).resolves.toMatchObject({
+          state: "stopped",
+          readAgain: true,
+          advice: {
+            happened: "We stopped before we had read your whole file.",
+          },
+        });
+      });
+
+      it("renews its lease while it reads", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+
+        try {
+          const s = stage(world);
+          const { read } = s.owners.custody;
+          const renewed = vi.spyOn(world.work, "rpc");
+
+          const { outcome } = await runs(s, {
+            read: (held) =>
+              (async function* slowly() {
+                for await (const part of read(held)) {
+                  vi.setSystemTime(Date.now() + 70_000);
+                  yield part;
+                }
+              })(),
+          });
+
+          expect(outcome).toMatchObject({ outcome: "completed" });
+          expect(renewed.mock.calls.map(([name]) => name)).toContain(
+            "renew_workflow_chunk",
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it("says no word of the file in a payload, a log, a trace or an error", async () => {
+        const s = stage(world);
+        const telemetry = recordedTelemetry();
+        const draft = await start(s);
+
+        const sent = await sendFile(
+          s,
+          { ...target(draft), fileName: "Familie Müller.csv" },
+          FILE,
+        );
+
+        const event = await queued(sent);
+
+        const job = readingJob(
+          s,
+          {
+            read: () => {
+              throw new Error("Familie Müller.csv: Ana Reyes at /bucket/file");
+            },
+          },
+          telemetry,
+        );
+
+        const failure = await run(job, event)
+          .then(() => "")
+          .catch((error: unknown) =>
+            error instanceof Error ? `${error.stack}` : "",
+          );
+
+        const said = [
+          failure,
+          telemetry.written(),
+          JSON.stringify(event.event),
+          JSON.stringify(await world.work.requests()),
+        ].join("\n");
+
+        expect(failure).toContain("unexpected_failure");
+
+        for (const word of ["Müller", "Reyes", "ana@", "/bucket", "csv"]) {
+          expect(said).not.toContain(word);
+        }
+      });
+    });
+  });
+}

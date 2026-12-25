@@ -202,6 +202,49 @@ export const FILE_WORDS = {
   noRowsNextStep: "Choose another file.",
 } as const;
 
+export const FILE_STATE_WORDS = {
+  waiting: {
+    happened: "This file is waiting for the File safety check.",
+    nextStep: "You can leave this page.",
+  },
+  reading: {
+    happened: "We're reading your file.",
+    nextStep: "You can leave this page.",
+  },
+  asleep: {
+    happened: "We stopped before we had read your whole file.",
+    nextStep: "Read the file again.",
+  },
+} as const;
+
+export const FILE_STOPPED_WORDS = {
+  authority_lost: {
+    happened: "The person who sent this file no longer has permission.",
+    nextStep: "Read the file again.",
+  },
+  changed_elsewhere: {
+    happened: "Something changed while we read your file.",
+    nextStep: "Read the file again.",
+  },
+  not_switched_on: {
+    happened: "People import was switched off while we read your file.",
+    nextStep: "Read the file again.",
+  },
+  unexpected_failure: {
+    happened: "We couldn't read your file because of a problem on our side.",
+    nextStep: "Read the file again.",
+  },
+} as const;
+
+export const ENCODING_WORDS = {
+  "utf-8": "Unicode (UTF-8)",
+  "utf-16le": "Unicode (UTF-16)",
+  "utf-16be": "Unicode (UTF-16)",
+  "windows-1252": "Western European (Windows-1252)",
+} as const;
+
+export const ONE_SHEET = "This type of file has one sheet.";
+
 export const COLUMN_WORDS = {
   confirm: "Confirm your columns",
   confirmNote:

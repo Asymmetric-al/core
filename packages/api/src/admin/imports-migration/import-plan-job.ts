@@ -112,7 +112,7 @@ const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
     chunk: work.chunk,
   }) satisfies SafeFacts;
 
-async function usable<Answer>(
+export async function usable<Answer>(
   work: ActingWork,
   answer: Answer | "lease_lost" | "refused" | "replaced",
 ): Promise<Answer | undefined> {
@@ -129,7 +129,7 @@ async function usable<Answer>(
   return answer === "replaced" ? undefined : answer;
 }
 
-function leaseKeeper({ leaseSeconds, renew }: ActingWork) {
+export function leaseKeeper({ leaseSeconds, renew }: ActingWork) {
   const renewAfter = (leaseSeconds * 1000) / 2;
   let renewedAt = Date.now();
 
@@ -141,7 +141,7 @@ function leaseKeeper({ leaseSeconds, renew }: ActingWork) {
   };
 }
 
-async function* keptAlive(
+export async function* keptAlive(
   parts: AsyncIterable<Uint8Array>,
   keep: () => Promise<void>,
 ) {
@@ -293,19 +293,22 @@ async function stageFile(
     return undefined;
   }
 
+  const held = await usable(work, await records.readFile());
+
+  if (held === undefined || held.id !== source.file_id) {
+    return undefined;
+  }
+
   const catalog = await owners.peopleFields(actingPerson);
 
   const file = await openCleanFile(
     {
       custody: {
         ...owners.custody,
-        read: (held) => keptAlive(owners.custody.read(held), keep),
+        read: (wanted) => keptAlive(owners.custody.read(wanted), keep),
       },
     },
-    {
-      tenantId: actingPerson.tenantId,
-      file: { id: source.file_id, name: null, type: source.file_type },
-    },
+    held,
     catalog.fields,
   );
 
@@ -318,6 +321,10 @@ async function stageFile(
     optionsOf(source.mapping),
     reviewOf(source.mapping, catalog),
   );
+
+  if (file.isChanged()) {
+    return { stopped: "file_not_safe" };
+  }
 
   if (!planned.ok) {
     return { stopped: readerRefusal(planned.code).code };
@@ -377,7 +384,9 @@ async function stageFile(
     }
   }
 
-  return { rows: plan.rowCount };
+  return file.isChanged()
+    ? { stopped: "file_not_safe" }
+    : { rows: plan.rowCount };
 }
 
 export function createImportPlanJob({

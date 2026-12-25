@@ -1,4 +1,6 @@
 export {
+  cancelUpload as DELETE,
   fileStart as GET,
-  upload as POST,
+  sendPart as PUT,
+  startUpload as POST,
 } from "@asym/api/admin/imports-migration/import-routes";

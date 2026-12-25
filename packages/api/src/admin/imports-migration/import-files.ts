@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { checkImportFile, importProfiles } from "@asym/lib/import/profiles";
 import type {
   ImportFileAccepted,
@@ -13,16 +15,18 @@ import type {
   ImportStagedPlanReview,
   ImportTextErrorCode,
   ImportTextOptions,
+  ImportTextResult,
   ImportTextSeparator,
-  ImportTextSummary,
 } from "@asym/lib/import/text";
 
+import type { FileFacts, StoredFile } from "./import-file-records";
 import type {
   ImportOwners,
   PeopleField,
   PeopleFieldCatalog,
+  SealedFile,
 } from "./import-owners";
-import type { ImportMapping, ImportRecord } from "./import-records";
+import type { ImportMapping } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -46,23 +50,30 @@ export const readerRefusal = (code: ImportTextErrorCode): Refused =>
 const targetFields = (fields: readonly PeopleField[]) =>
   fields.map(({ key, cardinality, kind }) => ({ key, cardinality, kind }));
 
+type AcceptedUnder = Pick<StoredFile, "profile">["profile"];
+
 export interface CleanFile {
   readonly digest: string;
   readonly accepted: ImportFileAccepted;
+  readonly stored: StoredFile;
   readonly source: () => {
     readonly sourceRef: string;
     readonly sourceDigest: string;
     readonly parts: AsyncIterable<Uint8Array>;
   };
+  readonly isChanged: () => boolean;
 }
 
 export function acceptFile(
   type: ImportFileType,
   sizeBytes: number,
   fields: readonly PeopleField[],
+  under?: AcceptedUnder,
 ): ImportFileAccepted | Refused {
   const check = checkImportFile(
-    importProfiles.current(PROFILE),
+    under === undefined
+      ? importProfiles.current(PROFILE)
+      : importProfiles.exact(under.id, under.version),
     { type, sizeBytes },
     targetFields(fields),
   );
@@ -78,37 +89,101 @@ export function acceptFile(
   );
 }
 
+const UNSAFE_CODES = {
+  checking: "file_being_checked",
+  waiting: "file_being_checked",
+  refused: "file_not_safe",
+  infected: "file_infected",
+} as const satisfies Readonly<Record<string, OutcomeCode>>;
+
+export const holdsSameBytes = (
+  { sizeBytes, digest, generation }: SealedFile,
+  stored: StoredFile,
+): boolean =>
+  sizeBytes === stored.sizeBytes &&
+  digest === stored.digest &&
+  generation === stored.generation;
+
+async function* comparedParts(
+  parts: AsyncIterable<Uint8Array>,
+  { sizeBytes, digest }: Pick<StoredFile, "sizeBytes" | "digest">,
+  report: () => void,
+) {
+  const hash = createHash("sha256");
+  let read = 0;
+
+  for await (const part of parts) {
+    hash.update(part);
+    read += part.byteLength;
+
+    if (read > sizeBytes) {
+      report();
+
+      return;
+    }
+
+    yield part;
+  }
+
+  if (read !== sizeBytes || hash.digest("hex") !== digest) {
+    report();
+  }
+}
+
 export async function openCleanFile(
   { custody }: Pick<ImportOwners, "custody">,
-  { tenantId, file }: Pick<ImportRecord, "tenantId" | "file">,
+  stored: StoredFile | undefined,
   fields: readonly PeopleField[],
 ): Promise<CleanFile | Refused> {
-  if (file === undefined) {
+  if (
+    stored === undefined ||
+    stored.state === "receiving" ||
+    stored.state === "cancelled"
+  ) {
     return refuse("changed_elsewhere");
   }
 
-  const held = { tenantId, fileId: file.id };
+  if (stored.state !== "clean") {
+    return refuse(UNSAFE_CODES[stored.state]);
+  }
+
+  const held = { tenantId: stored.tenantId, fileId: stored.id };
   const verdict = await custody.verdict(held);
 
   if (verdict.state !== "clean") {
-    return refuse(
-      verdict.state === "checking" ? "file_being_checked" : "file_not_safe",
-    );
+    return refuse(UNSAFE_CODES[verdict.state]);
   }
 
-  const taken = acceptFile(file.type, verdict.sizeBytes, fields);
+  if (!holdsSameBytes(verdict, stored)) {
+    return refuse("file_not_safe");
+  }
 
-  return "outcome" in taken
-    ? taken
-    : {
-        digest: verdict.digest,
-        accepted: taken,
-        source: () => ({
-          sourceRef: file.id,
-          sourceDigest: verdict.digest,
-          parts: custody.read(held),
-        }),
-      };
+  const taken = acceptFile(
+    stored.type,
+    stored.sizeBytes,
+    fields,
+    stored.profile,
+  );
+
+  if ("outcome" in taken) {
+    return taken;
+  }
+
+  let changed = false;
+
+  return {
+    digest: verdict.digest,
+    accepted: taken,
+    stored,
+    source: () => ({
+      sourceRef: stored.id,
+      sourceDigest: verdict.digest,
+      parts: comparedParts(custody.read(held), stored, () => {
+        changed = true;
+      }),
+    }),
+    isChanged: () => changed,
+  };
 }
 
 const readFrom = (
@@ -117,23 +192,187 @@ const readFrom = (
   options: ImportTextOptions,
 ) => readTextInParts(source(), options, accepted.target);
 
-export async function readColumns(
+export const chosenEncoding = ({
+  encoding,
+}: Pick<StoredFile, "encoding">): ImportTextOptions["encoding"] =>
+  encoding === "windows-1252" ? encoding : undefined;
+
+const SAMPLES = 5;
+const SAMPLE_LENGTH = 80;
+const LETTER_IN_QUESTION = /\P{ASCII}/u;
+
+function sampleOf(cell: string): string {
+  const from = Math.max(0, cell.search(LETTER_IN_QUESTION) - SAMPLE_LENGTH / 2);
+
+  return cell
+    .slice(from, from + SAMPLE_LENGTH)
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+}
+
+async function readAll(
   { accepted, source }: CleanFile,
-  options: ImportTextOptions,
-): Promise<ImportTextSummary | Refused> {
-  for await (const group of readFrom(accepted, source, options)) {
+  separator: ImportTextSeparator,
+  encoding: ImportTextOptions["encoding"],
+): Promise<ImportTextResult<FileFacts>> {
+  const columnEnds: number[] = [];
+  const samples = new Set<string>();
+
+  for await (const group of readFrom(accepted, source, {
+    separator,
+    headerRow: 0,
+    encoding,
+  })) {
     if (!group.ok) {
-      return group.code === "columns_unresolved"
-        ? refuse("header_row_not_usable")
-        : readerRefusal(group.code);
+      return group;
     }
 
     if (group.value.kind === "end") {
-      return group.value.text;
+      const { rowCount, encoding: read } = group.value.text;
+
+      return {
+        ok: true,
+        value: {
+          separator,
+          encoding: read,
+          rowCount,
+          columnEnds,
+          samples: [...samples],
+        },
+      };
+    }
+
+    for (const { ordinal, cells } of group.value.rows) {
+      for (const [index, cell] of cells.entries()) {
+        if (cell.trim() === "") {
+          continue;
+        }
+
+        while (columnEnds.length <= index) {
+          columnEnds.push(0);
+        }
+
+        columnEnds[index] = ordinal;
+
+        if (
+          encoding !== undefined &&
+          samples.size < SAMPLES &&
+          LETTER_IN_QUESTION.test(cell)
+        ) {
+          samples.add(sampleOf(cell));
+        }
+      }
     }
   }
 
-  return refuse("header_row_not_usable");
+  return { ok: false, code: "encoding_unknown" };
+}
+
+async function readWith(
+  file: CleanFile,
+  encoding: ImportTextOptions["encoding"],
+): Promise<ImportTextResult<FileFacts | null>> {
+  const { accepted, source, stored } = file;
+
+  const separator =
+    stored.separator === undefined
+      ? await proposed(accepted, source, encoding)
+      : ({ ok: true, value: stored.separator } as const);
+
+  if (!separator.ok) {
+    return separator;
+  }
+
+  return separator.value === null
+    ? { ok: true, value: null }
+    : await readAll(file, separator.value, encoding);
+}
+
+export async function readFacts(file: CleanFile): Promise<FileFacts | Refused> {
+  const known = chosenEncoding(file.stored);
+
+  for (const encoding of known === undefined
+    ? ([undefined, "windows-1252"] as const)
+    : [known]) {
+    const read = await readWith(file, encoding);
+
+    if (file.isChanged()) {
+      return refuse("file_not_safe");
+    }
+
+    if (read.ok) {
+      return read.value ?? refuse("separator_needed");
+    }
+
+    if (read.code !== "encoding_unknown") {
+      return readerRefusal(read.code);
+    }
+  }
+
+  return refuse("file_not_readable");
+}
+
+export interface HeaderRead {
+  readonly columns: readonly {
+    readonly column: number;
+    readonly header: string;
+    readonly empty: boolean;
+  }[];
+  readonly rows: number;
+}
+
+export async function readHeader(
+  { accepted, source, stored }: CleanFile,
+  {
+    headerRow,
+    separator,
+  }: { readonly headerRow: number; readonly separator: ImportTextSeparator },
+): Promise<HeaderRead | Refused> {
+  const { stopped, rowCount, columnEnds } = stored;
+
+  if (stopped !== undefined) {
+    return refuse(stopped);
+  }
+
+  if (rowCount === undefined || columnEnds === undefined) {
+    return refuse("file_being_checked");
+  }
+
+  if (!stored.encodingConfirmed) {
+    return refuse("letters_not_confirmed");
+  }
+
+  if (stored.separator !== separator) {
+    return refuse("changed_elsewhere");
+  }
+
+  const read = await firstRows(accepted, source, {
+    separator,
+    encoding: chosenEncoding(stored),
+  });
+
+  if (!read.ok) {
+    return readerRefusal(read.code);
+  }
+
+  const place = read.value
+    .slice(0, FIRST_ROWS)
+    .findIndex(({ ordinal }) => ordinal === headerRow);
+
+  const header = read.value[place];
+
+  if (header === undefined || header.malformedColumns.length > 0) {
+    return refuse("header_row_not_usable");
+  }
+
+  return {
+    columns: header.cells.map((cell, index) => ({
+      column: index + 1,
+      header: cell,
+      empty: (columnEnds[index] ?? 0) <= headerRow,
+    })),
+    rows: rowCount - place - 1,
+  };
 }
 
 export const planFile = async (
@@ -197,15 +436,12 @@ const firstRows = async (
 ) => await readFirstRows(source(), options, accepted.target);
 
 export async function readFileStart(
-  { accepted, source }: CleanFile,
-  {
-    separator,
-    encoding,
-  }: {
-    readonly separator?: ImportTextSeparator | undefined;
-    readonly encoding?: ImportTextOptions["encoding"] | undefined;
-  },
+  { accepted, source, stored }: CleanFile,
+  asked: ImportTextSeparator | undefined,
 ): Promise<FileStart | Refused> {
+  const encoding = chosenEncoding(stored);
+  const separator = asked ?? stored.separator;
+
   const proposal =
     separator === undefined
       ? await proposed(accepted, source, encoding)

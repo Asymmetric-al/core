@@ -732,22 +732,36 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_content: '{"schemaVersion": 1, "rows": []}',
         p_first_position: 1,
         p_rows: [2],
+        p_upload_id: randomUUID(),
+        p_profile_id: "staff-import",
+        p_profile_version: "2",
+        p_from_byte: 0,
+        p_received_bytes: 0,
+        p_file_sha256: "0".repeat(64),
+        p_generation: "1",
       }),
     );
 
     expect(functions.map(({ name }) => name)).toEqual([
+      "cancel_data_import_upload",
       "confirm_data_import",
+      "confirm_data_import_file_encoding",
       "finish_data_import_plan",
+      "finish_data_import_upload",
       "open_data_import_plan",
       "read_data_import",
+      "read_data_import_file",
       "read_data_import_outcomes",
       "read_data_import_plan",
       "read_data_import_problems",
       "record_data_import_columns",
       "record_data_import_file",
+      "record_data_import_upload_part",
+      "request_data_import_file_read",
       "request_data_import_plan",
       "stage_data_import_rows",
       "start_data_import",
+      "start_data_import_upload",
     ]);
 
     for (const { name, args } of functions) {

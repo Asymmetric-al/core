@@ -9,6 +9,11 @@ import { memoryWorld as workflowWorld } from "../issue-2547/memory-world";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { memoryWorld as switchWorld } from "../issue-2552/memory-world";
+import {
+  isFileJobCommand,
+  isUploadCommand,
+  memoryFiles,
+} from "../issue-2558/memory-files";
 import type { World } from "./harness";
 import {
   countsOf,
@@ -115,6 +120,7 @@ export function memoryWorld(
 ): World {
   const switches = switchWorld(A);
   const workflows = workflowWorld(switches.A, switches.B);
+  const files = memoryFiles(workflows);
   const imports = new Map<string, Stored>();
   const steps = new Map<string, string>();
   const active = new Set<string>();
@@ -460,7 +466,8 @@ export function memoryWorld(
     if (
       name !== "read_job_imports_switches" &&
       !JOB_COMMANDS.has(name) &&
-      !PLAN_COMMANDS.has(name)
+      !PLAN_COMMANDS.has(name) &&
+      !isFileJobCommand(name)
     ) {
       return undefined;
     }
@@ -482,6 +489,18 @@ export function memoryWorld(
       });
 
       return "code" in states ? { ...states, message: "" } : states;
+    }
+
+    if (isFileJobCommand(name)) {
+      const lease = await leaseOf(call.id, held.p_fencing_token);
+
+      return files.worker(
+        name,
+        args,
+        call,
+        (importId) => imports.get(`${tenant}/${importId}`)?.row,
+        lease !== undefined,
+      );
     }
 
     if (PLAN_COMMANDS.has(name) !== (call.subject_type === "import_plan")) {
@@ -736,12 +755,32 @@ export function memoryWorld(
       return { outcome: "not_found" };
     }
 
+    const fileCall = {
+      row: () => stored.row,
+      person: people.get(tenant) ?? "",
+      recordFile: (file: Arguments) =>
+        edit(
+          "record_data_import_file",
+          { ...file, p_expected_revision: stored.row.revision },
+          stored,
+          text.parse(file.p_operation_id),
+        ),
+    };
+
+    if (name === "read_data_import_file") {
+      return await files.human(name, args, fileCall);
+    }
+
     if (name.startsWith("read_")) {
       return read(name, args, stored);
     }
 
     if (!(await isOn(tenant, stored.row.kind))) {
       return { outcome: "not_switched_on" };
+    }
+
+    if (isUploadCommand(name)) {
+      return await files.human(name, args, fileCall);
     }
 
     if (name !== "confirm_data_import" && steps.get(operation) !== undefined) {
@@ -817,8 +856,9 @@ export function memoryWorld(
       await Promise.resolve(
         z
           .json()
-          .parse(
-            [...imports.values()].map(
+          .parse([
+            files.recorded(),
+            ...[...imports.values()].map(
               ({ row, mappings, plans, decisions, outcomes }) => [
                 { ...row },
                 mappings,
@@ -831,7 +871,7 @@ export function memoryWorld(
                 [...outcomes.values()],
               ],
             ),
-          ),
+          ]),
       ),
     startFirstImporter: async (tenant) => {
       await Promise.resolve(active.add(tenant));

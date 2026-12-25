@@ -1,11 +1,6 @@
 import { z } from "zod";
 
-export const REQUEST_FILE_BYTES = 4_000_000;
-
-export const FILE_HEADERS = {
-  name: "x-import-file-name",
-  size: "x-import-file-size",
-} as const;
+export const PART_BYTES = 1_000_000;
 
 export const SEARCH_HEADER = "x-import-search";
 
@@ -36,6 +31,14 @@ export type KindsAnswer = z.output<typeof kindsAnswer>;
 export const savedAnswer = z.object({ importId: z.guid(), revision: row });
 
 export type SavedAnswer = z.output<typeof savedAnswer>;
+
+export const uploadAnswer = savedAnswer.extend({
+  uploadId: z.guid(),
+  receivedBytes: count,
+  finished: z.boolean(),
+});
+
+export type UploadAnswer = z.output<typeof uploadAnswer>;
 
 const mappingSchema = z.object({
   headerRow: row,
@@ -72,6 +75,33 @@ const decisionSchema = offeredSchema.extend({ id: row });
 
 const adviceSchema = z.object({ happened: z.string(), nextStep: z.string() });
 
+const fileSchema = z.object({
+  id: z.guid(),
+  name: z.string().nullable(),
+  state: z.enum([
+    "waiting",
+    "reading",
+    "read",
+    "stopped",
+    "refused",
+    "infected",
+  ]),
+  advice: adviceSchema.nullable(),
+  readAgain: z.boolean(),
+  separator: separatorSchema.nullable(),
+  summary: z
+    .object({
+      rows: count,
+      columns: count,
+      sheet: z.string(),
+      text: z.string(),
+    })
+    .nullable(),
+  letters: z.object({ samples: z.array(z.string()).nullable() }).nullable(),
+});
+
+export type FileAnswer = z.output<typeof fileSchema>;
+
 export const importAnswer = z.object({
   id: z.guid(),
   hidden: z.boolean(),
@@ -101,7 +131,7 @@ export const importAnswer = z.object({
   notice: z.string().nullable(),
   prepared: z
     .object({
-      file: z.object({ name: z.string().nullable() }).nullable(),
+      file: fileSchema.nullable(),
       mapping: mappingSchema.nullable(),
       fields: z.array(
         z.object({

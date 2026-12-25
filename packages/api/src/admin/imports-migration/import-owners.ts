@@ -8,21 +8,23 @@ export interface HeldFile {
   readonly fileId: string;
 }
 
-export interface FileUpload {
-  readonly tenantId: string;
+export interface FilePart extends HeldFile {
   readonly importId: string;
-  readonly operationId: string;
+  readonly from: number;
   readonly body: AsyncIterable<Uint8Array>;
+}
+
+export interface SealedFile {
+  readonly sizeBytes: number;
+  readonly digest: string;
+  readonly generation: string;
 }
 
 export type CustodyVerdict =
   | { readonly state: "checking" }
   | { readonly state: "refused" }
-  | {
-      readonly state: "clean";
-      readonly sizeBytes: number;
-      readonly digest: string;
-    };
+  | { readonly state: "infected" }
+  | ({ readonly state: "clean" } & SealedFile);
 
 export interface PeopleField extends ImportTargetField {
   readonly label: string;
@@ -148,10 +150,11 @@ export interface RestrictedMatch {
 
 export interface ImportOwners {
   readonly custody: {
-    readonly store: (upload: FileUpload) => Promise<{
-      readonly fileId: string;
-      readonly sizeBytes: number;
+    readonly store: (part: FilePart) => Promise<{
+      readonly receivedBytes: number;
     }>;
+    readonly finish: (file: HeldFile) => Promise<SealedFile>;
+    readonly discard: (file: HeldFile) => Promise<void>;
     readonly verdict: (file: HeldFile) => Promise<CustodyVerdict>;
     readonly read: (file: HeldFile) => AsyncIterable<Uint8Array>;
   };

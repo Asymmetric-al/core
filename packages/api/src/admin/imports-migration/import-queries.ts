@@ -11,6 +11,8 @@ import type {
   MadeDecision,
   ReviewCaller,
 } from "./import-commands";
+import { createFileRecords } from "./import-file-records";
+import type { StoredFile } from "./import-file-records";
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
@@ -29,6 +31,9 @@ import {
   choiceNotPossible,
   columnName,
   CORRECT_FOR_CHOICE,
+  ENCODING_WORDS,
+  FILE_STATE_WORDS,
+  FILE_STOPPED_WORDS,
   GROUP_WORDS,
   HELD_ROW_WORDS,
   IMPORT_WORDS,
@@ -36,6 +41,7 @@ import {
   KIND_WORDS,
   MATCHED_BY_WORDS,
   notOpenRows,
+  ONE_SHEET,
   PROBLEM_WORDS,
   REASON_WORDS,
   REFUSAL_WORDS,
@@ -86,7 +92,6 @@ const rowsSchema = problemsSchema.extend({
 const fileStartSchema = z.strictObject({
   importId: z.guid(),
   separator: z.enum(SEPARATORS).optional(),
-  encoding: z.literal("windows-1252").optional(),
 });
 
 export interface OfferedKind {
@@ -105,6 +110,34 @@ export type CheckView =
       readonly happened: string;
       readonly nextStep: string;
     };
+
+interface Advice {
+  readonly happened: string;
+  readonly nextStep: string;
+}
+
+export interface FileView {
+  readonly id: string;
+  readonly state:
+    | "waiting"
+    | "reading"
+    | "read"
+    | "stopped"
+    | "refused"
+    | "infected";
+  readonly advice: Advice | undefined;
+  readonly readAgain: boolean;
+  readonly separator: StoredFile["separator"];
+  readonly summary:
+    | {
+        readonly rows: number;
+        readonly columns: number;
+        readonly sheet: string;
+        readonly text: string;
+      }
+    | undefined;
+  readonly letters: { readonly samples: readonly string[] } | undefined;
+}
 
 export interface ImportView {
   readonly outcome: "found";
@@ -129,7 +162,7 @@ export interface ImportView {
   readonly notice: string | undefined;
   readonly prepared:
     | {
-        readonly hasFile: boolean;
+        readonly file: FileView | undefined;
         readonly fileName: string | null | undefined;
         readonly mapping: ImportMapping | undefined;
         readonly fields: readonly Pick<
@@ -265,6 +298,77 @@ function checkOf(
   return {
     state: "stopped",
     ...(own[stopped] ?? { happened: reason, nextStep }),
+  };
+}
+
+const outcomeAdvice = (code: OutcomeCode): Advice => ({
+  happened: OUTCOMES[code].reason,
+  nextStep: OUTCOMES[code].nextStep,
+});
+
+function stateOf(
+  { state, stopped, rowCount }: StoredFile,
+  isReading: boolean,
+): Pick<FileView, "state" | "advice" | "readAgain"> {
+  if (state === "infected" || state === "refused") {
+    return {
+      state,
+      advice: outcomeAdvice(
+        state === "infected" ? "file_infected" : "file_not_safe",
+      ),
+      readAgain: false,
+    };
+  }
+
+  if (stopped !== undefined) {
+    const own: Partial<Record<OutcomeCode, Advice>> = FILE_STOPPED_WORDS;
+
+    return {
+      state: "stopped",
+      advice: own[stopped] ?? outcomeAdvice(stopped),
+      readAgain: own[stopped] !== undefined,
+    };
+  }
+
+  if (rowCount !== undefined) {
+    return { state: "read", advice: undefined, readAgain: false };
+  }
+
+  if (!isReading) {
+    return {
+      state: "stopped",
+      advice: FILE_STATE_WORDS.asleep,
+      readAgain: true,
+    };
+  }
+
+  const now = state === "clean" ? "reading" : "waiting";
+
+  return { state: now, advice: FILE_STATE_WORDS[now], readAgain: false };
+}
+
+function fileView(file: StoredFile, isReading: boolean): FileView {
+  const { id, separator, rowCount, columnEnds, encoding } = file;
+
+  return {
+    id,
+    ...stateOf(file, isReading),
+    separator,
+    summary:
+      rowCount === undefined ||
+      columnEnds === undefined ||
+      encoding === undefined
+        ? undefined
+        : {
+            rows: rowCount,
+            columns: columnEnds.length,
+            sheet: ONE_SHEET,
+            text: ENCODING_WORDS[encoding],
+          },
+    letters:
+      rowCount === undefined || file.encodingConfirmed
+        ? undefined
+        : { samples: file.samples ?? [] },
   };
 }
 
@@ -593,6 +697,17 @@ export function createImportQueries({
       const { plan, kind, confirmed } = record;
       const status = shownStatus(record);
 
+      const prepares = await holds(subject, "imports.prepare");
+
+      const file =
+        prepares && record.file !== undefined
+          ? await createFileRecords(client, subject.tenantId).read(record.id)
+          : undefined;
+
+      if (file?.outcome === "refused") {
+        return file;
+      }
+
       const ready =
         !confirmed &&
         plan !== undefined &&
@@ -622,9 +737,9 @@ export function createImportQueries({
         outcomes: { written: record.written, notWritten: record.notWritten },
         confirm: ready ? addPeople(plan.new) : undefined,
         notice: status === "importing" ? IMPORT_WORDS.canLeave : undefined,
-        prepared: (await holds(subject, "imports.prepare"))
+        prepared: prepares
           ? {
-              hasFile: record.file !== undefined,
+              file: file?.file && fileView(file.file, file.reading),
               fileName: record.file?.name,
               mapping: mapping ?? undefined,
               fields:
@@ -654,9 +769,9 @@ export function createImportQueries({
         return refuse("people_import_not_ready");
       }
 
-      const { importId, ...options } = request.data;
+      const { importId, separator } = request.data;
 
-      const found = await createImportRecords(client, subject.tenantId).read(
+      const found = await createFileRecords(client, subject.tenantId).read(
         importId,
       );
 
@@ -664,9 +779,9 @@ export function createImportQueries({
         return found;
       }
 
-      const file = await openCleanFile(owners, found.import, []);
+      const file = await openCleanFile(owners, found.file, []);
 
-      return "outcome" in file ? file : await readFileStart(file, options);
+      return "outcome" in file ? file : await readFileStart(file, separator);
     },
 
     async readProblems(

@@ -4,6 +4,7 @@ import type { ImportPlanRow } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import type { JobAuthority } from "./acting-person";
+import { readJobFile } from "./import-file-records";
 import { answered } from "./import-job-records";
 import type { Anchor, Reply } from "./import-job-records";
 import { FILE_TYPES, mappingSchema } from "./import-records";
@@ -203,6 +204,8 @@ export function openPlanChunk(
   return {
     readSource: async () =>
       planAnswer(sourceSchema, await readChunk(), tenantId),
+
+    readFile: async () => await readJobFile(client, anchor),
 
     readRows: async () => planAnswer(rowsSchema, await readChunk(), tenantId),
 

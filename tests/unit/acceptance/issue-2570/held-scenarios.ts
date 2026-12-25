@@ -19,12 +19,13 @@ import { deliver, drain, recover } from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
-  bodyOf,
   checkRows,
   confirmHeader,
   MATCHES,
   readImport,
+  readSentFile,
   saved,
+  sendFile,
   stage,
   startCheck,
   target,
@@ -875,19 +876,12 @@ export function describeHeldRows(
         const sent = target(await readImport(s, id));
         const first = fileOf(["Filled"]).replace("filled2x@", "another2x@");
 
-        const send = async (content: string) =>
-          saved(
-            await s.commands.recordUpload(
-              s.caller(),
-              {
-                ...sent,
-                fileName: "people of may.csv",
-                fileType: "csv",
-                sizeBytes: Buffer.byteLength(content),
-              },
-              bodyOf(content),
-            ),
-          );
+        const send = async (content: string) => {
+          const uploaded = await sendFile(s, sent, content);
+          await readSentFile(s, uploaded);
+
+          return saved(uploaded);
+        };
 
         const confirmed = saved(
           await s.commands.confirmColumns(s.caller(), {

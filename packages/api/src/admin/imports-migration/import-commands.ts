@@ -9,13 +9,17 @@ import type { ReviewPerson } from "../../identity/tenant-guard";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
+import { createFileCommands } from "./import-file-commands";
+import { createFileRecords } from "./import-file-records";
 import {
-  acceptFile,
+  chosenEncoding,
   openCleanFile,
-  optionsOf,
-  readColumns,
+  readHeader,
   requiredKeys,
 } from "./import-files";
+import type { CleanFile } from "./import-files";
+import { withJob } from "./import-job-request";
+import type { JobResult } from "./import-job-request";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { ImportOwners, PeopleField } from "./import-owners";
 import {
@@ -40,8 +44,6 @@ import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { parseStoredPlan } from "./stored-plan";
 import { checkTarget, staffSwitchReader } from "./switch-state";
-import { identifier } from "./telemetry";
-import type { sendJob } from "./telemetry";
 import type { ActivationRegistry } from "./activation-registry";
 
 export interface ImportCommandPorts {
@@ -78,10 +80,6 @@ export type DecidedResult =
       readonly present?: MadeDecision & { readonly yours: boolean };
     });
 
-export type JobResult =
-  | (Saved & { readonly job: Parameters<typeof sendJob>[0] | undefined })
-  | Refused;
-
 const edit = {
   operationId: z.guid(),
   importId: z.guid(),
@@ -93,18 +91,10 @@ const startSchema = z.strictObject({
   kind: z.enum(IMPORT_KINDS),
 });
 
-const uploadSchema = z.strictObject({
-  ...edit,
-  fileName: z.string().trim().min(1).max(1000),
-  fileType: z.enum(["csv", "tsv", "txt", "xlsx"]),
-  sizeBytes: z.int().nonnegative(),
-});
-
 const headerSchema = z.strictObject({
   ...edit,
   headerRow: z.int().positive(),
   separator: z.enum(SEPARATORS),
-  encoding: z.literal("windows-1252").optional(),
 });
 
 const columnsSchema = z.strictObject({
@@ -143,25 +133,6 @@ const confirmSchema = z.strictObject({
   importId: z.guid(),
   planRevision: z.int().positive(),
 });
-
-function takeIn(body: AsyncIterable<Uint8Array>, sizeBytes: number) {
-  let received = 0;
-
-  return {
-    async *parts() {
-      for await (const part of body) {
-        received += part.byteLength;
-
-        if (received > sizeBytes) {
-          return;
-        }
-
-        yield part;
-      }
-    },
-    holdsAll: (stored: number) => stored === sizeBytes && received <= sizeBytes,
-  };
-}
 
 const partOf = (operationId: string, rows: readonly number[]) => {
   const digest = createHash("sha256")
@@ -212,53 +183,25 @@ function matchedColumns(
     : undefined;
 }
 
-interface Opened<Request> {
+export interface Opened<Request> {
   readonly outcome: "open";
   readonly owners: ImportOwners;
   readonly records: ImportRecords;
   readonly request: Request;
 }
 
-interface Found {
+export interface Found {
   readonly outcome: "found";
   readonly import: ImportRecord;
   readonly mapping: ImportMapping | null;
 }
 
-type Requested = Exclude<
-  Awaited<ReturnType<ImportRecords["requestPlan"]>>,
-  Refused
->;
-
-function withJob(
-  { import: record, outcome, request_id: requestId }: Requested,
-  subject:
-    | {
-        readonly type: "import" | "import_plan";
-        readonly planRevision: number;
-        readonly personId: string;
-      }
-    | undefined,
-): Exclude<JobResult, Refused> {
-  return {
-    outcome,
-    import: record,
-    job:
-      requestId === null || subject === undefined
-        ? undefined
-        : {
-            workflowName: "workflows/chunk.requested",
-            tenantId: identifier(record.tenantId),
-            subject: { type: subject.type, id: identifier(record.id) },
-            dispatchRequestId: identifier(requestId),
-            facts: {
-              planRevision: subject.planRevision,
-              chunk: 1,
-              actorId: identifier(subject.personId),
-            },
-          },
-  };
-}
+export type OpenImport = <Request extends { readonly importId: string }>(
+  caller: ImportCaller,
+  key: DataToolsKey,
+  schema: z.ZodType<Request>,
+  given: Json,
+) => Promise<(Opened<Request> & { readonly found: Found }) | Refused>;
 
 export function createImportCommands({
   owners = LIVE_IMPORT_OWNERS,
@@ -313,12 +256,7 @@ export function createImportCommands({
         };
   };
 
-  const openImport = async <Request extends { readonly importId: string }>(
-    caller: ImportCaller,
-    key: DataToolsKey,
-    schema: z.ZodType<Request>,
-    given: Json,
-  ): Promise<(Opened<Request> & { readonly found: Found }) | Refused> => {
+  const openImport: OpenImport = async (caller, key, schema, given) => {
     const opened = await open(caller, key, schema, given);
 
     if (opened.outcome === "refused") {
@@ -330,18 +268,34 @@ export function createImportCommands({
     return found.outcome === "refused" ? found : { ...opened, found };
   };
 
+  const currentFile = async (
+    { subject: { tenantId }, client }: ImportCaller,
+    { owners: ports, found }: Opened<unknown> & { readonly found: Found },
+    fields: readonly PeopleField[],
+  ): Promise<CleanFile | Refused> => {
+    const stored = await createFileRecords(client, tenantId).read(
+      found.import.id,
+    );
+
+    return stored.outcome === "refused"
+      ? stored
+      : await openCleanFile(ports, stored.file, fields);
+  };
+
   const isCurrent = async (
-    { subject }: ImportCaller,
-    { owners: { peopleFields }, owners: ports, records }: Opened<unknown>,
-    { import: record, mapping }: Found,
+    caller: ImportCaller,
+    opened: Opened<unknown> & { readonly found: Found },
     planRevision: number,
   ): Promise<OutcomeCode | undefined> => {
+    const { owners: ports, records, found } = opened;
+    const { import: record, mapping } = found;
+
     if (record.plan?.revision !== planRevision || mapping === null) {
       return "changed_elsewhere";
     }
 
-    const catalog = await peopleFields(subject);
-    const file = await openCleanFile(ports, record, catalog.fields);
+    const catalog = await ports.peopleFields(caller.subject);
+    const file = await currentFile(caller, opened, catalog.fields);
 
     if ("outcome" in file) {
       return file.code;
@@ -387,59 +341,7 @@ export function createImportCommands({
       return await opened.records.start(operationId, kind);
     },
 
-    async recordUpload(
-      caller: ImportCaller,
-      given: Json,
-      body: AsyncIterable<Uint8Array>,
-    ): Promise<CommandResult> {
-      const opened = await openImport(
-        caller,
-        "imports.prepare",
-        uploadSchema,
-        given,
-      );
-
-      if (opened.outcome === "refused") {
-        return opened;
-      }
-
-      const { fileName, fileType, sizeBytes, ...target } = opened.request;
-      const accepted = acceptFile(fileType, sizeBytes, []);
-
-      if ("outcome" in accepted) {
-        return accepted;
-      }
-
-      if (opened.found.import.confirmed) {
-        return refuse("changed_elsewhere");
-      }
-
-      const taken = takeIn(body, sizeBytes);
-
-      const stored = await opened.owners.custody.store({
-        tenantId: caller.subject.tenantId,
-        importId: target.importId,
-        operationId: target.operationId,
-        body: taken.parts(),
-      });
-
-      const held = acceptFile(fileType, stored.sizeBytes, []);
-
-      if ("outcome" in held) {
-        return held;
-      }
-
-      if (!taken.holdsAll(stored.sizeBytes)) {
-        return refuse("file_incomplete");
-      }
-
-      return await opened.records.recordFile(target, {
-        id: stored.fileId,
-        name: fileName,
-        type: held.type,
-        sizeBytes: stored.sizeBytes,
-      });
-    },
+    ...createFileCommands(openImport),
 
     async confirmHeader(
       caller: ImportCaller,
@@ -456,12 +358,13 @@ export function createImportCommands({
         return opened;
       }
 
-      const { headerRow, separator, encoding, ...target } = opened.request;
-      const mapping = { headerRow, separator, encoding };
+      const { headerRow, separator, ...target } = opened.request;
 
       if (opened.found.import.confirmed) {
         return await opened.records.recordColumns(target, {
-          ...mapping,
+          headerRow,
+          separator,
+          encoding: undefined,
           columns: [],
           confirmed: false,
         });
@@ -469,36 +372,29 @@ export function createImportCommands({
 
       const { fields } = await opened.owners.peopleFields(caller.subject);
 
-      const file = await openCleanFile(
-        opened.owners,
-        opened.found.import,
-        fields,
-      );
+      const file = await currentFile(caller, opened, fields);
 
       if ("outcome" in file) {
         return file;
       }
 
-      const text = await readColumns(
-        file,
-        optionsOf({ ...mapping, columns: [], confirmed: false }),
-      );
+      const named = await readHeader(file, { headerRow, separator });
 
-      if ("outcome" in text) {
-        return text;
+      if ("outcome" in named) {
+        return named;
       }
 
-      if (text.rowCount === 0) {
+      if (named.rows === 0) {
         return refuse("nothing_to_add");
       }
 
       return await opened.records.recordColumns(target, {
-        ...mapping,
-        columns: text.columns.map(({ ordinal, header, empty }) => ({
-          column: ordinal,
-          header,
-          empty,
-          proposed: sameName(fields, header),
+        headerRow,
+        separator,
+        encoding: chosenEncoding(file.stored),
+        columns: named.columns.map((column) => ({
+          ...column,
+          proposed: sameName(fields, column.header),
           field: null,
         })),
         confirmed: false,
@@ -559,14 +455,14 @@ export function createImportCommands({
         return opened;
       }
 
-      const { request, records, found, owners: ports } = opened;
+      const { request, records, found } = opened;
 
       if (!found.import.confirmed) {
         if (found.mapping?.confirmed !== true) {
           return refuse("columns_not_confirmed");
         }
 
-        const file = await openCleanFile(ports, found.import, []);
+        const file = await currentFile(caller, opened, []);
 
         if ("outcome" in file) {
           return file;
@@ -581,6 +477,7 @@ export function createImportCommands({
             requested,
             requested.import.check && {
               type: "import_plan",
+              id: requested.import.id,
               planRevision: requested.import.check.revision,
               personId: requested.import.check.personId,
             },
@@ -784,7 +681,7 @@ export function createImportCommands({
       const { operationId, importId, planRevision } = request;
 
       if (!found.import.confirmed) {
-        const code = await isCurrent(caller, opened, found, planRevision);
+        const code = await isCurrent(caller, opened, planRevision);
 
         if (code !== undefined) {
           return refuse(code);
@@ -807,7 +704,7 @@ export function createImportCommands({
         confirmed,
         personId === undefined
           ? undefined
-          : { type: "import", planRevision, personId },
+          : { type: "import", id: importId, planRevision, personId },
       );
     },
   };
