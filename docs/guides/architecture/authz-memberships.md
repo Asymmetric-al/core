@@ -80,7 +80,7 @@ RLS is necessary but not sufficient as the only control. Production should layer
 
 ## Principal and active assignment (wired by AL-2675)
 
-The resolver lives in `packages/auth/principal` (`@asym/auth/principal`), and `packages/api/src/principal` (`@asym/api/principal`, #2258) re-exports it beside the principal union. Since AL-2675 (WP2a of the CRM, CMS and database plan) it is the only way a request learns its tenant and role: `getAuthContext`, the three proxies' role check (`packages/auth/resolve-user-role.ts`) and Web Studio's Payload strategy all resolve through it. No code reads `profiles.role` or `profiles.tenant_id` to authorize. Since WP2b the page address or, in Web Studio, a signed cookie proposes the assignment (below). Work that runs later proves the assignment again when it runs ([below](#work-that-runs-after-the-request)).
+The resolver lives in `packages/auth/principal` (`@asym/auth/principal`), and `packages/api/src/principal` (`@asym/api/principal`, #2258) re-exports it beside the principal union. Since AL-2675 (WP2a of the CRM, CMS and database plan) it is the only way a request learns its tenant and role: `getAuthContext`, the three proxies' role check (`packages/auth/resolve-user-role.ts`) and Web Studio's Payload strategy all resolve through it. No code reads `profiles.role` or `profiles.tenant_id` to authorize. Since WP2b the page address or, in Web Studio, a signed cookie proposes the assignment (below). Work that runs later proves the assignment again when it runs (#2259, [below](#work-that-runs-after-the-request)).
 
 ### Four principal classes
 
