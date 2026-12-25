@@ -11514,7 +11514,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-deferred-staff-followup.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 148,
+    "line": 150,
     "column": 25,
     "kind": "factory",
     "name": "createClient",
@@ -11596,7 +11596,7 @@
   {
     "file": "tests/unit/acceptance/issue-2685/monthly-requests-harness.ts",
     "scope": "test",
-    "line": 38,
+    "line": 48,
     "column": 25,
     "kind": "factory",
     "name": "createClient",
@@ -14719,7 +14719,7 @@
   {
     "file": "tests/unit/packages/api/admin/gift-review-follow-ups.test.ts",
     "scope": "test",
-    "line": 80,
+    "line": 117,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
