@@ -1,8 +1,21 @@
+import {
+  columnWait,
+  createBlankTest,
+  createCellReading,
+  createColumnsReader,
+  createRowWidths,
+  inDoubtFor,
+  isWithheld,
+  refusedHeader,
+  rulesInUse,
+} from "../cells";
+import type { ColumnFindings, ColumnRules } from "../cells";
 import { resolveProfile } from "./profile";
 import { IMPORT_TEXT_PARSER_VERSION } from "./reader";
 import { planRow, planStagedRow } from "./row";
-import type { MappedColumn } from "./row";
+import type { MappedColumn, StagedColumns } from "./row";
 import type {
+  ImportColumnDecision,
   ImportPlan,
   ImportPlanInParts,
   ImportPlanInputs,
@@ -30,6 +43,23 @@ function planInputs({
   excludedRows,
   revisions,
 }: ImportPlanInputs): ImportPlanInputs {
+  const kinds = new Map(target.fields.map(({ key, kind }) => [key, kind]));
+
+  const decided = ({
+    column,
+    field,
+    rules,
+  }: ImportColumnDecision): ImportColumnDecision => {
+    const used = rulesInUse(
+      field === null ? undefined : kinds.get(field),
+      rules,
+    );
+
+    return used === undefined
+      ? { column, field }
+      : { column, field, rules: used };
+  };
+
   return {
     sourceDigest,
     encoding,
@@ -39,7 +69,7 @@ function planInputs({
     mapping: {
       version: mapping.version,
       columns: mapping.columns
-        .map(({ column, field }) => ({ column, field }))
+        .map(decided)
         .sort((left, right) => left.column - right.column),
     },
     excludedRows: [...new Set(excludedRows)].sort(
@@ -73,7 +103,7 @@ function mapColumns(
   const mapped = new Map<number, MappedColumn>();
   const undecided = new Map(columns.map((column) => [column.ordinal, column]));
 
-  for (const { column, field: key } of mapping.columns) {
+  for (const { column, field: key, rules } of mapping.columns) {
     if (!undecided.delete(column)) {
       return null;
     }
@@ -85,11 +115,64 @@ function mapColumns(
         return null;
       }
 
-      mapped.set(column, { field, longest: longest.get(column) ?? 0 });
+      mapped.set(column, {
+        field,
+        longest: longest.get(column) ?? 0,
+        isBlank: createBlankTest(rules?.blankTokens),
+      });
     }
   }
 
   return [...undecided.values()].every(({ empty }) => empty) ? mapped : null;
+}
+
+function columnFindings({ columns }: ImportPlanMapping) {
+  const decided = new Map(columns.map((known) => [known.column, known]));
+
+  return createColumnsReader((column) => {
+    const { field = null, rules } = decided.get(column) ?? {};
+
+    return field === null ? { kind: "text" } : { rules };
+  });
+}
+
+function stagedColumns(
+  { columns }: Pick<ImportText, "columns">,
+  { columns: decisions }: ImportPlanMapping,
+  mapped: ReadonlyMap<number, MappedColumn>,
+  foundIn: (column: number) => ColumnFindings,
+): Pick<StagedColumns, "mapped" | "withheld"> | null {
+  const staged = new Map<number, MappedColumn>();
+  const withheld = new Set<number>();
+
+  const rulesOf = new Map<number, ColumnRules | undefined>(
+    decisions.map(({ column, rules }) => [column, rules]),
+  );
+
+  for (const { ordinal, header, above } of columns) {
+    const target = mapped.get(ordinal);
+    const rules = target && rulesOf.get(ordinal);
+    const found = inDoubtFor(foundIn(ordinal), above);
+
+    if (isWithheld(header, found, rules)) {
+      withheld.add(ordinal);
+    }
+
+    if (target !== undefined) {
+      const { kind } = target.field;
+
+      if (columnWait({ header, kind, found, rules }) !== undefined) {
+        return null;
+      }
+
+      staged.set(ordinal, {
+        ...target,
+        readCell: createCellReading(kind, rules ?? {}, found),
+      });
+    }
+  }
+
+  return { mapped: staged, withheld };
 }
 
 const inOrder = (fields: readonly string[]) => [...new Set(fields)].sort();
@@ -143,8 +226,7 @@ export function buildPlan(
 async function* stagedRows(
   read: ReadGroups,
   first: ImportTextSummary,
-  mapped: ReadonlyMap<number, MappedColumn>,
-  required: readonly string[],
+  columns: StagedColumns,
 ): AsyncGenerator<ImportTextResult<readonly ImportPlanRow[]>, void> {
   for await (const group of read()) {
     if (!group.ok) {
@@ -156,9 +238,7 @@ async function* stagedRows(
     if (group.value.kind === "rows") {
       yield {
         ok: true,
-        value: group.value.rows.map((row) =>
-          planStagedRow(row, first.columns.length, mapped, required),
-        ),
+        value: group.value.rows.map((row) => planStagedRow(row, columns)),
       };
     } else if (JSON.stringify(group.value.text) !== JSON.stringify(first)) {
       yield { ok: false, code: "review_stale" };
@@ -171,6 +251,8 @@ export async function planInParts(
   { mapping, requiredFields, revisions }: ImportStagedPlanReview,
 ): Promise<ImportTextResult<ImportPlanInParts>> {
   const longest = new Map<number, number>();
+  const findings = columnFindings(mapping);
+  const widths = createRowWidths();
   let text: ImportTextSummary | undefined;
 
   for await (const group of read()) {
@@ -180,6 +262,8 @@ export async function planInParts(
 
     if (group.value.kind === "rows") {
       addLongest(longest, group.value.rows);
+      findings.add(group.value.rows);
+      widths.add(group.value.rows);
     } else {
       ({ text } = group.value);
     }
@@ -201,13 +285,22 @@ export async function planInParts(
 
   const mapped = mapColumns(summary, inputs.mapping, longest);
 
+  const staged =
+    mapped === null
+      ? null
+      : stagedColumns(summary, inputs.mapping, mapped, findings.found);
+
   const found = new Set(
-    [...(mapped?.values() ?? [])].map(({ field }) => field.key),
+    [...(staged?.mapped.values() ?? [])].map(({ field }) => field.key),
   );
 
-  if (mapped === null || !required.every((key) => found.has(key))) {
+  if (staged === null || !required.every((key) => found.has(key))) {
     return { ok: false, code: "columns_unresolved" };
   }
+
+  const refused = summary.columns.flatMap(({ ordinal, header }) =>
+    refusedHeader(header) === undefined ? [] : [ordinal],
+  );
 
   return {
     ok: true,
@@ -220,7 +313,13 @@ export async function planInParts(
         requiredFields: required,
         rowCount: summary.rowCount,
       }),
-      rows: () => stagedRows(read, summary, mapped, required),
+      rows: () =>
+        stagedRows(read, summary, {
+          ...staged,
+          width: summary.columns.length,
+          rowWidth: widths.expected(summary.columns.length, refused),
+          required,
+        }),
     },
   };
 }

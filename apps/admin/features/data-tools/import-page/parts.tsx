@@ -11,16 +11,18 @@ import { refusalOf } from "./import-api";
 import { runDetached } from "@/lib/detached";
 
 export function Notice({
+  id,
   title,
   nextStep,
   children,
 }: {
+  id?: string;
   title: string;
   nextStep: string | undefined;
   children?: ReactNode;
 }) {
   return (
-    <Alert variant="warning">
+    <Alert id={id} variant="warning">
       <AlertDescription>
         <p className="font-medium text-foreground">{title}</p>
         {nextStep === undefined ? null : <p>{nextStep}</p>}

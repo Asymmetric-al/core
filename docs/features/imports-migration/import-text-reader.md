@@ -124,12 +124,14 @@ A row with fewer cells than the header is accepted, and its missing cells count
 as blank.
 
 Values are kept as typed. Nothing is trimmed, split, filled down or completed.
+Version 2 adds the reading of a date beside the typed value: see "How a cell is
+read".
 A warning does not stop a row: `scientific_notation`, `decimal_whole_number`
 (such as `94105.0`) and `shorter_than_column` (a digits-only phone or postal
 value shorter than the longest value in its column, excluded rows included).
 
-The reader gives a meaning to three field kinds: `email`, `phone` and
-`postal_code`. Any other kind is plain text.
+Version 1 gives a meaning to three field kinds: `email`, `phone` and
+`postal_code`. Any other kind is plain text there.
 
 ## Plan, version 2
 
@@ -150,7 +152,78 @@ A row is planned as in version 1, with one more problem:
 - `missing_value`: every column of a required field is blank. `column` is the
   first of those columns.
 
-A required field that no column gives is `columns_unresolved`.
+A required field that no column gives is `columns_unresolved`. So is a matched
+column that still waits for one of the rules below.
+
+## How a cell is read
+
+`@asym/lib/import/cells` decides how a cell becomes text, a blank, a date or
+nothing (#2559). `planInParts` asks it for every cell. People import uses it, and
+Gift files and Switch call it the same way. It is pure, and it is the only place
+with such rules: `tests/unit/acceptance/issue-2559/static.acceptance.test.ts`
+refuses a second one in any import module. The bank statement reader is a named
+exception, because the money modules own its rules.
+
+A decision for a column can hold `rules`. They are part of the plan's inputs, so a
+plan is out of date when one of them changes. A plan without rules has the same
+inputs as before. People import also stores `CELL_RULES_VERSION` with each plan. A
+stored plan with another version, or with none, has to be checked again, and a
+decision about a row with a date or a country is asked again. Raise the version
+with every change of a rule: a test compares it with a digest of the files.
+
+| Rule          | Kind of field | Effect                                                                                         |
+| ------------- | ------------- | ---------------------------------------------------------------------------------------------- |
+| `dateFormat`  | `date`        | Reads the cell as a date and adds it to the effect as `date`, next to the typed value          |
+| `country`     | `phone`       | Is added to the effect of a number without `+`. The owner of phones uses it. The cell stays    |
+| `blankTokens` | every kind    | A cell that is one of these, trimmed and without regard to case, is blank before anything else |
+| `override`    | every kind    | The reason, person and time of whoever said that a doubtful column holds something else        |
+
+**Dates.** The formats are year first, day first, month first and the month as a
+word. The module proposes a format only when it reads every readable cell of the
+column and no cell reads differently in another format. Otherwise the person
+chooses, and until then the column is not planned. The example is a real cell that
+differs between the formats, and each format says how many dates it can't read. A
+two-digit year, a day that doesn't exist and a date without a day or a month are
+never completed: they are `date_not_read` or `partial_date`. A time after the date
+must be a real time. A date with a time zone is read as written when its time is
+exactly midnight. At any other time the day depends on the place, so it is
+`date_with_zone`.
+
+**IDs.** A field of the kind `source_id`, or before the match a header from a short
+list, is an ID column. `scientific_id` is an ID that a spreadsheet program wrote as
+`1.23E+05`: it has a sign in its exponent or a decimal part, so `12E4` stays an ID.
+`lost_zeros` is an ID shorter than the others of its column when the column proves
+that its IDs have leading zeros and one length. Without that proof nothing is said.
+The report names up to five rows and the count.
+
+**Refused columns.** A header that names a Social Security number, a Social
+Insurance Number, a card number, a card security code, a bank account or a passport
+number matches no field. Nobody can change that.
+
+**Doubtful columns.** A cell that holds a card number (13 to 19 digits, an issuer's
+prefix and length, a right check digit), also beside other digits or with other
+separators, or a Social Security number (`###-##-####`) puts its column in doubt.
+One such cell is enough (`VALUES_THAT_HOLD_A_COLUMN`): one real card number in a
+column of notes does the damage, and a false match costs a person one sentence. A
+refused name in a row above the header row puts its column in doubt too. The header
+of that column can then be a value, so it is not stored and not shown.
+
+The column is planned only after somebody gives a reason. The database writes the
+person and the time of that reason, and a reason that is carried on keeps its first
+author. Everybody who may open the plan sees that there is a reason, from whom and
+when. The reason itself is only for people who may prepare the import, and not with
+Hide values. Owners of a later step that changes a cell (#2567): check a changed
+cell again, although its column has a reason.
+
+**Values under the wrong name.** No value of a refused or doubtful column leaves the
+module: findings hold rows and counts, and a row that needs fixing shows none of
+them. In a file with such a column, a row with more or fewer cells than the other
+rows can hold a value under another name. It is `shifted_row`, and it shows no cell.
+So does a row with a misplaced quotation mark. No example of a date is shown for such
+a file. The first rows on the File step follow the same rules.
+
+One reading of the file collects the findings. The work per cell grows with the
+length of that cell only, and the memory per column has a fixed limit.
 
 ## Left to the caller
 

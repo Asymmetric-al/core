@@ -1,6 +1,8 @@
+import { CELL_RULES_VERSION } from "@asym/lib/import/cells";
 import type { ImportStagedPlan } from "@asym/lib/import/text";
 import { z } from "zod";
 
+import { rulesSchema } from "./column-schemas";
 import { SEPARATORS } from "./import-records";
 
 const fieldSchema = z.object({
@@ -29,7 +31,11 @@ const planFields = {
   mapping: z.object({
     version: z.string(),
     columns: z.array(
-      z.object({ column: z.int().positive(), field: z.string().nullable() }),
+      z.object({
+        column: z.int().positive(),
+        field: z.string().nullable(),
+        rules: rulesSchema.optional(),
+      }),
     ),
   }),
   excludedRows: z.array(z.int().positive()),
@@ -38,26 +44,30 @@ const planFields = {
   rowCount: z.int().nonnegative(),
 };
 
-const planSchema = z.union([
-  z.object({ schemaVersion: z.literal(2), ...planFields }),
-  z
-    .object({
-      schemaVersion: z.literal(3),
-      ...planFields,
-      decisionsFrom: z.int().positive().nullable(),
-    })
-    .transform(({ decisionsFrom: _, ...plan }) => ({
-      ...plan,
-      schemaVersion: 2 as const,
-    })),
-]);
+const planSchema = z
+  .object({
+    schemaVersion: z.literal(3),
+    rulesVersion: z.literal(CELL_RULES_VERSION),
+    ...planFields,
+    decisionsFrom: z.int().positive().nullable(),
+  })
+  .transform(({ decisionsFrom: _, rulesVersion: __, ...plan }) => ({
+    ...plan,
+    schemaVersion: 2 as const,
+  }));
 
 export const storedPlan = (
   plan: ImportStagedPlan,
   decisionsFrom: number | null,
-): string => JSON.stringify({ ...plan, schemaVersion: 3, decisionsFrom });
+): string =>
+  JSON.stringify({
+    ...plan,
+    schemaVersion: 3,
+    rulesVersion: CELL_RULES_VERSION,
+    decisionsFrom,
+  });
 
-export const parseStoredPlan = (
+export const currentStoredPlan = (
   content: string,
 ): ImportStagedPlan | undefined =>
   planSchema.safeParse(JSON.parse(content)).data;

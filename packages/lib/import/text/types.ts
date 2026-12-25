@@ -1,3 +1,5 @@
+import type { CellProblem, ColumnRules, NameAbove } from "../cells";
+
 export interface ImportTextSource {
   readonly sourceRef: string;
   readonly sourceDigest: string;
@@ -72,6 +74,7 @@ export interface ImportTextColumn {
   readonly ordinal: number;
   readonly header: string;
   readonly empty: boolean;
+  readonly above?: NameAbove | undefined;
 }
 
 export interface ImportTextRow {
@@ -103,6 +106,7 @@ export type ImportTextGroup =
 export interface ImportColumnDecision {
   readonly column: number;
   readonly field: string | null;
+  readonly rules?: ColumnRules | undefined;
 }
 
 export interface ImportPlanMapping {
@@ -128,15 +132,19 @@ export interface ImportPlanEffect {
   readonly field: string;
   readonly column: number;
   readonly value: string;
+  readonly date?: string;
+  readonly country?: string;
 }
 
 export interface ImportPlanProblem {
   readonly code:
+    | CellProblem
     | "conflicting_value"
     | "extra_cell"
     | "malformed_quote"
     | "merged_cell"
     | "missing_value"
+    | "shifted_row"
     | "totals_row";
   readonly column: number;
   readonly field: string | null;
