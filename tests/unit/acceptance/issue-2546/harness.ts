@@ -68,8 +68,7 @@ export const GLOBAL_SCOPE_TABLES: readonly GlobalScopeTable[] = [
     appendOnly: true,
     writers: [
       "platform.change_imports_sweep(p_target text, p_state text, p_reason text, p_expected_revision integer)",
-      "platform.imports_sweep_settings()",
-      "private.imports_sweep_state()",
+      "private.imports_sweep_modes()",
     ],
   },
   {
@@ -78,9 +77,7 @@ export const GLOBAL_SCOPE_TABLES: readonly GlobalScopeTable[] = [
       "It says which classes a finished report-only run has covered, which decides a mode that holds for every organization (#2555).",
     appendOnly: true,
     writers: [
-      "platform.change_imports_sweep(p_target text, p_state text, p_reason text, p_expected_revision integer)",
-      "platform.imports_sweep_settings()",
-      "private.imports_sweep_state()",
+      "private.imports_sweep_modes()",
       "private.record_imports_class_reports(p_classes imports_migration_retention_class[])",
     ],
   },
