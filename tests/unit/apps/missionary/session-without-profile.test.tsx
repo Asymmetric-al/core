@@ -126,7 +126,7 @@ const pages = [
     ),
     subject: "your partners",
     notice: "Your partners are unavailable in this account.",
-    falseEmpty: ["No partners found", /Add your first partner/],
+    falseEmpty: [/^No partners/, /Add your first partner/],
     dataRead: "/api/missionary/donors",
   },
   {

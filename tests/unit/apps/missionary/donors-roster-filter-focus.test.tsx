@@ -21,7 +21,7 @@ import {
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
-const fixture = { rows: new Array<Donor>() };
+const fixture = { rows: new Array<Donor>(), hasMore: false };
 const unexpected: string[] = [];
 
 function offlineRequest(path: string, init?: RequestInit) {
@@ -80,6 +80,7 @@ beforeEach(() => {
     partner("filter-a", "Avery Stone", { has_active_pledge: true }),
     partner("filter-b", "Blake Moore", { status: "Lapsed" }),
   ];
+  fixture.hasMore = false;
   // Phone width: the roster lists partner cards without a measured scroll box.
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("max-width"),
@@ -118,7 +119,13 @@ async function renderPartners() {
   client.setQueryData(
     ["donors", "missionary", "roster-filter-missionary", "redacted"],
     {
-      pages: [{ donors: fixture.rows, hasMore: false, nextOffset: null }],
+      pages: [
+        {
+          donors: fixture.rows,
+          hasMore: fixture.hasMore,
+          nextOffset: fixture.hasMore ? fixture.rows.length : null,
+        },
+      ],
       pageParams: [0],
     },
   );
@@ -131,7 +138,10 @@ async function renderPartners() {
       </DonorsPageViewProvider>
     </QueryClientProvider>,
   );
-  await screen.findByText("Avery Stone");
+  await screen.findByRole("textbox", { name: "Search partners" });
+  await waitFor(() =>
+    expect(screen.queryByLabelText("Loading partners")).toBeNull(),
+  );
 }
 
 function shownPartners() {
@@ -184,17 +194,15 @@ describe("roster filter chips", () => {
     expect(shownPartners()).toEqual(["Avery Stone", "Blake Moore"]);
   });
 
-  it("returns focus to the search box after Clear filters in the empty results", async () => {
+  it("returns focus to the search box after Clear search in the empty results", async () => {
     await renderPartners();
     fireEvent.change(searchBox(), { target: { value: "Nobody" } });
-    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    const clear = await screen.findByRole("button", { name: "Clear search" });
     act(() => clear.focus());
     fireEvent.click(clear);
 
     await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Clear filters" }),
-      ).toBeNull(),
+      expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull(),
     );
     expect(document.activeElement).toBe(searchBox());
     expect(shownPartners()).toEqual(["Avery Stone", "Blake Moore"]);
@@ -211,6 +219,158 @@ describe("roster filter chips", () => {
 
     await waitFor(() => expect(document.activeElement).toBe(searchBox()));
     expect(chip("Clear all")).toBeTruthy();
+  });
+});
+
+describe("empty roster results", () => {
+  function emptyState() {
+    const title = document.querySelector('[data-slot="empty-title"]');
+
+    const description = document.querySelector(
+      '[data-slot="empty-description"]',
+    );
+
+    return {
+      title: title?.textContent ?? null,
+      description: description?.textContent ?? null,
+    };
+  }
+
+  it("says a missionary with no partners has none yet, not that a search found none", async () => {
+    fixture.rows = [];
+    await renderPartners();
+
+    await waitFor(() =>
+      expect(emptyState()).toEqual({
+        title: "No partners yet",
+        description: "Add your first partner to get started",
+      }),
+    );
+    expect(screen.queryByRole("button", { name: /^Clear/ })).toBeNull();
+  });
+
+  it("keeps saying there are no partners yet when a filter is on an empty roster", async () => {
+    fixture.rows = [];
+    await renderPartners();
+    await filterByMonthlyGiving("Gives monthly");
+
+    expect(emptyState().title).toBe("No partners yet");
+    const empty = document.querySelector<HTMLElement>('[data-slot="empty"]');
+    expect(empty).toBeTruthy();
+    expect(
+      empty ? within(empty).queryByRole("button", { name: /^Clear/ }) : null,
+    ).toBeNull();
+  });
+
+  it("names a search miss as a search, with Clear search", async () => {
+    await renderPartners();
+    fireEvent.change(searchBox(), { target: { value: "Nobody" } });
+
+    await waitFor(() =>
+      expect(emptyState()).toEqual({
+        title: "No partners match your search",
+        description:
+          "Search looks at names, emails, locations and organizations.",
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Clear search" })).toBeTruthy();
+  });
+
+  it("names a filter miss as filters, with Clear filters", async () => {
+    fixture.rows = [
+      partner("filter-b", "Blake Moore", { has_active_pledge: false }),
+    ];
+    await renderPartners();
+    await filterByMonthlyGiving("Gives monthly");
+
+    expect(emptyState()).toEqual({
+      title: "No partners match these filters",
+      description: "Change or clear the filters to see more partners.",
+    });
+
+    const clear = screen.getByRole("button", { name: "Clear filters" });
+    act(() => clear.focus());
+    fireEvent.click(clear);
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Clear filters" }),
+      ).toBeNull(),
+    );
+    expect(document.activeElement).toBe(searchBox());
+    expect(screen.getByText("Blake Moore")).toBeTruthy();
+  });
+
+  it("names a miss from both, and clears both back to the search box", async () => {
+    await renderPartners();
+    fireEvent.change(searchBox(), { target: { value: "Blake" } });
+    await filterByMonthlyGiving("Gives monthly");
+
+    expect(emptyState()).toEqual({
+      title: "No partners match your search and filters",
+      description: "Change the search or filters to see more partners.",
+    });
+
+    const clear = screen.getByRole("button", {
+      name: "Clear search and filters",
+    });
+
+    act(() => clear.focus());
+    fireEvent.click(clear);
+
+    await waitFor(() =>
+      expect(shownPartners()).toEqual(["Avery Stone", "Blake Moore"]),
+    );
+    expect(document.activeElement).toBe(searchBox());
+    expect(searchBox()).toHaveProperty("value", "");
+  });
+
+  it("says only the loaded partners were checked while more pages remain", async () => {
+    fixture.hasMore = true;
+    await renderPartners();
+    fireEvent.change(searchBox(), { target: { value: "Nobody" } });
+
+    await waitFor(() =>
+      expect(emptyState()).toEqual({
+        title: "No partners match your search",
+        description:
+          "Only the 2 partners loaded so far were checked. Load more partners to check the rest.",
+      }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Load more partners" }),
+    ).toBeTruthy();
+  });
+
+  it("uses singular grammar when only one partner is loaded and more pages remain", async () => {
+    fixture.rows = [
+      partner("filter-a", "Avery Stone", { has_active_pledge: true }),
+    ];
+    fixture.hasMore = true;
+    await renderPartners();
+    fireEvent.change(searchBox(), { target: { value: "Nobody" } });
+
+    await waitFor(() =>
+      expect(emptyState()).toEqual({
+        title: "No partners match your search",
+        description:
+          "Only the 1 partner loaded so far was checked. Load more partners to check the rest.",
+      }),
+    );
+  });
+
+  it("does not say no partners yet when none are loaded but more pages exist", async () => {
+    fixture.rows = [];
+    fixture.hasMore = true;
+    await renderPartners();
+
+    await waitFor(() =>
+      expect(emptyState()).toEqual({
+        title: "No partners loaded yet",
+        description: "Load more partners to check the rest.",
+      }),
+    );
+    expect(screen.queryByRole("button", { name: /^Clear/ })).toBeNull();
   });
 });
 
