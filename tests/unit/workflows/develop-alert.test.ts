@@ -56,7 +56,7 @@ read -ra numbers <<< "$(tr -c '0-9\n' ' ' <<< "${"$"}{route%%\?*}")"
 number=${"$"}{numbers[0]}
 down=$(jq -r .down "$STATE")
 case "$down" in
-  "${"$"}{route%%\?*}" | "${"$"}{route%%\?*} $(jq -r .status <<< "$query")") echo 'HTTP 502' >&2; exit 1 ;;
+  "$method ${"$"}{route%%\?*}" | "$method ${"$"}{route%%\?*} $(jq -r .status <<< "$query")") echo 'HTTP 502' >&2; exit 1 ;;
 esac
 change() {
   jq --argjson fields "$fields" --argjson number "${"$"}{number:-0}" "$1 | .writes += 1" "$STATE" > "$STATE.new"
@@ -76,11 +76,13 @@ case "$method $route" in
   "GET issues?"*) answer=$(jq --argjson q "$query" --argjson page "$page" '[.issues[]
     | select(($q.state == "all" or .state == "open") and ($q.creator == null or .creator == ($q.creator | sub("%5B"; "[") | sub("%5D"; "]"))))][:$page]' "$STATE") ;;
   "GET issues/"*"/comments?"*) answer=$(jq --argjson number "$number" --argjson page "$page" '[.issues[]
-    | select(.number == $number) | .comments | to_entries[] | { id: ($number * 1000 + .key), user: { login: .value.author }, body: .value.body }][:$page]' "$STATE") ;;
+    | select(.number == $number) | .comments | to_entries[] | { id: ($number * 1000 + .key), user: { login: .value.author }, body: .value.body, created_at: (.value.created_at // (now | todate)) }][:$page]' "$STATE") ;;
+  "GET issues/"*"/events?"*) answer=$(jq --argjson number "$number" --argjson page "$page" '[.issues[]
+    | select(.number == $number) | .events // [] | .[]][:$page]' "$STATE") ;;
   "POST issues")
     change '.issues = [{ number: ${NEW_ISSUE}, state: "open", creator: "github-actions[bot]", comments: [] } + $fields] + .issues'
     answer='{"number":${NEW_ISSUE}}' ;;
-  "POST issues/"*"/comments") change '(.issues[] | select(.number == $number) | .comments) += [{ author: "github-actions[bot]", body: $fields.body }]' ;;
+  "POST issues/"*"/comments") change '(.issues[] | select(.number == $number) | .comments) += [{ author: "github-actions[bot]", body: $fields.body, created_at: (now | todate) }]' ;;
   "PATCH issues/comments/"*) change '(.issues[] | select(.number == ($number / 1000 | floor)) | .comments[$number % 1000]) += $fields' ;;
   "PATCH issues/"*) change '(.issues[] | select(.number == $number)) += $fields' ;;
   *) echo "not modelled: $method $url" >&2; exit 1 ;;
@@ -95,7 +97,16 @@ const issueSchema = z.object({
   title: z.string(),
   body: z.string().nullable(),
   labels: z.array(z.string()).optional(),
-  comments: z.array(z.object({ author: z.string(), body: z.string() })),
+  events: z
+    .array(z.object({ event: z.string(), created_at: z.string() }))
+    .optional(),
+  comments: z.array(
+    z.object({
+      author: z.string(),
+      body: z.string(),
+      created_at: z.string().optional(),
+    }),
+  ),
 });
 
 const stateSchema = z.object({
@@ -189,6 +200,7 @@ const named = (id: number, ...failures: string[]) =>
 const literal = (text: string) =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
+const POSTED_AT: unknown = expect.any(String);
 const HIDDEN = "\n\n<!-- develop-alert-failures [^\n]+ -->";
 
 const said = (lines: string[], again: string[] = []) => {
@@ -196,14 +208,14 @@ const said = (lines: string[], again: string[] = []) => {
 
   const counted =
     again.length > 0
-      ? `\nFailed again the same way, so nobody was notified again:\n\n${again.join("\n")}`
+      ? `\nFailed again in the same step, so nobody was notified again:\n\n${again.join("\n")}`
       : "";
 
   const body: unknown = expect.stringMatching(
     new RegExp(`^${literal(listed)}${HIDDEN}${literal(counted)}$`),
   );
 
-  return { author: BOT, body };
+  return { author: BOT, body, created_at: POSTED_AT };
 };
 
 const posted = (...ids: number[]) =>
@@ -212,6 +224,7 @@ const posted = (...ids: number[]) =>
 const plain = (...ids: number[]) => ({
   author: BOT,
   body: `@cobmojo these runs failed on develop:\n\n${ids.map((id) => named(id)).join("\n")}`,
+  created_at: POSTED_AT,
 });
 
 const alertIssue = (change: Partial<Issue> = {}): Issue => ({
@@ -530,13 +543,13 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
   });
 
   it.each([
-    "actions/runs failure",
-    "actions/runs startup_failure",
-    "actions/runs timed_out",
-    "actions/runs cancelled",
-    "graphql",
-    "issues",
-    "issues/3900/comments",
+    "GET actions/runs failure",
+    "GET actions/runs startup_failure",
+    "GET actions/runs timed_out",
+    "GET actions/runs cancelled",
+    "POST graphql",
+    "GET issues",
+    "GET issues/3900/comments",
   ])("fails and writes nothing when GitHub does not answer %s", (down) => {
     const issues = [alertIssue()];
     const stopped = failedRun(9, { conclusion: "cancelled" });
@@ -544,6 +557,17 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
 
     expect(result.status).not.toBe(0);
     expect(result).toMatchObject({ issues, writes: 0 });
+  });
+
+  it("fails when GitHub refuses to open the issue, and opens it at the next start", () => {
+    const runs = [failedRun(1)];
+    const refused = runAlert({ runs, issues: [], down: "POST issues" });
+
+    expect(refused.status).not.toBe(0);
+    expect(refused).toMatchObject({ issues: [], writes: 0 });
+    expect(runAlert({ runs, issues: refused.issues }).issues).toMatchObject([
+      { number: NEW_ISSUE, comments: [posted(1)] },
+    ]);
   });
 });
 
@@ -578,6 +602,21 @@ function judgedIn(text: string) {
 
   return [...new Set(judged)];
 }
+
+const closedByAPerson = (issues: Issue[]): Issue[] =>
+  issues.map((issue) => ({
+    ...issue,
+    state: "closed",
+    events: [
+      { event: "closed", created_at: minutesAgo(9000) },
+      { event: "closed", created_at: minutesAgo(5) },
+      { event: "mentioned", created_at: minutesAgo(4) },
+    ],
+    comments: issue.comments.map((posting) => ({
+      ...posting,
+      created_at: minutesAgo(10),
+    })),
+  }));
 
 const startedAgo = (minutes: number) => ({
   created_at: minutesAgo(minutes),
@@ -717,6 +756,13 @@ describe("the alert names what failed (AL-3618)", () => {
         ]),
         stopped("test-e2e", "cancelled", []),
         stopped("instant-nav", "failure", []),
+        stopped("migrate-release", "cancelled", [
+          { name: "Set up job", conclusion: "success" },
+        ]),
+        stopped("test-e2e-smoke", "cancelled", [
+          { name: "Run Playwright smoke suite", conclusion: "failure" },
+          { name: "Show dev server logs on failure", conclusion: "cancelled" },
+        ]),
       ],
     });
 
@@ -727,6 +773,9 @@ describe("the alert names what failed (AL-3618)", () => {
           "`migrate`: `Apply migrations` (cancelled)",
           "`smoke`: `Start donor app` (timed out)",
           "`instant-nav`: no failed step",
+          "`migrate-release`: no failed step (cancelled)",
+          "`test-e2e-smoke`: `Run Playwright smoke suite`",
+          "`test-e2e-smoke`: `Show dev server logs on failure` (cancelled)",
         ),
       ]),
     ]);
@@ -853,6 +902,21 @@ describe("a failure that keeps coming back notifies once (AL-3618)", () => {
     ]);
   });
 
+  it("notifies about the first real failure of a step that was only cancelled before", () => {
+    const cancelled: Job = {
+      name: "test-e2e",
+      conclusion: "cancelled",
+      steps: [{ name: CMS_STEP, conclusion: "cancelled" }],
+    };
+
+    const stopped = { ...ran(4, 95, cancelled), conclusion: "cancelled" };
+
+    expect(commentsAfter([stopped], [second, first, stopped])).toEqual([
+      said([named(4, `${CMS} (cancelled)`)]),
+      said([named(1, CMS)], [more(CMS, "1 more time", 2)]),
+    ]);
+  });
+
   it("notifies about the same job and step in another workflow", () => {
     const other = { ...second, name: "CI", workflow_id: 8 };
 
@@ -930,10 +994,10 @@ describe("a failure that keeps coming back notifies once (AL-3618)", () => {
     ).toEqual([said([named(1, CMS)], [more(CMS, "1 more time", 3)])]);
   });
 
-  it("counts an older run that ended later, and still links the latest", () => {
+  it("counts an older run that ended later", () => {
     expect(
       commentsAfter([first], [third, first], [third, second, first]),
-    ).toEqual([said([named(1, CMS)], [more(CMS, "2 more times", 3)])]);
+    ).toEqual([said([named(1, CMS)], [more(CMS, "2 more times", 2)])]);
   });
 
   it("ignores a pass in another workflow", () => {
@@ -965,49 +1029,53 @@ describe("a failure that keeps coming back notifies once (AL-3618)", () => {
     ).toEqual([said([named(1, CMS)], [more(CMS, "1 more time", 3)])]);
   });
 
-  it("notifies again after a person closed the issue, about every failure from before", () => {
-    const { issues } = runAlert({
-      runs: [first, ran(4, 95, shardFails)],
-      issues: [alertIssue()],
-    });
+  it.each<[string, (closed: Issue[]) => Issue[]]>([
+    ["and the issue is still closed", (closed) => closed],
+    [
+      "and reopened it by hand",
+      (closed) => closed.map((issue) => ({ ...issue, state: "open" })),
+    ],
+    [
+      "and the alert reopened it for a run without a named failure",
+      (closed) => {
+        const run = failedRun(9, { conclusion: "startup_failure", jobs: [] });
 
-    const closed = issues.map((issue) => ({
-      ...issue,
-      state: "closed" as const,
-    }));
+        return runAlert({ runs: [run], issues: closed }).issues;
+      },
+    ],
+    [
+      "and the comment that reopened it is gone",
+      (closed) =>
+        runAlert({ runs: [ran(9, 85, shardFails)], issues: closed }).issues.map(
+          (issue) => ({ ...issue, comments: issue.comments.slice(0, 1) }),
+        ),
+    ],
+  ])("notifies again after a person closed the issue, %s", (_, then) => {
+    const { issues } = runAlert({ runs: [first], issues: [alertIssue()] });
+    const before = then(closedByAPerson(issues));
+    const after = runAlert({ runs: [second], issues: before });
 
-    const reopened = runAlert({ runs: [second], issues: closed });
-
-    expect(reopened.issues).toMatchObject([
-      { state: "open", comments: [{}, said([named(2, CMS)])] },
+    expect(after).toMatchObject({ status: 0, issues: [{ state: "open" }] });
+    expect(after.issues[0]?.comments).toEqual([
+      ...(before[0]?.comments ?? []),
+      said([named(2, CMS)]),
     ]);
-
-    const later = [ran(6, 60, shardFails), ran(5, 65, cmsFails)];
-
     expect(
-      runAlert({ runs: later, issues: reopened.issues }).issues[0]?.comments,
-    ).toEqual([
-      issues[0]?.comments[0],
-      said([named(2, CMS)], [more(CMS, "1 more time", 5)]),
-      said([named(6, SHARD)]),
-    ]);
+      runAlert({ runs: [third], issues: after.issues }).issues[0]?.comments.at(
+        -1,
+      ),
+    ).toEqual(said([named(2, CMS)], [more(CMS, "1 more time", 3)]));
   });
 
-  it("notifies again about a failure it last saw more than three days ago", () => {
-    const old = ran(1, 2 * 24 * 60, cmsFails);
-    const { issues } = runAlert({ runs: [old], issues: [alertIssue()] });
+  it("notifies again once a day about a step that never passes, however often it fails", () => {
+    const hours = (id: number, ago: number) => ran(id, ago * 60, cmsFails);
+    const day = [hours(3, 10), hours(2, 20), hours(1, 30)];
+    const next = [hours(4, 5), ...day];
 
-    const aged = issues.map((issue) => ({
-      ...issue,
-      comments: issue.comments.map(({ author, body }) => ({
-        author,
-        body: body.replaceAll(old.run_started_at, minutesAgo(5 * 24 * 60)),
-      })),
-    }));
-
-    expect(
-      runAlert({ runs: [third], issues: aged }).issues[0]?.comments,
-    ).toEqual([aged[0]?.comments[0], said([named(3, CMS)])]);
+    expect(commentsAfter(day, next, [hours(5, 1), ...next])).toEqual([
+      said([named(1, CMS)], [more(CMS, "2 more times", 3)]),
+      said([named(4, CMS)], [more(CMS, "1 more time", 5)]),
+    ]);
   });
 
   it("does not believe a stranger who says that a failure is known", () => {
@@ -1039,7 +1107,7 @@ describe("an error in the new part never silences the alert (AL-3618)", () => {
       runAlert({
         runs: [second, first],
         issues: reported(),
-        down: "actions/runs/2/attempts/1/jobs",
+        down: "GET actions/runs/2/attempts/1/jobs",
       }),
     ).toMatchObject({
       status: 0,
@@ -1052,7 +1120,7 @@ describe("an error in the new part never silences the alert (AL-3618)", () => {
       runAlert({
         runs: [second, first],
         issues: reported(),
-        down: "actions/workflows/7/runs",
+        down: "GET actions/workflows/7/runs",
       }),
     ).toMatchObject({
       status: 0,
@@ -1065,7 +1133,7 @@ describe("an error in the new part never silences the alert (AL-3618)", () => {
       runAlert({
         runs: [second, first],
         issues: reported(),
-        down: "issues/comments/3900000",
+        down: "PATCH issues/comments/3900000",
       }),
     ).toMatchObject({
       status: 0,
@@ -1077,6 +1145,15 @@ describe("an error in the new part never silences the alert (AL-3618)", () => {
     ["is not JSON", (body: string) => body.replace("{", "")],
     ["lost a field", (body: string) => body.replace('"again"', '"gone"')],
     ["is gone", (body: string) => body.replace(/<!--.*-->/, "")],
+    ["lost its date", (body: string) => body.replace('"since"', '"before"')],
+    [
+      "has a damaged date",
+      (body: string) => body.replace(/"since":"2/, '"since":"x'),
+    ],
+    [
+      "has a date far ahead",
+      (body: string) => body.replace(/"since":"2/, '"since":"3'),
+    ],
   ])("notifies when what a comment remembers %s", (_, damage) => {
     const issues = reported().map((issue) => ({
       ...issue,
@@ -1091,6 +1168,41 @@ describe("an error in the new part never silences the alert (AL-3618)", () => {
       issues: [{ comments: [issues[0]?.comments[0], said([named(2, CMS)])] }],
     });
   });
+
+  it("notifies when it cannot tell whether a person closed the issue", () => {
+    expect(
+      runAlert({
+        runs: [second, first],
+        issues: reported(),
+        down: "GET issues/3900/events",
+      }),
+    ).toMatchObject({
+      status: 0,
+      issues: [{ comments: [said([named(1, CMS)]), said([named(2, CMS)])] }],
+    });
+  });
+
+  it.each(["POST issues/3900/comments", "PATCH issues/3900"])(
+    "fails when GitHub refuses %s, and reports the run at the next start",
+    (down) => {
+      const issues = closedByAPerson(reported());
+      const runs = [second, first];
+      const refused = runAlert({ runs, issues, down });
+
+      expect(refused.status).not.toBe(0);
+      expect(refused.issues[0]?.comments).toEqual(issues[0]?.comments);
+
+      expect(runAlert({ runs, issues: refused.issues })).toMatchObject({
+        status: 0,
+        issues: [
+          {
+            state: "open",
+            comments: [said([named(1, CMS)]), said([named(2, CMS)])],
+          },
+        ],
+      });
+    },
+  );
 
   it("names the gates too when it cannot read the workflow", () => {
     const run = {

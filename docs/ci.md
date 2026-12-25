@@ -119,15 +119,17 @@ a run that a newer run replaced while it waited.
 
 - **Something new** opens or reopens the issue and adds one comment that
   mentions the owner. It names each failed run, its failed jobs and the failed
-  step in each. A failure is one step of one job of one workflow. One new
-  failure is enough, also when an old one is in the same run; the comment marks
-  the old one "reported before".
+  step in each. A failure is one step of one job of one workflow, and how it
+  ended: a step that was cancelled does not hide its first real failure. One
+  new failure is enough, also when an old one is in the same run; the comment
+  marks the old one "reported before".
 - **A repeat** notifies nobody. The run is counted in the comment that last
-  reported the failure, with a link to the latest one. A rerun that fails the
-  same way is a repeat too.
+  reported the failure, with a link to the run it counted last. A rerun that
+  fails in the same step is a repeat too.
 - **A failure is new again** when its step passed in a `develop` run that
-  started in between, when a person closed the issue since, or when it was not
-  seen for three days. A skipped job or step is not a pass.
+  started in between, when a person closed the issue since, or 24 hours after
+  the start of the run that was last reported for it. A skipped job or step is
+  not a pass.
 - **A gate is left out** when a job it judges failed in the same run. The
   script knows a gate by its failed step, which reads `needs.<job>.result` in
   the workflow file, so there is no list to keep. Write it in that form, in
@@ -138,9 +140,9 @@ a run that a newer run replaced while it waited.
   is one that failed without a failed job.
 
 It compares jobs and steps, not tests: another browser test that fails in the
-same step counts as a repeat. What it remembers is in a hidden line of its own
-comments, so do not edit those comments by hand. A comment that lost the line
-only makes the next failure notify again.
+same step counts as a repeat, for a day at most. What it remembers is in a
+hidden line of its own comments, so do not edit those comments by hand. A
+comment that lost the line only makes the next failure notify again.
 
 `ci.yml`, `local-supabase.yml` and `api-contract.yml` have no `develop` push
 trigger, rather than jobs that skip there, because GitHub counts a skipped job

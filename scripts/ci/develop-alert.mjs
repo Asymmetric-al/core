@@ -5,7 +5,7 @@ import path from "node:path";
 const BOT = "github-actions[bot]";
 const HEADER = "@cobmojo these runs failed on develop:";
 const ISSUE_MARKER = "<!-- develop-alert -->";
-const ISSUE_BODY = `${ISSUE_MARKER}\nEach comment lists runs that failed on develop. A failure that comes back without a pass in between is counted in the comment that reported it. Close this issue when develop is green. The next failure reopens it.`;
+const ISSUE_BODY = `${ISSUE_MARKER}\nEach comment lists runs that failed on develop. A step that fails again within a day, without a pass in between, is counted in the comment that reported it. Close this issue when develop is green. The next failure reopens it.`;
 const MEMORY = /^<!-- develop-alert-failures (?<json>.+) -->\r?$/mu;
 const RUN_PATH = /\/runs\/\d+(?:\/attempts\/\d+)?/gu;
 const NEEDED_RESULT = /needs(?:\.([\w-]+)|\['([\w-]+)'\])\.result/gu;
@@ -14,7 +14,8 @@ const BODY_LIMIT = 65_000;
 const NAME_LIMIT = 200;
 const REPO = `repos/${process.env.GH_REPO}`;
 
-const SINCE = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+const DAY = 86_400_000;
+const SINCE = new Date(Date.now() - 3 * DAY).toISOString().slice(0, 10);
 
 const RUNS = String.raw`.workflow_runs[]
   | select(.event | IN("push", "schedule", "workflow_dispatch"))
@@ -168,17 +169,21 @@ function failuresOf(run) {
 
   return jobs.flatMap((job) => {
     const steps = job.steps.filter(isBad);
-    const neverStarted = steps.length === 0 && job.conclusion === "cancelled";
+
+    const neverStarted =
+      job.steps.length === 0 && job.conclusion === "cancelled";
 
     if (neverStarted || onlyReports(job, steps)) {
       return [];
     }
 
-    return (steps.length > 0 ? steps : [{ name: null }]).map(({ name }) => ({
+    const ends = steps.length > 0 ? steps : [{ ...job, name: null }];
+
+    return ends.map(({ name, conclusion }) => ({
       workflow: run.workflow,
       job: job.name,
       step: name,
-      conclusion: job.conclusion,
+      conclusion,
     }));
   });
 }
@@ -194,25 +199,19 @@ function passedIn(run, { job, step }) {
   return results.some(({ conclusion }) => conclusion === "success");
 }
 
-const failureKey = ({ workflow, job, step }) =>
-  JSON.stringify([workflow, job, step]);
+const failureKey = ({ workflow, job, step, conclusion }) =>
+  JSON.stringify([workflow, job, step, conclusion]);
 
 function readComment({ id, body }) {
   const memory = MEMORY.exec(body);
-
-  if (!memory) {
-    return { id, failures: [] };
-  }
-
-  const { reopened, failures } = JSON.parse(memory.groups.json);
+  const failures = JSON.parse(memory?.groups.json ?? "[]");
 
   return {
     id,
-    head: body.slice(0, memory.index).trimEnd(),
-    reopened,
-    failures: failures.map(({ again, ...failure }) => ({
+    head: body.slice(0, memory?.index).trimEnd(),
+    failures: failures.map((failure) => ({
       ...failure,
-      again: [...again],
+      again: [...failure.again],
     })),
     repeats: new Map(),
   };
@@ -227,20 +226,15 @@ function inCode(text) {
   return `\`${flat.slice(0, NAME_LIMIT) || "unnamed"}\``;
 }
 
-const nameOf = ({ job, step }) =>
-  `${inCode(job)}: ${step === null ? "no failed step" : inCode(step)}`;
+function nameOf({ job, step, conclusion }) {
+  const ending =
+    conclusion === "failure" ? "" : ` (${conclusion.replaceAll("_", " ")})`;
+
+  return `${inCode(job)}: ${step === null ? "no failed step" : inCode(step)}${ending}`;
+}
 
 function runLine({ workflow, sha, url }) {
   return `- ${inCode(workflow)} at ${sha}: ${url}`;
-}
-
-function failureLine(failure) {
-  const ending =
-    failure.conclusion === "failure"
-      ? ""
-      : ` (${failure.conclusion.replaceAll("_", " ")})`;
-
-  return `  - ${nameOf(failure)}${ending}${failure.known ? " (reported before)" : ""}`;
 }
 
 function againLine(failure) {
@@ -249,12 +243,12 @@ function againLine(failure) {
   return `- ${nameOf(failure)} in ${inCode(failure.workflow)}: ${length} more ${length === 1 ? "time" : "times"}, last in ${failure.again.at(-1)}`;
 }
 
-function bodyOf({ head, reopened, failures }) {
+function bodyOf({ head, failures }) {
   if (failures.length === 0) {
     return head;
   }
 
-  const memory = JSON.stringify({ reopened, failures }).replaceAll(
+  const memory = JSON.stringify(failures).replaceAll(
     /[^\u0020-\u007E]|[<>@]/g,
     (unit) => `\\u${unit.codePointAt(0).toString(16).padStart(4, "0")}`,
   );
@@ -265,7 +259,7 @@ function bodyOf({ head, reopened, failures }) {
     `${head}\n\n<!-- develop-alert-failures ${memory} -->`,
     ...(again.length > 0
       ? [
-          "Failed again the same way, so nobody was notified again:\n",
+          "Failed again in the same step, so nobody was notified again:\n",
           ...again.map(againLine),
         ]
       : []),
@@ -275,14 +269,14 @@ function bodyOf({ head, reopened, failures }) {
 function findIssue() {
   const [found] = readAll(
     "issues?creator=github-actions%5Bbot%5D&state=all&per_page=100",
-    `.[] | select(.body // "" | contains("${ISSUE_MARKER}")) | { number, state }`,
+    `.[] | select(.body // "" | contains("${ISSUE_MARKER}")) | { number }`,
   );
 
   if (found) {
-    return found;
+    return found.number;
   }
 
-  const number = gh(
+  return gh(
     `${REPO}/issues`,
     "-f",
     "title=Checks failing on develop",
@@ -295,28 +289,31 @@ function findIssue() {
     "--jq",
     ".number",
   ).trim();
+}
 
-  return { number, state: "open" };
+function postedSinceClosed(issue, comments) {
+  const closings = readAll(
+    `issues/${issue}/events?per_page=100`,
+    '.[] | select(.event == "closed") | { at: .created_at }',
+  );
+
+  const closedAt = closings.at(-1)?.at ?? "";
+
+  return comments.filter(({ at }) => at > closedAt);
 }
 
 function recall(comments) {
   const known = new Map();
 
-  for (const comment of comments) {
-    const { reopened, failures, ...rest } = orElse(
+  for (const posted of comments) {
+    const comment = orElse(
       { failures: [] },
-      `Could not read what comment ${comment.id} remembers.`,
-      () => readComment(comment),
+      `Could not read what comment ${posted.id} remembers.`,
+      () => readComment(posted),
     );
 
-    if (reopened) {
-      known.clear();
-    }
-
-    const home = { ...rest, reopened, failures };
-
-    for (const failure of failures) {
-      known.set(failureKey(failure), { comment: home, failure });
+    for (const failure of comment.failures) {
+      known.set(failureKey(failure), { comment, failure });
     }
   }
 
@@ -332,41 +329,35 @@ function passedBetween(failure, { since, again }, run, failed) {
         other.startedAt < run.startedAt &&
         !again.includes(other.url),
     )
-    .toSorted((a, b) => byStart(b, a))
     .some((other) => passedIn(other, failure));
 }
 
 function stillFailing(failure, run, { known, failed }) {
   const entry = known.get(failureKey(failure));
+  const age = Date.parse(run.startedAt) - Date.parse(entry?.failure.since);
 
-  if (!entry || !(entry.failure.last >= SINCE)) {
+  if (!(Math.abs(age) < DAY)) {
     return null;
   }
 
   return passedBetween(failure, entry.failure, run, failed) ? null : entry;
 }
 
-function report(run, failures, { known, fresh }) {
-  fresh.runs.set(run, failures);
+function report(run, failures, { known, fresh }, entries = []) {
+  fresh.runs.set(
+    run,
+    failures.map(
+      (failure, index) =>
+        `  - ${nameOf(failure)}${entries[index] ? " (reported before)" : ""}`,
+    ),
+  );
 
-  for (const { workflow, job, step } of failures) {
-    const { startedAt: since } = run;
-    const key = failureKey({ workflow, job, step });
+  for (const named of failures) {
+    const key = failureKey(named);
     const { again = [] } = fresh.failures.get(key) ?? {};
-    const failure = { workflow, job, step, since, last: since, again };
+    const failure = { ...named, since: run.startedAt, again };
     fresh.failures.set(key, failure);
     known.set(key, { comment: fresh, failure });
-  }
-}
-
-function count(run, failures, { comment, failure }) {
-  comment.repeats.set(run, failures);
-
-  if (run.startedAt < failure.last) {
-    failure.again.unshift(run.url);
-  } else {
-    failure.again.push(run.url);
-    failure.last = run.startedAt;
   }
 }
 
@@ -386,19 +377,15 @@ function sortOut(run, state) {
   );
 
   if (failures.length === 0 || entries.includes(null)) {
-    const marked = failures.map((failure, index) => ({
-      ...failure,
-      known: entries[index] !== null,
-    }));
-
-    report(run, marked, state);
+    report(run, failures, state, entries);
 
     return;
   }
 
-  for (const entry of entries) {
-    count(run, failures, entry);
-    state.counted.add(entry.comment);
+  for (const { comment, failure } of entries) {
+    failure.again.push(run.url);
+    comment.repeats.set(run, failures);
+    state.counted.add(comment);
   }
 }
 
@@ -421,17 +408,12 @@ function edit(comment) {
   return true;
 }
 
-function newComment(runs, fresh, reopened) {
+function newComment(runs, fresh) {
   const withoutNames = [HEADER, "", ...runs.map(runLine)].join("\n");
-
-  const lines = runs.flatMap((run) => [
-    runLine(run),
-    ...fresh.runs.get(run).map(failureLine),
-  ]);
+  const lines = runs.flatMap((run) => [runLine(run), ...fresh.runs.get(run)]);
 
   const withNames = bodyOf({
     head: [HEADER, "", ...lines].join("\n"),
-    reopened,
     failures: [...fresh.failures.values()],
   });
 
@@ -440,19 +422,24 @@ function newComment(runs, fresh, reopened) {
 
 function reportNewFailures(failed) {
   const issue = findIssue();
-  const reopened = issue.state === "closed";
 
   const comments = readAll(
-    `issues/${issue.number}/comments?per_page=100`,
-    `.[] | select(.user.login == "${BOT}") | { id, body }`,
+    `issues/${issue}/comments?per_page=100`,
+    `.[] | select(.user.login == "${BOT}") | { id, body, at: .created_at }`,
   );
 
   const listed = new Set(
     comments.flatMap(({ body }) => body.match(RUN_PATH) ?? []),
   );
 
+  const remembered = orElse(
+    [],
+    "Could not tell when the issue was last closed, so every failure counts as new.",
+    () => postedSinceClosed(issue, comments),
+  );
+
   const fresh = { runs: new Map(), failures: new Map(), repeats: new Map() };
-  const known = recall(reopened ? [] : comments);
+  const known = recall(remembered);
   const state = { counted: new Set(), failed, fresh, known };
 
   for (const run of failed.toSorted(byStart)) {
@@ -487,19 +474,19 @@ function reportNewFailures(failed) {
   }
 
   gh(
-    `${REPO}/issues/${issue.number}/comments`,
-    "-f",
-    `body=${newComment(runs, fresh, reopened)}`,
-    "--silent",
-  );
-  gh(
     "-X",
     "PATCH",
-    `${REPO}/issues/${issue.number}`,
+    `${REPO}/issues/${issue}`,
     "-f",
     "state=open",
     "-f",
-    `title=AL-${issue.number}: Checks failing on develop`,
+    `title=AL-${issue}: Checks failing on develop`,
+    "--silent",
+  );
+  gh(
+    `${REPO}/issues/${issue}/comments`,
+    "-f",
+    `body=${newComment(runs, fresh)}`,
     "--silent",
   );
 }

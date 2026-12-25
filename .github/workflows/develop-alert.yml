@@ -8,8 +8,9 @@
 # R3) lets no workflow_run workflow write.
 #
 # scripts/ci/develop-alert.mjs decides what is new (AL-3618). A new failed job
-# or step gets a comment that notifies; a repeat is only counted in the comment
-# that reported it. Whatever the script cannot read or tell, it reports as new.
+# or step gets a comment that notifies; a repeat within a day is only counted in
+# the comment that reported it. Whatever the script cannot read or tell, it
+# reports as new.
 name: Develop alert
 
 on:
