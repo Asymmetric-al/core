@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -168,3 +169,75 @@ describe.each([
     });
   },
 );
+
+describe("ISM-06: the change of sign-in e-mail form while a send is in flight", () => {
+  const holdAnswer = () => {
+    let finish: (value: Response) => void = () => undefined;
+    changeRoute.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+
+    return (value: Response) => finish(value);
+  };
+
+  const formOf = () => {
+    const form = screen
+      .getByRole("button", { name: "Send confirmation links" })
+      .closest("form");
+
+    assert.isNotNull(form);
+
+    return form;
+  };
+
+  it("asks Core once when two submits reach the form before React re-renders", async () => {
+    const finish = holdAnswer();
+    render(<ChangeEmailForm />);
+    fill("New sign-in e-mail", "next@example.test");
+    fill("Current password", "the current phrase");
+    const form = formOf();
+
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+
+    finish(Response.json({ ok: true, message: SENT }));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(SENT),
+    );
+    expect(changeRoute).toHaveBeenCalledOnce();
+  });
+
+  it("asks Core once for two ordinary submits, and lets a later send through once the first has settled", async () => {
+    const finish = holdAnswer();
+    render(<ChangeEmailForm />);
+    fill("New sign-in e-mail", "next@example.test");
+    fill("Current password", "the current phrase");
+    const form = formOf();
+
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    expect(
+      screen
+        .getByRole("button", { name: "Sending links…" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    finish(Response.json({ ok: true, message: SENT }));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(SENT),
+    );
+    expect(changeRoute).toHaveBeenCalledOnce();
+
+    changeRoute.mockResolvedValueOnce(
+      Response.json({ ok: true, message: SENT }),
+    );
+    fill("New sign-in e-mail", "other@example.test");
+    fill("Current password", "the current phrase");
+    submit();
+    await waitFor(() => expect(changeRoute).toHaveBeenCalledTimes(2));
+  });
+});

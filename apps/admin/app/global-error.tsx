@@ -8,11 +8,13 @@ import { useEffect } from "react";
 
 export default function GlobalError({
   error,
-  reset,
+  retry,
 }: {
-  error: Error & { digest?: string };
-  reset: () => void;
+  error: (Error & { digest?: string }) | null | undefined;
+  retry: () => void;
 }) {
+  const digest = error instanceof Error && error.digest ? error.digest : null;
+
   useEffect(() => {
     Sentry.captureException(error);
     console.error(error);
@@ -21,24 +23,19 @@ export default function GlobalError({
   return (
     <html lang="en">
       <body className="m-0 bg-background font-sans text-foreground">
-        <title>Admin error</title>
+        <title>Mission Control error</title>
         <main className="flex min-h-dvh items-center justify-center p-6">
           <section className="w-full max-w-110 rounded-2xl border border-border bg-card p-8 text-center shadow-lg">
-            <p className="mb-3 text-xs font-extrabold uppercase tracking-widest text-muted-foreground">
+            <p className="mb-3 text-sm font-medium text-muted-foreground">
               Mission Control
             </p>
-            <h1 className="mb-3 text-3xl font-semibold">
-              Something went wrong
-            </h1>
-            <p className="m-0 text-sm text-muted-foreground">
-              Mission Control couldn’t load this page. Try again.
-            </p>
-            {error.digest ? (
+            <h1 className="text-3xl font-semibold">This page couldn’t load</h1>
+            {digest ? (
               <p className="mt-5 text-xs text-muted-foreground">
-                Reference: {error.digest}
+                Reference: {digest}
               </p>
             ) : null}
-            <Button type="button" onClick={() => reset()} className="mt-6">
+            <Button type="button" onClick={retry} className="mt-6">
               Try again
             </Button>
           </section>

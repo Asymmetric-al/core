@@ -147,7 +147,7 @@ describe("Web Studio's pickers and labels for a person in two organizations", ()
         (fund) => fund.name,
       );
 
-      const labels = await studio.loadReferenceLabels({
+      const { labels } = await studio.loadReferenceLabels({
         accessors: ["missionaryId", "fundId"],
       });
 

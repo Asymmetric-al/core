@@ -17,6 +17,9 @@ import {
 } from "./partners-export";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
+export const PARTNERS_DESCRIPTION =
+  "People, churches and organizations on your list.";
+
 /**
  * Links such as Home's "Add partner" open the dialog with `?add=1`. The
  * request is cleared once honoured so a refresh doesn't reopen it. Reading the
@@ -72,10 +75,7 @@ export function DonorsPageHeader() {
   );
 
   return (
-    <PageHeader
-      title="Partners"
-      description="The people and churches who support your ministry."
-    >
+    <PageHeader title="Partners" description={PARTNERS_DESCRIPTION}>
       <Button
         variant="outline"
         size="sm"
