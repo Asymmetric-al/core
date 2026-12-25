@@ -4,6 +4,10 @@ import type { Locator, Page } from "@playwright/test";
 
 import { FILE } from "../unit/acceptance/issue-2557/harness";
 import { fileOf, knownPeople } from "../unit/acceptance/issue-2561/people";
+import {
+  csv as addressFile,
+  knownPeople as peopleInAsym,
+} from "../unit/acceptance/issue-2568/known-people";
 import { openAs } from "./helpers/data-tools";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { csv, manyPeople, serveImports } from "./helpers/people-import";
@@ -383,7 +387,7 @@ for (const width of [1280, 320]) {
     await press(page, choice(9, "Leave out"));
     await expect(heading(page, "Needs your decision")).toBeFocused();
     await expect(groupCount(page, "New")).toHaveText("New3");
-    await expect(button(page, "Add 3 people")).toBeVisible();
+    await expect(button(page, "Add 3 people and update 2")).toBeVisible();
 
     await tabTo(page, page.getByRole("link", { name: /^New/ }));
     await page.keyboard.press("Enter");
@@ -395,13 +399,15 @@ for (const width of [1280, 320]) {
     expect(addresses.some((address) => address.includes("/rows?"))).toBe(true);
     await expect(heading(page, "Row 7")).toBeVisible();
     await check(page);
-    await tabTo(page, button(page, "Add 3 people"));
+    await tabTo(page, button(page, "Add 3 people and update 2"));
     await page.keyboard.press("Enter");
     await expect(page.getByText("You can leave this page.")).toBeVisible();
     await imports().finish();
     await expect(counted(page, "Added")).toHaveText("3");
+    await expect(counted(page, "Filled in")).toHaveText("2");
+    await expect(counted(page, "Changed in Asym since: kept")).toHaveText("1");
     await expect(
-      page.getByText("3 of 3 rows finished", { exact: true }),
+      page.getByText("5 of 5 rows finished", { exact: true }),
     ).toBeVisible();
     await expect(counted(page, "Still to do")).toHaveText("0");
 
@@ -410,9 +416,7 @@ for (const width of [1280, 320]) {
     });
 
     await expect(others.getByRole("listitem")).toHaveText([
-      "Will be filled in2",
       "No change1",
-      "Changed in Asym since: kept1",
       "Left out2",
       "Held for review1",
     ]);
@@ -489,6 +493,68 @@ test("reviews with values hidden, beside a person nobody may open, and after a c
   await check(page);
   expect(imports().failures).toEqual([]);
 });
+
+for (const width of [1280, 320]) {
+  test(`adds to people in Asym, and asks where their addresses come from, at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await page.setViewportSize({ width, height: 800 });
+    const people = peopleInAsym(imports());
+    const ana = people.know("Ana", { phone: "555-0100" });
+    people.know("Ben");
+    people.askNoContact("Ben");
+
+    await startImport(page);
+    await giveFile(
+      page,
+      "people.csv",
+      addressFile([
+        { first_name: "Ana", employer: "Northside", phone: "555-0199" },
+        { first_name: "Ben", street: "New Street 1" },
+        { first_name: "Cy", employer: "Northside", phone: "555-0101" },
+      ]).file,
+    );
+    await chooseColumns(page);
+    await press(page, button(page, "Check the rows"));
+
+    const question = page.getByRole("radiogroup", {
+      name: "Do these addresses come from a change-of-address service?",
+    });
+
+    await expect(question.getByRole("radio").first()).toBeFocused();
+    await expect(question.getByRole("radio", { checked: true })).toHaveCount(0);
+    await checkEachWidth(page, width);
+    await page.keyboard.press("ArrowDown");
+    await expect(question.getByRole("radio").last()).toBeChecked();
+    await press(page, button(page, "Check the rows"));
+
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await press(page, page.getByRole("link", { name: /^Will be filled in/ }));
+    await expect(
+      page.getByText("Will be added beside what is in Asym now."),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/^This person asked not to be contacted\./),
+    ).toBeVisible();
+    await checkEachWidth(page, width);
+
+    imports().crm.edit(ana, "employer", "Staff entry");
+    await press(page, button(page, "Add 1 person and update 2"));
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finish();
+
+    await expect(
+      page.getByText("3 of 3 rows finished", { exact: true }),
+    ).toBeVisible();
+    await expect(counted(page, "Added")).toHaveText("1");
+    await expect(counted(page, "Filled in")).toHaveText("1");
+    await expect(counted(page, "Changed in Asym since: kept")).toHaveText("1");
+    await checkEachWidth(page, width);
+    expect(imports().crm.outbox).toEqual([]);
+    expect(imports().failures).toEqual([]);
+  });
+}
 
 test("repeats a Confirm whose answer was lost, and shows each finished part", async ({
   page,

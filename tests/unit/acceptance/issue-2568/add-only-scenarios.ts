@@ -257,6 +257,9 @@ export function describeAddOnly(
         await run(id);
 
         expect(detailsOf("Ana")).toHaveLength(1);
+        expect(s.crm.asked).toMatchObject([
+          { request: { additions: [{ add: "contact", field: "phone" }] } },
+        ]);
         await expect(groupsOf(id)).resolves.toEqual(before);
         await expect(stored(id)).resolves.toHaveLength(1);
       });

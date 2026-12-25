@@ -2,7 +2,7 @@
 -- It refuses once an import has written to a person who was already in Asym, or stored a
 -- reason beside a person it added, and while an import runs or is paused: the earlier
 -- functions know neither. Roll the application back first, and run this before the
--- rollback of 20270357377000_al2259_fire_time_assignment.sql.
+-- rollback of the AL-2259 migration (al2259_fire_time_assignment).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

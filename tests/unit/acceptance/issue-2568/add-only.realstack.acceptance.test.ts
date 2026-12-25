@@ -36,7 +36,7 @@ import {
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { describeAddOnly } from "./add-only-scenarios";
-import { csv, knownPeople } from "./known-people";
+import { csv, idOf, knownPeople } from "./known-people";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const IMPORTS = "public.imports_migration_imports";
@@ -214,6 +214,54 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
     });
   });
 
+  it.each([
+    [
+      "private",
+      "guard_imports_migration_import",
+      [
+        "update_count",
+        "filled_in_count",
+        "not_filled_in_count",
+        "kept_outcome_count",
+        "moved_to_kept_count",
+        "incomplete_count",
+      ],
+    ],
+    ["tenant_guard", "confirm_data_import", ["update_count"]],
+    [
+      "tenant_guard",
+      "record_import_outcomes",
+      ["update_count", "moved_to_kept_count", "incomplete_count"],
+    ],
+  ])(
+    "still counts the updates in %s.%s after every later migration",
+    async (schema, name, counts) => {
+      const { rows } = await db.query(
+        `select p.prosrc as body from pg_catalog.pg_proc p
+          where p.pronamespace = $1::regnamespace and p.proname = $2`,
+        [schema, name],
+      );
+
+      const bodies = z.array(z.object({ body: z.string() })).parse(rows);
+      expect(bodies).toHaveLength(1);
+
+      for (const count of counts) {
+        expect(bodies[0]?.body, count).toMatch(new RegExp(`\\b${count}\\b`));
+      }
+    },
+  );
+
+  it("hands out only the rows that have no outcome yet", async () => {
+    const { read, record } = await importing();
+    await record({ row_number: 3, outcome: "filled_in" });
+
+    const { rows } = z
+      .object({ rows: z.array(z.object({ ordinal: z.number() })) })
+      .parse(dataOf(await read()));
+
+    expect(rows.map(({ ordinal }) => ordinal)).toEqual([2, 4]);
+  });
+
   it("takes only an outcome that fits the group of the row", async () => {
     const { id, record } = await importing();
 
@@ -222,6 +270,8 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
       { row_number: 2, outcome: "kept" },
       { ...added(3) },
       { row_number: 3, outcome: "not_added", reason_code: "owner_refused" },
+      { row_number: 4, outcome: "filled_in" },
+      { ...added(4) },
       { row_number: 5, outcome: "kept" },
       { row_number: 5, outcome: "filled_in" },
       { row_number: 9, outcome: "filled_in" },
@@ -269,18 +319,7 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
     });
 
     await record(added(2));
-
-    const { planned } = await db
-      .query(
-        `select planned from ${ROWS} where import_id = $1 and row_number = 4`,
-        [id],
-      )
-      .then(({ rows }) => z.object({ planned: z.string() }).parse(rows[0]));
-
-    await record({
-      row_number: 4,
-      outcome: planned === "kept" ? "kept" : "filled_in",
-    });
+    await record({ row_number: 4, outcome: "kept" });
 
     await expect(countsOf(id)).resolves.toMatchObject({
       status: "done",
@@ -362,6 +401,45 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
     ).resolves.toBe("23514");
   });
 
+  it("keeps the household ID of a row when a decision about it is stored", async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const s = stage(world);
+    knownPeople(s);
+    s.crm.emails.set("office@example.org", idOf("Holder"));
+
+    const { file, columns } = csv([
+      { first_name: "Asks", email: "office@example.org", household: "H1" },
+    ]);
+
+    const { id } = await checkRows(
+      s,
+      target(
+        saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(await toColumns(s, file, 1)),
+            columns,
+          }),
+        ),
+      ),
+    );
+
+    const decide = (more = "") =>
+      attempt(
+        `with changed as (
+           update ${ROWS} set planned = 'new', decision = 'add_as_new'${more}
+            where import_id = $1 and planned = 'needs_decision' and household_key is not null
+           returning 1)
+         select 1 / count(*) from changed`,
+        [id],
+      );
+
+    await expect(decide()).resolves.toBe("");
+    await expect(decide(", household_key = repeat('a', 64)")).resolves.toBe(
+      "23514",
+    );
+  });
+
   it("shows another organization's guard no row, outcome or count", async () => {
     const { world, id, record } = await importing();
     await record({ row_number: 3, outcome: "filled_in" });
@@ -430,19 +508,21 @@ describe.skipIf(!ADMIN_URL)("#2568 taking the change back", () => {
     await admin.end();
   });
 
-  const refusal = async () => {
+  const body = () => {
     const rollback = readFileSync(
       "supabase/migrations/rollback_20270357378500_al2568_add_only.sql",
       "utf-8",
     );
 
+    return rollback.slice(
+      rollback.indexOf("LOCK TABLE"),
+      rollback.indexOf("CREATE OR REPLACE FUNCTION"),
+    );
+  };
+
+  const refusal = async () => {
     try {
-      await own.query(
-        rollback.slice(
-          rollback.indexOf("LOCK TABLE"),
-          rollback.indexOf("CREATE OR REPLACE FUNCTION"),
-        ),
-      );
+      await own.query(body());
 
       return null;
     } catch (error) {

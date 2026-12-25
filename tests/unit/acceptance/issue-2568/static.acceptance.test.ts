@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import ts from "typescript";
 import { describe, expect, expectTypeOf, it } from "vitest";
@@ -23,7 +23,12 @@ import {
 import { expectRealstackStep } from "../shared/realstack-step";
 
 const NAME = "20270357378500_al2568_add_only.sql";
-const FIRE_TIME = "20270357377000_al2259_fire_time_assignment.sql";
+
+const FIRE_TIME =
+  readdirSync("supabase/migrations").find((name) =>
+    /^\d{14}_al2259_fire_time_assignment\.sql$/.test(name),
+  ) ?? "";
+
 const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
 const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
 
@@ -144,7 +149,7 @@ describe("#2568 what an import can say to the owner of People", () => {
     expect(names).toContain("fillInPerson");
     expect(
       names.filter((name) =>
-        /^(?:remove|delete|replace|clear|overwrite|unsubscribe|lift|revoke|grant|record)[A-Z]\w*(?:Tag|List|Contact|Phone|Email|Address|Consent|Restriction|Permission|Household)s?$|consent/i.test(
+        /^(?:remove|delete|replace|clear|overwrite|unsubscribe|lift|revoke|grant|record)\w*(?:tag|list|contact|phone|email|address|consent|restriction|permission|household)(?:e?s)?$|consent/i.test(
           name,
         ),
       ),
