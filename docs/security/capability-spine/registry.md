@@ -194,6 +194,12 @@ with `20270357270000_al1136_support_assignments.sql`. The same two subjects
 hold them. Neither moves money, shows an amount or gives anyone access, so
 neither asks for a fresh sign-in proof.
 
+Since AL-1144 (`20270357395000_al1144_support_sources.sql`)
+`field_accounts.view_assignments` also reads which missionaries and funds count
+for each support assignment and which count for none, and
+`field_accounts.manage_assignments` also sets that. A protected worker shows by
+public name only. Neither shows an amount or changes a gift.
+
 AL-2145 added `workspace_resources.manage` (prepare, publish, correct and
 withdraw the resources in the organization's library), with
 `20270357296000_al2145_resource_library.sql`. Tenant administrators hold it. A
