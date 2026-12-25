@@ -16,6 +16,8 @@ const SAYS_WHAT_IT_TAKES = [
 
 const node = z.record(z.string(), z.unknown());
 
+const list = z.array(z.unknown());
+
 export const ANY_FIELD = "any other field";
 
 function takesAnything(schema: unknown) {
@@ -42,7 +44,9 @@ export function serverKnownFields(schema: unknown): string[] {
 
   const fields = node.safeParse(properties).data ?? {};
 
-  const choices = Object.values(found.data).filter(Array.isArray).flat();
+  const choices = Object.values(found.data).flatMap(
+    (value) => list.safeParse(value).data ?? [],
+  );
 
   return [
     ...Object.keys(fields).filter((name) => SERVER_KNOWS.test(name)),
