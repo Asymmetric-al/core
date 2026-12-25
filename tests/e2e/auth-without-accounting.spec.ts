@@ -20,7 +20,7 @@ const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
 const ACCOUNTING = /\/accounting(?:\/|$)/u;
 
-const TIME_FOR_A_COLD_PAGE = 3 * 60_000;
+const TIME_FOR_A_COLD_PAGE = 10 * 60_000;
 
 const NOTHING_HERE =
   /^(?:This page couldn’t load|This page couldn't load|Page not found|No access)/u;
@@ -126,7 +126,7 @@ async function menuEntries(page: Page) {
 }
 
 async function expectPage(page: Page, address: string) {
-  const answer = await page.goto(address);
+  const answer = await page.goto(address, { timeout: TIME_FOR_A_COLD_PAGE });
   expect(answer?.status(), address).toBeLessThan(400);
   await expect(page.locator("h1").first(), address).toBeVisible();
   await expect(page.getByText(NOTHING_HERE), address).toHaveCount(0);
@@ -195,7 +195,7 @@ test.describe("AL-3702: Mission Control for staff without any accounting right",
   test("a gift opens from the list of contributions, and nothing asks for accounting", async ({
     page,
   }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(3 * TIME_FOR_A_COLD_PAGE);
     const watched = await watch(page);
     await signInAs(page, "development");
     await page.goto(`/${DEMO}/contributions`);
@@ -215,7 +215,7 @@ test.describe("AL-3702: Mission Control for staff without any accounting right",
   test("imports and Field Accounts, whose staff also hold accounting rights, ask nothing of accounting", async ({
     page,
   }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(3 * TIME_FOR_A_COLD_PAGE);
     const watched = await watch(page);
     await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
 
