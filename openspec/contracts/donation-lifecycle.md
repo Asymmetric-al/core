@@ -274,6 +274,47 @@ and does not reopen tenant processor-cost attribution.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-f060530ad34ec363dff8"></a>
+
+## Guest Giving Cover-Fees Use Gift Processing-Fee Policy
+
+<!-- BEGIN CONTRACT {"id":"f060530ad34ec363dff8","name":"Guest Giving Cover-Fees Use Gift Processing-Fee Policy"} -->
+
+Guest Giving `POST /api/donate` MUST take the donor-entered gift as allocation lines in integer cents, never a client-grossed charge.
+
+A donor MAY choose to cover estimated processing costs. Every request MUST
+state that choice in `coverFees` and the payment method in `paymentMethod`. A
+request that omits either MUST be refused before a gift or a payment request
+exists; neither field has a default.
+
+Gift intake MUST compute the cover amount from the sum of the gift lines, the
+donor's choice and the payment method, through the Core Gift processing-fee
+policy, and MUST NEVER trust a total or a fee that a client sends. The charged
+amount MUST be the sum of the gift lines plus the cover amount. A cover amount
+MUST be recorded as its own fee-cover line, apart from the donor's gift lines.
+Checkout MUST remain a thin adapter over that policy and MUST NOT own Stripe
+rates or rounding.
+
+A retry of an accepted gift MUST send the payment request that was stored with
+it, with the same amount and fee metadata, and MUST NOT quote that request
+again. The same key with a different gift, fee choice or cover amount MUST be
+refused.
+
+Copy MUST describe estimated processing costs and MUST NOT claim that 100% of
+the gift reaches the field. Core MAY quote ACH and wallet, and checkout MAY show
+those quotes. Live ACH and wallet gifts MUST remain blocked until those payment
+methods are enabled.
+
+This requirement covers one-time gifts. It does not change allocation-line
+conservation of a payment group's gross amount, does not apply cover-fees to
+gifts that staff enter, and does not reopen tenant processor-cost attribution.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-662821c993c7fa6bbb07"></a>
 
 ## Presentment Currency Is Qualified Before Donor Choice And Payment

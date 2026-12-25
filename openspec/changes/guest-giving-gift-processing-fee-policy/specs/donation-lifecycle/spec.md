@@ -4,116 +4,86 @@
 
 ### Requirement: Guest Giving Cover-Fees Use Gift Processing-Fee Policy
 
-Guest Giving `POST /api/donate` MUST treat `amount` as the donor-entered gift in dollars, not a client-grossed charge.
+Guest Giving `POST /api/donate` MUST take the donor-entered gift as allocation lines in integer cents, never a client-grossed charge.
 
-Every clause in `openspec/contracts/donation-lifecycle.md#contract-5170e83fc2e201e1c064` MUST apply without exception.
+Every clause in `openspec/contracts/donation-lifecycle.md#contract-f060530ad34ec363dff8` MUST apply without exception.
 
 #### Scenario: Donor covers estimated card processing costs
 
-- GIVEN a Guest Giving checkout for a $100 gift with cover-fees on and card
-- WHEN Gift intake receives `amount: 100`, `cover_fees: true`,
-  `payment_method: "card"`
+- GIVEN a Guest Giving checkout for a $100 gift by card
+- WHEN Gift intake receives gift lines that sum to 10000 cents with
+  `coverFees: true` and `paymentMethod: "card"`
 - THEN the platform charges 10330 cents
-- AND the posted `amount` remains 100, not 103.30
+- AND the gift lines still sum to 10000 cents, with a separate fee-cover line of
+  330 cents
 
-#### Scenario: Older client omits cover-fees flags
+#### Scenario: Donor does not cover processing costs
 
-- GIVEN a client posts `{ amount: 100 }` with no `cover_fees` or
-  `payment_method`
-- WHEN Gift intake validates the body
-- THEN `cover_fees` is false and `payment_method` is `card`
-- AND charged cents equal the gift (10000)
+- GIVEN the same $100 gift by card
+- WHEN Gift intake receives `coverFees: false`
+- THEN the platform charges 10000 cents
+- AND the gift has no fee-cover line
 
-#### Scenario: Donor selects bank while ACH confirm is blocked
+#### Scenario: A request leaves out the fee choice or the payment method
 
-- GIVEN cover-fees is on and the donor selects Bank
-- WHEN they confirm
-- THEN checkout MAY show the ACH quote
-- AND MUST reject live confirmation before POST `/api/donate`
+- WHEN `POST /api/donate` receives a body without `coverFees` or without
+  `paymentMethod`
+- THEN the request MUST be refused with `400`
+- AND no gift and no payment request is created
+
+#### Scenario: A client sends its own total or fee
+
+- GIVEN a request for a $100 card gift with `coverFees: true`
+- WHEN the body also carries a total or a fee amount of its own
+- THEN Gift intake ignores those figures
+- AND the platform charges 10330 cents
+
+#### Scenario: A client asks for a payment method that is not enabled
+
+- WHEN `POST /api/donate` receives `paymentMethod: "ach"` or
+  `paymentMethod: "wallet"`
+- THEN the request MUST be refused with `400`
+- AND no gift and no payment request is created
 
 #### Scenario: ACH cap binds near a $620 gift
 
-- GIVEN a Guest Giving gift of $620 with cover-fees on and ACH
-- WHEN Gift intake recomputes charged cents
-- THEN the platform charges 62500 cents (gift plus the $5 cap)
-- AND a $621 gift charges 62600 cents with the same $5 cap
+- GIVEN cover-fees on and ACH
+- WHEN Core quotes a $620 gift
+- THEN the quoted charge is 62500 cents (gift plus the $5 cap)
+- AND a $621 gift is quoted at 62600 cents with the same $5 cap
 
 #### Scenario: Wallet uses the card estimate
 
-- GIVEN cover-fees on and `payment_method: "wallet"`
-- WHEN Gift intake quotes the gift
-- THEN charged cents match the card schedule
-- AND live wallet confirm remains blocked in checkout
+- GIVEN cover-fees on
+- WHEN Core quotes the same gift for a wallet and for a card
+- THEN both quotes have the same charge
 
-#### Scenario: First-shot PaymentIntent metadata cannot override donation identity
+#### Scenario: PaymentIntent metadata comes from the recorded gift
 
-- GIVEN Gift intake passes fee-quote extras into the first-shot PaymentIntent
-- WHEN extras include `donation_id` or other claim-identity keys
-- THEN merged metadata keeps saga `donation_id` last
-- AND recovery or batch first-shot PaymentIntents MAY omit extras only for
-  legacy or never-quoted rows; newly quoted Guest Giving rows MUST keep stored
-  extras including `payment_method` because charged cents in
-  `begin_donation_saga` `p_amount` do not preserve method
+- GIVEN Gift intake recorded a gift and its lines
+- WHEN the payment request for that gift is created
+- THEN its metadata carries the gift amount, the cover choice, the cover amount
+  and the payment method, taken from the recorded gift
+- AND the metadata names the recorded gift and payment request, and nothing a
+  client sends can replace those identities
 
-#### Scenario: Matching charged cents replay continues when stored fee extras are empty or legacy
+#### Scenario: A retry sends the stored payment request
 
-- GIVEN HTTP `POST /api/donate` replays an idempotency key whose stored Gift
-  charged cents match the current fee quote
-- AND stored `donation_saga_outbox.fee_extras` is empty or the legacy `{}`
-  default
-- WHEN Gift intake evaluates the replay
-- THEN the request MUST continue instead of colliding
-- AND intake MUST omit fee metadata for that legacy replay so the saga keeps
-  the original PaymentIntent parameters and does not fill empty stored extras
-- AND a previously successful provider request whose completion write failed
-  MUST retain its provider idempotency key and unchanged fee metadata and
-  payment-method parameters; this fee rule does not establish caller-actor
-  identity recovery
+- GIVEN a gift was accepted and its payment request was stored
+- WHEN the first send fails, or its answer is lost, and the request is sent again
+- THEN the amount, fee metadata, payment method and provider idempotency key are
+  the stored ones
+- AND a later change of the estimated rates does not change that request
 
-A legacy empty row does not prove that no provider request occurred. Adding a
-current quote can change both metadata and payment-method selection after a
-provider success, causing Stripe to reject the retry as an idempotency conflict.
-This replaces the prior legacy-hydration clause; modern stored quotes remain
-immutable and newly quoted gifts still persist their quote at intake.
+#### Scenario: A key is reused with a different fee choice
 
-#### Scenario: Matching charged cents replay 409s when a stored full fee quote differs
-
-- GIVEN HTTP `POST /api/donate` replays an idempotency key whose stored Gift
-  charged cents match the current fee quote
-- AND stored `donation_saga_outbox.fee_extras` already holds a full Gift
-  processing-fee quote that differs from the current extras
-- WHEN Gift intake evaluates the replay
+- GIVEN a gift was accepted under a client key with `coverFees: false`
+- WHEN the same key arrives with the same gift lines and `coverFees: true`
 - THEN the request MUST return `409`
-- AND MUST NOT rewrite the stored quote
+- AND the recorded gift and its stored payment request do not change
 
-#### Scenario: HTTP donate replay fails closed on malformed stored fee extras
+#### Scenario: Staff gift entry does not apply cover-fees
 
-- GIVEN HTTP `POST /api/donate` replays an idempotency key with matching Gift
-  charged cents
-- AND stored `donation_saga_outbox.fee_extras` is present but not a canonical
-  Gift processing-fee quote
-- WHEN Gift intake loads those extras
-- THEN the request MUST return `500`
-- AND MUST NOT continue checkout or rewrite extras
-
-#### Scenario: Staff donations path does not apply cover-fees
-
-- GIVEN Mission Control staff gift entry via `POST /api/donations`
-- WHEN the handler starts the donation saga
-- THEN `p_amount` remains the already-charged cents from the staff payload
-- AND Gift processing-fee policy MUST NOT run on that path
-
-#### Scenario: A rolling-deployment request hydrates legacy extras before replay claim
-
-- GIVEN HTTP intake reads empty legacy fee extras for a matching charged amount
-- AND an older in-flight request stores a different full quote before saga claim
-- WHEN the replay atomically validates the stored quote before claiming the outbox
-- THEN it MUST return `409` before creating a customer or PaymentIntent
-- AND it MUST NOT overwrite the stored fee extras or consume a recovery attempt
-
-#### Scenario: An older writer tries to hydrate a legacy row after processing begins
-
-- GIVEN a legacy donation has begun a provider attempt with absent fee extras
-- WHEN an older in-flight request tries to write a new quote
-- THEN the database MUST reject the quote change
-- AND completion retry and worker recovery MUST retain the original fee-related provider parameters
+- GIVEN a gift that staff enter in Mission Control
+- WHEN the server records the gift
+- THEN Gift processing-fee policy MUST NOT run on that path

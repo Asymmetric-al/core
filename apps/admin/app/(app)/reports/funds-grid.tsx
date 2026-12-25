@@ -1,6 +1,7 @@
 "use client";
 
 import { formatMoney } from "@asym/api/money";
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import {
   DataGridPanel,
   DataGridSearch,
@@ -39,13 +40,6 @@ const SHARE = new Intl.NumberFormat("en-US", {
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
-const UTC_DAY = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
 function lastGiftTimestamp(value: string | null): number {
   if (!value) {
     return Number.NEGATIVE_INFINITY;
@@ -56,16 +50,6 @@ function lastGiftTimestamp(value: string | null): number {
     : new Date(value).getTime();
 
   return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
-}
-
-function lastGift(value: string | null) {
-  if (!value) {
-    return "—";
-  }
-
-  const timestamp = lastGiftTimestamp(value);
-
-  return Number.isFinite(timestamp) ? UTC_DAY.format(new Date(timestamp)) : "—";
 }
 
 function FundAmount({ fund }: { fund: FundRow }) {
@@ -214,7 +198,7 @@ const VALUE_COLUMNS: DataGridColumnDef<FundRow>[] = [
       lastGiftTimestamp(rowB.original.lastGiftAt),
     cell: ({ row }) => (
       <span className="text-sm text-muted-foreground">
-        {lastGift(row.original.lastGiftAt)}
+        {formatGiftDay(row.original.lastGiftAt) ?? "—"}
       </span>
     ),
     size: 140,
@@ -247,7 +231,7 @@ function FundMobileRow({ fund }: { fund: FundRow }) {
         </p>
         {/* As on desktop: when the fund last received a gift. */}
         <p className="text-xs text-muted-foreground">
-          Last gift {lastGift(fund.lastGiftAt)}
+          Last gift {formatGiftDay(fund.lastGiftAt) ?? "—"}
         </p>
       </ItemContent>
     </Item>

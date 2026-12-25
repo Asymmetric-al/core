@@ -178,6 +178,16 @@ const SERVER_FORMATTERS = createLocaleFormatters(
   false,
 );
 
+export function formatGiftDay(value: string | null | undefined): string | null {
+  return value && !Number.isNaN(toDate(value).getTime())
+    ? SERVER_FORMATTERS.formatDate(value, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      })
+    : null;
+}
+
 const BROWSER_FORMATTERS = createLocaleFormatters(
   BROWSER_FORMAT_ENVIRONMENT,
   true,

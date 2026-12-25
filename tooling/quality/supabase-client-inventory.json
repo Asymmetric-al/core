@@ -3394,7 +3394,7 @@
   {
     "file": "packages/api/src/workflows/functions/mail-schedule.ts",
     "scope": "production",
-    "line": 192,
+    "line": 194,
     "column": 11,
     "kind": "call",
     "name": "mailScheduleClient",
@@ -10050,7 +10050,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1257,
+    "line": 1261,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -10059,7 +10059,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1965,
+    "line": 2036,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -10068,7 +10068,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2010,
+    "line": 2081,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -10077,7 +10077,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2120,
+    "line": 2191,
     "column": 17,
     "kind": "call",
     "name": "receiptClient",
@@ -12797,7 +12797,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 1897,
+    "line": 1901,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -12806,7 +12806,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 2048,
+    "line": 2052,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -12815,7 +12815,7 @@
   {
     "file": "tests/unit/packages/api/admin-crm-detail-report.test.ts",
     "scope": "test",
-    "line": 2114,
+    "line": 2118,
     "column": 24,
     "kind": "call",
     "name": "createSupabaseFixture",
@@ -23704,7 +23704,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 411,
+    "line": 422,
     "column": 22,
     "kind": "call",
     "name": "world",
@@ -23713,7 +23713,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 434,
+    "line": 445,
     "column": 22,
     "kind": "call",
     "name": "world",
@@ -23722,7 +23722,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 444,
+    "line": 455,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -23731,7 +23731,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 465,
+    "line": 476,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -23740,7 +23740,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 502,
+    "line": 513,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -23749,7 +23749,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 515,
+    "line": 526,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -23758,7 +23758,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 550,
+    "line": 561,
     "column": 20,
     "kind": "call",
     "name": "world",
@@ -23767,7 +23767,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 627,
+    "line": 638,
     "column": 22,
     "kind": "call",
     "name": "world",
@@ -23776,7 +23776,7 @@
   {
     "file": "tests/unit/packages/api/workflows/receipt-resend.test.ts",
     "scope": "test",
-    "line": 779,
+    "line": 791,
     "column": 22,
     "kind": "call",
     "name": "world",

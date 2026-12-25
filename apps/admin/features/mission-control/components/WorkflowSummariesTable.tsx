@@ -51,6 +51,7 @@ export type WorkflowRunState =
   | "action_required"
   | "handed_off"
   | "completed"
+  | "not_needed"
   | "failed"
   | "dead_letter"
   | "unconfirmed";
@@ -69,6 +70,7 @@ const STATE_TONES: Record<WorkflowRunState, StateTone> = {
   action_required: { variant: "warning", label: "Held for routing" },
   handed_off: { variant: "secondary", label: "Handed off" },
   completed: { variant: "success", label: "Completed" },
+  not_needed: { variant: "secondary", label: "Not needed" },
   failed: { variant: "destructive", label: "Failed" },
   dead_letter: { variant: "destructive", label: "Stopped" },
   unconfirmed: { variant: "secondary", label: "Unconfirmed" },
@@ -79,7 +81,7 @@ const STATE_BUCKETS = {
   inProgress: ["dispatching", "processing", "retrying"],
   waitingOnStaff: ["action_required"],
   handedOff: ["handed_off"],
-  completed: ["completed"],
+  completed: ["completed", "not_needed"],
   failedOrStopped: ["failed", "dead_letter"],
   notConfirmed: ["unconfirmed"],
 } as const satisfies Record<string, readonly WorkflowRunState[]>;
@@ -268,8 +270,11 @@ const STATE_RANK: Record<WorkflowRunState, number> = {
   dispatching: 5,
   handed_off: 6,
   completed: 7,
-  unconfirmed: 8,
+  not_needed: 8,
+  unconfirmed: 9,
 };
+
+const STATES_WITH_A_REASON = new Set(["not_needed", "unconfirmed"]);
 
 function isWorkflowRunState(state: string): state is WorkflowRunState {
   return Object.hasOwn(STATE_RANK, state);
@@ -543,7 +548,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
         );
       }
 
-      if (row.original.state === "unconfirmed") {
+      if (STATES_WITH_A_REASON.has(row.original.state)) {
         return (
           <span className="text-xs text-muted-foreground">
             {row.original.notification.reason}
@@ -577,7 +582,7 @@ function WorkflowRunMobileRow({ run }: { run: WorkflowSummaryRow }) {
           <RecordName run={run} /> <WorkflowRecordId id={run.subjectId} /> ·
           requested {requestedAgo(run.createdAt)}
         </p>
-        {run.state === "unconfirmed" ? (
+        {STATES_WITH_A_REASON.has(run.state) ? (
           <p className="text-xs text-muted-foreground">
             {run.notification.reason}
           </p>

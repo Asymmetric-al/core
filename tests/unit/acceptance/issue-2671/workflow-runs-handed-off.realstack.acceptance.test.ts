@@ -11,6 +11,7 @@ import { readRowId } from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  asCaller,
   inTx,
   legacySagaGift,
   role,
@@ -66,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
       kind: typeof INVITATION,
       status: string,
       subjectId: string = randomUUID(),
-      context: Record<string, string> = {},
+      context: Record<string, string | null> = {},
     ) {
       await role(db, null);
 
@@ -106,7 +107,7 @@ describe.skipIf(!ADMIN_URL)(
       return id;
     }
 
-    async function runsAs(side: Side, kind: Parameters<typeof staff>[2]) {
+    async function summariesAs(side: Side, kind: Parameters<typeof staff>[2]) {
       const caller = await staff(db, side, kind);
       const refusals: string[] = [];
       staffOverPg(
@@ -137,8 +138,15 @@ describe.skipIf(!ADMIN_URL)(
         await response.json(),
       );
 
+      return summaries;
+    }
+
+    async function runsAs(side: Side, kind: Parameters<typeof staff>[2]) {
       return Object.fromEntries(
-        summaries.map((row) => [row.dispatchRequestId, row.state]),
+        (await summariesAs(side, kind)).map((row) => [
+          row.dispatchRequestId,
+          row.state,
+        ]),
       );
     }
 
@@ -165,6 +173,513 @@ describe.skipIf(!ADMIN_URL)(
             [resend]: "processing",
           });
         }
+      }));
+
+    it("FR-146: a receipt resend without a receipt version is running for a day at most, then says that no result was recorded, unless its failure was", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+
+        const resend = () =>
+          run(A, RECEIPT_RESEND, "dispatched", randomUUID(), {
+            donationId: randomUUID(),
+            requestedBy: randomUUID(),
+            resendOf: null,
+          });
+
+        const recent = await resend();
+        const silent = await resend();
+        const failed = await resend();
+        await role(db, null);
+        await db.query(
+          "UPDATE public.workflow_dispatch_requests SET dispatched_at = now() - interval '25 hours' WHERE id = ANY($1::uuid[])",
+          [[silent, failed]],
+        );
+        await db.query(
+          "UPDATE public.workflow_dispatch_requests SET dispatched_at = now() - interval '23 hours' WHERE id = $1",
+          [recent],
+        );
+        await db.query(
+          "INSERT INTO private.workflow_mail_outcomes (tenant_id, dispatch_id, outcome) VALUES ($1, $2, 'receipt_failed')",
+          [A.tenant, failed],
+        );
+
+        await expect(runsAs(A, "finance")).resolves.toEqual({
+          [recent]: "processing",
+          [silent]: "unconfirmed",
+          [failed]: "failed",
+        });
+        expect(
+          (await summariesAs(A, "finance")).find(
+            (row) => row.dispatchRequestId === silent,
+          ),
+        ).toMatchObject({
+          lastErrorCode: null,
+          notification: {
+            level: "visible",
+            reason:
+              "No result was recorded for this receipt resend. Check the gift’s receipt before sending another copy.",
+          },
+        });
+      }));
+
+    const receiptKey = (side: Side, donation: string, stage: string) =>
+      `donation-receipt/${side.tenant}/${donation}/${stage}`;
+
+    async function resendRequest(
+      side: Side,
+      request: {
+        stage: string;
+        donation: string;
+        resendOf: string | null;
+        hoursAgo: number;
+        factsId?: string;
+      },
+    ) {
+      const id = await run(side, RECEIPT_RESEND, "dispatched", request.stage, {
+        donationId: request.donation,
+        requestedBy: randomUUID(),
+        resendOf: request.resendOf,
+        ...(request.factsId && { factsId: request.factsId }),
+      });
+
+      await db.query(
+        `UPDATE public.workflow_dispatch_requests
+            SET created_at = now() - make_interval(hours => $2),
+                dispatched_at = now() - make_interval(hours => $2)
+          WHERE id = $1`,
+        [id, request.hoursAgo],
+      );
+
+      return id;
+    }
+
+    async function receiptMail(
+      side: Side,
+      mail: {
+        stage: string;
+        key: string;
+        status: string;
+        resendOf: string | null;
+        hoursAgo: number;
+        metadata?: Record<string, string>;
+        errorCode?: string;
+      },
+    ) {
+      await role(db, null);
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query(
+        `INSERT INTO public.email_send_logs
+           (tenant_id, idempotency_key, correlation_id, status, purpose, source_kind, source_id,
+            staged_gift_id, recipient_kind, recipient_id, consent, request_digest, resend_of,
+            metadata, requested_at, error_code)
+         VALUES ($1, $2, gen_random_uuid()::text, $3, 'receipt', 'staged_gift', $4, $4, 'donor',
+                 gen_random_uuid(), '{"allowed": true}', repeat('a', 64), $5, $6::jsonb,
+                 now() - make_interval(hours => $7), $8)`,
+        [
+          side.tenant,
+          mail.key,
+          mail.status,
+          mail.stage,
+          mail.resendOf,
+          JSON.stringify(mail.metadata ?? {}),
+          mail.hoursAgo,
+          mail.errorCode ?? null,
+        ],
+      );
+      await db.query("SET LOCAL session_replication_role = origin");
+    }
+
+    async function recordReceiptFailure(side: Side, id: string) {
+      await role(db, null);
+      await db.query(
+        "INSERT INTO private.workflow_mail_outcomes (tenant_id, dispatch_id, outcome) VALUES ($1, $2, 'receipt_failed')",
+        [side.tenant, id],
+      );
+    }
+
+    it.each([
+      "another parent",
+      "another first delivery",
+      "a versioned copy",
+      "another organization",
+    ] as const)(
+      "FR-146: mail for %s says nothing about a receipt resend without a receipt version, which shows its own delivery",
+      (decoy) =>
+        inTx(db, async () => {
+          const { A, B } = await seedTwoTenants(db);
+          const stage = randomUUID();
+          const donation = randomUUID();
+          const parent = randomUUID();
+          const otherParent = randomUUID();
+          const first = receiptKey(A, donation, stage);
+
+          const named = await resendRequest(A, {
+            stage,
+            donation,
+            resendOf: parent,
+            hoursAgo: 5,
+          });
+
+          const unnamed = await resendRequest(A, {
+            stage,
+            donation,
+            resendOf: null,
+            hoursAgo: 5,
+          });
+
+          const sent = { stage, status: "sent", hoursAgo: 2 };
+
+          const decoys = {
+            "another parent": () =>
+              receiptMail(A, {
+                ...sent,
+                key: `${first}/resend/${otherParent}`,
+                resendOf: otherParent,
+              }),
+            "another first delivery": () =>
+              receiptMail(A, {
+                ...sent,
+                key: receiptKey(A, randomUUID(), stage),
+                resendOf: null,
+              }),
+            "a versioned copy": () =>
+              receiptMail(A, {
+                ...sent,
+                key: `receipt-reissue/${randomUUID()}/resend/${parent}`,
+                resendOf: parent,
+                metadata: { receipt_dispatch_id: randomUUID() },
+              }),
+            "another organization": () =>
+              receiptMail(B, {
+                ...sent,
+                key: `${first}/resend/${parent}`,
+                resendOf: parent,
+              }),
+          };
+
+          await decoys[decoy]();
+          await expect(runsAs(A, "finance")).resolves.toEqual({
+            [named]: "processing",
+            [unnamed]: "processing",
+          });
+
+          const failed = { stage, status: "failed", hoursAgo: 4 };
+          await receiptMail(A, {
+            ...failed,
+            key: `${first}/resend/${parent}`,
+            resendOf: parent,
+          });
+          await receiptMail(A, { ...failed, key: first, resendOf: null });
+          await expect(runsAs(A, "finance")).resolves.toEqual({
+            [named]: "failed",
+            [unnamed]: "failed",
+          });
+        }),
+    );
+
+    it.each([
+      {
+        status: "pending",
+        outcome: null,
+        before: "processing",
+        after: "unconfirmed",
+      },
+      {
+        status: "submitting",
+        outcome: null,
+        before: "processing",
+        after: "unconfirmed",
+      },
+      {
+        status: "unknown",
+        outcome: null,
+        before: "processing",
+        after: "unconfirmed",
+      },
+      {
+        status: "unknown",
+        outcome: "receipt_failed",
+        before: "processing",
+        after: "unconfirmed",
+      },
+      {
+        status: "pending",
+        outcome: "receipt_failed",
+        before: "failed",
+        after: "failed",
+      },
+      {
+        status: "sent",
+        outcome: null,
+        before: "completed",
+        after: "completed",
+      },
+      { status: "bounced", outcome: null, before: "failed", after: "failed" },
+    ])(
+      "FR-146: a receipt resend without a receipt version whose delivery stays $status (recorded outcome: $outcome) is $before for a day and $after from then on",
+      ({ status, outcome, before, after }) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+
+          const resend = async (hoursAgo: number) => {
+            const stage = randomUUID();
+            const donation = randomUUID();
+
+            const id = await resendRequest(A, {
+              stage,
+              donation,
+              resendOf: null,
+              hoursAgo,
+            });
+
+            await receiptMail(A, {
+              stage,
+              key: receiptKey(A, donation, stage),
+              status,
+              resendOf: null,
+              hoursAgo: hoursAgo - 1,
+            });
+
+            if (outcome) {
+              await recordReceiptFailure(A, id);
+            }
+
+            return id;
+          };
+
+          const recent = await resend(23);
+          const old = await resend(25);
+
+          await expect(runsAs(A, "finance")).resolves.toEqual({
+            [recent]: before,
+            [old]: after,
+          });
+
+          const caller = await staff(db, A, "finance");
+
+          const stored = await asCaller(
+            db,
+            caller,
+            "SELECT state, last_error_code FROM public.admin_workflow_run_summaries() WHERE dispatch_request_id = $1",
+            [old],
+          );
+
+          expect(
+            stored.rows,
+            "the running release knows this state and takes any code",
+          ).toEqual([
+            after === "unconfirmed"
+              ? {
+                  state: "processing",
+                  last_error_code: "receipt_resend_unconfirmed",
+                }
+              : { state: after, last_error_code: null },
+          ]);
+        }),
+    );
+
+    it.each([
+      { status: "pending", before: "processing", after: "unconfirmed" },
+      { status: "submitting", before: "processing", after: "unconfirmed" },
+      { status: "unknown", before: "processing", after: "unconfirmed" },
+      { status: null, before: "processing", after: "unconfirmed" },
+      { status: "sent", before: "completed", after: "completed" },
+      { status: "bounced", before: "failed", after: "failed" },
+    ])(
+      "FR-146: a receipt resend with a receipt version whose delivery stays $status is $before for a day and $after from then on",
+      ({ status, before, after }) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+
+          const resend = async (hoursAgo: number) => {
+            const stage = randomUUID();
+            const factsId = randomUUID();
+
+            const id = await resendRequest(A, {
+              stage,
+              donation: randomUUID(),
+              resendOf: null,
+              hoursAgo,
+              factsId,
+            });
+
+            if (status) {
+              await receiptMail(A, {
+                stage,
+                key: `receipt-reissue/${factsId}`,
+                status,
+                resendOf: null,
+                hoursAgo: hoursAgo - 1,
+                metadata: { receipt_target: factsId, receipt_dispatch_id: id },
+              });
+            }
+
+            return id;
+          };
+
+          const recent = await resend(23);
+          const old = await resend(25);
+
+          await expect(runsAs(A, "finance")).resolves.toEqual({
+            [recent]: before,
+            [old]: after,
+          });
+        }),
+    );
+
+    it.each<{
+      name: string;
+      requests: {
+        hoursAgo: number;
+        factsId?: string;
+        status?: string;
+        failed?: boolean;
+      }[];
+      mail: { status: string; errorCode?: string; hoursAgo: number };
+      shown: string[];
+    }>([
+      {
+        name: "a shared mail that bounced reached nobody, so both have failed",
+        requests: [{ hoursAgo: 30 }, { hoursAgo: 28 }],
+        mail: { status: "bounced", hoursAgo: 27 },
+        shown: ["failed", "failed"],
+      },
+      {
+        name: "a shared mail that was stopped because an earlier one had arrived belongs to neither",
+        requests: [{ hoursAgo: 30 }, { hoursAgo: 28 }],
+        mail: {
+          status: "not_sent",
+          errorCode: "receipt_already_accepted",
+          hoursAgo: 27,
+        },
+        shown: ["unconfirmed", "unconfirmed"],
+      },
+      {
+        name: "a mail sent after the first request was recorded as failed is the second one's",
+        requests: [{ hoursAgo: 30, failed: true }, { hoursAgo: 28 }],
+        mail: { status: "sent", hoursAgo: 27 },
+        shown: ["failed", "completed"],
+      },
+      {
+        name: "a mail sent for two requests that are both recorded as failed belongs to neither",
+        requests: [
+          { hoursAgo: 30, failed: true },
+          { hoursAgo: 28, failed: true },
+        ],
+        mail: { status: "sent", hoursAgo: 27 },
+        shown: ["failed", "failed"],
+      },
+      {
+        name: "a mail from before the only request is not its own",
+        requests: [{ hoursAgo: 28 }],
+        mail: { status: "sent", hoursAgo: 29 },
+        shown: ["unconfirmed"],
+      },
+      {
+        name: "a request with a receipt version has a mail of its own and hides none",
+        requests: [
+          { hoursAgo: 30 },
+          { hoursAgo: 28, factsId: "7d3f0a54-6a43-4a55-9a5e-3f0c2f6f1b10" },
+        ],
+        mail: { status: "sent", hoursAgo: 27 },
+        shown: ["completed", "unconfirmed"],
+      },
+      {
+        name: "a request that still waits to be handed over made no mail and hides none",
+        requests: [{ hoursAgo: 30 }, { hoursAgo: 28, status: "pending" }],
+        mail: { status: "sent", hoursAgo: 27 },
+        shown: ["completed", "dispatching"],
+      },
+    ])(
+      "FR-146: of receipt resends for one gift, $name",
+      ({ requests, mail, shown }) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const stage = randomUUID();
+          const donation = randomUUID();
+          const ids: string[] = [];
+
+          for (const { failed, status, ...request } of requests) {
+            const id = await resendRequest(A, {
+              stage,
+              donation,
+              resendOf: null,
+              ...request,
+            });
+
+            ids.push(id);
+
+            if (failed) {
+              await recordReceiptFailure(A, id);
+            }
+
+            if (status) {
+              await db.query(
+                "UPDATE public.workflow_dispatch_requests SET status = $2, dispatched_at = NULL WHERE id = $1",
+                [id, status],
+              );
+            }
+          }
+
+          await receiptMail(A, {
+            stage,
+            key: receiptKey(A, donation, stage),
+            resendOf: null,
+            ...mail,
+          });
+
+          const runs = await runsAs(A, "finance");
+          expect(ids.map((id) => runs[id])).toEqual(shown);
+        }),
+    );
+
+    it("FR-146: two receipt resends without a receipt version that share one delivery claim nothing from it, unless it can only be the first one's", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+
+        const pair = async (mailHoursAgo: number, resendOf: string | null) => {
+          const stage = randomUUID();
+          const donation = randomUUID();
+          const key = receiptKey(A, donation, stage);
+
+          const requests = [
+            await resendRequest(A, {
+              stage,
+              donation,
+              resendOf,
+              hoursAgo: 30,
+            }),
+            await resendRequest(A, {
+              stage,
+              donation,
+              resendOf,
+              hoursAgo: 28,
+            }),
+          ] as const;
+
+          await receiptMail(A, {
+            stage,
+            key: resendOf ? `${key}/resend/${resendOf}` : key,
+            status: "sent",
+            resendOf,
+            hoursAgo: mailHoursAgo,
+          });
+
+          return requests;
+        };
+
+        const [either, orOther] = await pair(27, null);
+        const [eitherCopy, orOtherCopy] = await pair(27, randomUUID());
+        const [own, later] = await pair(29, null);
+
+        await expect(runsAs(A, "finance")).resolves.toEqual({
+          [either]: "unconfirmed",
+          [orOther]: "unconfirmed",
+          [eitherCopy]: "unconfirmed",
+          [orOtherCopy]: "unconfirmed",
+          [own]: "completed",
+          [later]: "unconfirmed",
+        });
       }));
 
     it("keeps every invitation and resend that is still queued, starting, retrying or stopped in that state", () =>

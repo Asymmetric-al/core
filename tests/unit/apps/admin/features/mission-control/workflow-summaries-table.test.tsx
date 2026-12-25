@@ -290,6 +290,41 @@ describe("WorkflowSummariesTable (#298)", () => {
     expect(screen.queryByText("Running")).toBeNull();
   });
 
+  it("FR-146: shows a run that was not needed any more as finished, with its reason, and never as in progress or failed", () => {
+    const reason =
+      "The invitation was revoked or had expired before its email was sent, so no email went out.";
+
+    const runs = [
+      summary({
+        workflowName: "membership/invitation.requested",
+        state: "not_needed",
+        lastErrorCode: null,
+        notification: { level: "visible", reason },
+      }),
+    ];
+
+    const view = render(<WorkflowSummariesTable summaries={runs} />);
+    expect(screen.getByText("Not needed")).toBeTruthy();
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(summarizeWorkflowRuns(runs)).toMatchObject({
+      inProgress: 0,
+      completed: 1,
+      failedOrStopped: 0,
+      stateNotKnown: 0,
+    });
+    view.rerender(
+      <WorkflowSummariesTable summaries={runs} status="completed" />,
+    );
+    expect(screen.getByText("Not needed")).toBeTruthy();
+    view.rerender(
+      <WorkflowSummariesTable summaries={runs} status="inProgress" />,
+    );
+    expect(screen.queryByText("Not needed")).toBeNull();
+    expect(workflowStateRank("not_needed")).toBeGreaterThan(
+      workflowStateRank("processing"),
+    );
+  });
+
   it("takes its status filter from the page, so a link or callout can set it", () => {
     const onStatusChange = vi.fn<() => void>();
     render(

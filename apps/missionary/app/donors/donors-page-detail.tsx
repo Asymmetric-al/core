@@ -1,6 +1,7 @@
 "use client";
 
 import { useMediaQuery } from "@asym/lib/hooks";
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { motion, AnimatePresence } from "@asym/lib/motion";
 import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import { AddPartnerDialog } from "@asym/missionary/components/add-partner-dialog";
@@ -62,7 +63,7 @@ import * as React from "react";
 import { DonorTasks } from "./donor-tasks";
 import { getTagLabel, getTagVariant } from "./donors-model";
 import { createGivingHistoryColumns } from "./donors-page-columns";
-import { formatGiftDay, parseDisplayDate } from "./donors-page-dates";
+import { parseDisplayDate } from "./donors-page-dates";
 import { DonorsPageDetailContact } from "./donors-page-detail-contact";
 import { DonorsPageDetailOverview } from "./donors-page-detail-overview";
 import { DonorsPageDetailRecurring } from "./donors-page-detail-recurring";
@@ -487,9 +488,9 @@ function DonorDetailStats({
       {[
         {
           label: "Last gift",
-          value: selectedDonor.last_gift_date
-            ? formatGiftDay(selectedDonor.last_gift_date)
-            : noGiftDateLabel(selectedDonor),
+          value:
+            formatGiftDay(selectedDonor.last_gift_date) ??
+            noGiftDateLabel(selectedDonor),
           extra: selectedDonor.last_gift_date
             ? formatDistanceToNow(selectedDonor.last_gift_date, {
                 addSuffix: true,
