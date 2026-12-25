@@ -20,6 +20,7 @@ import type { ReactNode } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import { tellApart } from "../accounting/fund-mapping-words";
+import { isNoAccess } from "./field-accounts-api";
 import { kindInWords } from "./support-source-words";
 
 import type { SupportSourcesReading } from "./use-support-sources";
@@ -44,7 +45,7 @@ function ReadProblem({
 }
 
 export function SourcesReading({
-  reading: { query, sources, showMore },
+  reading: { query, sources, showMore, ended },
   none,
   children,
 }: {
@@ -63,7 +64,11 @@ export function SourcesReading({
       {query.isLoadingError ? (
         <ReadProblem
           title="This list couldn’t load"
-          description="Check your connection, then use Refresh to try again."
+          description={
+            isNoAccess(query.error)
+              ? "You can’t see this list any more. Ask an administrator of this organization."
+              : "Check your connection, then use Refresh to try again."
+          }
         />
       ) : null}
       {query.isRefetchError ? (
@@ -85,18 +90,27 @@ export function SourcesReading({
           description="Check your connection, then use Show more to try again."
         />
       ) : null}
+      <p
+        role="status"
+        className={ended ? "text-sm text-muted-foreground" : "sr-only"}
+      >
+        {ended ? "That is everything." : null}
+      </p>
       {query.hasNextPage ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="self-start"
-          disabled={query.isFetching}
-          focusableWhenDisabled
-          onClick={() => runDetached(showMore())}
-        >
-          Show more
-        </Button>
+        <>
+          <p className="text-sm text-muted-foreground">There are more.</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="self-start"
+            disabled={query.isFetching}
+            focusableWhenDisabled
+            onClick={() => runDetached(showMore())}
+          >
+            Show more
+          </Button>
+        </>
       ) : null}
     </>
   );
@@ -124,6 +138,7 @@ export function SourceList({
       <ItemGroup
         ref={reading.items}
         aria-labelledby={labelledBy}
+        tabIndex={-1}
         className="gap-2"
       >
         {reading.sources.map((source) => {

@@ -24,7 +24,10 @@ import {
   namesInWords,
   placeInWords,
 } from "./support-source-words";
+import { isStale } from "./support-sources-api";
 import { useSetSources, useSupportSources } from "./use-support-sources";
+
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 import type { SourcesAsked } from "./support-sources-api";
 import type { SupportAssignment } from "@asym/api/field-accounts/answer";
@@ -44,9 +47,15 @@ const fundsOf = (missionary: SupportSource): SupportSource[] =>
   missionary.funds.map((fund) => ({
     ...fund,
     kind: "fund",
-    forMissionary: true,
+    missionaryName: missionary.name,
     funds: [],
   }));
+
+const byId = (sources: readonly SupportSource[]): Chosen =>
+  new Map(sources.map((source) => [source.id, source]));
+
+const withFunds = (sources: readonly SupportSource[]) =>
+  byId(sources.flatMap((source) => [source, ...fundsOf(source)]));
 
 function withoutNested(sources: SupportSource[]) {
   const nested = new Set(
@@ -74,7 +83,7 @@ function problemWith(chosen: Chosen) {
   }
 
   return chosen.size > SUPPORT_SOURCES_PER_SAVE
-    ? `Tick ${SUPPORT_SOURCES_PER_SAVE} or fewer at a time.`
+    ? `Tick ${SUPPORT_SOURCES_PER_SAVE} or fewer at a time. You ticked ${chosen.size}.`
     : undefined;
 }
 
@@ -83,12 +92,14 @@ function SourceChoice({
   name,
   supportAssignmentId,
   ticked,
+  disabled,
   onTick,
 }: {
   source: SupportSource;
   name: string;
   supportAssignmentId: string;
   ticked: boolean;
+  disabled: boolean;
   onTick: (ticked: boolean) => void;
 }) {
   const id = useId();
@@ -108,6 +119,7 @@ function SourceChoice({
       <Checkbox
         id={id}
         checked={ticked}
+        disabled={disabled}
         onCheckedChange={onTick}
         aria-describedby={`${id}-words`}
         expandTouchTarget
@@ -124,11 +136,24 @@ function WhatWillHappen({
   chosen,
   label,
 }: {
-  chosen: readonly { name: string; version: number }[];
+  chosen: readonly Pick<SupportSource, "name" | "version" | "countsFor">[];
   label: string;
 }) {
   const first = chosen.filter(({ version }) => version === 0);
-  const later = chosen.filter(({ version }) => version > 0);
+  const moved = chosen.filter(({ countsFor }) => countsFor);
+
+  const later = chosen.filter(
+    ({ version, countsFor }) => version > 0 && !countsFor,
+  );
+
+  const places = [
+    ...new Map(
+      moved.map(({ countsFor }) => [
+        countsFor?.supportAssignmentId,
+        countsFor?.label,
+      ]),
+    ).values(),
+  ];
 
   const named = (some: typeof chosen) =>
     namesInWords(some.map(({ name }) => name));
@@ -138,12 +163,21 @@ function WhatWillHappen({
       <p>Chosen: {chosen.map(({ name }) => name).join(", ")}</p>
       {first.length > 0 ? (
         <p>
-          {`Every gift to ${named(first)} will count for ${label}, earlier ones too.`}
+          {`Every gift to ${named(first)} will count for ${label}, earlier ones too. For earlier gifts, this can’t be changed on this page.`}
         </p>
       ) : null}
       {later.length > 0 ? (
         <p>
           {`Gifts to ${named(later)} will count for ${label} from now on. Earlier ones stay as they are.`}
+        </p>
+      ) : null}
+      {moved.length > 0 ? (
+        <p>
+          {`From now on, gifts to ${named(moved)} count for ${label} ${
+            places.length > 1
+              ? "and no longer where they counted before"
+              : `instead of ${places[0]}`
+          }. Earlier ones stay as they are.`}
         </p>
       ) : null}
       <p className="text-muted-foreground">{NOT_COUNTED_YET}</p>
@@ -164,6 +198,7 @@ export function AddSupportSourcesForm({
   const heading = useRef<HTMLHeadingElement>(null);
   const [typed, setTyped] = useState("");
   const [chosen, setChosen] = useState<Chosen>(new Map());
+  const [dropped, setDropped] = useState<readonly SupportSource[]>([]);
   const [checked, setChecked] = useState(false);
   const search = useDelayed(typed.trim());
 
@@ -175,29 +210,54 @@ export function AddSupportSourcesForm({
 
   const reading = useSupportSources(asked, withoutNested);
 
-  const { save, error, isPending } = useSetSources({
+  const countsHere = ({ countsFor }: SupportSource) =>
+    countsFor?.supportAssignmentId === supportAssignmentId;
+
+  const { save, reset, error, isPending } = useSetSources({
+    supportAssignmentId,
     onSaved: ({ sources }) => onAdded(sources.length),
-    onRefused: () => setChosen(new Map()),
+    onRefused: (failure) => {
+      if (!isStale(failure)) {
+        return;
+      }
+
+      const now = withFunds(reading.lastRead());
+
+      const isUnchanged = (source: SupportSource) =>
+        now.get(source.id)?.version === source.version;
+
+      setDropped([...chosen.values()].filter((each) => !isUnchanged(each)));
+      setChosen(byId([...chosen.values()].filter(isUnchanged)));
+    },
   });
+
+  const known = withFunds(reading.sources);
+
+  const settled = byId(
+    [...chosen.values()].flatMap((source) => {
+      const latest = known.get(source.id) ?? source;
+
+      return countsHere(latest) ? [] : [latest];
+    }),
+  );
+
+  const outcomeUnknown = isUnknownOutcome(error);
+  const choice = isPending || outcomeUnknown ? chosen : settled;
 
   useEffect(() => {
     heading.current?.focus();
   }, []);
 
   const names = tellApart([
-    ...new Map(
-      [
-        ...chosen.values(),
-        ...reading.sources.flatMap((source) => [source, ...fundsOf(source)]),
-      ].map((source) => [source.id, source]),
-    ).values(),
+    ...new Map([...byId(dropped), ...choice, ...known]).values(),
   ]);
 
   const nameOf = (source: SupportSource) => names.get(source.id) ?? source.name;
-  const problem = checked ? problemWith(chosen) : undefined;
+  const problem = checked ? problemWith(choice) : undefined;
+  const gone = dropped.filter(({ id: target }) => !choice.has(target));
 
   const tick = (source: SupportSource, ticked: boolean) => {
-    const next = new Map(chosen);
+    const next = new Map(settled);
 
     const along = [
       source,
@@ -213,21 +273,27 @@ export function AddSupportSourcesForm({
     }
 
     setChosen(next);
+
+    if (outcomeUnknown) {
+      reset();
+    }
   };
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setChecked(true);
 
-    if (isPending || problemWith(chosen)) {
+    if (isPending || problemWith(choice)) {
       return;
     }
 
     setChecked(false);
+    setDropped([]);
+    setChosen(choice);
     save({
       legalEntityId: legalEntity.id,
       supportAssignmentId,
-      sources: [...chosen.values()].map(({ kind, id: target, version }) => ({
+      sources: [...choice.values()].map(({ kind, id: target, version }) => ({
         kind,
         id: target,
         version,
@@ -241,7 +307,8 @@ export function AddSupportSourcesForm({
       source={source}
       name={nameOf(source)}
       supportAssignmentId={supportAssignmentId}
-      ticked={chosen.has(source.id)}
+      ticked={choice.has(source.id)}
+      disabled={isPending}
       onTick={(ticked) => tick(source, ticked)}
     />
   );
@@ -256,7 +323,11 @@ export function AddSupportSourcesForm({
       <h4 ref={heading} id={id} tabIndex={-1} className="font-medium">
         Add to {label}
       </h4>
-      <SaveProblem failure={error} />
+      <SaveProblem failure={error}>
+        {gone.length > 0 ? (
+          <p>No longer ticked: {gone.map(nameOf).join(", ")}.</p>
+        ) : null}
+      </SaveProblem>
       <div className="sm:max-w-sm">
         <Field>
           <FieldLabel htmlFor={`${id}-search`}>
@@ -268,9 +339,13 @@ export function AddSupportSourcesForm({
             autoComplete="off"
             maxLength={200}
             value={typed}
+            aria-describedby={`${id}-along`}
             onChange={(event) => setTyped(event.target.value)}
             onKeyDown={neverSaveOnEnter}
           />
+          <FieldDescription id={`${id}-along`}>
+            Ticking a missionary also ticks their funds that count nowhere yet.
+          </FieldDescription>
         </Field>
       </div>
       <SourcesReading
@@ -284,6 +359,7 @@ export function AddSupportSourcesForm({
         <ItemGroup
           ref={reading.items}
           aria-label="Missionaries and funds"
+          tabIndex={-1}
           className="gap-2"
           onKeyDown={neverSaveOnEnter}
         >
@@ -301,12 +377,15 @@ export function AddSupportSourcesForm({
           ))}
         </ItemGroup>
       </SourcesReading>
-      {chosen.size > 0 ? (
+      <p role="status" className="sr-only">
+        {choice.size > 0 ? `${choice.size} chosen` : null}
+      </p>
+      {choice.size > 0 ? (
         <WhatWillHappen
           label={label}
-          chosen={[...chosen.values()].map((source) => ({
+          chosen={[...choice.values()].map((source) => ({
+            ...source,
             name: nameOf(source),
-            version: source.version,
           }))}
         />
       ) : null}

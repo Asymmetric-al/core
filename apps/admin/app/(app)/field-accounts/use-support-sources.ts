@@ -1,11 +1,17 @@
 import {
+  matchQuery,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import type {
+  InfiniteData,
+  QueryFunctionContext,
+  QueryKey,
+} from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 
+import { runDetached } from "../_lib/route-guards";
 import { useSingleFlight } from "../contributions/single-flight";
 import { FIELD_ACCOUNTS_QUERY_KEY } from "./field-accounts-api";
 import { loadSupportSources, setSupportSources } from "./support-sources-api";
@@ -24,14 +30,25 @@ import type {
 
 const FIRST_PAGE: SourceRef | null = null;
 
+const SOURCES_KEY = [...FIELD_ACCOUNTS_QUERY_KEY, "support-sources"] as const;
+
 const everything = (sources: SupportSource[]) => sources;
 
 export function useSupportSources(
   asked: SourcesAsked,
   visibleOf: (sources: SupportSource[]) => SupportSource[] = everything,
 ) {
+  const queryClient = useQueryClient();
+  const queryHash = JSON.stringify(asked);
+  const [endedFor, setEndedFor] = useState("");
+  const latest = useRef(asked);
+
+  useEffect(() => {
+    latest.current = asked;
+  });
+
   const query = useInfiniteQuery({
-    queryKey: [...FIELD_ACCOUNTS_QUERY_KEY, "support-sources", asked],
+    queryKey: [...SOURCES_KEY, asked],
     initialPageParam: FIRST_PAGE,
     queryFn: ({
       pageParam,
@@ -64,8 +81,17 @@ export function useSupportSources(
     }
   }, [shown]);
 
+  const lastRead = () => {
+    const state = queryClient.getQueryState<InfiniteData<SupportSourcesAnswer>>(
+      [...SOURCES_KEY, latest.current],
+    );
+
+    return state?.status === "success" ? visibleIn(state.data?.pages) : [];
+  };
+
   const showMore = async () => {
     firstNew.current = shown;
+    setEndedFor("");
 
     let read = await query.fetchNextPage();
 
@@ -79,10 +105,22 @@ export function useSupportSources(
 
     if (visibleIn(read.data?.pages).length === shown) {
       firstNew.current = null;
+
+      if (!read.hasNextPage && !read.isFetchNextPageError) {
+        setEndedFor(queryHash);
+        items.current?.focus();
+      }
     }
   };
 
-  return { query, sources, items, showMore };
+  return {
+    query,
+    sources,
+    items,
+    showMore,
+    lastRead,
+    ended: endedFor === queryHash && !query.hasNextPage,
+  };
 }
 
 export type SupportSourcesReading = ReturnType<typeof useSupportSources>;
@@ -93,11 +131,13 @@ const contentOf = ({ legalEntityId, supportAssignmentId, sources }: Draft) =>
   JSON.stringify([legalEntityId, supportAssignmentId, sources]);
 
 export function useSetSources({
+  supportAssignmentId,
   onSaved,
   onRefused,
 }: {
+  supportAssignmentId: string;
   onSaved: (draft: Draft) => void;
-  onRefused?: () => void;
+  onRefused: (failure: Error) => void;
 }) {
   const queryClient = useQueryClient();
   const unanswered = useRef<SetSupportSources | null>(null);
@@ -105,6 +145,21 @@ export function useSetSources({
 
   const readAgain = () =>
     queryClient.invalidateQueries({ queryKey: FIELD_ACCOUNTS_QUERY_KEY });
+
+  const readOwnListAgain = () => {
+    const own = {
+      queryKey: [...SOURCES_KEY, { list: "assignment", supportAssignmentId }],
+    };
+
+    runDetached(
+      queryClient.invalidateQueries({
+        queryKey: FIELD_ACCOUNTS_QUERY_KEY,
+        predicate: (query) => !matchQuery(own, query),
+      }),
+    );
+
+    return queryClient.invalidateQueries(own);
+  };
 
   const { mutate, reset, error, isPending } = useMutation({
     mutationFn: (draft: Draft) => {
@@ -121,16 +176,19 @@ export function useSetSources({
     },
     onSuccess: async (_saved, draft) => {
       unanswered.current = null;
-      await readAgain();
+      await readOwnListAgain();
       onSaved(draft);
     },
     onError: async (failure) => {
-      if (!isUnknownOutcome(failure)) {
-        unanswered.current = null;
-        onRefused?.();
+      if (isUnknownOutcome(failure)) {
+        await readAgain();
+
+        return;
       }
 
+      unanswered.current = null;
       await readAgain();
+      onRefused(failure);
     },
     onSettled: flight.settle,
   });

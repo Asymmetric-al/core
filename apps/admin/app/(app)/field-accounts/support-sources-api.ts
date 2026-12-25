@@ -3,8 +3,13 @@ import {
   supportSourcesSavedSchema,
 } from "@asym/api/field-accounts/support-source-answer";
 import { ownApiFetch } from "@asym/database/own-api";
+import { z } from "zod";
 
-import { readRoute, writeRoute } from "@/features/mission-control/route-answer";
+import {
+  RefusedWriteError,
+  readRoute,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
 
 import type { SupportSource } from "@asym/api/field-accounts/support-source-answer";
 
@@ -47,6 +52,12 @@ export interface SetSupportSources {
   sources: (SourceRef & { version: number })[];
   commandId: string;
 }
+
+const staleSchema = z.object({ code: z.literal("stale") });
+
+export const isStale = (failure: Error) =>
+  failure instanceof RefusedWriteError &&
+  staleSchema.safeParse(failure.payload).success;
 
 export function setSupportSources(command: SetSupportSources) {
   return writeRoute(

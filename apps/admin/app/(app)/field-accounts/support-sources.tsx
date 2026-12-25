@@ -37,17 +37,27 @@ type Stopping = {
 };
 
 function StopCounting({
-  assignment: { label, legalEntity },
+  assignment: { supportAssignmentId, legalEntity },
   stopping: { source, name },
   onStopped,
+  onRefused,
   onClose,
 }: {
   assignment: SupportAssignment;
   stopping: Stopping;
   onStopped: () => void;
+  onRefused: (failure: Error) => void;
   onClose: () => void;
 }) {
-  const { save, error, isPending } = useSetSources({ onSaved: onStopped });
+  const { save, error, isPending } = useSetSources({
+    supportAssignmentId,
+    onSaved: onStopped,
+    onRefused,
+  });
+
+  const theirFunds = source.funds.some(({ countsFor }) => countsFor)
+    ? " Their own funds go on counting where they do now."
+    : "";
 
   return (
     <AlertDialog
@@ -58,14 +68,14 @@ function StopCounting({
         }
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent scrollable>
         <AlertDialogHeader>
           <AlertDialogTitle>
             <span className="wrap-anywhere">Stop counting {name} here?</span>
           </AlertDialogTitle>
           <AlertDialogDescription>
             <span className="wrap-anywhere">
-              {`Gifts from now on won’t count for any support assignment. Earlier gifts still count for ${label}. ${NOT_COUNTED_YET}`}
+              {`Gifts to ${name} from now on won’t count for any support assignment. Earlier ones stay as they are.${theirFunds} ${NOT_COUNTED_YET}`}
             </span>
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -110,6 +120,7 @@ function CountedHere({
   const [adding, setAdding] = useState(false);
   const [stopping, setStopping] = useState<Stopping | null>(null);
   const [notice, setNotice] = useState("");
+  const [refusal, setRefusal] = useState<Error | null>(null);
   const { supportAssignmentId, label, legalEntity } = assignment;
 
   const reading = useSupportSources({
@@ -118,7 +129,15 @@ function CountedHere({
     supportAssignmentId,
   });
 
-  const mayChange = canChange && reading.query.isSuccess;
+  const mayChange =
+    canChange &&
+    reading.query.data !== undefined &&
+    !reading.query.isRefetchError;
+
+  const startAnew = () => {
+    setNotice("");
+    setRefusal(null);
+  };
 
   const saved = (words: string) => {
     setAdding(false);
@@ -139,14 +158,15 @@ function CountedHere({
         Gifts that count for {label}
       </h3>
       <p role="status">{notice}</p>
+      <SaveProblem failure={refusal} />
       <SourceList
         reading={reading}
         labelledBy={id}
-        none="No missionary or fund counts here yet."
+        none="No missionary or fund counts here now."
         onStop={
           mayChange
             ? (source, name, button) => {
-                setNotice("");
+                startAnew();
                 setStopping({ source, name, button });
               }
             : undefined
@@ -159,7 +179,7 @@ function CountedHere({
           size="sm"
           className="self-start"
           onClick={() => {
-            setNotice("");
+            startAnew();
             setAdding(true);
           }}
         >
@@ -187,12 +207,21 @@ function CountedHere({
           stopping={stopping}
           onStopped={() =>
             saved(
-              `Saved. Gifts to ${stopping.name} no longer count for ${label}.`,
+              `Saved. From now on, gifts to ${stopping.name} count for no support assignment.`,
             )
           }
+          onRefused={(failure) => {
+            setStopping(null);
+            requestAnimationFrame(() => setRefusal(failure));
+          }}
           onClose={() => {
             setStopping(null);
-            requestAnimationFrame(() => stopping.button.focus());
+            requestAnimationFrame(() =>
+              (stopping.button.isConnected
+                ? stopping.button
+                : panel.current
+              )?.focus(),
+            );
           }}
         />
       ) : null}
@@ -249,11 +278,12 @@ function CountedNowhere({ legalEntity }: { legalEntity: LegalEntityChoice }) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <h3 id={id} className="text-base font-medium">
-        Counts nowhere yet: {legalEntity.name}
+        Counts nowhere: {legalEntity.name}
       </h3>
       {reading.sources.length > 0 ? (
         <p className="text-sm text-muted-foreground">
-          Gifts to these missionaries and funds count for no support assignment.
+          New gifts to these missionaries and funds count for no support
+          assignment.
         </p>
       ) : null}
       <SourceList
