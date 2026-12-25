@@ -2318,6 +2318,15 @@ export function describeAddOnly(
         },
       );
 
+      it("two email addresses in one cell need fixing", async () => {
+        const checked = await plan([
+          { first_name: "Ana", email: "ana@example.org ana@example.com" },
+          { first_name: "Bo", email: "bo@example.org" },
+        ]);
+
+        expect(checked.plan).toMatchObject({ new: 1, needsFixing: 1 });
+      });
+
       it("a Social Security number that moved into the tags is never written", async () => {
         const mapped = await toColumns(
           s,
