@@ -359,7 +359,7 @@ test.describe("AL-1134, AL-1136 and AL-1144: the Field Accounts doorway in Missi
     ).toHaveCount(1);
   });
 
-  test("finance staff choose what counts for a support assignment, and stop it, by keyboard alone", async ({
+  test("finance staff choose what counts for a support assignment, and stop it, with the keyboard", async ({
     page,
   }) => {
     const label = `Coastal field ${runTag}`;
@@ -372,7 +372,7 @@ test.describe("AL-1134, AL-1136 and AL-1144: the Field Accounts doorway in Missi
     const main = page.getByRole("main");
 
     const uncounted = main.getByRole("list", {
-      name: `Counts nowhere yet: ${entity}`,
+      name: `Counts nowhere: ${entity}`,
     });
 
     await expect(uncounted.getByRole("listitem").first()).toBeVisible();
@@ -386,7 +386,7 @@ test.describe("AL-1134, AL-1136 and AL-1144: the Field Accounts doorway in Missi
     });
 
     await expect(
-      panel.getByText("No missionary or fund counts here yet."),
+      panel.getByText("No missionary or fund counts here now."),
     ).toBeVisible();
     await panel
       .getByRole("button", { name: "Add missionaries and funds" })
@@ -408,6 +408,18 @@ test.describe("AL-1134, AL-1136 and AL-1144: the Field Accounts doorway in Missi
     await page.keyboard.press("Space");
     await expect(choice).toBeChecked();
     await expect(form.getByText(/^Nothing is counted yet\./u)).toBeVisible();
+    const saves: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().includes(API)) {
+        saves.push(request.url());
+      }
+    });
+    await page.keyboard.press("Enter");
+    await form
+      .getByRole("searchbox", { name: "Find a missionary or fund" })
+      .focus();
+    await page.keyboard.press("Enter");
+    await expect(choice).toBeChecked();
 
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: 900 });
@@ -415,9 +427,11 @@ test.describe("AL-1134, AL-1136 and AL-1144: the Field Accounts doorway in Missi
       await capture(page, `choose-sources-${width}`);
     }
 
+    expect(saves).toEqual([]);
     await form.getByRole("button", { name: "Save", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(panel).toBeFocused();
+    expect(saves).toHaveLength(1);
     await expect(panel.getByRole("status").first()).toContainText("Saved.");
 
     const stop = panel.getByRole("button", { name: /^Stop counting /u });
@@ -436,6 +450,21 @@ test.describe("AL-1134, AL-1136 and AL-1144: the Field Accounts doorway in Missi
     const question = page.getByRole("alertdialog");
     await expect(question).toBeVisible();
     await capture(page, "stop-counting-320");
+    await page.setViewportSize({ width: 320, height: 256 });
+    await expect
+      .poll(async () => {
+        const box = await question.boundingBox();
+
+        return box !== null && box.y >= 0 && box.y + box.height <= 256;
+      })
+      .toBe(true);
+    await question
+      .getByRole("button", { name: "Stop counting", exact: true })
+      .scrollIntoViewIfNeeded();
+    await expect(
+      question.getByRole("button", { name: "Stop counting", exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 320, height: 900 });
     await page.keyboard.press("Escape");
     await expect(question).toBeHidden();
     await expect(stop.first()).toBeFocused();
