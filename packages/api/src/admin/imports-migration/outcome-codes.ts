@@ -37,6 +37,21 @@ export const OUTCOMES = {
     reason: "We couldn't find this import.",
     nextStep: "Go back to the Imports list.",
   },
+  hold_not_found: {
+    status: 404,
+    reason: "We couldn't find this legal hold.",
+    nextStep: "Go back to the list of legal holds.",
+  },
+  hold_placed_by_others: {
+    status: 409,
+    reason: "Only the side that placed this legal hold can release it.",
+    nextStep: "Ask the people who placed it to release it.",
+  },
+  review_date_passed: {
+    status: 400,
+    reason: "The review date has to be a later day than today.",
+    nextStep: "Choose a day after today.",
+  },
   changed_elsewhere: {
     status: 409,
     reason: "Something here changed after you opened this page.",

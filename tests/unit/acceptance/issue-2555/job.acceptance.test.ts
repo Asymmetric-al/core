@@ -10,6 +10,8 @@ import {
   parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { createLegalHoldJob } from "../../../../packages/api/src/admin/imports-migration/legal-hold-job";
+import type { RetentionStorage } from "../../../../packages/api/src/admin/imports-migration/retention-ports";
 import { createRetentionSweepJob } from "../../../../packages/api/src/admin/imports-migration/retention-sweep-job";
 import { createDispatchRecoveryScan } from "../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 import type { RequestWorkflowDispatchDeps } from "../../../../packages/api/src/workflows/ledger";
@@ -19,6 +21,7 @@ import {
   databaseError,
   recordedTelemetry,
 } from "../issue-2545/harness";
+import { storageDouble } from "./storage-double";
 
 const NOW = "2027-03-01T00:00:00+00:00";
 
@@ -211,6 +214,44 @@ describe("#2555 the scan asks for the sweeps", () => {
   );
 });
 
+function chunkOf(
+  answer: (name: string, args: Record<string, Json>) => Json | Response,
+  tenantId: string,
+) {
+  const calls: { name: string; args: Record<string, Json> }[] = [];
+  const telemetry = recordedTelemetry();
+  const renew = vi.fn(async () => await Promise.resolve(NOW));
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const name = postgrestRequestUrl(input).pathname.split("/").at(-1) ?? "";
+
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.record(z.string(), z.json()),
+    );
+
+    calls.push({ name, args });
+    const given = answer(name, args);
+
+    return given instanceof Response ? given : Response.json(given);
+  });
+
+  const work = {
+    tenantId,
+    planRevision: 1,
+    chunk: 1,
+    dispatchRequestId: randomUUID(),
+    chunkSize: 50,
+    leaseSeconds: 300,
+    client,
+    offset: 0,
+    fencingToken: 7,
+    renew,
+  };
+
+  return { calls, telemetry, renew, work };
+}
+
 describe("#2555 the sweep job", () => {
   const tenantId = randomUUID();
 
@@ -235,41 +276,21 @@ describe("#2555 the sweep job", () => {
     deleted: 2,
   };
 
-  function sweeping(answer: (name: string, args: Json) => Json | Response) {
-    const calls: { name: string; args: Record<string, Json> }[] = [];
-    const telemetry = recordedTelemetry();
-    const renew = vi.fn(async () => await Promise.resolve(NOW));
-
-    const client = createFakeSupabaseClient(async (input, init) => {
-      const name = postgrestRequestUrl(input).pathname.split("/").at(-1) ?? "";
-
-      const args = await parsePostgrestJsonBody(
-        init,
-        z.record(z.string(), z.json()),
-      );
-
-      calls.push({ name, args });
-      const given = answer(name, args);
-
-      return given instanceof Response ? given : Response.json(given);
-    });
+  function sweeping(
+    answer: Parameters<typeof chunkOf>[0],
+    storage?: RetentionStorage,
+  ) {
+    const { work, ...chunk } = chunkOf(answer, tenantId);
 
     const run = async () =>
-      await createRetentionSweepJob(telemetry.ports).processChunk({
-        tenantId,
+      await createRetentionSweepJob(chunk.telemetry.ports, {
+        storage,
+      }).processChunk({
+        ...work,
         subject: { type: "import_sweep", id: "daily:2027-03-01T00:00Z" },
-        planRevision: 1,
-        chunk: 1,
-        dispatchRequestId: randomUUID(),
-        chunkSize: 50,
-        leaseSeconds: 300,
-        client,
-        offset: 0,
-        fencingToken: 7,
-        renew,
       });
 
-    return { calls, telemetry, renew, run };
+    return { ...chunk, run };
   }
 
   it("goes on with the next artifact when one fails, and says so with a code", async () => {
@@ -364,5 +385,168 @@ describe("#2555 the sweep job", () => {
 
     await expect(run()).resolves.toEqual({ result: {}, hasNext: false });
     expect(calls).toHaveLength(1);
+  });
+
+  it("ends only after the pages of files too, and asks for no page twice in one chunk", async () => {
+    const answers = [
+      { outcome: "planned", tenant_id: tenantId, work: [], last_page: false },
+      { outcome: "planned", tenant_id: tenantId, work: [], last_page: true },
+    ];
+
+    const { calls, run } = sweeping((name) => {
+      if (name === "plan_import_storage_holds") {
+        return answers.shift() ?? {};
+      }
+
+      return name === "finish_import_sweep" ? finished : page([]);
+    }, storageDouble().storage);
+
+    await expect(run()).resolves.toMatchObject({ hasNext: true });
+    await expect(run()).resolves.toMatchObject({ hasNext: false });
+    expect(calls.map(({ name }) => name).sort()).toEqual([
+      "finish_import_sweep",
+      "plan_import_storage_holds",
+      "plan_import_storage_holds",
+      "report_import_sweep_page",
+      "report_import_sweep_page",
+    ]);
+  });
+});
+
+describe("#2555 the job of a Legal hold", () => {
+  const tenantId = randomUUID();
+
+  const item = (action: "apply" | "remove") => ({
+    id: randomUUID(),
+    file_id: randomUUID(),
+    action,
+  });
+
+  const holding = (
+    answer: Parameters<typeof chunkOf>[0],
+    storage?: RetentionStorage,
+  ) => {
+    const { work, ...chunk } = chunkOf(answer, tenantId);
+
+    const run = async () =>
+      await createLegalHoldJob(chunk.telemetry.ports, {
+        storage,
+      }).processChunk({
+        ...work,
+        subject: { type: "import_legal_hold", id: randomUUID() },
+      });
+
+    return { ...chunk, run };
+  };
+
+  const planned = (work: Json[], lastPage = true) => ({
+    outcome: "planned",
+    tenant_id: tenantId,
+    work,
+    last_page: lastPage,
+  });
+
+  const recorded = { outcome: "recorded", tenant_id: tenantId };
+
+  it("asks the database nothing while no storage is connected", async () => {
+    const { calls, run } = holding(() => ({}));
+
+    await expect(run()).resolves.toEqual({ result: {}, hasNext: false });
+    expect(calls).toEqual([]);
+  });
+
+  it("records only what storage has confirmed, and goes on after a failure", async () => {
+    const [lost, kept] = [item("apply"), item("apply")];
+    const double = storageDouble(lost.file_id, kept.file_id);
+    const { isHeld } = double.storage;
+
+    const { calls, renew, run } = holding(
+      (name) =>
+        name === "plan_import_storage_holds"
+          ? planned([lost, kept], false)
+          : recorded,
+      {
+        ...double.storage,
+        isHeld: async (file, holdId) =>
+          file.fileId !== lost.file_id && (await isHeld(file, holdId)),
+      },
+    );
+
+    await expect(run()).resolves.toEqual({ result: {}, hasNext: true });
+    expect(
+      calls
+        .filter(({ name }) => name === "record_import_storage_hold")
+        .map(({ args }) => [args.p_storage_hold_id, args.p_step]),
+    ).toEqual([[kept.id, "applied"]]);
+    expect(renew).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes a hold off again when the database says that it was released meanwhile", async () => {
+    const work = item("apply");
+    const double = storageDouble(work.file_id);
+
+    const { calls, run } = holding((name, args) => {
+      if (name === "plan_import_storage_holds") {
+        return planned([work]);
+      }
+
+      return args.p_step === "applied"
+        ? { outcome: "released", tenant_id: tenantId }
+        : recorded;
+    }, double.storage);
+
+    await run();
+
+    expect(double.held(work.file_id)).toBe(false);
+    expect(calls.map(({ args }) => args.p_step)).toEqual([
+      undefined,
+      "applied",
+      "removed",
+    ]);
+  });
+
+  it("goes on with the next file when a step can't be recorded, and says so with a code", async () => {
+    const [bad, good] = [item("apply"), item("remove")];
+
+    const { calls, telemetry, run } = holding((name, args) => {
+      if (name === "plan_import_storage_holds") {
+        return planned([bad, good]);
+      }
+
+      return args.p_storage_hold_id === bad.id ? failing() : recorded;
+    }, storageDouble(bad.file_id, good.file_id).storage);
+
+    await expect(run()).resolves.toMatchObject({ hasNext: false });
+    expect(calls).toHaveLength(3);
+    expect(telemetry.ports.captureError).toHaveBeenCalledOnce();
+    expect(telemetry.written()).not.toContain(CELL_VALUE);
+  });
+
+  it("refuses a plan that names another ministry, before storage is asked", async () => {
+    const work = item("apply");
+    const { storage } = storageDouble(work.file_id);
+
+    const { run } = holding(
+      () => ({ ...planned([work]), tenant_id: randomUUID() }),
+      storage,
+    );
+
+    await expect(run()).rejects.toThrow("unexpected_failure");
+    expect(storage.applyHold).not.toHaveBeenCalled();
+  });
+
+  it("stops once its lease is lost", async () => {
+    const work = [item("apply"), item("apply")];
+    const { storage } = storageDouble();
+
+    const { renew, run } = holding(
+      (name) =>
+        name === "plan_import_storage_holds" ? planned(work) : recorded,
+      storage,
+    );
+
+    renew.mockRejectedValue(new Error("lease_lost"));
+    await expect(run()).rejects.toThrow("lease_lost");
+    expect(storage.applyHold).toHaveBeenCalledOnce();
   });
 });

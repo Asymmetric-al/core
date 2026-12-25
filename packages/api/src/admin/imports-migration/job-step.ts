@@ -1,6 +1,7 @@
 import { NonRetriableError } from "inngest";
 
-import { createTelemetry } from "./telemetry";
+import type { ChunkWork } from "../../workflows/chunk-job";
+import { createTelemetry, identifier } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
 export async function runImportsStep<T>(
@@ -20,4 +21,28 @@ export async function runImportsStep<T>(
       ? new NonRetriableError(code)
       : new Error(code);
   }
+}
+
+export const chunkFacts = (work: ChunkWork) =>
+  ({
+    tenantId: identifier(work.tenantId),
+    requestId: identifier(work.dispatchRequestId),
+    chunk: work.chunk,
+  }) satisfies SafeFacts;
+
+export async function usable<Answer>(
+  work: ChunkWork,
+  answer: Answer | "lease_lost" | "refused",
+): Promise<Answer> {
+  if (answer === "lease_lost") {
+    await work.renew();
+
+    throw new Error("unexpected_failure");
+  }
+
+  if (answer === "refused") {
+    throw new NonRetriableError("job_request_refused");
+  }
+
+  return answer;
 }

@@ -1,41 +1,21 @@
-import { NonRetriableError } from "inngest";
-
 import type { ChunkJob, ChunkWork } from "../../workflows/chunk-job";
-import { runImportsStep } from "./job-step";
+import { chunkFacts, runImportsStep, usable } from "./job-step";
+import { settleStorageHolds } from "./legal-hold-storage";
+import { LIVE_RETENTION_PORTS } from "./retention-ports";
+import type { RetentionPorts } from "./retention-ports";
 import { openSweepRecords } from "./retention-sweep-records";
 import type { SweepArtifact } from "./retention-sweep-records";
-import { createTelemetry, identifier } from "./telemetry";
-import type { SafeFacts, TelemetryPorts } from "./telemetry";
+import { createTelemetry } from "./telemetry";
+import type { TelemetryPorts } from "./telemetry";
 
 const ARTIFACTS_PER_PAGE = 50;
 const ROWS_PER_PIECE = 1000;
 const LEASE_SECONDS = 300;
 
-const factsOf = (work: ChunkWork) =>
-  ({
-    tenantId: identifier(work.tenantId),
-    requestId: identifier(work.dispatchRequestId),
-    chunk: work.chunk,
-  }) satisfies SafeFacts;
-
-async function usable<Answer>(
-  work: ChunkWork,
-  answer: Answer | "lease_lost" | "refused",
-): Promise<Answer> {
-  if (answer === "lease_lost") {
-    await work.renew();
-
-    throw new Error("unexpected_failure");
-  }
-
-  if (answer === "refused") {
-    throw new NonRetriableError("job_request_refused");
-  }
-
-  return answer;
-}
-
-export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
+export function createRetentionSweepJob(
+  telemetry?: TelemetryPorts,
+  { storage }: Pick<RetentionPorts, "storage"> = LIVE_RETENTION_PORTS,
+): ChunkJob {
   const reports = createTelemetry(telemetry);
 
   const deleteArtifact = async (work: ChunkWork, artifact: SweepArtifact) => {
@@ -43,7 +23,7 @@ export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
 
     const nextPiece = async () =>
       await runImportsStep(
-        factsOf(work),
+        chunkFacts(work),
         async () => await records.deletePiece(artifact, ROWS_PER_PIECE),
         telemetry,
       ).catch(() => "failed" as const);
@@ -74,7 +54,7 @@ export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
       }),
 
     processChunk: async (work) => {
-      const facts = factsOf(work);
+      const facts = chunkFacts(work);
       const records = openSweepRecords(work.client, work);
 
       const page = await usable(
@@ -97,7 +77,10 @@ export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
         heldCount: page.kept,
       });
 
-      if (page.last_page) {
+      const files = await settleStorageHolds(work, storage, telemetry);
+      const isLast = page.last_page && files.lastPage;
+
+      if (isLast) {
         await usable(
           work,
           await runImportsStep(facts, records.finish, telemetry),
@@ -106,7 +89,7 @@ export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
 
       return {
         result: { seen: page.seen, due: page.due, kept: page.kept },
-        hasNext: !page.last_page,
+        hasNext: !isLast,
       };
     },
   };

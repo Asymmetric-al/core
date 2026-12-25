@@ -6,6 +6,9 @@ export interface StoredFile {
 export interface RetentionStorage {
   readonly delete: (file: StoredFile) => Promise<void>;
   readonly isGone: (file: StoredFile) => Promise<boolean>;
+  readonly applyHold: (file: StoredFile, holdId: string) => Promise<void>;
+  readonly removeHold: (file: StoredFile, holdId: string) => Promise<void>;
+  readonly isHeld: (file: StoredFile, holdId: string) => Promise<boolean>;
 }
 
 export interface HostingRecord {
@@ -35,6 +38,24 @@ export async function deleteStoredFile(
     await storage.delete(file);
 
     return (await storage.isGone(file)) ? "gone" : "not_confirmed";
+  } catch {
+    return "not_confirmed";
+  }
+}
+
+export async function settleStoredHold(
+  storage: RetentionStorage,
+  file: StoredFile,
+  { holdId, wanted }: { readonly holdId: string; readonly wanted: boolean },
+): Promise<"confirmed" | "not_confirmed"> {
+  try {
+    await (wanted
+      ? storage.applyHold(file, holdId)
+      : storage.removeHold(file, holdId));
+
+    return (await storage.isHeld(file, holdId)) === wanted
+      ? "confirmed"
+      : "not_confirmed";
   } catch {
     return "not_confirmed";
   }

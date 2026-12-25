@@ -279,6 +279,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await expect(answersOf(db, id)).resolves.toEqual([
         "would_delete",
         "to_delete",
+        "partly_deleted",
         "paused",
       ]);
 
@@ -291,6 +292,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await expect(answersOf(db, id)).resolves.toEqual([
         "would_delete",
         "to_delete",
+        "partly_deleted",
         "paused",
         "to_delete",
         "deleted",

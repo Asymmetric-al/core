@@ -1,0 +1,31 @@
+import type { ChunkJob } from "../../workflows/chunk-job";
+import { settleStorageHolds } from "./legal-hold-storage";
+import { LIVE_RETENTION_PORTS } from "./retention-ports";
+import type { RetentionPorts } from "./retention-ports";
+import type { TelemetryPorts } from "./telemetry";
+
+const FILES_PER_PAGE = 50;
+const LEASE_SECONDS = 300;
+
+export function createLegalHoldJob(
+  telemetry?: TelemetryPorts,
+  { storage }: Pick<RetentionPorts, "storage"> = LIVE_RETENTION_PORTS,
+): ChunkJob {
+  return {
+    subjectType: "import_legal_hold",
+
+    boundaryCheck: async () => await Promise.resolve({ proceed: true }),
+
+    limits: async () =>
+      await Promise.resolve({
+        chunkSize: FILES_PER_PAGE,
+        leaseSeconds: LEASE_SECONDS,
+      }),
+
+    processChunk: async (work) => {
+      const { lastPage } = await settleStorageHolds(work, storage, telemetry);
+
+      return { result: {}, hasNext: !lastPage };
+    },
+  };
+}

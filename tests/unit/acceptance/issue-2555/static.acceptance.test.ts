@@ -12,6 +12,7 @@ import { expectRealstackStep } from "../shared/realstack-step";
 import { WITHOUT_A_SOURCE } from "./artifact-tables";
 
 const NAME = "20270357380000_al2555_retention_sweep.sql";
+const HOLDS = "20270357381000_al2555_legal_hold.sql";
 const OPERATIONS = `${DOMAIN}retention-operations.ts`;
 const SCRIPT = "scripts/platform/imports-switches.ts";
 const FOLDER = "tests/unit/acceptance/issue-2555";
@@ -20,9 +21,10 @@ const sources = repositorySources();
 const sql = read(`supabase/migrations/${NAME}`);
 const rollback = read(`supabase/migrations/rollback_${NAME}`);
 
-const topLevel = sql
-  .replaceAll(/\$\$.*?\$\$/gs, "")
-  .replaceAll(/^\s*--.*$/gm, "");
+const holds = read(`supabase/migrations/${HOLDS}`);
+
+const statementsOf = (text: string) =>
+  text.replaceAll(/\$\$.*?\$\$/gs, "").replaceAll(/^\s*--.*$/gm, "");
 
 const DELETION_OUTSIDE_THE_GUARD = new Map([
   [
@@ -47,6 +49,8 @@ const deletesPastTheGuard = (files: ReadonlyMap<string, string>) =>
         file.slice(DOMAIN.length).replace(/\.ts$/, ""),
       ) && /\.(?:delete|remove)\(\s*\)|\.storage\b/.test(files.get(file) ?? ""),
   );
+
+const topLevel = statementsOf(sql);
 
 describe("#2555 one Retention sweep", () => {
   it("has one job, asked for by the one recovery scan", () => {
@@ -162,11 +166,60 @@ describe("#2555 migration and CI", () => {
     }
   });
 
+  it("names the rollback of the Legal hold, which drops what it creates and restores what it replaces", () => {
+    const back = read(`supabase/migrations/rollback_${HOLDS}`);
+    const statements = statementsOf(holds);
+    const tables = [...statements.matchAll(/CREATE TABLE (public\.\w+)/g)];
+    const created = [...statements.matchAll(/CREATE FUNCTION ([\w.]+)/g)];
+
+    const replaced = [
+      ...statements.matchAll(/CREATE OR REPLACE (?:FUNCTION|VIEW) ([\w.]+)/g),
+    ];
+
+    expect(holds).toContain(`rollback_${HOLDS}`);
+    expect(tables).toHaveLength(3);
+    expect(created).toHaveLength(20);
+    expect(replaced.map(([, name]) => name).sort()).toEqual([
+      "tenant_guard.claim_import_purge",
+      "tenant_guard.delete_import_sweep_artifact",
+      "tenant_guard.import_purge_due",
+      "tenant_guard.purge_import_chunk",
+      "tenant_guard.report_import_sweep_page",
+      "tenant_guard.sweep_answers",
+    ]);
+
+    for (const [, table = ""] of tables) {
+      expect(back).toContain(`DROP TABLE ${table};`);
+    }
+
+    for (const [, name = ""] of created) {
+      expect(back).toContain(`DROP FUNCTION ${name}(`);
+    }
+
+    for (const [, name = ""] of replaced) {
+      expect(statementsOf(back)).toMatch(
+        new RegExp(`CREATE OR REPLACE (?:FUNCTION|VIEW) ${name}\\b`),
+      );
+    }
+  });
+
+  it("decides nothing by the review date of a hold, and changes no hold", () => {
+    expect(holds.match(/\w*\.?\w*review_on\s*[<>=]+/g)).toEqual([
+      "p_review_on <=",
+    ]);
+    expect(holds).not.toMatch(
+      /\b(?:UPDATE|DELETE FROM) public\.imports_migration_(?:legal|storage)_hold/,
+    );
+    expect(statementsOf(holds).match(/INSERT INTO [\w.]+/g)).toEqual([
+      "INSERT INTO public.field_policies",
+    ]);
+  });
+
   it("runs the real-database suites in the integration job", () => {
     expect.hasAssertions();
     expectRealstackStep(
       "Verify tenant isolation (real stack)",
-      ["sweep", "dates", "guard", "races"].map(
+      ["sweep", "dates", "guard", "races", "legal-hold"].map(
         (name) => `${FOLDER}/${name}.realstack.acceptance.test.ts`,
       ),
     );

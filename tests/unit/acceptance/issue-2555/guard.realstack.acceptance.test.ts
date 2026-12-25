@@ -32,6 +32,8 @@ import {
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const NAME = "20270357380000_al2555_retention_sweep.sql";
+const HOLDS = "20270357381000_al2555_legal_hold.sql";
+const HOLD_TABLES = ["legal_holds", "legal_hold_releases", "storage_holds"];
 
 const TABLES = [
   "sweep_settings",
@@ -465,8 +467,10 @@ describe.skipIf(!ADMIN_URL)("#2555 taking the sweep back", () => {
   beforeEach(async () => {
     await own.query("begin");
 
-    for (const table of TABLES) {
-      await own.query(`create table ${T(table)} (recorded integer)`);
+    for (const table of [...TABLES, ...HOLD_TABLES]) {
+      await own.query(
+        `create table ${T(table)} (recorded integer, answer text)`,
+      );
     }
   });
 
@@ -480,9 +484,9 @@ describe.skipIf(!ADMIN_URL)("#2555 taking the sweep back", () => {
     await admin.end();
   });
 
-  const body = () => {
+  const body = (name: string) => {
     const rollback = readFileSync(
-      `supabase/migrations/rollback_${NAME}`,
+      `supabase/migrations/rollback_${name}`,
       "utf-8",
     );
 
@@ -492,9 +496,9 @@ describe.skipIf(!ADMIN_URL)("#2555 taking the sweep back", () => {
     );
   };
 
-  const refusal = async () => {
+  const refusal = async (name = NAME) => {
     try {
-      await own.query(body());
+      await own.query(body(name));
 
       return null;
     } catch (error) {
@@ -504,7 +508,26 @@ describe.skipIf(!ADMIN_URL)("#2555 taking the sweep back", () => {
 
   it("may happen while nothing is recorded", async () => {
     await expect(refusal()).resolves.toBeNull();
+    await expect(refusal(HOLDS)).resolves.toBeNull();
   });
+
+  it.each(["legal_holds", "storage_holds"])(
+    "is refused for the Legal hold once %s holds a row",
+    async (table) => {
+      await own.query(`insert into ${T(table)} values (1)`);
+      await expect(refusal(HOLDS)).resolves.toContain("repair forward");
+    },
+  );
+
+  it.each(["held", "partly_deleted"])(
+    "is refused for the Legal hold once a finding says %s",
+    async (answer) => {
+      await own.query(`insert into ${T("sweep_findings")} values (1, $1)`, [
+        answer,
+      ]);
+      await expect(refusal(HOLDS)).resolves.toContain("repair forward");
+    },
+  );
 
   it.each(TABLES)("is refused once %s holds a row", async (table) => {
     await own.query(`insert into ${T(table)} values (1)`);

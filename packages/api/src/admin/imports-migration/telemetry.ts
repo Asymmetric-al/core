@@ -157,7 +157,13 @@ const jobSchema = z.strictObject({
   ]),
   tenantId: identifierSchema,
   subject: z.strictObject({
-    type: z.enum(["import", "import_plan", "import_reversal", "switch"]),
+    type: z.enum([
+      "import",
+      "import_legal_hold",
+      "import_plan",
+      "import_reversal",
+      "switch",
+    ]),
     id: identifierSchema,
   }),
   dispatchRequestId: identifierSchema.optional(),

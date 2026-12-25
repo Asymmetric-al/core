@@ -1,52 +1,25 @@
 import { randomUUID } from "node:crypto";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   deleteStoredFile,
   LIVE_RETENTION_PORTS,
+  settleStoredHold,
 } from "../../../../packages/api/src/admin/imports-migration/retention-ports";
 import type {
   HostingRecord,
-  RetentionStorage,
   StoredFile,
 } from "../../../../packages/api/src/admin/imports-migration/retention-ports";
+import { storageDouble } from "./storage-double";
 
 const file: StoredFile = { tenantId: randomUUID(), fileId: randomUUID() };
 
-function storageDouble() {
-  const stored = new Set([file.fileId]);
-  const answers = { deletes: true, refuses: false, unreachable: false };
-
-  const storage = {
-    delete: vi.fn(async ({ fileId }: StoredFile) => {
-      await Promise.resolve();
-
-      if (answers.refuses) {
-        throw new Error("storage_refused");
-      }
-
-      if (answers.deletes) {
-        stored.delete(fileId);
-      }
-    }),
-    isGone: vi.fn(async ({ fileId }: StoredFile) => {
-      await Promise.resolve();
-
-      if (answers.unreachable) {
-        throw new Error("storage_unreachable");
-      }
-
-      return !stored.has(fileId);
-    }),
-  } satisfies RetentionStorage;
-
-  return { storage, stored, answers };
-}
+const double = () => storageDouble(file.fileId);
 
 describe("#2555 a stored file", () => {
   it("counts as gone only after storage says that it is", async () => {
-    const { storage, stored } = storageDouble();
+    const { storage, stored } = double();
 
     await expect(deleteStoredFile(storage, file)).resolves.toBe("gone");
     expect(stored.size).toBe(0);
@@ -58,7 +31,7 @@ describe("#2555 a stored file", () => {
     ["storage refuses the deletion", { refuses: true }],
     ["storage can't be asked afterwards", { unreachable: true }],
   ])("is not confirmed when %s, and is tried again", async (_name, answer) => {
-    const { storage, answers } = storageDouble();
+    const { storage, answers } = double();
     const working = { ...answers };
     Object.assign(answers, answer);
 
@@ -78,6 +51,70 @@ describe("#2555 a stored file", () => {
     await expect(
       deleteStoredFile(LIVE_RETENTION_PORTS.storage, file),
     ).resolves.toBe("not_confirmed");
+  });
+});
+
+describe("#2555 the hold on a stored file", () => {
+  const holdId = randomUUID();
+  const apply = { holdId, wanted: true };
+  const remove = { holdId, wanted: false };
+
+  it("counts only after storage says that it is there", async () => {
+    const { storage, holdsOf } = double();
+
+    await expect(settleStoredHold(storage, file, apply)).resolves.toBe(
+      "confirmed",
+    );
+    expect(holdsOf(file.fileId)).toEqual([holdId]);
+    await expect(settleStoredHold(storage, file, remove)).resolves.toBe(
+      "confirmed",
+    );
+    expect(holdsOf(file.fileId)).toEqual([]);
+  });
+
+  it.each([
+    ["storage does not keep it", { appliesHolds: false }],
+    ["storage refuses it", { refuses: true }],
+    ["storage can't be asked afterwards", { unreachable: true }],
+  ])("is not confirmed when %s", async (_name, answer) => {
+    const { storage, answers } = double();
+    Object.assign(answers, answer);
+
+    await expect(settleStoredHold(storage, file, apply)).resolves.toBe(
+      "not_confirmed",
+    );
+  });
+
+  it("stays until storage says that it is gone", async () => {
+    const { storage, answers } = double();
+    await settleStoredHold(storage, file, apply);
+    answers.removesHolds = false;
+
+    await expect(settleStoredHold(storage, file, remove)).resolves.toBe(
+      "not_confirmed",
+    );
+  });
+
+  it("stops every deletion on the side of storage while one reference is left", async () => {
+    const { storage, stored, ownDeletions } = double();
+    const second = randomUUID();
+    await settleStoredHold(storage, file, apply);
+    await settleStoredHold(storage, file, { holdId: second, wanted: true });
+    await settleStoredHold(storage, file, remove);
+
+    for (const [name, deletion] of Object.entries(ownDeletions)) {
+      expect(() => {
+        deletion(file.fileId);
+      }, name).toThrow("storage_file_is_held");
+    }
+
+    await expect(deleteStoredFile(storage, file)).resolves.toBe(
+      "not_confirmed",
+    );
+    expect(stored.size).toBe(1);
+
+    await settleStoredHold(storage, file, { holdId: second, wanted: false });
+    await expect(deleteStoredFile(storage, file)).resolves.toBe("gone");
   });
 });
 

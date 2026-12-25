@@ -291,6 +291,10 @@ function skipsTheCarrier(
 
 const ACTS_FOR_NOBODY = new Map([
   [
+    `${DOMAIN}legal-hold-job.ts`,
+    "The job puts a Legal hold on stored files or takes it off. It must also end when the person who placed the hold has left, and the database decides each file under its own lock (#2555).",
+  ],
+  [
     `${DOMAIN}retention-sweep-job.ts`,
     "The daily Retention sweep has no requester: the database asks for it and decides every deletion under its own lock (#2555).",
   ],
@@ -396,6 +400,7 @@ describe("#2553 job steps", () => {
 
   it("are excused only while they exist and act for nobody", () => {
     expect([...ACTS_FOR_NOBODY.keys()]).toEqual([
+      `${DOMAIN}legal-hold-job.ts`,
       `${DOMAIN}retention-sweep-job.ts`,
     ]);
 

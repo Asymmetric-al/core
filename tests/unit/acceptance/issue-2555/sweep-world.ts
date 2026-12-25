@@ -7,7 +7,9 @@ import {
   readImportsSweep,
 } from "../../../../packages/api/src/admin/imports-migration/retention-operations";
 import type { SweepChange } from "../../../../packages/api/src/admin/imports-migration/retention-operations";
+import type { RetentionStorage } from "../../../../packages/api/src/admin/imports-migration/retention-ports";
 import { createRetentionSweepJob } from "../../../../packages/api/src/admin/imports-migration/retention-sweep-job";
+import type { ChunkJob } from "../../../../packages/api/src/workflows/chunk-job";
 import { requestImportSweeps } from "../../../../packages/api/src/workflows/sweep-requests";
 import { recordedTelemetry } from "../issue-2545/harness";
 import { LEDGER, TABLE } from "../issue-2547/database-world";
@@ -96,7 +98,7 @@ export const logOf = async (db: Client, artifactId: string) => {
   return rows;
 };
 
-const editing = async (
+export const editing = async (
   db: Client,
   tables: readonly string[],
   edit: () => Promise<void>,
@@ -164,11 +166,15 @@ export const requestSweeps = async (
   return z.object({ found: z.json() }).parse(rows[0]).found;
 };
 
-export function sweeping(db: Client, world: RealWorld) {
+export function sweeping(
+  db: Client,
+  world: RealWorld,
+  storage?: RetentionStorage,
+) {
   const calls: string[] = [];
   const telemetry = recordedTelemetry();
   const box = outbox();
-  const job = createRetentionSweepJob(telemetry.ports);
+  const job = createRetentionSweepJob(telemetry.ports, { storage });
   const operator = signedIn(world.backend, "operator");
   const listeners: ((name: string) => Promise<void>)[] = [];
 
@@ -215,8 +221,8 @@ export function sweeping(db: Client, world: RealWorld) {
     return { requested, failed };
   };
 
-  const run = async (event: SentEvent, attempt = 0) =>
-    await deliver(work, job, box, event, attempt);
+  const run = async (event: SentEvent, attempt = 0, asked: ChunkJob = job) =>
+    await deliver(work, asked, box, event, attempt);
 
   const eventsOf = (tenantId: string) =>
     box.events

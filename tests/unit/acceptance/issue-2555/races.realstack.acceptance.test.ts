@@ -18,11 +18,14 @@ import { claimArgs, dataOf } from "../issue-2547/harness";
 import { stage, toReview, turnOn } from "../issue-2557/harness";
 import { peopleFile } from "../issue-2557/job-scenarios";
 import {
+  addBatch,
+  callAs,
   committedRows,
   realWorld,
   removeWorld,
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
+import { dayFromNow } from "./hold-world";
 import {
   age,
   countOf,
@@ -260,6 +263,104 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
       ).resolves.toMatchObject({ data: { outcome: "kept" } });
       await expect(logOf(db, id)).resolves.toEqual([]);
     });
+  });
+
+  const placeAs = async (
+    session: pg.Client,
+    world: RealWorld,
+    importId: string | null = null,
+  ) =>
+    await callAs(session, world.staffOf(world.A), "place_import_legal_hold", {
+      p_tenant_id: world.A,
+      p_operation_id: randomUUID(),
+      p_scope: importId === null ? "ministry" : "import",
+      p_import_id: importId,
+      p_reason: "litigation",
+      p_review_on: dayFromNow(30),
+    });
+
+  it("answers a Legal hold only when a deletion under way has ended, and says what is gone", async () => {
+    await withReports(async () => {
+      const world = await setup();
+      const { id } = await finishedImport(world);
+      await age(db, id, 31);
+      await setting(world, "run_staging", "deleting");
+      const { deletion } = await sweepOf(world);
+
+      await other.query("begin");
+      await other.query("set local role service_role");
+      await other.query(
+        "select public.delete_import_sweep_artifact($1, $2, $3, $4, 1)",
+        Object.values(deletion(id)).slice(0, 4),
+      );
+
+      const placing = placeAs(db, world, id);
+      await expect(waits(placing)).resolves.toBe("waits");
+      await other.query("commit");
+      await expect(placing).resolves.toMatchObject({
+        data: { outcome: "recorded", hold: { partly_deleted: 1 } },
+      });
+      await expect(
+        asService(db, "delete_import_sweep_artifact", deletion(id)),
+      ).resolves.toMatchObject({ data: { outcome: "kept" } });
+      await expect(logOf(db, id)).resolves.toEqual([]);
+    });
+  });
+
+  it("keeps an import while a Legal hold is being placed", async () => {
+    await withReports(async () => {
+      const world = await setup();
+      const { id } = await finishedImport(world);
+      await age(db, id, 31);
+      await setting(world, "run_staging", "deleting");
+      const { deletion } = await sweepOf(world);
+
+      await other.query("begin");
+      await expect(placeAs(other, world)).resolves.toMatchObject({
+        data: { outcome: "recorded" },
+      });
+
+      const deleting = asService(
+        db,
+        "delete_import_sweep_artifact",
+        deletion(id),
+      );
+
+      await expect(waits(deleting)).resolves.toBe("waits");
+      await other.query("commit");
+      await expect(deleting).resolves.toMatchObject({
+        data: { outcome: "kept" },
+      });
+      await expect(
+        countOf(db, T("staged_rows"), "import_id = $1", [id]),
+      ).resolves.toBe(3);
+      await expect(logOf(db, id)).resolves.toEqual([]);
+    });
+  });
+
+  it("lets the first importer claim no purge while a Legal hold is being placed", async () => {
+    const world = await setup();
+
+    const id = await addBatch(db, world.staffOf(world.A), {
+      state: "committed",
+      phase: null,
+    });
+
+    await db.query(
+      "update private.import_batches set purge_at = now() - interval '1 day' where id = $1",
+      [id],
+    );
+    await other.query("begin");
+    await placeAs(other, world);
+
+    const claiming = db.query(
+      "select tenant_guard.claim_import_purge($1, $2) as claim",
+      [world.A, id],
+    );
+
+    await expect(waits(claiming)).resolves.toBe("waits");
+    await other.query("commit");
+    await expect(claiming).resolves.toMatchObject({ rows: [{ claim: null }] });
   });
 
   it("gives two workers one sweep, and two scans one request", async () => {

@@ -29,6 +29,9 @@ export const RECORDS = [
 ].map((name) => `public.imports_migration_${name}`);
 
 const SWEEP_RECORDS = [
+  "public.imports_migration_storage_holds",
+  "public.imports_migration_legal_hold_releases",
+  "public.imports_migration_legal_holds",
   "public.imports_migration_sweep_findings",
   "public.imports_migration_sweep_runs",
   "public.imports_migration_deletion_log",
