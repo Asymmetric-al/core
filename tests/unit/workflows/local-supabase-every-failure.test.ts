@@ -242,7 +242,7 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
   });
 });
 
-test("reserves every high port of the stack before any other step downloads (AL-3537)", () => {
+test("reserves every high port of the stack, and closes a connection that already holds one, before any other step downloads (AL-3537, AL-3618)", () => {
   const firstPortLinuxHandsOut = 32_768;
 
   const configuredPorts = Array.from(
@@ -260,12 +260,16 @@ test("reserves every high port of the stack before any other step downloads (AL-
 
   const reservation = named("Reserve the stack's ports");
 
+  const [reserved, closed] = String(reservation.run).trim().split("\n");
+
   const range =
     /^sudo sysctl -w net\.ipv4\.ip_local_reserved_ports=(\d+)-(\d+)$/.exec(
-      String(reservation.run).trim(),
+      String(reserved),
     );
 
   const [first, last] = [Number(range?.[1]), Number(range?.[2])];
+
+  expect(closed).toBe(`sudo ss -tK 'sport >= :${first} and sport <= :${last}'`);
 
   expect(stackPorts.filter((port) => !(port >= first && port <= last))).toEqual(
     [],
