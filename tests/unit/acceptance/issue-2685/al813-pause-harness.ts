@@ -5,12 +5,16 @@ import type { Client } from "pg";
 
 import {
   DonorCommitment,
+  MissionarySupportLine,
   RecurringPausePreview,
+  StaffCommitment,
 } from "../../../../packages/api/src/donate/recurring-contract";
 import type {
   RecurringCollectionPause,
   RecurringProviderAnswer,
 } from "../../../../packages/api/src/donate/recurring-contract";
+import { staffCommitmentsArgs } from "../../../../packages/api/src/admin/recurring/service";
+import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
 import {
   readInteger,
   readRow,
@@ -24,6 +28,7 @@ import {
   outcomeOf,
   requiredFixture,
   role,
+  staff,
   storeEvent,
 } from "../issue-2681/wp8a-rest1-harness";
 import {
@@ -405,4 +410,50 @@ export async function subscriptionEvent(
   return await (
     await prepareSubscriptionEvent(db, gift, pauseCollection, options)
   )(db);
+}
+
+export async function staffView(db: Client, gift: Gift) {
+  const who = await staff(db, gift.side, "finance");
+  const args = staffCommitmentsArgs(who.tenant, {});
+
+  const answer = await asCaller(
+    db,
+    who,
+    "SELECT public.staff_recurring_commitments($1,$2,$3,$4) AS r",
+    [args.p_tenant, args.p_donor, args.p_status, args.p_limit],
+  );
+
+  return requiredFixture(StaffCommitment.array().parse(answer.rows[0]?.r)[0]);
+}
+
+export async function missionaryView(db: Client, gift: Gift) {
+  const args = supportArgs(gift.side.tenant, null);
+
+  const answer = await asCaller(
+    db,
+    gift.missionary,
+    "SELECT public.missionary_recurring_support($1,$2,$3) AS r",
+    [args.p_tenant, args.p_donor_ids, args.p_limit],
+  );
+
+  return requiredFixture(
+    MissionarySupportLine.array().parse(answer.rows[0]?.r)[0],
+  );
+}
+
+export async function behindAGift(db: Client, gift: Gift) {
+  const [row] = await rowsOf(
+    db,
+    "SELECT donation_id FROM public.recurring_invoices WHERE group_id=$1 AND donation_id IS NOT NULL LIMIT 1",
+    [gift.group],
+  );
+
+  const answer = await asCaller(
+    db,
+    await staff(db, gift.side, "finance"),
+    "SELECT public.staff_gift_commitment($1) AS r",
+    [readRow(row).donation_id],
+  );
+
+  return readRow(outcomeOf(answer).commitment);
 }

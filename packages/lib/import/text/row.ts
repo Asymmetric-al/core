@@ -1,5 +1,6 @@
 import { isBlank } from "./records";
 import type {
+  ImportPlanCell,
   ImportPlanEffect,
   ImportPlanProblem,
   ImportPlanRow,
@@ -20,6 +21,10 @@ const PHONE_BREAK = /[^\p{Nd}\s().+\-\u2010-\u2015]+|[\r\n]+|(?=\+)/u;
 const PHONE_DIGITS = { shortest: 7, longest: 19 };
 
 const SCIENTIFIC_NOTATION = /^[+-]?\d+(?:[.,]\d+)?e[+-]?\d+$/iu;
+
+const TOTALS_LABEL = /^(?:grand\s+|sub[\s-]?)?totals?\s*:?$/iu;
+
+const AMOUNT = /^[-+(]?\s*\p{Sc}?\s*[-+]?\d[\d.,'\s]*\p{Sc}?\s*\)?$/u;
 
 const DECIMAL_WHOLE_NUMBER = /^[+-]?\d+(?:\.0+|,0{1,2})$/u;
 
@@ -90,6 +95,32 @@ function missing(
         ]
       : [];
   });
+}
+
+const filledCells = (
+  { cells }: ImportTextRow,
+  mapped: ReadonlyMap<number, MappedColumn>,
+): ImportPlanCell[] =>
+  cells.flatMap((value, index) =>
+    isBlank(value)
+      ? []
+      : [
+          {
+            field: mapped.get(index + 1)?.field.key ?? null,
+            column: index + 1,
+            value,
+          },
+        ],
+  );
+
+function totals([first, ...rest]: readonly ImportPlanCell[]):
+  | ImportPlanProblem
+  | undefined {
+  return first !== undefined &&
+    TOTALS_LABEL.test(first.value.trim()) &&
+    rest.every(({ value }) => AMOUNT.test(value.trim()))
+    ? { code: "totals_row", ...first }
+    : undefined;
 }
 
 export function planRow(
@@ -164,4 +195,28 @@ export function planRow(
     problems,
     warnings,
   };
+}
+
+export function planStagedRow(
+  row: ImportTextRow,
+  width: number,
+  mapped: ReadonlyMap<number, MappedColumn>,
+  required: readonly string[],
+): ImportPlanRow {
+  const planned = planRow(row, width, mapped, required);
+  const cells = filledCells(row, mapped);
+  const total = totals(cells);
+
+  if (total !== undefined) {
+    return {
+      ordinal: row.ordinal,
+      disposition: "needs_correction",
+      effects: [],
+      problems: [total],
+      warnings: [],
+      cells,
+    };
+  }
+
+  return planned.disposition === "proposed" ? planned : { ...planned, cells };
 }

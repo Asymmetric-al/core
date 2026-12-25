@@ -3,7 +3,14 @@ import { NextResponse } from "next/server";
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { BLOCKED } from "./answer";
-import { NO_STORE, failed, notFound, refuse, scopeOf } from "./responses";
+import {
+  NO_STORE,
+  failed,
+  notSaved,
+  notFound,
+  refuse,
+  scopeOf,
+} from "./responses";
 import { createAccountingOperationsService } from "./service";
 
 import type { AccountingDoorwayAnswer } from "./answer";
@@ -79,7 +86,11 @@ export const POST = withOperation(
       return refuse(409, result.reason, BLOCKED[result.reason]);
     }
 
-    if (result.outcome === "unavailable" || result.outcome === "unconfirmed") {
+    if (result.outcome === "unavailable") {
+      return notSaved("admin.accounting.start_setup", result.cause);
+    }
+
+    if (result.outcome === "unconfirmed") {
       return failed(
         "admin.accounting.start_setup",
         result.cause,

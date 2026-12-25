@@ -453,7 +453,7 @@ function AppHeader() {
   const { requestAction } = useShellNavigation();
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b bg-background">
+    <header className="sticky top-0 z-50 w-full border-b bg-background print:hidden">
       <div className="@container/mc-header flex h-12 items-center gap-2 px-4">
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mr-1 h-4" />
@@ -506,7 +506,11 @@ function ApplicationShell({ children }: { children: ReactNode }) {
   return (
     <SidebarProvider>
       <SkipLink targetId="mission-control-content" />
-      {fullscreen ? null : <AppSidebar />}
+      {fullscreen ? null : (
+        <div className="contents print:hidden">
+          <AppSidebar />
+        </div>
+      )}
       <div className="flex min-w-0 flex-1 flex-col">
         {fullscreen ? (
           <div inert aria-hidden="true" className="h-12 border-b" />

@@ -35,6 +35,7 @@ import {
   confirmNativePolicy,
   prepare,
   rowsOf,
+  setTaxTimeZone,
 } from "../issue-3702/native-books-harness";
 
 export const VERSIONS = "private.accounting_mapping_versions";
@@ -139,6 +140,7 @@ export async function preparedWorld(
   { confirmed = true }: { confirmed?: boolean } = {},
 ): Promise<World> {
   const world = await effectsKit(db).books({ confirmed: false });
+  await setTaxTimeZone(db, world.entity, "UTC");
 
   if (readRow((await prepare(db, world)).data).outcome !== "applied") {
     throw new Error("Expected the preparation to be kept");
@@ -387,6 +389,8 @@ export async function admitGift(db: Client, world: World, gift: string) {
                 CASE WHEN is_fee_cover THEN 'not_applicable' ELSE 'without_donor_restrictions' END AS donor_restriction,
                 CASE WHEN is_fee_cover THEN 'not_applicable' ELSE 'fully_deductible' END AS deductibility_policy,
                 CASE WHEN is_fee_cover THEN 'fee_cover' ELSE 'legal_entity' END AS deductibility_source,
+                CASE WHEN NOT is_fee_cover THEN 'unconditional' END AS support_condition,
+                CASE WHEN NOT is_fee_cover THEN 'own' END AS held_as,
                 CASE WHEN NOT is_fee_cover THEN 'no_words_saved' END AS terms_key,
                 CASE WHEN NOT is_fee_cover THEN 1 END AS terms_version
            FROM public.posted_gift_lines WHERE posted_gift_id = $1 ORDER BY line_number`,

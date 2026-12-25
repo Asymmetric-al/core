@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 
 import { focusSoon } from "./books-form";
 import { ChangeForm } from "./change-form";
+import { oneLine } from "./entries-words";
 import { Day, Moment, useMonthName } from "./moment";
 import { GiftList, RecordedLines } from "./release-lines";
 import {
@@ -299,7 +300,8 @@ function Recorded({ review }: { review: ReleaseReview }) {
   return (
     <>
       <p className="text-sm text-muted-foreground">
-        Each gift is recorded on its own gift date in {month}.
+        Each gift becomes one entry in your books, on its own gift date in{" "}
+        {month}.
       </p>
       <WentBack gifts={included} />
       <RecordedLines
@@ -339,7 +341,8 @@ export function ReleaseReviewSteps({
   const [seen, setSeen] = useState(review);
   const [step, setStep] = useState<0 | 1>(0);
   const [asking, setAsking] = useState(false);
-  const changed = sending.pending ? null : differences(seen, review);
+  const settling = sending.pending || sending.stored !== null;
+  const changed = settling ? null : differences(seen, review);
   const included = includedIn(review);
   const { reviewSha256 } = review;
   const atRecorded = step === 1 && included.length > 0;
@@ -385,22 +388,23 @@ export function ReleaseReviewSteps({
     return asking ? (
       <ChangeForm
         id={`${id}-release`}
-        title={`Release ${giftsInWords(included.length)} of ${month}, ${sumsOf(included)}?`}
+        title={`Release and post ${giftsInWords(included.length)} of ${month}, ${sumsOf(included)}?`}
         description={`${
           review.periodState === "soft_closed"
             ? `${month} is soft closed. You may still release gifts into it. `
             : ""
-        }You can’t undo a release. It fixes these gifts and accounts as you see them here. It doesn’t post them to your books or send anything.`}
+        }You can’t undo this. It posts these gifts to your books, one entry for each, with the accounts and funds you see here.`}
         reasonLabel="What did you check?"
         reasonDescription="Your team and your accountant will see this. Don’t name a donor or a missionary here."
-        submitLabel="Release"
-        sending={sending}
+        submitLabel="Release and post"
+        pendingLabel="Posting…"
+        sending={{ ...sending, stored: null }}
         problems={[]}
         changeOf={(reason) => ({
           legalEntityId: review.legalEntityId,
           postedGiftIds: included.map(({ postedGiftId }) => postedGiftId),
           reviewSha256,
-          reason,
+          reason: oneLine(reason),
         })}
         onCancel={() => goTo(1)}
       >
@@ -413,7 +417,7 @@ export function ReleaseReviewSteps({
           setAsking(true);
         }}
       >
-        Release these gifts
+        Release and post these gifts
       </Button>
     );
   };

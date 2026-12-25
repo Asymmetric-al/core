@@ -33,7 +33,7 @@ export function RuleList({
   rules,
   title,
 }: {
-  rules: Pick<PolicyRules, "choices">;
+  rules: Pick<PolicyRules, "choices" | "rulesVersion">;
   title: string;
 }) {
   const headingId = useId();

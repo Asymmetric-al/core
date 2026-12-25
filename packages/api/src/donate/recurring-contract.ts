@@ -184,9 +184,31 @@ const pause = z.object({
   resumes_on: z.iso.date().nullable(),
   first_date: z.iso.date().nullish(),
   reason: z.string().nullish(),
+  provider_paused: z.boolean().optional(),
 });
 
 export type RecurringPause = z.infer<typeof pause>;
+
+const PAUSE_STANDING = {
+  requested: null,
+  failed: null,
+  paused: "paused",
+  resume_blocked: "paused",
+  resume_requested: "paused",
+  uncertain: "unconfirmed",
+  resume_uncertain: "unconfirmed",
+  changed: "unconfirmed",
+} as const satisfies Record<RecurringPause["state"], string | null>;
+
+export function pauseStanding(shown: RecurringPause | null | undefined) {
+  if (!shown) {
+    return null;
+  }
+
+  return shown.state === "changed" && shown.provider_paused
+    ? "paused"
+    : PAUSE_STANDING[shown.state];
+}
 
 export const RecurringPausePreview = z.object({
   action: z.enum(["pause", "resume"]),

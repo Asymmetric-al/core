@@ -4,6 +4,7 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
+import { pauseStanding } from "@asym/api/donate/recurring-contract";
 import type { DonorCommitmentRow } from "@asym/api/donate/recurring-contract";
 import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { useDonorRecurring, useMonthlyChange } from "@asym/database/hooks";
@@ -49,6 +50,8 @@ const statusText = {
   cancelled: "Cancelled",
   not_started: "Not started",
 };
+
+const standingText = { paused: "Paused", unconfirmed: "Unconfirmed" };
 
 const amountStatus = {
   requested: "Amount change requested.",
@@ -867,14 +870,14 @@ function MonthlyGift({
     pauseUpdate = "Resume requested, being confirmed.";
   }
 
-  const onPause =
-    gift.status === "active" &&
-    (detail?.pause?.state === "paused" ||
-      detail?.pause?.state === "resume_blocked");
+  const standing =
+    gift.status === "active" && !parkedStop
+      ? pauseStanding(detail?.pause)
+      : null;
 
   const focusGift = () => focusGiftHeading(gift.group_id);
 
-  let badge = onPause && !parkedStop ? "Paused" : statusText[status];
+  let badge = standing ? standingText[standing] : statusText[status];
 
   if (stopFailed) {
     badge = "Stop failed";
