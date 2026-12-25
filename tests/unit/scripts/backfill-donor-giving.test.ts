@@ -596,9 +596,16 @@ describe("backfill statements", () => {
       ),
     ).toBe(true);
     expect(sql).toContain(`private.record_crm_donor_giving('${T2}'::uuid)`);
-    expect(sql.match(/\bprivate\.\w+\(/g)).toEqual([
-      "private.record_crm_donor_giving(",
-    ]);
+    expect(
+      sql,
+      "FR-141: a database rolled back past 20270276230000 has no private.record_crm_donor_giving, so the check falls back to the coverage check that stays",
+    ).toContain(`private.check_donor_giving_coverage('${T2}'::uuid)`);
+    expect(new Set(sql.match(/\bprivate\.\w+\(/g))).toEqual(
+      new Set([
+        "private.record_crm_donor_giving(",
+        "private.check_donor_giving_coverage(",
+      ]),
+    );
     expect(sql).toMatch(/WHEN query_canceled THEN/);
   });
 
@@ -690,6 +697,33 @@ describe("backfill loop on a fake database", () => {
     const result = await backfillWith(["--tenant-id", T1, "--verify-only"], db);
     expect(result.status).toBe(0);
     expect(db.calls.map((c) => c.kind)).toEqual(["check"]);
+  });
+
+  it.each([
+    ["giving_only true 6 6 0 0 0 0", 0, "coverage: complete"],
+    ["giving_only false 6 6 0 0 0 1", 1, "coverage: NOT complete"],
+  ])(
+    "FR-141: on a database without the CRM list's recorder the coverage check decides (%s), and a line says the CRM list's own rows were not checked",
+    async (answer, status, last) => {
+      const db = fakeDatabase({ checks: { [T1]: answer } });
+
+      const result = await backfillWith(
+        ["--tenant-id", T1, "--verify-only"],
+        db,
+      );
+
+      expect(result.status).toBe(status);
+      expect(result.lines.filter((l) => l.includes("not checked"))).toEqual([
+        `organization ${T1}: the CRM list's own rows were not checked: this database has no private.record_crm_donor_giving (20270276230000 is not applied).`,
+      ]);
+      expect(result.lines.at(-1)).toBe(last);
+    },
+  );
+
+  it("FR-141: says nothing about the CRM list when its rows were checked too", async () => {
+    const db = fakeDatabase();
+    const result = await backfillWith(["--tenant-id", T1, "--verify-only"], db);
+    expect(result.lines.join("\n")).not.toContain("not checked");
   });
 
   it.each(["40001", "55P03", "40P01"])(
@@ -1291,6 +1325,12 @@ describe("the runbook section", () => {
       "AL-2671: until the job records an organization, its CRM list keeps the slower path, and the runbook says so",
     ).toMatch(
       /`20270276230000_al2671_crm_kept_giving_list\.sql`[\s\S]*run\s+the\s+job\s+once\s+more[\s\S]*keeps\s+the\s+slower\s+path/,
+    );
+    expect(
+      section,
+      "FR-141: a full pass rewrites the CRM rows of people who have a giving row only, and the runbook says what repairs the others and what is checked after a Down",
+    ).toMatch(
+      /only\s+for\s+people\s+who\s+have\s+a\s+row\s+in\s+`private\.donor_giving`[\s\S]*`private\.refresh_crm_donor_giving`[\s\S]*After\s+a\s+Down\s+of\s+`20270276230000`[\s\S]*rows\s+were\s+not\s+checked/,
     );
     expect(section).toContain("coverage: complete");
     expect(section).toMatch(/exit(s)? (status )?`?0`?/);
