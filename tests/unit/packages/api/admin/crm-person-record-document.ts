@@ -327,7 +327,7 @@ function givingOf(gifts: Gift[], limit: number) {
     }),
     by_fund: groupCents(
       money.flatMap((line) =>
-        !line.gift.posted || line.fund !== null || line.missionary === null
+        line.fund !== null || line.missionary === null
           ? [{ ...line, id: line.fund }]
           : [],
       ),
@@ -335,9 +335,7 @@ function givingOf(gifts: Gift[], limit: number) {
     ),
     by_worker: groupCents(
       money.flatMap((line) =>
-        !line.gift.posted || line.missionary !== null
-          ? [{ ...line, id: line.missionary }]
-          : [],
+        line.missionary === null ? [] : [{ ...line, id: line.missionary }],
       ),
       "missionary_id",
     ),

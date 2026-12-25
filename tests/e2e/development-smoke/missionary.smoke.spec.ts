@@ -85,7 +85,7 @@ test.describe("development-missionary smoke", () => {
     const home = requireParsedHome(new URL(page.url()).pathname, page.url());
     expect(home.innerPathname).toBe("/");
     const prefix = home.prefix;
-    await expect(page).toHaveTitle(/dashboard/i);
+    await expect(page).toHaveTitle(/^Home \| Missionary Workspace$/);
     await assertNoVisibleLoginPrompt(page);
     // Rendered with its document scope, for the tenant its address names.
     await expect(page.locator("[data-tenant-scope]")).toHaveCount(1);

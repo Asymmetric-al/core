@@ -3,6 +3,7 @@ import {
   columnName,
   IMPORT_WORDS,
   fieldUse,
+  RULE_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import {
@@ -12,15 +13,18 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
+import { ColumnRules, isMissingRule } from "./column-rules";
+import { IdProblems } from "./id-report";
 import { checkRows, confirmColumns } from "./import-api";
-import { Choice, SubmitButton } from "./parts";
-import type { Prepared, PreparedStepProps } from "./step-props";
+import type { ColumnChoice } from "./import-api";
+import type { KeptColumns, Mapping } from "./kept-step";
+import { Choice, Notice, SubmitButton } from "./parts";
+import type { PreparedStepProps } from "./step-props";
 
 const LEFT_OUT = "leave-out";
 const USED = "use";
-
-type Mapping = NonNullable<Prepared["mapping"]>;
 
 function choiceOf(used: boolean | undefined) {
   if (used === undefined) {
@@ -30,35 +34,51 @@ function choiceOf(used: boolean | undefined) {
   return used ? USED : LEFT_OUT;
 }
 
-const chosenBefore = ({ confirmed, columns }: Mapping) =>
-  new Map(
-    confirmed
-      ? columns.map(({ column, field }) => [column, field !== null] as const)
-      : [],
-  );
-
 export function ColumnsStep({
   view,
   prepared,
-  mapping,
+  columns: { mapping, draft, keep, partSaved, allSaved },
   busy,
   change,
-}: PreparedStepProps & { mapping: Mapping }) {
+}: PreparedStepProps & { columns: KeptColumns }) {
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
-  const [used, setUsed] = useState(() => chosenBefore(mapping));
   const [missing, setMissing] = useState(false);
+  const [needed, setNeeded] = useState<ReadonlySet<number>>(new Set());
+  const { used, rules, typed } = draft;
 
-  const named = mapping.columns.filter(({ empty }) => !empty);
+  const named = mapping.columns.filter(
+    ({ empty, refused }) => !empty || refused !== undefined,
+  );
+
   const matched = named.filter(({ proposed }) => proposed !== null);
   const others = named.filter(({ proposed }) => proposed === null);
   const required = prepared.fields.filter((field) => field.required);
 
+  const rulesOf = (column: number) => rules.get(column) ?? {};
+
+  const idProblems = (column: number) =>
+    prepared.idReport?.find((each) => each.column === column)?.problems ?? [];
+
   const labelOf = (key: string | null) =>
     prepared.fields.find((field) => field.key === key)?.label ?? "";
 
+  const isWaiting = (each: Mapping["columns"][number]) =>
+    used.get(each.column) === true &&
+    (isMissingRule(each, rulesOf(each.column)) ||
+      (typed.get(each.column) ?? "").trim() !== "");
+
   const headerOf = ({ header, column }: Mapping["columns"][number]) =>
     header.trim() || columnName(column);
+
+  const describedBy = ({ column, doubt }: Mapping["columns"][number]) =>
+    [
+      ...(doubt === undefined ? [] : [`${id}-${column}-doubt`]),
+      ...(used.get(column) === false || idProblems(column).length === 0
+        ? []
+        : [`${id}-${column}-ids`]),
+      ...(missing && !used.has(column) ? [`${id}-missing`] : []),
+    ].join(" ") || undefined;
 
   return (
     <form
@@ -84,10 +104,31 @@ export function ColumnsStep({
           return;
         }
 
-        const columns = named.map(({ column, proposed }) => ({
-          column,
-          field: used.get(column) === true ? proposed : null,
-        }));
+        const waiting = matched.filter(isWaiting);
+        const [first] = waiting;
+
+        if (first !== undefined) {
+          flushSync(() => {
+            setNeeded(new Set(waiting.map(({ column }) => column)));
+          });
+
+          const control = form.current?.querySelector<HTMLElement>(
+            `[data-column="${first.column}"] [data-waits="true"]`,
+          );
+
+          (
+            control?.querySelector<HTMLElement>('[role="radio"], button') ??
+            control
+          )?.focus();
+
+          return;
+        }
+
+        const columns = named.map(({ column, proposed }): ColumnChoice =>
+          used.get(column) === true
+            ? { column, field: proposed, rules: rulesOf(column) }
+            : { column, field: null },
+        );
 
         change({
           same: `columns/${view.revision}/${JSON.stringify(columns)}`,
@@ -101,11 +142,17 @@ export function ColumnsStep({
               columns,
             );
 
-            return await checkRows({
+            partSaved(revision);
+
+            const checked = await checkRows({
               importId,
               operationId: operationId(1),
               expectedRevision: revision,
             });
+
+            allSaved(checked.revision);
+
+            return checked;
           },
         });
       }}
@@ -129,7 +176,7 @@ export function ColumnsStep({
         <div
           key={each.column}
           data-column={each.column}
-          className="rounded-lg border p-4"
+          className="flex flex-col gap-4 rounded-lg border p-4"
         >
           <FieldSet>
             <FieldLegend id={`${id}-${each.column}`} variant="label">
@@ -138,28 +185,76 @@ export function ColumnsStep({
                 <Badge variant="secondary">{IMPORT_WORDS.sameName}</Badge>
               </span>
             </FieldLegend>
+            {each.doubt === undefined ? null : (
+              <Notice
+                id={`${id}-${each.column}-doubt`}
+                title={each.doubt.happened}
+                nextStep={each.doubt.nextStep}
+              />
+            )}
             <RadioGroup
               aria-labelledby={`${id}-${each.column}`}
-              {...(missing && !used.has(each.column)
-                ? {
-                    "aria-describedby": `${id}-missing`,
-                    "aria-invalid": true,
-                  }
-                : {})}
+              aria-describedby={describedBy(each)}
+              aria-invalid={
+                missing && !used.has(each.column) ? true : undefined
+              }
               value={choiceOf(used.get(each.column))}
               onValueChange={(value: string) => {
-                setUsed(new Map(used).set(each.column, value === USED));
+                keep({
+                  ...draft,
+                  used: new Map(used).set(each.column, value === USED),
+                });
                 setMissing(false);
+                setNeeded(
+                  new Set(
+                    [...needed].filter((column) => column !== each.column),
+                  ),
+                );
               }}
             >
-              <Choice id={`${id}-${each.column}-use`} value={USED}>
-                {fieldUse(labelOf(each.proposed))}
+              <Choice
+                id={`${id}-${each.column}-use`}
+                value={USED}
+                hint={
+                  each.doubt === undefined
+                    ? undefined
+                    : fieldUse(labelOf(each.proposed))
+                }
+              >
+                {each.doubt === undefined
+                  ? fieldUse(labelOf(each.proposed))
+                  : RULE_WORDS.somethingElse}
               </Choice>
               <Choice id={`${id}-${each.column}-leave`} value={LEFT_OUT}>
                 {COLUMN_WORDS.leaveOut}
               </Choice>
             </RadioGroup>
           </FieldSet>
+          {used.get(each.column) === true ? (
+            <ColumnRules
+              column={each}
+              rules={rulesOf(each.column)}
+              hidden={view.hidden}
+              needed={needed.has(each.column)}
+              typed={typed.get(each.column) ?? ""}
+              onChange={(given, token) => {
+                keep({
+                  ...draft,
+                  rules: new Map(rules).set(each.column, given),
+                  typed:
+                    token === undefined
+                      ? typed
+                      : new Map(typed).set(each.column, token),
+                });
+              }}
+            />
+          ) : null}
+          {used.get(each.column) === false ? null : (
+            <IdProblems
+              id={`${id}-${each.column}-ids`}
+              problems={idProblems(each.column)}
+            />
+          )}
         </div>
       ))}
       {others.length === 0 ? null : (
@@ -170,11 +265,25 @@ export function ColumnsStep({
           <h4 id={`${id}-others`} className="font-medium">
             {COLUMN_WORDS.leftOut}
           </h4>
-          <p className="text-muted-foreground">{COLUMN_WORDS.leftOutNote}</p>
+          {others.every(({ refused }) => refused !== undefined) ? null : (
+            <p className="text-muted-foreground">{COLUMN_WORDS.leftOutNote}</p>
+          )}
           <ul className="list-disc pl-5">
             {others.map((each) => (
               <li key={each.column} className="wrap-anywhere">
                 {headerOf(each)}
+                {[
+                  each.refused?.happened,
+                  each.refused?.nextStep,
+                  each.doubt?.happened,
+                ].map((text) =>
+                  text === undefined ? null : (
+                    <p key={text} className="text-muted-foreground">
+                      {text}
+                    </p>
+                  ),
+                )}
+                <IdProblems problems={idProblems(each.column)} />
               </li>
             ))}
           </ul>

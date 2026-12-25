@@ -3,6 +3,6 @@ import type { Metadata } from "next";
 export { default } from "./worker-feed-page-client";
 
 export const metadata: Metadata = {
-  title: "Feed",
-  description: "Follow updates and moderate worker activity in one place.",
+  title: "Updates",
+  description: "Share news, stories and prayer requests with your partners.",
 };
