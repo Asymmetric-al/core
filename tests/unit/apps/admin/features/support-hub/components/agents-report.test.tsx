@@ -196,4 +196,42 @@ describe("Agents report", () => {
 
     expect(link.getAttribute("href")).toBe("/support?view=unassigned");
   });
+
+  it("does not call a range with only unassigned conversations empty of activity", () => {
+    const { client, wrapper, fetchSupport } = supportQueries();
+    onTestFinished(() => expect(fetchSupport).not.toHaveBeenCalled());
+    client.setQueryData(keys.reports("agent-mix", null), {
+      conversations: Array.from({ length: 9 }, (_, index) => ({
+        ...conversation,
+        id: `unassigned-${index}`,
+      })),
+      messages: [],
+    });
+    client.setQueryData(keys.labels, []);
+    client.setQueryData(keys.businessHours, []);
+    client.setQueryData(keys.teams, []);
+    render(
+      <NuqsTestingAdapter searchParams="?from=2026-04-01&to=2026-04-30">
+        <AgentsReport />
+      </NuqsTestingAdapter>,
+      { wrapper },
+    );
+
+    expect(screen.getByText("9 conversations have no agent yet")).toBeTruthy();
+
+    const card = screen
+      .getByRole("heading", { name: "Conversations per agent" })
+      .closest("[data-slot=card]");
+
+    if (!(card instanceof HTMLElement)) {
+      throw new TypeError("The chart card is missing");
+    }
+
+    const chart = within(card).getByRole("status");
+
+    expect(chart.textContent).toBe(
+      "No conversations in this range have an agent yet",
+    );
+    expect(screen.queryByText("No activity in this range")).toBeNull();
+  });
 });
