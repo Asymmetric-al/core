@@ -6,6 +6,11 @@ import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
+  MAIL_GATE,
+  MAIL_GATE_NEEDS,
+  MAIL_JOBS,
+} from "../helpers/local-supabase-steps";
+import {
   LOCAL_SUPABASE_WORKFLOW,
   localSupabaseStarts,
   matchesPathPattern,
@@ -13,20 +18,18 @@ import {
   workflowTriggers,
 } from "../helpers/local-supabase-trigger";
 import {
+  QUEUE_GATE_IF,
   QUEUE_TEST_GUARD,
   ifExpression,
   loadWorkflowDocument,
   loadWorkflowJobs,
+  needsList,
   normalizeWorkflowExpression,
 } from "../helpers/workflow-yaml";
 
 const API_CONTRACT_WORKFLOW = ".github/workflows/api-contract.yml";
 
-const LOCAL_STACK_CHECKS = [
-  "local-supabase",
-  "local-supabase-auth-mail-a",
-  "local-supabase-auth-mail-b",
-];
+const LOCAL_STACK_JOBS = ["local-supabase", ...MAIL_JOBS];
 
 const PULL_REQUEST_FILTERS = [
   "paths",
@@ -118,9 +121,11 @@ describe("AL-2671 lane A3: the local-stack suites report on every pull request a
     );
   });
 
-  it("keeps the three local-stack jobs and the API contract job as checks named by their job ids that only the queue rule can skip", () => {
+  it("keeps the local-stack jobs, the gate over two of them and the API contract job as checks named by their job ids that only the queue rule can skip", () => {
     const localJobs = loadWorkflowJobs(LOCAL_SUPABASE_WORKFLOW);
-    expect(Object.keys(localJobs).sort()).toEqual(LOCAL_STACK_CHECKS);
+    expect(Object.keys(localJobs).sort()).toEqual(
+      [...LOCAL_STACK_JOBS, MAIL_GATE].sort(),
+    );
     const apiJobs = loadWorkflowJobs(API_CONTRACT_WORKFLOW);
 
     for (const [id, job] of [
@@ -129,11 +134,14 @@ describe("AL-2671 lane A3: the local-stack suites report on every pull request a
     ]) {
       assert(job, id);
 
-      expect(normalizeWorkflowExpression(ifExpression(job)), id).toBe(
-        QUEUE_TEST_GUARD,
-      );
+      const gate = id === MAIL_GATE;
 
-      for (const key of ["needs", "continue-on-error", "name"]) {
+      expect(normalizeWorkflowExpression(ifExpression(job)), id).toBe(
+        gate ? QUEUE_GATE_IF : QUEUE_TEST_GUARD,
+      );
+      expect(needsList(job), id).toEqual(gate ? MAIL_GATE_NEEDS : []);
+
+      for (const key of ["continue-on-error", "name"]) {
         expect(job, `${id}.${key}`).not.toHaveProperty(key);
       }
     }
