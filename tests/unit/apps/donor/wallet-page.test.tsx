@@ -555,7 +555,7 @@ describe("WalletPage", () => {
     state.wallet.error = new Error("still down");
     await act(async () =>
       pending.resolve(
-        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+        Response.json({ error: state.wallet.error?.message }, { status: 422 }),
       ),
     );
     const again = screen.getByRole("button", { name: "Try again" });
@@ -591,7 +591,7 @@ describe("WalletPage", () => {
     state.wallet.error = new Error("still down");
     await act(async () =>
       pending.resolve(
-        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+        Response.json({ error: state.wallet.error?.message }, { status: 422 }),
       ),
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -613,7 +613,7 @@ describe("WalletPage", () => {
     state.wallet.error = new Error("still down");
     await act(async () =>
       pending.resolve(
-        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+        Response.json({ error: state.wallet.error?.message }, { status: 422 }),
       ),
     );
     expect(document.activeElement).toBe(retry);

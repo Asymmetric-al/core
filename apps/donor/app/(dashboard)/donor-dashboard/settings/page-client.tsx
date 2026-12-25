@@ -8,6 +8,7 @@ import {
   useDonorPortalSnapshot,
   useUpdateDonorPortal,
 } from "@asym/database/hooks";
+import { readLoadFailure } from "@asym/database/load-failure";
 import {
   custodyImagePath,
   custodyImageSource,
@@ -207,10 +208,17 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
   const isAuthOrScopeRefusal =
     snapshotErrorStatus === 401 || snapshotErrorStatus === 403;
 
+  const retainedRefreshError =
+    readLoadFailure(snapshot.error, {
+      hasRows: snapshot.data !== undefined,
+    }).retained !== null;
+
   const keepFormOnRefreshError =
     Boolean(snapshot.data) &&
     !isAuthOrScopeRefusal &&
-    (activeSaves > 0 || effectiveRefreshFailedAfterSave);
+    (retainedRefreshError ||
+      activeSaves > 0 ||
+      effectiveRefreshFailedAfterSave);
 
   const handleRetry = useCallback(() => {
     setRefreshFailedAfterSave(false);

@@ -528,10 +528,10 @@ test("returns to Try again and says so again when the retry fails", async () => 
   const firstAlert = screen.getByRole("alert");
   fireEvent.click(retry);
 
-  fixture.error = new Error("Still offline");
+  fixture.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: fixture.error?.message }, { status: 500 }),
+      Response.json({ error: fixture.error?.message }, { status: 422 }),
     ),
   );
   const again = screen.getByRole("button", { name: "Try again" });
@@ -579,10 +579,10 @@ test("leaves focus alone when the settings recover on their own after a retry th
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(document.activeElement).toBe(document.body);
 
-  fixture.error = new Error("Still offline");
+  fixture.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: fixture.error?.message }, { status: 500 }),
+      Response.json({ error: fixture.error?.message }, { status: 422 }),
     ),
   );
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -605,10 +605,10 @@ test("keeps focus in the tab when the settings recover on their own while Try ag
   fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
-  fixture.error = new Error("Still offline");
+  fixture.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: fixture.error?.message }, { status: 500 }),
+      Response.json({ error: fixture.error?.message }, { status: 422 }),
     ),
   );
   expect(document.activeElement).toBe(retry);

@@ -32,6 +32,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
+import { readLoadFailure } from "@asym/database/load-failure";
 import { useAuth, useConfig, useServerFunctions } from "@payloadcms/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -210,6 +211,39 @@ function DocumentsError({
   );
 }
 
+function RefreshNotice({
+  busy,
+  onRetry,
+}: {
+  busy: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
+    >
+      <AlertCircle
+        aria-hidden="true"
+        className="size-4 shrink-0 text-destructive"
+      />
+      <p className="flex-1">
+        These are your last loaded documents. They may be out of date.
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        focusableWhenDisabled
+        onClick={onRetry}
+      >
+        <RotateCw aria-hidden="true" />
+        Retry
+      </Button>
+    </div>
+  );
+}
+
 /** The last page that has documents; 1 when there are none. */
 function lastPage(totalDocs: number) {
   return Math.max(1, Math.ceil(totalDocs / DASHBOARD_DOCUMENTS_PAGE_SIZE));
@@ -361,6 +395,10 @@ function TabBody({
   onUnpin: (document: DashboardDocument) => void;
   onPageChange: (page: number) => void;
 }) {
+  const { blocking, retained } = readLoadFailure(query.error, {
+    hasRows: query.data !== undefined,
+  });
+
   // A retry after a failed load shows no data of its own: keep the error, so
   // the pressed Retry keeps focus until the retry settles.
   const retrying =
@@ -368,7 +406,7 @@ function TabBody({
     query.errorUpdateCount > 0 &&
     (query.isPending || query.isPlaceholderData);
 
-  if (query.isError || retrying) {
+  if (blocking || retrying) {
     return (
       <DocumentsError
         busy={query.isFetching}
@@ -436,6 +474,14 @@ function TabBody({
   // remounts the button that was pressed.
   return (
     <div aria-busy={query.isFetching} className="flex flex-col gap-3">
+      {retained ? (
+        <RefreshNotice
+          busy={query.isFetching}
+          onRetry={() => {
+            runDetached(query.refetch());
+          }}
+        />
+      ) : null}
       <PagePublicationProvider
         pages={items.flatMap(({ id, collectionSlug, dateTime }) =>
           collectionSlug === "pages"

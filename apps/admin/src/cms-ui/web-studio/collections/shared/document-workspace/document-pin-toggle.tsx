@@ -1,5 +1,6 @@
 "use client";
 
+import { readLoadFailure } from "@asym/database/load-failure";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Tooltip,
@@ -48,6 +49,10 @@ export function DocumentPinToggle({
   const document = { id: documentId, collectionSlug };
   const key = pinnedDocumentKey(document);
 
+  const { blocking } = readLoadFailure(pins.error, {
+    hasRows: pins.data !== undefined,
+  });
+
   const pinned =
     pins.data?.some((pin) => pinnedDocumentKey(pin) === key) ?? false;
 
@@ -68,7 +73,7 @@ export function DocumentPinToggle({
 
   let hint = pinned ? "Pinned to your Studio home" : "Pin to your Studio home";
 
-  if (pins.isError) {
+  if (blocking) {
     hint = "Pins are unavailable right now";
   }
 
@@ -82,7 +87,7 @@ export function DocumentPinToggle({
             size="sm"
             aria-label="Pin to Studio home"
             aria-pressed={pinned}
-            disabled={pins.isPending || pins.isError || toggle.isPending}
+            disabled={pins.isPending || blocking !== null || toggle.isPending}
             focusableWhenDisabled={toggle.isPending}
             onClick={() => toggle.mutate(!pinned)}
           >

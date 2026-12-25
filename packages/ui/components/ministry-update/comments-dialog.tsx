@@ -1,9 +1,10 @@
 "use client";
 
+import { readLoadFailure } from "@asym/database/load-failure";
 import { custodyImageSource } from "@asym/database/media-address";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { Send, UserRound } from "lucide-react";
+import { AlertCircle, Send, UserRound } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
@@ -93,8 +94,8 @@ export function CommentsDialog({
 
   const {
     data: comments = [],
+    error,
     isLoading,
-    isError,
     isFetching,
     refetch,
   } = useQuery({
@@ -103,6 +104,12 @@ export function CommentsDialog({
     enabled: open,
     staleTime: 30_000,
   });
+
+  const commentsFailure = readLoadFailure(error, {
+    hasRows: comments.length > 0,
+  });
+
+  const isError = commentsFailure.blocking !== null;
 
   // A retry removes the focused Try again (at once when nothing is cached):
   // focus waits on the heading and returns to a new Try again if it fails.
@@ -261,6 +268,32 @@ export function CommentsDialog({
   } else {
     commentsBody = (
       <div className="space-y-4">
+        {commentsFailure.retained ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
+          >
+            <AlertCircle
+              aria-hidden="true"
+              className="size-4 shrink-0 text-destructive"
+            />
+            <p className="flex-1">
+              These are the last loaded comments. They may be out of date.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isFetching}
+              focusableWhenDisabled
+              onClick={() => {
+                retrying.current = true;
+                runDetached(refetch());
+              }}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : null}
         {comments.map((comment) => (
           <div key={comment.id} className="flex gap-3">
             <Avatar className="size-8">

@@ -13,6 +13,7 @@ import {
 } from "@asym/database/hooks";
 import type { MissionaryTaskCache } from "@asym/database/hooks";
 import { TaskSchema } from "@asym/database/missionary-tasks";
+import { readLoadFailure } from "@asym/database/load-failure";
 import {
   isBoardStatus,
   loadedTasks,
@@ -111,6 +112,14 @@ function useCounts(
 
     if (isWorkerRecordNotSetUpError(error)) {
       return "not_set_up";
+    }
+
+    const { blocking } = readLoadFailure(error, {
+      hasRows: data !== undefined,
+    });
+
+    if (!blocking && data) {
+      return data;
     }
 
     return refusedStatus.safeParse(error).success
@@ -800,13 +809,18 @@ function useTaskSource(
 
   const loading = authLoading || (reading && !refusalStands);
 
+  const failureSignal = readLoadFailure(failure ?? null, {
+    hasRows: main.data !== undefined || second.data !== undefined,
+  });
+
   return {
     view: main.data,
     secondView: second.data,
     changing: main.isPlaceholderData,
     counts,
     loading,
-    error: loading ? null : (failure?.message ?? null),
+    error: loading ? null : (failureSignal.blocking?.message ?? null),
+    refreshError: loading ? null : (failureSignal.retained?.message ?? null),
     notSetUp: refusalStands,
     unavailable: !authLoading && !signedIn,
     sessionPending: authLoading,

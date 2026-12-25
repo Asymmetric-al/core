@@ -1664,6 +1664,30 @@ export function TasksPageView({
                   clearFilters={clearFilters}
                 />
 
+                {source.refreshError && !loading && !error ? (
+                  <div
+                    role="status"
+                    className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
+                  >
+                    <AlertCircle
+                      aria-hidden="true"
+                      className="size-4 shrink-0 text-destructive"
+                    />
+                    <p className="flex-1">
+                      These are your last loaded tasks. They may be out of date.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        refresh().catch(() => undefined);
+                      }}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                ) : null}
+
                 <TasksContent
                   board={board}
                   hasTasks={hasTasks}

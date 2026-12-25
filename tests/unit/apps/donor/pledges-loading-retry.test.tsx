@@ -212,10 +212,10 @@ test("returns to Try again and says so again when the retry fails", async () => 
   const firstAlert = screen.getByRole("alert");
   fireEvent.click(retry);
 
-  state.error = new Error("Still offline");
+  state.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: state.error?.message }, { status: 500 }),
+      Response.json({ error: state.error?.message }, { status: 422 }),
     ),
   );
   const again = screen.getByRole("button", { name: "Try again" });
@@ -249,10 +249,10 @@ test("leaves focus alone when the gifts recover on their own after a retry that 
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(document.activeElement).toBe(document.body);
 
-  state.error = new Error("Still offline");
+  state.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: state.error?.message }, { status: 500 }),
+      Response.json({ error: state.error?.message }, { status: 422 }),
     ),
   );
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -271,10 +271,10 @@ test("moves focus to the heading when the gifts recover on their own while Try a
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
-  state.error = new Error("Still offline");
+  state.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: state.error?.message }, { status: 500 }),
+      Response.json({ error: state.error?.message }, { status: 422 }),
     ),
   );
   expect(document.activeElement).toBe(retry);
