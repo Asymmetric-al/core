@@ -943,6 +943,47 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("gives the worker no file of a confirmed import, even when a read was asked for", async () => {
+      const { world, member } = await opened();
+      const record = await toReview(stage(world));
+      const uploadId = record.file?.id ?? "";
+
+      const { rows } = await db.query<{ id: string }>(
+        "select id from public.workflow_dispatch_requests where idempotency_key = $1",
+        [`workflow-chunk/import_file/${uploadId}/1/1`],
+      );
+
+      const request = { p_dispatch_request_id: rows[0]?.id ?? "" };
+
+      const askForTheRead = async () => {
+        await db.query("set local session_replication_role = replica");
+        await db.query(
+          `update ${UPLOADS} set row_count = null, column_ends = null, samples = null where id = $1`,
+          [uploadId],
+        );
+        await db.query("set local session_replication_role = origin");
+      };
+
+      await db.query("savepoint unconfirmed");
+      await askForTheRead();
+      await expect(
+        service(world, "read_import_file_job", request),
+      ).resolves.toMatchObject({ outcome: "found" });
+      await db.query("rollback to savepoint unconfirmed");
+
+      await expect(
+        ask(member, "confirm_data_import", {
+          p_operation_id: randomUUID(),
+          p_import_id: record.id,
+          p_plan_revision: 1,
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+      await askForTheRead();
+      await expect(
+        service(world, "read_import_file_job", request),
+      ).resolves.toEqual({ outcome: "replaced" });
+    });
+
     it("says whether somebody is still reading", async () => {
       const { member, importId } = await opened();
 

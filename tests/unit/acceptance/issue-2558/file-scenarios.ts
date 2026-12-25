@@ -441,6 +441,60 @@ export function describeFileStep(
         },
       );
 
+      it("believes no answer about a file or an import of another ministry", async () => {
+        const s = stage(world);
+        const { import: record } = accepted(await upload(s, await start(s)));
+        const { client, subject } = s.caller();
+        const place = [record.id, record.file?.id ?? ""] as const;
+
+        const answersFor = (changed: "import" | "upload" | "tenant_id") =>
+          createFileRecords(
+            {
+              rpc: async (name, args) => {
+                const reply = await client.rpc(name, args);
+                const data = z.record(z.string(), z.json()).parse(reply.data);
+
+                return {
+                  ...reply,
+                  data: {
+                    ...data,
+                    [changed]:
+                      changed === "tenant_id"
+                        ? world.B
+                        : {
+                            ...z
+                              .record(z.string(), z.json())
+                              .parse(data[changed]),
+                            tenant_id: world.B,
+                          },
+                  },
+                };
+              },
+            },
+            subject.tenantId,
+          );
+
+        const honest = createFileRecords(client, subject.tenantId);
+
+        await expect(honest.confirmEncoding(...place)).resolves.toMatchObject({
+          outcome: "recorded",
+        });
+        await expect(honest.read(record.id)).resolves.toMatchObject({
+          outcome: "found",
+        });
+
+        for (const changed of ["import", "upload"] as const) {
+          await expect(
+            answersFor(changed).confirmEncoding(...place),
+            changed,
+          ).resolves.toEqual(refused("unexpected_failure"));
+        }
+
+        await expect(answersFor("tenant_id").read(record.id)).resolves.toEqual(
+          refused("unexpected_failure"),
+        );
+      });
+
       it("keeps no byte of a part that was still being stored on Cancel", async () => {
         const s = stage(world);
         const { store } = s.owners.custody;
@@ -579,6 +633,22 @@ export function describeFileStep(
           s.commands.cancelUpload(s.caller(), place),
         ).resolves.toEqual(refused("import_not_found"));
         expect(s.calls).toEqual([]);
+      });
+
+      it("shows the first rows of a file with a very wide header", async () => {
+        const s = stage(world);
+        const header = "Heading of a column,".repeat(5002);
+
+        const { import: record } = accepted(
+          await upload(s, await start(s), `${header}Last\nAna,Reyes\n`),
+        );
+
+        await expect(
+          s.queries.readFileStart(s.caller(), { importId: record.id }),
+        ).resolves.toMatchObject({
+          separator: ",",
+          rows: [{ row: 1 }, { row: 2, cells: ["Ana", "Reyes"] }],
+        });
       });
 
       it("takes a file without a byte, and says that it has no rows", async () => {
@@ -877,6 +947,37 @@ export function describeFileStep(
           "Müller",
           "zoe@example.org",
         ]);
+      });
+
+      it("takes no answer and no new read for a file that was replaced", async () => {
+        const s = stage(world);
+
+        const former = accepted(
+          await upload(s, await start(s), windows1252(LETTERS_FILE)),
+        );
+
+        const { import: record, upload: current } = accepted(
+          await upload(s, former.import, windows1252(LETTERS_FILE)),
+        );
+
+        const place = { importId: record.id, uploadId: former.upload.id };
+        const before = await viewOf(s, record.id);
+
+        expect(before.prepared?.file).toMatchObject({
+          id: current.id,
+          letters: { samples: LETTERS },
+        });
+        await expect(
+          s.commands.confirmLetters(s.caller(), place),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+        await expect(
+          s.commands.readAgain(s.caller(), {
+            ...target(record),
+            uploadId: place.uploadId,
+            separator: ";",
+          }),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+        await expect(viewOf(s, record.id)).resolves.toEqual(before);
       });
 
       it("finds uncertain letters that stand behind the first part of a long file", async () => {
