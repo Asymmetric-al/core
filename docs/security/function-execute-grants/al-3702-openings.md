@@ -30,7 +30,7 @@
 | `public.read_opening_package(uuid, uuid, bigint)`                    | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.start_opening_file(text, text, bigint)`                      | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357364361_al3702_openings.sql` adds five guarded human commands with their `public` wrappers. `read_opening_package` needs `accounting.view` and writes nothing. `keep_opening_file` needs `accounting.manage_setup` and writes one row and one audit row, or nothing. Saving and approving an opening have no command of their own: `prepare_native_books` and `approve_native_books` do both, with the same owner, mode, arguments and grantees as before.
+Migration `20270357364615_al3702_openings.sql` adds five guarded human commands with their `public` wrappers. `read_opening_package` needs `accounting.view` and writes nothing. `keep_opening_file` needs `accounting.manage_setup` and writes one row and one audit row, or nothing. Saving and approving an opening have no command of their own: `prepare_native_books` and `approve_native_books` do both, with the same owner, mode, arguments and grantees as before.
 
 The last three are the file commands of the private file store for the kind `opening_evidence`. `start_opening_file` and `pending_opening_file` need `accounting.manage_setup`. `open_opening_file` asks only for `admin.dashboard.access` at its start, because the file store itself judges the right to read and records every opening it allows or refuses. It gives a file only to a person who holds `accounting.manage_setup` and may act for the Legal Entity the file was kept for. Every answer of it leaves an audit row without a file name.
 
