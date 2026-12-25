@@ -427,12 +427,15 @@ test("reviews with values hidden, beside a person nobody may open, and after a c
 }) => {
   test.setTimeout(360_000);
   const people = knownPeople(imports());
-  people.hide("Taken8x");
   await startImport(page);
   await giveFile(page, "people.csv", fileOf(REVIEWED));
   await confirmEach(page);
   await page.getByRole("switch", { name: "Hide values" }).click();
   await expect(heading(page, "Import name hidden")).toBeVisible();
+  await expect(groupCount(page, "Held for review")).toHaveText(
+    "Held for review1",
+  );
+  people.hide("Taken8x");
   await page.getByRole("link", { name: "4 rows need your decision" }).click();
   await expect(heading(page, "Needs your decision")).toBeFocused();
   await expect(heading(page, "Row 7")).toBeVisible();
@@ -479,6 +482,9 @@ test("reviews with values hidden, beside a person nobody may open, and after a c
       .first(),
   ).toBeVisible();
   await expect(heading(page, "Needs your decision")).toHaveCount(0);
+  await expect(groupCount(page, "Held for review")).toHaveText(
+    "Held for review2",
+  );
   expect(new URL(page.url()).search).toBe("");
   await check(page);
   expect(imports().failures).toEqual([]);
