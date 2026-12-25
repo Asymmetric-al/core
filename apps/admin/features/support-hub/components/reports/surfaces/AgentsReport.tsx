@@ -113,6 +113,11 @@ export function AgentsReport() {
         </Alert>
       ) : null}
       <ReportBarChart
+        emptyMessage={
+          unassigned > 0
+            ? "No conversations in this range have an agent yet"
+            : undefined
+        }
         series={agents}
         title="Conversations per agent"
         description="How the selected range's conversations are spread across agents."

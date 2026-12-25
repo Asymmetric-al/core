@@ -2,7 +2,7 @@
 
 import { SUPPORT_AUTOMATION_TRIGGERS } from "@asym/database/hooks";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { FieldError } from "@asym/ui/components/shadcn/field";
+import { FieldDescription, FieldError } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import {
   Select,
@@ -118,6 +118,7 @@ export function AutomationRuleForm({
 
   const nameError = name.trim() ? null : "Give the rule a name.";
   const actionsError = actions.length === 0 ? "Add at least one action." : null;
+  const actionsErrorId = React.useId();
   const conditionListRef = React.useRef<HTMLOListElement>(null);
   const actionListRef = React.useRef<HTMLOListElement>(null);
   const addConditionRef = React.useRef<HTMLButtonElement>(null);
@@ -173,21 +174,23 @@ export function AutomationRuleForm({
     [actions, conditions, description, draftedAt, enabled, name, rule, trigger],
   );
 
+  const rowSummary = describeIncompleteRows([
+    { noun: "condition", numbers: incompleteRowNumbers(conditionIssues) },
+    { noun: "action", numbers: incompleteRowNumbers(actionIssues) },
+  ]);
+
   const handleSave = async () => {
-    const rowSummary = describeIncompleteRows([
-      { noun: "condition", numbers: incompleteRowNumbers(conditionIssues) },
-      { noun: "action", numbers: incompleteRowNumbers(actionIssues) },
-    ]);
-
-    const problems = [nameError, actionsError, rowSummary].filter(
-      (problem): problem is string => problem !== null,
-    );
-
     // Stop before sending: the server would reject the rule with a generic
     // payload error that doesn't say which row is incomplete.
-    if (problems.length > 0) {
+    if (nameError || actionsError || rowSummary) {
       setShowErrors(true);
-      toast.error(problems.join(" "));
+      requestAnimationFrame(() => {
+        const invalid = addActionRef.current?.form?.querySelector<HTMLElement>(
+          '[aria-invalid="true"]',
+        );
+
+        (invalid ?? addActionRef.current)?.focus();
+      });
 
       return;
     }
@@ -215,7 +218,7 @@ export function AutomationRuleForm({
 
   const noActions =
     showErrors && actionsError ? (
-      <FieldError>{actionsError}</FieldError>
+      <FieldError id={actionsErrorId}>{actionsError}</FieldError>
     ) : (
       <p className="text-xs text-muted-foreground">
         Add at least one action to save the rule.
@@ -241,6 +244,7 @@ export function AutomationRuleForm({
       >
         <Input
           id="automation-name"
+          required
           value={name}
           onChange={(event) => setName(event.target.value)}
           maxLength={80}
@@ -266,8 +270,8 @@ export function AutomationRuleForm({
             onCheckedChange={setEnabled}
             aria-label="Enabled"
           />
-          <span className="text-xs text-muted-foreground">
-            {enabled ? "Active" : "Disabled"}
+          <span aria-hidden="true" className="text-xs text-muted-foreground">
+            {enabled ? "On" : "Off"}
           </span>
         </div>
       </SettingsRow>
@@ -303,6 +307,9 @@ export function AutomationRuleForm({
         </Select>
       </SettingsRow>
 
+      {showErrors && rowSummary ? (
+        <FieldDescription>{rowSummary}</FieldDescription>
+      ) : null}
       <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium text-muted-foreground">
@@ -361,6 +368,9 @@ export function AutomationRuleForm({
           </span>
           <Button
             ref={addActionRef}
+            aria-describedby={
+              showErrors && actionsError ? actionsErrorId : undefined
+            }
             type="button"
             variant="ghost"
             size="xs"
