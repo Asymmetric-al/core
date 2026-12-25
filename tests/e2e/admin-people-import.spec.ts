@@ -335,6 +335,12 @@ for (const width of [1280, 320]) {
 
     await expect(held).toHaveCount(1);
     await expect(held).toContainText("held10x@file.example.org");
+    await expect(
+      held.getByText(
+        "Held for review: someone who can see the matching records will review these rows. Nothing has changed for them.",
+        { exact: true },
+      ),
+    ).toBeVisible();
     await expect(held).not.toContainText("In Asym");
     await expect(held.getByRole("button")).toHaveCount(0);
     await checkEachWidth(page, width);

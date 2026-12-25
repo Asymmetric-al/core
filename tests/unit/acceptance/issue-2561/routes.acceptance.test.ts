@@ -11,6 +11,7 @@ import {
   rowsAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
+import { HELD_ROW_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
   assignmentId,
   callerHeaders,
@@ -164,6 +165,34 @@ describe("#2561 the routes of the review", () => {
       { changes: [{ note: "The value in Asym stays." }] },
     ]);
   });
+
+  it.each([false, true])(
+    "answers a held row with the sentence of #2570 alone, values hidden: %s",
+    async (hides) => {
+      hidden = hides;
+      const response = await rows("planRevision=1&group=held");
+
+      const shown = rowsAnswer
+        .parse(await response.json())
+        .rows.map(({ cells, ...row }) => ({ ...row, hides: cells === null }));
+
+      expect(shown).toEqual([
+        {
+          row: 13,
+          group: "held",
+          hides,
+          problems: [],
+          reason: null,
+          notice: HELD_ROW_WORDS,
+          match: null,
+          changes: null,
+          decision: null,
+          choices: null,
+          notPossible: null,
+        },
+      ]);
+    },
+  );
 
   it("decides one row, or every row of one reason, and nothing wider", async () => {
     expect(
