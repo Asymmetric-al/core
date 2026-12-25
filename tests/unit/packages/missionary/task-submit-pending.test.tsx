@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 
 import { serveWorkspace } from "../../apps/missionary/layout-shell";
+import { useAuth } from "@asym/lib/hooks";
+import { toast } from "../../../../packages/ui/node_modules/sonner";
 import {
   act,
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -75,6 +78,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -161,6 +165,149 @@ async function openTaskDialog() {
   return title;
 }
 
+async function openWithPendingSession() {
+  const page = renderHook(useAuth);
+  await waitFor(() =>
+    expect(page.result.current.profile?.id).toBe("missionary-1"),
+  );
+  const session = Promise.withResolvers<Response>();
+
+  const requests = vi
+    .spyOn(globalThis, "fetch")
+    .mockReturnValueOnce(session.promise);
+
+  const title = await openTaskDialog();
+  fireEvent.change(title, { target: { value: task.title } });
+  const save = screen.getByRole("button", { name: /^create task$/i });
+
+  const { user, profile } = page.result.current;
+
+  const settle = (response = Response.json({ user, profile })) =>
+    act(async () => {
+      session.resolve(response);
+    });
+
+  const error = vi.spyOn(toast, "error");
+
+  async function expectBlocked() {
+    const form = title.closest("form");
+    assert.isNotNull(form);
+
+    await act(async () => {
+      fireEvent.submit(form);
+    });
+    expect(requests).toHaveBeenCalledExactlyOnceWith(
+      "/api/auth/session?profile=1",
+      expect.objectContaining({ method: "GET" }),
+    );
+    expect(mutation.write).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    expect(save).toHaveProperty("disabled", true);
+  }
+
+  return { title, save, settle, requests, expectBlocked };
+}
+
+test("a ready page does not let a valid task submit before the dialog session resolves", async () => {
+  const { title, save, settle, expectBlocked } = await openWithPendingSession();
+  await expectBlocked();
+  expect(screen.getByRole("status").textContent).toMatch(
+    /checking your session/i,
+  );
+
+  await settle();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(title).toHaveProperty("value", task.title);
+  expect(document.activeElement).toBe(title);
+  expect(save).toHaveProperty("disabled", false);
+  expect(mutation.write).not.toHaveBeenCalled();
+  mutation.single.mockResolvedValueOnce({ data: task, error: null });
+  fireEvent.click(save);
+  await waitFor(() => expect(mutation.write).toHaveBeenCalledOnce());
+});
+
+test("a failed dialog session can be retried without submitting or losing the draft", async () => {
+  const { title, save, settle, requests, expectBlocked } =
+    await openWithPendingSession();
+
+  await settle(new Response(null, { status: 503 }));
+  await expectBlocked();
+  expect(screen.getByRole("alert").textContent).toMatch(
+    /couldn’t load your session/i,
+  );
+  const retry = screen.getByRole("button", { name: "Try again" });
+  retry.focus();
+  const again = Promise.withResolvers<Response>();
+  requests.mockReturnValueOnce(again.promise);
+  fireEvent.click(retry);
+  expect(retry.getAttribute("aria-disabled")).toBe("true");
+  expect(save).toHaveProperty("disabled", true);
+  expect(document.activeElement).toBe(retry);
+  await act(async () => {
+    again.resolve(new Response(null, { status: 503 }));
+  });
+  await waitFor(() =>
+    expect(retry.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+  expect(document.activeElement).toBe(retry);
+  expect(title).toHaveProperty("value", task.title);
+  fireEvent.click(retry);
+  await waitFor(() => expect(save).toHaveProperty("disabled", false));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.activeElement).toBe(save);
+  expect(title).toHaveProperty("value", task.title);
+  expect(mutation.write).not.toHaveBeenCalled();
+  mutation.single.mockResolvedValueOnce({ data: task, error: null });
+  fireEvent.click(save);
+  await waitFor(() => expect(mutation.write).toHaveBeenCalledOnce());
+});
+
+test.each([
+  ["signed out", new Response(null, { status: 401 })],
+  [
+    "missing profile",
+    Response.json({ user: { id: "user-1", email: null }, profile: null }),
+  ],
+  [
+    "scope refused",
+    new Response(null, {
+      status: 403,
+      headers: { "x-asym-scope-refused": "tenant_mismatch" },
+    }),
+  ],
+] as const)(
+  "keeps saving unavailable without a retry when the session reports %s",
+  async (_, response) => {
+    const { settle, expectBlocked } = await openWithPendingSession();
+    await settle(response);
+    await expectBlocked();
+    expect(screen.getByRole("status").textContent).toMatch(
+      /unavailable in this account/i,
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  },
+);
+
+test("keeps the title input in Tab order when a session retry lands on it", async () => {
+  const { title, save, settle, requests } = await openWithPendingSession();
+
+  await settle(new Response(null, { status: 503 }));
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  retry.focus();
+  requests.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  fireEvent.click(retry);
+
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toMatch(
+      /unavailable in this account/i,
+    ),
+  );
+  expect(save).toHaveProperty("disabled", true);
+  expect(document.activeElement).toBe(title);
+  expect(title.tabIndex).toBe(0);
+  expect(title.getAttribute("tabindex")).toBeNull();
+});
+
 test("parks focus on the form while saving, then returns it to Create Task on failure", async () => {
   let finish!: (value: { data: null; error: { message: string } }) => void;
   mutation.single.mockReturnValueOnce(
@@ -171,6 +318,7 @@ test("parks focus on the form while saving, then returns it to Create Task on fa
   const title = await openTaskDialog();
   fireEvent.change(title, { target: { value: task.title } });
   const save = screen.getByRole("button", { name: "Create Task" });
+  await waitFor(() => expect(save).toHaveProperty("disabled", false));
   save.focus();
   fireEvent.click(save);
   await screen.findByRole("button", { name: "Creating task…" });
@@ -190,6 +338,7 @@ test("parks focus on the form while saving, then returns it to Create Task on fa
 test("moves focus to the title when validation stops the save", async () => {
   const title = await openTaskDialog();
   const save = screen.getByRole("button", { name: "Create Task" });
+  await waitFor(() => expect(save).toHaveProperty("disabled", false));
   save.focus();
   fireEvent.click(save);
   await waitFor(() => expect(document.activeElement).toBe(title));

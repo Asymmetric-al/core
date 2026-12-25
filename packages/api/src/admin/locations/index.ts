@@ -133,7 +133,14 @@ export const POST = withOperation(
           p_status: body.status,
         }),
       ),
-      { notFound: "Location not found", fallback: "Location save failed" },
+      {
+        notFound: "Location not found",
+        fallback: "Location save failed",
+        hints: {
+          linked_record_not_found:
+            "The linked record was not found. Choose another one and save again.",
+        },
+      },
     );
 
     return NextResponse.json({ location });

@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
 import {
+  authorizeEveStrictAutoMergeTrigger,
   evaluateEveStrictAutoMerge,
   executeEveStrictAutoMerge,
 } from "@asym/api/eve/strict-auto-merge";
 import type {
+  EveStrictAutoMergeDependencies,
   EveStrictAutoMergeEvidence,
   EveStrictAutoMergeInput,
 } from "@asym/api/eve/strict-auto-merge";
@@ -95,14 +97,14 @@ function mergeInput(): EveStrictAutoMergeInput {
   };
 }
 
-function governance(): EveGovernanceSnapshot {
+function governance(activeRunsPaused = false): EveGovernanceSnapshot {
   return {
     source: "persisted",
     releaseEnabled: true,
     emergencyOff: false,
     killSwitchState: {
       all_automation: false,
-      active_runs: false,
+      active_runs: activeRunsPaused,
       github_actions: false,
       production_writes: false,
       sandbox_networking: false,
@@ -114,6 +116,135 @@ function governance(): EveGovernanceSnapshot {
     stateVersion: 16,
     updatedAt: "2026-07-17T00:00:00.000Z",
   };
+}
+
+function governanceWith(
+  overrides: Partial<EveGovernanceSnapshot>,
+  switches: Partial<EveGovernanceSnapshot["killSwitchState"]> = {},
+): EveGovernanceSnapshot {
+  const cleared = governance();
+
+  return {
+    ...cleared,
+    ...overrides,
+    killSwitchState: { ...cleared.killSwitchState, ...switches },
+  };
+}
+
+const STOPS_DURING_RUN = [
+  {
+    stop: "the emergency stop",
+    reason: "emergency_off",
+    loadStopped: async () => governanceWith({ emergencyOff: true }),
+  },
+  {
+    stop: "a closed release gate",
+    reason: "release_disabled",
+    loadStopped: async () => governanceWith({ releaseEnabled: false }),
+  },
+  {
+    stop: "the all_automation switch",
+    reason: "kill_switch_active",
+    loadStopped: async () => governanceWith({}, { all_automation: true }),
+  },
+  {
+    stop: "the github_actions switch",
+    reason: "kill_switch_active",
+    loadStopped: async () => governanceWith({}, { github_actions: true }),
+  },
+  {
+    stop: "the active_runs switch",
+    reason: "kill_switch_active",
+    loadStopped: async () => governanceWith({}, { active_runs: true }),
+  },
+  {
+    stop: "the production_writes switch",
+    reason: "kill_switch_active",
+    loadStopped: async () => governanceWith({}, { production_writes: true }),
+  },
+  {
+    stop: "a policy that is no longer ready",
+    reason: "policy_not_ready",
+    loadStopped: async () => governanceWith({ policyStatus: "blocked" }),
+  },
+  {
+    stop: "a missing governance state",
+    reason: "governance_unavailable",
+    loadStopped: async () => null,
+  },
+  {
+    stop: "an unreadable governance state",
+    reason: "governance_unavailable",
+    loadStopped: async () => {
+      throw new Error("database unavailable");
+    },
+  },
+];
+
+function interruptedRun(input: {
+  loadStopped: () => Promise<EveGovernanceSnapshot | null>;
+  observed?: EveStrictAutoMergeEvidence;
+  stopAfter: "inspection" | "merge refusal" | "never" | "started audit";
+}) {
+  const audit: EveAuditEventRecord[] = [];
+  const comments: string[][] = [];
+
+  let stopped = false;
+
+  const reach = (step: typeof input.stopAfter) => {
+    stopped ||= input.stopAfter === step;
+  };
+
+  const consultPolicy = vi.fn(async () => ({
+    actionId: "engineering.github_merge.execute" as const,
+    decision: "allow" as const,
+    reason: "operational_policy_allowed" as const,
+    trustZone: "engineering" as const,
+    writeClass: "operational" as const,
+  }));
+
+  const merge = vi.fn(async () => {
+    reach("merge refusal");
+
+    return { merged: input.stopAfter !== "merge refusal" };
+  });
+
+  const dependencies: EveStrictAutoMergeDependencies = {
+    auditStore: {
+      append: async (record) => {
+        audit.push(record);
+
+        if (record.result === "started") {
+          reach("started audit");
+        }
+      },
+    },
+    consultPolicy,
+    async escalate({ reasons, recheckGovernance }) {
+      const recheck = await recheckGovernance();
+
+      if (!recheck.allowed) {
+        return { escalated: false, reason: recheck.reason };
+      }
+
+      comments.push([...reasons]);
+
+      return { escalated: true };
+    },
+    governanceStore: {
+      loadSnapshot: async () =>
+        stopped ? await input.loadStopped() : governance(),
+      recordDecision: async () => undefined,
+    },
+    async inspect() {
+      reach("inspection");
+
+      return input.observed ?? evidence();
+    },
+    merge,
+  };
+
+  return { audit, comments, consultPolicy, dependencies, merge };
 }
 
 describe("Eve strict auto-merge policy", () => {
@@ -214,7 +345,7 @@ describe("Eve strict auto-merge policy", () => {
       resourceId: "c".repeat(40),
     }));
 
-    const escalate = vi.fn(async () => undefined);
+    const escalate = vi.fn(async () => ({ escalated: true }) as const);
 
     const result = await executeEveStrictAutoMerge(mergeInput(), {
       auditStore: {
@@ -247,9 +378,68 @@ describe("Eve strict auto-merge policy", () => {
     ]);
   });
 
+  it("neither consults policy nor merges once active runs are paused", async () => {
+    const audit: EveAuditEventRecord[] = [];
+
+    const consultPolicy = vi.fn(async () => ({
+      actionId: "engineering.github_merge.execute" as const,
+      decision: "allow" as const,
+      reason: "operational_policy_allowed" as const,
+      trustZone: "engineering" as const,
+      writeClass: "operational" as const,
+    }));
+
+    const merge = vi.fn(async () => ({ merged: true }));
+
+    const result = await executeEveStrictAutoMerge(mergeInput(), {
+      auditStore: {
+        append: async (record) => {
+          audit.push(record);
+        },
+      },
+      consultPolicy,
+      escalate: vi.fn(async () => ({ escalated: true }) as const),
+      governanceStore: {
+        loadSnapshot: async () => governance(true),
+        recordDecision: async () => undefined,
+      },
+      inspect: vi.fn(async () => evidence()),
+      merge,
+    });
+
+    expect(result).toMatchObject({
+      merged: false,
+      reasons: ["kill_switch_active"],
+    });
+    expect(consultPolicy).not.toHaveBeenCalled();
+    expect(merge).not.toHaveBeenCalled();
+    expect(audit.map((event) => event.result)).toEqual(["blocked"]);
+  });
+
+  it.each([
+    { activeRunsPaused: false, authorized: true },
+    { activeRunsPaused: true, authorized: false },
+  ])(
+    "authorizes a merge trigger: $authorized when active runs paused is $activeRunsPaused",
+    async ({ activeRunsPaused, authorized }) => {
+      await expect(
+        authorizeEveStrictAutoMergeTrigger({
+          accountableTrigger: "github:42:delivery:one",
+          actorProfileId: "11111111-1111-4111-8111-111111111111",
+          governanceStore: {
+            loadSnapshot: async () => governance(activeRunsPaused),
+            recordDecision: async () => undefined,
+          },
+          runId: "33333333-3333-4333-8333-333333333333",
+          target: "Asymmetric-al/core#900:strict-auto-merge",
+        }),
+      ).resolves.toBe(authorized);
+    },
+  );
+
   it("posts an explicit escalation and never calls merge for a protected PR", async () => {
     const merge = vi.fn();
-    const escalate = vi.fn(async () => undefined);
+    const escalate = vi.fn(async () => ({ escalated: true }) as const);
     const audit: EveAuditEventRecord[] = [];
 
     const protectedEvidence = evidence({
@@ -284,10 +474,12 @@ describe("Eve strict auto-merge policy", () => {
       merged: false,
       reasons: ["protected_area"],
     });
-    expect(escalate).toHaveBeenCalledWith({
-      evidence: protectedEvidence,
-      reasons: ["protected_area"],
-    });
+    expect(escalate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        evidence: protectedEvidence,
+        reasons: ["protected_area"],
+      }),
+    );
     expect(merge).not.toHaveBeenCalled();
     expect(audit.at(-1)?.result).toBe("blocked");
   });
@@ -301,4 +493,94 @@ describe("Eve strict auto-merge policy", () => {
       expect(verdict.reasons).toContain("unverified_issue_provenance");
     },
   );
+
+  describe.each(STOPS_DURING_RUN)(
+    "when $stop arrives during the run",
+    ({ loadStopped, reason }) => {
+      const refusal = {
+        merged: false,
+        pullRequestNumber: 900,
+        reasons: [reason],
+      };
+
+      it.each(["inspection", "started audit"] as const)(
+        "does not send the merge request after the %s",
+        async (stopAfter) => {
+          const run = interruptedRun({ loadStopped, stopAfter });
+
+          await expect(
+            executeEveStrictAutoMerge(mergeInput(), run.dependencies),
+          ).resolves.toEqual(refusal);
+          expect(run.merge).not.toHaveBeenCalled();
+          expect(run.comments).toEqual([]);
+          expect(run.audit.map((event) => event.result)).toEqual([
+            "started",
+            "blocked",
+          ]);
+          expect(run.audit.at(-1)?.decisionSummary).toContain(reason);
+        },
+      );
+
+      it("does not comment on evidence that needs a person", async () => {
+        const run = interruptedRun({
+          loadStopped,
+          observed: evidence({
+            protectedAreas: [
+              {
+                path: "packages/auth/session.ts",
+                rules: ["identity_data_runtime"],
+              },
+            ],
+          }),
+          stopAfter: "inspection",
+        });
+
+        await expect(
+          executeEveStrictAutoMerge(mergeInput(), run.dependencies),
+        ).resolves.toEqual(refusal);
+        expect(run.merge).not.toHaveBeenCalled();
+        expect(run.comments).toEqual([]);
+        expect(run.audit.map((event) => event.result)).toEqual(["blocked"]);
+        expect(run.audit.at(-1)?.decisionSummary).toContain(reason);
+      });
+
+      it("does not comment after GitHub refused the merge", async () => {
+        const run = interruptedRun({
+          loadStopped,
+          stopAfter: "merge refusal",
+        });
+
+        await expect(
+          executeEveStrictAutoMerge(mergeInput(), run.dependencies),
+        ).resolves.toEqual(refusal);
+        expect(run.merge).toHaveBeenCalledOnce();
+        expect(run.comments).toEqual([]);
+        expect(run.audit.map((event) => event.result)).toEqual([
+          "started",
+          "blocked",
+        ]);
+        expect(run.audit.at(-1)?.decisionSummary).toContain(reason);
+      });
+    },
+  );
+
+  it("merges once and consults policy once when the second read still allows it", async () => {
+    const run = interruptedRun({
+      loadStopped: async () => governance(true),
+      stopAfter: "never",
+    });
+
+    const loadSnapshot = vi.spyOn(
+      run.dependencies.governanceStore,
+      "loadSnapshot",
+    );
+
+    await expect(
+      executeEveStrictAutoMerge(mergeInput(), run.dependencies),
+    ).resolves.toMatchObject({ merged: true, reasons: [] });
+    expect(run.merge).toHaveBeenCalledOnce();
+    expect(run.consultPolicy).toHaveBeenCalledOnce();
+    expect(loadSnapshot).toHaveBeenCalledTimes(2);
+    expect(run.comments).toEqual([]);
+  });
 });

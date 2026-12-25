@@ -29,6 +29,7 @@ import {
   readFileStart,
   refusalOf,
 } from "./import-api";
+import type { RowDraft } from "./kept-step";
 import { Choice, Notice, Problem, SubmitButton, TryAgain } from "./parts";
 import { askAgain } from "./polling";
 import type { PreparedFile, PreparedStepProps } from "./step-props";
@@ -55,19 +56,28 @@ export function HeaderRow({
   busy,
   change,
   file,
-}: PreparedStepProps & { file: PreparedFile }) {
+  kept,
+  onKeep,
+}: PreparedStepProps & {
+  file: PreparedFile;
+  kept: RowDraft | undefined;
+  onKeep: (row: RowDraft) => void;
+}) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   const asked = useRef(false);
   const { mapping } = prepared;
-  const [chosen, setChosen] = useState<Separator | null>(file.separator);
 
-  const [tried, setTried] = useState<Separator | null>(file.separator);
-
-  const [headerRow, setHeaderRow] = useState(
-    mapping?.separator === file.separator ? mapping?.headerRow : undefined,
+  const [tried, setTried] = useState<Separator | null>(
+    kept?.tried ?? file.separator,
   );
+
+  const { separator: chosen, headerRow } = kept ?? {
+    separator: file.separator,
+    headerRow:
+      mapping?.separator === file.separator ? mapping?.headerRow : undefined,
+  };
 
   const [missing, setMissing] = useState(false);
 
@@ -218,8 +228,11 @@ export function HeaderRow({
               aria-describedby={`${id}-separator-note`}
               value={separator}
               onValueChange={(value: string) => {
-                setChosen(separatorSchema.parse(value));
-                setHeaderRow(undefined);
+                onKeep({
+                  separator: separatorSchema.parse(value),
+                  headerRow: undefined,
+                  tried,
+                });
               }}
             >
               <div className="flex flex-wrap gap-x-6 gap-y-3">
@@ -283,7 +296,11 @@ export function HeaderRow({
                   }
                   value={headerRow === undefined ? null : `${headerRow}`}
                   onValueChange={(value: string) => {
-                    setHeaderRow(Number(value));
+                    onKeep({
+                      separator: chosen,
+                      headerRow: Number(value),
+                      tried,
+                    });
                     setMissing(false);
                   }}
                 >

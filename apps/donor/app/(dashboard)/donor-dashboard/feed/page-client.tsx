@@ -59,6 +59,14 @@ import { updateAnchor, useFeedRecovery } from "./use-feed-recovery";
 
 import type { DonorFeedPost } from "@asym/database/hooks";
 
+const LOAD_FAILURE_REASON = {
+  session:
+    "We couldn’t verify your access. Try again. If this continues, sign in again.",
+  account:
+    "Your account doesn’t have access to these updates. If you think it should, contact the organization.",
+  server: "Something went wrong on our side. Please try again.",
+} as const;
+
 interface Post {
   id: string | number;
   workerId: string;
@@ -486,7 +494,7 @@ export function DonorFeedView({
     loading,
     loadFailed,
     reloading,
-    accessDenied,
+    denial,
     failureCount,
     retryBusy,
     loadMoreBusy,
@@ -589,10 +597,12 @@ export function DonorFeedView({
         </Button>
       </div>
     );
-  } else if (filteredPosts.length > 0) {
+  } else if (matchCount > 0) {
     footerContent = (
       <p className="py-8 text-center text-sm text-muted-foreground">
-        You’re all caught up.
+        {matchCount < posts.length
+          ? `Showing ${matchCount} of ${posts.length} loaded updates.`
+          : `Showing ${matchCount} ${matchCount === 1 ? "update" : "updates"}.`}
       </p>
     );
   }
@@ -618,9 +628,7 @@ export function DonorFeedView({
             <h2>Couldn’t load updates</h2>
           </EmptyTitle>
           <EmptyDescription>
-            {accessDenied
-              ? "Your access to these updates could not be confirmed. Sign in again or try again."
-              : "Something went wrong on our side. Please try again."}
+            {LOAD_FAILURE_REASON[denial ?? "server"]}
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
@@ -661,7 +669,7 @@ export function DonorFeedView({
               <EmptyDescription>
                 {filtered
                   ? "Try another type or missionary."
-                  : "When the missionaries you support share news, it will appear here."}
+                  : "Check back later for new posts."}
               </EmptyDescription>
             </EmptyHeader>
             {filtered ? (
@@ -696,7 +704,7 @@ export function DonorFeedView({
     >
       <PageHeader
         title="Updates"
-        description="News, stories and prayer requests from the missionaries you support."
+        description="News, stories and prayer requests available to you."
       />
       {/* Present from the first paint, so a filter's result is announced. */}
       <p role="status" aria-atomic="true" className="sr-only">

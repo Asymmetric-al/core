@@ -68,6 +68,12 @@ export const OUTCOMES = {
     reason: "Some gates have no recorded evidence.",
     nextStep: "Record the evidence for each gate named here.",
   },
+  report_only_run_needed: {
+    status: 409,
+    reason:
+      "No finished report-only sweep covers this class with the present rules.",
+    nextStep: "Leave the class in report-only until a sweep has finished.",
+  },
   import_reversal_needed: {
     status: 409,
     reason: "Import reversal is switched off for this ministry.",
@@ -174,15 +180,66 @@ export const OUTCOMES = {
     reason: "This row can't be used for the column names.",
     nextStep: "Choose the row that names your columns.",
   },
+  header_row_names_one_column: {
+    status: 422,
+    reason: "This row names only one column.",
+    nextStep: "Choose the row that names your columns.",
+  },
+  files_read_in_another_way: {
+    status: 409,
+    reason: "Asym reads files in another way now.",
+    nextStep: "Choose the row that names your columns again.",
+  },
   columns_not_confirmed: {
     status: 409,
     reason: "Some columns aren't confirmed yet.",
     nextStep: "Confirm each column in the Columns step.",
   },
+  address_source_needed: {
+    status: 409,
+    reason: "Do these addresses come from a change-of-address service?",
+    nextStep: "Answer this question in the Columns step.",
+  },
+  source_not_named: {
+    status: 409,
+    reason: "Which system do these IDs come from?",
+    nextStep: "Name the system in the Columns step.",
+  },
+  source_name_not_usable: {
+    status: 422,
+    reason: "We can't use this name for a system.",
+    nextStep: "Write the name in letters from A to Z.",
+  },
   required_columns_missing: {
     status: 409,
     reason: "A required field has no column.",
     nextStep: "Make sure each required field has its own column.",
+  },
+  column_refused: {
+    status: 409,
+    reason: "Asym never takes a column like this.",
+    nextStep: "Leave this column out.",
+  },
+  column_doubtful: {
+    status: 409,
+    reason:
+      "A column holds values that look like card or Social Security numbers.",
+    nextStep: "Leave this column out unless you know it's something else.",
+  },
+  date_format_needed: {
+    status: 409,
+    reason: "The dates in a column have no format yet.",
+    nextStep: "Choose how to read the dates.",
+  },
+  phone_country_needed: {
+    status: 409,
+    reason: "A phone column has no country yet.",
+    nextStep: "Choose the country for these phone numbers.",
+  },
+  reason_not_usable: {
+    status: 409,
+    reason: "Your reason holds a number we don't keep.",
+    nextStep: "Write the reason without that number.",
   },
   check_out_of_date: {
     status: 409,

@@ -1,0 +1,123 @@
+import { z } from "zod";
+
+import { PEOPLE_FIELD_KINDS } from "./import-owners";
+import type { PeopleField, PeopleFieldKind } from "./import-owners";
+import type { ImportColumn } from "./import-records";
+
+const ADDRESS_KINDS: ReadonlySet<PeopleFieldKind> = new Set([
+  "address",
+  "postal_code",
+]);
+
+const FLAG_KINDS: ReadonlySet<PeopleFieldKind> = new Set([
+  "makes_primary",
+  "makes_current",
+  "restriction",
+]);
+
+const YES = new Set(["yes", "y", "true", "1", "x"]);
+const NO = new Set(["no", "n", "false", "0"]);
+
+const READ_AS: Partial<Record<PeopleFieldKind, PeopleFieldKind>> = {
+  makes_current: "yes_no",
+  makes_primary: "yes_no",
+  opt_in_date: "date",
+  restriction: "yes_no",
+};
+
+export const readAs = (kind: PeopleFieldKind): PeopleFieldKind =>
+  READ_AS[kind] ?? kind;
+
+export const DEFAULT_ADDRESS = "address";
+
+export const isAddressKind = (kind: PeopleFieldKind): boolean =>
+  ADDRESS_KINDS.has(kind);
+
+export const isYes = (value: string): boolean =>
+  YES.has(value.trim().toLowerCase());
+
+const isNo = (value: string) => NO.has(value.trim().toLowerCase());
+
+const usedFieldSchema = z.object({
+  key: z.string(),
+  kind: z.enum(PEOPLE_FIELD_KINDS),
+  partOf: z.string().optional(),
+});
+
+export const columnUseSchema = z.object({
+  fromAddressService: z.boolean(),
+  fields: z.array(usedFieldSchema),
+});
+
+export type ColumnUse = Readonly<z.output<typeof columnUseSchema>>;
+
+export type UsedField = Pick<PeopleField, "key" | "kind" | "partOf">;
+
+export const detailOf = ({ key, kind, partOf }: UsedField): string =>
+  partOf ?? (isAddressKind(kind) ? DEFAULT_ADDRESS : key);
+
+export const addressColumns = (
+  columns: readonly Pick<ImportColumn, "column" | "field">[],
+  fields: readonly UsedField[],
+): ReadonlySet<number> => {
+  const keys = new Set(
+    fields.flatMap(({ key, kind }) => (isAddressKind(kind) ? [key] : [])),
+  );
+
+  return new Set(
+    columns.flatMap(({ column, field }) =>
+      field !== null && keys.has(field) ? [column] : [],
+    ),
+  );
+};
+
+export function columnUseOf(
+  columns: readonly ImportColumn[],
+  fields: readonly UsedField[],
+): ColumnUse | undefined {
+  const addresses = addressColumns(columns, fields);
+  const matched = new Set(columns.map(({ field }) => field));
+
+  const answers = new Set(
+    columns.flatMap(({ column, fromAddressService }) =>
+      addresses.has(column) ? [fromAddressService] : [],
+    ),
+  );
+
+  return answers.has(undefined)
+    ? undefined
+    : {
+        fromAddressService: answers.has(true),
+        fields: fields.flatMap(({ key, kind, partOf }) =>
+          matched.has(key) ? [{ key, kind, partOf }] : [],
+        ),
+      };
+}
+
+const typed = (value: string) => value.trim() !== "";
+
+export const unclearFlags = (
+  { fields }: ColumnUse,
+  values: readonly { readonly field: string; readonly value: string }[],
+): readonly string[] => {
+  const flags = new Set(
+    fields.flatMap(({ key, kind }) => (FLAG_KINDS.has(kind) ? [key] : [])),
+  );
+
+  return values.flatMap(({ field, value }) =>
+    flags.has(field) && typed(value) && !isYes(value) && !isNo(value)
+      ? [field]
+      : [],
+  );
+};
+
+export const hasAddress = (
+  { fields }: ColumnUse,
+  values: readonly { readonly field: string; readonly value: string }[],
+): boolean => {
+  const keys = new Set(
+    fields.flatMap(({ key, kind }) => (isAddressKind(kind) ? [key] : [])),
+  );
+
+  return values.some(({ field, value }) => keys.has(field) && typed(value));
+};

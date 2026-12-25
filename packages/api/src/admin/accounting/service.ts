@@ -12,6 +12,11 @@ import {
   policyChoicesSchema,
 } from "./answer";
 import {
+  periodCommandSchema,
+  reportGapsScopeSchema,
+  reportScopeSchema,
+} from "./asked";
+import {
   accountingBooksRow,
   booksAnswersArgument,
   booksChangedRow,
@@ -83,7 +88,6 @@ import {
   CENTS_LIMIT,
   nativeChoicesSchema,
 } from "./native-choices";
-import { PERIOD_ACTIONS } from "./periods-answer";
 import {
   accountingPeriodsRow,
   periodChangedRow,
@@ -477,14 +481,6 @@ const designationCommandSchema = z.object({
   commandId: z.uuid(),
 });
 
-const periodCommandSchema = z.object({
-  action: z.enum(PERIOD_ACTIONS),
-  periodStart: z.iso.date(),
-  expectedRevision: z.number().int().nonnegative(),
-  reason: z.string(),
-  commandId: z.uuid(),
-});
-
 const releaseCommandSchema = z.object({
   postedGiftIds: z
     .array(z.guid())
@@ -516,13 +512,6 @@ const entriesScopeSchema = scopeSchema.extend({
 });
 
 const entryScopeSchema = scopeSchema.extend({ entryId: z.guid() });
-
-const reportScopeSchema = scopeSchema.extend({
-  firstMonth: z.iso.date().optional(),
-  lastMonth: z.iso.date().optional(),
-});
-
-const reportGapsScopeSchema = scopeSchema.extend({ lastMonth: z.iso.date() });
 
 const wholeNumber = z
   .string()

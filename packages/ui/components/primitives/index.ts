@@ -15,5 +15,3 @@ export * from "./page-shell";
 export * from "./RichTextEditor";
 
 export * from "./tanstack-form";
-
-export * from "./theme-toggle";

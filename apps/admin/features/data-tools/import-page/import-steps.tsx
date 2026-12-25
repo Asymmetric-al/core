@@ -23,11 +23,14 @@ import type { ReactNode, RefObject } from "react";
 
 import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
+import { ColumnsNotice } from "./columns-notice";
 import { ColumnsStep } from "./columns-step";
 import { FileStep } from "./file-step";
 import type { FileUploads } from "./file-uploads";
 import { checkRows, importKey, importScope, refusalOf } from "./import-api";
 import { nextTurn, readInTurn } from "./import-turns";
+import { checkOf, isReady, useKeptStep } from "./kept-step";
+import type { KeptStep, Place } from "./kept-step";
 import { Notice, Problem, TryAgain } from "./parts";
 import { askAgain, isWithdrawn, pollEvery } from "./polling";
 import { Results } from "./results";
@@ -39,8 +42,6 @@ import type { Prepared, StepProps } from "./step-props";
 import { changeProblem, useImportChange } from "./use-import-change";
 
 import { runDetached } from "@/lib/detached";
-
-type Place = "choose" | "file" | "columns" | "review" | "results";
 
 interface Sending {
   readonly at: number;
@@ -73,12 +74,6 @@ const HEADINGS: Record<Place, string> = {
   results: STEP_WORDS.review,
 };
 
-const checkOf = ({ check, plan, prepared }: ImportAnswer) =>
-  plan === null && prepared?.mapping?.confirmed === true ? check : null;
-
-const isReady = ({ file }: Prepared) =>
-  file?.state === "read" && file.letters === null;
-
 const headingOf = (place: Place, { prepared }: ImportAnswer) =>
   place === "file" &&
   prepared !== null &&
@@ -87,29 +82,18 @@ const headingOf = (place: Place, { prepared }: ImportAnswer) =>
     ? FILE_WORDS.yourFile
     : HEADINGS[place];
 
-function furthestPlace(view: ImportAnswer): Place {
-  const { confirmed, plan, prepared } = view;
-
-  if (confirmed) {
-    return "results";
-  }
-
-  if (plan !== null || checkOf(view) !== null) {
-    return "review";
-  }
-
-  if (prepared?.mapping && isReady(prepared)) {
-    return "columns";
-  }
-
-  return prepared?.file ? "file" : "choose";
-}
-
 const toDo = (key: string, title: string): StepperStep => ({
   key,
   title,
   state: "open",
   stateText: STEP_WORDS.toDo,
+});
+
+const toFix = (key: string, title: string): StepperStep => ({
+  key,
+  title,
+  state: "attention",
+  stateText: STEP_WORDS.needsFixing,
 });
 
 const finished = (key: string, title: string): StepperStep => ({
@@ -154,12 +138,7 @@ function reviewStep(view: ImportAnswer, reason: string): StepperStep {
 
   return plan === null || plan.needsFixing === 0
     ? toDo("review", STEP_WORDS.review)
-    : {
-        key: "review",
-        title: STEP_WORDS.review,
-        state: "attention",
-        stateText: STEP_WORDS.needsFixing,
-      };
+    : toFix("review", STEP_WORDS.review);
 }
 
 function fileStep({ file }: Prepared): StepperStep {
@@ -215,7 +194,9 @@ function preparingSteps(view: ImportAnswer): StepperStep[] {
   }
 
   return [
-    finished("file", file),
+    (prepared.idReport ?? []).length === 0
+      ? finished("file", file)
+      : toFix("file", file),
     plan === null && checkOf(view) === null
       ? toDo("columns", columns)
       : finished("columns", columns),
@@ -300,9 +281,13 @@ function Section({
   );
 }
 
-function builtFrom(view: ImportAnswer, place: Place): string {
+function builtFrom(view: ImportAnswer, { place, columns }: KeptStep): string {
   if (view.confirmed) {
     return place;
+  }
+
+  if (place === "columns" && columns !== undefined) {
+    return `${columns.key}/${columns.partSavedIn}`;
   }
 
   if (place === "review") {
@@ -359,6 +344,7 @@ function useNewPlan({ check, plan }: ImportAnswer, onReplaced: () => void) {
 function OpenImport({
   view,
   turn,
+  kept,
   counted,
   hold,
   refresh,
@@ -367,16 +353,14 @@ function OpenImport({
 }: {
   view: ImportAnswer;
   turn: number;
+  kept: KeptStep;
   counted: boolean;
   hold: () => void;
   refresh: () => Promise<void>;
   countAgain: () => Promise<void>;
   readImportAgain: () => Promise<object>;
 }) {
-  const [picked, setPicked] = useState<{
-    readonly place: Place;
-    readonly revision: number;
-  }>();
+  const { place, columns } = kept;
 
   const [sending, setSending] = useState<Sending>();
   const [news, setNews] = useState<News>();
@@ -406,7 +390,10 @@ function OpenImport({
   };
 
   const change = useImportChange({
-    onSaved: loadSaved,
+    onSaved: async ({ revision }) => {
+      kept.ownSave(revision);
+      await loadSaved();
+    },
     onOutOfDate: refresh,
   });
 
@@ -424,13 +411,6 @@ function OpenImport({
     countAgain,
   });
 
-  const furthest = furthestPlace(view);
-
-  const place =
-    picked?.revision === view.revision && !view.confirmed
-      ? picked.place
-      : furthest;
-
   const pick = (next: Place) => {
     change.reset();
     forgetNews();
@@ -441,11 +421,13 @@ function OpenImport({
       setNews({ happened: FILE_WORDS.cancelled });
     }
 
-    setPicked({ place: next, revision: view.revision });
+    kept.pick(next);
   };
 
   const { prepared, plan } = view;
-  const outOfDate = refusalOf(change.error)?.code === "check_out_of_date";
+  const refused = refusalOf(change.error)?.code;
+  const outOfDate = refused === "check_out_of_date";
+  const keepsChoices = place === "columns" && refused === "changed_elsewhere";
 
   const step: StepProps = {
     view,
@@ -498,8 +480,8 @@ function OpenImport({
         heading={heading}
         title={headingOf(place, view)}
         place={place}
-        picked={picked?.revision === view.revision}
-        built={isBehind ? PAGE_WORDS.saved : builtFrom(view, place)}
+        picked={kept.isPicked}
+        built={isBehind ? PAGE_WORDS.saved : builtFrom(view, kept)}
       >
         {isBehind ? <p role="status">{PAGE_WORDS.saved}</p> : null}
         {shownNews === undefined ? null : (
@@ -536,16 +518,21 @@ function OpenImport({
             {...step}
             prepared={prepared}
             file={file}
+            kept={kept.row}
+            onKeep={kept.keepRow}
             onReplace={replace}
           />
         ) : null}
-        {shown === "columns" && prepared?.mapping ? (
-          <ColumnsStep
-            key={view.revision}
-            {...step}
-            prepared={prepared}
-            mapping={prepared.mapping}
-          />
+        {shown === "columns" && prepared !== null && columns !== undefined ? (
+          <>
+            <ColumnsNotice columns={columns} notSaved={keepsChoices} />
+            <ColumnsStep
+              key={columns.key}
+              {...step}
+              prepared={prepared}
+              columns={columns}
+            />
+          </>
         ) : null}
         {shown === "review" && check !== null ? (
           <CheckStatus
@@ -574,7 +561,7 @@ function OpenImport({
         ) : null}
         {shown === "results" && plan !== null ? <Results view={view} /> : null}
         <Problem
-          error={change.error}
+          error={keepsChoices ? null : change.error}
           otherwise={changeProblem(change.error)}
           nextStep={
             outOfDate && prepared === null ? REVIEW_WORDS.askToCheck : undefined
@@ -624,6 +611,8 @@ export function ImportSteps({
     }
   }, [isLoaded]);
 
+  const kept = useKeptStep(found.data?.view);
+
   if (found.isPending) {
     return (
       <div role="status" aria-label={PAGE_WORDS.loading}>
@@ -632,7 +621,7 @@ export function ImportSteps({
     );
   }
 
-  if (found.data === undefined || isWithdrawn(found.error)) {
+  if (found.data === undefined || kept === null || isWithdrawn(found.error)) {
     return (
       <Problem error={found.error} otherwise={PAGE_WORDS.notLoaded}>
         <TryAgain query={askOnce} />
@@ -666,6 +655,7 @@ export function ImportSteps({
         <OpenImport
           view={view}
           turn={turn}
+          kept={kept}
           counted={turn >= needed}
           hold={() => {
             setNeeded(Number.POSITIVE_INFINITY);

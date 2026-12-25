@@ -92,6 +92,10 @@ describe("the gap job", () => {
     }
   });
 
+  it("lets the gate choose how many changes run at once, so they do not take each other's share of a change's ten seconds", () => {
+    expect(source).not.toContain("ORACLE_GAPS_CONTEXTS");
+  });
+
   it("never runs code from a fork, and leaves the schedule to the explore job", () => {
     const condition = ifExpression(job("gaps"));
     expect(condition).toContain(SAME_REPO_GUARD);

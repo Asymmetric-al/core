@@ -27,6 +27,7 @@ import { FILE_STATE_WORDS } from "../../../../packages/api/src/admin/imports-mig
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { readFile } from "./file-fixture";
+import { NO_OUTCOMES } from "./review-page-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -45,7 +46,7 @@ const DRAFT: ImportAnswer = {
   check: null,
   groups: [],
   plan: null,
-  outcomes: { written: 0, notWritten: 0 },
+  outcomes: NO_OUTCOMES,
   confirm: null,
   notice: null,
   prepared: { file: null, mapping: null, fields: [] },

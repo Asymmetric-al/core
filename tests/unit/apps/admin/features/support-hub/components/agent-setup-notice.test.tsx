@@ -10,9 +10,15 @@ test("directs an admin to collaborators without asking them to find another admi
   render(<SupportAgentSetupNotice visible canManageAll />);
   expect(
     screen
-      .getByRole("link", { name: "Review agent settings" })
+      .getByRole("link", { name: "Review collaborators" })
       .getAttribute("href"),
   ).toBe("/support/settings/collaborators");
+  expect(screen.queryByText(/agent settings/i)).toBeNull();
+  expect(
+    screen.getByText(
+      /Review the collaborator list in Support settings\. Adding agents isn’t available in Support Hub yet\./,
+    ),
+  ).toBeTruthy();
   expect(screen.queryByText(/Ask a support admin/)).toBeNull();
   fireEvent.click(
     screen.getByRole("button", { name: "Dismiss support agent setup" }),
@@ -24,7 +30,7 @@ test("gives non-admins the support-admin handoff without offering administrative
   render(<SupportAgentSetupNotice visible canManageAll={false} />);
   expect(screen.getByText(/Ask a support admin/)).toBeTruthy();
   expect(
-    screen.queryByRole("link", { name: "Review agent settings" }),
+    screen.queryByRole("link", { name: "Review collaborators" }),
   ).toBeNull();
 });
 

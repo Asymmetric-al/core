@@ -13,6 +13,8 @@ The code is in `packages/api/src/admin/imports-migration`:
 | `source-namespaces.ts`    | Registers a source namespace and reads one, for a person with `imports.commit` |
 | `source-binding-ports.ts` | The types of the ports below                                                   |
 | `source-bindings.ts`      | Writes a binding, looks a source ID up, and reads where a record came from     |
+| `import-sources.ts`       | Looks up the source IDs of one People import and prepares their bindings       |
+| `import-matcher.ts`       | Decides which person a row of a People import matches                          |
 
 ## Source namespace
 
@@ -57,6 +59,95 @@ would then create the record a second time.
 The real adapters must pass `describeOwnerContract` in
 `tests/unit/acceptance/issue-2554/owner-contract.ts`, which the doubles pass
 today.
+
+## How a People import uses a source ID
+
+The Columns step asks which system the IDs come from when a used column holds
+source IDs. A name becomes a `live` namespace with the installation `main`. A name
+that differs from a known system only in the separators beside a letter, such as
+"Site Stacker" and "SiteStacker", means the known system. A separator between two
+digits counts: "Access 1.1" and "Access 11" are two systems. The import keeps the
+namespace, and another namespace makes an earlier plan out of date.
+
+The check looks a source ID up first. One person is a match. An erased source ID
+leaves the row out, and the page does not say why. Several people need a decision,
+and "Add as a new person" is not offered, because a bound ID can't get a second
+person. When the bound record no longer exists, the row needs fixing. An ID that no
+binding can take needs fixing in the file. A lookup that is refused stops the check.
+
+Only a row without a binding is matched by its values. If the person who matches is
+already bound to another ID of the same system (`findBoundPeople`), the row needs a
+decision, because two IDs in one system speak for two people.
+
+For a row that needs a decision the check stores every record it fitted, as IDs. A
+decision is carried to a later check only while this list is the same.
+
+After Confirm, the import asks no owner for a match and binds nothing itself. It gives
+the owner of People each person together with the prepared binding of the row's source
+ID, in the role `person_1` (`prepareSourceBinding`). For each part of the import it asks
+once whether one of the people a decided row fitted is staff, deceased or hidden from
+the acting person by now. Such a row is not added.
+
+### Ports of the owner of possible duplicates
+
+The types are in `import-owners.ts`. `LIVE_IMPORT_OWNERS` is `undefined`.
+
+- **Find people** (`findPeople`, O47). The owner answers for the values of each
+  row: nobody, one person, several people, or a Shared mailbox. It names every record
+  it found and says of each whether its first name agrees or differs. Core compares no
+  names and splits none. For a Shared mailbox there may be no record. Core holds the
+  row when one of them is staff, deceased or not visible to the acting person.
+  Otherwise it shows a record whose first name agrees before one whose first name
+  differs, and says how many people fit when the viewer may see all of them.
+- **Record revisions** (`revisionsOf`). The revision of each record, or `null` for
+  a record that no longer exists.
+- **File possible duplicates** (`fileDuplicates`, O95). It gets each person the
+  import added after an uncertain match, with the import's ID. It answers with the
+  possible duplicate, with likely spouses when both share a household, or with
+  nothing to file. The same identity must give the same answer. It never merges.
+- **Duplicate links** (`duplicateLinks`). The page of a filed duplicate inside this
+  app, or `hidden` for a person who may not see it.
+
+Filing runs in the last part of the import, after the people are saved. If it
+fails, the people stay added and the job tries again.
+
+### Adding a person
+
+`addPerson` belongs to the owner of People (Phase 9). It writes the person and the
+binding in **one transaction**, the binding through the binding command above. If one
+of them fails, neither stays. Its other rules:
+
+- **One identity, one person.** The same `identity` adds at most one person, for ever.
+  A retry gets the same person back. If that person was erased since, the answer is
+  `changed_since_check` and nobody is added.
+- **A source ID that is taken.** If the source ID is bound to somebody or erased,
+  nobody is added. The answer is `changed_since_check` for both.
+- **Somebody who matches now.** Under its own lock the owner asks its matching rule for
+  the values again. If a person has the same email and an agreeing first name, alone
+  or among several, nobody is added and the answer is `changed_since_check`. A person
+  with another first name is no match. Two kinds of people don't count:
+  - the people in `separateFrom`. A member decided to add the row beside exactly these.
+    Anybody else still counts.
+  - a person whom the same import (`origin.importId`) added from a row with another
+    source ID. Real duplicates in one file come in as separate people. If one of the two
+    rows has no source ID, the person counts.
+- **Two people of one file.** Only the owner knows at that moment that such a pair exists,
+  so filing it as a possible duplicate is the owner's work. Core files only rows that
+  needed a decision.
+- **A person who lost the right.** The answer is `authority_lost`, and nothing is
+  written.
+
+`changed_since_check` is the only answer that may come from a person who is already in
+Asym or was erased. The owner must not use `owner_refused` or `value_not_accepted` for
+such a person. An answer Core does not know is stored as `changed_since_check`.
+
+The real owner must pass `describePersonContract` in
+`tests/unit/acceptance/issue-2569/person-contract.ts`, which the double passes today.
+It must run the two cases in which two imports ask at the same time on two separate
+database connections.
+
+A file without source IDs and without emails has nothing to match. Imported twice, it
+adds its people twice.
 
 ## Source IDs the first importer saved
 

@@ -8,6 +8,34 @@ import { createClient } from "@asym/database/supabase/server";
 
 import { callbackRedirect } from "./callback";
 
+import type { MarkSessionChange } from "./callback";
+
+async function completeRecovery(
+  request: Request,
+  markSessionChange: MarkSessionChange,
+) {
+  if (isOrganizationNameRequest(request)) {
+    return organizationNameRefusal();
+  }
+
+  const { searchParams } = new URL(request.url);
+  const code = searchParams.get("code");
+
+  const response = callbackRedirect(PASSWORD_RECOVERY_PATHS.reset);
+
+  if (code) {
+    const supabase = await createClient(null); // Auth only: reads no tenant table.
+    // A refused exchange issues no session; the reset screen reports it.
+    const { error } = await supabase.auth.exchangeCodeForSession(code);
+
+    if (!error) {
+      markSessionChange(response);
+    }
+  }
+
+  return response;
+}
+
 /**
  * Where a password recovery email lands (`/forgot-password/callback` in each
  * app). Exchanges the link's code for a session server-side, then always
@@ -27,25 +55,10 @@ import { callbackRedirect } from "./callback";
  * expired link with error parameters and no code, so there is nothing to
  * exchange.
  */
-export async function GET(request: Request) {
-  if (isOrganizationNameRequest(request)) {
-    return organizationNameRefusal();
-  }
-
-  const { searchParams } = new URL(request.url);
-  const code = searchParams.get("code");
-
-  const response = callbackRedirect(PASSWORD_RECOVERY_PATHS.reset);
-
-  if (code) {
-    const supabase = await createClient(null); // Auth only: reads no tenant table.
-    // A refused exchange issues no session; the reset screen reports it.
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-
-    if (!error) {
-      markSharedOriginSessionChange(response);
-    }
-  }
-
-  return response;
+export function passwordRecoveryCallback(
+  markSessionChange: MarkSessionChange = markSharedOriginSessionChange,
+) {
+  return (request: Request) => completeRecovery(request, markSessionChange);
 }
+
+export const GET = passwordRecoveryCallback();

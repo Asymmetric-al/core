@@ -131,7 +131,7 @@ The database must be one that `scripts/verify/supabase-migrations.mjs` made on
 the pinned Postgres image. The local Supabase stack has extensions the plain
 image lacks. CI runs the rehearsal on its migrated and seeded database, and
 shows that a missing table, a missing row and a missing migration each fail it
-(`tests/unit/acceptance/issue-2683`, in `migrate-program-2`). CI's replay
+(`tests/unit/acceptance/issue-2683`, in `migrate-program-4`). CI's replay
 applies the migration files itself and leaves the Supabase ledger empty, so
 that test fills the ledger as a hosted push does.
 

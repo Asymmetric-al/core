@@ -1,0 +1,27 @@
+import { z } from "zod";
+
+import { defineEntry } from "__API__/command-registry/entry";
+
+const words = {
+  name: "sample.record.read",
+  label: "Sample",
+  meaning: "Shows a sample.",
+  links: [],
+  notSameAs: [],
+  capability: "accounting.view",
+  roleClasses: ["staff"],
+  answer: z.object({ count: z.number() }),
+} as const;
+
+const input = z.strictObject({ legalEntityId: z.string(), month: z.string() });
+const closed = { open: false, because: "A person decides this." } as const;
+const open = { open: true, tier: 1 } as const;
+const second = { open: true, tier: 2 } as const;
+
+defineEntry({ ...words, kind: "read", input, serverFills: [] }); // refused: no decision about agents
+defineEntry({ ...words, kind: "command", input, serverFills: [] }); // refused: no decision about agents
+defineEntry({ ...words, kind: "read", input, serverFills: [], agents: { open: false } }); // refused: closed without a reason
+defineEntry({ ...words, kind: "command", input, serverFills: [], agents: open }); // refused: a command open to agents
+defineEntry({ ...words, kind: "read", input, serverFills: [], agents: second }); // refused: another tier than 1
+defineEntry({ ...words, kind: "read", input, serverFills: ["tenantId"], agents: closed }); // refused: fills a field the input lacks
+defineEntry({ ...words, capability: "accounting.see", kind: "read", input, serverFills: [], agents: closed }); // refused: a right that doesn't exist

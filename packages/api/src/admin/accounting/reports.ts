@@ -1,26 +1,28 @@
 import { NextResponse } from "next/server";
 
+import {
+  ACCOUNTING_REPORT_GAPS_READ,
+  ACCOUNTING_REPORT_READ,
+} from "../../command-registry/accounting";
+import { accessOf } from "../../command-registry/entry";
 import { withOperation } from "../../shared/with-operation";
 import { REPORT_REFUSED } from "./reports-answer";
 import { NO_STORE, failed, notFound, refuse, scopeOf } from "./responses";
 import { createAccountingOperationsService } from "./service";
 
+import type { AnswerOf } from "../../command-registry/entry";
 import type { OperationContext } from "../../shared/with-operation";
-import type {
-  ReportAnswer,
-  ReportGapsAnswer,
-  ReportLinesAnswer,
-  ReportRefusal,
-} from "./reports-answer";
+import type { ReportLinesAnswer, ReportRefusal } from "./reports-answer";
 import type { ReportPartResult } from "./service";
 
-const VIEW = {
-  capability: "accounting.view",
-  roleClasses: ["staff"],
-} as const;
+const READ_REPORT = accessOf(ACCOUNTING_REPORT_READ);
 
-const answer = (body: ReportAnswer | ReportGapsAnswer | ReportLinesAnswer) =>
-  NextResponse.json(body, { headers: NO_STORE });
+type Answer =
+  | AnswerOf<typeof ACCOUNTING_REPORT_READ>
+  | AnswerOf<typeof ACCOUNTING_REPORT_GAPS_READ>
+  | ReportLinesAnswer;
+
+const answer = (body: Answer) => NextResponse.json(body, { headers: NO_STORE });
 
 const refused = (reason: ReportRefusal) =>
   refuse(
@@ -81,7 +83,7 @@ export const GET = withOperation(async (context) => {
       return result satisfies never;
     }
   }
-}, VIEW);
+}, READ_REPORT);
 
 function answerPart<Part>(
   operation: string,
@@ -124,7 +126,7 @@ export const LINES = withOperation(
       ),
       ({ page }) => answer({ page }),
     ),
-  VIEW,
+  { capability: "accounting.view", roleClasses: ["staff"] },
 );
 
 export const GAPS = withOperation(
@@ -137,5 +139,5 @@ export const GAPS = withOperation(
       ),
       ({ gaps }) => answer({ gaps }),
     ),
-  VIEW,
+  accessOf(ACCOUNTING_REPORT_GAPS_READ),
 );

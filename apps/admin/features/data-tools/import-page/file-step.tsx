@@ -6,6 +6,8 @@ import { useEffect, useRef } from "react";
 import { FileLetters, FileSummary } from "./file-summary";
 import { HeaderRow } from "./header-row";
 import { confirmLetters, readFileAgain } from "./import-api";
+import { IdReport } from "./id-report";
+import type { RowDraft } from "./kept-step";
 import { Notice } from "./parts";
 import type { PreparedFile, PreparedStepProps } from "./step-props";
 
@@ -75,9 +77,16 @@ function FileNews({
 
 export function FileStep({
   file,
+  kept,
+  onKeep,
   onReplace,
   ...step
-}: PreparedStepProps & { file: PreparedFile; onReplace: () => void }) {
+}: PreparedStepProps & {
+  file: PreparedFile;
+  kept: RowDraft | undefined;
+  onKeep: (row: RowDraft) => void;
+  onReplace: () => void;
+}) {
   const { view, busy, change } = step;
   const { advice, letters, separator, state, summary } = file;
   useFileNews(file);
@@ -126,6 +135,7 @@ export function FileStep({
         />
       )}
       {summary === null ? null : <FileSummary summary={summary} />}
+      <IdReport report={step.prepared.idReport ?? []} />
       {letters === null ? null : (
         <FileLetters
           samples={letters.samples}
@@ -139,7 +149,13 @@ export function FileStep({
         />
       )}
       {(state === "read" && letters === null) || file.otherSeparator ? (
-        <HeaderRow key={`${file.id}/${separator}`} {...step} file={file} />
+        <HeaderRow
+          key={`${file.id}/${separator}`}
+          {...step}
+          file={file}
+          kept={kept}
+          onKeep={onKeep}
+        />
       ) : null}
     </div>
   );

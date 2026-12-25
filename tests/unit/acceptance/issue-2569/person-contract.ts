@@ -1,0 +1,527 @@
+import { randomUUID } from "node:crypto";
+
+import { beforeEach, describe, expect, it } from "vitest";
+
+import type {
+  ImportedPerson,
+  ImportOwners,
+} from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type { UntargetedBinding } from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
+
+interface BoundPerson {
+  readonly sourceSystem: string;
+  readonly recordFamily: string;
+  readonly sourceId: string;
+  readonly bindingRole: string;
+  readonly personId: string;
+  readonly actorId: string;
+  readonly runId: string;
+}
+
+export interface PersonWorld {
+  readonly owner: Pick<
+    ImportOwners,
+    "addPerson" | "fillInPerson" | "restrictPerson"
+  >;
+  readonly knownOf: (
+    personId: string,
+  ) => Promise<{ readonly details: number; readonly restrictions: number }>;
+  readonly subject: ImportedPerson["actingPerson"];
+  readonly elsewhere: ImportedPerson["actingPerson"];
+  readonly prepare: (
+    subject: ImportedPerson["actingPerson"],
+    sourceId: string,
+    runId: string,
+    sourceSystem?: string,
+  ) => Promise<UntargetedBinding>;
+  readonly people: () => Promise<readonly string[]>;
+  readonly bindings: () => Promise<readonly BoundPerson[]>;
+  readonly addKnown: (firstName: string, email: string) => Promise<string>;
+  readonly shareMailbox: (email: string) => Promise<void>;
+  readonly bind: (sourceId: string, personId: string) => Promise<void>;
+  readonly eraseSource: (sourceId: string) => Promise<void>;
+  readonly erasePerson: (personId: string) => Promise<void>;
+  readonly breakNextBinding: () => void;
+  readonly breakNextPerson: () => void;
+  readonly endAuthority: () => Promise<void>;
+}
+
+export const SYSTEM = "sitestacker";
+export const OTHER_SYSTEM = "card_index";
+
+export const CHANGED = {
+  outcome: "refused",
+  code: "changed_since_check",
+} as const;
+
+interface Asked {
+  readonly importId?: string;
+  readonly row?: number;
+  readonly firstName?: string;
+  readonly lastName?: string;
+  readonly email?: string;
+  readonly sourceId?: string;
+  readonly sourceSystem?: string;
+  readonly separateFrom?: readonly string[];
+  readonly subject?: ImportedPerson["actingPerson"];
+}
+
+export function describePersonContract(
+  name: string,
+  setup: () => Promise<PersonWorld> | PersonWorld,
+) {
+  describe(name, () => {
+    let world: PersonWorld;
+    const importId = randomUUID();
+
+    beforeEach(async () => {
+      world = await setup();
+    });
+
+    const add = async ({
+      importId: from = importId,
+      row = 2,
+      firstName = "Ana",
+      lastName = "Reyes",
+      email,
+      sourceId,
+      sourceSystem = SYSTEM,
+      separateFrom = [],
+      subject = world.subject,
+    }: Asked = {}) =>
+      await world.owner.addPerson({
+        actingPerson: subject,
+        identity: `import/${from}/row/${row}`,
+        origin: { kind: "import", importId: from, row },
+        values: [
+          { field: "first_name", value: firstName },
+          { field: "last_name", value: lastName },
+          ...(email === undefined ? [] : [{ field: "email", value: email }]),
+        ],
+        binding:
+          sourceId === undefined
+            ? undefined
+            : await world.prepare(subject, sourceId, from, sourceSystem),
+        separateFrom,
+        restrictions: [],
+      });
+
+    const added = async (asked?: Asked) => {
+      const answer = await add(asked);
+
+      if (answer.outcome !== "added") {
+        throw new Error(answer.outcome);
+      }
+
+      return answer.personId;
+    };
+
+    const kept = async () => ({
+      people: await world.people(),
+      bindings: await world.bindings(),
+    });
+
+    const addsNobody = async (asked: Asked) => {
+      const before = await kept();
+      await expect(add(asked)).resolves.toEqual(CHANGED);
+      await expect(kept()).resolves.toEqual(before);
+    };
+
+    describe("the person and the source ID", () => {
+      it("are written together, in the role person_1, with the acting person and the import", async () => {
+        const personId = await added({ sourceId: "D-1" });
+
+        await expect(kept()).resolves.toEqual({
+          people: [personId],
+          bindings: [
+            {
+              sourceSystem: SYSTEM,
+              recordFamily: "person",
+              sourceId: "D-1",
+              bindingRole: "person_1",
+              personId,
+              actorId: world.subject.personId,
+              runId: importId,
+            },
+          ],
+        });
+      });
+
+      it("leave no binding when the row has no source ID", async () => {
+        const personId = await added();
+
+        await expect(kept()).resolves.toEqual({
+          people: [personId],
+          bindings: [],
+        });
+      });
+
+      it.each([
+        ["binding", () => world.breakNextBinding()],
+        ["person", () => world.breakNextPerson()],
+      ])(
+        "leave nothing behind when the %s fails, and a retry adds one person",
+        async (_, breakNext) => {
+          breakNext();
+          await expect(add({ sourceId: "D-1" })).rejects.toThrow();
+          await expect(kept()).resolves.toEqual({ people: [], bindings: [] });
+
+          const personId = await added({ sourceId: "D-1" });
+          const { people, bindings } = await kept();
+          expect(people).toEqual([personId]);
+          expect(bindings).toHaveLength(1);
+        },
+      );
+    });
+
+    describe("one identity", () => {
+      it.each([
+        ["with a source ID", { sourceId: "D-1" }],
+        ["with an email", { email: "ana@example.org" }],
+        ["with neither", {}],
+      ])("adds one person, however often it is asked, %s", async (_, asked) => {
+        const [first, second] = await Promise.all([added(asked), added(asked)]);
+        const later = await added(asked);
+
+        expect([second, later]).toEqual([first, first]);
+        await expect(world.people()).resolves.toEqual([first]);
+      });
+
+      it.each([
+        ["with a source ID", { sourceId: "D-1" }],
+        ["without one", {}],
+      ])("never brings an erased person back, %s", async (_, asked) => {
+        await world.erasePerson(await added(asked));
+
+        await addsNobody(asked);
+        await addsNobody({ ...asked, separateFrom: [randomUUID()] });
+        await expect(world.people()).resolves.toEqual([]);
+      });
+    });
+
+    describe("a source ID", () => {
+      it.each([false, true])(
+        "that is bound or erased adds nobody, with one and the same answer (decided to add: %s)",
+        async (isDecided) => {
+          const bound = randomUUID();
+          await world.bind("D-1", bound);
+          await world.eraseSource("D-2");
+          const separateFrom = isDecided ? [bound] : [];
+
+          await addsNobody({ sourceId: "D-1", separateFrom });
+          await addsNobody({ sourceId: "D-2", separateFrom });
+        },
+      );
+
+      it("names another person in another system of the same organization", async () => {
+        await world.bind("D-1", randomUUID());
+        await world.eraseSource("D-2");
+
+        for (const [row, sourceId] of [
+          [2, "D-1"],
+          [3, "D-2"],
+        ] as const) {
+          const personId = await added({
+            row,
+            sourceId,
+            sourceSystem: OTHER_SYSTEM,
+          });
+
+          await expect(world.bindings()).resolves.toContainEqual(
+            expect.objectContaining({
+              sourceSystem: OTHER_SYSTEM,
+              sourceId,
+              personId,
+            }),
+          );
+        }
+      });
+
+      it("gets one person when two imports ask at the same time", async () => {
+        const answers = await Promise.all([
+          add({ sourceId: "D-1" }),
+          add({ sourceId: "D-1", importId: randomUUID() }),
+        ]);
+
+        expect(answers).toContainEqual(CHANGED);
+        const { people, bindings } = await kept();
+        expect(people).toHaveLength(1);
+        expect(bindings.map(({ personId }) => personId)).toEqual(people);
+      });
+
+      it("means nothing to another organization", async () => {
+        await added({ sourceId: "D-1", email: "ana@example.org" });
+        await added({
+          sourceId: "D-1",
+          email: "ana@example.org",
+          subject: world.elsewhere,
+          importId: randomUUID(),
+        });
+
+        await expect(world.people()).resolves.toHaveLength(2);
+        await expect(world.bindings()).resolves.toHaveLength(2);
+      });
+    });
+
+    describe("the values, asked again under the owner's lock", () => {
+      const email = "ana@example.org";
+
+      it("add nobody when somebody has the same email and first name by now", async () => {
+        await world.addKnown("Ana", email);
+
+        await addsNobody({ email });
+        await addsNobody({ email, sourceId: "D-1" });
+      });
+
+      it("add nobody when one of several people, or of a Shared mailbox, has that name", async () => {
+        await world.addKnown("Ben", email);
+        await world.addKnown("Ana", email);
+
+        await addsNobody({ email });
+        await world.shareMailbox(email);
+        await addsNobody({ email });
+      });
+
+      it("add the person when only the first name differs", async () => {
+        await world.addKnown("Ben", email);
+
+        await expect(added({ email })).resolves.toEqual(expect.any(String));
+      });
+
+      it("add a person a member decided to add beside everybody who fitted", async () => {
+        const separateFrom = [
+          await world.addKnown("Ana", email),
+          await world.addKnown("Ana", email),
+        ];
+
+        const personId = await added({ email, sourceId: "D-1", separateFrom });
+
+        await expect(world.people()).resolves.toEqual([personId]);
+        await expect(world.bindings()).resolves.toMatchObject([{ personId }]);
+      });
+
+      it("add nobody when somebody else has that name since the decision", async () => {
+        const separateFrom = [await world.addKnown("Benedict", email)];
+        await world.addKnown("Ben", email);
+
+        await addsNobody({ firstName: "Ben", email, separateFrom });
+        await addsNobody({
+          firstName: "Ben",
+          email,
+          sourceId: "D-1",
+          separateFrom,
+        });
+      });
+
+      it("add one person when two imports with the same decision ask one after the other", async () => {
+        const separateFrom = [await world.addKnown("Benedict", email)];
+        const asked = { firstName: "Ben", email, separateFrom };
+        const personId = await added(asked);
+
+        await addsNobody({ ...asked, importId: randomUUID() });
+        await expect(world.people()).resolves.toEqual([personId]);
+      });
+
+      it.each(["Reyes", "Okoro"])(
+        "add both people of one import whose rows have different source IDs, the second one named %s",
+        async (lastName) => {
+          const first = await added({ email, sourceId: "D-1" });
+
+          const second = await added({
+            row: 3,
+            email,
+            lastName,
+            sourceId: "D-2",
+          });
+
+          expect(second).not.toBe(first);
+          await expect(world.bindings()).resolves.toMatchObject([
+            { sourceId: "D-1", personId: first },
+            { sourceId: "D-2", personId: second },
+          ]);
+        },
+      );
+
+      it("add nobody beside a person of another import, whatever their source IDs", async () => {
+        await added({ email, sourceId: "D-1" });
+
+        await addsNobody({
+          importId: randomUUID(),
+          email,
+          sourceId: "D-2",
+        });
+      });
+
+      it.each([
+        ["neither row", undefined, undefined],
+        ["only the first row", "D-1", undefined],
+        ["only the second row", undefined, "D-2"],
+      ])(
+        "add nobody beside a person of the same import when %s has a source ID",
+        async (_, first, second) => {
+          await added({ email, ...(first && { sourceId: first }) });
+          await addsNobody({
+            row: 3,
+            email,
+            ...(second && { sourceId: second }),
+          });
+        },
+      );
+
+      it("add one person when two imports ask at the same time", async () => {
+        const answers = await Promise.all([
+          add({ email }),
+          add({ email, importId: randomUUID() }),
+        ]);
+
+        expect(answers).toContainEqual(CHANGED);
+        await expect(world.people()).resolves.toHaveLength(1);
+      });
+    });
+
+    describe("a person who is already in Asym", () => {
+      const writes = [
+        [
+          "a fill-in",
+          async (personId: string, sourceId?: string, row = 2) =>
+            await world.owner.fillInPerson({
+              ...(await matched(sourceId, row)),
+              identity: `import/${importId}/plan/1/row/${row}`,
+              record: { id: personId, revision: "r1" },
+              additions: [
+                {
+                  add: "tag",
+                  field: "tag",
+                  value: { field: "tag", value: "A" },
+                },
+              ],
+            }),
+          { details: 1, restrictions: 0 },
+        ],
+        [
+          "a fill-in without an addition",
+          async (personId: string, sourceId?: string, row = 2) =>
+            await world.owner.fillInPerson({
+              ...(await matched(sourceId, row)),
+              identity: `import/${importId}/plan/1/row/${row}`,
+              record: { id: personId, revision: "r1" },
+              additions: [],
+            }),
+          { details: 0, restrictions: 0 },
+        ],
+        [
+          "a restriction",
+          async (personId: string, sourceId?: string, row = 2) =>
+            await world.owner.restrictPerson({
+              ...(await matched(sourceId, row)),
+              identity: `import/${importId}/plan/1/row/${row}/restriction/no_mail`,
+              personId,
+              restriction: "no_mail",
+            }),
+          { details: 0, restrictions: 1 },
+        ],
+      ] as const;
+
+      const matched = async (sourceId: string | undefined, row: number) => ({
+        actingPerson: world.subject,
+        origin: { kind: "import", importId, row } as const,
+        binding:
+          sourceId === undefined
+            ? undefined
+            : await world.prepare(world.subject, sourceId, importId, SYSTEM),
+      });
+
+      const boundPeople = async () =>
+        (await world.bindings()).map(({ sourceId, personId, bindingRole }) => [
+          sourceId,
+          bindingRole,
+          personId,
+        ]);
+
+      it.each(writes)(
+        "is bound by %s, once, however often it is asked",
+        async (_, write, wrote) => {
+          const ana = await world.addKnown("Ana", "ana@example.org");
+
+          await write(ana, "D-1");
+          await write(ana, "D-1");
+          await write(ana, "D-1", 3);
+
+          await expect(boundPeople()).resolves.toEqual([
+            ["D-1", "person_1", ana],
+          ]);
+          await expect(world.knownOf(ana)).resolves.toEqual(wrote);
+        },
+      );
+
+      it.each(writes)(
+        "gets no binding by %s without a source ID",
+        async (_, write) => {
+          await write(await world.addKnown("Ana", "ana@example.org"));
+
+          await expect(boundPeople()).resolves.toEqual([]);
+        },
+      );
+
+      it.each(writes)(
+        "gets nothing by %s when the source ID names somebody else, or was erased",
+        async (_, write) => {
+          const ana = await world.addKnown("Ana", "ana@example.org");
+          const other = randomUUID();
+          await world.bind("D-1", other);
+          await world.eraseSource("D-2");
+
+          await expect(write(ana, "D-1")).resolves.toEqual(CHANGED);
+          await expect(write(ana, "D-2", 3)).resolves.toEqual(CHANGED);
+
+          await expect(world.knownOf(ana)).resolves.toEqual({
+            details: 0,
+            restrictions: 0,
+          });
+          await expect(boundPeople()).resolves.toEqual([
+            ["D-1", "person_1", other],
+          ]);
+        },
+      );
+
+      it.each(writes)(
+        "is neither written nor bound by %s when the binding can't be saved, and a retry does both",
+        async (_, write, wrote) => {
+          const ana = await world.addKnown("Ana", "ana@example.org");
+          world.breakNextBinding();
+
+          await expect(write(ana, "D-1")).rejects.toThrow();
+          await expect(boundPeople()).resolves.toEqual([]);
+          await expect(world.knownOf(ana)).resolves.toEqual({
+            details: 0,
+            restrictions: 0,
+          });
+
+          await write(ana, "D-1");
+          await expect(boundPeople()).resolves.toHaveLength(1);
+          await expect(world.knownOf(ana)).resolves.toEqual(wrote);
+        },
+      );
+
+      it.each(writes)(
+        "gets nothing by %s after they were erased",
+        async (_, write) => {
+          const ana = await world.addKnown("Ana", "ana@example.org");
+          await world.erasePerson(ana);
+
+          await expect(write(ana, "D-1")).resolves.toEqual(CHANGED);
+          await expect(boundPeople()).resolves.toEqual([]);
+        },
+      );
+    });
+
+    it("adds and binds nobody for a person who lost the right", async () => {
+      await world.endAuthority();
+
+      await expect(add({ sourceId: "D-1" })).resolves.toEqual({
+        outcome: "authority_lost",
+      });
+      await expect(kept()).resolves.toEqual({ people: [], bindings: [] });
+    });
+  });
+}

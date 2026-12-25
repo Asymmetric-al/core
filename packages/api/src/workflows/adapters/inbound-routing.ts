@@ -8,13 +8,13 @@ import type { InboundEmailRow } from "./inbound-email";
 
 type RoutingClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
-export type InboundRouteReadClient =
+type InboundRouteReadClient =
   | Pick<RoutingClient, "from">
   | Pick<RequestSessionClient, "from">;
 
-export type InboundRouteScope = "recipient" | "alias" | "domain_default";
+type InboundRouteScope = "recipient" | "alias" | "domain_default";
 
-export interface SupportInboundRoute {
+interface SupportInboundRoute {
   id: string;
   tenant_id: string;
   scope: InboundRouteScope;

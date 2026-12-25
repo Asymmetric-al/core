@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const DOMAIN_SURFACES = [
+const DOMAIN_SURFACES = [
   "website",
   "donor_account",
   "staff",
@@ -9,13 +9,9 @@ export const DOMAIN_SURFACES = [
 
 export type DomainSurface = (typeof DOMAIN_SURFACES)[number];
 
-export const DOMAIN_ENVIRONMENTS = ["production", "preview"] as const;
+const DOMAIN_ENVIRONMENTS = ["production", "preview"] as const;
 
-export const DOMAIN_EXPECTED_PROJECTS = [
-  "donor",
-  "admin",
-  "missionary",
-] as const;
+const DOMAIN_EXPECTED_PROJECTS = ["donor", "admin", "missionary"] as const;
 
 export type DomainExpectedProject = (typeof DOMAIN_EXPECTED_PROJECTS)[number];
 

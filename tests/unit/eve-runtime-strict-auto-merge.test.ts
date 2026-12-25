@@ -515,9 +515,91 @@ describe("Eve runtime strict auto-merge", () => {
       installationId: 42,
       owner: "Asymmetric-al",
       reasons: ["required_human_review_missing"],
+      recheckGovernance: async () => ({
+        allowed: true,
+        reason: "governance_allowed",
+      }),
       repo: "core",
     });
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: "GET" });
+  });
+
+  function readEarlierCommentsThen(postRoutes: readonly string[]) {
+    const steps: string[] = [];
+
+    serveGithub(
+      [
+        `GET ${repository}/issues/900/comments?per_page=100&page=1`,
+        `GET ${repository}/issues/900/comments?per_page=100&page=2`,
+        ...postRoutes,
+      ],
+      async (url, init) => {
+        steps.push(`${init.method} ${new URL(url).search}`.trim());
+
+        if (init.method === "POST") {
+          return Response.json({ id: 1 }, { status: 201 });
+        }
+
+        return Response.json(
+          url.endsWith("page=1")
+            ? Array.from({ length: 100 }, () => ({ body: "Earlier comment" }))
+            : [],
+        );
+      },
+    );
+
+    return steps;
+  }
+
+  it("posts no escalation when a stop is set while earlier comments are read", async () => {
+    const steps = readEarlierCommentsThen([]);
+
+    await expect(
+      escalateEveStrictAutoMerge({
+        accountableLogin: "maintainer",
+        evidence,
+        installationId: 42,
+        owner: "Asymmetric-al",
+        reasons: ["required_human_review_missing"],
+        recheckGovernance: async () =>
+          steps.includes("GET ?per_page=100&page=2")
+            ? { allowed: false, reason: "emergency_off" }
+            : { allowed: true, reason: "governance_allowed" },
+        repo: "core",
+      }),
+    ).resolves.toEqual({ escalated: false, reason: "emergency_off" });
+    expect(steps).toEqual([
+      "GET ?per_page=100&page=1",
+      "GET ?per_page=100&page=2",
+    ]);
+  });
+
+  it("reads the switches between the last earlier comment and the escalation post", async () => {
+    const steps = readEarlierCommentsThen([
+      `POST ${repository}/issues/900/comments`,
+    ]);
+
+    await expect(
+      escalateEveStrictAutoMerge({
+        accountableLogin: "maintainer",
+        evidence,
+        installationId: 42,
+        owner: "Asymmetric-al",
+        reasons: ["required_human_review_missing"],
+        recheckGovernance: async () => {
+          steps.push("recheck");
+
+          return { allowed: true, reason: "governance_allowed" };
+        },
+        repo: "core",
+      }),
+    ).resolves.toEqual({ escalated: true });
+    expect(steps).toEqual([
+      "GET ?per_page=100&page=1",
+      "GET ?per_page=100&page=2",
+      "recheck",
+      "POST",
+    ]);
   });
 });

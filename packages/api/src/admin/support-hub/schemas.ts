@@ -285,11 +285,6 @@ export const saveAutomationRuleSchema = z.object({
     .min(1),
 });
 
-export const toggleAutomationRuleSchema = z.object({
-  id: idSchema,
-  enabled: z.boolean(),
-});
-
 export const saveInboxSettingsSchema = z.object({
   id: idSchema,
   inboxId: idSchema,

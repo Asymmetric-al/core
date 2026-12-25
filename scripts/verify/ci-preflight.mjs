@@ -11,6 +11,7 @@ import {
 } from "./ci-build-policy.mjs";
 import { reportTypecheckPilot } from "./ci-typecheck-pilot.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { MESSAGE_CENSUS_INPUTS } from "../lib/message-census-inputs.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -129,6 +130,10 @@ const stages = [
   {
     id: "verify-cms-public-sole-entry",
     script: "verify:cms-public-sole-entry",
+  },
+  {
+    id: "verify-message-census",
+    script: "verify:message-census",
   },
   {
     id: "verify-cms-override-inventory",
@@ -315,6 +320,7 @@ const STAGE_INPUTS = {
     "packages/",
     "scripts/verify/cms-public-sole-entry.mjs",
   ],
+  "verify-message-census": MESSAGE_CENSUS_INPUTS,
   "verify-cms-override-inventory": [
     "apps/",
     "packages/",

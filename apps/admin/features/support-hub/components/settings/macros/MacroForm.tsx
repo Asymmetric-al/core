@@ -120,9 +120,11 @@ export function MacroForm({ macro, onSaved, onCancel }: MacroFormProps) {
             maxLength={240}
           />
         </SettingsRow>
-        <SettingsRow control label="Preview">
-          <MacroPreviewLine actions={actions} />
-        </SettingsRow>
+        {actions.length > 0 ? (
+          <SettingsRow control label="Preview">
+            <MacroPreviewLine actions={actions} />
+          </SettingsRow>
+        ) : null}
         <MacroActionEditor
           rows={actionRows}
           onChange={setActionRows}

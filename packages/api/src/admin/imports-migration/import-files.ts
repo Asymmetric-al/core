@@ -1,5 +1,15 @@
 import { createHash } from "node:crypto";
 
+import {
+  createColumnsReader,
+  filledCells,
+  HEADER_ROWS_OFFERED,
+  hideLongNumbers,
+  holdsIdentifier,
+  keptHeadings,
+  withoutExamples,
+} from "@asym/lib/import/cells";
+import type { ColumnFindings } from "@asym/lib/import/cells";
 import { checkImportFile, importProfiles } from "@asym/lib/import/profiles";
 import type {
   ImportFileAccepted,
@@ -18,8 +28,10 @@ import type {
   ImportTextOptions,
   ImportTextResult,
   ImportTextSeparator,
+  ImportTextSummary,
 } from "@asym/lib/import/text";
 
+import { readAs } from "./column-use";
 import type { FileFacts, StoredFile } from "./import-file-records";
 import type {
   ImportOwners,
@@ -28,6 +40,7 @@ import type {
   SealedFile,
 } from "./import-owners";
 import type { ImportMapping } from "./import-records";
+import { columnName } from "./import-words";
 import type { OutcomeCode } from "./outcome-codes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -49,7 +62,11 @@ export const readerRefusal = (code: ImportTextErrorCode): Refused =>
   refuse(READER_CODES[code]);
 
 const targetFields = (fields: readonly PeopleField[]) =>
-  fields.map(({ key, cardinality, kind }) => ({ key, cardinality, kind }));
+  fields.map(({ key, cardinality, kind }) => ({
+    key,
+    cardinality,
+    kind: readAs(kind),
+  }));
 
 type AcceptedUnder = Pick<StoredFile, "profile">["profile"];
 
@@ -360,58 +377,99 @@ export function notReadYet({
   return encodingConfirmed ? undefined : refuse("letters_not_confirmed");
 }
 
-export interface HeaderRead {
-  readonly columns: readonly {
-    readonly column: number;
-    readonly header: string;
-    readonly empty: boolean;
-  }[];
-  readonly rows: number;
+export interface ReadColumns {
+  readonly rowCount: number;
+  readonly columns: readonly (ImportTextSummary["columns"][number] & {
+    readonly keptHeader: string;
+    readonly found: ColumnFindings;
+  })[];
 }
 
-export async function readHeader(
-  { accepted, source, stored }: CleanFile,
-  {
-    headerRow,
-    separator,
-  }: { readonly headerRow: number; readonly separator: ImportTextSeparator },
-): Promise<HeaderRead | Refused> {
-  const { rowCount = 0, columnEnds = [] } = stored;
-  const unread = notReadYet(stored);
+function protectedColumns(
+  { columns }: ImportTextSummary,
+  foundIn: (column: number) => ColumnFindings,
+  kept: readonly (string | null)[],
+  isEven: boolean,
+): ReadColumns["columns"] {
+  const read = columns.map((column) => {
+    const found = foundIn(column.ordinal);
 
-  if (unread !== undefined) {
-    return unread;
-  }
-
-  if (stored.separator !== separator) {
-    return refuse("changed_elsewhere");
-  }
-
-  const read = await firstRows(accepted, source, {
-    separator,
-    encoding: chosenEncoding(stored),
+    return {
+      column,
+      found,
+      isProtected: column.refused !== undefined || found.doubt !== null,
+    };
   });
 
-  if (!read.ok) {
-    return readerRefusal(read.code);
+  const isShifted = !isEven && read.some(({ isProtected }) => isProtected);
+
+  return read.map(({ column, found, isProtected }, index) => ({
+    ...column,
+    keptHeader: kept[index] ?? columnName(column.ordinal),
+    found: isShifted || isProtected ? withoutExamples(found) : found,
+  }));
+}
+
+export async function readColumns(
+  { accepted, source }: CleanFile,
+  options: ImportTextOptions,
+): Promise<ReadColumns | Refused> {
+  const offered = await firstRows(accepted, source, options);
+
+  if (!offered.ok) {
+    return readerRefusal(offered.code);
   }
 
-  const place = read.value.findIndex(({ ordinal }) => ordinal === headerRow);
+  const chosen = offered.value.findIndex(
+    ({ ordinal }) => ordinal === options.headerRow,
+  );
 
-  const header = read.value[place];
-
-  if (header === undefined || header.malformedColumns.length > 0) {
+  if (chosen === -1) {
     return refuse("header_row_not_usable");
   }
 
-  return {
-    columns: header.cells.map((cell, index) => ({
-      column: index + 1,
-      header: cell,
-      empty: (columnEnds[index] ?? 0) <= headerRow,
-    })),
-    rows: rowCount - place - 1,
-  };
+  const rows = offered.value.map(({ cells }) => cells);
+  const [names = [], ...below] = rows.slice(chosen);
+
+  if (
+    filledCells(names) === 1 &&
+    below.some((cells) => filledCells(cells) > 1)
+  ) {
+    return refuse("header_row_names_one_column");
+  }
+
+  const kept = keptHeadings(names, rows.slice(0, chosen));
+  const findings = createColumnsReader(() => ({}));
+  let isEven = true;
+
+  for await (const group of readFrom(accepted, source, options)) {
+    if (!group.ok) {
+      return group.code === "columns_unresolved"
+        ? refuse("header_row_not_usable")
+        : readerRefusal(group.code);
+    }
+
+    if (group.value.kind === "rows") {
+      findings.add(group.value.rows);
+      isEven &&= group.value.rows.every(
+        ({ cells, malformedColumns }) =>
+          cells.length === names.length && malformedColumns.length === 0,
+      );
+    } else {
+      const { text } = group.value;
+
+      return text.columns.some(
+        ({ header }) => holdsIdentifier(header) !== undefined,
+      )
+        ? refuse("header_row_not_usable")
+        : {
+            rowCount: text.rowCount,
+            columns: protectedColumns(text, findings.found, kept, isEven),
+          };
+    }
+  }
+
+  return refuse("header_row_not_usable");
 }
 
 export const planFile = async (
@@ -439,7 +497,11 @@ export const reviewOf = (
 ): ImportStagedPlanReview => ({
   mapping: {
     version: `${version}`,
-    columns: columns.map(({ column, field }) => ({ column, field })),
+    columns: columns.map(({ column, field, rules }) => ({
+      column,
+      field,
+      rules,
+    })),
   },
   requiredFields: requiredKeys(catalog),
   revisions: {
@@ -470,7 +532,13 @@ const firstRows = async (
   accepted: ImportFileAccepted,
   source: CleanFile["source"],
   options: Omit<ImportTextOptions, "headerRow">,
-) => await readFirstRows(source(), options, accepted.target);
+) => {
+  const read = await readFirstRows(source(), options, accepted.target);
+
+  return read.ok
+    ? ({ ok: true, value: read.value.slice(0, HEADER_ROWS_OFFERED) } as const)
+    : read;
+};
 
 async function readStart(
   { accepted, source, stored }: CleanFile,
@@ -497,18 +565,22 @@ async function readStart(
     encoding,
   });
 
-  return read.ok
-    ? {
-        ok: true,
-        value: {
-          separator: proposal.value,
-          rows: read.value.map(({ ordinal, cells }) => ({
-            row: ordinal,
-            cells,
-          })),
-        },
-      }
-    : read;
+  if (!read.ok) {
+    return read;
+  }
+
+  const shown = hideLongNumbers(read.value.map(({ cells }) => cells));
+
+  return {
+    ok: true,
+    value: {
+      separator: proposal.value,
+      rows: read.value.map(({ ordinal }, place) => ({
+        row: ordinal,
+        cells: shown[place] ?? [],
+      })),
+    },
+  };
 }
 
 export async function readFileStart(

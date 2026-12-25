@@ -56,7 +56,8 @@ function pausedText(pause: RecurringPause, gift: Detail) {
     ? `Next gift ${giftDay(gift.next_date)}.`
     : "No gift follows, because your last gift date comes first.";
 
-  const resumes = `Resumes on ${giftDay(pause.resumes_on)}. ${next}`;
+  const confirming = pause.confirming ? " This change is being confirmed." : "";
+  const resumes = `Resumes on ${giftDay(pause.resumes_on)}. ${next}${confirming}`;
 
   return later && pause.starts_on
     ? `Your pause starts on ${giftDay(pause.starts_on)}. ${resumes}`

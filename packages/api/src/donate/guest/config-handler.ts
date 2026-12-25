@@ -88,7 +88,7 @@ const NAME_MAX = 300;
 
 const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u;
 
-const shownName = (name: string | null | undefined) =>
+export const shownName = (name: string | null | undefined) =>
   name &&
   name.length <= NAME_MAX &&
   name.trim() !== "" &&

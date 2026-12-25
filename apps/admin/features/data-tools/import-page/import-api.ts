@@ -12,6 +12,7 @@ import {
   uploadAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
+  ImportColumnAnswer,
   RefusalAnswer,
   RowsAnswer,
   Separator,
@@ -64,13 +65,18 @@ const CHANGE_FAILED = {
   unknown: PAGE_WORDS.notKnown,
 } as const;
 
+export type ImportSource = { readonly id: string } | { readonly name: string };
+
 type Body = Readonly<
   Record<
     string,
     | string
     | number
+    | boolean
     | null
-    | readonly { readonly column: number; readonly field: string | null }[]
+    | undefined
+    | readonly ColumnChoice[]
+    | ImportSource
   >
 >;
 
@@ -92,9 +98,19 @@ export interface Edit {
   readonly expectedRevision: number;
 }
 
+type ShownRules = NonNullable<ImportColumnAnswer["rules"]>;
+
+export interface GivenRules extends Omit<ShownRules, "override"> {
+  readonly override?:
+    | { readonly reason: string }
+    | { readonly kept: true }
+    | undefined;
+}
+
 export interface ColumnChoice {
   readonly column: number;
   readonly field: string | null;
+  readonly rules?: GivenRules;
 }
 
 export const readKinds = async (signal: AbortSignal) =>
@@ -172,7 +188,12 @@ export const decideRows = async (importId: string, asked: DecisionAsked) =>
     CHANGE_FAILED,
   );
 
-export type RowOutcome = "added" | "not_added";
+export type RowOutcome =
+  | "added"
+  | "not_added"
+  | "filled_in"
+  | "not_filled_in"
+  | "kept";
 
 export const readOutcomes = async (
   importId: string,
@@ -284,7 +305,15 @@ export const confirmHeaderRow = async (
 export const confirmColumns = async (
   { importId, ...edit }: Edit,
   columns: readonly ColumnChoice[],
-) => await post(`${importRoute(importId)}/columns`, { ...edit, columns });
+  source: ImportSource | undefined,
+  addressService: boolean | undefined,
+) =>
+  await post(`${importRoute(importId)}/columns`, {
+    ...edit,
+    columns,
+    addressService,
+    ...(source !== undefined && { source }),
+  });
 
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });

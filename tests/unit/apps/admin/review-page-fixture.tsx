@@ -36,7 +36,9 @@ export const CHOICES = {
   leave_out: { choice: "leave_out", label: "Leave out" },
 } as const;
 
-const FIELDS = [{ key: "email", label: "Email", required: false }];
+const FIELDS = [
+  { key: "email", label: "Email", required: false, address: false },
+];
 
 export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 
@@ -68,6 +70,15 @@ export const groupsOf = (
     rows: counts[group] ?? 0,
   }));
 
+export const NO_OUTCOMES: ImportAnswer["outcomes"] = {
+  written: 0,
+  notWritten: 0,
+  filledIn: 0,
+  notFilledIn: 0,
+  kept: 0,
+  allKept: 0,
+};
+
 export const importWith = (
   counts: Partial<Record<ReviewGroup, number>>,
   changes: Partial<ImportAnswer> = {},
@@ -85,9 +96,10 @@ export const importWith = (
     revision: 2,
     rows: Object.values(counts).reduce((sum, rows) => sum + rows, 0),
     new: counts.new ?? 0,
+    updates: 0,
     needsFixing: counts.needs_fixing ?? 0,
   },
-  outcomes: { written: 0, notWritten: 0 },
+  outcomes: NO_OUTCOMES,
   confirm: null,
   notice: null,
   prepared: PREPARED,

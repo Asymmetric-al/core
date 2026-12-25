@@ -105,10 +105,19 @@ const scanClient = (work: WorkflowWorld) =>
     },
   });
 
-const scan = async (
+export const scan = async (
   { work }: World,
   { dispatcher }: ReturnType<typeof outbox>,
 ) => await runDispatchRecoveryScan({ client: scanClient(work), dispatcher });
+
+export const recoverImport = async (
+  world: World,
+  box: ReturnType<typeof outbox>,
+) => {
+  await scan(world, box);
+  await world.work.expireLeases();
+  await recover(world.work, box);
+};
 
 export async function confirmedImport(
   world: World,
@@ -161,9 +170,7 @@ export async function confirmedImport(
     run: async (event: SentEvent, attempt = 0) =>
       await deliver(world.work, job, box, event, attempt),
     recover: async () => {
-      await scan(world, box);
-      await world.work.expireLeases();
-      await recover(world.work, box);
+      await recoverImport(world, box);
     },
     scan: async () => await scan(world, box),
   };
@@ -308,6 +315,9 @@ export function describeImportJob(
             .array(z.tuple([z.string(), z.string()]))
             .parse(values)
             .map(([field, value]) => ({ field, value })),
+          restrictions: [],
+          binding: undefined,
+          separateFrom: [],
         })),
       );
 
@@ -409,7 +419,7 @@ export function describeImportJob(
       const s = await confirmedImport(world);
 
       const answers = new Map<number, PersonAnswer>([
-        [4, { outcome: "refused", code: "person_exists" }],
+        [4, { outcome: "refused", code: "owner_refused" }],
         [
           6,
           z.custom<PersonAnswer>().parse({
@@ -432,8 +442,8 @@ export function describeImportJob(
 
       expect(outcomes.map(({ reason_code: code }) => code)).toEqual([
         null,
-        "person_exists",
         "owner_refused",
+        "changed_since_check",
       ]);
     });
 
@@ -442,7 +452,7 @@ export function describeImportJob(
 
       s.answers.next = ({ origin }) =>
         origin.row === 3
-          ? { outcome: "refused", code: "person_exists" }
+          ? { outcome: "refused", code: "changed_since_check" }
           : undefined;
 
       const read = async (outcome: string, afterRow = 0) =>
@@ -466,8 +476,10 @@ export function describeImportJob(
         rows: [
           {
             row: 3,
-            happened: "This person is already in Asym.",
-            nextStep: "Check their record in the People list.",
+            happened:
+              "Something changed after the check, so this row wasn't added.",
+            nextStep: "Start a new import with the rows that weren't added.",
+            notes: [],
           },
         ],
         nextAfterRow: undefined,
@@ -479,8 +491,8 @@ export function describeImportJob(
         .parse(await read("added"));
 
       expect(first.rows).toHaveLength(100);
-      expect(first.rows[0]).toEqual({ row: 2, happened: "Added" });
-      expect(first.rows[1]).toEqual({ row: 4, happened: "Added" });
+      expect(first.rows[0]).toEqual({ row: 2, happened: "Added", notes: [] });
+      expect(first.rows[1]).toEqual({ row: 4, happened: "Added", notes: [] });
 
       await expect(read("added", first.nextAfterRow)).resolves.toMatchObject({
         rows: { length: 29 },
@@ -908,7 +920,9 @@ export function describeImportJob(
         "claim_workflow_chunk",
         "complete_workflow_chunk",
         "read_import_chunk",
+        "read_import_chunk_sources",
         "read_import_job",
+        "read_import_unfiled_duplicates",
         "read_job_imports_switches",
         "record_import_outcomes",
       ]);

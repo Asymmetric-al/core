@@ -19,6 +19,7 @@ import {
   decided,
   ID,
   importWith,
+  NO_OUTCOMES,
   openReview,
   pageOf,
   pass,
@@ -739,13 +740,15 @@ describe("#2558 values are hidden over a list that is there", () => {
   it("shows no row of the former answer in the results", async () => {
     const shown = importWith(
       { new: 1 },
-      { confirmed: true, outcomes: { written: 0, notWritten: 1 } },
+      { confirmed: true, outcomes: { ...NO_OUTCOMES, notWritten: 1 } },
     );
 
     server.shows(shown);
     server.on("GET outcomes", () =>
       answer({
-        rows: [{ row: 2, happened: "A former answer.", nextStep: null }],
+        rows: [
+          { row: 2, happened: "A former answer.", nextStep: null, notes: [] },
+        ],
         nextAfterRow: null,
         notOpen: null,
       }),

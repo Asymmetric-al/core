@@ -23,7 +23,6 @@ When running future shadcn CLI updates, treat the following as **custom** and re
 - `image-cropper.tsx`
 - `motion-preset.tsx`
 - `page-shell.tsx`
-- `theme-toggle.tsx`
 - `RichTextEditor.tsx`
 - `rich-text-editor/`
 - `data-table/`

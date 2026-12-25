@@ -1,53 +1,36 @@
 "use client";
 
 import { ownApiFetch } from "@asym/database/own-api";
-import { useEffect, useState } from "react";
-import { z } from "zod";
+import { useEffect, useMemo, useState } from "react";
 
 import { runDetached } from "../../../../../../lib/detached";
 import { isString } from "../../../../../../lib/value-guards";
+import { fetchStudioFunds } from "../../../flows/studio-funds";
+import { fetchStudioMissionaries } from "../../../flows/studio-missionaries";
 
 import type { JsonBodyObject } from "../../../../../../lib/value-guards";
 import type { RelationshipFilterOptions } from "./payload-where-filters";
 import type { FilterOption } from "@asym/ui/components/shadcn/data-table";
 
-/** As many as the create flows offer to choose from. */
-const REFERENCE_LIMIT = 200;
-
 type ReferenceAccessor = "missionaryId" | "fundId";
+
+type DirectoryFetcher = (path: string, init?: RequestInit) => Promise<Response>;
+
+export type ReferenceLabels = {
+  labels: RelationshipFilterOptions;
+  unavailable: readonly string[];
+};
+
+const NO_REFERENCE_LABELS: ReferenceLabels = { labels: {}, unavailable: [] };
 
 type ReferenceSource = {
   /** What the cells name: the column's heading once names show. */
   title: string;
-  url: string;
-  read: (response: Response) => Promise<FilterOption[]>;
+  load: (
+    fetcher: DirectoryFetcher,
+    signal?: AbortSignal,
+  ) => Promise<FilterOption[]>;
 };
-
-const missionaryRowSchema = z.object({
-  id: z.string(),
-  profile: z
-    .object({
-      full_name: z.string().optional().catch(undefined),
-      display_name: z.string().optional().catch(undefined),
-    })
-    .nullish()
-    .catch(undefined),
-});
-
-const missionariesBodySchema = z.object({
-  missionaries: z
-    .array(missionaryRowSchema.optional().catch(undefined))
-    .optional(),
-});
-
-const fundRowSchema = z.object({
-  id: z.string(),
-  name: z.string().optional().catch(undefined),
-});
-
-const fundsBodySchema = z.object({
-  funds: z.array(fundRowSchema.optional().catch(undefined)).optional(),
-});
 
 const REFERENCE_ACCESSORS: readonly ReferenceAccessor[] = [
   "missionaryId",
@@ -62,48 +45,24 @@ const REFERENCE_ACCESSORS: readonly ReferenceAccessor[] = [
 const REFERENCE_SOURCES = {
   missionaryId: {
     title: "Missionary",
-    url: `/api/admin/missionaries?limit=${REFERENCE_LIMIT}`,
-    read: async (response) => {
-      const parsed = missionariesBodySchema.safeParse(await response.json());
-
-      if (!parsed.success) {
-        return [];
-      }
-
-      return (parsed.data.missionaries ?? []).flatMap((row) => {
-        if (!row) {
-          return [];
-        }
-
+    load: async (fetcher, signal) =>
+      (await fetchStudioMissionaries(signal, fetcher)).flatMap((row) => {
         const label =
           row.profile?.full_name?.trim() ||
           row.profile?.display_name?.trim() ||
           "";
 
         return label ? [{ value: row.id, label }] : [];
-      });
-    },
+      }),
   },
   fundId: {
     title: "Fund",
-    url: `/api/admin/funds?limit=${REFERENCE_LIMIT}`,
-    read: async (response) => {
-      const parsed = fundsBodySchema.safeParse(await response.json());
-
-      if (!parsed.success) {
-        return [];
-      }
-
-      return (parsed.data.funds ?? []).flatMap((row) => {
-        if (!row) {
-          return [];
-        }
-
+    load: async (fetcher, signal) =>
+      (await fetchStudioFunds(signal, fetcher)).flatMap((row) => {
         const label = row.name?.trim() ?? "";
 
         return label ? [{ value: row.id, label }] : [];
-      });
-    },
+      }),
   },
 } satisfies Record<ReferenceAccessor, ReferenceSource>;
 
@@ -125,16 +84,6 @@ export function isReferenceColumn(accessor: string): boolean {
   return referenceSource(accessor) !== undefined;
 }
 
-/**
- * A reference-ID column whose names have loaded: its cells show names, so
- * it is headed by the record it names. It keeps its sort, which Payload can
- * only apply to the stored ID, so every sort surface says the order is by
- * ID (a sorted header reads "Missionary (by ID)", the phone Sort menu offers
- * "Missionary ID"). Until names load, or when the viewer may not read the
- * list, its cells show IDs and it stays the ID column Payload describes. Either way its filter matches the stored ID, under the field's
- * own label ("Missionary ID"): the names list is capped, so a filter by
- * name could not reach every record or show every applied ID.
- */
 export function isNamedReferenceColumn(
   accessor: string,
   labels: RelationshipFilterOptions | undefined,
@@ -155,6 +104,24 @@ export function referenceColumnTitle(
   return isNamedReferenceColumn(accessor, labels)
     ? (referenceSource(accessor)?.title ?? null)
     : null;
+}
+
+export function unavailableNamesNotice(
+  accessors: readonly string[],
+): string | null {
+  const [first, ...rest] = REFERENCE_ACCESSORS.flatMap((accessor) =>
+    accessors.includes(accessor) ? [REFERENCE_SOURCES[accessor].title] : [],
+  );
+
+  if (!first) {
+    return null;
+  }
+
+  const names = [first, ...rest.map((title) => title.toLowerCase())].join(
+    " and ",
+  );
+
+  return `${names} names didn't load, so this list shows IDs. Reload the page to try again.`;
 }
 
 /**
@@ -195,9 +162,9 @@ export async function loadReferenceLabels({
   signal,
 }: {
   accessors: readonly string[];
-  fetcher?: (path: string, init?: RequestInit) => Promise<Response>;
+  fetcher?: DirectoryFetcher;
   signal?: AbortSignal;
-}): Promise<RelationshipFilterOptions> {
+}): Promise<ReferenceLabels> {
   const entries = await Promise.all(
     accessors.flatMap((accessor) => {
       const source = referenceSource(accessor);
@@ -207,45 +174,42 @@ export async function loadReferenceLabels({
       }
 
       return [
-        (async (): Promise<readonly [string, readonly FilterOption[]]> => {
+        (async (): Promise<
+          readonly [string, readonly FilterOption[] | null]
+        > => {
           try {
-            const response = await fetcher(source.url, {
-              credentials: "include",
-              signal,
-            });
-
-            if (!response.ok) {
-              return [accessor, []];
-            }
-
-            return [accessor, await source.read(response)];
+            return [accessor, await source.load(fetcher, signal)];
           } catch {
-            return [accessor, []];
+            return [accessor, null];
           }
         })(),
       ];
     }),
   );
 
-  const result: Record<string, readonly FilterOption[]> = {};
+  const labels: Record<string, readonly FilterOption[]> = {};
+  const unavailable: string[] = [];
 
   for (const [accessor, options] of entries) {
-    result[accessor] = options;
+    if (options) {
+      labels[accessor] = options;
+    } else {
+      unavailable.push(accessor);
+    }
   }
 
-  return result;
+  return { labels, unavailable };
 }
 
-/** Loaded names for the list's reference-ID columns, once per set. */
-export function useReferenceLabels(
-  accessors: readonly string[],
-): RelationshipFilterOptions {
-  const wanted = accessors.filter(isReferenceColumn);
-  const key = wanted.join(",");
-  const [labels, setLabels] = useState<RelationshipFilterOptions>({});
+function useDirectoryLabels(
+  accessor: ReferenceAccessor,
+  wanted: boolean,
+): ReferenceLabels {
+  const [loaded, setLoaded] = useState(NO_REFERENCE_LABELS);
+  const pending = wanted && !loaded.labels[accessor];
 
   useEffect(() => {
-    if (!key) {
+    if (!pending) {
       return () => undefined;
     }
 
@@ -253,19 +217,38 @@ export function useReferenceLabels(
 
     runDetached(
       (async () => {
-        const loaded = await loadReferenceLabels({
-          accessors: key.split(","),
+        const next = await loadReferenceLabels({
+          accessors: [accessor],
           signal: controller.signal,
         });
 
         if (!controller.signal.aborted) {
-          setLabels(loaded);
+          setLoaded(next);
         }
       })(),
     );
 
     return () => controller.abort();
-  }, [key]);
+  }, [accessor, pending]);
 
-  return labels;
+  return loaded;
+}
+
+export function useReferenceLabels(
+  accessors: readonly string[],
+): ReferenceLabels {
+  const missionaries = useDirectoryLabels(
+    "missionaryId",
+    accessors.includes("missionaryId"),
+  );
+
+  const funds = useDirectoryLabels("fundId", accessors.includes("fundId"));
+
+  return useMemo(
+    () => ({
+      labels: { ...missionaries.labels, ...funds.labels },
+      unavailable: [...missionaries.unavailable, ...funds.unavailable],
+    }),
+    [missionaries, funds],
+  );
 }
