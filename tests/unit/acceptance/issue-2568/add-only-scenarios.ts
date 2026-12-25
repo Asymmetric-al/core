@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import type { RowOutcome } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import { PEOPLE_FIELD_KINDS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type { PeopleFieldKind } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { recordedTelemetry } from "../issue-2545/harness";
@@ -55,6 +57,22 @@ const ANOTHER_REFUSAL = another(
 const ANOTHER_ANSWER = another({ did: "owner_refused" } as const, {
   did: "person_erased",
 });
+
+const SAYS_YES_OR_NO: ReadonlySet<PeopleFieldKind> = new Set([
+  "makes_current",
+  "makes_primary",
+  "restriction",
+  "yes_no",
+]);
+
+const HOLDS_NUMBERS: ReadonlySet<PeopleFieldKind> = new Set([
+  "date",
+  "household_id",
+  "opt_in_date",
+  "phone",
+  "postal_code",
+  "source_id",
+]);
 
 const refused = (code: string) => ({ outcome: "refused", code });
 
@@ -2114,10 +2132,85 @@ export function describeAddOnly(
         ]);
       });
 
-      it("a number that moved into a yes or no column needs fixing beside a protected column", async () => {
+      const offerOne = (kind: PeopleFieldKind) => {
+        s.offer([
+          ...FIELDS.slice(0, 1),
+          {
+            key: "tested",
+            label: "Tested",
+            kind,
+            cardinality: "single",
+            required: false,
+          },
+        ]);
+      };
+
+      it.each(PEOPLE_FIELD_KINDS)(
+        "No is offered as blank for a yes or no column only: %s",
+        async (kind) => {
+          offerOne(kind);
+
+          const { id } = await toColumns(
+            s,
+            "First name,Tested\nAna,No\nBo,yes",
+            1,
+          );
+
+          const { prepared } = await view(id);
+
+          expect(
+            prepared?.mapping?.columns[1]?.blankTokens?.includes("No"),
+          ).toBe(SAYS_YES_OR_NO.has(kind));
+        },
+      );
+
+      it.each(PEOPLE_FIELD_KINDS.filter((kind) => !HOLDS_NUMBERS.has(kind)))(
+        "a number that moved out of a protected column needs fixing in a column of kind %s",
+        async (kind) => {
+          offerOne(kind);
+
+          const mapped = await toColumns(
+            s,
+            "First name,SSN,Tested\nAna,x,\nBo,,900456789",
+            1,
+          );
+
+          const confirmWith = async (rules: JsonObject = {}) =>
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(mapped),
+              columns: [
+                { column: 1, field: "first_name" },
+                { column: 2, field: null },
+                { column: 3, field: "tested", rules },
+              ],
+              ...(kind === "address" && { addressService: false }),
+            });
+
+          const first = await confirmWith();
+
+          const answer =
+            first.outcome === "refused"
+              ? await confirmWith({
+                  override: { reason: "Somebody typed one cell too far" },
+                })
+              : first;
+
+          const checked = await checkRows(s, target(saved(answer)));
+          expect(checked.plan).toMatchObject({ new: 1, needsFixing: 1 });
+
+          const problems = await s.queries.readProblems(s.caller(), {
+            importId: checked.id,
+          });
+
+          expect(JSON.stringify(problems)).not.toContain("900456789");
+          expect(problems).toMatchObject({ rows: [{ row: 3 }] });
+        },
+      );
+
+      it("a Social Security number that moved into the tags is never written", async () => {
         const mapped = await toColumns(
           s,
-          `First name,SSN,No mail\nAna,x,yes\nBo,,900456789`,
+          "First name,SSN,Tag,Street\nKim, Na,900456789,1 Main St\nBo,,Choir,2 Main St",
           1,
         );
 
@@ -2126,26 +2219,52 @@ export function describeAddOnly(
           columns: [
             { column: 1, field: "first_name" },
             { column: 2, field: null },
-            {
-              column: 3,
-              field: "no_mail",
-              rules: {
-                override: { reason: "Somebody typed one cell too far" },
-              },
-            },
+            { column: 3, field: "tag" },
+            { column: 4, field: "street" },
           ],
+          addressService: false,
         });
 
         const checked = await checkRows(s, target(saved(answer)));
         expect(checked.plan).toMatchObject({ new: 1, needsFixing: 1 });
-
-        const problems = await s.queries.readProblems(s.caller(), {
-          importId: checked.id,
+        await expect(view(checked.id)).resolves.toMatchObject({
+          confirm: undefined,
         });
-
-        expect(JSON.stringify(problems)).not.toContain("900456789");
-        expect(problems).toMatchObject({ rows: [{ row: 3 }] });
       });
+
+      it.each([
+        ["shortened", "1.23E+05", "1.23E+05"],
+        ["without its zeros", "123", "00123"],
+        ["with a decimal", "1001.0", "1002.0"],
+      ])(
+        "a household ID %s needs fixing, and the Columns step names its row",
+        async (_, first, second) => {
+          const { file, columns } = csv([
+            { first_name: "Ana", household: first },
+            { first_name: "Bo", household: second },
+          ]);
+
+          const mapped = await toColumns(s, file, 1);
+
+          const report = async () =>
+            (await view(mapped.id)).prepared?.idReport.map(
+              ({ column }) => column,
+            );
+
+          await expect(report()).resolves.toEqual([2]);
+
+          const confirmed = saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(mapped),
+              columns,
+            }),
+          );
+
+          await expect(report()).resolves.toEqual([2]);
+          const { plan: counted } = await checkRows(s, target(confirmed));
+          expect(counted?.needsFixing).toBeGreaterThan(0);
+        },
+      );
     });
 
     it("says nothing of a person in what it reports", async () => {
