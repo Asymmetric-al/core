@@ -1,0 +1,560 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  codeOf,
+  firstRowsOf,
+  MAIN,
+  oneCell,
+  profileWith,
+  read,
+  row,
+  rowsOf,
+  sheetsOf,
+  sheetXml,
+  simpleRows,
+  text,
+  workbook,
+} from "./harness";
+import type { Fixture } from "./harness";
+
+async function cellOf(cell: string, fixture: Fixture = {}) {
+  const [found] = await rowsOf(oneCell(cell, fixture));
+
+  return found && { value: found.cells[0], marks: found.marks };
+}
+
+const plain = (value: string) => ({ value, marks: [] });
+
+const STRINGS =
+  '<si><t>Zoë 𝒳</t></si><si><r><rPr><b/></rPr><t>Rich </t></r><r><t>text</t></r><rPh sb="0" eb="1"><t>kana</t></rPh><phoneticPr fontId="1"/></si><si/>';
+
+const STYLES =
+  '<numFmts count="4"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/><numFmt numFmtId="165" formatCode="[Red]0.00&quot; days&quot;"/><numFmt numFmtId="166" formatCode="[h]:mm"/><numFmt numFmtId="167" formatCode="General"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="166"/><xf numFmtId="167"/><xf numFmtId="22"/></cellXfs>';
+
+describe("#2087 A8 what a cell means", () => {
+  it.each([
+    ["an inline string", text("A2", "  +44 0123  "), "  +44 0123  "],
+    [
+      "a rich inline string",
+      '<c r="A2" t="inlineStr"><is><r><t>a</t></r><r><t>b</t></r></is></c>',
+      "ab",
+    ],
+    ["leading zeros", text("A2", "00123"), "00123"],
+    [
+      "a line break, a separator and a quote",
+      text("A2", 'a\nb,"c";d'),
+      'a\nb,"c";d',
+    ],
+    ["a carriage return", text("A2", "a_x000D_b"), "a\rb"],
+    ["an escaped escape", text("A2", "_x005F_x0041_"), "_x0041_"],
+    ["half characters that make one", text("A2", "_xD83D__xDE00_"), "😀"],
+    [
+      "the five entities and numbers",
+      text("A2", "&amp;&lt;&gt;&quot;&apos;&#65;&#x1F600;"),
+      "&<>\"'A😀",
+    ],
+    [
+      "CDATA",
+      '<c r="A2" t="inlineStr"><is><t>a<![CDATA[<b>]]>c</t></is></c>',
+      "a<b>c",
+    ],
+    [
+      "a long number",
+      '<c r="A2"><v>12345678901234567890.10</v></c>',
+      "12345678901234567890.10",
+    ],
+    [
+      "a number as the file has it",
+      '<c r="A2"><v>1.23E+17</v></c>',
+      "1.23E+17",
+    ],
+    ["true", '<c r="A2" t="b"><v>1</v></c>', "TRUE"],
+    ["false", '<c r="A2" t="b"><v>0</v></c>', "FALSE"],
+    ["a written date", '<c r="A2" t="d"><v>2024-01-31</v></c>', "2024-01-31"],
+  ])("reads %s", async (_name, cell, value) => {
+    await expect(cellOf(cell)).resolves.toEqual(plain(value));
+  });
+
+  it("reads shared strings, joins rich text and leaves phonetic text out", async () => {
+    const shared = (index: number) => `<c r="A2" t="s"><v>${index}</v></c>`;
+    const fixture = { strings: STRINGS };
+
+    await expect(cellOf(shared(0), fixture)).resolves.toEqual(plain("Zoë 𝒳"));
+    await expect(cellOf(shared(1), fixture)).resolves.toEqual(
+      plain("Rich text"),
+    );
+    await expect(cellOf(shared(2), fixture)).resolves.toBeUndefined();
+    await expect(codeOf(oneCell(shared(3), fixture))).resolves.toBe(
+      "workbook_damaged",
+    );
+    await expect(codeOf(oneCell(shared(0)))).resolves.toBe("workbook_damaged");
+  });
+
+  it("keeps shared strings whole across the pages that hold them", async () => {
+    const values = Array.from({ length: 40 }, (_none, index) =>
+      `${index}é`.repeat(2000 + index),
+    );
+
+    const rows = values
+      .map((_value, index) =>
+        row(index + 2, `<c r="A${index + 2}" t="s"><v>${index}</v></c>`),
+      )
+      .join("");
+
+    const found = await rowsOf(
+      workbook({
+        sheets: [{ rows: row(1, text("A1", "H")) + rows }],
+        strings: values.map((value) => `<si><t>${value}</t></si>`).join(""),
+      }),
+    );
+
+    expect(found.map(({ cells }) => cells[0])).toEqual(values);
+  });
+
+  const dated = (style: number, value: string) =>
+    `<c r="A2" s="${style}"><v>${value}</v></c>`;
+
+  const date = (stored: string, reading: string | null) => ({
+    value: reading ?? stored,
+    marks: [{ kind: "date", column: 1, stored, read: reading !== null }],
+  });
+
+  it.each([
+    [1, "45322", "2024-01-31"],
+    [2, "45322", "2024-01-31"],
+    [6, "45322.75", "2024-01-31T18:00:00"],
+    [1, "1", "1900-01-01"],
+    [1, "59", "1900-02-28"],
+    [1, "60", null],
+    [1, "61", "1900-03-01"],
+    [1, "36585", "2000-02-29"],
+    [1, "2958465", "9999-12-31"],
+    [1, "2958466", null],
+    [1, "0", null],
+    [1, "-1", null],
+    [4, "1.5", null],
+  ])(
+    "gives a date as ISO text and keeps its number, style %i, %s",
+    async (style, value, reading) => {
+      await expect(
+        cellOf(dated(style, value), { styles: STYLES }),
+      ).resolves.toEqual(date(value, reading));
+    },
+  );
+
+  it.each([
+    ["0", "1904-01-01"],
+    ["43860", "2024-01-31"],
+    ["60", "1904-03-01"],
+  ])(
+    "counts %s from 1904 when the workbook says so",
+    async (value, reading) => {
+      await expect(
+        cellOf(dated(1, value), {
+          styles: STYLES,
+          properties: '<workbookPr date1904="1"/>',
+        }),
+      ).resolves.toEqual(date(value, reading));
+    },
+  );
+
+  it.each([0, 3, 5])("marks no date for style %i", async (style) => {
+    await expect(
+      cellOf(dated(style, "45322"), { styles: STYLES }),
+    ).resolves.toEqual(plain("45322"));
+  });
+
+  it("marks an error", async () => {
+    await expect(cellOf('<c r="A2" t="e"><v>#N/A</v></c>')).resolves.toEqual({
+      value: "#N/A",
+      marks: [{ kind: "error", column: 1 }],
+    });
+  });
+
+  it.each([
+    ["an unknown type", '<c r="A2" t="x"><v>1</v></c>'],
+    ["a number that is none", '<c r="A2"><v>12a</v></c>'],
+    ["a boolean that is none", '<c r="A2" t="b"><v>2</v></c>'],
+    ["two values", '<c r="A2"><v>1</v><v>2</v></c>'],
+    [
+      "a value beside an inline string",
+      '<c r="A2" t="inlineStr"><is><t>a</t></is><v>2</v></c>',
+    ],
+    ["an inline string of another type", '<c r="A2"><is><t>a</t></is></c>'],
+    ["a cell of another row", '<c r="A3"><v>1</v></c>'],
+    ["a cell twice", '<c r="A2"><v>1</v></c><c r="A2"><v>2</v></c>'],
+    ["cells out of order", '<c r="B2"><v>1</v></c><c r="A2"><v>2</v></c>'],
+    ["a place that is none", '<c r="2A"><v>1</v></c>'],
+  ])("refuses %s", async (_name, cell) => {
+    await expect(codeOf(oneCell(cell))).resolves.toBe("workbook_damaged");
+  });
+
+  it("refuses a style that the workbook does not have", async () => {
+    await expect(
+      codeOf(oneCell(dated(99, "1"), { styles: STYLES })),
+    ).resolves.toBe("workbook_damaged");
+  });
+
+  it.each(["_x0000_", "_xD83D_"])(
+    "refuses text that cannot be stored: %s",
+    async (value) => {
+      await expect(codeOf(oneCell(text("A2", value)))).resolves.toBe(
+        "encoding_unknown",
+      );
+    },
+  );
+});
+
+describe("#2087 A7 formulas", () => {
+  const formula = (saved: string, value: string, content = "SUM(B2:C2)") => ({
+    value: `=${content}`,
+    marks: [{ kind: "formula", column: 1, saved, value }],
+  });
+
+  it.each([
+    ["a saved number", '<c r="A2"><f>SUM(B2:C2)</f><v>7</v></c>', "7", "value"],
+    [
+      "a saved text",
+      '<c r="A2" t="str"><f>SUM(B2:C2)</f><v>x_x000D_</v></c>',
+      "x\r",
+      "value",
+    ],
+    [
+      "a saved error",
+      '<c r="A2" t="e"><f>SUM(B2:C2)</f><v>#REF!</v></c>',
+      "#REF!",
+      "error",
+    ],
+    ["no saved value", '<c r="A2"><f>SUM(B2:C2)</f></c>', "", "missing"],
+    [
+      "an empty saved value",
+      '<c r="A2"><f>SUM(B2:C2)</f><v/></c>',
+      "",
+      "missing",
+    ],
+  ])(
+    "gives the formula itself, and %s only beside it",
+    async (_name, cell, value, saved) => {
+      await expect(cellOf(cell)).resolves.toEqual(formula(saved, value));
+    },
+  );
+
+  it("counts the formulas of the chosen sheet", async () => {
+    const formulas = (count: number) =>
+      row(1, text("A1", "Sum")) +
+      Array.from({ length: count }, (_none, index) =>
+        row(index + 2, `<c><f>B${index}</f><v>1</v></c><c><v>2</v></c>`),
+      ).join("");
+
+    const bytes = workbook({
+      sheets: [{ rows: formulas(3) }, { rows: formulas(5) }],
+    });
+
+    await expect(read(bytes)).resolves.toMatchObject({
+      text: { formulaCells: 3 },
+    });
+    await expect(
+      read(bytes, profileWith(), { sheet: 2 }),
+    ).resolves.toMatchObject({
+      text: { formulaCells: 5 },
+    });
+    await expect(
+      read(workbook({ sheets: [{ rows: simpleRows }] })),
+    ).resolves.toMatchObject({
+      text: { formulaCells: 0 },
+    });
+  });
+
+  it("never drops a row or a column that holds only formulas without a value", async () => {
+    const reading = await read(oneCell('<c r="A2"><f>B2</f></c>'));
+
+    expect(reading).toMatchObject({
+      code: "read",
+      text: { rowCount: 1, columns: [{ ordinal: 1, empty: false }] },
+    });
+  });
+
+  it("gives the saved value of a formula with a date style as a date", async () => {
+    await expect(
+      cellOf('<c r="A2" s="1"><f>TODAY()</f><v>45322</v></c>', {
+        styles: STYLES,
+      }),
+    ).resolves.toEqual(formula("value", "2024-01-31", "TODAY()"));
+  });
+});
+
+describe("#2087 rows and columns", () => {
+  it("keeps the row and the column of every cell, with or without a reference", async () => {
+    const rows = await rowsOf(
+      workbook({
+        sheets: [
+          {
+            rows: `${row(3, text("A3", "a"), text("D3", "d"))}<row/><row><c/><c t="inlineStr"><is><t>b</t></is></c></row>${row(9, text("C9", "c"))}`,
+          },
+        ],
+      }),
+      profileWith(),
+      { headerRow: 3 },
+    );
+
+    expect(rows).toEqual([
+      { ordinal: 5, cells: ["", "b", "", ""], malformedColumns: [], marks: [] },
+      { ordinal: 9, cells: ["", "", "c", ""], malformedColumns: [], marks: [] },
+    ]);
+  });
+
+  it("gives the columns, the rows and the sheet at the end, as a text file does", async () => {
+    const bytes = workbook({
+      sheets: [
+        {
+          name: "People",
+          rows:
+            row(1, text("A1", "Title")) +
+            row(4, text("A4", "Name"), text("B4", "Email")) +
+            row(5, text("A5", "Ada")) +
+            row(6, text("A6", " ")),
+        },
+      ],
+    });
+
+    const profile = profileWith();
+
+    await expect(read(bytes, profile, { headerRow: 4 })).resolves.toMatchObject(
+      {
+        rows: [{ ordinal: 5, cells: ["Ada", ""] }],
+        text: {
+          parserVersion: "xlsx-1",
+          format: "xlsx",
+          sheet: { ordinal: 1, name: "People" },
+          sourceRef: "ref",
+          sourceDigest: "digest",
+          headerRow: 4,
+          target: profile,
+          columns: [
+            { ordinal: 1, header: "Name", empty: false },
+            { ordinal: 2, header: "Email", empty: true },
+          ],
+          rowCount: 1,
+        },
+      },
+    );
+    await expect(codeOf(bytes, profile, { headerRow: 3 })).resolves.toBe(
+      "columns_unresolved",
+    );
+    await expect(codeOf(bytes, profile, { headerRow: 6 })).resolves.toBe(
+      "columns_unresolved",
+    );
+    await expect(codeOf(bytes, profile, { headerRow: 9 })).resolves.toBe(
+      "columns_unresolved",
+    );
+  });
+
+  it("keeps only the first value of merged cells", async () => {
+    const merged = (ranges: string) =>
+      workbook({
+        sheets: [
+          {
+            rows:
+              row(1, text("A1", "H1"), text("B1", "H2"), text("C1", "H3")) +
+              row(2, text("A2", "a"), text("B2", "hidden"), text("C2", "c")) +
+              row(
+                3,
+                text("A3", "hidden"),
+                text("B3", "hidden"),
+                text("C3", "d"),
+              ),
+            after: `<mergeCells>${ranges}</mergeCells>`,
+          },
+        ],
+      });
+
+    const rows = await rowsOf(merged('<mergeCell ref="A2:B3"/>'));
+
+    expect(rows.map(({ cells }) => cells)).toEqual([
+      ["a", "", "c"],
+      ["", "", "d"],
+    ]);
+    await expect(
+      codeOf(merged('<mergeCell ref="A2:B3"/><mergeCell ref="B3:C3"/>')),
+    ).resolves.toBe("workbook_damaged");
+  });
+
+  it("finds merged cells wherever the word lies in the sheet", async () => {
+    const filled = (length: number) =>
+      "<a/>".repeat(Math.floor(length / 4)) + " ".repeat(length % 4);
+
+    const block = 524_288;
+
+    for (let before = block - 14; before < block + 2; before += 1) {
+      const rows =
+        row(1, text("A1", "H")) + row(2, text("A2", "a"), text("B2", "hidden"));
+
+      const start = sheetXml({ rows }).indexOf("</worksheet>");
+
+      const [found] = await rowsOf(
+        workbook({
+          sheets: [
+            {
+              rows,
+              after: `${filled(before - start)}<mergeCells><mergeCell ref="A2:B2"/></mergeCells>`,
+            },
+          ],
+        }),
+      );
+
+      expect(found?.cells, `after ${before} characters`).toEqual(["a"]);
+    }
+  });
+
+  it("does not look at cells outside the table of the sheet", async () => {
+    const bytes = workbook({
+      sheets: [
+        {
+          rows: simpleRows,
+          after: `<extLst><c r="A1"/><x:row xmlns:x="urn:other"><x:c/></x:row><sheetData><row r="1"><c r="A1"/></row></sheetData></extLst>`,
+        },
+      ],
+    });
+
+    await expect(
+      rowsOf(bytes, profileWith({ maxSlots: 4 })),
+    ).resolves.toHaveLength(1);
+  });
+
+  it("reads names with a prefix, and only from the right namespace", async () => {
+    const sheet = (namespace: string) =>
+      workbook({
+        sheets: [
+          {
+            xml: `<x:worksheet xmlns:x="${namespace}"><x:sheetData><x:row><x:c><x:v>1</x:v></x:c></x:row><x:row><x:c><x:v>2</x:v></x:c></x:row></x:sheetData></x:worksheet>`,
+          },
+        ],
+      });
+
+    await expect(rowsOf(sheet(MAIN))).resolves.toMatchObject([
+      { cells: ["2"] },
+    ]);
+    await expect(codeOf(sheet("urn:other"))).resolves.toBe("workbook_damaged");
+  });
+});
+
+describe("#2087 sheets", () => {
+  const several = workbook({
+    sheets: [
+      { name: "People &amp; gifts", rows: simpleRows },
+      { name: "Chart", kind: "chartsheet", xml: "<not a sheet" },
+      {
+        name: "Old",
+        state: "hidden",
+        rows: row(1, text("A1", "h")) + row(2, text("A2", "old")),
+      },
+      { name: "Secret", state: "veryHidden" },
+    ],
+  });
+
+  it("lists them before one is chosen", async () => {
+    await expect(sheetsOf(several)).resolves.toEqual({
+      ok: true,
+      value: {
+        sheets: [
+          {
+            ordinal: 1,
+            name: "People & gifts",
+            visibility: "visible",
+            selectable: true,
+          },
+          {
+            ordinal: 2,
+            name: "Chart",
+            visibility: "visible",
+            selectable: false,
+          },
+          { ordinal: 3, name: "Old", visibility: "hidden", selectable: true },
+          {
+            ordinal: 4,
+            name: "Secret",
+            visibility: "very_hidden",
+            selectable: true,
+          },
+        ],
+        ignored: [],
+      },
+    });
+  });
+
+  it("reads the chosen sheet only", async () => {
+    const [found] = await rowsOf(several, profileWith(), { sheet: 3 });
+
+    expect(found?.cells).toEqual(["old"]);
+  });
+
+  it.each([0, 2, 5])("refuses sheet %i", async (sheet) => {
+    await expect(codeOf(several, profileWith(), { sheet })).resolves.toBe(
+      "sheet_unknown",
+    );
+    await expect(firstRowsOf(several, profileWith(), sheet)).resolves.toEqual({
+      ok: false,
+      code: "sheet_unknown",
+    });
+  });
+
+  it("gives the first ten rows that hold something", async () => {
+    const rows = Array.from({ length: 30 }, (_none, index) =>
+      row(index + 1, text(`A${index + 1}`, index % 2 === 0 ? " " : `${index}`)),
+    ).join("");
+
+    const first = await firstRowsOf(workbook({ sheets: [{ rows }] }));
+
+    expect(first.ok && first.value.map(({ ordinal }) => ordinal)).toEqual([
+      2, 4, 6, 8, 10, 12, 14, 16, 18, 20,
+    ]);
+  });
+});
+
+describe("#2087 A5 what is left alone", () => {
+  it("names what it ignores and still reads the rows", async () => {
+    const type = (path: string, contentType: string) =>
+      `<Override PartName="/${path}" ContentType="${contentType}"/>`;
+
+    const sheet = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+
+    const parts = [
+      ["xl/externalLinks/externalLink1.xml", `${sheet}.externalLink+xml`],
+      ["xl/connections.xml", `${sheet}.connections+xml`],
+      ["xl/queryTables/queryTable1.xml", `${sheet}.queryTable+xml`],
+      ["xl/pivotTables/pivotTable1.xml", `${sheet}.pivotTable+xml`],
+      ["xl/embeddings/book.xlsx", `${sheet}.sheet`],
+      ["xl/activeX/activeX1.xml", "application/vnd.ms-office.activeX+xml"],
+      ["xl/media/image1.png", "image/png"],
+    ] as const;
+
+    const bytes = workbook({
+      sheets: [
+        {
+          rows: `${row(1, text("A1", "H"))}${row(2, '<c r="A2" t="str"><f>HYPERLINK("https://example.org")</f><v>x</v></c>')}`,
+        },
+      ],
+      types: parts
+        .map(([path, contentType]) => type(path, contentType))
+        .join(""),
+      relations:
+        '<Relationship Id="out" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath" Target="https://example.org/book.xlsx" TargetMode="External"/>',
+      added: parts.map(([path]) => ({ path, content: "<!DOCTYPE broken" })),
+    });
+
+    await expect(sheetsOf(bytes)).resolves.toMatchObject({
+      value: {
+        ignored: [
+          "active_x",
+          "connections",
+          "embedded_objects",
+          "external_links",
+          "pictures",
+          "pivot_tables",
+          "query_tables",
+        ],
+      },
+    });
+    await expect(rowsOf(bytes)).resolves.toHaveLength(1);
+  });
+});

@@ -4,18 +4,77 @@ The code that reads and writes import and download files inside Asym (Q11, OpenS
 task 4.3). None of it sends file content to a service or to an AI. A new reader,
 writer or library gets its own section here.
 
-| Code                    | Use                                     | Choice   | State                                      |
-| ----------------------- | --------------------------------------- | -------- | ------------------------------------------ |
-| `@asym/lib/import/text` | Reads CSV, TSV and TXT                  | Own code | In use                                     |
-| `@asym/lib/xlsx`        | Writes XLSX for templates and downloads | Own code | Two programs still to check, no caller yet |
+| Code                    | Use                                     | Choice                              | State                                      |
+| ----------------------- | --------------------------------------- | ----------------------------------- | ------------------------------------------ |
+| `@asym/lib/import/text` | Reads CSV, TSV and TXT                  | Own code                            | In use                                     |
+| `@asym/lib/import/xlsx` | Reads XLSX                              | Own ZIP code, `saxes` 6.0.0 for XML | No caller yet                              |
+| `@asym/lib/xlsx`        | Writes XLSX for templates and downloads | Own code                            | Two programs still to check, no caller yet |
 
-There is no XLSX reader and no ZIP reader yet (#2087, #2564, #2574).
+`packages/lib/import/xlsx` is the one place that may expand an archive or parse XML. A
+static check in `tests/unit/acceptance/issue-2087` refuses a second one. Reading a ZIP
+file with several exports (#2574) comes later and uses the same code.
 
 ## Text reader
 
 In-repo code without a parsing library. The [reader document](import-text-reader.md)
 has its rules and limits. Its suites are `tests/unit/acceptance/issue-2083`,
 `issue-2551` and `issue-3649`.
+
+## XLSX reader
+
+In-repo code ([document](xlsx-reader.md)) over Node's `zlib`, with one library for the
+XML. #2087 approved this choice, and its amendment of 5 November 2026 records it as an
+engineering choice under Q11.
+
+| Dependency       | Licence | Use                                    | Why this one                                                           |
+| ---------------- | ------- | -------------------------------------- | ---------------------------------------------------------------------- |
+| `saxes` 6.0.0    | ISC     | XML events, one block at a time        | Strict, streams, no network code, and already in the lockfile by jsdom |
+| `xmlchars` 2.2.0 | MIT     | The character classes that saxes needs | Comes with saxes                                                       |
+| Node 24 `zlib`   | Node    | `createInflateRaw` and `crc32`         | No new dependency                                                      |
+
+`saxes` is pinned to exactly 6.0.0, in `packages/lib` only. A full XLSX library was not
+taken: its formula, link and entity code would all need a check of its own.
+
+### What we changed around saxes
+
+- **Entities.** The parser looks a name up in a plain object, so `&constructor;` and
+  `&toString;` found a function of JavaScript instead of an error. The reader gives it a
+  table without a prototype that holds only the five names of XML.
+- **DTD.** saxes reads over a DTD. The reader refuses the file at the first one.
+- **Namespaces.** The reader resolves prefixes itself. With the parser's own option the
+  same 100 MB took 17.3 seconds instead of 7.6.
+- **Long tokens.** saxes collects a comment, a name or an attribute without a limit. The
+  reader stops when too much text comes without an event.
+
+### Proof
+
+- `tests/unit/acceptance/issue-2087`: archives with a lie in each field, every limit at the
+  limit and one above, the meaning of cells, parts of 1, 7 and 65,536 bytes, and 6,000
+  damaged files. A damaged archive gave the rows of the whole one or a refusal, never
+  other rows.
+- Every value that `@asym/lib/xlsx` writes comes back, character for character.
+- **Memory**, `measure-memory.mts` in that folder, six columns, Node 24.22.3, 25
+  December 2026, on a busy shared machine (load about 200 on 22 threads). "Held" is after
+  garbage collection and includes the file itself.
+
+  | Workbook                             | File    | Held    | Peak of the process | Processor time |
+  | ------------------------------------ | ------- | ------- | ------------------- | -------------- |
+  | 100,000 rows, text in the cells      | 3.1 MB  | 25.6 MB | 243 MB              | 8 seconds      |
+  | 1,000,000 rows, text in the cells    | 31.2 MB | 56.5 MB | 327 MB              | 85 seconds     |
+  | 100,000 rows, 600,000 shared strings | 2.5 MB  | 45.5 MB | 367 MB              | 7 seconds      |
+
+  The 1,000,000 rows took 240 seconds on the clock. The shared strings of a workbook are
+  held, so memory grows with them up to `maxHeldBytes`. The peak of the last line includes
+  making the workbook.
+
+### Still open
+
+- **Files of other programs.** No workbook saved by Excel, Google Sheets, LibreOffice or
+  Numbers has been read. #2087 asks for one small sample of each under
+  `tests/fixtures/xlsx/`.
+- **Capacity.** The figures come from one busy machine and one kind of file. #2352
+  measures the worst admitted files, cancellation and other organizations' work before
+  XLSX is switched on.
 
 ## XLSX writer
 
