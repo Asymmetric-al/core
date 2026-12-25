@@ -1,4 +1,4 @@
--- Down for 20270357364700_al3339_parked_payment_adoption.sql. Restores the
+-- Down for 20270357365020_al3339_parked_payment_adoption.sql. Restores the
 -- previous text of the patched functions, with the same owners and grants, and
 -- drops private.parked_case_snapshot_evidence, private.parked_snapshot_refusal,
 -- private.payment_of_monthly_customer, private.payment_awaits_invoice and

@@ -13,7 +13,7 @@
 | `private.parked_work_page(uuid, timestamptz, uuid, integer)`                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.parked_allocation_destinations(uuid, text, uuid, integer, uuid, text, uuid[])`             | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-`20270357364700_al3339_parked_payment_adoption.sql` adds four functions:
+`20270357365020_al3339_parked_payment_adoption.sql` adds four functions:
 
 - `private.payment_awaits_invoice` answers whether a payment belongs to an invoice. The account comparison then does not report such a payment as unmatched, staff cannot adopt it as a one-time gift, and a payment event for it is left to its invoice.
 - `private.payment_of_monthly_customer` answers whether a signed payment that names no invoice was made by a customer whose monthly gifts Core bills on that account. It may be a renewal, so staff cannot adopt it as a one-time gift. The payment reducer does not ask it, so such a payment still opens a case.
