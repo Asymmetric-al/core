@@ -84,6 +84,8 @@ const routeName = z.enum([
   "GET outcomes",
 ]);
 
+const subjectOf = z.object({ subject: z.object({ type: z.string() }) });
+
 const boundAddress = z.object({ port: z.number() });
 
 const SENT_HEADERS = /^(?:accept|content-type|cookie|origin|x-import-.*)$/;
@@ -228,7 +230,14 @@ export async function serveImports(
 
   const finishChecks = async () => {
     await Promise.all(waiting.splice(0).map(async (task) => await task()));
+    const sent = box.events.splice(0);
+
+    const isCheck = ({ data }: (typeof sent)[number]) =>
+      subjectOf.parse(data).subject.type === s.planJob.subjectType;
+
+    box.events.push(...sent.filter((event) => isCheck(event)));
     await drain(s.world.work, s.planJob, box);
+    box.events.push(...sent.filter((event) => !isCheck(event)));
   };
 
   const answer = async (incoming: IncomingMessage) => {
