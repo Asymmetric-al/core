@@ -1,4 +1,4 @@
--- Down for 20270357382100_al2671_fund_names.sql.
+-- Down for 20270357365200_al2671_fund_names.sql.
 -- Restores the three fund commands as they were before that file and drops the
 -- three functions it added. No row was written. The newer application shows
 -- "could not be checked" in place of the list until it is rolled back too.
