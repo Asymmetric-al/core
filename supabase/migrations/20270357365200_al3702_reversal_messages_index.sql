@@ -1,6 +1,6 @@
 -- AL-3702: find what the payment provider told of one refund or dispute, without
 -- reading every stored event of the payment account. private.gift_refund_made_at and
--- private.gift_dispute_days (20270357364780) ask for it once for each refund and
+-- private.gift_dispute_days (20270357365210) ask for it once for each refund and
 -- dispute. The object of a charge.refunded message is the charge, so all totals of one
 -- charge share its ID here. A reader's conditions have to imply this index's
 -- conditions. Built without blocking event writes; the drop first clears an invalid

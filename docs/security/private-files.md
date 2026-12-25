@@ -8,7 +8,7 @@ half, `packages/api/src/files/` and
 AL-3564). It has no page of its own. Its first kind is `bank_statement`, the file
 a person imports into Accounting (`20270357357500_al1086_bank_evidence.sql`,
 AL-1086). Its second is `opening_evidence`, a file that shows a balance with which
-books in Asym open (`20270357364780_al3702_openings.sql`, AL-3702). No browser role can reach the bucket `private-files`.
+books in Asym open (`20270357365210_al3702_openings.sql`, AL-3702). No browser role can reach the bucket `private-files`.
 
 ## What happens to a file
 
