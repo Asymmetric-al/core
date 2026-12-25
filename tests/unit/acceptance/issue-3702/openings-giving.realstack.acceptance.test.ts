@@ -234,9 +234,13 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it.each(["needs_response", "lost", "won"])(
-        "refuses while a dispute that is %s came up since the opening, and not for one from before",
-        async (status) => {
+      it.each([
+        ["needs_response", { reason: "package_unfinished" }],
+        ["lost", APPLIED],
+        ["won", APPLIED],
+      ])(
+        "refuses while a dispute that is %s came up since the opening, and never says so for one from before",
+        async (status, before) => {
           await inTx(db, async () => {
             const { org, stage } = await withGift();
             await db.query("SAVEPOINT undisputed");
@@ -252,23 +256,10 @@ describe.skipIf(!ADMIN_URL)(
               cents: 1000,
               at: LAST_MOMENT_BEFORE,
             });
-            await expect(opening(org)).resolves.toMatchObject(APPLIED);
+            await expect(opening(org)).resolves.toMatchObject(before);
           });
         },
       );
-
-      it("opens while an earlier dispute is still open, however new its last message is", async () => {
-        await inTx(db, async () => {
-          const { org, stage } = await withGift();
-          await giving.dispute(org, stage, {
-            status: "under_review",
-            cents: 1000,
-            created: LAST_MOMENT_BEFORE,
-            at: LATER,
-          });
-          await expect(opening(org)).resolves.toMatchObject(APPLIED);
-        });
-      });
 
       it.each(["warning_needs_response", "warning_closed"])(
         "doesn't count a dispute that is only %s",
@@ -471,7 +462,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it.each(["refund", "dispute"] as const)(
-        "waits for a message about a %s that nobody has worked off, and not for one from before the opening",
+        "waits for a message about a %s that nobody has worked off, before the opening for a dispute alone",
         async (kind) => {
           await inTx(db, async () => {
             const { org, stage } = await withGift();
@@ -479,10 +470,14 @@ describe.skipIf(!ADMIN_URL)(
 
             const told = { status, cents: 1000, worked: false };
 
+            await db.query("SAVEPOINT untold");
             await giving[kind](org, stage, { ...told, at: LAST_MOMENT_BEFORE });
-            await db.query("SAVEPOINT before");
-            await expect(opening(org)).resolves.toMatchObject(APPLIED);
-            await db.query("ROLLBACK TO SAVEPOINT before");
+            await expect(opening(org)).resolves.toMatchObject(
+              kind === "refund"
+                ? APPLIED
+                : { outcome: "refused", reason: "package_unfinished" },
+            );
+            await db.query("ROLLBACK TO SAVEPOINT untold");
             await giving[kind](org, stage, { ...told, at: FIRST_MOMENT });
             await expect(opening(org)).resolves.toEqual(UNFINISHED);
           });
@@ -637,96 +632,6 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    describe("open disputes from before the opening", () => {
-      const early = "2025-10-01T12:00:00Z";
-
-      const disputed = { status: "needs_response", cents: 7500, at: early };
-
-      const disputesWith = async (org: Org, lines: JsonObject[]) =>
-        rowsIn(
-          (await packageAt(db, org, await saved(db, org, lines))).open_disputes,
-        );
-
-      it("lists them until a line with an amount names the gift, and says what is missing", async () => {
-        await inTx(db, async () => {
-          const { org, stage, gift } = await withGift();
-          await giving.dispute(org, stage, disputed);
-          const { stage: won } = await giving.posted(org, GIVEN);
-          await giving.dispute(org, won, { ...disputed, status: "won" });
-          const { stage: late } = await giving.posted(org, GIVEN);
-          await giving.dispute(org, late, { ...disputed, at: LATER });
-
-          const listed = (carriedCents: number) => [
-            {
-              gift_id: gift,
-              reference: stage.donation,
-              gift_date: "2025-06-30",
-              amount: 7500,
-              carried: carriedCents,
-            },
-          ];
-
-          const naming = (
-            balance: number,
-            extra?: JsonObject,
-            account = DISPUTED,
-          ) => ({
-            ...carried(account, org.fund, balance, extra ?? { gift_id: gift }),
-            closing_balance: 7500,
-            reason: "Settled.",
-          });
-
-          await expect(disputesWith(org, [])).resolves.toEqual(listed(0));
-          await expect(disputesWith(org, [naming(0)])).resolves.toEqual(
-            listed(0),
-          );
-          await expect(disputesWith(org, [naming(1)])).resolves.toEqual(
-            listed(1),
-          );
-          await expect(disputesWith(org, [naming(7500)])).resolves.toEqual([]);
-          await expect(
-            disputesWith(org, [naming(7500, { gift_id: stage.donation })]),
-          ).resolves.toEqual([]);
-          await expect(
-            disputesWith(org, [
-              naming(7500, { gift_reference: stage.donation.toUpperCase() }),
-            ]),
-          ).resolves.toEqual([]);
-          await expect(
-            disputesWith(org, [naming(-7500, { gift_id: gift }, HELD)]),
-          ).resolves.toEqual(listed(0));
-        });
-      });
-
-      it("names a dispute on a gift that isn't posted without offering its ID as a gift", async () => {
-        await inTx(db, async () => {
-          const { org } = await ready();
-          const stage = await giving.given(org, GIVEN);
-          await giving.dispute(org, stage, disputed);
-
-          await expect(disputesWith(org, [])).resolves.toEqual([
-            {
-              gift_id: null,
-              reference: stage.donation,
-              gift_date: "2025-06-30",
-              amount: 7500,
-              carried: 0,
-            },
-          ]);
-
-          const lines = [
-            carried(DISPUTED, org.fund, 7500, {
-              gift_reference: `Dispute of the Smith gift, ${stage.donation}`,
-            }),
-            carried(NET_ASSETS, org.fund, -7500),
-          ];
-
-          await expect(findingsOf(db, org, lines)).resolves.toEqual([]);
-          await expect(disputesWith(org, lines)).resolves.toEqual([]);
-        });
-      });
-    });
-
     describe("what is left of a gift", () => {
       it("limits what is owed on one gift in one Fund, over both kinds of money owed", async () => {
         await inTx(db, async () => {
@@ -812,13 +717,25 @@ describe.skipIf(!ADMIN_URL)(
               at: LAST_MOMENT_BEFORE,
               worked,
             });
-            await expect(naming(gift)).resolves.toEqual([
+
+            const ofTheGift =
+              kind === "dispute"
+                ? [
+                    {
+                      reason: "dispute_not_recorded",
+                      reference: stage.donation,
+                    },
+                  ]
+                : [];
+
+            const onTheLine = [
               { reason: "gift_change_unfinished", line: 2 },
-            ]);
-            await expect(naming(stage.donation)).resolves.toEqual([
-              { reason: "gift_change_unfinished", line: 2 },
-            ]);
-            await expect(naming(other)).resolves.toEqual([]);
+              ...ofTheGift,
+            ];
+
+            await expect(naming(gift)).resolves.toEqual(onTheLine);
+            await expect(naming(stage.donation)).resolves.toEqual(onTheLine);
+            await expect(naming(other)).resolves.toEqual(ofTheGift);
           });
         },
       );

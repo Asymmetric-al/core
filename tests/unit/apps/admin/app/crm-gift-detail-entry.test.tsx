@@ -1799,6 +1799,65 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     );
   });
 
+  it("offers every payment status as a filter and saves the chosen one", async () => {
+    const donationId = "00000000-0000-4000-8000-00000000d011";
+    mockSearch = `donor=${DONOR_RECORD_ID}`;
+    readDetail.mockReturnValue(
+      mockQuery({ data: crmDonorDetailFor(donationId) }),
+    );
+    const save = vi.fn<() => void>();
+    saveViewSettingsMutation.mockReturnValue({
+      isPending: false,
+      mutate: save,
+    });
+    serveGift(
+      donationId,
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => contributionDetailPayloadFor(donationId),
+      }),
+    );
+
+    const view = render(
+      <CrmProviders>
+        <CrmPage />
+      </CrmProviders>,
+    );
+
+    fireEvent.click(
+      await view.findByRole("button", { name: "Gift history view settings" }),
+    );
+
+    const filter = within(await view.findByRole("group", { name: "Filter" }));
+
+    expect(
+      filter.getAllByRole("menuitemradio").map((choice) => choice.textContent),
+    ).toEqual([
+      "All payments",
+      "Completed only",
+      "Pending only",
+      "Failed only",
+      "Refunded only",
+      "Reversed only",
+    ]);
+
+    fireEvent.click(
+      filter.getByRole("menuitemradio", { name: "Pending only" }),
+    );
+
+    expect(save).toHaveBeenCalledWith(
+      {
+        filtersSort: {
+          sortField: "giftDate",
+          sortDirection: "desc",
+          paymentStatus: "pending",
+          issue: "all",
+        },
+      },
+      expect.anything(),
+    );
+  });
+
   it("previews a scoped reset before applying it", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d009";
     mockSearch = `donor=${DONOR_RECORD_ID}`;

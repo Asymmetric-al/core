@@ -14,7 +14,8 @@ Use this when adding tests, modifying critical flows, or verifying changes.
 - **Unit-test skill:** Use `docs/ai/skills/vitest/SKILL.md` for Core-specific
   Vitest 5 test placement, filtering, mocking, environments, isolation, and
   measured coverage scope. Required CI runs `bun run test:unit` for the full gate; do not use
-  `bun test`, which selects Bun's test runner. Without test filters,
+  `bun test`, which selects Bun's test runner without the unit network guard
+  (`bunfig.toml` refuses it in the repository root). Without test filters,
   `test:unit` leaves `tests/unit/acceptance/` to `bun run test:acceptance` (CI
   runs it once, in the `acceptance-tests` job). With filters
   (`bun run test:unit <filter>`) Vitest's own filter matching decides which
@@ -163,6 +164,38 @@ does not change it to pass, writes an independent one. A separate author,
 session, model family or person can strengthen a review of the expected
 side: where one is used, say so, and where none is, call it a self-check.
 
+## A test that every CI run skips
+
+A skipped test looks like a passed one, so `bun run verify:typescript-programs`
+(CI's `integrity` job) reports a test that no CI run ever runs. For each test it
+reads the conditions of its skips (`skip`, `fixme`, `skipIf`, `runIf`, a skip in
+the body or in a hook, a test added under an `if`) and the settings that each CI
+step which picks up the file has. A job that only starts by hand does not count.
+When a skip holds in every one of those runs:
+
+- let a CI job run the test, if one can at a fair cost; or
+- put `@manual` in the title of the test or its group, and add an entry to
+  `tooling/quality/manual-tests.json` with the reason and how to run it:
+  `"<file> @manual"` when CI still runs the rest of the file, `"<file>"` when it
+  runs none of it.
+
+The local Supabase suites have a second check, on their own run's report:
+`scripts/github/run-local-stack-suites.mjs` fails when the stack skipped a test.
+A check that only runs when its setup is missing says "(fails, never skips)" in
+its title, and that runner accepts it.
+
+What the check cannot see:
+
+- a condition that is only known while the test runs: the project, the app under
+  test, a session, an answer from a server, the operating system;
+- a setting that a CI step or its scripts name but leave empty or give another
+  value, such as a secret that is not there;
+- a skip that a loop, a `try`, a `switch` or an earlier way out of the test may
+  pass by, and one that hangs on a list the file changes or hands to a function;
+- a skip inside a helper function that the test calls;
+- a CI step whose own `if` never holds;
+- `it.todo`, which holds no test, and the oracles, whose own gate refuses skips.
+
 ## Acceptance tests assert behavior, not bytes
 
 An acceptance or regression test fails when behavior or a structural invariant
@@ -256,8 +289,19 @@ server bound to `127.0.0.1`) runs only on production builds:
 `bun run test:e2e:tenant-address:production [admin|missionary] [-- <playwright args>]`
 (`scripts/e2e/tenant-address-production.sh`). It builds each app against the
 Supabase stub and needs `PAYLOAD_DATABASE_URI` naming a Payload database on
-this machine, migrated with `bun run cms:migrate`. CI does not run it yet: it needs two
-extra production builds and a Payload database in a job of its own.
+this machine, migrated with `bun run cms:migrate`. The Mission Control run also
+takes the "stub only" case of `tests/e2e/cms-web-studio-tenant.spec.ts`.
+
+CI runs them in two places:
+
+- `instant-nav`, on a `develop` pull request that can affect Mission Control:
+  Mission Control's spec, on the build that the staff idle limit spec already
+  makes. Two cases skip there: Web Studio needs a Payload database, and
+  `instant()` needs the testing API in the build.
+- `tenant-address-production`, for a production release: everything, both apps.
+  Pushes to `develop` compile nothing, so it does not run there. When you change
+  the missionary cases or what they guard, run the command yourself or start
+  `ci-integration.yml` by hand on your branch.
 
 The runner sets `VERCEL_ENV=preview` for the build alone, where each app's
 `next.config.ts` needs it to compile the instant-navigation testing API in. It
@@ -576,9 +620,9 @@ npx playwright show-report
   and only by the exact merge-queue rule in `docs/ci.md`), when a step of a required job or of a job
   it needs is skipped on one of those events although every job it needs
   succeeded and no step before it failed, when a gate stops needing or reading a job
-  it gates or is not `if: always()` (`e2e-smoke-gate`: `always()` and the
-  merge-queue rule), when `e2e-smoke-gate`'s script, run once
-  per outcome, passes although a job it gates did not succeed, when a required
+  it gates or is not `if: always()` (`e2e-smoke-gate` and `local-supabase-auth-mail-b`:
+  `always()` and the merge-queue rule), when the script of either of those
+  two gates, run once per outcome, passes although a job it gates did not succeed, when a required
   job id disappears, or when the helper's `REQUIRED_CHECKS` and that dated
   list in `docs/ci.md` differ. A step reads, for each earlier step id, the
   outcome that step has on that event in a healthy job (`success` where its

@@ -760,7 +760,7 @@ function OpeningContent({
         ) : null}
       </section>
       <OpeningLook review={review} nameOf={nameOf} />
-      <OpenDisputes id={id} review={review} />
+      <OpenDisputes id={id} review={review} nameOf={nameOf} />
       <GiftsBefore review={review} nameOf={nameOf} />
       <PreparedChart entries={answers.chart} reading={reading} />
       {decisions ? <Limits /> : null}

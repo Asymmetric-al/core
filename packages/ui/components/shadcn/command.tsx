@@ -38,6 +38,7 @@ function CommandDialog({
   showCloseButton = true,
   commandLabel,
   shouldFilter,
+  listFit = "default",
   ...props
 }: React.ComponentProps<typeof Dialog> & {
   title?: string;
@@ -47,6 +48,7 @@ function CommandDialog({
   showCloseButton?: boolean;
   commandLabel?: string;
   shouldFilter?: boolean;
+  listFit?: "default" | "dialog";
 }) {
   return (
     <Dialog {...props}>
@@ -60,6 +62,7 @@ function CommandDialog({
         className={cn(
           "flex max-h-11/12 flex-col overflow-hidden p-0",
           "[&_[data-slot=command-list]]:min-h-0 [&_[data-slot=command-list]]:flex-1",
+          listFit === "dialog" && "[&_[data-slot=command-list]]:max-h-none",
           showCloseButton &&
             "[&_[data-slot=command-input-wrapper]]:pr-12 [&>[data-slot=dialog-close]]:top-2 [&>[data-slot=dialog-close]]:right-2 pointer-coarse:[&>[data-slot=dialog-close]]:top-0.5 pointer-coarse:[&>[data-slot=dialog-close]]:right-0.5",
           "data-open:!animate-none data-closed:!animate-none !duration-0",

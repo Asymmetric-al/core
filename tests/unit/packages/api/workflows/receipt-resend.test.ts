@@ -291,6 +291,7 @@ function world(
     },
     {
       mail_receipt_clock: "2026-12-15T10:00:00.000Z",
+      mail_delivery_receipt_request_anchored: { outcome: "failed" },
       receipt_resend_authorized: false,
       mail_delivery_open_anchored: {
         id: CHILD,
@@ -373,6 +374,16 @@ async function run(
 }
 
 const providerCalls = () => sendEmailMock.mock.calls.length;
+
+const RECORDED_FAILURE = [
+  "mail_delivery_receipt_request_anchored",
+  {
+    p_expected_tenant_id: TENANT,
+    p_source_id: GIFT,
+    p_dispatch_id: DISPATCH,
+    p_failure_code: "receipt_preparation_failed",
+  },
+];
 
 beforeEach(() => {
   sendEmailMock.mockReset();
@@ -622,11 +633,12 @@ describe("the receipt resend worker refuses everything the immediate send refuse
   ];
 
   it.each(refusals)(
-    "%s: refused, with no provider call",
+    "%s: refused and recorded for its own request (FR-146), with no provider call",
     async (_name, setup) => {
       const client = world(setup);
 
       await expect(run(client)).resolves.toBe("refused");
+      expect(client.rpcs.at(-1)).toEqual(RECORDED_FAILURE);
       expect(
         client.rpcs.filter(([fn]) => fn === "mail_delivery_claim_anchored"),
       ).toEqual([]);
@@ -784,6 +796,12 @@ describe("the receipt resend worker refuses the rest of what the immediate send 
       expect(
         client.rpcs.filter(([fn]) => fn === "mail_delivery_claim_anchored"),
       ).toEqual([]);
+      expect(
+        client.rpcs.filter(
+          ([fn]) => fn === "mail_delivery_receipt_request_anchored",
+        ),
+        "FR-146: a refusal is recorded once, and nothing else is",
+      ).toEqual(outcome === "refused" ? [RECORDED_FAILURE] : []);
       expect(providerCalls()).toBe(0);
 
       if (outcome !== "suppressed") {

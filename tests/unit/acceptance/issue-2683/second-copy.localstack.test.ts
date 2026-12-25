@@ -86,7 +86,7 @@ const sha = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 
 test.runIf(process.env.GITHUB_JOB === "local-supabase" && !READY)(
-  "requires the local stack's values",
+  "requires the local stack's values (fails, never skips)",
   () => expect(READY).toBe(true),
 );
 

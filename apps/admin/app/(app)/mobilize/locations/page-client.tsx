@@ -263,7 +263,7 @@ export function LocationsWorkspace({
           <EmptyHeader>
             <EmptyTitle>No locations yet</EmptyTitle>
             <EmptyDescription>
-              Add your first location to the public map.
+              Add the first place where your work happens.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -277,7 +277,7 @@ export function LocationsWorkspace({
   return (
     <PageShell
       title="Locations"
-      description="Where missionaries serve and projects run, on the public map."
+      description="Where missionaries serve and projects run."
       density="compact"
       actions={actions}
     >
@@ -360,7 +360,11 @@ export function LocationsWorkspace({
         key={editorKey}
         location={selectedLocation}
         isOpen={isEditorOpen}
-        onOpenChange={setIsEditorOpen}
+        onOpenChange={(open) => {
+          if (pendingDeleteId === null) {
+            setIsEditorOpen(open);
+          }
+        }}
         onDelete={handleDelete}
       />
       <AlertDialog
@@ -377,7 +381,7 @@ export function LocationsWorkspace({
               Delete {pendingDelete?.title ?? "this location"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              It is removed from the public map.
+              This can’t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (

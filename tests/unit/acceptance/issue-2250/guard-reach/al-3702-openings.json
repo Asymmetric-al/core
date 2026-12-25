@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-3702: opening books with an organization's own balances asks whether Core holds a gift in a range of dates or a later change of one, which gifts have a refund or a dispute it has not finished recording, what is left of earlier gifts, which disputes they have, why this way to start is closed, whether a package can be stored, what it still lacks, and which lines its entry gets, and reads an entry of up to 500 lines, all through postgres-owned private helpers that write nothing. Each reads the entered organization only, or no rows at all, and answers yes or no, codes, places, dates, gift IDs, amounts or the lines it was given."
+    "AL-3702: opening books with an organization's own balances asks whether Core holds a gift in a range of dates or a later change of one, which gifts have a refund or a dispute it has not finished recording, what is left of earlier gifts and of gifts not posted yet, which disputes they have, how much of each open one a package has to carry, why this way to start is closed, whether a package can be stored, what it still lacks, and which lines its entry gets, and reads an entry of up to 500 lines, all through postgres-owned private helpers that write nothing. Each reads the entered organization only, or no rows at all, and answers yes or no, codes, places, dates, gift IDs, amounts or the lines it was given."
   ],
   "entries": [
     "private.accounting_gift_changes_since(uuid,uuid,date) EXECUTE",
@@ -8,10 +8,12 @@
     "private.accounting_gift_disputes(uuid,uuid) EXECUTE",
     "private.accounting_gifts_held(uuid,uuid,date,date) EXECUTE",
     "private.accounting_gifts_left(uuid,uuid,date,uuid[]) EXECUTE",
+    "private.accounting_staged_gifts_left(uuid,uuid,uuid[]) EXECUTE",
     "private.native_books_path_refusal(uuid,uuid,boolean) EXECUTE",
     "private.native_entry_request_within(jsonb,integer) EXECUTE",
     "private.native_opening_lines(jsonb) EXECUTE",
     "private.native_package_attestation(text) EXECUTE",
+    "private.native_package_disputes(uuid,uuid,jsonb) EXECUTE",
     "private.native_package_findings(uuid,uuid,jsonb) EXECUTE",
     "private.native_package_lines(jsonb) EXECUTE",
     "private.native_package_problem(jsonb) EXECUTE"

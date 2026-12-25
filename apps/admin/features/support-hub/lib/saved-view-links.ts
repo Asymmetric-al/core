@@ -5,6 +5,7 @@ import { DEFAULT_SUPPORT_INBOX_ROUTE_STATE } from "../types/route-state";
 import type {
   SupportInboxLayout,
   SupportInboxView,
+  SupportSavedView,
   SupportSavedViewFilter,
 } from "../types";
 
@@ -100,4 +101,14 @@ export function describeSavedViewFilter(
   parts.push(LAYOUT_LABELS[filter.layout]);
 
   return parts.join(" · ");
+}
+
+export function describeSavedViewDelete(
+  view: Pick<SupportSavedView, "scope">,
+): string {
+  const links = "Links to its filters still work.";
+
+  return view.scope === "workspace"
+    ? `It’s removed for everyone in the workspace. ${links}`
+    : links;
 }

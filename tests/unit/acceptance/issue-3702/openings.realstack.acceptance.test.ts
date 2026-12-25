@@ -16,7 +16,7 @@ import {
   leftovers,
   removeTenantsAndLogins,
 } from "../issue-2681/money-proofs-lane-harness";
-import { readRow, readText } from "../issue-2681/postgres-result";
+import { readInteger, readRow, readText } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -61,6 +61,7 @@ import {
   whileBooksCanStart,
   withTwoBookSessions,
 } from "./native-books-harness";
+import { GIVEN, disputed, disputesKit } from "./openings-disputes-harness";
 import {
   BANK,
   NET_ASSETS,
@@ -71,6 +72,7 @@ import {
   changeOfGift,
   findingsOf,
   giftToFund,
+  givingKit,
   keep,
   kept,
   open,
@@ -531,6 +533,7 @@ describe.skipIf(!ADMIN_URL)(
         ["accounting_gift_disputes", "$1, $2"],
         ["accounting_gift_changes_since", "$1, $2, DATE '2026-01-01'"],
         ["accounting_gift_changes_unfinished", "$1, $2"],
+        ["accounting_staged_gifts_left", "$1, $2, NULL"],
         ["accounting_gifts_left", "$1, $2, DATE '2026-01-01', NULL"],
       ])(
         "answers %s only for the organization that is entered",
@@ -1157,4 +1160,76 @@ describe.skipIf(!ADMIN_URL)("AL-3702: work on top of an opening", () => {
       expect(ids).toHaveLength(4);
     });
   });
+
+  const DISPUTES =
+    "(SELECT count(*) FROM private.accounting_gift_disputes($1, $2))::text";
+
+  const UNFINISHED =
+    "(SELECT count(*) FROM private.accounting_gift_changes_unfinished($1, $2))::text";
+
+  const SINCE =
+    "private.accounting_gift_changes_since($1, $2, '2025-09-01')::text";
+
+  it.each([
+    ["the disputes first", DISPUTES, UNFINISHED, ["0", "1"]],
+    ["the unfinished messages first", UNFINISHED, DISPUTES, ["1", "0"]],
+    ["the changes since a day first", SINCE, UNFINISHED, ["false", "1"]],
+    ["the changes since a day last", UNFINISHED, SINCE, ["1", "false"]],
+  ])(
+    "sees a dispute that is finished between two reads of one statement exactly once: %s",
+    async (_name, first, second, expected) => {
+      const reader = new Client({ connectionString: copy.url });
+      await reader.connect();
+
+      try {
+        await db.query("BEGIN");
+        const { giving, ready } = disputesKit(db);
+        const org = await ready();
+        const stage = await giving.given(org, GIVEN);
+
+        const { event } = await giving.dispute(org, stage, {
+          ...disputed(5000),
+          worked: false,
+        });
+
+        await role(db, null);
+        await db.query("COMMIT");
+        await db.query("SELECT pg_advisory_lock(3702)");
+
+        const backend = await reader.query("SELECT pg_backend_pid() AS pid");
+
+        await reader.query("BEGIN");
+        await reader.query(
+          "SELECT set_config('app.current_tenant_id', $1, true)",
+          [org.tenant],
+        );
+
+        const reading = reader.query(
+          `SELECT ARRAY[${first}, pg_advisory_xact_lock(3702)::text, ${second}] AS seen`,
+          [org.tenant, org.entity],
+        );
+
+        await expect(
+          blockedBy(db, readInteger(readRow(backend.rows[0]).pid)),
+        ).resolves.toBe(true);
+        await db.query("BEGIN");
+        await expect(
+          givingKit(db).workedOff("dispute", event),
+        ).resolves.not.toBe("needs_review");
+        await role(db, null);
+        await db.query("COMMIT");
+        await db.query("SELECT pg_advisory_unlock(3702)");
+
+        const answer = await reading;
+        expect(readRow(answer.rows[0]).seen).toEqual([
+          expected[0],
+          "",
+          expected[1],
+        ]);
+        await reader.query("COMMIT");
+      } finally {
+        await reader.end();
+      }
+    },
+  );
 });

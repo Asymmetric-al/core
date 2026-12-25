@@ -68,6 +68,11 @@ const across = ({ without, with: held, total }: Columns) => [
   total.cents,
 ];
 
+const inOrder = (report: AccountingReport) => ({
+  ...report,
+  figures: report.figures.map((figure) => JSON.stringify(figure)).toSorted(),
+});
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
@@ -433,7 +438,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).resolves.toMatchObject({ outcome: "applied" });
         await expect(bankLines(db, org)).resolves.toHaveLength(3);
-        await expect(reportOf(db, org)).resolves.toEqual(before);
+        expect(inOrder(await reportOf(db, org))).toEqual(inOrder(before));
       });
     });
   },

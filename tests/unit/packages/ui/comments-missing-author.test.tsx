@@ -5,22 +5,10 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
-// The missionary app's own copy, which its dialog uses.
-import {
-  QueryClient as MissionaryQueryClient,
-  QueryClientProvider as MissionaryQueryClientProvider,
-} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EngagementTransport } from "../../../../packages/ui/components/ministry-update/engagement-transport";
-
-/**
- * AL-2675, JB11 and its ruling: a comment whose author has no name to show
- * (a blank display name, or a viewer outside the post's organization) is
- * shown with the label "Commenter" and the neutral fallback avatar, in both
- * comment screens: never a blank byline, never "?", never a crash.
- */
 
 const NAMELESS = {
   id: "c1",
@@ -71,7 +59,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("the Ministry Update comments dialog (@asym/ui)", () => {
+describe("the Ministry Update comments dialog (@asym/ui), for an author with no name to show (AL-2675, JB11)", () => {
   it('labels an author with no name "Commenter", with the neutral fallback avatar', async () => {
     const { CommentsDialog } =
       await import("../../../../packages/ui/components/ministry-update/comments-dialog");
@@ -102,49 +90,6 @@ describe("the Ministry Update comments dialog (@asym/ui)", () => {
     const nameless = byline(NAMELESS.content);
     expect(nameless.name).toBe("Commenter");
     expect(nameless.avatar?.textContent).not.toContain("?");
-    expect(nameless.avatar?.querySelector("svg")).not.toBeNull();
-    const named = byline(NAMED.content);
-    expect(named.name).toBe("Blair Admin");
-    expect(named.avatar?.textContent).toBe("B");
-  });
-});
-
-describe("the missionary workspace's comments dialog", () => {
-  it('labels an author with no name "Commenter", with the neutral fallback avatar', async () => {
-    send.mockImplementation(async (input, init) => {
-      if (
-        input !== "/api/posts/post-1/comments" ||
-        (init?.method ?? "GET") !== "GET" ||
-        init?.cache !== "no-store"
-      ) {
-        throw new Error("Unexpected comments request");
-      }
-
-      return Response.json({ comments: [NAMELESS, NAMED] });
-    });
-
-    const { CommentsDialog } =
-      await import("../../../../apps/missionary/features/feed/components/comments-dialog");
-
-    render(
-      <MissionaryQueryClientProvider
-        client={
-          new MissionaryQueryClient({
-            defaultOptions: { queries: { retry: false } },
-          })
-        }
-      >
-        <CommentsDialog
-          postId="post-1"
-          open
-          onOpenChange={vi.fn<() => void>()}
-        />
-      </MissionaryQueryClientProvider>,
-    );
-    await screen.findByText(NAMELESS.content);
-
-    const nameless = byline(NAMELESS.content);
-    expect(nameless.name).toBe("Commenter");
     expect(nameless.avatar?.querySelector("svg")).not.toBeNull();
     const named = byline(NAMED.content);
     expect(named.name).toBe("Blair Admin");

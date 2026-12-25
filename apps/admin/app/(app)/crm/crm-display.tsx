@@ -1,9 +1,5 @@
 import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
 import { readRefusalKind } from "@asym/database/load-failure";
-import {
-  createLocaleFormatters,
-  SERVER_FORMAT_ENVIRONMENT,
-} from "@asym/lib/hooks/use-locale-format";
 import { DATA_GRID_ROW_PRIMARY_ATTRIBUTE } from "@asym/ui/components/data-grid-panel";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -127,20 +123,6 @@ export function formatCrmDate(value: string | null | undefined): string | null {
   return isValid(date) ? format(date, "MMM d, yyyy") : null;
 }
 
-const utcFormat = createLocaleFormatters(SERVER_FORMAT_ENVIRONMENT, false);
-
-export function formatCrmGiftDay(
-  value: string | null | undefined,
-): string | null {
-  return value && isValid(new Date(value))
-    ? utcFormat.formatDate(value, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })
-    : null;
-}
-
 /** "individual" -> "Individual", "at_risk" -> "At risk". */
 export function toCrmLabel(value: string): string {
   const spaced = value.replaceAll(/[_-]+/g, " ").trim();
@@ -206,6 +188,7 @@ export const CRM_STATUS_OPTIONS = [
   { label: "At risk", value: "at_risk" },
   { label: "Lapsed", value: "lapsed" },
   { label: "Inactive", value: "inactive" },
+  { label: "Archived", value: "archived" },
 ];
 
 const LIFECYCLE_BADGE_VARIANT = new Map<string, BadgeVariant>([

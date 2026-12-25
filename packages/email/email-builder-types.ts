@@ -6,22 +6,6 @@ export type EmailBuilderKind = (typeof EMAIL_BUILDER_KINDS)[number];
 
 export type EmailStudioTemplateStatus = "draft" | "published" | "archived";
 
-export interface EmailDesignEnvelope<TDesign = EmailJsonObject> {
-  builder: EmailBuilderKind;
-  builderVersion: string;
-  design: TDesign;
-  html?: string | null;
-  text?: string | null;
-  exportedAt?: string | null;
-  metadata?: {
-    subject?: string;
-    preheader?: string;
-    schemaVersion?: number;
-    migrationSource?: EmailBuilderKind;
-    migratedAt?: string;
-  };
-}
-
 export interface ReactEmailDesignJSON {
   type: "doc";
   content?: EmailJsonValue[];

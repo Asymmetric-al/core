@@ -40,6 +40,8 @@ const NAMESPACES = "20270322510000_al2554_import_source_namespaces.sql";
 const IMPORTS = "20270357313500_al2557_import_records.sql";
 const IMPORT_JOB = "20270357352550_al2557_import_job.sql";
 const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
+const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
+const FIRE_TIME = "20270357364200_al2259_fire_time_assignment.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
@@ -1384,6 +1386,8 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${FIRE_TIME}`));
+      await db.query(batch(`rollback_${HELD_ROWS}`));
       await db.query(batch(`rollback_${REVIEW_PLAN}`));
       await db.query(batch(`rollback_${IMPORT_JOB}`));
       await db.query(batch(`rollback_${IMPORTS}`));
@@ -1419,6 +1423,8 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(IMPORTS));
       await db.query(batch(IMPORT_JOB));
       await db.query(batch(REVIEW_PLAN));
+      await db.query(batch(HELD_ROWS));
+      await db.query(batch(FIRE_TIME));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);
@@ -1453,6 +1459,69 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
         attempt("postgres", batch(`rollback_${NAMESPACES}`)),
       ).resolves.toMatchObject({ code: "P0001" });
     });
+
+    it("the held rows rollback refuses while a row is held", async () => {
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        `insert into public.${PHASE_30_TABLE_PREFIX}held_rows
+           (tenant_id, environment, import_id, plan_revision, row_number, record_id, record_revision, state, prepared_by, retention_class)
+         values ($1, 'preview', gen_random_uuid(), 1, 2, gen_random_uuid(), 'r1', 'held', gen_random_uuid(), 'run_staging')`,
+        [A],
+      );
+      await db.query("set local session_replication_role = origin");
+      await expect(
+        attempt("postgres", batch(`rollback_${HELD_ROWS}`)),
+      ).resolves.toMatchObject({ code: "P0001" });
+    });
+
+    it.each([
+      ["is refused while a check runs", null, "P0001"],
+      ["is taken once the check has paused", "authority_lost", ""],
+    ] as const)("the fire-time rollback %s", async (_, stopped, code) => {
+      await db.query(
+        `alter table public.${PHASE_30_TABLE_PREFIX}imports disable trigger user`,
+      );
+      await db.query(
+        `insert into public.${PHASE_30_TABLE_PREFIX}imports
+             (tenant_id, environment, id, kind, name, created_by, retention_class,
+              status, file_name, file_id, file_type, file_bytes, mapping_version, last_plan_revision,
+              checking_revision, checking_operation_id, checking_profile_id, checking_actor_id, checking_started_at,
+              checking_stopped)
+           values ($1, 'preview', gen_random_uuid(), 'people_import', 'People import', gen_random_uuid(), 'import_draft',
+              'checking_file', 'people.csv', gen_random_uuid(), 'csv', 1, 1, 1,
+              1, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), now(), $2)`,
+        [A, stopped],
+      );
+      await expect(
+        attempt("postgres", batch(`rollback_${FIRE_TIME}`)),
+      ).resolves.toMatchObject({ code });
+    });
+
+    it.each([null, "authority_lost"])(
+      "the fire-time rollback refuses while an import is importing (stopped: %s)",
+      async (stopped) => {
+        await db.query(
+          `alter table public.${PHASE_30_TABLE_PREFIX}imports disable trigger user`,
+        );
+        await db.query(
+          `insert into public.${PHASE_30_TABLE_PREFIX}imports
+             (tenant_id, environment, id, kind, name, created_by, retention_class,
+              status, file_name, file_id, file_type, file_bytes, mapping_version, last_plan_revision,
+              plan_revision, row_count, new_count, needs_fixing_count,
+              confirmed_by, confirmed_at, acting_profile_id, acting_needs, file_sha256, plan_sha256,
+              schema_version, profile_id, profile_version, mapped_fields, importing_stopped)
+           values ($1, 'preview', gen_random_uuid(), 'people_import', 'People import', gen_random_uuid(), 'run_evidence',
+              'importing', 'people.csv', gen_random_uuid(), 'csv', 1, 1, 1,
+              1, 1, 1, 0,
+              gen_random_uuid(), now(), gen_random_uuid(), '["x"]', repeat('a', 64), repeat('b', 64),
+              1, 'people', '1', '[]', $2)`,
+          [A, stopped],
+        );
+        await expect(
+          attempt("postgres", batch(`rollback_${FIRE_TIME}`)),
+        ).resolves.toMatchObject({ code: "P0001" });
+      },
+    );
 
     it("the import records rollback refuses while an import is recorded", async () => {
       await db.query(

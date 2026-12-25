@@ -38,7 +38,7 @@ import {
 } from "@payloadcms/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ExternalLink, Settings2 } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { z } from "zod";
 
@@ -53,6 +53,11 @@ import {
 
 import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
+import {
+  DocumentPageData,
+  DocumentTextRecord,
+  NO_DOCUMENT_TEXT,
+} from "./document-page-data";
 import { DocumentPinToggle } from "./document-pin-toggle";
 import {
   DocumentPreviewLinks,
@@ -77,6 +82,7 @@ import {
   EMPTY_GIVING_LIST_MESSAGE,
 } from "./publish-controls";
 import { AutosaveRetry, hasInvalidField } from "./use-autosave-retry";
+import { useDocumentLockRelease } from "./use-document-lock-release";
 import {
   useDocumentReleaseHead,
   useOpenVersionId,
@@ -105,13 +111,14 @@ import type {
   JsonBodyObject,
   JsonBodyValue,
 } from "../../../../../../lib/value-guards";
+import type { DocumentText } from "./document-page-data";
 import type { NativeDocumentStateTone } from "./editor-state";
 import type {
   WebStudioCollectionConfig,
   WebStudioCollectionSlug,
 } from "../../config";
 import type { DocumentViewClientProps } from "payload";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 const workspacePreferenceSchema = z.object({
   inspectorOpen: z.boolean().catch(true),
@@ -914,6 +921,7 @@ function NoPayloadPublishButton() {
  * nothing in Payload's bar.
  */
 function NativeDocumentFormBridge({
+  documentTextRef,
   model,
   previewSupported,
   publishTarget,
@@ -924,6 +932,7 @@ function NativeDocumentFormBridge({
   stripStateTarget,
   studioConfig,
 }: {
+  documentTextRef: RefObject<DocumentText>;
   model: NativeCollectionEditModel;
   previewSupported: boolean;
   publishTarget: HTMLSpanElement | null;
@@ -1001,6 +1010,22 @@ function NativeDocumentFormBridge({
 
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
 
+  const isLockedByAnother = isLockedByAnotherEditor({
+    currentEditor,
+    documentIsLocked: Boolean(documentIsLocked),
+    userId: user?.id,
+  });
+
+  useDocumentLockRelease({
+    apiRoute: releaseHead.apiRoute,
+    collection: studioConfig.slug,
+    documentId,
+    holder:
+      (documentIsLocked || modified) && !isLockedByAnother && user
+        ? user.id
+        : null,
+  });
+
   const openVersionId = useOpenVersionId(releaseHead, updatedAt);
 
   const saveState = {
@@ -1017,11 +1042,7 @@ function NativeDocumentFormBridge({
     currentUpdatedAt: updatedAt,
     currentVersionId: openVersionId,
     documentId,
-    documentIsLocked: isLockedByAnotherEditor({
-      currentEditor,
-      documentIsLocked: Boolean(documentIsLocked),
-      userId: user?.id,
-    }),
+    documentIsLocked: isLockedByAnother,
     hasDrafts: studioConfig.hasDrafts,
     hasPublishedDoc,
     isTrashed: Boolean(isTrashed),
@@ -1048,6 +1069,16 @@ function NativeDocumentFormBridge({
 
   return (
     <>
+      <DocumentTextRecord
+        isSending={
+          processing ||
+          backgroundProcessing ||
+          (saveStatus?.inFlight.size ?? 0) > 0
+        }
+        savedAt={updatedAt}
+        saveKey={saveKey}
+        textRef={documentTextRef}
+      />
       <DocumentLeaveGuard
         isUnsaved={modified}
         payloadAsksOnLinks={!studioConfig.hasDrafts}
@@ -1186,6 +1217,7 @@ export function NativeCollectionEditView({
   );
 
   usePopupTriggerRoles(payloadEditRoot);
+  const documentTextRef = useRef(NO_DOCUMENT_TEXT);
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
   const previewSupported = studioConfig.previewMode !== "none";
@@ -1322,8 +1354,8 @@ export function NativeCollectionEditView({
           releaseHead.confirmedHead?.isSubjectGivingOff ? (
             <Alert variant="warning">
               <AlertDescription>
-                Visitors can’t give to the person or fund this page is about
-                right now. Finish setting up giving.
+                Visitors can’t give right now to a person or fund this page is
+                about or links to. Finish setting up giving.
               </AlertDescription>
             </Alert>
           ) : null}
@@ -1373,6 +1405,7 @@ export function NativeCollectionEditView({
                 {...props}
                 BeforeDocumentControls={
                   <NativeDocumentFormBridge
+                    documentTextRef={documentTextRef}
                     model={model}
                     previewSupported={previewSupported}
                     publishTarget={publishTarget}
@@ -1393,6 +1426,7 @@ export function NativeCollectionEditView({
                 PublishButton={<NoPayloadPublishButton />}
                 UnpublishButton={<NoPayloadPublishButton />}
               />
+              <DocumentPageData textRef={documentTextRef} />
             </div>
             {workspace.inspectorOpen ? (
               <NativeCollectionInspector

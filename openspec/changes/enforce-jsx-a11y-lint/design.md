@@ -6,14 +6,14 @@ On 2026-12-20, the checkout at `46c337912feda285e0092c20986962dc10870214`
 used Oxlint 1.98.0 with the Ultracite React preset and Core's ordered
 overrides. The table counts tracked JSX and TSX files and the effective
 `jsx-a11y` errors enabled **per file**. These are coverage counts, not
-violation totals or a ratchet.
+violation totals or a ratchet. An application deleted since (#3528) is left
+out.
 
 | Scope                                                  | Files | Rules at error |
 | ------------------------------------------------------ | ----: | -------------: |
 | `apps/admin`                                           |   409 |             34 |
 | `apps/donor`                                           |    76 |             34 |
 | `apps/missionary`                                      |    71 |             34 |
-| `apps/factory-console`                                 |    18 |             34 |
 | `packages/ui` outside the nine vendored grid files     |   207 |             34 |
 | `packages/ui/components/reui/data-grid` vendored files |     9 |              0 |
 | `packages/missionary`                                  |    31 |             34 |
@@ -36,7 +36,7 @@ The JSX override declares 36 rules. The preset leaves `no-autofocus` off
 and Core disables `prefer-tag-over-role`. The other 34 are errors, including
 `anchor-ambiguous-text` and `control-has-associated-label`. The vendored
 grid override removes those checks on its nine exact paths. This is separate
-from the six-workspace shadcn bridge.
+from the five-workspace shadcn bridge.
 
 ### Component semantics and probes
 
@@ -48,7 +48,7 @@ polymorphic prop setting. The `label-has-associated-control` options recognize
 `ButtonLink` to `a` or Next.js wrappers to native elements.
 
 Isolated `policyFixture` and `lintSamples` probes from
-`tests/fixtures/quality/launcher.ts` confirmed the same results in all four
+`tests/fixtures/quality/launcher.ts` confirmed the same results in all three
 apps, the first-party package scopes and tests. An image missing alt text,
 an empty anchor, an unassociated `Label`, a checkbox without checked state
 and a tab-focusable plain span each produced accessibility diagnostics.

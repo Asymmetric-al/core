@@ -674,6 +674,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       gate_id: "sweep_gate",
       evidence_reference: `${marker}/evidence`,
     }),
+    "public.imports_migration_held_rows": ({ rows }) => ({
+      ...importStaging(rows),
+      plan_revision: 1,
+      row_number: rows.get("public.imports_migration_staged_rows")?.row_number,
+      record_revision: "r1",
+      state: "held",
+    }),
     "public.imports_migration_import_steps": () => ({
       ...runEvidence,
       step: "draft_started",
@@ -1461,6 +1468,17 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     ({ rows }) => ({
       emergency_id: rows.get("own care emergency")?.id,
       case_id: rows.get("care case without a lead")?.id,
+    }),
+  ],
+  [
+    "monthly follow-up",
+    "public.mission_control_attention_items",
+    ({ rows, marker }) => ({
+      dedupe_key: `task-attention:${marker}`,
+      issue_type: "recurring_reconciliation",
+      last_seen_at: "2026-02-15T12:00:00Z",
+      summary: `${marker} payment to review`,
+      task_id: rows.get("public.mission_control_tasks")?.id,
     }),
   ],
   [

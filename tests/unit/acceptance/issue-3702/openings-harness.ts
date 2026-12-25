@@ -353,21 +353,59 @@ export async function giftToFund(
   return gift;
 }
 
+export async function workerFund(db: Client, org: Org) {
+  await role(db, null);
+  const fund = randomUUID();
+  await db.query("SET LOCAL session_replication_role = replica");
+  await db.query(
+    `INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, currency, fund_kind,
+       missionary_id, restriction_class, fund_code)
+     VALUES ($1, $2, $3, 'Worker of the north', 'usd', 'missionary', gen_random_uuid(), 'unrestricted', 'workers-own')`,
+    [fund, org.tenant, org.entity],
+  );
+  await db.query("SET LOCAL session_replication_role = origin");
+
+  return fund;
+}
+
+export async function giftMovedTo(
+  db: Client,
+  who: Staff,
+  gift: string,
+  fund: string,
+) {
+  await role(db, null);
+  await db.query(
+    `INSERT INTO public.posted_gift_successors
+       (tenant_id, posted_gift_id, revision, command_id, command_digest, action, reason,
+        actor_user_id, actor_assignment_id, posted_gift_line_id, previous_fund_id, fund_id,
+        created_at)
+     SELECT l.tenant_id, l.posted_gift_id, 1, gen_random_uuid(),
+            decode(repeat('00', 32), 'hex'), 'fund_correction', 'fixture', $2, $3,
+            l.id, l.fund_id, $4, '2025-09-01T12:00:00Z'
+       FROM public.posted_gift_lines AS l
+      WHERE l.posted_gift_id = $1 AND l.line_number = 1`,
+    [gift, who.user, who.assignment, fund],
+  );
+}
+
 export async function changeOfGift(
   db: Client,
   gift: string,
   kind: string,
   amount: number,
   at: string,
+  line: 1 | null = 1,
 ) {
   await role(db, null);
   await db.query(
     `INSERT INTO public.posted_gift_entries
        (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
         entry_kind, amount_delta_cents, source_key, effective_at)
-     SELECT tenant_id, posted_gift_id, id, legal_entity_id, currency, $2, $3, gen_random_uuid()::text, $4
+     SELECT tenant_id, posted_gift_id, CASE WHEN $5::int IS NOT NULL THEN id END,
+            legal_entity_id, currency, $2, $3, gen_random_uuid()::text, $4
        FROM public.posted_gift_lines WHERE posted_gift_id = $1 AND line_number = 1`,
-    [gift, kind, amount, at],
+    [gift, kind, amount, at, line],
   );
 }
 
@@ -382,6 +420,13 @@ export type Told = {
   worked?: boolean;
 };
 
+type GiftLine = {
+  amount: number;
+  fund?: string;
+  missionary?: string;
+  fee?: true;
+};
+
 export function givingKit(db: Client) {
   let now = "2025-06-30T12:00:00Z";
   const kit = effectsKit(db, () => secondsAt(now));
@@ -389,7 +434,7 @@ export function givingKit(db: Client) {
   async function given(
     org: Books,
     at: string,
-    lines = [{ amount: 10_000, fund: org.fund }],
+    lines: GiftLine[] = [{ amount: 10_000, fund: org.fund }],
   ) {
     now = at;
     const stage = await kit.stage(org, org.admin, { lines });
@@ -400,11 +445,7 @@ export function givingKit(db: Client) {
 
   type Stage = Awaited<ReturnType<typeof given>>;
 
-  async function postedAt(
-    org: Books,
-    at: string,
-    lines?: { amount: number; fund: string }[],
-  ) {
+  async function postedAt(org: Books, at: string, lines?: GiftLine[]) {
     const stage = await given(org, at, lines);
 
     return { stage, gift: (await kit.approve(stage)).posted_gift_id };
@@ -528,6 +569,7 @@ export function givingKit(db: Client) {
     chargeRefunded,
     refund,
     dispute,
+    workedOff,
     refundByStaff,
   };
 }

@@ -5,7 +5,8 @@ plan. It is the one shared text reader for imports (issue #2347, Phase 30
 decision 45). It is pure: it has no storage, database, network or clock, and it
 names no profile. The caller supplies the bytes, the profile and the revisions,
 and stores the plan. The bytes come as one array, or in parts for a file too
-large to hold in memory (#3649). One parser reads both.
+large to hold in memory (#3649). One parser reads both. A workbook has its own
+[XLSX reader](xlsx-reader.md), which gives rows in the same way.
 
 ## Functions
 

@@ -17,7 +17,11 @@ import { Client } from "pg";
 import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
-import { bodyFromPageCopy, trackOpenDocument } from "./helpers/received-bodies";
+import {
+  bodyFromPageCopy,
+  copyFetchBodies,
+  trackOpenDocument,
+} from "./helpers/received-bodies";
 import { organizationLabel, TENANTS } from "./helpers/tenant-address";
 import {
   addExpiredStubSession,
@@ -43,7 +47,7 @@ import {
   E2E_AUTH_COOKIE_NAMES,
 } from "../../packages/auth/e2e-auth";
 
-import type { PageCopy, ReceivedBody } from "./helpers/received-bodies";
+import type { ReceivedBody } from "./helpers/received-bodies";
 
 /**
  * Web Studio under its tenant cookie (plan 5.2, "One stated exception: Web
@@ -73,8 +77,6 @@ import type { PageCopy, ReceivedBody } from "./helpers/received-bodies";
 declare global {
   interface Window {
     __asymDocumentMark?: true;
-    __asymReceived?: PageCopy[];
-    __asymAwaiting?: number;
   }
 }
 
@@ -606,78 +608,6 @@ async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
 }
 
 const BODY_READ_LIMIT = 30_000;
-
-function copyFetchBodies() {
-  if (window.__asymReceived) {
-    return;
-  }
-
-  window.__asymReceived = [];
-  window.__asymAwaiting = 0;
-  const original = window.fetch.bind(window);
-  window.fetch = async (input, init) => {
-    const counted = !new Headers(
-      init?.headers ?? (input instanceof Request ? input.headers : undefined),
-    ).has("next-action");
-
-    if (counted) {
-      window.__asymAwaiting = (window.__asymAwaiting ?? 0) + 1;
-    }
-
-    let response: Response;
-
-    try {
-      response = await original(input, init);
-    } finally {
-      if (counted) {
-        window.__asymAwaiting = (window.__asymAwaiting ?? 1) - 1;
-      }
-    }
-
-    const copy: PageCopy = {
-      method: (
-        init?.method ?? (input instanceof Request ? input.method : "GET")
-      ).toUpperCase(),
-      url: response.url,
-      status: response.status,
-      text: "",
-      done: false,
-    };
-
-    window.__asymReceived?.push(copy);
-    const reader = response.clone().body?.getReader();
-
-    if (!reader) {
-      copy.done = true;
-
-      return response;
-    }
-
-    const decoder = new TextDecoder();
-
-    const drain = async () => {
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-
-          if (done) {
-            break;
-          }
-
-          copy.text += decoder.decode(value, { stream: true });
-        }
-      } catch (error: unknown) {
-        copy.error = error instanceof Error ? error.message : String(error);
-      } finally {
-        copy.done = true;
-      }
-    };
-
-    drain().catch(() => undefined);
-
-    return response;
-  };
-}
 
 async function readBody(
   response: PlaywrightResponse,
@@ -1462,7 +1392,7 @@ test("@cms stub only: the admin proxy refreshes an expired session on a Web Stud
 }) => {
   test.skip(
     !signsInThroughStub,
-    "Runs only through the Supabase stub (manual evidence): CI's bypass has no session to refresh.",
+    "Runs only through the Supabase stub: a development server under the bypass has no session to refresh.",
   );
   await signIn(page);
   await enter(page, DEMO);
@@ -2085,20 +2015,24 @@ test("@cms Back with unsaved changes asks once, keeps the text on Stay and goes 
   }
 });
 
-test("@cms two editors of one organization on a document with no versions: the second meets the lock instead of overwriting, and leaving releases it (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({
-  page,
-  browser,
-}) => {
-  await signIn(page);
-  await enter(page, DEMO);
-  const stamp = `wslock-${Date.now()}`;
+async function typeUnsaved(
+  tab: Page,
+  name: string,
+  locks: () => Promise<number>,
+) {
+  const label = tab.getByRole("textbox", { name: /^Label/ }).first();
+  await expect(label).toHaveValue(name);
 
-  // Navigation keeps no versions: an overwrite there could not be undone.
+  await label.fill(`Unsaved ${name}`);
+  await expect.poll(locks).toBe(1);
+}
+
+async function createMenu(page: Page, label: string) {
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
     headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
     data: {
       site: await siteOf(page, base, NO_IDLE_CONNECTION),
-      label: `Lock ${stamp}`,
+      label,
       items: [{ label: "Home", href: "https://example.org/" }],
     },
   });
@@ -2116,6 +2050,19 @@ test("@cms two editors of one organization on a document with no versions: the s
       ).json(),
     ).docs.length;
 
+  return { id, locks };
+}
+
+test("@cms two editors of one organization on a document with no versions: the second meets the lock instead of overwriting, and leaving releases it (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const stamp = `wslock-${Date.now()}`;
+
+  // Navigation keeps no versions: an overwrite there could not be undone.
+  const { id, locks } = await createMenu(page, `Lock ${stamp}`);
   const second = await browser.newContext();
 
   try {
@@ -2198,6 +2145,107 @@ test("@cms two editors of one organization on a document with no versions: the s
     ).toHaveCount(0);
   } finally {
     await closeLoaded(second, "second");
+    await cleanUp(page, "navigation", id);
+  }
+});
+
+test("@cms Back with unsaved text gives the edit lock back, from a menu opened in the list or by its address (FR-183)", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const name = `Lock back ${Date.now()}`;
+  const { id, locks } = await createMenu(page, name);
+  const list = `${base}/web-studio/collections/navigation`;
+  const inList = page.getByRole("link", { name }).first();
+
+  recordBrowserDialogs(page);
+
+  const answerWebStudio = () =>
+    page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Leave anyway" })
+      .click();
+
+  const answeredByBrowser = () =>
+    expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+  const ways = [
+    { open: () => inList.click(), leave: answerWebStudio },
+    { open: () => page.goto(`${list}/${id}`), leave: answeredByBrowser },
+  ] as const;
+
+  try {
+    for (const { leave, open } of ways) {
+      await page.goto(list);
+      await expect(page).toHaveURL(/[?&]limit=10/);
+      await expect(inList).toBeVisible();
+      await open();
+      await typeUnsaved(page, name, locks);
+      await page.goBack({ waitUntil: "commit" });
+      await leave();
+      await page.waitForURL((url) =>
+        url.pathname.endsWith("/web-studio/collections/navigation"),
+      );
+      await expect.poll(locks).toBe(0);
+    }
+  } finally {
+    await cleanUp(page, "navigation", id);
+  }
+});
+
+test("@cms closing the tab gives the edit lock back, also one that was taken over (FR-183)", async ({
+  page,
+  browser,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const name = `Lock close ${Date.now()}`;
+  const { id, locks } = await createMenu(page, name);
+  const address = `${base}/web-studio/collections/navigation/${id}`;
+  const second = await browser.newContext();
+
+  const closeTab = async (tab: Page) => {
+    recordBrowserDialogs(tab);
+    await tab.close({ runBeforeUnload: true });
+    await expect.poll(() => tab.isClosed()).toBe(true);
+  };
+
+  try {
+    const tab = await page.context().newPage();
+    await tab.goto(address);
+    await typeUnsaved(tab, name, locks);
+    await closeTab(tab);
+    await expect.poll(locks).toBe(0);
+
+    await page.goto(address);
+    await typeUnsaved(page, name, locks);
+
+    const other = await second.newPage();
+    await signInAs(other, "admin", "demoAdmin", base);
+    await second.newPage();
+    await other.goto(address);
+
+    const refreshed = other.waitForResponse((response) => {
+      const headers = response.request().headers();
+
+      return (
+        headers.rsc === "1" &&
+        !("next-router-prefetch" in headers) &&
+        new URL(response.url()).pathname.endsWith(`/navigation/${id}`)
+      );
+    });
+
+    await other.getByRole("button", { name: "Take over" }).click();
+    await refreshed;
+    await typeUnsaved(other, name, locks);
+    await expect(
+      other.getByText("Another editor is active on this document."),
+    ).toHaveCount(0);
+    await closeTab(other);
+    await expect.poll(locks).toBe(0);
+  } finally {
+    await second.close();
     await cleanUp(page, "navigation", id);
   }
 });

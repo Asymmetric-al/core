@@ -307,6 +307,7 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
 
     const capped = summary(FUNDS);
     capped.completeness.complete = false;
+    capped.completeness.withinLimit = false;
     summaryCalls.mockResolvedValueOnce(Response.json(capped));
 
     const { view } = await openSearch(["admin.reports.view"]);
@@ -314,6 +315,21 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     expect(
       (await view.findByRole("option", { name: /Building Fund/ })).textContent,
     ).toContain("$10,000.00 in the most recent gifts");
+    cleanup();
+    client.clear();
+
+    const unread = summary(FUNDS);
+    unread.completeness.complete = false;
+    unread.completeness.withinLimit = true;
+    summaryCalls.mockResolvedValueOnce(Response.json(unread));
+
+    const partial = await openSearch(["admin.reports.view"]);
+
+    expect(
+      (await partial.view.findByRole("option", { name: /Building Fund/ }))
+        .textContent,
+      "FR-147: every gift was read, but a name was not, so this is not about recent gifts",
+    ).toContain("$10,000.00 all time, may be incomplete");
   });
 
   it("ranks a matching page ahead of a pinned fund prefix and restores pins on clear", async () => {

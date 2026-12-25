@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { buildContributionDesignationSet } from "./designation-set";
+import {
+  buildContributionDesignationSet,
+  namePostedDesignationLines,
+} from "./designation-set";
 import type {
   DesignationAllocationInput,
   DesignationFundInput,
@@ -290,17 +293,7 @@ export function buildSharedContributionDesignationSets(input: {
       missionaries: input.missionaries,
     });
 
-    if (postedRow) {
-      for (const [index, posted] of postedRow.lines.entries()) {
-        const line = designationSet.lines[index];
-
-        if (line) {
-          line.fundName = posted.fund_name ?? line.fundName;
-          line.missionaryName = posted.worker_public_name;
-        }
-      }
-    }
-
+    namePostedDesignationLines(designationSet, postedRow?.lines);
     sets.set(donation.id, designationSet);
   }
 
@@ -342,6 +335,7 @@ export interface SharedContributionRowInputs extends SharedContributionEffective
   fundNamesById: Map<string, string | null>;
   missionaryLabelsById: Map<string, string | null>;
   postedDonationIds: Set<string>;
+  correctionCentsByDonationId: Map<string, number>;
 }
 
 export function lineBasedDonationIds(
@@ -439,6 +433,12 @@ export function assembleSharedContributionRowInputs(input: {
       input.donations.flatMap(({ id }) =>
         input.postedRowsByDonationId.has(id) ? [id] : [],
       ),
+    ),
+    correctionCentsByDonationId: new Map(
+      [...input.postedRowsByDonationId].map(([id, row]) => [
+        id,
+        row.correctionCents,
+      ]),
     ),
   };
 }

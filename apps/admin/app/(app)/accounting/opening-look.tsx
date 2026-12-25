@@ -16,11 +16,12 @@ import { useId } from "react";
 import { inDollars } from "./amounts";
 import { counted } from "./bank-words";
 import { Day } from "./moment";
-import { disputesId } from "./opening-missing";
+import { disputeId, disputesId } from "./opening-missing";
 import {
   accountTitle,
   balanceWords,
-  disputeWords,
+  disputePartName,
+  disputePartWords,
   excessWords,
 } from "./opening-words";
 
@@ -184,6 +185,8 @@ export function OpeningLook({ review, nameOf }: LookProps) {
   );
 }
 
+const WITHOUT_FUND = "Given directly to workers";
+
 export function GiftsBefore({ review, nameOf }: LookProps) {
   const headingId = useId();
 
@@ -209,10 +212,12 @@ export function GiftsBefore({ review, nameOf }: LookProps) {
       >
         {review.giftsBefore.map(({ fundId, gifts, amount }) => (
           <li
-            key={fundId}
+            key={fundId ?? WITHOUT_FUND}
             className="flex flex-wrap justify-between gap-x-4 py-2"
           >
-            <span className="min-w-0 wrap-anywhere">{nameOf(fundId)}</span>
+            <span className="min-w-0 wrap-anywhere">
+              {fundId === null ? WITHOUT_FUND : nameOf(fundId)}
+            </span>
             <span className="tabular-nums">
               {counted(gifts, "gift")}, {inDollars(amount)}
             </span>
@@ -227,6 +232,7 @@ function DisputedGift({
   giftId,
   giftDate,
   reference,
+  amount,
 }: OpeningReview["openDisputes"][number]) {
   return giftId === null ? (
     <>
@@ -234,8 +240,9 @@ function DisputedGift({
         A gift of <Day on={giftDate} /> that isn’t posted yet
       </p>
       <p className="text-muted-foreground">
-        It has no page in Asym yet. On the line, answer that the gift is only in
-        your own records, and put this reference into its name:
+        {amount === null
+          ? "It has no page in Asym yet. Its reference:"
+          : "It has no page in Asym yet. On the line, answer that the gift is only in your own records, and put this reference into its name:"}
       </p>
       <p className="select-all">{reference}</p>
     </>
@@ -252,10 +259,8 @@ function DisputedGift({
 export function OpenDisputes({
   id,
   review: { openDisputes },
-}: {
-  id: string;
-  review: OpeningReview;
-}) {
+  nameOf,
+}: LookProps & { id: string }) {
   const headingId = disputesId(id);
 
   if (openDisputes.length === 0) {
@@ -270,30 +275,61 @@ export function OpenDisputes({
           tabIndex={-1}
           className="text-sm font-medium outline-none"
         >
-          Open disputes that your balances don’t hold in full
+          Open disputes
         </h3>
         <p className="text-sm text-muted-foreground">
-          Asym knows of these open disputes on gifts from before the opening.
-          Check whether your balances hold the money each one keeps back, and
-          name the gift on that line. Asym doesn’t add it for you, and lists it
-          here until your lines hold the whole amount.
+          The payment provider keeps this money back until each dispute is
+          decided. For each fund, add a line with the account for disputed
+          gifts, exactly this amount as a debit, and the gift. If your old books
+          don’t show it, its closing balance is 0. Asym doesn’t add it for you.
         </p>
       </div>
       <ul
         aria-labelledby={headingId}
         className="flex flex-col divide-y divide-border text-sm"
       >
-        {openDisputes.map((dispute, index) => (
+        {openDisputes.map((dispute) => (
           <li
-            key={`${dispute.reference}-${index}`}
-            className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2"
+            key={dispute.reference}
+            id={disputeId(id, dispute.reference)}
+            tabIndex={-1}
+            className="flex flex-col gap-2 py-2 outline-none"
           >
-            <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-              <DisputedGift {...dispute} />
+            <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
+              <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+                <DisputedGift {...dispute} />
+              </div>
+              <span className="tabular-nums">
+                {dispute.amount === null
+                  ? "Amount not known yet"
+                  : `${inDollars(dispute.amount)} disputed`}
+              </span>
             </div>
-            <span className="tabular-nums wrap-anywhere">
-              {disputeWords(dispute)}
-            </span>
+            {dispute.unrecorded ? (
+              <p className="text-muted-foreground">
+                The payment provider reported a dispute of this gift that Asym
+                hasn’t finished recording. These books can open once it has.
+              </p>
+            ) : null}
+            {dispute.parts.length > 0 ? (
+              <ul className="flex flex-col gap-1 pl-4">
+                {dispute.parts.map((part) => (
+                  <li
+                    key={part.fundId ?? String(part.ofOneWorker)}
+                    className="wrap-anywhere tabular-nums"
+                  >
+                    {disputePartName(part, nameOf)}: {disputePartWords(part)}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {dispute.beyond > 0 ? (
+              <p className="text-muted-foreground">
+                {inDollars(dispute.beyond)} is more than what was left of this
+                gift. Leave that part off the lines that name it. Your
+                organization still has to decide who bears it.
+              </p>
+            ) : null}
           </li>
         ))}
       </ul>

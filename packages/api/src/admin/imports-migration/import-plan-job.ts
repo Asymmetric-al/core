@@ -9,6 +9,8 @@ import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
+import { holdRows } from "./hold-rule";
+import type { HoldOwners } from "./hold-rule";
 import {
   openCleanFile,
   optionsOf,
@@ -29,6 +31,7 @@ import type {
   ChunkRow,
   FileRow,
   PlanChunkRecords,
+  PlanSource,
   RecordedRow,
 } from "./import-plan-records";
 import { runImportsStep } from "./job-step";
@@ -41,7 +44,8 @@ import type { SafeFacts, TelemetryPorts } from "./telemetry";
 
 export interface ImportPlanJobPorts {
   readonly owners?:
-    | Pick<ImportOwners, "custody" | "match" | "peopleFields" | "validate">
+    | (HoldOwners &
+        Pick<ImportOwners, "custody" | "match" | "peopleFields" | "validate">)
     | undefined;
   readonly access?: AccessPorts;
   readonly registry?: ActivationRegistry;
@@ -70,7 +74,6 @@ const matchAnswers = z.array(
       reason: z.enum(MATCH_REASONS),
       record: recordSchema.optional(),
     }),
-    z.object({ match: z.literal("held") }),
     z.object({ match: z.literal("left_out") }),
   ]),
 );
@@ -111,7 +114,7 @@ const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
 
 async function usable<Answer>(
   work: ActingWork,
-  answer: Answer | "lease_lost" | "refused" | "replaced",
+  answer: Answer | "authority_lost" | "lease_lost" | "refused" | "replaced",
 ): Promise<Answer | undefined> {
   if (answer === "lease_lost") {
     await work.renew();
@@ -123,7 +126,9 @@ async function usable<Answer>(
     throw new NonRetriableError("job_request_refused");
   }
 
-  return answer === "replaced" ? undefined : answer;
+  return answer === "authority_lost" || answer === "replaced"
+    ? undefined
+    : answer;
 }
 
 function leaseKeeper({ leaseSeconds, renew }: ActingWork) {
@@ -174,10 +179,15 @@ const inOrder = <Answer>(
 const valuesOf = ({ effects }: ChunkRow) =>
   effects.map(({ field, value }) => ({ field, value }));
 
+interface ChunkToGroup {
+  readonly source: PlanSource;
+  readonly rows: readonly ChunkRow[];
+}
+
 async function groupRows(
   owners: PlanOwners,
   question: { readonly actingPerson: AccessSubject; readonly importId: string },
-  rows: readonly ChunkRow[],
+  { source, rows }: ChunkToGroup,
   keep: () => Promise<void>,
 ): Promise<readonly RecordedRow[]> {
   if (rows.length === 0) {
@@ -206,6 +216,20 @@ async function groupRows(
     return match === undefined ? [] : [{ staged, match }];
   });
 
+  const held = await holdRows(
+    owners,
+    { ...question, source },
+    found.flatMap(({ staged: { row }, match }) => {
+      const record = recordOf(match);
+
+      return record === undefined ? [] : [{ row, record }];
+    }),
+  );
+
+  await keep();
+
+  const free = found.filter(({ staged }) => !held.has(staged.row));
+
   const validated = async (
     people: readonly PersonToValidate[],
   ): Promise<ReadonlyMap<number, ValidationAnswer>> =>
@@ -219,7 +243,7 @@ async function groupRows(
     );
 
   const asNew = await validated(
-    found.flatMap(({ staged, match }) =>
+    free.flatMap(({ staged, match }) =>
       isWrittenAsNew(match)
         ? [{ row: staged.row, values: valuesOf(staged) }]
         : [],
@@ -229,7 +253,7 @@ async function groupRows(
   await keep();
 
   const asMatch = await validated(
-    found.flatMap(({ staged, match }) => {
+    free.flatMap(({ staged, match }) => {
       const record = recordOf(match);
 
       return record === undefined
@@ -240,13 +264,20 @@ async function groupRows(
 
   await keep();
 
-  return found.map(({ staged, match }) => ({
-    staged,
-    group: groupRow(match, {
-      asNew: asNew.get(staged.row),
-      asMatch: asMatch.get(staged.row),
-    }),
-  }));
+  return found.map(({ staged, match }) => {
+    const heldFor = held.has(staged.row) ? recordOf(match) : undefined;
+
+    return {
+      staged,
+      group:
+        heldFor === undefined
+          ? groupRow(match, {
+              asNew: asNew.get(staged.row),
+              asMatch: asMatch.get(staged.row),
+            })
+          : { planned: "held", heldFor },
+    };
+  });
 }
 
 async function stageFile(
@@ -360,7 +391,7 @@ export function createImportPlanJob({
   const authorities = async (
     client: Parameters<typeof readPlanJob>[0],
     ref: Parameters<typeof readPlanJob>[1],
-  ): Promise<JobAuthority | undefined> => {
+  ): Promise<JobAuthority | "authority_lost" | undefined> => {
     const job = await readPlanJob(client, ref);
 
     return job === "replaced" ? undefined : job;
@@ -396,6 +427,10 @@ export function createImportPlanJob({
 
       if (waiting === "replaced") {
         return { proceed: false, reason: "changed_elsewhere" };
+      }
+
+      if (waiting === "authority_lost") {
+        return { proceed: false, reason: "authority_lost" };
       }
 
       if (owners === undefined) {
@@ -498,7 +533,7 @@ export function createImportPlanJob({
           const grouped = await groupRows(
             owners,
             { actingPerson, importId: work.subject.id },
-            chunk.rows,
+            chunk,
             keep,
           );
 

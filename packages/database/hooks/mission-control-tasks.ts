@@ -15,6 +15,10 @@ const DESTINATIONS = [
 
 export type MissionControlAttentionDestination = (typeof DESTINATIONS)[number];
 
+const ANSWERS = ["in_place", "not_in_place", "dismissed"] as const;
+
+export type MissionControlFollowUpAnswer = (typeof ANSWERS)[number];
+
 export interface MissionControlNeedsAttentionItem {
   id: string;
   taskId: string | null;
@@ -26,6 +30,7 @@ export interface MissionControlNeedsAttentionItem {
   contributionId: string | null;
   donorId: string | null;
   destination?: MissionControlAttentionDestination | null;
+  answers?: MissionControlFollowUpAnswer[];
   firstSeenAt: string;
   lastSeenAt: string;
 }
@@ -52,6 +57,7 @@ const attentionItemsSchema = z.array(
     contributionId: z.string().nullable(),
     donorId: z.string().nullable(),
     destination: z.enum(DESTINATIONS).nullish(),
+    answers: z.array(z.enum(ANSWERS)).optional(),
     firstSeenAt: z.string(),
     lastSeenAt: z.string(),
   }),
@@ -60,6 +66,7 @@ const attentionItemsSchema = z.array(
 const attentionSchema: z.ZodType<{
   groups: MissionControlNeedsAttentionGroup[];
   items: MissionControlNeedsAttentionItem[];
+  hasMore?: boolean | undefined;
 }> = z.looseObject({
   groups: z.array(
     z.looseObject({
@@ -71,6 +78,7 @@ const attentionSchema: z.ZodType<{
     }),
   ),
   items: attentionItemsSchema,
+  hasMore: z.boolean().optional(),
 });
 
 export const MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY = [

@@ -3856,8 +3856,12 @@ an item in Needs Attention. Two kinds open none: any request except a stop on a
 disconnected account, which has its own task, and a request that no longer
 matters, for example because the gift has ended. The task closes when the request
 is sent again, confirmed or replaced by a newer one, when the gift ends, or when
-the invoice it is about is settled. After an outage, list every one that has not
-been sent again, with the time the outage began as `outage_start`:
+the invoice it is about is settled. Staff can also close it on the Tasks page with
+what they found at Stripe. That changes neither the request nor the gift, so the
+list below still shows the request. If the request is sent again after that and
+ends unconfirmed again, in whatever way, the task opens again. After an outage,
+list every one that has not been sent again, with the time the outage began as
+`outage_start`:
 
 ```sql
 SELECT o.tenant_id, o.group_id, o.request_kind, o.status, o.attempts, o.parked_at
@@ -3991,7 +3995,18 @@ figures but keeps the slower path that reads every posted gift. A later
 `--verify-only` check that finds a difference puts the organization back on the
 pending list so the list returns to that path at once, but `--verify-only` does
 not repair mismatched rows; run a full pass without `--verify-only` to repair
-them or after a Down and a second apply of `20270276230000`.
+them or after a Down and a second apply of `20270276230000`. A full pass
+rewrites the CRM row only for people who have a row in `private.donor_giving`.
+A person has none when their organization has no legal entity, and so no
+currency. If such a person's CRM row differs, the check still counts it as
+mismatched after a full pass, and the organization stays on the slower path,
+whose figures are right. To repair it, call
+`private.refresh_crm_donor_giving` with the organization and that person's
+donor ID, then run the script with `--verify-only`.
+
+After a Down of `20270276230000` the script still rebuilds and checks
+`private.donor_giving`. There is no CRM list row to check then, and after the
+counts line it says that the CRM list's own rows were not checked.
 
 Monthly giving: `20270211010000_al2681_giving_month_upkeep.sql` adds
 `private.giving_month`, monthly giving per organization, currency, month and

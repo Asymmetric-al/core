@@ -1917,12 +1917,12 @@ describe.skipIf(!ADMIN_URL)(
         "private.accounting_release_lines",
         "private.accounting_terms_sets",
         "private.native_books_waiting_for",
+        "private.native_package_disputes",
         "private.native_package_findings",
         "tenant_guard.admit_posted_gift_to_accounting",
         "tenant_guard.create_accounting_release",
         "tenant_guard.read_accounting_release",
         "tenant_guard.read_accounting_release_review",
-        "tenant_guard.read_opening_package",
       ]);
     });
   },

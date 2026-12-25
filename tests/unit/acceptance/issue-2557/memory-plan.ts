@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
+import type { StoredHold } from "./harness";
 
 const text = z.string();
 const whole = z.number().int();
@@ -20,7 +21,23 @@ const contentSchema = z.looseObject({
 const planContentSchema = z.looseObject({
   rowCount: whole,
   decisionsFrom: whole.nullable(),
+  sourceRef: text,
+  mapping: z.looseObject({ version: text }),
+  revisions: z.object({ catalog: text, policy: text }),
 });
+
+const madeFrom = (content: string) => {
+  const { sourceRef, mapping, revisions } = planContentSchema.parse(
+    JSON.parse(content),
+  );
+
+  return {
+    file_id: sourceRef,
+    mapping_version: Number(mapping.version),
+    catalog_revision: revisions.catalog,
+    policy_revision: revisions.policy,
+  };
+};
 
 const stagedSchema = z.array(
   z.object({
@@ -43,12 +60,23 @@ const recordedSchema = z.array(
     refused_choice: text.nullable(),
     refused_fields: z.array(text).nullable(),
     problems: contentSchema.shape.problems.nullable(),
+    held_record_id: text.nullish().transform((id) => id ?? null),
+    held_record_revision: text
+      .nullish()
+      .transform((revision) => revision ?? null),
   }),
 );
 
 type Recorded = z.output<typeof recordedSchema>[number];
 
-type Match = Omit<Recorded, "row_number" | "planned" | "problems">;
+type Match = Omit<
+  Recorded,
+  | "held_record_id"
+  | "held_record_revision"
+  | "planned"
+  | "problems"
+  | "row_number"
+>;
 
 export interface StagedRow extends Match {
   readonly position: number;
@@ -64,6 +92,7 @@ export interface Plan {
   readonly content: string;
   readonly count: number;
   readonly rows: Map<number, StagedRow>;
+  readonly held: StoredHold[];
 }
 
 export interface Decision {
@@ -93,6 +122,7 @@ export const NO_CHECK = {
   checking_revision: null,
   checking_operation_id: null,
   checking_profile_id: null,
+  checking_assignment_id: null,
   checking_started_at: null,
   checking_stopped: null,
 };
@@ -112,6 +142,7 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly checking_revision: number | null;
   readonly checking_operation_id: string | null;
   readonly checking_profile_id: string | null;
+  readonly checking_assignment_id: string | null;
   readonly checking_started_at: string | null;
   readonly checking_stopped: string | null;
 }
@@ -414,17 +445,44 @@ function recordRows(
       : [];
   });
 
-  if (found.length !== given.length) {
+  if (
+    found.length !== given.length ||
+    given.some(
+      ({ planned, held_record_id: id, held_record_revision: revision }) =>
+        [id, revision].some(
+          (value) => (value !== null) !== (planned === "held"),
+        ),
+    )
+  ) {
     return false;
   }
 
   for (const { wanted, staged } of found) {
-    const { row_number: number, planned, problems, ...match } = wanted;
+    const {
+      row_number: number,
+      planned,
+      problems,
+      held_record_id: recordId,
+      held_record_revision: recordRevision,
+      ...match
+    } = wanted;
+
     const carried = carriedChoice(reviewed, staged, wanted, plan);
     Object.assign(staged, match);
     staged.decision = carried?.choice ?? null;
     staged.planned =
       carried === null ? planned : decidedAs(carried.choice, match);
+
+    if (recordId !== null && recordRevision !== null) {
+      plan.held.push({
+        plan_revision: reviewed.row.checking_revision ?? 0,
+        row_number: number,
+        record_id: recordId,
+        record_revision: recordRevision,
+        state: "held",
+        prepared_by: reviewed.row.checking_profile_id ?? "",
+      });
+    }
 
     if (planned === "needs_fixing") {
       staged.content = {
@@ -494,6 +552,7 @@ export function planChunk(
                 outcome: "found",
                 tenant_id: tenant,
                 row_count: plan?.count ?? null,
+                source: plan === undefined ? null : madeFrom(plan.content),
                 rows: [...(plan?.rows.values() ?? [])].flatMap((staged) =>
                   inChunk(staged) && staged.planned === "checking"
                     ? [
@@ -523,6 +582,7 @@ export function planChunk(
           content,
           count: parsed.rowCount,
           rows: new Map(),
+          held: [],
         });
       }
 

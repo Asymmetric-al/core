@@ -50,6 +50,43 @@ interface AttentionRow {
   contributionId?: string;
 }
 
+interface SortedRow {
+  urgency: string;
+  first_seen_at: string;
+  last_seen_at: string;
+}
+
+type Comparison = (left: SortedRow, right: SortedRow) => number;
+
+const ORDERS = new Map<string, Comparison>([
+  ["urgency.asc", (left, right) => left.urgency.localeCompare(right.urgency)],
+  [
+    "last_seen_at.desc",
+    (left, right) => right.last_seen_at.localeCompare(left.last_seen_at),
+  ],
+  [
+    "first_seen_at.asc",
+    (left, right) => left.first_seen_at.localeCompare(right.first_seen_at),
+  ],
+]);
+
+function byRequestedOrder(order: string): Comparison {
+  const comparisons = order.split(",").map((key) => {
+    const comparison = ORDERS.get(key);
+
+    if (!comparison) {
+      throw new Error(`Unexpected order ${key}`);
+    }
+
+    return comparison;
+  });
+
+  return (left, right) =>
+    comparisons
+      .map((comparison) => comparison(left, right))
+      .find((compared) => compared !== 0) ?? 0;
+}
+
 const hour = (value: number) =>
   `2026-12-22T${String(value).padStart(2, "0")}:00:00.000Z`;
 
@@ -87,30 +124,30 @@ function followUps(
 
     if (pathname === "/rest/v1/mission_control_attention_items") {
       const kind = searchParams.get("issue_type") ?? "";
-      const isOldestFirst = searchParams.get("order") === "first_seen_at.asc";
 
       return Response.json(
         attention
-          .filter((row) =>
-            kind.startsWith("not.in.")
+          .flatMap(({ contributionId, ...row }) => {
+            const isAskedFor = kind.startsWith("not.in.")
               ? !kind.includes(row.issue_type)
-              : kind === `eq.${row.issue_type}`,
-          )
-          .toSorted(
-            (left, right) =>
-              (isOldestFirst ? 1 : -1) *
-              left.last_seen_at.localeCompare(right.last_seen_at),
-          )
-          .slice(0, Number(searchParams.get("limit") ?? "1000"))
-          .map(({ contributionId, ...row }) => ({
-            task_id: null,
-            urgency: "high",
-            status: "open",
-            dedupe_key: row.id,
-            first_seen_at: row.last_seen_at,
-            details: contributionId ? { contributionId } : {},
-            ...row,
-          })),
+              : kind === `eq.${row.issue_type}`;
+
+            return isAskedFor
+              ? [
+                  {
+                    task_id: null,
+                    urgency: "high",
+                    status: "open",
+                    dedupe_key: row.id,
+                    first_seen_at: row.last_seen_at,
+                    details: contributionId ? { contributionId } : {},
+                    ...row,
+                  },
+                ]
+              : [];
+          })
+          .toSorted(byRequestedOrder(searchParams.get("order") ?? ""))
+          .slice(0, Number(searchParams.get("limit") ?? "1000")),
       );
     }
 
@@ -237,6 +274,7 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
         contributionId: "gift-a",
         donorId: null,
         destination: null,
+        answers: [],
         firstSeenAt: hour(1),
         lastSeenAt: hour(2),
       },
@@ -394,6 +432,123 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
     expect(items.every((item) => item.issueType === "payment_dispute")).toBe(
       true,
     );
+  });
+
+  it("keeps an older urgent follow-up ahead of a hundred newer, less urgent ones (FR-191)", async () => {
+    const newer = (urgency: string) =>
+      Array.from({ length: 60 }, (_, index) => ({
+        id: `${urgency}${index}`,
+        issue_type: "receipt_failed",
+        urgency,
+        summary: "Receipt bounced",
+        last_seen_at: hour(9),
+      }));
+
+    const { items, groups } = await followUps(
+      [staged("waiting", { updated_at: hour(9) })],
+      [
+        ...newer("normal"),
+        ...newer("high"),
+        {
+          id: "old-and-critical",
+          issue_type: "payment_account_disconnected",
+          urgency: "critical",
+          summary: "Payment account disconnected",
+          last_seen_at: hour(1),
+        },
+      ],
+    ).read();
+
+    expect(items).toHaveLength(100);
+    expect(groups.map((group) => [group.key, group.count])).toEqual([
+      ["critical:payment_account_disconnected", 1],
+      ["high:receipt_failed", 60],
+      ["normal:receipt_failed", 39],
+    ]);
+  });
+
+  describe("says when more is open than it lists", () => {
+    const rows = (count: number, issue_type: string) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `${issue_type}${String(index).padStart(3, "0")}`,
+        issue_type,
+        summary: "Open",
+        last_seen_at: hour(1),
+      }));
+
+    const gifts = (count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        staged(`s${String(index).padStart(3, "0")}`),
+      );
+
+    it.each([
+      ["nothing is open", [], [], 0, false],
+      [
+        "a hundred tasks are open",
+        [],
+        rows(100, "payment_dispute"),
+        100,
+        false,
+      ],
+      [
+        "a hundred and one tasks are open",
+        [],
+        rows(101, "payment_dispute"),
+        100,
+        true,
+      ],
+      [
+        "a hundred receipts wait beside a hundred tasks",
+        [],
+        [
+          ...rows(100, "payment_dispute"),
+          ...rows(100, "receipt_answer_missing"),
+        ],
+        200,
+        false,
+      ],
+      [
+        "a hundred and one receipts wait",
+        [],
+        rows(101, "receipt_answer_missing"),
+        100,
+        true,
+      ],
+      ["a hundred gifts wait", gifts(100), [], 100, false],
+      ["a hundred and one gifts wait", gifts(101), [], 100, true],
+      [
+        "a gift finds no place left",
+        gifts(1),
+        rows(100, "payment_dispute"),
+        100,
+        true,
+      ],
+      [
+        "the gifts fill the last places",
+        gifts(40),
+        rows(60, "payment_dispute"),
+        100,
+        false,
+      ],
+    ])("%s", async (_, stagedRows, attention, listed, hasMore) => {
+      const answer = await followUps(stagedRows, attention).read();
+
+      expect(answer.items).toHaveLength(listed);
+      expect(answer.hasMore).toBe(hasMore);
+    });
+
+    it("does not count a gift that an open item already names", async () => {
+      const answer = await followUps(
+        [staged("a")],
+        rows(100, "payment_dispute").map((row) => ({
+          ...row,
+          contributionId: "gift-a",
+        })),
+      ).read();
+
+      expect(answer.items).toHaveLength(100);
+      expect(answer.hasMore).toBe(false);
+    });
   });
 
   it("a gift changed in the same moment as the last row of a page is on the next page", async () => {

@@ -30,6 +30,7 @@ import {
   columnName,
   CORRECT_FOR_CHOICE,
   GROUP_WORDS,
+  HELD_ROW_WORDS,
   IMPORT_WORDS,
   KEPT_WORDS,
   KIND_WORDS,
@@ -73,7 +74,13 @@ const rowsSchema = problemsSchema.extend({
   group: z.enum(REVIEW_GROUPS),
   reason: z.enum(MATCH_REASONS).optional(),
   problem: z.enum(PROBLEM_CODES).optional(),
-  search: z.string().trim().min(1).max(200).optional(),
+  search: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .refine((word) => !word.includes("\0"))
+    .optional(),
 });
 
 const fileStartSchema = z.strictObject({
@@ -98,6 +105,16 @@ export type CheckView =
       readonly happened: string;
       readonly nextStep: string;
     };
+
+function noticeOf({ status, stopped }: ImportRecord): string | undefined {
+  if (stopped !== undefined) {
+    const { reason, nextStep } = OUTCOMES[stopped];
+
+    return `${reason} ${nextStep}`;
+  }
+
+  return status === "importing" ? IMPORT_WORDS.canLeave : undefined;
+}
 
 export interface ImportView {
   readonly outcome: "found";
@@ -172,6 +189,7 @@ export interface RowView {
         readonly nextStep: string;
       }
     | undefined;
+  readonly notice: string | undefined;
   readonly match:
     | { readonly record: string; readonly how: string | undefined }
     | undefined;
@@ -396,6 +414,7 @@ function rowView(
       : [],
     reason:
       reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
+    notice: row.group === "held" ? HELD_ROW_WORDS : undefined,
     match: matchOf(row, sights),
     changes: seesCells
       ? changesOf(row, sights, (field) => labels.get(field) ?? field)
@@ -612,7 +631,7 @@ export function createImportQueries({
               })),
         outcomes: { written: record.written, notWritten: record.notWritten },
         confirm: ready ? addPeople(plan.new) : undefined,
-        notice: status === "importing" ? IMPORT_WORDS.canLeave : undefined,
+        notice: noticeOf(record),
         prepared: (await holds(subject, "imports.prepare"))
           ? {
               hasFile: record.file !== undefined,

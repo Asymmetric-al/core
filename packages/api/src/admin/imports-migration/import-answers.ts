@@ -7,6 +7,8 @@ export const FILE_HEADERS = {
   size: "x-import-file-size",
 } as const;
 
+export const SEARCH_HEADER = "x-import-search";
+
 export const FILE_EXTENSIONS = [".csv", ".tsv", ".txt"] as const;
 
 const count = z.int().nonnegative();
@@ -155,6 +157,7 @@ export const rowsAnswer = z.object({
         .nullable(),
       problems: z.array(adviceSchema.extend({ label: z.string() })),
       reason: adviceSchema.extend({ code: z.string() }).nullable(),
+      notice: z.string().optional(),
       match: z
         .object({ record: z.string(), how: z.string().nullable() })
         .nullable(),
@@ -215,7 +218,7 @@ export const refusalAnswer = z.object({
   error: z.string(),
   code: z.string(),
   nextStep: z.string(),
-  present: decisionSchema.optional(),
+  present: decisionSchema.extend({ yours: z.boolean() }).optional(),
 });
 
 export type RefusalAnswer = z.output<typeof refusalAnswer>;

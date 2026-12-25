@@ -313,7 +313,11 @@ export function GiftRulesForm({
     },
     {
       id: `${id}-accepted`,
-      message: accepted ? undefined : "Tick the box to confirm the rules.",
+      message:
+        (shown !== null || (choices !== null && notLoaded === undefined)) &&
+        !accepted
+          ? "Tick the box to confirm the rules."
+          : undefined,
     },
   ];
 
@@ -439,6 +443,7 @@ export function GiftRulesForm({
       <TickBox
         id={`${id}-accepted`}
         checked={accepted}
+        disabled={shown === null}
         onChange={(tick) =>
           setTicked(tick && shown ? shown.proposed.contentSha256 : "")
         }

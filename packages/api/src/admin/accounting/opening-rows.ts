@@ -78,12 +78,14 @@ export const openingReviewRow = z
           line: z.number().default(0),
           fund_id: z.string().nullable().default(null),
           amount: z.number().nullable().default(null),
+          reference: z.string().nullable().default(null),
         })
         .transform((row) => ({
           reason: row.reason,
           line: row.line || null,
           fundId: row.fund_id,
           amount: row.amount,
+          reference: row.reference,
         })),
     ),
     lines: z.array(lineRow),
@@ -132,7 +134,7 @@ export const openingReviewRow = z
     gifts_before: z.array(
       z
         .object({
-          fund_id: z.string(),
+          fund_id: z.string().nullable(),
           fund_name: z.string().nullable(),
           gifts: z.number(),
           amount: z.number(),
@@ -150,15 +152,35 @@ export const openingReviewRow = z
           gift_id: z.string().nullable(),
           reference: z.string(),
           gift_date: z.string(),
-          amount: z.number(),
-          carried: z.number(),
+          amount: z.number().nullable(),
+          beyond: z.number(),
+          unrecorded: z.boolean(),
+          parts: z.array(
+            z
+              .object({
+                fund_id: z.string().nullable(),
+                fund_name: z.string().nullable(),
+                of_one_worker: z.boolean(),
+                amount: z.number(),
+                carried: z.number(),
+              })
+              .transform((part) => ({
+                fundId: part.fund_id,
+                fundName: part.fund_name,
+                ofOneWorker: part.of_one_worker,
+                amount: part.amount,
+                carried: part.carried,
+              })),
+          ),
         })
         .transform((row) => ({
           giftId: row.gift_id,
           reference: row.reference,
           giftDate: row.gift_date,
           amount: row.amount,
-          carried: row.carried,
+          beyond: row.beyond,
+          unrecorded: row.unrecorded,
+          parts: row.parts,
         })),
     ),
     version: z.number(),
