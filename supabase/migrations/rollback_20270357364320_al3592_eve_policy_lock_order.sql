@@ -1,4 +1,4 @@
--- Rollback of 20270357386000_al3592_eve_policy_lock_order.sql: activating and
+-- Rollback of 20270357364320_al3592_eve_policy_lock_order.sql: activating and
 -- rolling back an Eve model policy read the governance row with a shared lock
 -- again, so two of them at the same moment can deadlock again.
 --
