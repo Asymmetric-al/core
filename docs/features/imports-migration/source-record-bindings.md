@@ -164,11 +164,13 @@ in the same transaction as what they write. If one of them fails, neither stays.
 - **A binding counts for the survivor.** If its target and the person now have the same
   last survivor, the ID is theirs, as for `different_target` above.
 - **An ID that belongs to somebody else, or is erased,** is refused as
-  `changed_since_check`, and nothing of the call is saved.
-- **No second ID without a decision.** If the binding would be new and the person, or a
-  record that was merged into them, already has another ID of the same namespace and
+  `changed_since_check`, and nothing of the call is saved. It belongs to somebody else
+  when it has a target in any role and no target is this person.
+- **No second ID without a decision.** Here "the person" is the last survivor of the
+  record that the call names. If the binding would be new and the person, or a record that
+  was merged into them, already has another ID of the same namespace and
   record family, the answer is `changed_since_check` and nothing is saved. An ID that the
-  same import bound counts too. `chosen` lifts this rule. It is true only when a member
+  same import bound counts too. `chosen` lifts this rule and no other. It is true only when a member
   chose this person in Review, and not when the row waited only for its address.
 - **Two IDs at the same time.** The owner looks and binds under one lock on the person, so
   that of two calls with different IDs only one is saved.
@@ -186,10 +188,13 @@ in the same transaction as what they write. If one of them fails, neither stays.
 - `addToHousehold` answers `kept` for a person whom staff moved to another household since
   the revision. It may come for one person only. The household is made once there are two.
 - What this import wrote is never newer work by staff, for the same row or another one.
-- A record that was merged away or archived never gets `added`. The owner writes to the
-  survivor or answers `changed_since_check`.
+- A record that was merged away or archived gets nothing, no value and no binding. For a
+  merged record the owner either writes and binds everything on the last survivor, or
+  answers `changed_since_check` and saves nothing. This holds without a source ID too.
 - The same `identity` writes nothing again and gives the same answer as the first time.
 - An erased person gets nothing. The answer is `changed_since_check`.
+- All four ports check the right inside the write. When the acting person has lost it, the
+  answer is `authority_lost` and nothing is saved.
 
 **What the import does with a refusal.** A refused restriction or a refused `fillInPerson`
 ends the row. So does `changed_since_check` for one field or for the evidence, because it

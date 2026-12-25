@@ -147,7 +147,9 @@ describePersonContract("#2569 the double of the People owner", () => {
     },
     endAuthority: async () => {
       await Promise.resolve();
-      doubles.answers.next = () => ({ outcome: "authority_lost" });
+      const lost = () => ({ outcome: "authority_lost" }) as const;
+      doubles.answers.next = lost;
+      doubles.crm.hooks.answer = lost;
     },
   };
 });

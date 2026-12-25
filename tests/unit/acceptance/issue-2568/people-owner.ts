@@ -91,6 +91,16 @@ const nameOf = (space: SourceNamespace) =>
     space.mode,
   ]);
 
+const survivorOf = async (
+  { survivors }: Pick<BindingPorts, "survivors">,
+  tenantId: string,
+  target: BindingTarget,
+): Promise<string> => {
+  const { id } = await survivors.survivorOf(tenantId, target);
+
+  return id;
+};
+
 async function bindsTo(
   owners: BindingPorts,
   binding: UntargetedBinding,
@@ -104,24 +114,14 @@ async function bindsTo(
   const { tenantId } = binding.namespace;
   const person: BindingTarget = { kind: "person", id };
 
-  const survivorOf = async (target: BindingTarget) => {
-    const { id: survivor } = await owners.survivors.survivorOf(
-      tenantId,
-      target,
-    );
-
-    return survivor;
-  };
-
-  const now = await survivorOf(person);
   const own = await owners.bindingLookup.bySource(binding);
 
   const holders = await Promise.all(
-    own.map(async ({ target }) => await survivorOf(target)),
+    own.map(async ({ target }) => await survivorOf(owners, tenantId, target)),
   );
 
-  if (holders.includes(now)) {
-    return true;
+  if (holders.length > 0) {
+    return holders.includes(id);
   }
 
   const others = await owners.bindingLookup.byTarget(tenantId, [
@@ -326,9 +326,19 @@ export function createPeopleOwner(bound?: BindingPorts) {
     write: () => Answer,
   ): Promise<Answer | Refused> => {
     asked.push(call);
-    await Promise.resolve();
 
-    const { actingPerson, identity } = call.request;
+    const { request } = call;
+    const { actingPerson, identity } = request;
+    const id = "record" in request ? request.record.id : request.personId;
+
+    const survivor =
+      bound === undefined
+        ? await Promise.resolve(id)
+        : await survivorOf(bound, actingPerson.tenantId, {
+            kind: "person",
+            id,
+          });
+
     const key = `${actingPerson.tenantId}/${identity}`;
     const known = answered.get(key);
 
@@ -340,10 +350,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
 
     hooks.before?.(call);
 
-    const { request } = call;
-    const id = "record" in request ? request.record.id : request.personId;
-
-    if (gone.has(id)) {
+    if (gone.has(id) || survivor !== id) {
       return CHANGED;
     }
 

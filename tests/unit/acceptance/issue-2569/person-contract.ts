@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type {
+  FillInAnswer,
   ImportedPerson,
   ImportOwners,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
@@ -63,6 +64,23 @@ export const CHANGED = {
   outcome: "refused",
   code: "changed_since_check",
 } as const;
+
+const AUTHORITY_LOST = { outcome: "authority_lost" } as const;
+
+const RESTRICTED = { outcome: "added" } as const;
+
+const tagged = (did: "added" | "already_there"): FillInAnswer => ({
+  outcome: "answered",
+  fields: [{ field: "tag", did }],
+});
+
+const BOUND_ONLY: FillInAnswer = { outcome: "answered", fields: [] };
+
+const NOT_THEIRS = [
+  ["names somebody else", "person_1"],
+  ["names somebody else in another role", "person_2"],
+  ["was erased", undefined],
+] as const;
 
 interface Asked {
   readonly importId?: string;
@@ -441,7 +459,11 @@ export function describePersonContract(
                 },
               ],
             }),
-          { details: 1, restrictions: 0 },
+          {
+            known: { details: 1, restrictions: 0 },
+            first: tagged("added"),
+            again: tagged("already_there"),
+          },
         ],
         [
           "a fill-in without an addition",
@@ -457,7 +479,11 @@ export function describePersonContract(
               record: { id: personId, revision: "r1" },
               additions: [],
             }),
-          { details: 0, restrictions: 0 },
+          {
+            known: { details: 0, restrictions: 0 },
+            first: BOUND_ONLY,
+            again: BOUND_ONLY,
+          },
         ],
         [
           "a restriction",
@@ -473,7 +499,11 @@ export function describePersonContract(
               personId,
               restriction: "no_mail",
             }),
-          { details: 0, restrictions: 1 },
+          {
+            known: { details: 0, restrictions: 1 },
+            first: RESTRICTED,
+            again: RESTRICTED,
+          },
         ],
       ] as const;
 
@@ -503,48 +533,112 @@ export function describePersonContract(
         async (_, write, wrote) => {
           const ana = await world.addKnown("Ana", "ana@example.org");
 
-          const first = await write(ana, "D-1");
-          await expect(write(ana, "D-1")).resolves.toEqual(first);
-          await write(ana, "D-1", 3);
+          await expect(write(ana, "D-1")).resolves.toEqual(wrote.first);
+          await expect(write(ana, "D-1")).resolves.toEqual(wrote.first);
+          await expect(write(ana, "D-1", 3)).resolves.toEqual(wrote.again);
 
           await expect(boundPeople()).resolves.toEqual([
             ["D-1", "person_1", ana],
           ]);
-          await expect(world.knownOf(ana)).resolves.toEqual(wrote);
+          await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
         },
       );
 
       it.each(writes)(
         "gets no binding by %s without a source ID",
-        async (_, write) => {
-          await write(await world.addKnown("Ana", "ana@example.org"));
+        async (_, write, wrote) => {
+          const ana = await world.addKnown("Ana", "ana@example.org");
 
+          await expect(write(ana)).resolves.toEqual(wrote.first);
+          await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toEqual([]);
         },
       );
 
-      it.each(writes)(
-        "gets nothing by %s when the source ID names somebody else, or was erased",
-        async (_, write) => {
-          const ana = await world.addKnown("Ana", "ana@example.org");
-          const other = randomUUID();
-          await world.bind("D-1", other);
-          await world.eraseSource("D-2");
+      const nothing = { details: 0, restrictions: 0 };
 
-          await expect(write(ana, "D-1")).resolves.toEqual(CHANGED);
-          await expect(write(ana, "D-2", 3)).resolves.toEqual(CHANGED);
+      describe.each(writes)("whose source ID isn't theirs: %s", (_, write) => {
+        it.each(
+          NOT_THEIRS.flatMap(([what, role]) =>
+            [false, true].map((chosen) => ({ what, role, chosen })),
+          ),
+        )(
+          "gets nothing when it $what (chosen by a member: $chosen)",
+          async ({ role, chosen }) => {
+            const ana = await world.addKnown("Ana", "ana@example.org");
 
-          await expect(world.knownOf(ana)).resolves.toEqual({
-            details: 0,
-            restrictions: 0,
+            await (role === undefined
+              ? world.eraseSource("D-1")
+              : world.bind("D-1", randomUUID(), role));
+
+            const before = await boundPeople();
+
+            await expect(write(ana, "D-1", 2, chosen)).resolves.toEqual(
+              CHANGED,
+            );
+            await expect(world.knownOf(ana)).resolves.toEqual(nothing);
+            await expect(boundPeople()).resolves.toEqual(before);
+          },
+        );
+      });
+
+      describe.each(writes)(
+        "who was merged away since the check: %s",
+        (_, write, wrote) => {
+          let old: string;
+          let survivor: string;
+
+          beforeEach(async () => {
+            old = await world.addKnown("Ana", "old@example.org");
+            survivor = await world.addKnown("Ana", "ana@example.org");
+            await world.merge(old, survivor);
           });
-          await expect(boundPeople()).resolves.toEqual([
-            ["D-1", "person_1", other],
-          ]);
+
+          const now = async () => ({
+            old: await world.knownOf(old),
+            survivor: await world.knownOf(survivor),
+            bound: await boundPeople(),
+          });
+
+          it("gets nothing under a new ID when the survivor has another one", async () => {
+            await world.bind("D-9", survivor);
+            const before = await now();
+
+            await expect(write(old, "D-1")).resolves.toEqual(CHANGED);
+            await expect(now()).resolves.toEqual(before);
+          });
+
+          it.each([
+            ["with a new ID", "D-1", undefined, false],
+            ["with an ID of the survivor", "D-1", "D-1", false],
+            ["when a member chose them", "D-1", "D-9", true],
+            ["without a source ID", undefined, undefined, false],
+          ] as const)(
+            "is refused, or everything goes to the survivor, %s",
+            async (__, asked, has, chosen) => {
+              if (has !== undefined) {
+                await world.bind(has, survivor);
+              }
+
+              const before = await now();
+              const answer = await write(old, asked, 2, chosen);
+
+              expect([
+                { ...before, answer: CHANGED },
+                {
+                  answer: wrote.first,
+                  old: nothing,
+                  survivor: wrote.known,
+                  bound:
+                    asked === undefined || asked === has
+                      ? before.bound
+                      : [...before.bound, [asked, "person_1", survivor]],
+                },
+              ]).toContainEqual({ ...(await now()), answer });
+            },
+          );
         },
       );
-
-      const nothing = { details: 0, restrictions: 0 };
 
       describe.each(writes)("who has another ID: %s", (_, write, wrote) => {
         let ana: string;
@@ -564,10 +658,10 @@ export function describePersonContract(
         });
 
         it("saves nothing when this import gave them the other ID", async () => {
-          await write(ana, "D-1");
+          await expect(write(ana, "D-1")).resolves.toEqual(wrote.first);
 
           await expect(write(ana, "D-2", 3)).resolves.toEqual(CHANGED);
-          await expect(world.knownOf(ana)).resolves.toEqual(wrote);
+          await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toHaveLength(1);
         });
 
@@ -577,7 +671,10 @@ export function describePersonContract(
             write(ana, "D-2", 3),
           ]);
 
-          expect(answers).toContainEqual(CHANGED);
+          expect(answers).toEqual(
+            expect.arrayContaining([CHANGED, wrote.first]),
+          );
+          await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toHaveLength(1);
         });
 
@@ -594,16 +691,18 @@ export function describePersonContract(
           await world.bind("D-1", ana);
           await world.bind("D-9", ana);
 
-          await write(ana, "D-1");
-          await expect(world.knownOf(ana)).resolves.toEqual(wrote);
+          await expect(write(ana, "D-1")).resolves.toEqual(wrote.first);
+          await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toHaveLength(2);
         });
 
         it("writes and binds when a member chose this person", async () => {
           await world.bind("D-9", ana);
 
-          await write(ana, "D-1", 2, true);
-          await expect(world.knownOf(ana)).resolves.toEqual(wrote);
+          await expect(write(ana, "D-1", 2, true)).resolves.toEqual(
+            wrote.first,
+          );
+          await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toEqual([
             ["D-9", "person_1", ana],
             ["D-1", "person_1", ana],
@@ -613,8 +712,8 @@ export function describePersonContract(
         it("writes and binds when the other ID is of another system", async () => {
           await world.bind("D-9", ana, "person_1", OTHER_SYSTEM);
 
-          await write(ana, "D-1");
-          await expect(world.knownOf(ana)).resolves.toEqual(wrote);
+          await expect(write(ana, "D-1")).resolves.toEqual(wrote.first);
+          await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toHaveLength(2);
         });
       });
@@ -628,9 +727,9 @@ export function describePersonContract(
           await world.bind("D-9", ana);
           await world.merge(old, ana);
 
-          await write(ana, "D-1");
+          await expect(write(ana, "D-1")).resolves.toEqual(wrote.first);
 
-          await expect(world.knownOf(ana)).resolves.toEqual(wrote);
+          await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toEqual([
             ["D-1", "person_1", old],
             ["D-9", "person_1", ana],
@@ -645,9 +744,9 @@ export function describePersonContract(
           await world.bind("D-1", bo, "person_2");
           await world.bind("D-1", randomUUID());
 
-          await write(bo, "D-1");
+          await expect(write(bo, "D-1")).resolves.toEqual(wrote.first);
 
-          await expect(world.knownOf(bo)).resolves.toEqual(wrote);
+          await expect(world.knownOf(bo)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toHaveLength(2);
         },
       );
@@ -660,14 +759,11 @@ export function describePersonContract(
 
           await expect(write(ana, "D-1")).rejects.toThrow();
           await expect(boundPeople()).resolves.toEqual([]);
-          await expect(world.knownOf(ana)).resolves.toEqual({
-            details: 0,
-            restrictions: 0,
-          });
+          await expect(world.knownOf(ana)).resolves.toEqual(nothing);
 
-          await write(ana, "D-1");
+          await expect(write(ana, "D-1")).resolves.toEqual(wrote.first);
           await expect(boundPeople()).resolves.toHaveLength(1);
-          await expect(world.knownOf(ana)).resolves.toEqual(wrote);
+          await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
         },
       );
 
@@ -681,14 +777,24 @@ export function describePersonContract(
           await expect(boundPeople()).resolves.toEqual([]);
         },
       );
+
+      it.each(writes)(
+        "gets nothing by %s when the acting person lost the right",
+        async (_, write) => {
+          const ana = await world.addKnown("Ana", "ana@example.org");
+          await world.endAuthority();
+
+          await expect(write(ana, "D-1")).resolves.toEqual(AUTHORITY_LOST);
+          await expect(world.knownOf(ana)).resolves.toEqual(nothing);
+          await expect(boundPeople()).resolves.toEqual([]);
+        },
+      );
     });
 
     it("adds and binds nobody for a person who lost the right", async () => {
       await world.endAuthority();
 
-      await expect(add({ sourceId: "D-1" })).resolves.toEqual({
-        outcome: "authority_lost",
-      });
+      await expect(add({ sourceId: "D-1" })).resolves.toEqual(AUTHORITY_LOST);
       await expect(kept()).resolves.toEqual({ people: [], bindings: [] });
     });
   });
