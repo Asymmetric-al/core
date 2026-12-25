@@ -59,7 +59,11 @@ import {
 import type { FundTerms } from "./checkout-fund-terms";
 import { CheckoutFrame } from "./checkout-frame";
 import { CheckoutRepeatPrompt } from "./checkout-repeat-prompt";
-import { RestartCheckout } from "./checkout-restart";
+import {
+  chargeKnown,
+  MonthlyGiftsLink,
+  RestartCheckout,
+} from "./checkout-restart";
 import type { RestartedGift } from "./checkout-restart";
 import {
   checkoutPath,
@@ -72,6 +76,7 @@ import {
 import type { CheckoutLink, CheckoutTarget } from "./checkout-targets";
 import { CheckoutTurnstile } from "./checkout-turnstile";
 import {
+  ACCOUNT_REFUSALS,
   amountBounds,
   CHECKOUT_WORDS,
   FINAL_STATES,
@@ -1486,6 +1491,7 @@ function GiveForm(props: {
                   refusal.refusal,
                   true,
                   props.guestInstead !== null,
+                  restart !== undefined,
                 ),
               },
               final: false,
@@ -1824,7 +1830,7 @@ function GiveForm(props: {
         }
 
         const guestHost =
-          refusal.error === "no_donor_account" && !mayHavePayment
+          refusal.error === "no_donor_account" && !mayHavePayment && !restart
             ? refusal.guestGivingHost
             : undefined;
 
@@ -1836,6 +1842,7 @@ function GiveForm(props: {
               refusal,
               mayHavePayment,
               props.guestInstead !== null,
+              restart !== undefined,
             ),
           },
           final: completed,
@@ -2012,7 +2019,12 @@ function GiveForm(props: {
       : null;
 
   const noticeText = refusedThen
-    ? intakeRefusalWords(refusedThen, true, props.guestInstead !== null)
+    ? intakeRefusalWords(
+        refusedThen,
+        true,
+        props.guestInstead !== null,
+        restart !== undefined,
+      )
     : shown?.notice.text;
 
   const guestOffer =
@@ -2229,6 +2241,7 @@ function GiveForm(props: {
       <Button
         ref={giveRef}
         type="submit"
+        size="multiline"
         disabled={
           !stripe ||
           !elements ||
@@ -2269,6 +2282,13 @@ function GiveForm(props: {
                   host={shown.guestHost}
                   href={props.guestHref(shown.guestHost)}
                 />
+              </div>
+            ) : null}
+            {restart &&
+            shown.refusal &&
+            ACCOUNT_REFUSALS.has(shown.refusal.error) ? (
+              <div className="mt-3">
+                <MonthlyGiftsLink />
               </div>
             ) : null}
             {shown.signIn ? (
@@ -2315,7 +2335,10 @@ function GiveForm(props: {
 function CheckoutGift(
   props: CheckoutPageClientProps &
     Partial<
-      Pick<RestartedGift, "intro" | "renderAfterGift" | "onRestartRefused">
+      Pick<
+        RestartedGift,
+        "renderIntro" | "renderAfterGift" | "onRestartRefused"
+      >
     >,
 ) {
   const { link } = props;
@@ -2862,13 +2885,18 @@ function CheckoutGift(
         <TenantLink
           className="text-sm underline"
           href={signInHref}
-          aria-describedby="checkout-sign-in-for"
+          aria-describedby={link.restart ? undefined : "checkout-sign-in-for"}
         >
           Sign in to give from your account
         </TenantLink>
-        <p id="checkout-sign-in-for" className="text-sm text-muted-foreground">
-          {CHECKOUT_WORDS.signedInOnCore}
-        </p>
+        {link.restart ? null : (
+          <p
+            id="checkout-sign-in-for"
+            className="text-sm text-muted-foreground"
+          >
+            {CHECKOUT_WORDS.signedInOnCore}
+          </p>
+        )}
       </div>
     ) : null;
 
@@ -2935,7 +2963,12 @@ function CheckoutGift(
               ? CHECKOUT_WORDS.noDonorAccountUnconfirmed
               : CHECKOUT_WORDS.noDonorAccount}
           </p>
-          {config.guestHost && !otherPaymentUnknown ? (
+          {link.restart ? (
+            <p className="mt-3">
+              <MonthlyGiftsLink />
+            </p>
+          ) : null}
+          {config.guestHost && !otherPaymentUnknown && !link.restart ? (
             <p className="mt-3">
               <GuestGivingLink
                 host={config.guestHost}
@@ -3084,11 +3117,16 @@ function CheckoutGift(
         <Alert role="status">
           <AlertDescription>
             {link.restart
-              ? RESTART_WORDS.monthlyUnavailable
+              ? chargeKnown(
+                  RESTART_WORDS.monthlyUnavailable,
+                  !paymentUnknown && !held,
+                )
               : CHECKOUT_WORDS.monthlyUnavailable}
           </AlertDescription>
         </Alert>
-        {link.restart ? null : (
+        {link.restart ? (
+          <MonthlyGiftsLink />
+        ) : (
           <Button
             type="button"
             className="self-start"
@@ -3126,7 +3164,9 @@ function CheckoutGift(
 
     checkoutBody = (
       <>
-        {showDetails && !pageNotice ? props.intro : null}
+        {showDetails && !pageNotice
+          ? props.renderIntro?.({ unfinished: giving || paymentUnknown })
+          : null}
         {showDetails ? (
           <p className="text-sm text-muted-foreground">
             {CHECKOUT_WORDS.oneEntityNotice}

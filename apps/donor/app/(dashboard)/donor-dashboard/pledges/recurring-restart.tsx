@@ -14,9 +14,13 @@ function GiftLink({
   children,
 }: {
   groupId: string;
-  showGift: (groupId: string) => void;
+  showGift: ((groupId: string) => void) | null;
   children: string;
 }) {
+  if (!showGift) {
+    return <p className="text-muted-foreground">{children}</p>;
+  }
+
   return (
     <TenantFragmentLink
       href={`#${monthlyGiftAnchor(groupId)}`}
@@ -36,7 +40,7 @@ export function RestartHistory({
   showGift,
 }: {
   gift: Detail;
-  showGift: (groupId: string) => void;
+  showGift: ((groupId: string) => void) | null;
 }) {
   const after = gift.restarted_as ?? [];
 
@@ -87,6 +91,7 @@ export function RestartOffer({ gift }: { gift: Detail }) {
     <div className="grid justify-items-start gap-2">
       <TenantLink
         href={`/checkout?restart=${encodeURIComponent(gift.group_id)}`}
+        aria-describedby={monthlyGiftAnchor(gift.group_id)}
         className={buttonVariants({
           variant: "outline",
           size: "multiline",

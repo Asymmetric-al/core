@@ -1677,9 +1677,22 @@ export function createGiftBook(
     }
   }
 
+  function sentRestart(shared: ListedStorage | null, groupId: string) {
+    const listed = listKeys(shared);
+
+    return (
+      listed === null ||
+      listed.unreadable ||
+      listed.entries.some(
+        ([, entry]) => entry.restartOf === groupId && !neverSent(entry),
+      )
+    );
+  }
+
   return {
     claim,
     forgetSettledRestarts,
+    sentRestart,
     keyFor,
     holds,
     markHandedOut,

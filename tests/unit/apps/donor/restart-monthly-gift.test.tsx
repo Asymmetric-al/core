@@ -75,10 +75,15 @@ const send = vi.fn<typeof fetch>();
 const page = (commitments: object[], nextCursor: string | null = null) =>
   Response.json({ commitments, nextCursor });
 
-function open(wallet = false) {
+function open(wallet = false, source: "portal" | "suspended" = "portal") {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MonthlyGifts donorId="donor" hasLegacy={false} wallet={wallet}>
+      <MonthlyGifts
+        donorId="donor"
+        hasLegacy={false}
+        wallet={wallet}
+        source={source}
+      >
         <p>Earlier page</p>
       </MonthlyGifts>
     </QueryClientProvider>,
@@ -112,6 +117,10 @@ test("offers a stopped gift again with an address that carries only its ID", asy
   });
 
   expect(link.getAttribute("href")).toBe(`/checkout?restart=${OLD}`);
+  expect(
+    document.querySelector(`#${link.getAttribute("aria-describedby")}`)
+      ?.textContent,
+  ).toBe("$25.00 a month");
   expect(screen.queryByText(/its own monthly gift/)).toBeNull();
 });
 
@@ -144,7 +153,7 @@ test.each([
   expect(restartLink()).toBeNull();
 });
 
-test("says why a stopped gift with a change without an answer can't start again", async () => {
+test("says why a stopped gift that the provider hasn't confirmed as closed can't start again", async () => {
   send.mockResolvedValueOnce(page([{ ...stopped, restart: "unresolved" }]));
   open();
 
@@ -372,4 +381,14 @@ test("tells staff when the new gift is not confirmed, and that a pause change is
       "Paused by the donor from February 10, 2027. Resumes on February 20, 2027. This change is not confirmed at the payment provider yet.",
     ),
   ).toBeTruthy();
+});
+
+test("names the gift before as plain text for a suspended organization, whose page doesn't list it", async () => {
+  send.mockResolvedValueOnce(page([running]));
+  open(false, "suspended");
+
+  await expect(
+    screen.findByText("Follows the gift stopped on Feb 1, 2027"),
+  ).resolves.toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Follows the gift/ })).toBeNull();
 });

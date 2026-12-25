@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 
 import { CheckoutFrame } from "./checkout-frame";
 import {
+  forgetGiftKey,
   forgetPayment,
   pageGifts,
   rememberedPayment,
@@ -31,7 +32,7 @@ type OpenDestination = Extract<Destination, { open: true }>;
 
 export type RestartedGift = {
   link: CheckoutLink;
-  intro: ReactNode;
+  renderIntro: (gift: { unfinished: boolean }) => ReactNode;
   renderAfterGift: (gift: { known: boolean; again: () => void }) => ReactNode;
   onRestartRefused: () => void;
 };
@@ -63,7 +64,10 @@ function nameOf(destination: OpenDestination) {
   );
 }
 
-function MonthlyGiftsLink() {
+export const chargeKnown = (text: string, nothingCharged: boolean) =>
+  nothingCharged ? `${text} ${RESTART_WORDS.nothingCharged}` : text;
+
+export function MonthlyGiftsLink() {
   return (
     <TenantLink className={LINK} href={MONTHLY_GIFTS}>
       {RESTART_WORDS.seeGifts}
@@ -208,7 +212,7 @@ function DestinationRow({
       <>
         {amount}
         <p className="text-sm text-muted-foreground">
-          {CHECKOUT_WORDS.unavailable}
+          {RESTART_WORDS.unavailable}
         </p>
       </>
     );
@@ -274,16 +278,32 @@ function Destinations({
   );
 }
 
+function OtherDestination({ onChoose }: { onChoose: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="multiline"
+      className="max-w-full self-start"
+      onClick={onChoose}
+    >
+      {RESTART_WORDS.chooseOther}
+    </Button>
+  );
+}
+
 function StartedBefore({
   gifts,
   oldGroupId,
   focus,
   onAnother,
+  onOther,
 }: {
   gifts: Ready["restartedAs"];
   oldGroupId: string;
   focus: boolean;
   onAnother: () => void;
+  onOther: (() => void) | null;
 }) {
   return (
     <StepFrame focus={focus}>
@@ -291,16 +311,18 @@ function StartedBefore({
         {gifts.map((gift) => {
           const running = gift.state === "running";
           const day = checkoutDay(gift.startedOn);
+          const sentenceId = `restarted-gift-${gift.groupId}`;
 
           return (
             <li key={gift.groupId} className="flex flex-col items-start gap-1">
-              <p>
+              <p id={sentenceId}>
                 {running
                   ? RESTART_WORDS.runningAlready(day)
                   : RESTART_WORDS.begunBefore(day)}
               </p>
               <TenantLink
                 className={LINK}
+                aria-describedby={sentenceId}
                 href={`${MONTHLY_GIFTS}#${monthlyGiftAnchor(running ? gift.groupId : oldGroupId)}`}
               >
                 {running ? RESTART_WORDS.seeRunning : RESTART_WORDS.seeBegun}
@@ -319,6 +341,7 @@ function StartedBefore({
       >
         {RESTART_WORDS.another}
       </Button>
+      {onOther ? <OtherDestination onChoose={onOther} /> : null}
     </StepFrame>
   );
 }
@@ -328,11 +351,13 @@ function Intro({
   unconfirmed,
   checkAgain,
   focus,
+  onOther,
 }: {
   terms: Ready;
   unconfirmed: Ready["restartedAs"];
   checkAgain: boolean;
   focus: boolean;
+  onOther: (() => void) | null;
 }) {
   const step = useStepFocus(focus);
 
@@ -356,6 +381,7 @@ function Intro({
           <AlertDescription>{RESTART_WORDS.checkAgain}</AlertDescription>
         </Alert>
       ) : null}
+      {onOther ? <OtherDestination onChoose={onOther} /> : null}
     </div>
   );
 }
@@ -399,6 +425,27 @@ function heldTarget(terms: Ready, userId: string) {
     : null;
 }
 
+function forgetFinished(groupId: string) {
+  const tab = safeStorage("session");
+  const shared = safeStorage("local");
+  const paid = rememberedPayment(tab);
+
+  if (
+    paid?.restartOf === groupId &&
+    !pageGifts.mayHavePayment(shared, paid.key)
+  ) {
+    forgetPayment(tab);
+    forgetGiftKey(shared, paid.key).catch(() => undefined);
+  }
+}
+
+function sentNothing(groupId: string) {
+  return (
+    rememberedPayment(safeStorage("session"))?.restartOf !== groupId &&
+    !pageGifts.sentRestart(safeStorage("local"), groupId)
+  );
+}
+
 function RestartSteps({
   terms,
   userId,
@@ -416,7 +463,7 @@ function RestartSteps({
 }) {
   const several = terms.destinations.length > 1;
 
-  const [held] = useState(() =>
+  const [held, setHeld] = useState(() =>
     step.count === 0 ? heldTarget(terms, userId) : null,
   );
 
@@ -424,19 +471,21 @@ function RestartSteps({
     held ? indexOfTarget(terms, held) : (step.chosen ?? (several ? -1 : 0)),
   );
 
-  const [ownUnfinished] = useState(() =>
-    step.refused
-      ? []
-      : terms.destinations
-          .filter((destination) => destination.open)
-          .map(targetOf)
-          .filter((own) =>
-            pageGifts.unknownPaymentFor(
-              safeStorage("local"),
-              giftScope(`user:${userId}`, own),
-            ),
-          )
-          .map((own) => own.id),
+  const ownUnfinished = useMemo(
+    () =>
+      step.refused
+        ? []
+        : terms.destinations
+            .filter((destination) => destination.open)
+            .map(targetOf)
+            .filter((own) =>
+              pageGifts.unknownPaymentFor(
+                safeStorage("local"),
+                giftScope(`user:${userId}`, own),
+              ),
+            )
+            .map((own) => own.id),
+    [terms, step.refused, userId],
   );
 
   const [known, setKnown] = useState<string[]>([]);
@@ -474,6 +523,13 @@ function RestartSteps({
     }
   }, [held]);
 
+  const chooseOther = () => {
+    setMoved(true);
+    setHeld(null);
+    setKnown([]);
+    setChosen(-1);
+  };
+
   if (!target) {
     return (
       <Destinations
@@ -504,7 +560,9 @@ function RestartSteps({
         gifts={earlier}
         oldGroupId={terms.groupId}
         focus={moved}
+        onOther={several ? chooseOther : null}
         onAnother={() => {
+          forgetFinished(terms.groupId);
           setMoved(true);
           setKnown(earlier.map((gift) => gift.groupId));
         }}
@@ -528,7 +586,7 @@ function RestartSteps({
         wasAnonymous: terms.wasAnonymous,
       },
     },
-    intro: (
+    renderIntro: ({ unfinished }) => (
       <Intro
         terms={terms}
         unconfirmed={
@@ -541,6 +599,7 @@ function RestartSteps({
         }
         checkAgain={step.refused && known.length === 0}
         focus={moved}
+        onOther={several && !unfinished ? chooseOther : null}
       />
     ),
     renderAfterGift: ({ known: received, again }) => (
@@ -628,6 +687,8 @@ function OwnRestart({
     );
   }
 
+  const charged = (text: string) => chargeKnown(text, sentNothing(groupId));
+
   if (terms.isError) {
     const status = "status" in terms.error ? terms.error.status : null;
 
@@ -637,7 +698,7 @@ function OwnRestart({
 
     if (status === 404) {
       return (
-        <Notice text={RESTART_WORDS.refused} focus={step.count > 0}>
+        <Notice text={charged(RESTART_WORDS.refused)} focus={step.count > 0}>
           <MonthlyGiftsLink />
         </Notice>
       );
@@ -645,11 +706,11 @@ function OwnRestart({
 
     return (
       <Notice
-        text={
+        text={charged(
           terms.error.message === "giving_unavailable"
-            ? CHECKOUT_WORDS.unavailable
-            : RESTART_WORDS.unread
-        }
+            ? RESTART_WORDS.unavailable
+            : RESTART_WORDS.unread,
+        )}
         focus={step.count > 0}
       >
         <Button
@@ -669,7 +730,7 @@ function OwnRestart({
   if (terms.data.state !== "ready") {
     return (
       <Notice
-        text={RESTART_WORDS.notReady[terms.data.state]}
+        text={charged(RESTART_WORDS.notReady[terms.data.state])}
         focus={step.count > 0}
       >
         <MonthlyGiftsLink />

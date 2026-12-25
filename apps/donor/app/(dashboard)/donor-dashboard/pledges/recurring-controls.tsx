@@ -929,7 +929,10 @@ function MonthlyGift({
             </p>
           )}
           {detail && !wallet ? (
-            <RestartHistory gift={detail} showGift={showGift} />
+            <RestartHistory
+              gift={detail}
+              showGift={source === "suspended" ? null : showGift}
+            />
           ) : null}
           {restartable ? <RestartOffer gift={restartable} /> : null}
           {parkedStop ? (

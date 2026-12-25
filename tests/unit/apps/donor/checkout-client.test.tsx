@@ -7744,7 +7744,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     ).toBeTruthy();
     expect(asked()[0]?.body).toEqual({ groupId: OLD });
     expect(
-      screen.getByText(/The gift that stopped on Apr 20, 2027 stays stopped/),
+      screen.getByText(/The one that stopped on Apr 20, 2027 stays stopped/),
     ).toBeTruthy();
     expect(
       screen.getByText(/card, gift day, pause and skipped gifts/),
@@ -7815,7 +7815,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
 
   it.each([
     ["running", /still running/],
-    ["stopping", /hasn't confirmed/],
+    ["stopping", /A stop for this gift hasn't been confirmed yet/],
     ["unresolved", /hasn't confirmed that this gift is fully closed/],
   ])("offers no form while the old gift is %s", async (state, words) => {
     answers({ state, groupId: OLD });
@@ -8130,6 +8130,237 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       await screen.findByText("Your gift was received.");
       expect(submissions()).toHaveLength(2);
       expect(submissions()[1]?.body.key).not.toBe(submissions()[0]?.body.key);
+    },
+  );
+
+  const second = {
+    status: 200,
+    body: {
+      intakeId: "i-2",
+      clientSecret: "pi_2_secret_def",
+      connectedAccountId: "acct_1",
+      amountCents: 4000,
+      anchorDate: "2027-04-30",
+    },
+  };
+
+  const comeBack = () =>
+    fireEvent(
+      window,
+      Object.assign(new Event("pageshow"), { persisted: true }),
+    );
+
+  it("begins a further gift after the browser's Back, and doesn't show the first one's thanks for it", async () => {
+    onTestFinished(await setupCheckoutSessionSignal());
+    answers(terms, { ...terms, restartedAs: [running] });
+    donateAnswers = [...donateAnswers, second];
+    open();
+    await give();
+    await screen.findByText("Your gift was received.");
+
+    comeBack();
+    await screen.findByText(/You already started this gift again/);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start another monthly gift" }),
+    );
+    await expect(
+      screen.findByRole("textbox", { name: "Amount (USD)" }),
+    ).resolves.toHaveProperty("value", "40.00");
+    expect(screen.queryByText("Your gift was received.")).toBeNull();
+    expect(submissions()).toHaveLength(1);
+
+    await give();
+    await screen.findByText("Your gift was received.");
+    expect(submissions()).toHaveLength(2);
+    expect(submissions()[1]?.body.key).not.toBe(submissions()[0]?.body.key);
+  });
+
+  it("stays with a payment that may still be open after the browser's Back", async () => {
+    onTestFinished(await setupCheckoutSessionSignal());
+    answers(terms, { ...terms, restartedAs: [begun] });
+    stripe.outcomes = ["processing"];
+    open();
+    await give();
+    await screen.findByText(CHECKOUT_WORDS.pending);
+
+    comeBack();
+    await waitFor(() => expect(asked()).toHaveLength(2));
+    await expect(
+      screen.findByText(CHECKOUT_WORDS.pending),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText(/A new gift was started/)).toBeNull();
+  });
+
+  it("leads back to the monthly gifts when monthly giving isn't available", async () => {
+    answers(terms);
+    configAnswer.headers = {};
+    open();
+
+    await expect(
+      screen.findByText(
+        "Monthly giving isn't available online right now. Nothing was charged.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(
+      hrefOf(screen.getByRole("link", { name: "See your monthly gifts" })),
+    ).toBe("/donor-dashboard/pledges");
+  });
+
+  it("offers no guest gift when the account was refused before the form", async () => {
+    answers(terms);
+    configAnswer = {
+      status: 403,
+      body: { error: "no_donor_account", guestGivingHost: "give.example.org" },
+    };
+    open();
+
+    await expect(
+      screen.findByText(CHECKOUT_WORDS.noDonorAccount),
+    ).resolves.toBeTruthy();
+    expect(
+      screen
+        .getAllByRole("link")
+        .map((link) => [link.textContent, hrefOf(link)]),
+    ).toEqual([["See your monthly gifts", "/donor-dashboard/pledges"]]);
+  });
+
+  it.each([
+    [
+      "no_donor_account",
+      "Your account isn't a donor account with this ministry, so you can't give to it signed in. Nothing was charged.",
+    ],
+    [
+      "monthly_account_required",
+      "You need a linked donor account with this ministry to give monthly. Nothing was charged.",
+    ],
+    [
+      "actor_not_admitted",
+      "We couldn't use your sign-in for this gift. Your card wasn't charged.",
+    ],
+  ])(
+    "names no control that a restart doesn't have when Give is refused with %s",
+    async (reason, words) => {
+      answers(terms);
+      donateAnswers = [
+        {
+          status: 403,
+          body: { error: reason, guestGivingHost: "give.example.org" },
+        },
+      ];
+      open();
+      await give();
+
+      await expect(screen.findByText(words)).resolves.toBeTruthy();
+      expect(
+        screen
+          .getAllByRole("link")
+          .map((link) => [link.textContent, hrefOf(link)]),
+      ).toEqual([["See your monthly gifts", "/donor-dashboard/pledges"]]);
+      expect(document.body.textContent).not.toMatch(/guest|Turn off/);
+    },
+  );
+
+  it("leads back to the list of destinations, from the question and from the form", async () => {
+    answers({
+      ...terms,
+      restartedAs: [running],
+      destinations: [wells, ruth],
+    });
+    open();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Start Clean water again" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose another destination" }),
+    );
+    expect(document.activeElement?.textContent).toMatch(
+      /^Your earlier gift had 2 destinations/,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start Ruth Example again" }),
+    );
+    await screen.findByRole("button", { name: "Give $35.00 monthly" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose another destination" }),
+    );
+    expect(document.activeElement?.textContent).toMatch(
+      /^Your earlier gift had 2 destinations/,
+    );
+  });
+
+  it("offers no other destination while a payment is unfinished", async () => {
+    answers({ ...terms, destinations: [wells, ruth] });
+    donateAnswers = [LOST_ANSWER];
+    open();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Start Clean water again" }),
+    );
+    await give();
+    await screen.findByText(CHECKOUT_WORDS.unconfirmed);
+    expect(
+      screen.queryByRole("button", { name: "Choose another destination" }),
+    ).toBeNull();
+  });
+
+  it("tells two running gifts apart for a screen reader", async () => {
+    answers({
+      ...terms,
+      restartedAs: [
+        running,
+        { ...running, groupId: WORKER, startedOn: "2027-04-25" },
+      ],
+    });
+    open();
+
+    const links = await screen.findAllByRole("link", {
+      name: "See the running gift",
+    });
+
+    expect(
+      links.map(
+        (link) =>
+          document.querySelector(`#${link.getAttribute("aria-describedby")}`)
+            ?.textContent,
+      ),
+    ).toEqual([
+      expect.stringContaining("Apr 22, 2027"),
+      expect.stringContaining("Apr 25, 2027"),
+    ]);
+  });
+
+  it.each([
+    [{ status: 503, body: {} }, "We couldn't load your earlier gift."],
+    [
+      { status: 503, body: { error: "giving_unavailable" } },
+      "Giving here is unavailable right now.",
+    ],
+    [
+      { status: 200, body: { state: "stopping", groupId: OLD } },
+      "A stop for this gift hasn't been confirmed yet. You can start it again after that.",
+    ],
+  ])(
+    "says that nothing was charged only while this browser sent no gift (%#)",
+    async (answer, words) => {
+      onTestFinished(await setupCheckoutSessionSignal());
+      restartAnswers = [answer, { status: 200, body: terms }, answer];
+      const first = open();
+      await expect(
+        screen.findByText(`${words} Nothing was charged.`),
+      ).resolves.toBeTruthy();
+      first.unmount();
+      newPage();
+      getQueryClient().clear();
+
+      const paying = open();
+      await give();
+      await screen.findByText("Your gift was received.");
+      paying.unmount();
+      newPage();
+      getQueryClient().clear();
+
+      open();
+      await expect(screen.findByText(words)).resolves.toBeTruthy();
     },
   );
 

@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { compileTailwindCss } from "./helpers/compile-tailwind-css";
 
@@ -50,6 +51,23 @@ test.afterAll(async () => {
     await rm(bundleState.directory, { recursive: true, force: true });
   }
 });
+
+const cutOffControls = async (page: Page) =>
+  await page.locator("button:visible, a:visible").evaluateAll((controls) =>
+    controls
+      .filter((control) => {
+        const box = control.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(control);
+        const words = range.getBoundingClientRect();
+
+        return (
+          box.width > 1 &&
+          (words.left < box.left - 0.5 || words.right > box.right + 0.5)
+        );
+      })
+      .map((control) => control.textContent),
+  );
 
 for (const theme of ["light", "dark"]) {
   for (const width of [320, 1280]) {
@@ -230,6 +248,10 @@ for (const { width, theme } of [
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
+      expect(
+        await cutOffControls(page),
+        "text that is wider than its button or link",
+      ).toEqual([]);
 
       const { violations } = await new AxeBuilder({ page })
         .include("#root")
@@ -414,6 +436,10 @@ for (const { width, theme, text } of [
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
+      expect(
+        await cutOffControls(page),
+        "text that is wider than its button or link",
+      ).toEqual([]);
 
       const { violations } = await new AxeBuilder({ page })
         .include("#root")
@@ -549,7 +575,6 @@ for (const { width, theme, text } of [
 
 const NEXT_ID = "7f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a11";
 const FUND_ID = "9f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a13";
-const WORKER_ID = "9f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a14";
 const LONG_NAME = monthlyGift.lines[0]?.label ?? "";
 
 const stoppedGift = {
@@ -620,6 +645,7 @@ for (const { width, theme, text } of [
   }, testInfo) => {
     const errors: string[] = [];
     const asked: unknown[] = [];
+    let notKnownYet = false;
     const sent: unknown[] = [];
 
     page.on("pageerror", (error) => errors.push(error.message));
@@ -658,7 +684,6 @@ for (const { width, theme, text } of [
                           {
                             ...startedAgain,
                             group_id: NEXT_ID,
-                            targets: [FUND_ID],
                           },
                         ],
                       },
@@ -687,23 +712,18 @@ for (const { width, theme, text } of [
                       {
                         groupId: NEXT_ID,
                         startedOn: startedAgain.started_on,
-                        state: startedAgain.state,
+                        state: notKnownYet ? "unconfirmed" : startedAgain.state,
                         targets: [FUND_ID],
                       },
                     ],
               destinations: [
                 {
                   fundId: FUND_ID,
-                  amountCents: 4000,
+                  amountCents: notKnownYet ? null : 4000,
                   open: true,
                   label: LONG_NAME,
                 },
-                {
-                  missionaryId: WORKER_ID,
-                  amountCents: 3500,
-                  open: false,
-                  label: null,
-                },
+                { amountCents: 3500, open: false },
               ],
             },
           });
@@ -759,6 +779,10 @@ for (const { width, theme, text } of [
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
+      expect(
+        await cutOffControls(page),
+        "text that is wider than its button or link",
+      ).toEqual([]);
 
       const { violations } = await new AxeBuilder({ page })
         .include("#root")
@@ -810,7 +834,7 @@ for (const { width, theme, text } of [
     await expect(
       page.locator("[tabindex='-1']").filter({
         hasText:
-          "This is a new monthly gift. The one you stopped on Jan 10, 2027",
+          "This is a new monthly gift. The one that stopped on Jan 10, 2027",
       }),
     ).toBeFocused();
     await expect(
@@ -854,6 +878,37 @@ for (const { width, theme, text } of [
     await expect(give).toHaveCount(0);
     await checkLayout("asks once more");
 
+    const other = page.getByRole("button", {
+      name: "Choose another destination",
+    });
+
+    await other.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.locator("[tabindex='-1']").filter({
+        hasText: "Your earlier gift had 2 destinations.",
+      }),
+    ).toBeFocused();
+
+    notKnownYet = true;
+    await visit(`/checkout?restart=${GIFT_ID}`);
+    await start.focus();
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText(
+        "A new gift was started from this one on Jan 20, 2027, and its first payment isn't confirmed yet.",
+      ),
+    ).toBeVisible();
+    await checkLayout("first payment not known");
+    await page
+      .getByRole("button", { name: "Start another monthly gift" })
+      .press("Enter");
+    await expect(
+      page.getByRole("textbox", { name: "Amount (USD)" }),
+    ).toHaveValue("");
+    await expect(other).toBeVisible();
+    await checkLayout("amount not known");
+
     await visit("/donor-dashboard/pledges");
 
     const after = page.getByRole("link", {
@@ -873,7 +928,11 @@ for (const { width, theme, text } of [
     await expect(
       page.getByRole("heading", { name: "$75.00 a month" }),
     ).toBeFocused();
-    expect(asked).toEqual([{ groupId: GIFT_ID }, { groupId: GIFT_ID }]);
+    expect(asked).toEqual([
+      { groupId: GIFT_ID },
+      { groupId: GIFT_ID },
+      { groupId: GIFT_ID },
+    ]);
     expect(errors).toEqual([]);
   });
 }
