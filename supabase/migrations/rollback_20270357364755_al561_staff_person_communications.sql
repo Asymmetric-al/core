@@ -1,4 +1,4 @@
--- Rollback for 20270357364630_al561_staff_person_communications.sql
+-- Rollback for 20270357364755_al561_staff_person_communications.sql
 -- Roll back the Mission Control application first: its person record calls the
 -- reader. The reader writes nothing, so no message is lost.
 
