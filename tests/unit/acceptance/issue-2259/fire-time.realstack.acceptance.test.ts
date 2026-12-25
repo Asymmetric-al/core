@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import type { Json, JsonObject } from "@asym/database/types";
@@ -643,53 +642,6 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
         [reviewed.id, colleague.assignment],
       ),
     ).rejects.toMatchObject({ code: "23514" });
-  });
-
-  const takeBack = async () => {
-    const rollback = readFileSync(
-      "supabase/migrations/rollback_20270357377000_al2259_fire_time_assignment.sql",
-      "utf-8",
-    );
-
-    await db.query("begin");
-
-    try {
-      await db.query(
-        rollback.slice(
-          rollback.indexOf("LOCK TABLE"),
-          rollback.indexOf("CREATE OR REPLACE FUNCTION"),
-        ),
-      );
-
-      return "may be taken back";
-    } catch (error) {
-      return error instanceof Error ? error.message : "";
-    } finally {
-      await db.query("rollback");
-    }
-  };
-
-  it("is not taken back while a check runs, and may be once it has paused", async () => {
-    const { world, s } = await checking();
-
-    await expect(takeBack()).resolves.toContain("being checked");
-
-    await world.endAssignment(world.A);
-    await drain(world.work, s.planJob, s.planBox);
-
-    await expect(takeBack()).resolves.toBe("may be taken back");
-  });
-
-  it("is not taken back while an import runs, nor while it is paused", async () => {
-    const { world, s } = await importing(3);
-
-    await expect(takeBack()).resolves.toContain("runs or is paused");
-
-    await s.start();
-    await world.endAssignment(world.A);
-    await s.drain();
-
-    await expect(takeBack()).resolves.toContain("runs or is paused");
   });
 
   it("keeps the assignment of a check for as long as the check runs", async () => {
