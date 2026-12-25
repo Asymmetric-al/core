@@ -45,6 +45,40 @@ describe("#2562 the Imports list", () => {
     });
   });
 
+  it("shows nothing of an answer about another ministry", async () => {
+    const { world } = listMemoryWorld();
+
+    const backend: typeof world.backend = async (caller, name, args) =>
+      name === "read_data_imports"
+        ? {
+            data: {
+              outcome: "found",
+              tenant_id: world.B,
+              time_zone: "Asia/Bangkok",
+              any: false,
+              total: 0,
+              page: 1,
+              kinds: [],
+              statuses: [],
+              people: [],
+              imports: [],
+            },
+          }
+        : await world.backend(caller, name, args);
+
+    const s = stage({ ...world, backend });
+
+    await expect(
+      createImportsList(s.ports).read(
+        s.caller(),
+        wantedIn(new URLSearchParams()),
+      ),
+    ).resolves.toMatchObject({
+      outcome: "refused",
+      code: "unexpected_failure",
+    });
+  });
+
   it.each([
     ["Asia/Bangkok", "4 Nov 2026, 10:42 Indochina Time"],
     ["America/New_York", "3 Nov 2026, 22:42 Eastern Standard Time"],

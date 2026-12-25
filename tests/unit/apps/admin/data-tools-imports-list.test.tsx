@@ -260,9 +260,9 @@ describe("the Imports list page", () => {
 
     const filters = screen.getByRole("group", { name: "Filter imports" });
 
-    expect(within(filters).getAllByRole("button")[0]?.textContent).toBe(
-      "Needs attention",
-    );
+    expect(
+      filters.querySelector("button, input, [role=combobox]")?.textContent,
+    ).toBe("Needs attention");
 
     for (const name of ["Kind", "Status", "Started by"]) {
       expect(within(filters).getByRole("combobox", { name })).toBeTruthy();
@@ -414,6 +414,25 @@ describe("the Imports list page", () => {
     expect(screen.queryByText("Ana Reyes")).toBeNull();
   });
 
+  it("takes the rows away when the same list is refused on coming back", async () => {
+    await open();
+    expect(screen.getByText(ROW.name)).toBeTruthy();
+
+    const { reason, nextStep, status } = OUTCOMES.access_refused;
+    reply = () =>
+      Response.json(
+        { error: reason, code: "access_refused", nextStep },
+        { status },
+      );
+
+    fireEvent(document, new Event("visibilitychange", { bubbles: true }));
+    await pass();
+
+    expect(asked).toHaveLength(2);
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(screen.queryByText(ROW.name)).toBeNull();
+  });
+
   it("offers to try again after a failure", async () => {
     reply = () => new Response("", { status: 500 });
     await open();
@@ -457,6 +476,30 @@ describe("the Imports list page", () => {
     expect(addresses.at(-1)).toBe("?page=2");
     expect(screen.getByText("Page 2 of 3")).toBeTruthy();
     expect(document.activeElement?.textContent).toBe("45 imports");
+  });
+
+  it("goes back to page 1 when more rows are asked for", async () => {
+    reply = ({ searchParams }) =>
+      Response.json({
+        ...LIST,
+        total: 45,
+        page: Number(searchParams.get("page") ?? 1),
+        pageSize: Number(searchParams.get("size") ?? 20),
+      });
+    await open("?page=2");
+
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "Rows per page" }),
+    );
+    await pass(500);
+    const option = screen.getByRole("option", { name: "50" });
+    fireEvent.mouseMove(option);
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+    await pass();
+
+    expect(addresses.at(-1)).toBe("?size=50");
+    expect(screen.getByText("Page 1 of 1")).toBeTruthy();
   });
 });
 
