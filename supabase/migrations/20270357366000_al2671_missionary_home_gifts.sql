@@ -17,6 +17,11 @@
 -- owns the rules for refunds, voids and corrections. The naming rule is
 -- private.donor_named_to_worker, as in public.missionary_own_partners.
 --
+-- The intake row, which says whether a gift is monthly, is joined by
+-- organization and id only, and its format is looked at afterwards. With the
+-- format in the join, tables without statistics led to a plan that read every
+-- intake row of the organization again for each gift.
+--
 -- The organization and the worker come only from
 -- private.require_caller_missionary_worker(). More than 250 partner ids are
 -- refused (22023), so an answer is never cut short in silence.
@@ -167,12 +172,11 @@ AS $function$
          n.gift_date,
          n.currency,
          n.cents,
-         intake.is_recurring IS TRUE
+         (intake.is_recurring AND intake.intake_format = 'line_based') IS TRUE
     FROM newest AS n
     LEFT JOIN public.donations AS intake
       ON intake.tenant_id = p_tenant_id
      AND intake.id = n.donation_id
-     AND intake.intake_format = 'line_based'
    ORDER BY n.gift_date DESC, n.posted_gift_id DESC;
 $function$;
 
