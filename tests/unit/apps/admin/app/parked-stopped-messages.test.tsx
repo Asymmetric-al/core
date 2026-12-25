@@ -1,0 +1,375 @@
+// @vitest-environment jsdom
+import { DocumentScopeProvider } from "@asym/database/document-scope";
+import type { JsonObject } from "@asym/database/types";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
+
+import { ParkedWorkQueue } from "../../../../../apps/admin/app/(app)/contributions/parked-work-queue";
+
+const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+
+const scope = {
+  tenantId: "tenant",
+  userId: "staff",
+  assignmentId: "assignment",
+  addressPrefix: "/tenant",
+};
+
+beforeEach(() => {
+  window.history.replaceState(null, "", "/tenant/contributions");
+  vi.stubGlobal("fetch", request);
+});
+
+afterEach(() => {
+  cleanup();
+  getQueryClient().clear();
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
+});
+
+const seen = "a".repeat(64);
+const gift = "00000000-0000-4000-8000-000000000900";
+
+const stopped = {
+  what: "refund",
+  told: "succeeded",
+  toldAt: "2026-12-04T12:00:00Z",
+  testMode: false,
+  cause: "other_currency",
+  canRetry: true,
+  canIdentify: false,
+  amount: 4000,
+  currency: "usd",
+  seen,
+};
+
+const row = (message: JsonObject) => ({
+  id: "00000000-0000-4000-8000-000000000301",
+  kind: "event",
+  state: "deferred",
+  eventType: "refund",
+  generation: 2,
+  createdAt: "2026-12-07T00:00:00Z",
+  message: { ...stopped, ...message },
+});
+
+function show() {
+  return render(
+    <QueryProvider>
+      <DocumentScopeProvider scope={scope}>
+        <ParkedWorkQueue />
+      </DocumentScopeProvider>
+    </QueryProvider>,
+  );
+}
+
+function answer(items: JsonObject[], post: () => Response, later = items) {
+  const sent: unknown[] = [];
+  request.mockImplementation(async (_, init) => {
+    if (init?.method === "POST") {
+      sent.push(JSON.parse(z.string().parse(init.body)));
+
+      return post();
+    }
+
+    return Response.json({
+      items: sent.length > 0 ? later : items,
+      next: null,
+    });
+  });
+
+  return sent;
+}
+
+async function decide(ui: ReturnType<typeof show>, name: string) {
+  fireEvent.click(await ui.findByRole("button", { name }));
+  const reason = ui.getByLabelText("Decision reason");
+
+  expect(document.activeElement).toBe(reason);
+  fireEvent.change(reason, { target: { value: "Checked with the provider" } });
+  fireEvent.click(ui.getByRole("checkbox"));
+  fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
+}
+
+test("says in words what was told, what stopped it, what Core holds and what to do", async () => {
+  request.mockResolvedValue(
+    Response.json({
+      items: [
+        row({
+          what: "dispute",
+          told: "open",
+          cause: "above_balance",
+          giftLowered: true,
+          amount: 8000,
+          giftAmount: 10_000,
+          giftCurrency: "usd",
+          contributionId: gift,
+          testMode: true,
+        }),
+      ],
+      next: null,
+    }),
+  );
+  const ui = show();
+  const item = await ui.findByRole("listitem");
+  const text = item.textContent ?? "";
+
+  expect(text).toContain("Dispute of $80.00");
+  expect(text).toContain("December 4, 2026");
+  expect(text).toContain("Test payment");
+  expect(text).toContain("The dispute is open.");
+  expect(text).toContain("The amount is more than what is left of the gift.");
+  expect(text).toContain("Core holds nothing of it.");
+  expect(text).toContain("$100.00 was paid for the gift.");
+  expect(text).toContain(
+    "The gift was corrected to less than was paid. Correct it to what was really paid first, then try again.",
+  );
+  expect(
+    within(item).getByRole("link", { name: "Open the gift" }),
+  ).toHaveProperty("pathname", `/tenant/contributions/${gift}`);
+  expect(
+    within(item).getByRole("button", { name: "Try message again" }),
+  ).toBeTruthy();
+  expect(
+    within(item).queryByRole("button", { name: "Settle without a change" }),
+  ).toBeNull();
+});
+
+test("never sends a person to raise a gift above what was paid", async () => {
+  request.mockResolvedValue(
+    Response.json({
+      items: [
+        row({
+          what: "dispute",
+          told: "lost",
+          cause: "above_gift",
+          contributionId: gift,
+        }),
+      ],
+      next: null,
+    }),
+  );
+  const ui = show();
+  const text = (await ui.findByRole("listitem")).textContent ?? "";
+
+  expect(text).toContain("The amount is more than was paid for the gift.");
+  expect(text).toContain(
+    "Core can't record this yet. Support has to look at it.",
+  );
+  expect(text).not.toContain("Correct it");
+});
+
+test("gives a cause it doesn't know its own sentence", async () => {
+  request.mockResolvedValue(
+    Response.json({ items: [row({ cause: "something_new" })], next: null }),
+  );
+  const ui = show();
+  const text = (await ui.findByRole("listitem")).textContent ?? "";
+
+  expect(text).toContain("Core can't say what stopped this message.");
+  expect(text).toContain("Support has to look at it.");
+  expect(text).not.toContain("something_new");
+});
+
+test("tries a message again, says that it runs in the background, and moves the focus there", async () => {
+  const sent = answer(
+    [row({})],
+    () => Response.json({ outcome: "retried", replayed: false }),
+    [],
+  );
+
+  const ui = show();
+  await decide(ui, "Try message again");
+
+  const notice = await ui.findByText(
+    "Giving tries this message again in the background. If it stops again, it comes back here with its reason.",
+  );
+
+  expect(document.activeElement).toBe(notice);
+  expect(sent).toEqual([
+    {
+      kind: "event",
+      id: "00000000-0000-4000-8000-000000000301",
+      generation: 2,
+      action: "retry",
+      reason: "Checked with the provider",
+      confirmed: true,
+      message: { seen },
+    },
+  ]);
+});
+
+test("settles a payment taken outside Core only after a person says so", async () => {
+  const sent = answer(
+    [row({ cause: "no_gift", settle: "outside_core", canRetry: false })],
+    () => Response.json({ outcome: "abandoned", replayed: false }),
+    [],
+  );
+
+  const ui = show();
+
+  fireEvent.click(
+    await ui.findByRole("button", { name: "Settle without a change" }),
+  );
+  expect(
+    ui.getByRole("checkbox", {
+      name: "I checked that this payment was taken outside Core",
+    }),
+  ).toBeTruthy();
+  expect(ui.queryByRole("button", { name: "Try message again" })).toBeNull();
+  fireEvent.click(ui.getByRole("button", { name: "Cancel" }));
+  const settle = ui.getByRole("button", { name: "Settle without a change" });
+
+  expect(document.activeElement).toBe(settle);
+  await decide(ui, "Settle without a change");
+  await ui.findByText("Message settled. No gift was changed.");
+  expect(sent).toMatchObject([
+    { action: "abandon", message: { seen, as: "outside_core" } },
+  ]);
+});
+
+test("lets a person say that a refund is the one the gift shows", async () => {
+  const sent = answer(
+    [
+      row({
+        cause: "refund_unidentified",
+        canIdentify: true,
+        contributionId: gift,
+        core: { state: "unidentified", amount: 4000, currency: "usd" },
+      }),
+    ],
+    () => Response.json({ outcome: "retried", replayed: false }),
+    [],
+  );
+
+  const ui = show();
+  const text = (await ui.findByRole("listitem")).textContent ?? "";
+
+  expect(text).toContain(
+    "The gift shows $40.00 paid back without the provider's reference.",
+  );
+  await decide(ui, "This is that refund");
+  await ui.findByText(/Giving tries this message again in the background/);
+  expect(sent).toMatchObject([
+    { action: "retry", message: { seen, identify: true } },
+  ]);
+});
+
+test("shows both sides when Core holds another amount, and offers no settling", async () => {
+  request.mockResolvedValue(
+    Response.json({
+      items: [
+        row({
+          what: "dispute",
+          told: "open",
+          cause: "dispute_differs",
+          amount: 2600,
+          core: {
+            state: "open",
+            amount: 2500,
+            currency: "usd",
+            sameGift: true,
+          },
+        }),
+      ],
+      next: null,
+    }),
+  );
+  const ui = show();
+  const item = await ui.findByRole("listitem");
+
+  expect(item.textContent).toContain("Dispute of $26.00");
+  expect(item.textContent).toContain(
+    "Core holds this dispute as open: $25.00.",
+  );
+  expect(item.textContent).toContain("Support has to look at it.");
+  expect(
+    within(item).queryByRole("button", { name: "Settle without a change" }),
+  ).toBeNull();
+});
+
+test("doesn't offer a settled message again when the list can't reload", async () => {
+  let posted = false;
+  request.mockImplementation(async (_, init) => {
+    if (init?.method === "POST") {
+      posted = true;
+
+      return Response.json({ outcome: "abandoned", replayed: false });
+    }
+
+    return posted
+      ? Response.json({ error: "down" }, { status: 503 })
+      : Response.json({
+          items: [
+            row({ cause: "already_recorded", settle: "already_recorded" }),
+          ],
+          next: null,
+        });
+  });
+  const ui = show();
+  await decide(ui, "Settle without a change");
+  await ui.findByText("Message settled. No gift was changed.");
+  await ui.findByText(/Could not load parked payments/);
+  expect(
+    ui.queryByRole("button", { name: "Settle without a change" }),
+  ).toBeNull();
+  expect(ui.queryByRole("button", { name: "Try message again" })).toBeNull();
+});
+
+test.each([
+  [
+    "PARKED_GENERATION_CHANGED",
+    "This payment changed. Review its latest details before deciding.",
+  ],
+  [
+    "PARKED_ALREADY_DECIDED",
+    "Someone already decided on this message. The list shows its latest state.",
+  ],
+])(
+  "after %s loads the list again and offers what is now true",
+  async (code, notice) => {
+    answer(
+      [row({ settle: "no_money_moved", told: "failed" })],
+      () => Response.json({ code, error: "No" }, { status: 409 }),
+      [row({ seen: "b".repeat(64) })],
+    );
+    const ui = show();
+    await decide(ui, "Settle without a change");
+    await ui.findByText(notice);
+    await waitFor(() =>
+      expect(
+        ui.queryByRole("button", { name: "Settle without a change" }),
+      ).toBeNull(),
+    );
+    expect(
+      ui.getByRole("button", { name: "Try message again" }),
+    ).toHaveProperty("disabled", false);
+  },
+);
+
+test("keeps the reason a person wrote when the decision is refused", async () => {
+  answer([row({ settle: "no_money_moved", told: "failed" })], () =>
+    Response.json(
+      { error: "This message may name money that Core doesn't hold." },
+      { status: 409 },
+    ),
+  );
+  const ui = show();
+  await decide(ui, "Settle without a change");
+  expect((await ui.findByRole("alert")).textContent).toContain(
+    "This message may name money that Core doesn't hold.",
+  );
+  expect(ui.getByLabelText("Decision reason")).toHaveProperty(
+    "value",
+    "Checked with the provider",
+  );
+});
