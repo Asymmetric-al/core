@@ -13,6 +13,7 @@ import {
 } from "vitest";
 
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
+import { enterAs } from "../issue-2681/wp8a-rest1-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -317,6 +318,31 @@ describe.skipIf(!ADMIN_URL)(
 
       await expect(working).resolves.toMatchObject(REFUSED);
     });
+
+    it.each(["REPEATABLE READ", "SERIALIZABLE"])(
+      "refuses to answer at %s, where a withdrawn grant would still be seen",
+      async (level) => {
+        const { claim, tenant } = world();
+        await work.query(`SET TRANSACTION ISOLATION LEVEL ${level}`);
+        await enterAs(work, "tenant_guard", tenant);
+
+        await change.query(
+          "SELECT id FROM authz.service_accounts WHERE id = $1 FOR UPDATE",
+          [claim.agent],
+        );
+        await change.query(
+          "DELETE FROM authz.service_account_capability_grants WHERE service_account_id = $1",
+          [claim.agent],
+        );
+        await change.query("COMMIT");
+
+        await expect(lockAgent(work, claim)).resolves.toMatchObject({
+          ok: false,
+          code: "25001",
+          message: "read_committed_required",
+        });
+      },
+    );
 
     it("answers with the owner's flag as it is after the wait, not as it was before", async () => {
       const { admin: granter, tenant } = world();

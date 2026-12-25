@@ -36,6 +36,7 @@ import {
   liveAgentBackward,
   liveAgentForward,
   lockAgent,
+  lockAgentOrThrow,
   memberOf,
   one,
   organization,
@@ -300,18 +301,25 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it.each(CONDITIONS)("refuses, with the one text, when %s", (_, change) =>
-      inTx(db, async () => {
-        const world = await agentAtWork(db, RIGHT);
-        await expect(actAsAgent(db, world.claim)).resolves.toMatchObject({
-          ok: true,
-        });
-        await role(db, null);
-        const claim = { ...world.claim, ...(await change(db, world)) };
-        await expect(
-          actAsAgent(db, { ...claim, tenant: world.tenant }),
-        ).resolves.toMatchObject(REFUSED);
-      }),
+    it.each(CONDITIONS)(
+      "refuses, with the one text and no reason, when %s",
+      (_, change) =>
+        inTx(db, async () => {
+          const world = await agentAtWork(db, RIGHT);
+          await expect(actAsAgent(db, world.claim)).resolves.toMatchObject({
+            ok: true,
+          });
+          await role(db, null);
+          const claim = { ...world.claim, ...(await change(db, world)) };
+          await enterAs(db, "tenant_guard", world.tenant);
+          await expect(lockAgentOrThrow(db, claim)).rejects.toMatchObject({
+            code: REFUSED.code,
+            message: REFUSED.message,
+            detail: undefined,
+            hint: undefined,
+            constraint: undefined,
+          });
+        }),
     );
 
     it.each<[string, Partial<AgentClaim>]>([
@@ -372,6 +380,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query("SELECT set_config('app.current_tenant_id', '', true)");
+        await expect(lockAgent(db, here.claim)).resolves.toMatchObject(REFUSED);
+
+        await role(db, null);
+        await expect(lockAgent(db, here.claim)).resolves.toMatchObject(REFUSED);
+
+        await enterAs(db, "tenant_guard", there.tenant);
+        await role(db, null);
         await expect(lockAgent(db, here.claim)).resolves.toMatchObject(REFUSED);
       }));
 

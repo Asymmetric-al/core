@@ -170,15 +170,21 @@ export type AgentClaim = {
   capability: string | null;
 };
 
-export const lockAgent = (
-  db: pg.Client,
-  { tenant, agent, owner, epoch, capability }: AgentClaim,
-) =>
-  attempt(
-    db,
-    "SELECT * FROM tenant_guard.lock_live_agent($1, $2, $3, $4, $5)",
-    [tenant, agent, owner, epoch, capability],
-  );
+const ASK = "SELECT * FROM tenant_guard.lock_live_agent($1, $2, $3, $4, $5)";
+
+const valuesOf = ({ tenant, agent, owner, epoch, capability }: AgentClaim) => [
+  tenant,
+  agent,
+  owner,
+  epoch,
+  capability,
+];
+
+export const lockAgent = (db: pg.Client, claim: AgentClaim) =>
+  attempt(db, ASK, valuesOf(claim));
+
+export const lockAgentOrThrow = (db: pg.Client, claim: AgentClaim) =>
+  db.query(ASK, valuesOf(claim));
 
 export async function actAsAgent(
   db: pg.Client,

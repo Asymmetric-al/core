@@ -80,7 +80,7 @@ RLS is necessary but not sufficient as the only control. Production should layer
 
 ## Principal and active assignment (wired by AL-2675)
 
-The resolver lives in `packages/auth/principal` (`@asym/auth/principal`), and `packages/api/src/principal` (`@asym/api/principal`, #2258) re-exports it beside the principal union. Since AL-2675 (WP2a of the CRM, CMS and database plan) it is the only way a request learns its tenant and role: `getAuthContext`, the three proxies' role check (`packages/auth/resolve-user-role.ts`) and Web Studio's Payload strategy all resolve through it. No code reads `profiles.role` or `profiles.tenant_id` to authorize. Since WP2b the page address or, in Web Studio, a signed cookie proposes the assignment (below). The fire-time re-check (#2259) is still to come.
+The resolver lives in `packages/auth/principal` (`@asym/auth/principal`), and `packages/api/src/principal` (`@asym/api/principal`, #2258) re-exports it beside the principal union. Since AL-2675 (WP2a of the CRM, CMS and database plan) it is the only way a request learns its tenant and role: `getAuthContext`, the three proxies' role check (`packages/auth/resolve-user-role.ts`) and Web Studio's Payload strategy all resolve through it. No code reads `profiles.role` or `profiles.tenant_id` to authorize. Since WP2b the page address or, in Web Studio, a signed cookie proposes the assignment (below). Work that runs later proves the assignment again when it runs ([below](#work-that-runs-after-the-request)).
 
 ### Four principal classes
 
@@ -166,9 +166,9 @@ The one check is `tenant_guard.lock_live_assignment`. The assignment must be of 
 
 A People import whose assignment is no longer live pauses with the reason `authority_lost`. The people already added stay and are recorded, also when the assignment ended while they were being added. A check can be started again by a person with the permission. The command that resumes a paused import is #2576.
 
-Every event is sent from `packages/api/src/workflows/dispatch.ts`. The same test fails when product source sends one anywhere else (`client.send(`, `inngest.send(` or `step.sendEvent(`), or takes the sending function out of its client. It reads text, so a call under another name can pass it.
+Every event is sent from `packages/api/src/workflows/dispatch.ts`. The same test fails when product source names `client.send`, `inngest.send` or `step.sendEvent(` anywhere else, or destructures the sending function from one of them. It reads text, so a client or step under another name can pass it.
 
-An agent's work needs a class of its own. No agent action is queued today, so the list has none. The first one adds the class with it, and the test then requires that every function named under it reaches `tenant_guard.lock_live_agent` ([below](#may-this-agent-act-now)). `proves_assignment` is not enough: a function that proves only the owner would pass, and forget the agent. The work stores the agent's context reference in the row that its event points to, as a member's work stores the assignment.
+An agent's work needs a class of its own. No agent action is queued today, so the list has none. The first one adds the class, and adds to this test the rule that every function named under it reaches `tenant_guard.lock_live_agent` ([below](#may-this-agent-act-now)). Until then the test does not check a new class. `proves_assignment` is not enough: a function that proves only the owner would pass, and forget the agent. The work stores the agent's context reference in the row that its event points to, as a member's work stores the assignment.
 
 Not covered here: work for a platform operator, whose support grants are not built (#2683), and a proof of a person's or an agent's authority inside Eve's schedules and streams.
 
@@ -215,15 +215,20 @@ The database ends a membership by setting `revoked_at` and `is_active` together,
 
 ### May this agent act now
 
-`tenant_guard.lock_live_agent(p_tenant_id, p_agent_id, p_owner_assignment_id, p_credential_epoch, p_capability)` is the one check for an agent's work, for a request that arrives now and for work that was queued earlier. A guard-owned command enters the organization, calls it in the transaction that reads or writes, and goes on with the context it returns. That is the owner's `tenant_guard.command_context`, so the same inner text serves a person and an agent. Only `tenant_guard` may execute it, and nothing calls it yet.
+`tenant_guard.lock_live_agent(p_tenant_id, p_agent_id, p_owner_assignment_id, p_credential_epoch, p_capability)` is the one check for an agent's work, for a request that arrives now and for work that was queued earlier. A guard-owned command enters the organization, calls it in the transaction that reads or writes, and goes on with the context it returns, the owner's `tenant_guard.command_context`. Only `tenant_guard` may execute it, and nothing calls it yet.
 
 - **The owner's half** is `tenant_guard.lock_live_assignment`: the organization is active, the membership is live and holds the right.
 - **The agent's half**: the account is in this organization, belongs to that membership, is active, has the epoch the caller names, and holds a grant of exactly this right that has not ended.
 - **It locks** the organization, then the owner's membership, then the agent, all `FOR SHARE` until the transaction ends. So whoever ends the authority either commits first, and the work is refused, or waits for the work. Take these locks in that order and never the other way round.
 - **A grant has no lock of its own.** Whoever adds, changes or removes a grant first locks the agent's row `FOR UPDATE`. Without that, a right can be withdrawn while work that uses it is under way.
-- **It refuses** with `42501` and one text, whatever the cause, so a caller does not learn whether an ID exists in another organization. A missing argument or a blank right is `22023`: `lock_live_assignment` reads a missing right as "any missionary".
+- **It refuses** with `42501` and one text, whatever the cause, so a caller does not learn whether an ID exists in another organization. Two refusals say nothing about the agent and have their own code. At any isolation level but `READ COMMITTED` it is `25001` (`read_committed_required`), because a grant withdrawn after the transaction's first statement would still be seen there. A missing argument or a blank right is `22023`: `lock_live_assignment` reads a missing right as "any missionary".
 
-It gives the same answer as the resolver, with one difference: a stored right that the deployed registry does not know empties the resolver's ceiling, while the database judges only the right it is asked about.
+Inner text written for a person does not serve an agent as it is, for two reasons:
+
+- **The context carries the owner's whole authority.** For the agent, only the named right is proved. Inner text that proves a second right from the context, or reads the administrator flag, proves it for the owner alone: `tenant_guard.require_file_right` and `tenant_guard.lock_live_assignment` do so. Ask `lock_live_agent` for the second right where it is really needed, or do not use that text for an agent.
+- **The context does not name the agent.** Inner text that writes the audit log from it records the owner as if they had acted, which [ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md), section 5, forbids. An agent's command must write `acted_by_agent`, `token_id` and `human_owner_id`, so that text needs the agent passed to it first.
+
+It gives the same answer as the resolver, except for a right that the deployed registry does not know. Stored for the agent or held by the owner, such a right empties the resolver's whole ceiling, while the database judges only the right it is asked about.
 
 It proves authority and not the credential. The caller must have proved the credential first. Work that has committed is not undone when its agent is stopped.
 

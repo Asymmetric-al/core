@@ -9,13 +9,16 @@
 --    tenant_guard.lock_live_assignment, and then the agent's: it is in this organization,
 --    belongs to that membership, is active, has the epoch the caller names, and holds an
 --    unexpired grant of exactly the right that is asked for. It answers with the owner's
---    command context, so a command runs the same inner text for a person and for an agent.
+--    command context. That carries the owner's whole authority, while only the named right
+--    is proved for the agent, and it does not name the agent.
 --
 -- The caller has entered the organization (tenant_guard.enter) and has proved the
 -- credential: the function proves authority only. A missing argument or a blank right is
--- 22023, because lock_live_assignment reads no right as "any missionary". Every other
--- refusal is the one text of lock_live_assignment, 42501, so a caller does not learn
--- whether an id exists in another organization.
+-- 22023, because lock_live_assignment reads no right as "any missionary". Any isolation
+-- level but READ COMMITTED is 25001, because a grant withdrawn after the transaction's
+-- first statement would still be seen. Every other refusal is the one text of
+-- lock_live_assignment, 42501, so a caller does not learn whether an id exists in another
+-- organization.
 --
 -- Lock order: the organization, the owner's membership, the agent. All three stay locked
 -- until the transaction ends. A grant has no lock of its own: whoever writes a grant first
@@ -72,6 +75,10 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_refusal CONSTANT TEXT := 'tenant_guard: the caller does not hold the authority this command requires';
 BEGIN
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
   IF p_tenant_id IS NULL
      OR p_agent_id IS NULL
      OR p_owner_assignment_id IS NULL
@@ -131,7 +138,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.lock_live_agent(UUID, UUID, UUID, BIGINT, TEXT) IS
-  'Proves that an agent may use one right at this moment, for the owner it is named with, and holds the organization, the membership and the agent FOR SHARE until the transaction ends (AL-2311). Refuses with 42501 and one text. Answers with the owner''s command context. The caller has proved the credential. EXECUTE for tenant_guard only.';
+  'Proves that an agent may use one right at this moment, for the owner it is named with, and holds the organization, the membership and the agent FOR SHARE until the transaction ends (AL-2311). Refuses with 42501 and one text, and any isolation level but READ COMMITTED with 25001. Answers with the owner''s command context, which carries the owner''s whole authority: only the named right is proved for the agent, so ask again for a second right. The context does not name the agent: text that writes the audit log from it records the owner as if they had acted, so an agent''s command must write acted_by_agent, token_id and human_owner_id. The caller has proved the credential. EXECUTE for tenant_guard only.';
 
 ALTER FUNCTION tenant_guard.lock_live_agent(UUID, UUID, UUID, BIGINT, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.lock_live_agent(UUID, UUID, UUID, BIGINT, TEXT)
