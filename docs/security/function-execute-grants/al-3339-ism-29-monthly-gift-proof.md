@@ -13,8 +13,8 @@
 | `private.require_mail_source(uuid, uuid, jsonb)`                                       | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `public.mail_link_source_id(text, text)`                                               | DEFINER  | `postgres` (owner), `service_role`      |
 
-Migration `20270357369000_al3339_monthly_gift_proof.sql` adds the first seven functions. They let a signed-in donor prove, with a single-use link, a monthly gift that was matched to them only by its email address. The two donor commands take the organization the request names and find the donor through the caller's own account link. The service entry reads the organization from the stored gift and compares it with the one it is given.
+Migration `20270357364357_al3339_monthly_gift_proof.sql` adds the first seven functions. They let a signed-in donor prove, with a single-use link, a monthly gift that was matched to them only by its email address. The two donor commands take the organization the request names and find the donor through the caller's own account link. The service entry reads the organization from the stored gift and compares it with the one it is given.
 
 It replaces the last three for the mail purpose `auth_monthly_gift_proof` and the link kind `monthly_gift_proof`. Their owners, security and grants do not change. `private.record_mail_communication()` refuses a purpose it does not know, so it records this one as account access; nobody may call it. `private.require_mail_source` admits the mail only while the link and its proof are both issued to the named login.
 
-`rollback_20270357369000_al3339_monthly_gift_proof.sql` drops the first seven, which then have no grantees, and restores the last three.
+`rollback_20270357364357_al3339_monthly_gift_proof.sql` drops the first seven, which then have no grantees, and restores the last three.

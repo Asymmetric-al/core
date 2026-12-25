@@ -1,4 +1,4 @@
--- Down for 20270357369000_al3339_monthly_gift_proof.sql (AL-3339 / ISM-29). Run it as the
+-- Down for 20270357364357_al3339_monthly_gift_proof.sql (AL-3339 / ISM-29). Run it as the
 -- migrating role, after the application that calls the proof commands is rolled back.
 --
 -- It drops the proof commands, their wrappers, the eligibility check and the proof table, and
@@ -16,8 +16,8 @@
 -- Nothing is scanned. Run it in a quiet period. Each wait ends after five seconds (55P03), and
 -- a deadlock (40P01) also changes nothing: run the file again.
 --
--- 20270357369000 can run again after this file. It adds the three wider checks again as NOT
--- VALID, so run 20270357369100 again after it.
+-- 20270357364357 can run again after this file. It adds the three wider checks again as NOT
+-- VALID, so run 20270357364358 again after it.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
