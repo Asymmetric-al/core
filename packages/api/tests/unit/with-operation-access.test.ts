@@ -206,12 +206,46 @@ describe("authenticated mutation admission", () => {
         code: "INVALID_INPUT",
         requestId: wrongTypeBody.requestId,
       });
-      const untyped = await submit({}, "{}");
-      expect(untyped.status).toBe(415);
-      await expect(untyped.json()).resolves.toMatchObject({
+      const defaultType = await submit({}, "{}");
+      expect(defaultType.status).toBe(415);
+      await expect(defaultType.json()).resolves.toMatchObject({
         code: "INVALID_INPUT",
       });
       expect((await submit({})).status).toBe(200);
+    },
+  );
+
+  it.each([
+    {
+      sent: "a declared length",
+      headers: { "content-length": "5" },
+      answer: 415,
+    },
+    {
+      sent: "a chunked body",
+      headers: { "transfer-encoding": "chunked" },
+      answer: 415,
+    },
+    { sent: "an empty body", headers: { "content-length": "0" }, answer: 200 },
+    { sent: "no body", headers: {}, answer: 200 },
+  ])(
+    "answers $answer to a write without a content type that has $sent",
+    async ({ headers, answer }) => {
+      ports.readAuth.mockResolvedValue(context({}));
+
+      const untyped = new NextRequest(
+        "https://admin.example.test/api/example",
+        {
+          method: "POST",
+          headers: { authorization: "Bearer example", ...headers },
+        },
+      );
+
+      expect(untyped.headers.has("content-type")).toBe(false);
+
+      const response = await withOperation(ok, undefined, ports)(untyped);
+
+      expect(response.status).toBe(answer);
     },
   );
 
