@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import { WorkbookWriteError, writeWorkbook } from "@asym/lib/xlsx";
@@ -386,6 +388,23 @@ describe("#2550 limits", () => {
   });
 });
 
+describe("#2550 number of parts", () => {
+  const parts = (length: number) =>
+    zipArchive(Array.from({ length }, () => ({ path: "a", chunks: ["a"] })));
+
+  it("refuses more parts than plain ZIP can count, before any byte", async () => {
+    const allowed = parts(65_534);
+
+    await expect(allowed.next()).resolves.toMatchObject({ done: false });
+    await allowed.return();
+
+    const refused = await collectUntilFailure(parts(65_535));
+
+    expect(refused.error).toMatchObject(failure("workbook_too_large", {}));
+    expect(refused.bytes).toHaveLength(0);
+  });
+});
+
 describe("#2550 streaming", () => {
   const row = ["00123", "Synthetic person", "2027-03-01"];
 
@@ -412,6 +431,32 @@ describe("#2550 streaming", () => {
     expect(Math.max(...busy.slice(-10))).toBeLessThanOrEqual(
       Math.max(...busy.slice(0, 10)),
     );
+  });
+
+  it("sends long rows in pieces, the header row too, and stores them whole", async () => {
+    const values = Array.from({ length: 60 }, (_, index) =>
+      createHash("shake256", { outputLength: 16_000 })
+        .update(String(index))
+        .digest("hex"),
+    );
+
+    const sizes: number[] = [];
+    const parts: Uint8Array[] = [];
+
+    for await (const part of writeWorkbook([
+      sheet(values, [values.toReversed()]),
+    ])) {
+      sizes.push(part.length);
+      parts.push(part);
+    }
+
+    const cells = inspect(Buffer.concat(parts)).cells();
+
+    expect(Math.max(...sizes)).toBeLessThan(200_000);
+    expect([...cells.values()].map(({ value }) => value)).toEqual([
+      ...values,
+      ...values.toReversed(),
+    ]);
   });
 
   it("asks for nothing while nobody reads", async () => {
@@ -642,6 +687,14 @@ describe("#2550 package", () => {
       "cellStyles",
     ]);
     expect(cells("xl/worksheets/sheet2.xml").get("A3")?.value).toBe("2");
+  });
+
+  it("tells the program to keep the blanks around every text", async () => {
+    const { part } = await write(sheet([" ID "], [[" =x"], ["  a \n "]]));
+
+    expect(
+      elements(part(FIRST_SHEET), "t").map((text) => attributesOf(text)),
+    ).toEqual(Array.from({ length: 3 }, () => ({ "xml:space": "preserve" })));
   });
 
   it("states no person, company, title or date in its properties", async () => {

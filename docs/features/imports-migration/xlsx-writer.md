@@ -57,15 +57,15 @@ A value is never cut. The writer throws a `WorkbookWriteError` with a `code` and
 where they apply, the numbers of the `sheet`, `row` and `column`. They start at 1, and the
 header row is row 1. The error never holds a value, a header or a sheet name.
 
-| Code                  | Meaning                                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `cell_too_long`       | More than 32,767 UTF-16 units in one cell                                                                     |
-| `text_not_storable`   | Half of a surrogate pair                                                                                      |
-| `rows_exceeded`       | More than 1,048,576 rows with the header row                                                                  |
-| `columns_exceeded`    | More than 16,384 columns, or a row that is wider than the header row                                          |
-| `sheet_name_refused`  | Blank, over 31 characters, "History", an apostrophe at either end, or one of `/ \ ? * : [ ]` or a control     |
-| `sheet_name_repeated` | Two sheets with one name, whatever the case                                                                   |
-| `workbook_too_large`  | The file, or one part before compression, would pass 4 GB (4,294,967,295 bytes), which plain ZIP cannot state |
+| Code                  | Meaning                                                                                                   |
+| --------------------- | --------------------------------------------------------------------------------------------------------- |
+| `cell_too_long`       | More than 32,767 UTF-16 units in one cell                                                                 |
+| `text_not_storable`   | Half of a surrogate pair                                                                                  |
+| `rows_exceeded`       | More than 1,048,576 rows with the header row                                                              |
+| `columns_exceeded`    | More than 16,384 columns, or a row that is wider than the header row                                      |
+| `sheet_name_refused`  | Blank, over 31 characters, "History", an apostrophe at either end, or one of `/ \ ? * : [ ]` or a control |
+| `sheet_name_repeated` | Two sheets with one name, whatever the case                                                               |
+| `workbook_too_large`  | More than plain ZIP can state: over 4,294,967,294 bytes in the file or in one part, or over 65,527 sheets |
 
 `writeWorkbook` checks the sheet names, the columns and the headers before it
 returns, so a caller can still answer with an error. No sheets, no columns, or a
@@ -80,5 +80,5 @@ The 1,000,000-row limit for downloads belongs to the caller.
 The writer asks for a row only when the reader asks for bytes. It holds about
 128 Ki characters of one sheet, or one cell if that is longer. When the reader
 stops, the writer ends the source with `return()`. If the source is still working
-on a row, it ends after that row. A source that fails ends the stream with its
+on a row, it ends after that row, and cancelling waits for it. A source that fails ends the stream with its
 own error. A later sheet's source is not touched when an earlier sheet fails.

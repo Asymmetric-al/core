@@ -8,7 +8,8 @@ export interface ZipEntry {
   readonly chunks: AsyncIterable<string> | Iterable<string>;
 }
 
-const LARGEST_SIZE = 0xff_ff_ff_ff;
+const LARGEST_SIZE = 0xff_ff_ff_fe;
+const MOST_ENTRIES = 0xff_fe;
 const VERSION = 20;
 const SIZES_FOLLOW = 0x00_08;
 const DEFLATED = 8;
@@ -47,6 +48,10 @@ export async function* zipArchive(
 ): AsyncGenerator<Uint8Array<ArrayBuffer>, void> {
   const directory: Buffer[] = [];
   let sent = 0;
+
+  if (entries.length > MOST_ENTRIES) {
+    throw new WorkbookWriteError("workbook_too_large");
+  }
 
   const refuseAbove = (size: number) => {
     if (size > largestSize) {

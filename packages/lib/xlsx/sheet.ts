@@ -2,7 +2,12 @@ import { startsFormula } from "../csv";
 import { MAIN_NAMESPACE, STYLE, XML_DECLARATION } from "./parts";
 import { escapeText, holdsHalfCharacter } from "./text";
 import { WorkbookWriteError } from "./types";
-import type { WorkbookPosition, WorkbookSheet } from "./types";
+import type {
+  WorkbookColumn,
+  WorkbookPosition,
+  WorkbookRow,
+  WorkbookSheet,
+} from "./types";
 
 const MAX_CELL_LENGTH = 32_767;
 const MAX_COLUMNS = 16_384;
@@ -17,6 +22,16 @@ function columnName(index: number): string {
   return index < 26 ? letter : columnName(Math.floor(index / 26) - 1) + letter;
 }
 
+function checkCell(value: string, position: WorkbookPosition): void {
+  if (value.length > MAX_CELL_LENGTH) {
+    throw new WorkbookWriteError("cell_too_long", position);
+  }
+
+  if (holdsHalfCharacter(value)) {
+    throw new WorkbookWriteError("text_not_storable", position);
+  }
+}
+
 function cellXml(
   value: string,
   name: string,
@@ -26,28 +41,14 @@ function cellXml(
     return "";
   }
 
-  if (value.length > MAX_CELL_LENGTH) {
-    throw new WorkbookWriteError("cell_too_long", position);
-  }
-
-  if (holdsHalfCharacter(value)) {
-    throw new WorkbookWriteError("text_not_storable", position);
-  }
+  checkCell(value, position);
 
   const style = startsFormula(value) ? STYLE.protectedText : STYLE.text;
 
   return `<c r="${name}${position.row}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${escapeText(value)}</t></is></c>`;
 }
 
-interface SheetStart {
-  readonly names: readonly string[];
-  readonly xml: string;
-}
-
-export function sheetStart(
-  { columns }: WorkbookSheet,
-  sheet: number,
-): SheetStart {
+export function checkColumns({ columns }: WorkbookSheet, sheet: number): void {
   if (columns.length === 0) {
     throw new TypeError("A sheet needs at least one column");
   }
@@ -56,24 +57,30 @@ export function sheetStart(
     throw new WorkbookWriteError("columns_exceeded", { sheet });
   }
 
-  const names = columns.map((_column, index) => columnName(index));
-
-  const formats = columns.map(({ width = DEFAULT_COLUMN_WIDTH }, index) => {
+  for (const [
+    index,
+    { header, width = DEFAULT_COLUMN_WIDTH },
+  ] of columns.entries()) {
     if (!(width > 0 && width <= MAX_COLUMN_WIDTH)) {
       throw new TypeError("A column width must be above 0 and at most 255");
     }
 
-    return `<col min="${index + 1}" max="${index + 1}" width="${width}" style="${STYLE.text}" customWidth="1"/>`;
-  });
+    checkCell(header, { sheet, row: 1, column: index + 1 });
+  }
+}
 
-  const headers = columns.map(({ header }, index) =>
-    cellXml(header, names[index] ?? "", { sheet, row: 1, column: index + 1 }),
-  );
+const columnXml = (
+  { width = DEFAULT_COLUMN_WIDTH }: WorkbookColumn,
+  index: number,
+) =>
+  `<col min="${index + 1}" max="${index + 1}" width="${width}" style="${STYLE.text}" customWidth="1"/>`;
 
-  return {
-    names,
-    xml: `${XML_DECLARATION}<worksheet xmlns="${MAIN_NAMESPACE}"><cols>${formats.join("")}</cols><sheetData><row r="1">${headers.join("")}</row>`,
-  };
+async function* headerThenRows({
+  columns,
+  rows,
+}: WorkbookSheet): AsyncGenerator<WorkbookRow, void> {
+  yield columns.map(({ header }) => header);
+  yield* rows;
 }
 
 export async function* sheetXml(
@@ -81,11 +88,22 @@ export async function* sheetXml(
   sheet: number,
   stop: AbortSignal,
 ): AsyncGenerator<string, void> {
-  const { names, xml } = sheetStart(source, sheet);
-  let pending = xml;
-  let row = 1;
+  const names = source.columns.map((_column, index) => columnName(index));
+  let pending = `${XML_DECLARATION}<worksheet xmlns="${MAIN_NAMESPACE}"><cols>`;
+  let row = 0;
 
-  for await (const values of source.rows) {
+  for (const [index, column] of source.columns.entries()) {
+    pending += columnXml(column, index);
+
+    if (pending.length >= CHUNK_LENGTH) {
+      yield pending;
+      pending = "";
+    }
+  }
+
+  pending += "</cols><sheetData>";
+
+  for await (const values of headerThenRows(source)) {
     if (stop.aborted) {
       return;
     }

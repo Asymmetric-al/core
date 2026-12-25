@@ -36,8 +36,19 @@ const ALLOWED_GLOBALS = new Set([
 
 const TRIGGERS = new Set(["=", "+", "-", "@", "\t", "\r", "\n", "'"]);
 
+const OWN_FILE = /^\.\/[a-z]+$/;
+
 function importProblems(tree: ts.SourceFile): string[] {
   return tree.statements.flatMap((statement) => {
+    if (
+      ts.isExportDeclaration(statement) &&
+      statement.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      !OWN_FILE.test(statement.moduleSpecifier.text)
+    ) {
+      return [`exports from ${statement.moduleSpecifier.text}`];
+    }
+
     if (
       !ts.isImportDeclaration(statement) ||
       !ts.isStringLiteral(statement.moduleSpecifier)
@@ -48,7 +59,7 @@ function importProblems(tree: ts.SourceFile): string[] {
     const { text } = statement.moduleSpecifier;
     const names = ALLOWED_IMPORTS.get(text);
 
-    if (/^\.\/[a-z]+$/.test(text)) {
+    if (OWN_FILE.test(text)) {
       return [];
     }
 

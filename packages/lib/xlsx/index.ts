@@ -1,7 +1,7 @@
 import "server-only";
 
 import { fixedParts, sheetEntryPath } from "./parts";
-import { sheetStart, sheetXml } from "./sheet";
+import { checkColumns, sheetXml } from "./sheet";
 import { WorkbookWriteError } from "./types";
 import type { WorkbookSheet } from "./types";
 import { zipArchive } from "./zip";
@@ -45,7 +45,7 @@ function checkSheets(sheets: readonly WorkbookSheet[]): void {
     }
 
     names.add(name);
-    sheetStart(source, sheet);
+    checkColumns(source, sheet);
   }
 }
 

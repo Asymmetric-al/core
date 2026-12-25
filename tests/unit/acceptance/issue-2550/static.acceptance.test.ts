@@ -61,6 +61,8 @@ describe("#2550 writer code", () => {
       'import { csvSafeCell } from "../csv";',
       "imports csvSafeCell from ../csv",
     ],
+    ['export { readFileSync } from "node:fs";', "exports from node:fs"],
+    ['export * from "node:zlib";', "exports from node:zlib"],
     ['const files = await import("node:fs");', "loads node:fs at run time"],
     ['console.log("cell");', "uses console"],
     ['await fetch("https://example.org");', "uses fetch"],
