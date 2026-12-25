@@ -134,6 +134,19 @@ describe.skipIf(!ADMIN_URL)(
         p_last_month: last,
       });
 
+    const doorway = async (who: Staff, entity: string | null) => {
+      const { data, error } = await callDoorway(
+        db,
+        who,
+        "read_accounting_doorway",
+        { p_tenant_id: who.tenant, p_legal_entity_id: entity },
+      );
+
+      const { observed_at: _, ...answer } = data === null ? {} : readRow(data);
+
+      return { data: answer, error };
+    };
+
     async function twoEntities() {
       const book = await sampleBook(db);
       const { org } = book;
@@ -204,10 +217,7 @@ describe.skipIf(!ADMIN_URL)(
               answers.push(
                 await report(who, entity),
                 await gaps(who, entity),
-                await callDoorway(db, who, "read_accounting_doorway", {
-                  p_tenant_id: who.tenant,
-                  p_legal_entity_id: entity,
-                }),
+                await doorway(who, entity),
               );
             }
 
@@ -234,7 +244,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         await db.query(migration(FILE));
 
-        expect(before).toHaveLength(78);
+        expect(before).toHaveLength(98);
         expect(split).toEqual(before);
         await expect(everyAnswer()).resolves.toEqual(before);
 
