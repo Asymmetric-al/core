@@ -173,6 +173,9 @@ later parts, groups 10 to 17, belong to the same change and add the rest.
 - An entity that receives gifts by cash, check, wire, bank-direct ACH, church
   remittance or stock cannot close a year before Phase 15 ships (#762, #780). Core
   says so before the entity starts.
+- No entity opens Native books until Giving can record a dispute above the gift's
+  balance, first in Giving and then in the books (group 5), because until then such
+  a message stays stopped and the opening waits for it.
 - Shadow books let an entity practise. No rehearsal is required.
 
 ## Open Questions
