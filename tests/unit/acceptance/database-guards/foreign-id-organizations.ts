@@ -712,13 +712,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       planned: "new",
       content: JSON.stringify({ ordinal: 1, disposition: "proposed" }),
     }),
-    "public.imports_migration_uploads": ({ rows }) => ({
+    "public.imports_migration_uploads": ({ rows, staff: starter }) => ({
       ...importStaging(rows),
       import_revision: 1,
+      started_by: starter.user,
+      read_operation_id: randomUUID(),
       state: "receiving",
       file_name: "people.csv",
       file_type: "csv",
-      file_bytes: 1,
+      file_bytes: 0,
       received_bytes: 0,
       profile_id: "staff-import",
       profile_version: "2",
