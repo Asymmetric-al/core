@@ -165,6 +165,10 @@ export function createPeopleImportJob({
         async () => {
           const job = await readImportJob(client, ref);
 
+          if (job === "authority_lost") {
+            throw new Error("temporarily_unavailable");
+          }
+
           if (job === undefined) {
             throw new NonRetriableError("job_request_refused");
           }
@@ -187,6 +191,10 @@ export function createPeopleImportJob({
         await runImportsStep(facts, records.readRows, telemetry),
       );
 
+      if (chunk === "authority_lost") {
+        return { stopped: chunk, actorId: actingPerson.personId };
+      }
+
       const { outcomes, failure } = await addRows(
         work,
         actingPerson,
@@ -198,7 +206,7 @@ export function createPeopleImportJob({
       ).length;
 
       if (outcomes.length > 0) {
-        const { status } = await usable(
+        const recorded = await usable(
           work,
           await runImportsStep(
             facts,
@@ -207,9 +215,13 @@ export function createPeopleImportJob({
           ),
         );
 
+        if (recorded === "authority_lost") {
+          return { stopped: recorded, actorId: actingPerson.personId };
+        }
+
         reports.log("progress_recorded", {
           ...facts,
-          stage: status,
+          stage: recorded.status,
           rowCount: outcomes.length,
           changedCount: added,
         });
