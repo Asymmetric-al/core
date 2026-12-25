@@ -107,8 +107,12 @@ export const policyChoicesSchema = z.strictObject({
 
 export type PolicyChoices = z.infer<typeof policyChoicesSchema>;
 
+export const POLICY_RULES_VERSIONS = [1, 2] as const;
+
 export const POLICY_EVENTS = [
   "gift_posted",
+  "conditional_gift",
+  "gift_held_as_agent",
   "refund",
   "refund_returned",
   "dispute_lost",
@@ -118,6 +122,8 @@ export const POLICY_EVENTS = [
 export const POLICY_ACCOUNT_ROLES = [
   "processor_clearing",
   "contribution_income",
+  "conditional_gift_liability",
+  "agent_gift_liability",
   "refund",
   "dispute",
 ] as const;
@@ -150,6 +156,7 @@ export const policyEntrySchema = z.union([
 ]);
 
 const policyRulesSchema = z.object({
+  rulesVersion: z.literal(POLICY_RULES_VERSIONS),
   choices: policyChoicesSchema,
   events: z.array(
     z.object({ event: z.enum(POLICY_EVENTS), entry: policyEntrySchema }),
@@ -217,6 +224,7 @@ export const policyRefusalSchema = z.enum([
   "choice_missing",
   "choice_answer_unknown",
   "native_choices_not_asked",
+  "books_not_covered",
   "acceptance_missing",
   "reason_missing",
   "reason_not_expected",

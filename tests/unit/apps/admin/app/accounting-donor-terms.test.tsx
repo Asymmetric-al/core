@@ -316,6 +316,21 @@ describe("AL-3702: the terms of the donors", () => {
     await focused("How should your books treat these gifts?");
   });
 
+  it("says that a conditional gift and money held for others are owed, and never both at once", async () => {
+    const view = await section();
+    openFirst(view);
+    expect(view.queryByText(/money you owe/u)).toBeNull();
+    pick(view, "Yes, it’s conditional");
+    expect(
+      view.getByText(/not as income, until the condition is met/u),
+    ).toBeTruthy();
+    pick(view, "Someone else’s, and you hold it as an agent");
+    expect(
+      view.getByText(/money you owe to someone else, never as income/u),
+    ).toBeTruthy();
+    expect(view.queryByText(/until the condition is met/u)).toBeNull();
+  });
+
   it("asks for every answer and a reason before it sends anything", async () => {
     const view = await section();
     openFirst(view);
@@ -381,17 +396,6 @@ describe("AL-3702: the terms of the donors", () => {
         .getByRole("button", { name: "Decide" })
         .closest("li")?.textContent,
     ).toContain("Relief");
-  });
-
-  it("says that a conditional gift and money held for others keep waiting", async () => {
-    const view = await section();
-    openFirst(view);
-    expect(
-      view.getByText(/Gifts you already released stay as they are/u),
-    ).toBeTruthy();
-    expect(view.queryByText(/so these gifts keep waiting/u)).toBeNull();
-    pick(view, "Yes, it’s conditional");
-    expect(view.getByText(/so these gifts keep waiting/u)).toBeTruthy();
   });
 
   it("says that a decided gift may still wait for another reason, and not who decided first", async () => {

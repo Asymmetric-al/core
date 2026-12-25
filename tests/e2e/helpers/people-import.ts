@@ -13,6 +13,8 @@ import {
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
 import { POST as sendHeaderRow } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
+import { GET as readRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
+import { POST as decideRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/decisions/route";
 import { POST as checkRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
 import { GET as readProblems } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/problems/route";
 import { GET as readImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/route";
@@ -27,13 +29,15 @@ import {
 import { runWithImportPorts } from "../../../packages/api/src/admin/imports-migration/import-bindings";
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../packages/api/src/admin/imports-migration/people-import-job";
-import {
-  deliver,
-  drain,
-  outbox,
-} from "../../unit/acceptance/issue-2547/harness";
+import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
 import { answerRpc, REGISTRY } from "../../unit/acceptance/issue-2552/harness";
-import { stage, turnOn } from "../../unit/acceptance/issue-2557/harness";
+import {
+  checkRows as checkAgain,
+  readImport as stored,
+  stage,
+  target,
+  turnOn,
+} from "../../unit/acceptance/issue-2557/harness";
 import { memoryWorld } from "../../unit/acceptance/issue-2557/memory-world";
 import { setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
@@ -55,6 +59,8 @@ const ROUTES = {
   "POST header-row": sendHeaderRow,
   "POST columns": sendColumns,
   "POST plan": checkRows,
+  "GET rows": readRows,
+  "POST decisions": decideRows,
   "GET problems": readProblems,
   "POST confirm": confirmImport,
   "GET outcomes": readOutcomes,
@@ -71,6 +77,8 @@ const routeName = z.enum([
   "POST header-row",
   "POST columns",
   "POST plan",
+  "GET rows",
+  "POST decisions",
   "GET problems",
   "POST confirm",
   "GET outcomes",
@@ -170,11 +178,18 @@ export async function serveImports(
   baseURL: string,
   persona: Persona,
 ) {
-  const s = stage(memoryWorld(TENANTS.demo, PROFILE));
+  const s = stage(
+    memoryWorld(TENANTS.demo, PROFILE, {
+      assignmentId: ASSIGNMENT,
+      userId: USER,
+    }),
+  );
+
   await turnOn(s.world);
 
-  const box = outbox();
+  const box = s.planBox;
   const waiting: (() => Promise<boolean>)[] = [];
+  const holding = { checks: false };
   const asked: RouteName[] = [];
   const lost: RouteName[] = [];
 
@@ -211,6 +226,11 @@ export async function serveImports(
     return importAnswer.parse(await response.json()).name ?? "";
   };
 
+  const finishChecks = async () => {
+    await Promise.all(waiting.splice(0).map(async (task) => await task()));
+    await drain(s.world.work, s.planJob, box);
+  };
+
   const answer = async (incoming: IncomingMessage) => {
     const request = requestOf(incoming, baseURL);
     const { pathname } = request.nextUrl;
@@ -223,6 +243,10 @@ export async function serveImports(
 
     asked.push(name);
     const response = await ask(ROUTES[name], request);
+
+    if (name === "POST plan" && !holding.checks) {
+      await finishChecks();
+    }
 
     if (name === "POST imports" && response.ok) {
       const saved = savedAnswer.parse(await response.clone().json());
@@ -285,6 +309,13 @@ export async function serveImports(
     ...s,
     asked,
     failures,
+    holdChecks: () => {
+      holding.checks = true;
+    },
+    finishChecks,
+    checkAgain: async (importId: string) => {
+      await checkAgain(s, target(await stored(s, importId)));
+    },
     askedWithin: async (milliseconds: number) => {
       const before = asked.length;
 

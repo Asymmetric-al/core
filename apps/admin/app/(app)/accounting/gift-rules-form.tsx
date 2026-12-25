@@ -40,7 +40,9 @@ import {
   ANSWERS,
   CHOICES,
   CHOICE_WORDS,
+  NEWER_RULES,
   changesBetween,
+  hasNewerRules,
 } from "./gift-rules-words";
 import {
   NativeFields,
@@ -65,7 +67,7 @@ export interface Confirmation {
   rules: PolicyRules;
 }
 
-function reasonFor(replacing: boolean, reason: string) {
+export function reasonFor(replacing: boolean, reason: string) {
   if (replacing && !reason) {
     return "Say why the rules change.";
   }
@@ -160,9 +162,22 @@ function coverageChange(from: PolicyChoices, to: PolicyChoices) {
     : [];
 }
 
-function Changes({ from, to }: { from: PolicyChoices; to: PolicyChoices }) {
+function Changes({
+  from,
+  to,
+  newer,
+}: {
+  from: PolicyChoices;
+  to: PolicyChoices;
+  newer: boolean;
+}) {
   const headingId = useId();
-  const changed = [...changesInWords(from, to), ...coverageChange(from, to)];
+
+  const changed = [
+    ...(newer ? [NEWER_RULES] : []),
+    ...changesInWords(from, to),
+    ...coverageChange(from, to),
+  ];
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
@@ -189,7 +204,7 @@ function Changes({ from, to }: { from: PolicyChoices; to: PolicyChoices }) {
   );
 }
 
-function RulesNotShown({
+export function RulesNotShown({
   problem,
   onRetry,
 }: {
@@ -381,7 +396,10 @@ export function GiftRulesForm({
             rules={shown.proposed}
             title="The rules you’re confirming"
           />
-          <NotCovered rules={shown.proposed} />
+          <NotCovered
+            rules={shown.proposed}
+            inAsym={setup.proposed.choices.nativeBooks !== undefined}
+          />
         </>
       ) : null}
       {choices === null ? (
@@ -401,7 +419,13 @@ export function GiftRulesForm({
       ) : null}
       {inForce ? (
         <>
-          {choices ? <Changes from={inForce.choices} to={choices} /> : null}
+          {choices ? (
+            <Changes
+              from={inForce.choices}
+              to={choices}
+              newer={hasNewerRules(inForce, setup.proposed)}
+            />
+          ) : null}
           <TextField
             id={`${id}-reason`}
             label="Why are the rules changing?"

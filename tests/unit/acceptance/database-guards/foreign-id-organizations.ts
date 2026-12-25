@@ -315,6 +315,9 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
     }),
+    "authz.service_account_capability_grants": () => ({
+      capability: "partners.add",
+    }),
     "private.accounting_account_commands": ({ rows, marker }) => ({
       command_id: rows.get("private.accounting_accounts")?.account_id,
       account_id: rows.get("private.accounting_accounts")?.account_id,
@@ -656,6 +659,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       gate_id: "sweep_gate",
       evidence_reference: `${marker}/evidence`,
     }),
+    "public.imports_migration_held_rows": ({ rows }) => ({
+      ...importStaging(rows),
+      plan_revision: 1,
+      row_number: rows.get("public.imports_migration_staged_rows")?.row_number,
+      record_revision: "r1",
+      state: "held",
+    }),
     "public.imports_migration_import_steps": () => ({
       ...runEvidence,
       step: "draft_started",
@@ -669,6 +679,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       ...importStaging(rows),
       separator: ",",
       columns: "[]",
+    }),
+    "public.imports_migration_plan_decisions": ({ rows }) => ({
+      ...importStaging(rows),
+      plan_revision: 1,
+      row_number: rows.get("public.imports_migration_staged_rows")?.row_number,
+      choice: "leave_out",
+      reason_code: "sweep_reason",
     }),
     "public.imports_migration_plan_revisions": ({ rows }) => ({
       ...importStaging(rows),
@@ -1405,6 +1422,17 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     ({ rows }) => ({
       emergency_id: rows.get("own care emergency")?.id,
       case_id: rows.get("care case without a lead")?.id,
+    }),
+  ],
+  [
+    "monthly follow-up",
+    "public.mission_control_attention_items",
+    ({ rows, marker }) => ({
+      dedupe_key: `task-attention:${marker}`,
+      issue_type: "recurring_reconciliation",
+      last_seen_at: "2026-02-15T12:00:00Z",
+      summary: `${marker} payment to review`,
+      task_id: rows.get("public.mission_control_tasks")?.id,
     }),
   ],
   [

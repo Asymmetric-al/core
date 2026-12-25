@@ -3,6 +3,7 @@
 import { MissionarySupportLine } from "@asym/api/donate/recurring-contract";
 import type { MissionarySupportRow } from "@asym/api/donate/recurring-contract";
 import { ownApiFetch } from "@asym/database/own-api";
+import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { motion } from "@asym/lib/motion";
 import {
   formatCents,
@@ -73,10 +74,6 @@ async function loadMonthlySupport(donorId: string) {
   return answer.data.support;
 }
 
-function formatGiftDay(value: string) {
-  return format(parseDisplayDate(value), "MMM d, yyyy");
-}
-
 function supportSchedule(line: MissionarySupportRow) {
   if (line.pause) {
     if (line.pause.resumes_on) {
@@ -94,8 +91,12 @@ function supportSchedule(line: MissionarySupportRow) {
     return "Payments may continue until the stop is confirmed.";
   }
 
-  return line.next_date
-    ? `Next scheduled date ${formatGiftDay(line.next_date)}`
+  if (line.next_date) {
+    return `Next scheduled date ${formatGiftDay(line.next_date)}`;
+  }
+
+  return line.status === "active" || line.status === "past_due"
+    ? "No confirmed next gift date"
     : "No upcoming gift";
 }
 
@@ -159,7 +160,8 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
               {formatCents(line.amount_cents, line.currency)} a month
             </p>
             <div className="flex flex-wrap items-center gap-2 empty:hidden">
-              {line.uncollected && line.status === "active" ? null : (
+              {line.status === "active" &&
+              (line.uncollected || line.pause || !line.next_date) ? null : (
                 <Badge
                   variant={
                     line.status === "past_due" ? "destructive" : "outline"

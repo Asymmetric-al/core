@@ -170,7 +170,13 @@
 - [ ] 6.1 Add the closed six-cause Correction Cause catalog, prospective
       Correction Posting Policy Versions, one/many/none bounded staff choices,
       accountant-owned prior-period-error handling, Posting Period Readiness,
-      distinct dates, and source/cause-linked Compensating Accounting Releases.
+      distinct dates, and source/cause-linked Compensating Accounting Releases. -
+      Built with #1090, for books in Asym only: the six causes, confirmed
+      versions with one, several or no permitted way, the accountant's part and
+      the four dates, answered by one evaluator that books nothing. Not built:
+      the same for QuickBooks and Xero, Posting Period Readiness of a provider,
+      and the Compensating Accounting Releases (#1091), which store the choice
+      and its reason.
 - [ ] 6.2 Add three cadence modes, bounded IANA-timezone presets with DST and
       missed-occurrence semantics, review-first direct defaults, separate
       cadence/release permissions, the four-group Release Horizon, durable

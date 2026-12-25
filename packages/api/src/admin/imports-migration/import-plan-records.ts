@@ -1,0 +1,266 @@
+import type { Json, RpcClient } from "@asym/database/types";
+import { rpcArgs } from "@asym/database/types";
+import type { ImportPlanRow } from "@asym/lib/import/text";
+import { z } from "zod";
+
+import type { JobAuthority } from "./acting-person";
+import { answered } from "./import-job-records";
+import type { Anchor, Reply } from "./import-job-records";
+import { FILE_TYPES, mappingSchema } from "./import-records";
+import type { OutcomeCode } from "./outcome-codes";
+import type { GroupedRow } from "./plan-groups";
+import { identifier } from "./telemetry";
+
+const count = z.int().nonnegative();
+const row = z.int().positive();
+
+const valueSchema = z.object({ field: z.string(), value: z.string() });
+
+const replacedSchema = z.object({ outcome: z.literal("replaced") });
+
+const jobSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  acting_profile_id: z.guid(),
+});
+
+const sourceSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  file_id: z.guid(),
+  file_type: z.enum(FILE_TYPES),
+  decisions_from: row.nullable(),
+  mapping: mappingSchema,
+});
+
+const rowsSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  row_count: count,
+  source: z.object({
+    file_id: z.guid(),
+    mapping_version: row,
+    catalog_revision: z.string(),
+    policy_revision: z.string(),
+  }),
+  rows: z.array(
+    z.object({
+      row,
+      source_id: z.string().nullable(),
+      effects: z.array(valueSchema.extend({ column: row })),
+    }),
+  ),
+});
+
+const openedSchema = z.object({
+  outcome: z.enum(["opened", "out_of_date"]),
+  tenant_id: z.guid(),
+});
+
+const doneSchema = z.object({
+  outcome: z.enum(["staged", "recorded", "stopped"]),
+  tenant_id: z.guid(),
+});
+
+const finishedSchema = z.object({
+  outcome: z.literal("finished"),
+  tenant_id: z.guid(),
+  row_count: count,
+});
+
+const planAnswer = <Answer extends { readonly tenant_id: string }>(
+  schema: z.ZodType<Answer>,
+  reply: Reply,
+  tenantId: string,
+) =>
+  reply.error === null && replacedSchema.safeParse(reply.data).success
+    ? "replaced"
+    : answered(schema, reply, tenantId);
+
+type PlanChunk = z.output<typeof rowsSchema>;
+
+export type ChunkRow = PlanChunk["rows"][number];
+
+export type PlanSource = PlanChunk["source"];
+
+export interface FileRow {
+  readonly content: ImportPlanRow;
+  readonly sourceId: string | undefined;
+  readonly contentKey: string;
+}
+
+export interface RecordedRow {
+  readonly staged: ChunkRow;
+  readonly group: GroupedRow;
+}
+
+function problemsOf(
+  { effects }: ChunkRow,
+  fields: readonly string[],
+): readonly Json[] {
+  const refused = effects.filter(({ field }) => fields.includes(field));
+
+  return (refused.length === 0 ? effects.slice(0, 1) : refused).map(
+    ({ field, column, value }) => ({
+      code: "value_not_accepted",
+      field,
+      column,
+      value,
+    }),
+  );
+}
+
+function storedRow({ staged, group }: RecordedRow): Json {
+  const matched = "matched" in group ? group.matched : undefined;
+  const record = "record" in group ? group.record : matched?.record;
+  const refused = "refused" in group ? group.refused : undefined;
+  const heldFor = group.planned === "held" ? group.heldFor : undefined;
+
+  return {
+    row_number: staged.row,
+    planned: group.planned,
+    reason_code: group.planned === "needs_decision" ? group.reason : null,
+    record_id: record?.id ?? null,
+    record_revision: record?.revision ?? null,
+    matched_by: "by" in group ? group.by : null,
+    match_planned: matched?.matchPlanned ?? null,
+    changes: matched?.changes.map((change) => ({ ...change })) ?? null,
+    refused_choice: refused?.choice ?? null,
+    refused_fields: refused === undefined ? null : [...refused.fields],
+    problems:
+      group.planned === "needs_fixing"
+        ? [...problemsOf(staged, group.fields)]
+        : null,
+    held_record_id: heldFor?.id ?? null,
+    held_record_revision: heldFor?.revision ?? null,
+  };
+}
+
+export async function readPlanJob(
+  client: RpcClient,
+  { tenantId, dispatchRequestId }: Anchor,
+): Promise<JobAuthority | "replaced" | undefined> {
+  const answer = planAnswer(
+    jobSchema,
+    await client.rpc(
+      "read_import_plan_job",
+      rpcArgs("read_import_plan_job", {
+        p_dispatch_request_id: dispatchRequestId,
+      }),
+    ),
+    tenantId,
+  );
+
+  if (answer === "replaced") {
+    return answer;
+  }
+
+  return answer === "lease_lost" || answer === "refused"
+    ? undefined
+    : {
+        actingPerson: {
+          tenantId: identifier(answer.tenant_id),
+          personId: identifier(answer.acting_profile_id),
+        },
+        needs: [{ key: "imports.prepare" }],
+      };
+}
+
+export const stopPlan = async (
+  client: RpcClient,
+  { tenantId, dispatchRequestId }: Anchor,
+  code: OutcomeCode,
+) =>
+  planAnswer(
+    doneSchema,
+    await client.rpc(
+      "stop_import_plan",
+      rpcArgs("stop_import_plan", {
+        p_dispatch_request_id: dispatchRequestId,
+        p_code: code,
+      }),
+    ),
+    tenantId,
+  );
+
+export function openPlanChunk(
+  client: RpcClient,
+  anchor: Anchor & { readonly fencingToken: number },
+) {
+  const { tenantId, dispatchRequestId, fencingToken } = anchor;
+
+  const held = {
+    p_dispatch_request_id: dispatchRequestId,
+    p_fencing_token: fencingToken,
+  };
+
+  const readChunk = async () =>
+    await client.rpc(
+      "read_import_plan_chunk",
+      rpcArgs("read_import_plan_chunk", held),
+    );
+
+  return {
+    readSource: async () =>
+      planAnswer(sourceSchema, await readChunk(), tenantId),
+
+    readRows: async () => planAnswer(rowsSchema, await readChunk(), tenantId),
+
+    open: async (content: string) =>
+      planAnswer(
+        openedSchema,
+        await client.rpc(
+          "open_import_plan",
+          rpcArgs("open_import_plan", { ...held, p_content: content }),
+        ),
+        tenantId,
+      ),
+
+    stage: async (firstPosition: number, rows: readonly FileRow[]) =>
+      planAnswer(
+        doneSchema,
+        await client.rpc(
+          "stage_import_plan_rows",
+          rpcArgs("stage_import_plan_rows", {
+            ...held,
+            p_first_position: firstPosition,
+            p_rows: z.json().parse(
+              rows.map(({ content, sourceId, contentKey }) => ({
+                content,
+                source_id: sourceId ?? null,
+                content_key: contentKey,
+              })),
+            ),
+          }),
+        ),
+        tenantId,
+      ),
+
+    record: async (rows: readonly RecordedRow[]) =>
+      planAnswer(
+        doneSchema,
+        await client.rpc(
+          "record_import_plan_rows",
+          rpcArgs("record_import_plan_rows", {
+            ...held,
+            p_rows: rows.map(storedRow),
+          }),
+        ),
+        tenantId,
+      ),
+
+    finish: async () =>
+      planAnswer(
+        finishedSchema,
+        await client.rpc(
+          "finish_import_plan",
+          rpcArgs("finish_import_plan", held),
+        ),
+        tenantId,
+      ),
+
+    stop: async (code: OutcomeCode) => await stopPlan(client, anchor, code),
+  };
+}
+
+export type PlanChunkRecords = ReturnType<typeof openPlanChunk>;

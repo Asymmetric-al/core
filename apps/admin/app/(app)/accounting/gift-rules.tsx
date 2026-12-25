@@ -21,7 +21,13 @@ import {
   policyQueryKey,
 } from "./accounting-api";
 import { GiftRulesForm } from "./gift-rules-form";
-import { ANSWERS, CHOICES, CHOICE_WORDS } from "./gift-rules-words";
+import {
+  ANSWERS,
+  CHOICES,
+  CHOICE_WORDS,
+  NEWER_RULES,
+  hasNewerRules,
+} from "./gift-rules-words";
 import { Moment } from "./moment";
 import { NativeAnswers, NotCovered, RuleList } from "./rule-list";
 
@@ -38,7 +44,11 @@ import type {
 
 const CURRENT = policyQueryKey(null);
 
-function VersionLine({ version }: { version: PolicyVersion }) {
+export function VersionLine({
+  version,
+}: {
+  version: Pick<PolicyVersion, "version" | "effectiveFrom" | "confirmedByName">;
+}) {
   return (
     <>
       Version {version.version}, confirmed <Moment at={version.effectiveFrom} />
@@ -47,7 +57,11 @@ function VersionLine({ version }: { version: PolicyVersion }) {
   );
 }
 
-function WhyItChanged({ version }: { version: PolicyVersion }) {
+export function WhyItChanged({
+  version,
+}: {
+  version: Pick<PolicyVersion, "reason">;
+}) {
   return version.reason ? (
     <p className="text-muted-foreground wrap-anywhere">
       Why it changed: {version.reason}
@@ -298,11 +312,21 @@ function Rules({
               </AlertDescription>
             </Alert>
           ) : null}
+          {inForce && hasNewerRules(inForce, setup.proposed) ? (
+            <Alert role="note" variant="warning">
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>There are newer rules</AlertTitle>
+              <AlertDescription>
+                <p>{NEWER_RULES}</p>
+                {canConfirm ? <p>Change your rules to confirm this.</p> : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
           <RuleList
             rules={inForce ?? setup.proposed}
             title={inForce ? "Your rules" : "Suggested rules"}
           />
-          <NotCovered rules={inForce ?? setup.proposed} />
+          <NotCovered rules={inForce ?? setup.proposed} inAsym={asksNative} />
           {canConfirm ? (
             <Button
               variant="outline"

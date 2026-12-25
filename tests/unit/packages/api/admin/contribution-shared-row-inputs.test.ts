@@ -868,6 +868,7 @@ describe("a posted gift's fee-cover line read on the staff session, which cannot
         {
           donationId: "donation-1",
           correctionState: "none" as const,
+          correctionCents: 0,
           lineCount: 2,
           lines: [
             postedLine(1, "fund-1", "Clean Water Initiative", 24_000, false),

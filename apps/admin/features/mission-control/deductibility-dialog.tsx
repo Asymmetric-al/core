@@ -39,6 +39,8 @@ import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 
+import { useSingleFlight } from "../../app/(app)/contributions/single-flight";
+
 type Policy = DeductibilityAnswer["deductibility_policy"];
 
 export const ON_NEW_RECEIPTS =
@@ -336,13 +338,19 @@ export function DeductibilityDialog({
   const [draft, setDraft] = useState(() => draftOf(current, currency));
   const [problems, setProblems] = useState<Problems>({});
 
+  const flight = useSingleFlight();
+
   const saving = useMutation({
     mutationFn: (input: {
       answer: DeductibilityAnswer | null;
       reason: string;
     }) => save(input.answer, input.reason),
     retry: false,
-    onSettled,
+    onSettled() {
+      flight.settle();
+
+      return onSettled();
+    },
     onSuccess() {
       toast.success("Answer saved.");
       onClose();
@@ -363,7 +371,9 @@ export function DeductibilityDialog({
     setProblems(read.problems);
 
     if (Object.keys(read.problems).length === 0) {
-      saving.mutate({ answer: read.answer, reason: draft.reason.trim() });
+      flight.start(() =>
+        saving.mutate({ answer: read.answer, reason: draft.reason.trim() }),
+      );
     }
   };
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { SHARED_PAYMENT_STATUS_LABELS } from "@asym/api/admin/contribution-shared";
+import { CRM_GIFT_HISTORY_PAYMENT_FILTERS } from "@asym/database/types";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   DropdownMenuGroup,
@@ -37,15 +39,6 @@ const GIFT_HISTORY_SORT_OPTIONS = new Map<string, GiftHistorySortSelection>([
   ["giftDate:asc", { sortField: "giftDate", sortDirection: "asc" }],
   ["amountCents:desc", { sortField: "amountCents", sortDirection: "desc" }],
   ["amountCents:asc", { sortField: "amountCents", sortDirection: "asc" }],
-]);
-
-const GIFT_HISTORY_PAYMENT_STATUS_OPTIONS = new Map<
-  string,
-  CrmGiftHistoryFiltersSortSettings["paymentStatus"]
->([
-  ["all", "all"],
-  ["completed", "completed"],
-  ["refunded", "refunded"],
 ]);
 
 const GIFT_HISTORY_ISSUE_OPTIONS = new Map<
@@ -160,12 +153,9 @@ export function GiftHistoryViewSettingsMenu({
           <DropdownMenuRadioGroup
             value={settings.filtersSort.paymentStatus}
             onValueChange={(value) => {
-              if (!isString(value)) {
-                return;
-              }
-
-              const paymentStatus =
-                GIFT_HISTORY_PAYMENT_STATUS_OPTIONS.get(value);
+              const paymentStatus = CRM_GIFT_HISTORY_PAYMENT_FILTERS.find(
+                (filter) => filter === value,
+              );
 
               if (!paymentStatus) {
                 return;
@@ -179,15 +169,13 @@ export function GiftHistoryViewSettingsMenu({
               });
             }}
           >
-            <DropdownMenuRadioItem value="all">
-              All payments
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="completed">
-              Completed only
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="refunded">
-              Refunded only
-            </DropdownMenuRadioItem>
+            {CRM_GIFT_HISTORY_PAYMENT_FILTERS.map((filter) => (
+              <DropdownMenuRadioItem key={filter} value={filter}>
+                {filter === "all"
+                  ? "All payments"
+                  : `${SHARED_PAYMENT_STATUS_LABELS[filter]} only`}
+              </DropdownMenuRadioItem>
+            ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />

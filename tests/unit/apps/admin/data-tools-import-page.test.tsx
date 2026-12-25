@@ -15,6 +15,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type {
   FileStartAnswer,
   ImportAnswer,
@@ -43,6 +44,8 @@ const DRAFT: ImportAnswer = {
   status: { code: "draft", label: "Draft" },
   revision: 3,
   confirmed: false,
+  check: null,
+  groups: [],
   plan: null,
   outcomes: { written: 0, notWritten: 0 },
   confirm: null,
@@ -113,9 +116,11 @@ const pass = async (ms = 50) => {
 
 const open = async (hidden = false) => {
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <ImportSteps importId={ID} hidden={hidden} />
-    </QueryClientProvider>,
+    <NuqsTestingAdapter>
+      <QueryClientProvider client={new QueryClient()}>
+        <ImportSteps importId={ID} hidden={hidden} />
+      </QueryClientProvider>
+    </NuqsTestingAdapter>,
   );
   await pass();
 };
