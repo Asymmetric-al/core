@@ -227,6 +227,15 @@
     "database": "generated"
   },
   {
+    "file": "apps/admin/src/cms/tenancy/core-session.ts",
+    "scope": "production",
+    "line": 386,
+    "column": 27,
+    "kind": "call",
+    "name": "openCoreSession",
+    "database": "generated"
+  },
+  {
     "file": "apps/admin/src/cms/tenancy/page-rules.ts",
     "scope": "production",
     "line": 340,

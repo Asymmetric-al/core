@@ -164,9 +164,114 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     });
     expect(adapter.upload).toHaveBeenCalledOnce();
   });
+
+  it("offers a stored image for retry after the dialog is closed and opened again, and never uploads it twice", async () => {
+    adapter.upload.mockResolvedValueOnce({
+      ok: false,
+      stage: "register",
+      assetId: ASSET,
+      message: "The library did not answer.",
+    });
+    adapter.register.mockResolvedValueOnce({ ok: true, id: ASSET });
+    const onUploaded = openUpload();
+    fill();
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await screen.findByRole("button", { name: "Try again" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: /^Upload image/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(onUploaded).toHaveBeenCalledWith(ASSET));
+    expect(adapter.register).toHaveBeenCalledExactlyOnceWith(ASSET, {
+      alt: "A new well",
+      credit: null,
+      folder: null,
+    });
+    expect(adapter.upload).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a stored image available after closing, even while another upload succeeds", async () => {
+    const second = "bae75cd7-9229-46e8-8d5f-e1282f7a99f1";
+    adapter.upload
+      .mockResolvedValueOnce({
+        ok: false,
+        stage: "register",
+        assetId: ASSET,
+        message: "The library did not answer.",
+      })
+      .mockResolvedValueOnce({ ok: true, id: second });
+    adapter.register.mockResolvedValueOnce({ ok: true, id: ASSET });
+    const onUploaded = openUpload();
+    fill();
+    fireEvent.change(screen.getByLabelText("Credit"), {
+      target: { value: " Team " },
+    });
+    fireEvent.change(screen.getByLabelText("Folder"), {
+      target: { value: " Wells " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await screen.findByRole("button", { name: "Try again" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /Upload image/ }));
+    expect(screen.getByText("A new well")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Upload another image" }),
+    );
+    expect(screen.queryByText("Choose an image to upload.")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText("Image file"));
+    fill({ alt: "Another image" });
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await waitFor(() => expect(onUploaded).toHaveBeenCalledWith(second));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /1 unfinished/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(onUploaded).toHaveBeenCalledWith(ASSET));
+    expect(adapter.register).toHaveBeenCalledExactlyOnceWith(ASSET, {
+      alt: "A new well",
+      credit: "Team",
+      folder: "Wells",
+    });
+    expect(adapter.upload).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Upload image" }));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
 });
 
 describe("the media library's delete control (WP6 rest, pull request 2)", () => {
+  it("offers to finish a deletion whose file is already gone", async () => {
+    adapter.remove.mockResolvedValueOnce({
+      ok: false,
+      message: "Not yet.",
+      fileDeleted: true,
+    });
+    const onFileDeleted = vi.fn<() => void>();
+
+    const control = (fileDeleted: boolean) => (
+      <MediaDeleteButton
+        remove={adapter.remove}
+        id={ASSET}
+        label="A new well"
+        fileDeleted={fileDeleted}
+        onFileDeleted={onFileDeleted}
+        onDeleted={vi.fn<() => void>()}
+      />
+    );
+
+    const { rerender } = render(control(false));
+    fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(onFileDeleted).toHaveBeenCalledOnce());
+    rerender(control(true));
+    expect(
+      screen.getByRole("alertdialog", { name: "Finish deleting this image?" })
+        .textContent,
+    ).toContain("The file is already deleted.");
+  });
+
   it("asks first, then deletes and tells the library", async () => {
     adapter.remove.mockResolvedValueOnce({ ok: true });
     const onDeleted = vi.fn<() => void>();
@@ -377,7 +482,7 @@ describe("the media library's thumbnails (invariant 5)", () => {
 describe("the delete dialog says what is true at each stage (WP7 item zero, #2839 10:03)", () => {
   it.each([
     "The image could not be deleted. Check your connection and try again.",
-    "The image was deleted but is still listed. Try again.",
+    "We could not confirm removal from the library. Try again.",
   ])(
     "heads the failure “%s” with a heading true before and after the file is gone",
     async (message) => {
