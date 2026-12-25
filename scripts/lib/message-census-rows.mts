@@ -943,6 +943,10 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         symbol: "RETIRED_RLS_EXCEPTIONS",
       },
       {
+        file: "scripts/verify/tenant-rls-catalog.mjs",
+        symbol: "LOCKED_READ_COLUMNS",
+      },
+      {
         file: "scripts/lib/message-census-rows.mts",
         symbol: "MESSAGE_CENSUS_ROWS",
       },
