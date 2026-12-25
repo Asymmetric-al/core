@@ -6,10 +6,15 @@
 --    its own delivery: the one that repeats the delivery it names, or else the
 --    gift's first one, whose key it shares. private.receipt_request_work now
 --    records in private.workflow_mail_outcomes that such a request failed, where
---    it did nothing before; a delivery from before a failed request says nothing
---    about that request. Without a delivery or a record a day after it was
---    handed over (the worker is done within minutes, and an earlier refusal left
---    no record) it carries the code receipt_resend_unconfirmed.
+--    it did nothing before.
+--    Such a delivery does not say which request made it, and all requests that
+--    name the same one share it. So a run shows a delivery only when that was
+--    opened after the request and no other handed over request can have made it.
+--    A run that is still open a day after it was handed over carries the code
+--    receipt_resend_unconfirmed: the worker is done within minutes, an earlier
+--    refusal left no record, and a delivery whose outcome is not known by then
+--    stays that way until somebody looks into it. If the provider reports the
+--    outcome later, the run shows that.
 -- 2. An invitation that was revoked or had expired before its email was made
 --    carries the code invitation_closed_before_email: the worker mails an open
 --    invitation only, so nothing is still to come from that run.
@@ -193,8 +198,10 @@ BEGIN
                AND invite.minted_at IS NULL
                AND (invite.status <> 'issued' OR invite.expires_at <= pg_catalog.now())
              THEN 'invitation_closed_before_email'
-             WHEN r.unversioned_receipt AND receipt.status IS NULL AND mail.outcome IS NULL
+             WHEN r.unversioned_receipt
                AND COALESCE(r.dispatched_at, r.created_at) < pg_catalog.now() - interval '1 day'
+               AND (receipt.status IN ('submitting', 'unknown')
+                    OR (COALESCE(receipt.status, 'pending') = 'pending' AND mail.outcome IS NULL))
              THEN 'receipt_resend_unconfirmed'
            END,
            r.created_at,
@@ -232,7 +239,20 @@ BEGIN
                    NOT (l.metadata ? 'receipt_dispatch_id')
                    AND l.resend_of::text IS NOT DISTINCT FROM r.resend_of
                    AND (r.resend_of IS NOT NULL OR l.idempotency_key = r.first_receipt_key)
-                   AND (mail.outcome IS NULL OR l.requested_at >= r.created_at)
+                   AND l.requested_at >= r.created_at
+                   AND NOT EXISTS (
+                     SELECT 1
+                       FROM public.workflow_dispatch_requests AS other
+                      WHERE other.tenant_id = r.tenant_id
+                        AND other.subject_type = r.subject_type
+                        AND other.subject_id = r.subject_id
+                        AND other.workflow_name = r.workflow_name
+                        AND other.status = 'dispatched'
+                        AND other.id <> r.id
+                        AND NOT (other.context ? 'factsId')
+                        AND other.context->>'resendOf' IS NOT DISTINCT FROM r.resend_of
+                        AND other.created_at <= l.requested_at
+                   )
                END
          ORDER BY l.requested_at DESC, l.id DESC
          LIMIT 1
