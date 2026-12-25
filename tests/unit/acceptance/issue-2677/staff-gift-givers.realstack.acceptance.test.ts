@@ -28,6 +28,7 @@ import {
 } from "./private-reads-fixture";
 
 import type { CallerName } from "./private-reads-fixture";
+import { withAccents } from "../shared/with-accents";
 
 const MIGRATION = "20270356510000_al3552_staff_gift_giver_readers.sql";
 const LATER_PAGE = "20270357290000_al2671_staff_worker_names.sql";
@@ -421,12 +422,16 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("finds a withheld pledge by its donor's name for finance only", async () => {
-        const found = `select (${call(GIVER, "pledges")} ->> 'totalCount')::int as pledges`;
+        for (const name of [GIVER, withAccents(GIVER)]) {
+          const found = `select (${call(name, "pledges")} ->> 'totalCount')::int as pledges`;
 
-        await expect(read("finance", found)).resolves.toEqual([{ pledges: 5 }]);
-        await expect(read("fundraiser", found)).resolves.toEqual([
-          { pledges: 4 },
-        ]);
+          await expect(read("finance", found)).resolves.toEqual([
+            { pledges: 5 },
+          ]);
+          await expect(read("fundraiser", found)).resolves.toEqual([
+            { pledges: 4 },
+          ]);
+        }
       });
 
       it("counts and adds up the same for every staff member as before the change", async () => {

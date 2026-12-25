@@ -12,12 +12,14 @@ import {
 } from "../../../fixtures/pg-results";
 import { migrationBody } from "../issue-2674/harness";
 import { ADMIN_URL, IN_MIGRATE_JOB, MIG, asRole } from "./harness";
+import { withAccents } from "../shared/with-accents";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const MIGRATION = "20270357290000_al2671_staff_worker_names.sql";
+const LATER_PAGE = "20270357368500_al2671_search_without_accents.sql";
 
 const CARE = "public.member_care_directory_rows(uuid,uuid,integer)";
 const DIRECTORY = "public.admin_missionary_directory_rows(integer,integer)";
@@ -563,11 +565,17 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       for (const worker of workersOf("A")) {
-        await expect(found(staffSee(worker))).resolves.toEqual([worker.id]);
-        await expect(found(worker.loginWord)).resolves.toEqual([]);
-        await expect(
-          found(isNamed(worker.level) ? worker.alias : worker.display),
-        ).resolves.toEqual([]);
+        for (const spelled of [String, withAccents]) {
+          await expect(found(spelled(staffSee(worker)))).resolves.toEqual([
+            worker.id,
+          ]);
+          await expect(found(spelled(worker.loginWord))).resolves.toEqual([]);
+          await expect(
+            found(
+              spelled(isNamed(worker.level) ? worker.alias : worker.display),
+            ),
+          ).resolves.toEqual([]);
+        }
       }
     });
 
@@ -658,13 +666,13 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows;
 
-      const installed = await definitions();
-
       await during(
         async () => {
-          await db.query(migrationBody(`${MIG}/rollback_${MIGRATION}`));
+          await db.query(migrationBody(`${MIG}/rollback_${LATER_PAGE}`));
         },
         async () => {
+          const installed = await definitions();
+          await db.query(migrationBody(`${MIG}/rollback_${MIGRATION}`));
           const before = await definitions();
 
           expect(before.map((row) => row.body)).toEqual([

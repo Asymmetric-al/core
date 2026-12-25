@@ -24237,6 +24237,49 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      search_donor_ids: {
+        Args: {
+          p_limit: number | null;
+          p_tenant_id: string;
+          p_term: string | null;
+        };
+        Returns: {
+          id: string;
+        }[];
+      };
+      search_support_tickets: {
+        Args: {
+          p_tags: string[] | null;
+          p_tenant_id: string;
+          p_term: string | null;
+        };
+        Returns: {
+          assigned_to_profile_id: string | null;
+          channel: string;
+          contact_email_snapshot: string | null;
+          contact_id: string | null;
+          contact_name_snapshot: string | null;
+          created_at: string;
+          created_by: string;
+          follow_up_at: string | null;
+          id: string;
+          priority: string;
+          public_id: string;
+          queue_id: string;
+          status: string;
+          subject: string;
+          summary: string;
+          tags: string[];
+          tenant_id: string;
+          updated_at: string;
+        }[];
+        SetofOptions: {
+          from: "*";
+          to: "support_tickets";
+          isOneToOne: false;
+          isSetofReturn: true;
+        };
+      };
       set_account_brand: {
         Args: { p_display_name: string | null; p_tenant_id: string };
         Returns: Json;

@@ -57,6 +57,7 @@ import {
 } from "./people";
 import type { KindName } from "./people";
 import { describeReview } from "./review-scenarios";
+import { withAccents } from "../shared/with-accents";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -816,7 +817,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     const left = await addMember(db, world.A, { admin: true, active: false });
     const donor = await addMember(db, world.A, { kind: "donor" });
 
-    const read = (person: Member): Step => {
+    const read = (person: Member, search: string | null = null): Step => {
       const args = {
         ...actingAs(person),
         p_import_id: id,
@@ -824,7 +825,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_group: null,
         p_reason_code: null,
         p_problem_code: null,
-        p_search: null,
+        p_search: search,
         p_outcome: null,
         p_after_row: 0,
         p_limit: 10,
@@ -850,6 +851,18 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     await expect(committed(read(member))).resolves.toMatchObject({
       data: { outcome: "found", tenant_id: world.A, rows: [{ row: 2 }] },
     });
+
+    for (const [search, rows] of [
+      ["MAILBOX2x", [{ row: 2 }]],
+      [withAccents("mailbox2x"), [{ row: 2 }]],
+      ["mailbox3x", []],
+      ["mail%", []],
+    ] as const) {
+      await expect(committed(read(member, search))).resolves.toMatchObject({
+        data: { outcome: "found", rows },
+      });
+    }
+
     await expect(committed(readRecords(member))).resolves.toEqual({
       data: {
         outcome: "found",
