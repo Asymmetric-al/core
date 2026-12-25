@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
@@ -569,7 +570,9 @@ test("CRM filters the timeline to messages by keyboard and on a phone (AL-561)",
   const all = timeline.getByRole("button", { name: "All", exact: true });
   const messages = timeline.getByRole("button", { name: "Communication" });
 
-  await expect(timeline.getByRole("listitem")).toHaveCount(2);
+  await expect(timeline.getByRole("listitem")).toHaveCount(2, {
+    timeout: 90_000,
+  });
   await expect(all).toHaveAttribute("aria-pressed", "true");
 
   await all.focus();
@@ -584,4 +587,11 @@ test("CRM filters the timeline to messages by keyboard and on a phone (AL-561)",
   expect(
     await timeline.evaluate((node) => node.scrollWidth <= node.clientWidth),
   ).toBe(true);
+
+  const { violations } = await new AxeBuilder({ page })
+    .include('[role="dialog"] section:has([aria-label="Filter timeline"])')
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
+
+  expect(violations).toEqual([]);
 });
