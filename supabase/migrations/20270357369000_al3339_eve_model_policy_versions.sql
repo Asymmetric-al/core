@@ -1,4 +1,3 @@
--- EXPAND-EXCEPTION: The function REVOKEs clear default grants of the three functions this file creates, before the callers are granted by name. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. No existing function, table or grant changes. issue=AL-3339
 -- AL-3339 (ISM-49): read the shared Eve model-policy versions older than the
 -- catalog, so that a platform operator can evaluate or activate one of them.
 --

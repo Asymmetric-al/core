@@ -203,6 +203,38 @@ describe("Eve model-policy admin route", () => {
     expect(body.policies.map(({ version }) => version)).toEqual([3, 2, 1]);
   });
 
+  it.each([
+    { name: "names the next page", returned: 31, nextBeforeVersion: 20 },
+    { name: "ends", returned: 30, nextBeforeVersion: undefined },
+  ])(
+    "$name when $returned older versions come back (ISM-49)",
+    async ({ returned, nextBeforeVersion }) => {
+      loadPoliciesMock.mockResolvedValue({
+        data: Array.from({ length: returned }, (_, index) =>
+          policyRow(49 - index),
+        ),
+        error: null,
+      });
+
+      const response = await GET(
+        request("GET", undefined, "?beforeVersion=50"),
+      );
+
+      const body = z
+        .strictObject({
+          nextBeforeVersion: z.number().optional(),
+          policies: z.array(z.object({ version: z.number() })),
+          requestId: z.string(),
+        })
+        .parse(await response.json());
+
+      expect(body.policies.map(({ version }) => version)).toEqual(
+        Array.from({ length: 30 }, (_, index) => 49 - index),
+      );
+      expect(body.nextBeforeVersion).toBe(nextBeforeVersion);
+    },
+  );
+
   it.each(["", "0", "-1", "x", "1.5", "1e2", "9999999999"])(
     "refuses the older-versions cursor %j with 400 (ISM-49)",
     async (cursor) => {

@@ -69,7 +69,7 @@ import {
   Network,
   ShieldCheck,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
 import { EveUnavailableSections, useEveSectionReady } from "./section-states";
@@ -154,7 +154,9 @@ function loadOlderEveModelPolicies(beforeVersion: number) {
         credentials: "same-origin",
         headers: { accept: "application/json" },
       }),
-    eveModelPolicyVersionsAnswerSchema,
+    eveModelPolicyVersionsAnswerSchema.refine(({ policies }) =>
+      policies.every(({ version }) => version < beforeVersion),
+    ),
     {
       refused: "Could not load older model-policy versions.",
       unread: unreadAnswer("older model-policy versions"),
@@ -314,7 +316,9 @@ function PolicyLifecycleRow({
   const actions = eveModelPolicyActions(policy);
   const canEvaluate = canManage && actions.canEvaluate;
   const canActivate = canManage && actions.canActivate;
-  const canRollback = canManage && actions.canRollback;
+
+  const canRollback =
+    canManage && actions.canRollback && policy.id === activePolicyId;
 
   return (
     <li className="space-y-3 py-4">
@@ -600,22 +604,37 @@ function EveModelPolicyVersions({
 }) {
   const [showOlder, setShowOlder] = useState(false);
   const { nextBeforeVersion } = data;
+  const activePolicyId = data.activePolicy?.id;
 
   const older = useInfiniteQuery({
     queryKey: [...OLDER_MODEL_POLICIES_QUERY_KEY, nextBeforeVersion],
     queryFn: ({ pageParam }) => loadOlderEveModelPolicies(pageParam),
     initialPageParam: nextBeforeVersion ?? 0,
     getNextPageParam: (page) => page.nextBeforeVersion,
-    enabled: showOlder && nextBeforeVersion !== undefined,
+    enabled: (query) =>
+      nextBeforeVersion !== undefined &&
+      (showOlder || query.state.data !== undefined),
     retry: false,
   });
 
+  const olderPolicies =
+    older.data?.pages.flatMap((page) => page.policies) ?? [];
+
+  const rereadOutdated = useEffectEvent((activeId: string | undefined) => {
+    const outdated = olderPolicies.some(
+      ({ id, status }) => (status === "active") !== (id === activeId),
+    );
+
+    if (outdated) {
+      runDetached(older.refetch({ cancelRefetch: false }));
+    }
+  });
+
+  useEffect(() => rereadOutdated(activePolicyId), [activePolicyId]);
+
   const policies = withActivePolicy({
     activePolicy: data.activePolicy,
-    policies: [
-      ...data.policies,
-      ...(older.data?.pages.flatMap((page) => page.policies) ?? []),
-    ],
+    policies: [...data.policies, ...olderPolicies],
   });
 
   const canShowOlder =
@@ -623,7 +642,7 @@ function EveModelPolicyVersions({
     (!older.data || older.hasNextPage || older.isError);
 
   const readOlder = () => {
-    if (!showOlder) {
+    if (!showOlder && !older.data) {
       setShowOlder(true);
     } else if (older.hasNextPage && !older.isRefetchError) {
       runDetached(older.fetchNextPage());
@@ -635,7 +654,7 @@ function EveModelPolicyVersions({
   return (
     <>
       <EveModelPolicyVersionList
-        activePolicyId={data.activePolicy?.id}
+        activePolicyId={activePolicyId}
         canManage={data.canManage}
         isPending={isPending}
         onMutate={onMutate}
