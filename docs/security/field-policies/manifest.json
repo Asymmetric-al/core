@@ -17341,7 +17341,7 @@
   },
   "internal_unprojected_tables": {
     "assets": "Leftover media rows with the uploader's login; no function or app route reads them, and row security admits staff only. New media is classified in media_assets.",
-    "audit_logs": "Append-only security and operations log: who did what, from which address. Staff read it through functions with their own rules; directly only the three gift events of the gift page. No other surface shows an entry.",
+    "audit_logs": "Append-only security and operations log: who did what, from which address. Staff read it through functions with their own rules; directly only three kinds of gift history rows. No other surface shows an entry.",
     "campaigns": "Leftover campaign drafts and audience filters; no function or app route reads them, and row security admits staff only.",
     "contribution_approval_notification_preferences": "Dormant since the legacy correction notices retired: no reader, no writer, no signed-in grant.",
     "contribution_approval_notification_settings": "Dormant since the legacy correction notices retired: organization settings nothing loads, no signed-in grant.",

@@ -194,7 +194,7 @@ The database ends a membership by setting `revoked_at` and `is_active` together,
 
 ### Who acted, in the audit log
 
-`public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). All three are empty and nothing writes them. They have no foreign key, like `user_id`, so the record outlives the account. No signed-in person can read them: a direct read of this table answers only the three gift events and six columns that `20270357364500` lists, and everything else is read through a function with its own rule.
+`public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). All three are empty and nothing writes them. They have no foreign key, like `user_id`, so the record outlives the account. No signed-in person can read them: a direct read of this table answers only the three kinds of gift history rows and the six columns that `20270357364500` lists, and everything else is read through a function with its own rule.
 
 ### For whoever writes the first row
 

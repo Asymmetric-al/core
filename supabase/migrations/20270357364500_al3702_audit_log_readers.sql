@@ -1,14 +1,19 @@
 -- EXPAND-EXCEPTION: The REVOKE takes the grant on the whole table from authenticated, and the same transaction grants the six columns back that the running release selects and filters by. Its one read with a person's own session is the history on the page of a gift, which asks for exactly the three actions the policy still admits. issue=AL-3702
 --
 -- AL-3702: staff read the audit log only through Core's own pages and
--- functions.
+-- functions, with one exception for now. Three kinds of gift history rows stay
+-- readable directly, because the release now in production reads them that way.
+-- Their details hold record IDs, a receipt number, codes and digests, no names
+-- and no amounts. A later slice closes them after the next production release.
 --
 -- 1. The staff policy on public.audit_logs becomes a closed list. A person
---    reads a row directly only when it is one of the three events that the
---    page of a gift shows (staged_gift_posted, staged_gift_donor_relinked,
+--    reads a row directly only when it is of one of three kinds
+--    (staged_gift_posted, staged_gift_donor_relinked,
 --    receipt_resend_requested), and only with admin.gifts.manage, the right
---    that page asks for. Every other action, and every one added later, is
---    refused without anybody having to name it here.
+--    the page of a gift asks for. That person reads every row of these kinds
+--    in the organization, with its details, not only what the page shows.
+--    Every other action, and every one added later, is refused without
+--    anybody having to name it here.
 -- 2. authenticated holds SELECT on six columns instead of the whole table:
 --    id, tenant_id, action, details, created_at and resource_id. A column
 --    added later is not readable.

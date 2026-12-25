@@ -83,6 +83,7 @@ const TABLE_BEFORE = {
   ],
   whole: ["authenticated"],
   columns: [],
+  views: [],
 };
 
 const TABLE_NOW = {
@@ -98,6 +99,7 @@ const TABLE_NOW = {
   ],
   whole: [],
   columns: GIFT_PAGE_COLUMNS.map((column) => `authenticated ${column}`),
+  views: [],
 };
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -152,7 +154,12 @@ describe.skipIf(!ADMIN_URL)(
               from unnest(array['anon', 'authenticated']) as r(name)
               join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
              where not has_table_privilege(r.name, c.oid, 'select')
-               and has_column_privilege(r.name, c.oid, a.attnum, 'select')) as columns
+               and has_column_privilege(r.name, c.oid, a.attnum, 'select')) as columns,
+           (select coalesce(jsonb_agg(distinct v.oid::regclass::text), '[]')
+              from pg_depend d
+              join pg_rewrite w on d.classid = 'pg_rewrite'::regclass and w.oid = d.objid
+              join pg_class v on v.oid = w.ev_class and v.oid <> c.oid
+             where d.refclassid = 'pg_class'::regclass and d.refobjid = c.oid) as views
          from pg_class c where c.oid = 'public.audit_logs'::regclass`,
       );
 
@@ -207,9 +214,23 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    it("pins who may read the table in the catalog: one policy with a closed list of actions, no grant on the whole table, six columns for a signed-in person and none for a visitor", async () => {
+    it("pins who may read the table in the catalog: one policy with a closed list of actions, no grant on the whole table, six columns for a signed-in person, none for a visitor, and no view or materialized view over it", async () => {
       await expect(tableNow()).resolves.toEqual(TABLE_NOW);
     });
+
+    it("finds a view and a materialized view over the table, so that the pin above would fail", () =>
+      undone(async () => {
+        await db.query(
+          "create view public.al3702_log_view as select id from public.audit_logs",
+        );
+        await db.query(
+          "create materialized view public.al3702_log_copy as select id from public.audit_logs",
+        );
+        await expect(tableNow()).resolves.toEqual({
+          ...TABLE_NOW,
+          views: ["al3702_log_copy", "al3702_log_view"],
+        });
+      }));
 
     it.each(STAFF)(
       "gives %s the three events of the gift page and no other row, whatever its kind",
@@ -223,6 +244,64 @@ describe.skipIf(!ADMIN_URL)(
     it.each(SIGNED_IN_OTHERS)("gives %s no row at all", async (name) => {
       await expect(readableRows(name)).resolves.toEqual([]);
     });
+
+    it("gives a person whose membership has ended no row", () =>
+      undone(async () => {
+        await expect(readableRows("finance")).resolves.toHaveLength(
+          GIFT_PAGE_ACTIONS.length,
+        );
+        await db.query(
+          "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
+          [fixtureIds.financeRow],
+        );
+        await expect(readableRows("finance")).resolves.toEqual([]);
+      }));
+
+    it("gives staff of a suspended organization no row", () =>
+      undone(async () => {
+        await db.query(
+          "update public.tenants set status = 'suspended' where id = $1",
+          [fixtureIds.organization],
+        );
+
+        for (const name of STAFF) {
+          await expect(readableRows(name), name).resolves.toEqual([]);
+        }
+      }));
+
+    it("gives a person with two assignments no row until the request names the staff one", () =>
+      undone(async () => {
+        await db.query(
+          `insert into authz.memberships (tenant_id, user_id, role, is_active)
+           values ($1, $2, 'donor', true)`,
+          [fixtureIds.organization, fixtureIds.finance],
+        );
+
+        const unnamed = await as(
+          "authenticated",
+          {
+            sub: "finance",
+            headers: { "x-asym-tenant": fixtureIds.organization },
+          },
+          `select id from public.audit_logs where id in (${seeded()})`,
+        );
+
+        expect(unnamed.code, unnamed.message).toBeNull();
+        expect(unnamed.rows).toEqual([]);
+        await expect(readableRows("finance")).resolves.toEqual(
+          idsOf(GIFT_PAGE_ACTIONS),
+        );
+      }));
+
+    it("gives a platform operator without a membership no row, also with a second factor", () =>
+      undone(async () => {
+        await db.query("delete from authz.memberships where user_id = $1", [
+          fixtureIds.operator,
+        ]);
+        await expect(readableRows("operatorWithSecondFactor")).resolves.toEqual(
+          [],
+        );
+      }));
 
     it("refuses a visitor", async () => {
       await expect(
