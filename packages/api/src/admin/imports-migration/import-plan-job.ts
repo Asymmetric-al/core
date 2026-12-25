@@ -309,7 +309,7 @@ async function stageFile(
     },
     {
       tenantId: actingPerson.tenantId,
-      file: { id: source.file_id, name: null, type: source.file_type },
+      file: { id: source.file_id, type: source.file_type },
     },
     catalog.fields,
   );

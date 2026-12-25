@@ -18,9 +18,11 @@ const IMPORT_STATUSES = [
   "draft",
   "checking_file",
   "ready_to_review",
+  "waiting_to_start",
   "importing",
   "done",
   "needs_attention",
+  "stopped",
 ] as const;
 
 export type ImportStatus = (typeof IMPORT_STATUSES)[number];
@@ -218,10 +220,20 @@ const requestedSchema = savedSchema.extend({
   request_id: z.guid().nullable(),
 });
 
+const waitsForSchema = z.object({
+  job: z.enum(["import", "first_importer", "older_import"]),
+  kind: z.enum(IMPORT_KINDS).nullable(),
+  started_at: z.string().nullable(),
+  started_by: z.string().nullable(),
+});
+
+export type WaitsFor = Readonly<z.output<typeof waitsForSchema>>;
+
 const foundSchema = z.object({
   outcome: z.literal("found"),
   import: importSchema,
   time_zone: z.string(),
+  waits_for: waitsForSchema.nullable(),
   check_opened: z.boolean(),
   mapping: mappingSchema.nullable(),
 });
@@ -356,7 +368,11 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
         ),
       ),
 
-    confirm: async (target: EditTarget, planRevision: number) =>
+    confirm: async (
+      target: EditTarget,
+      planRevision: number,
+      mayWait: boolean,
+    ) =>
       own(
         answered(
           requestedSchema,
@@ -365,6 +381,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
             rpcArgs("confirm_data_import", {
               ...edit(target),
               p_plan_revision: planRevision,
+              p_may_wait: mayWait,
             }),
           ),
         ),

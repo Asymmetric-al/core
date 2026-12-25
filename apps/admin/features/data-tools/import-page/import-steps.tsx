@@ -48,7 +48,7 @@ const STEP_OF = {
 
 const STATE_OF: Partial<
   Record<ImportAnswer["status"]["code"], "complete" | "attention">
-> = { done: "complete", needs_attention: "attention" };
+> = { done: "complete", needs_attention: "attention", stopped: "attention" };
 
 const HEADINGS: Record<Place, string> = {
   choose: FILE_WORDS.choose,
@@ -108,8 +108,8 @@ const closed = (key: string, title: string, reason: string): StepperStep => ({
 
 function startedSteps({ status }: ImportAnswer): StepperStep[] {
   return [
-    closed("file", STEP_WORDS.file, STEP_WORDS.started),
-    closed("columns", STEP_WORDS.columns, STEP_WORDS.started),
+    closed("file", STEP_WORDS.file, STEP_WORDS.confirmed),
+    closed("columns", STEP_WORDS.columns, STEP_WORDS.confirmed),
     {
       key: "review",
       title: STEP_WORDS.review,
@@ -283,7 +283,7 @@ function useSayStarted(started: boolean) {
   useEffect(() => {
     if (started) {
       announce("");
-      announce(STEP_WORDS.started);
+      announce(STEP_WORDS.confirmed);
     }
   }, [announce, started]);
 }
@@ -481,7 +481,7 @@ function OpenImport({
           <p className="text-sm font-medium">{REVIEW_WORDS.newCheck}</p>
         ) : null}
         {place === "review" && started ? (
-          <p className="text-sm font-medium">{STEP_WORDS.started}</p>
+          <p className="text-sm font-medium">{STEP_WORDS.confirmed}</p>
         ) : null}
         {place === "review" && check !== null ? (
           <CheckStatus

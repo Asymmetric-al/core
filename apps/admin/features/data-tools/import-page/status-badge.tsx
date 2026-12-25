@@ -3,8 +3,10 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import {
   CircleCheckIcon,
   ClipboardCheckIcon,
+  ClockIcon,
   FileSearchIcon,
   HourglassIcon,
+  OctagonXIcon,
   PencilIcon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -17,9 +19,11 @@ const LOOKS = {
   draft: { variant: "secondary", icon: PencilIcon },
   checking_file: { variant: "info", icon: FileSearchIcon },
   ready_to_review: { variant: "info", icon: ClipboardCheckIcon },
+  waiting_to_start: { variant: "info", icon: ClockIcon },
   importing: { variant: "info", icon: HourglassIcon },
   done: { variant: "success", icon: CircleCheckIcon },
   needs_attention: { variant: "warning", icon: TriangleAlertIcon },
+  stopped: { variant: "warning", icon: OctagonXIcon },
 } as const satisfies Record<
   Status["code"],
   { variant: ComponentProps<typeof Badge>["variant"]; icon: LucideIcon }

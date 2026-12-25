@@ -10,9 +10,11 @@ export const STATUS_WORDS: Readonly<Record<ImportStatus, string>> = {
   draft: "Draft",
   checking_file: "Checking file",
   ready_to_review: "Ready to review",
+  waiting_to_start: "Waiting to start",
   importing: "Importing",
   done: "Done",
   needs_attention: "Needs attention",
+  stopped: "Stopped",
 };
 
 export const IMPORT_WORDS = {
@@ -127,6 +129,31 @@ export const CHECK_STOPPED_WORDS = {
   },
 } as const;
 
+export const WAITING_WORDS = {
+  kindOff:
+    "This kind of import is switched off for your ministry. This import starts by itself when it's switched on again.",
+  kindUnreadable:
+    "We can't check right now if this kind of import is switched on. This import starts by itself when we can.",
+  switchPause:
+    "Imports are paused while your ministry moves to Asym. This import starts by itself afterwards.",
+  afterAnother: "Waiting to start, after another import.",
+  rightsUnreadable:
+    "We can't check right now if the person who confirmed this import still has permission. It starts by itself when we can.",
+  soon: "This import starts by itself in a few minutes.",
+} as const;
+
+export const NOT_STARTED_WORDS = {
+  happened: {
+    authority_lost:
+      "The person who confirmed this import no longer has permission.",
+    changed_elsewhere: "The file or its columns changed after Confirm.",
+    check_out_of_date:
+      "The check of these rows was out of date when this import could start.",
+  },
+  nothingAdded: "Nothing was added.",
+  nextStep: "Start a new import with your file.",
+} as const;
+
 export const REFUSAL_WORDS: Readonly<
   Record<
     PersonRefusal,
@@ -169,7 +196,7 @@ export const STEP_WORDS = {
   notYet: "Not yet",
   rowFirst: "First confirm the row that names your columns.",
   columnsFirst: "First confirm your columns.",
-  started: "This import has started.",
+  confirmed: "This import is confirmed.",
   noPrepare: "You don't have permission to change this.",
 } as const;
 
@@ -430,3 +457,17 @@ function momentIn(moment: Date, timeZone: string): string {
 
 export const accessEnds = (moment: Date, timeZone: string): string =>
   `Your access to start imports ends on ${momentIn(moment, zoneNamed(timeZone))}.`;
+
+export const waitingAfter = (
+  {
+    person,
+    kind,
+    startedAt,
+  }: {
+    readonly person: string | null;
+    readonly kind: ImportKind;
+    readonly startedAt: Date;
+  },
+  timeZone: string,
+): string =>
+  `Waiting to start, after ${person ?? "another person"}'s ${KIND_WORDS[kind]} (started ${momentIn(startedAt, zoneNamed(timeZone))}).`;

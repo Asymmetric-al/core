@@ -79,7 +79,15 @@ export function acceptFile(
 
 export async function openCleanFile(
   { custody }: Pick<ImportOwners, "custody">,
-  { tenantId, file }: Pick<ImportRecord, "tenantId" | "file">,
+  {
+    tenantId,
+    file,
+  }: {
+    readonly tenantId: string;
+    readonly file:
+      | Pick<NonNullable<ImportRecord["file"]>, "id" | "type">
+      | undefined;
+  },
   fields: readonly PeopleField[],
 ): Promise<CleanFile | Refused> {
   if (file === undefined) {

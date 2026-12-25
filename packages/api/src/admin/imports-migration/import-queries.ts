@@ -21,7 +21,12 @@ import {
   ROW_OUTCOMES,
   SEPARATORS,
 } from "./import-records";
-import type { ImportKind, ImportMapping, ImportRecord } from "./import-records";
+import type {
+  ImportKind,
+  ImportMapping,
+  ImportRecord,
+  WaitsFor,
+} from "./import-records";
 import {
   accessEnds,
   addPeople,
@@ -36,11 +41,14 @@ import {
   KEPT_WORDS,
   KIND_WORDS,
   MATCHED_BY_WORDS,
+  NOT_STARTED_WORDS,
   notOpenRows,
   PROBLEM_WORDS,
   REASON_WORDS,
   REFUSAL_WORDS,
   STATUS_WORDS,
+  WAITING_WORDS,
+  waitingAfter,
 } from "./import-words";
 import { OUTCOMES } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
@@ -57,7 +65,12 @@ import { choicesOf, createReviewRecords } from "./review-records";
 import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
-import { checkTarget, staffSwitchReader } from "./switch-state";
+import {
+  checkTarget,
+  NO_SWITCH_PAUSE,
+  staffSwitchReader,
+} from "./switch-state";
+import { identifier } from "./telemetry";
 
 const PAGE_ROWS = 100;
 
@@ -110,6 +123,13 @@ export type CheckView =
 function noticeOf({ status, stopped }: ImportRecord): string | undefined {
   if (stopped !== undefined) {
     const { reason, nextStep } = OUTCOMES[stopped];
+
+    if (status === "stopped") {
+      const own: Partial<Record<OutcomeCode, string>> =
+        NOT_STARTED_WORDS.happened;
+
+      return `${own[stopped] ?? reason} ${NOT_STARTED_WORDS.nothingAdded} ${NOT_STARTED_WORDS.nextStep}`;
+    }
 
     return `${reason} ${nextStep}`;
   }
@@ -465,6 +485,7 @@ export function createImportQueries({
   access,
   registry,
   openReview = openImportReview,
+  switchPause = NO_SWITCH_PAUSE,
 }: ImportCommandPorts = {}) {
   const { decide } = createDataToolsAccess(access);
 
@@ -496,6 +517,60 @@ export function createImportQueries({
     return refused?.code === "temporarily_unavailable"
       ? refused
       : { outcome: "read", isHeld: refused === undefined };
+  };
+
+  const whyWaiting = async (
+    { subject: { tenantId }, client }: ImportCaller,
+    { kind, actingPersonId }: ImportRecord,
+    waitsFor: WaitsFor | null,
+    timeZone: string,
+  ): Promise<string> => {
+    const target = await checkTarget(
+      staffSwitchReader(client),
+      tenantId,
+      kind,
+      registry,
+    );
+
+    if (!target.on) {
+      return target.code === "switch_unreadable"
+        ? WAITING_WORDS.kindUnreadable
+        : WAITING_WORDS.kindOff;
+    }
+
+    if (await switchPause(tenantId)) {
+      return WAITING_WORDS.switchPause;
+    }
+
+    if (waitsFor !== null) {
+      const { kind: running, started_at: startedAt } = waitsFor;
+
+      return running === null || startedAt === null
+        ? WAITING_WORDS.afterAnother
+        : waitingAfter(
+            {
+              person: waitsFor.started_by,
+              kind: running,
+              startedAt: new Date(startedAt),
+            },
+            timeZone,
+          );
+    }
+
+    const right =
+      actingPersonId === undefined
+        ? undefined
+        : await refusedFor(
+            {
+              tenantId: identifier(tenantId),
+              personId: identifier(actingPersonId),
+            },
+            "imports.run",
+          );
+
+    return right?.code === "temporarily_unavailable"
+      ? WAITING_WORDS.rightsUnreadable
+      : WAITING_WORDS.soon;
   };
 
   const fieldsFor = async (subject: AccessSubject) => {
@@ -627,9 +702,10 @@ export function createImportQueries({
     },
 
     async readImport(
-      { subject, client }: ImportCaller,
+      caller: ImportCaller,
       importId: string,
     ): Promise<ImportView | Refused> {
+      const { subject, client } = caller;
       const refused = await refusedFor(subject, "imports.view");
 
       if (refused !== undefined) {
@@ -697,7 +773,10 @@ export function createImportQueries({
             : undefined,
         confirmUnchecked:
           mayRun?.allowed === false && mayRun.reason !== "not_held",
-        notice: noticeOf(record),
+        notice:
+          record.status === "waiting_to_start"
+            ? `${await whyWaiting(caller, record, found.waits_for, found.time_zone)} ${IMPORT_WORDS.canLeave}`
+            : noticeOf(record),
         prepared: prepare.isHeld
           ? {
               hasFile: record.file !== undefined,

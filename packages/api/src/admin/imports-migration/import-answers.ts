@@ -22,9 +22,11 @@ const statusSchema = z.enum([
   "draft",
   "checking_file",
   "ready_to_review",
+  "waiting_to_start",
   "importing",
   "done",
   "needs_attention",
+  "stopped",
 ]);
 
 export const kindsAnswer = z.object({

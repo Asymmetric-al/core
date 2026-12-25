@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 
 import type { Json, RpcClient } from "@asym/database/types";
-import { assertPlanCurrent } from "@asym/lib/import/text";
+import { importProfiles } from "@asym/lib/import/profiles";
+import type { ImportProfiles } from "@asym/lib/import/profiles";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
@@ -13,6 +14,7 @@ import {
   acceptFile,
   openCleanFile,
   optionsOf,
+  PROFILE,
   readColumns,
   requiredKeys,
 } from "./import-files";
@@ -36,11 +38,12 @@ import { CHOICE_WORDS } from "./import-words";
 import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
 import { readSights, reviewPages, seesMatch } from "./record-sight";
+import { checkPlanCurrent } from "./plan-currency";
 import { choicesOf, createReviewRecords } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
-import { parseStoredPlan } from "./stored-plan";
 import { checkTarget, staffSwitchReader } from "./switch-state";
+import type { SwitchPause } from "./switch-state";
 import { identifier } from "./telemetry";
 import type { sendJob } from "./telemetry";
 import type { ActivationRegistry } from "./activation-registry";
@@ -50,6 +53,8 @@ export interface ImportCommandPorts {
   readonly access?: AccessPorts;
   readonly registry?: ActivationRegistry;
   readonly openReview?: typeof openImportReview;
+  readonly profiles?: Pick<ImportProfiles, "current">;
+  readonly switchPause?: SwitchPause;
 }
 
 export interface ImportCaller {
@@ -282,6 +287,7 @@ export function createImportCommands({
   access,
   registry,
   openReview = openImportReview,
+  profiles = importProfiles,
 }: ImportCommandPorts = {}) {
   const dataTools = createDataToolsAccess(access);
 
@@ -364,7 +370,7 @@ export function createImportCommands({
 
   const isCurrent = async (
     { subject }: ImportCaller,
-    { owners: { peopleFields }, owners: ports, records }: Opened<unknown>,
+    { owners: ports, records }: Opened<unknown>,
     { import: record, mapping }: Found,
     planRevision: number,
   ): Promise<OutcomeCode | undefined> => {
@@ -372,38 +378,16 @@ export function createImportCommands({
       return "changed_elsewhere";
     }
 
-    const catalog = await peopleFields(subject);
-    const file = await openCleanFile(ports, record, catalog.fields);
-
-    if ("outcome" in file) {
-      return file.code;
-    }
-
     const stored = await records.readPlan(record.id, planRevision);
 
-    if (stored.outcome === "refused") {
-      return stored.code;
-    }
-
-    const plan = parseStoredPlan(stored.content);
-
-    if (plan === undefined) {
-      return "check_out_of_date";
-    }
-
-    const { ok } = assertPlanCurrent(plan, {
-      ...plan,
-      sourceDigest: file.digest,
-      target: file.accepted.target,
-      mapping: { ...plan.mapping, version: `${mapping.version}` },
-      requiredFields: requiredKeys(catalog),
-      revisions: {
-        catalog: catalog.catalogRevision,
-        policy: catalog.policyRevision,
-      },
-    });
-
-    return ok ? undefined : "check_out_of_date";
+    return stored.outcome === "refused"
+      ? stored.code
+      : await checkPlanCurrent(ports, subject, {
+          tenantId: record.tenantId,
+          file: record.file,
+          mappingVersion: mapping.version,
+          content: stored.content,
+        });
   };
 
   const requestCheck = async (
@@ -437,7 +421,13 @@ export function createImportCommands({
     "records" | "request"
   >): Promise<ConfirmResult> => {
     const { planRevision } = request;
-    const confirmed = await records.confirm(request, planRevision);
+    const { secondHeavyJob } = profiles.current(PROFILE);
+
+    const confirmed = await records.confirm(
+      request,
+      planRevision,
+      secondHeavyJob === "waiting_to_start",
+    );
 
     if (confirmed.outcome === "refused") {
       return confirmed;
