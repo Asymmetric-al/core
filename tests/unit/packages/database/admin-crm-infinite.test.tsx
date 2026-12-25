@@ -2,7 +2,15 @@
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { useAdminCrmRecordsInfiniteGrid } from "../../../../packages/database/hooks/admin-crm-infinite";
 import { useGridStaging } from "../../../../packages/database/hooks/use-grid-staging";
@@ -43,7 +51,7 @@ function recordsFetch() {
   });
 }
 
-function pagedRecordsFetch(pages: { id: string }[][]) {
+function pagedRecordsFetch(pages: { id: string; displayName?: string }[][]) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(
       input instanceof Request ? input.url : input,
@@ -388,12 +396,12 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     ).toEqual([]);
   });
 
-  it("shows a record once when it is on two pages", async () => {
+  it("shows a record once, as its first page has it, when it is on two pages", async () => {
     vi.stubGlobal(
       "fetch",
       pagedRecordsFetch([
-        [{ id: "rec-1" }, { id: "rec-2" }],
-        [{ id: "rec-2" }, { id: "rec-3" }],
+        [{ id: "rec-1" }, { id: "rec-2", displayName: "First page" }],
+        [{ id: "rec-2", displayName: "Second page" }, { id: "rec-3" }],
       ]),
     );
 
@@ -408,6 +416,165 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     await expectRows(rows, errors, ["rec-1", "rec-2"]);
     act(() => result.current.loadMore());
     await expectRows(rows, errors, ["rec-1", "rec-2", "rec-3"]);
+    expect(rows()[1]?.displayName).toBe("First page");
     expect(errors).toEqual([]);
+  });
+
+  it("keeps the shown list's key until the new sort's rows arrive", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) =>
+        Response.json({
+          rows: input.includes("sort=name") ? [{ id: "by-name" }] : RECORDS,
+          hasMore: false,
+          nextCursor: null,
+        }),
+      ),
+    );
+
+    const errors: Error[] = [];
+    const listsByKey = new Map<string, Set<string>>();
+
+    const { result } = renderHook(
+      () => {
+        const grid = useAdminCrmRecordsInfiniteGrid();
+
+        if (grid.rows.length > 0) {
+          const lists = listsByKey.get(grid.listKey) ?? new Set();
+          lists.add(rowIds(grid.rows).join(","));
+          listsByKey.set(grid.listKey, lists);
+        }
+
+        return grid;
+      },
+      { wrapper: wrapperCapturing(errors) },
+    );
+
+    const rows = () => result.current.rows;
+
+    await expectRows(rows, errors, ALL_IDS);
+
+    const updatedAt = result.current.dataUpdatedAt;
+
+    expect(updatedAt).toBeGreaterThan(0);
+    act(() =>
+      result.current.onSortingChange([{ id: "displayName", desc: false }]),
+    );
+    expect(rowIds(rows())).toEqual(ALL_IDS);
+    await expectRows(rows, errors, ["by-name"]);
+    expect([...listsByKey.values()].map((lists) => [...lists])).toEqual([
+      [ALL_IDS.join(",")],
+      ["by-name"],
+    ]);
+  });
+
+  it("moves the answer time on a refresh with the same rows, not on a failed next page", async () => {
+    const client = getQueryClient();
+    const defaults = client.getDefaultOptions();
+
+    client.setDefaultOptions({
+      ...defaults,
+      queries: { ...defaults.queries, retry: false },
+    });
+    onTestFinished(() => client.setDefaultOptions(defaults));
+
+    let nextPage = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("after=")) {
+          nextPage += 1;
+
+          return Response.json({ error: "Busy" }, { status: 503 });
+        }
+
+        return Response.json({
+          rows: RECORDS,
+          hasMore: true,
+          nextCursor: "next",
+        });
+      }),
+    );
+
+    const errors: Error[] = [];
+
+    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
+      wrapper: wrapperCapturing(errors),
+    });
+
+    await expectRows(() => result.current.rows, errors, ALL_IDS);
+
+    const first = result.current.dataUpdatedAt;
+
+    act(() => result.current.loadMore());
+    await waitFor(() =>
+      expect(result.current.refreshError?.message).toBe("Busy"),
+    );
+    expect(nextPage).toBe(1);
+    expect(result.current.dataUpdatedAt).toBe(first);
+
+    await waitFor(() => expect(Date.now()).toBeGreaterThan(first));
+    await act(() => result.current.onRefresh());
+    await expectRows(() => result.current.rows, errors, ALL_IDS);
+    expect(result.current.dataUpdatedAt).toBeGreaterThan(first);
+  });
+
+  it("lets a refresh finish when the end of the list is reached meanwhile", async () => {
+    const refreshed = Promise.withResolvers<Response>();
+    const requests: { path: string; signal?: AbortSignal | null }[] = [];
+    let refreshing = false;
+
+    const page = (displayName: string) =>
+      Response.json({
+        rows: [{ id: "rec-1", displayName }],
+        hasMore: true,
+        nextCursor: "next",
+      });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init?: RequestInit) => {
+        requests.push({ path, signal: init?.signal });
+
+        if (path.includes("after=")) {
+          return Response.json({
+            rows: [{ id: "rec-2" }],
+            hasMore: false,
+            nextCursor: null,
+          });
+        }
+
+        return refreshing ? await refreshed.promise : page("Before");
+      }),
+    );
+
+    const errors: Error[] = [];
+
+    const { result } = renderHook(() => useAdminCrmRecordsInfiniteGrid(), {
+      wrapper: wrapperCapturing(errors),
+    });
+
+    const rows = () => result.current.rows;
+
+    await expectRows(rows, errors, ["rec-1"]);
+    refreshing = true;
+
+    let refresh = Promise.resolve();
+
+    act(() => {
+      refresh = result.current.onRefresh();
+    });
+    await waitFor(() => expect(requests).toHaveLength(2));
+    act(() => result.current.loadMore());
+    expect(requests[1]?.signal?.aborted).toBe(false);
+    await act(async () => {
+      refreshed.resolve(page("After"));
+      await refresh;
+    });
+    await waitFor(() => expect(rows()[0]?.displayName).toBe("After"));
+    expect(requests).toHaveLength(2);
+
+    act(() => result.current.loadMore());
+    await expectRows(rows, errors, ["rec-1", "rec-2"]);
   });
 });

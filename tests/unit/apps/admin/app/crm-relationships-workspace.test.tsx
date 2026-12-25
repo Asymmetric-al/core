@@ -1395,4 +1395,34 @@ describe("CRM relationships workspace", () => {
       /care activity|care entries|unless you have care access/i,
     );
   });
+
+  it("starts at the first relationship and can load more after a sort returns the same rows mid-load", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
+    transport.mockReturnValueOnce(Promise.withResolvers<Response>().promise);
+    seed(relationshipsState({ hasMore: true }));
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+    const table = screen.getByRole("table");
+    const scroller = table.closest('div[style*="overflow: auto"]');
+    assert.isNotNull(scroller);
+
+    const nextPages = () =>
+      transport.mock.calls.filter(([path]) => path.includes("after="));
+
+    const scrollToEnd = () =>
+      fireEvent.scroll(scroller, { target: { scrollTop: 100_000 } });
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(1);
+
+    const header = within(table).getByRole("button", { name: /^Relationship/ });
+    header.focus();
+    fireEvent.click(header);
+    await waitFor(() => expect(scroller.scrollTop).toBe(0));
+    expect(document.activeElement).toBe(header);
+    expect(nextPages()).toHaveLength(1);
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(2);
+  });
 });

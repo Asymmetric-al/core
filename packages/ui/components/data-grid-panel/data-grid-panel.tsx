@@ -88,6 +88,8 @@ export interface DataGridPanelVirtualOptions {
   estimateSize?: number;
   /** Fixed scroll height for the grid body (sticky header scrolls inside). */
   height?: number | string;
+  listKey?: string;
+  dataUpdatedAt?: number;
   hasMore?: boolean;
   isFetchingMore?: boolean;
   onFetchMore?: () => void;
@@ -479,6 +481,8 @@ export function DataGridPanel<TData extends object>({
           <DataGridTableVirtual
             height={virtual.height}
             estimateSize={virtual.estimateSize}
+            listKey={virtual.listKey}
+            dataUpdatedAt={virtual.dataUpdatedAt}
             hasMore={virtual.hasMore}
             isFetchingMore={virtual.isFetchingMore}
             onFetchMore={virtual.onFetchMore}

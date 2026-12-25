@@ -13,6 +13,7 @@ import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import { ADMIN_CRM_RECORDS_QUERY_KEY } from "./admin-crm-detail";
 import { readListFilter, readTextFilter } from "./column-filters";
+import { useShownListKey } from "./use-shown-list-key";
 
 import type { CrmGridRow } from "@asym/database/types";
 import type { ColumnFiltersState, SortingState } from "@tanstack/react-table";
@@ -237,9 +238,11 @@ export function useAdminCrmRecordsInfiniteGrid(
 
   const debouncedFilters = useDebouncedValue(columnFilters, 250);
 
+  const queryKey = [...CRM_QUERY_KEY, { filters: debouncedFilters, sorting }];
+
   const infiniteQuery = useInfiniteQuery({
     ...useListLoadOptions(ADMIN_CRM_RECORDS_QUERY_KEY),
-    queryKey: [...CRM_QUERY_KEY, { filters: debouncedFilters, sorting }],
+    queryKey,
     initialPageParam: null,
     queryFn: ({
       pageParam,
@@ -258,6 +261,7 @@ export function useAdminCrmRecordsInfiniteGrid(
     placeholderData: (previousData) => previousData,
   });
 
+  const listKey = useShownListKey(queryKey, infiniteQuery.isPlaceholderData);
   const loadedPages = infiniteQuery.data?.pages;
 
   const grid = React.useMemo(() => {
@@ -285,24 +289,32 @@ export function useAdminCrmRecordsInfiniteGrid(
     ? { rows: NO_CRM_ROWS, hasIncompleteRows: false as const }
     : grid;
 
-  const { refetch: refetchRecords } = infiniteQuery;
+  const {
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isRefetching,
+    refetch: refetchRecords,
+  } = infiniteQuery;
 
   const refresh = React.useCallback(async () => {
     await refetchRecords();
   }, [refetchRecords]);
 
   const loadMore = () => {
-    if (infiniteQuery.hasNextPage && !infiniteQuery.isFetchingNextPage) {
-      runDetached(infiniteQuery.fetchNextPage());
+    if (hasNextPage && !isFetchingNextPage && !isRefetching) {
+      runDetached(fetchNextPage());
     }
   };
 
   return {
     columnFilters,
-    hasMore: infiniteQuery.hasNextPage ?? false,
+    dataUpdatedAt: infiniteQuery.dataUpdatedAt,
+    hasMore: hasNextPage,
     isError: failure.blocking !== null,
-    isFetchingMore: infiniteQuery.isFetchingNextPage,
+    isFetchingMore: isFetchingNextPage,
     isLoading: infiniteQuery.isPending && shownGrid.rows.length === 0,
+    listKey,
     loadMore,
     onFiltersChange: setColumnFilters,
     onRefresh: refresh,

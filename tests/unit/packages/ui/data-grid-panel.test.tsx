@@ -904,7 +904,14 @@ describe("DataGridPanel", () => {
         480,
       );
 
-      const element = (data: Person[], isFetchingMore = false) => (
+      const element = (
+        data: Person[],
+        isFetchingMore = false,
+        list: Pick<
+          NonNullable<DataGridPanelProps<Person>["virtual"]>,
+          "listKey" | "dataUpdatedAt"
+        > = {},
+      ) => (
         <Grid
           data={data}
           virtual={{
@@ -913,23 +920,25 @@ describe("DataGridPanel", () => {
             hasMore: true,
             isFetchingMore,
             onFetchMore,
+            ...list,
           }}
         />
       );
 
-      const { container, rerender } = render(element(FIRST_PAGE));
+      const { container, rerender } = render(
+        element(FIRST_PAGE, false, { listKey: "newest", dataUpdatedAt: 1 }),
+      );
+
+      const scroller = container.querySelector('div[style*="overflow: auto"]');
+
+      assert.isNotNull(scroller);
 
       return {
-        show: (data: Person[], isFetchingMore?: boolean) =>
-          rerender(element(data, isFetchingMore)),
-        scrollTo: (row: number) => {
-          const scroller = container.querySelector(
-            'div[style*="overflow: auto"]',
-          );
-
-          assert.isNotNull(scroller);
-          fireEvent.scroll(scroller, { target: { scrollTop: row * 48 } });
-        },
+        show: (...next: Parameters<typeof element>) =>
+          rerender(element(...next)),
+        scrollTo: (row: number) =>
+          fireEvent.scroll(scroller, { target: { scrollTop: row * 48 } }),
+        scrollTop: () => scroller.scrollTop,
       };
     }
 
@@ -972,12 +981,71 @@ describe("DataGridPanel", () => {
       const onFetchMore = vi.fn<() => void>();
       const grid = virtualGrid(onFetchMore);
 
+      const list = { listKey: "newest", dataUpdatedAt: 1 };
+
       grid.scrollTo(40);
-      grid.show(FIRST_PAGE, true);
-      grid.show([...FIRST_PAGE], false);
+      grid.show(FIRST_PAGE, true, list);
+      grid.show([...FIRST_PAGE], false, list);
       grid.scrollTo(39);
       grid.scrollTo(40);
       expect(onFetchMore).toHaveBeenCalledOnce();
+    });
+
+    it("asks again once a refresh answers with the same rows after a failed page", () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+      const failed = { listKey: "newest", dataUpdatedAt: 1 };
+      const refreshed = { listKey: "newest", dataUpdatedAt: 2 };
+
+      grid.scrollTo(40);
+      grid.show(FIRST_PAGE, true, failed);
+      grid.show(FIRST_PAGE, false, failed);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.show(FIRST_PAGE, false, refreshed);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
+      expect(grid.scrollTop()).toBe(40 * 48);
+
+      grid.show(FIRST_PAGE, true, refreshed);
+      grid.show(FIRST_PAGE, false, refreshed);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
+    });
+
+    it("starts a new list at its first row and waits for a scroll before asking for more", () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+      const oldest = { listKey: "oldest", dataUpdatedAt: 2 };
+
+      grid.scrollTo(40);
+      grid.show(TWO_PAGES, false, { listKey: "newest", dataUpdatedAt: 1 });
+      grid.scrollTo(60);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.show(TWO_PAGES.slice(50), false, oldest);
+      expect(grid.scrollTop()).toBe(0);
+      grid.show(TWO_PAGES.slice(50), false, oldest);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.scrollTo(0);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
+    });
+
+    it("asks for more when a new list is scrolled straight back to the same place", async () => {
+      const onFetchMore = vi.fn<() => void>();
+      const grid = virtualGrid(onFetchMore);
+
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.show(FIRST_PAGE, false, { listKey: "oldest", dataUpdatedAt: 2 });
+      await act(async () => {});
+      expect(grid.scrollTop()).toBe(0);
+      expect(onFetchMore).toHaveBeenCalledOnce();
+
+      grid.scrollTo(40);
+      expect(onFetchMore).toHaveBeenCalledTimes(2);
     });
   });
 
