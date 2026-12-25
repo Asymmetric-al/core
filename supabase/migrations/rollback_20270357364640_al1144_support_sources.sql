@@ -1,4 +1,4 @@
--- Rollback of 20270357395000_al1144_support_sources.sql. Operator use only; the
+-- Rollback of 20270357364640_al1144_support_sources.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the
 -- newest applied and after the application that calls these functions is rolled
 -- back. It refuses while any missionary or fund was linked.

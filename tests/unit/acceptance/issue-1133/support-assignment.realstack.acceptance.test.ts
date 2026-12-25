@@ -83,7 +83,7 @@ const MIGRATION = "20270357270000_al1136_support_assignments.sql";
 const NEXT_MIGRATION = "20270357296000_al2145_resource_library.sql";
 
 const LATER_MIGRATIONS = [
-  "20270357395000_al1144_support_sources.sql",
+  "20270357364640_al1144_support_sources.sql",
   "20270357352670_al1063_accounting_release.sql",
   "20270357348000_al3702_accounting_periods.sql",
   NEXT_MIGRATION,
