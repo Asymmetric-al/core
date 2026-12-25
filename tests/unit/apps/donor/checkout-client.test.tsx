@@ -8191,6 +8191,25 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     expect(screen.queryByText(/A new gift was started/)).toBeNull();
   });
 
+  it("keeps the way to a payment that may still be open, whatever the donor chooses after the browser's Back", async () => {
+    onTestFinished(await setupCheckoutSessionSignal());
+    answers(terms, { ...terms, restartedAs: [running] });
+    stripe.outcomes = ["processing"];
+    open();
+    await give();
+    await screen.findByText(CHECKOUT_WORDS.pending);
+
+    comeBack();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Start another monthly gift" }),
+    );
+    await expect(
+      screen.findByText(CHECKOUT_WORDS.pending),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Amount (USD)" })).toBeNull();
+    expect(submissions()).toHaveLength(1);
+  });
+
   it("leads back to the monthly gifts when monthly giving isn't available", async () => {
     answers(terms);
     configAnswer.headers = {};

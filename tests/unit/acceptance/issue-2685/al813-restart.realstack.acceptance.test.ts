@@ -710,6 +710,7 @@ describe.skipIf(!ADMIN_URL)(
       it.each([
         ["ended without a payment", "not_started"],
         ["was refused, and the answer is recorded", "refused"],
+        ["was given up before it was sent", "dead_letter"],
       ])("is not held back by a gift that %s", (_name, end) =>
         inTx(db, async () => {
           const { A } = await kit.world();
@@ -723,6 +724,12 @@ describe.skipIf(!ADMIN_URL)(
               result: "refused",
               errorCode: "stripe_card_error",
             });
+          } else if (end === "dead_letter") {
+            const begun = outcomeOf(await kit.again(old));
+            await kit.rows(
+              "update public.recurring_provider_ops set status='dead_letter',park_reason='dead_letter',parked_at=now() where id=$1",
+              [begun.op_id],
+            );
           } else {
             await kit.rows(
               "update public.recurring_groups set commitment_status='not_started' where id=$1",
