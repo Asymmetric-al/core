@@ -18,7 +18,7 @@ import {
   RotateCw,
   TriangleAlert,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { ParkedWorkQueue } from "./parked-work-queue";
 import {
@@ -331,19 +331,46 @@ export function ContributionNeedsAttentionPanel({
   );
 }
 
-export function ParkedProviderWorkPanel() {
-  const [open, setOpen] = useState(false);
+export function ParkedProviderWorkPanel({
+  linked = false,
+  onClose,
+}: {
+  linked?: boolean;
+  onClose?: () => void;
+}) {
+  const [open, setOpen] = useState(linked);
+  const [shownLink, setShownLink] = useState(linked);
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  if (shownLink !== linked) {
+    setShownLink(linked);
+    setOpen(linked);
+  }
+
+  useEffect(() => {
+    if (linked) {
+      toggle.current?.focus();
+    }
+  }, [linked]);
+
   const section = useId();
 
   return (
     <section className="flex flex-col items-start gap-3">
       <Button
+        ref={toggle}
         type="button"
         variant="outline"
         size="sm"
         aria-expanded={open}
         aria-controls={section}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          setOpen(!open);
+
+          if (open && linked) {
+            onClose?.();
+          }
+        }}
       >
         Review parked payments
       </Button>

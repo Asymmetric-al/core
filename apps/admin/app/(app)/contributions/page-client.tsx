@@ -256,6 +256,17 @@ export function ContributionsWorkspace({
     [pathname, router, searchParams],
   );
 
+  const parkedLinked = searchParams.get("parked") === "open";
+
+  const closeParkedPayments = useCallback(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("parked");
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, {
+      scroll: false,
+    });
+  }, [pathname, router, searchParams]);
+
   const handleSelectContribution = useCallback(
     (contribution: Contribution) => openGift(contribution.id),
     [openGift],
@@ -340,7 +351,18 @@ export function ContributionsWorkspace({
         className="flex flex-col gap-1 md:gap-6"
       >
         <div className="flex flex-wrap gap-x-2 gap-y-1 empty:hidden has-aria-expanded:flex-col md:contents">
-          {canUseProviderActions && <ParkedProviderWorkPanel />}
+          {canUseProviderActions ? (
+            <ParkedProviderWorkPanel
+              linked={parkedLinked}
+              onClose={closeParkedPayments}
+            />
+          ) : null}
+          {parkedLinked && !canUseProviderActions ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Your role can&apos;t review parked payments. Ask an administrator
+              of your organization.
+            </p>
+          ) : null}
           {USE_MOCK_CONTRIBUTIONS_UI ? null : (
             <RecurringCommitmentsPanel
               view={monthlyGiftsView(searchParams.get("monthlyGifts"))}
