@@ -28,8 +28,6 @@ export function findWorkspaceRecord(
     .maybeSingle();
 }
 
-type DonorReader = Pick<AdminSupabaseClient, "from">;
-
 function hasOneRow<Row>(rows: Row[]): rows is [Row] {
   return rows.length === 1;
 }
@@ -55,7 +53,7 @@ async function linkedPartyId(
 }
 
 async function readOwnDonor<Columns extends string>(
-  supabase: DonorReader,
+  supabase: AdminSupabaseClient,
   person: DonorLogin,
   columns: Columns,
 ) {
@@ -90,16 +88,16 @@ async function readOwnDonor<Columns extends string>(
 }
 
 export function findOwnDonor(
-  supabase: DonorReader,
+  supabase: AdminSupabaseClient,
   person: DonorLogin,
 ): ReturnType<typeof readOwnDonor<"id">>;
 export function findOwnDonor<Columns extends string>(
-  supabase: DonorReader,
+  supabase: AdminSupabaseClient,
   person: DonorLogin,
   columns: Columns,
 ): ReturnType<typeof readOwnDonor<Columns>>;
 export function findOwnDonor<Columns extends string>(
-  supabase: DonorReader,
+  supabase: AdminSupabaseClient,
   person: DonorLogin,
   columns?: Columns,
 ) {

@@ -50,7 +50,6 @@ const DETAIL_SESSION_READS = {
   donations: [
     "id",
     "tenant_id",
-    "donor_id",
     "missionary_id",
     "fund_id",
     "amount",
@@ -61,24 +60,19 @@ const DETAIL_SESSION_READS = {
     "is_recurring",
     "recurring_interval",
     "notes",
-    "stripe_payment_intent_id",
     "gift_date",
     "campaign_id",
-    "pledge_id",
     "processed_at",
     "completed_at",
     "failed_at",
     "error_code",
     "error_message",
-    "stripe_charge_id",
-    "stripe_refund_ids",
     "refunded_at",
     "refund_amount",
     "source",
     "created_at",
     "updated_at",
     "intake_format",
-    "provider_account_ref",
     "livemode",
   ],
   contribution_adjustments: [
@@ -155,7 +149,6 @@ const DETAIL_SESSION_READS = {
     "missionary_id",
     "next_payment_date",
     "next_charge_at",
-    "stripe_subscription_id",
   ],
   staged_gift_allocations: [
     "id",
@@ -201,7 +194,6 @@ const DETAIL_SESSION_READS = {
     "staged_gift_id",
     "status",
     "purpose",
-    "recipient_id",
     "resend_of",
     "error_code",
     "requested_at",
@@ -210,7 +202,6 @@ const DETAIL_SESSION_READS = {
 
 const DETAIL_SESSION_FUNCTIONS = [
   "public.staff_posted_contribution_rows(uuid,uuid[])",
-  "public.crm_missionary_labels(uuid,uuid[])",
   HOLDS_READER,
 ];
 

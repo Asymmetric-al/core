@@ -31,6 +31,7 @@ import {
   worker,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import { readReport } from "./staff-report-rows";
 import { buildStaffFilteredContributionsArgs } from "../../../../packages/api/src/admin/contributions/service";
 import type { ContributionReceiptStatus } from "../../../../packages/api/src/admin/contributions/query";
 
@@ -523,34 +524,34 @@ describe.skipIf(!ADMIN_URL)(
           missionaryId: workerA2,
         });
 
-        await role(db, null);
+        const reported = async (fundId: string) =>
+          (
+            await readReport(db, financeA, {
+              slice: "funds",
+              purpose: "members",
+              fundId,
+            })
+          ).members?.donation_ids;
 
-        const report = (
-          await db.query(
-            `SELECT donation_id, fund_id, missionary_id
-               FROM private.giving_report_population($1, NULL, NULL)
-              WHERE donation_id = ANY ($2::uuid[])
-              ORDER BY donation_id`,
-            [fx.A.tenant, [fundCorrected, workerCorrected]],
-          )
-        ).rows;
+        await expect(reported(fundA2)).resolves.toEqual([fundCorrected]);
+        await expect(reported(fundA1)).resolves.not.toContain(fundCorrected);
+        await expect(reported(workerFundA1)).resolves.toEqual([
+          workerCorrected,
+        ]);
 
-        expect(report).toEqual(
-          [
-            {
-              donation_id: fundCorrected,
-              fund_id: fundA2,
-              missionary_id: null,
-            },
-            {
-              donation_id: workerCorrected,
-              fund_id: workerFundA1,
-              missionary_id: workerA2,
-            },
-          ].toSorted((left, right) =>
-            left.donation_id.localeCompare(right.donation_id),
-          ),
-        );
+        const byWorker = await readReport(db, financeA, {
+          slice: "missionaries",
+        });
+
+        expect(
+          byWorker.rows
+            .filter((row) => [workerA1, workerA2].includes(row.id))
+            .map((row) => [
+              row.id,
+              row.gift_count,
+              row.amounts[0]?.amount_cents,
+            ]),
+        ).toEqual([[workerA2, 1, 5200]]);
 
         await expect(
           runFilter(financeA, { fundIds: [fundA2] }),

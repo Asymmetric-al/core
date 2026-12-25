@@ -5,7 +5,6 @@ import {
   CATALOG_RULES_SINCE,
   LOCKED_READ_COLUMNS,
   STAFF_ONLY_READS,
-  STAFF_OR_MISSIONARY_READS,
   TENANT_CONDITION,
   evaluateTenantRlsCatalog,
   formatTenantRlsCatalogSummary,
@@ -57,7 +56,8 @@ const policy = (
 const reviewed = (): Policy[] => [
   policy("donations", within(STAFF)),
   policy("donor_activities", within(STAFF)),
-  policy("donor_pledges", within(STAFF, MISSIONARY_BRANCH)),
+  policy("donor_pledges", within(STAFF)),
+  policy("donors", within(STAFF)),
 ];
 
 type Column = { column: string; exists: boolean; readable_by: string[] };
@@ -126,12 +126,29 @@ const replacing = (changed: Policy) =>
   reviewed().map((item) => (item.table === changed.table ? changed : item));
 
 describe("the columns no signed-in role is granted", () => {
-  it("are the five the gated readers answer", () => {
+  it("are the ones the gated readers answer", () => {
     expect(LOCKED_READ_COLUMNS).toEqual([
+      "donations.donor_id",
+      "donations.pledge_id",
+      "donations.provider_account_ref",
+      "donations.stripe_charge_id",
+      "donations.stripe_payment_intent_id",
+      "donations.stripe_refund_ids",
+      "donor_activities.donor_id",
+      "donor_pledges.donor_id",
+      "donor_pledges.payment_method",
       "donor_pledges.stripe_payment_method_id",
+      "donor_pledges.stripe_subscription_id",
+      "donors.stripe_customer_id",
+      "email_send_logs.recipient_id",
+      "email_send_logs.recipient_kind",
       "gift_receipt_facts.donor_address",
       "gift_receipt_facts.donor_id",
       "gift_receipt_facts.donor_legal_name",
+      "gift_receipt_facts.fact_reason",
+      "posted_gift_entries.entry_kind",
+      "posted_gift_entries.entry_reason",
+      "posted_gift_entries.source_key",
       "posted_gifts.donor_id",
     ]);
   });
@@ -171,21 +188,24 @@ describe("the columns no signed-in role is granted", () => {
   });
 });
 
-describe("the tables read directly by staff, and by a missionary for the rows that name them", () => {
-  it("are donations and donor_activities for staff, and donor_pledges for both", () => {
-    expect(STAFF_ONLY_READS).toEqual(["donations", "donor_activities"]);
-    expect(STAFF_OR_MISSIONARY_READS).toEqual(["donor_pledges"]);
+describe("the tables read directly by staff alone", () => {
+  it("are donors with their gifts, pledges and activity", () => {
+    expect(STAFF_ONLY_READS).toEqual([
+      "donations",
+      "donor_activities",
+      "donor_pledges",
+      "donors",
+    ]);
   });
 
   it.each([
     ["donations", "a donor branch", within(STAFF, DONOR_BRANCH)],
     ["donations", "a missionary branch", within(STAFF, MISSIONARY_BRANCH)],
     ["donor_activities", "a donor branch", within(STAFF, DONOR_BRANCH)],
-    [
-      "donor_pledges",
-      "a donor branch",
-      within(STAFF, DONOR_BRANCH, MISSIONARY_BRANCH),
-    ],
+    ["donor_pledges", "a donor branch", within(STAFF, DONOR_BRANCH)],
+    ["donor_pledges", "a missionary branch", within(STAFF, MISSIONARY_BRANCH)],
+    ["donors", "a donor branch", within(STAFF, DONOR_BRANCH)],
+    ["donors", "a missionary branch", within(STAFF, MISSIONARY_BRANCH)],
     [
       "donor_pledges",
       "a missionary branch without its rows",
@@ -266,11 +286,11 @@ describe("where the direct-read rules hold", () => {
     }),
   };
 
-  it("from 20270323010000 on, not on a replay that stops before it", () => {
-    expect(CATALOG_RULES_SINCE.DIRECT_READS).toBe("20270323010000");
-    expect(codes(widened, "20270322000000")).toEqual([]);
+  it("from 20270357399000 on, not on a replay that stops before it", () => {
+    expect(CATALOG_RULES_SINCE.DIRECT_READS).toBe("20270357399000");
+    expect(codes(widened, "20270357398000")).toEqual([]);
 
-    for (const appliedThrough of ["20270323010000", undefined]) {
+    for (const appliedThrough of ["20270357399000", undefined]) {
       expect(codes(widened, appliedThrough)).toEqual([
         "LOCKED_READ_COLUMN_GRANTED posted_gifts",
         "DIRECT_READ_WIDENED donations",
@@ -280,10 +300,10 @@ describe("where the direct-read rules hold", () => {
 
   it("are counted in the summary line only when they were judged", () => {
     expect(formatTenantRlsCatalogSummary(judge({}))).toContain(
-      "Direct reads: 5 columns are granted to no signed-in role, and 3 tables admit only the callers their lists name.",
+      "Direct reads: 22 columns are granted to no signed-in role, and 4 tables admit staff alone.",
     );
     expect(
-      formatTenantRlsCatalogSummary(judge({}, "20270322000000")),
+      formatTenantRlsCatalogSummary(judge({}, "20270357398000")),
     ).not.toContain("Direct reads");
   });
 });

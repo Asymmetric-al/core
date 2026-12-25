@@ -37,12 +37,6 @@ const templateBinding: JsonArgument = {
   },
 };
 
-const reportFilters: JsonArgument = {
-  namesNoRow:
-    "Accepts only search, fundKind and purpose, and refuses other keys",
-  value: {},
-};
-
 const receiptSnapshot: JsonArgument = {
   namesNoRow:
     "A record of what the staff person saw, stored and never looked up",
@@ -354,8 +348,6 @@ const jsonArguments = {
       ),
     }),
   },
-  "staff_giving_report.filters": reportFilters,
-  "staff_giving_report_members.filters": reportFilters,
   "staff_giving_report_snapshot.filters": {
     names: (organization) => ({ fundId: idOf(organization, "worker fund") }),
   },

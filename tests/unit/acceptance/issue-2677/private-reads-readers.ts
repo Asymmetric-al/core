@@ -446,16 +446,6 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_gift_receipt_attempt", id("staged"), MONEY_STAFF),
   read("staff_gift_commitment", id("donation"), STAFF),
   read("staff_giving_months", "", STAFF, NOT_ZERO),
-  read(
-    "staff_giving_report",
-    "'missionaries', current_date - 30, current_date + 1",
-    STAFF,
-  ),
-  read(
-    "staff_giving_report_members",
-    `'missionaries', ${id("workerRecord")}, 'usd', current_date - 30, current_date + 1`,
-    STAFF,
-  ),
   read("staff_organization_funds_awaiting_review", "", STAFF),
   read("staff_pledge_givers", "", STAFF),
   read(

@@ -13,6 +13,7 @@ export type LockedColumnRead = {
   file: string;
   line: number;
   column: string;
+  receiver: string;
   client: string | null;
 };
 
@@ -90,15 +91,25 @@ function enclosingFunction(node: ts.Node): ts.Node {
   return current;
 }
 
+function variableHolding({ parent }: ts.Node): string | null {
+  if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) {
+    return parent.name.text;
+  }
+
+  return ts.isBinaryExpression(parent) &&
+    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isIdentifier(parent.left)
+    ? parent.left.text
+    : null;
+}
+
 function callsOnVariable(end: ts.Node): Call[] {
-  if (
-    !ts.isVariableDeclaration(end.parent) ||
-    !ts.isIdentifier(end.parent.name)
-  ) {
+  const name = variableHolding(end);
+
+  if (name === null) {
     return [];
   }
 
-  const name = end.parent.name.text;
   const calls: Call[] = [];
 
   const visit = (node: ts.Node): void => {
@@ -248,7 +259,8 @@ export function lockedReadsOfModule(
     }
 
     const table = resolveString(node.arguments[0], module, load);
-    const client = clientType(node.expression.expression);
+    const receiver = node.expression.expression;
+    const client = clientType(receiver);
     const { calls, end } = callsAfter(node);
 
     for (const { method, call } of [...calls, ...callsOnVariable(end)]) {
@@ -274,7 +286,13 @@ export function lockedReadsOfModule(
           .line + 1;
 
       for (const column of new Set(columns)) {
-        reads.push({ file: module.file, line, column, client });
+        reads.push({
+          file: module.file,
+          line,
+          column,
+          receiver: receiver.getText().replaceAll(/\s+/g, ""),
+          client,
+        });
       }
     }
   };

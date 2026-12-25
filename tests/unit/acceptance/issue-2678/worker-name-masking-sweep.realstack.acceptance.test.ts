@@ -74,7 +74,6 @@ const t = (org: Org) => `'${ids[org].tenant}'::uuid`;
 const list = (values: string[]) =>
   `array[${values.map((v) => `'${v}'`).join(",")}]::uuid[]`;
 
-const workerIdsOf = (org: Org) => LEVELS.map((l) => w(org, l).worker);
 const postsOf = (org: Org) => LEVELS.map((l) => w(org, l).post);
 const loginsOf = (org: Org) => LEVELS.map((l) => w(org, l).user);
 const publicNames = (org: Org) => LEVELS.map((l) => names(org, l).publicName);
@@ -642,20 +641,6 @@ const READERS = {
         `select public.staff_crm_person_record('${ids[x].donor}') as r`,
     ),
   },
-  "public.crm_missionary_labels(uuid,uuid[])": {
-    audience: "staff",
-    calls: asStaff(
-      (o) =>
-        `select * from public.crm_missionary_labels(${t(o)}, ${list(workerIdsOf(o))})`,
-      "any staff",
-      unmaskedLoginDisplay,
-    ),
-    cross: crossAs(
-      ADMIN,
-      (_o, x) =>
-        `select * from public.crm_missionary_labels(${t(x)}, ${list(workerIdsOf(x))})`,
-    ),
-  },
   "tenant_guard.gift_deductibility_inputs(uuid,uuid)": {
     audience: "public",
     showsStoredFundNames: true,
@@ -781,8 +766,6 @@ const NOT_CALLED = {
     "claims from the receipt queue of every tenant",
   "private.receipt_file_projection_proof(uuid,jsonb)":
     "needs a rendered receipt file",
-  "private.giving_report_rows(uuid,text,date,date,text,boolean,boolean,boolean)":
-    "a report aggregate reached through staff_giving_report",
   "private.tenant_posted_lines_page(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer)":
     "reached through the posted-line pages swept here",
   "private.tenant_posted_lines_page_rows(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer,boolean)":
@@ -797,8 +780,6 @@ const NOT_CALLED = {
     "reached through public.staff_recurring_commitments, swept here",
   "public.staff_posted_contribution_rows(uuid,uuid[])":
     "serves staff the rows of public.line_based_gift_lines, swept here",
-  "public.staff_giving_report(text,date,date,jsonb,text,integer)":
-    "a staff report aggregate; names a worker through public.crm_missionary_labels, swept here",
   "tenant_guard.read_contribution_change_approvals(uuid,uuid,boolean)":
     "lists the funds a correction can move a gift to, by stored name, for staff who request or apply corrections",
   "tenant_guard.reveal_worker_identity(uuid,uuid,text)":
@@ -938,8 +919,6 @@ const SERVES_NO_WORKER_NAME = {
     "a receipt file's state, storage key and digests",
   "public.staff_receipt_delivery_states(uuid[],boolean)":
     "receipt deliveries' states",
-  "public.staff_giving_report_members(text,text,text,date,date,jsonb,text,uuid,integer)":
-    "gift ids, dates and amounts",
   "tenant_guard.add_partner(uuid,uuid,text,text,text,text,text,uuid)": "ids",
   "tenant_guard.create_worker(uuid,text,text,text,text,text,text,uuid,text)":
     "ids and the security level",

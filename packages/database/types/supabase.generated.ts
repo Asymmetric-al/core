@@ -7800,8 +7800,7 @@ export type Database = {
           receipt_file_reissue_pending: boolean | null;
         };
         ComputedFields:
-          | "receipt_file_frozen_projection"
-          | "receipt_file_reissue_pending";
+          "receipt_file_frozen_projection" | "receipt_file_reissue_pending";
         Insert: {
           attempts?: number;
           byte_size?: number | null;
@@ -20078,16 +20077,6 @@ export type Database = {
           updated_at: string;
         }[];
       };
-      crm_missionary_labels: {
-        Args: { p_ids: string[] | null; p_tenant_id: string };
-        Returns: {
-          display_name: string;
-          email: string;
-          id: string;
-          member_profile_id: string;
-          profile_id: string;
-        }[];
-      };
       crm_notes_page: {
         Args: {
           p_descending: boolean | null;
@@ -21713,7 +21702,6 @@ export type Database = {
           is_current_commitment: boolean;
           missionary_id: string;
           next_payment_date: string;
-          payment_method: string;
           payments_completed: number;
           payments_remaining: number;
           start_date: string;
@@ -24857,38 +24845,6 @@ export type Database = {
           ready: boolean;
         }[];
       };
-      staff_giving_report: {
-        Args: {
-          p_after_key?: string | null;
-          p_filters?: Json | null;
-          p_from: string | null;
-          p_slice: string | null;
-          p_take?: number | null;
-          p_to_exclusive: string | null;
-        };
-        Returns: Json;
-      };
-      staff_giving_report_members: {
-        Args: {
-          p_after_gift_id?: string | null;
-          p_after_source?: string | null;
-          p_currency: string | null;
-          p_filters?: Json | null;
-          p_from: string | null;
-          p_group_id: string | null;
-          p_slice: string | null;
-          p_take?: number | null;
-          p_to_exclusive: string | null;
-        };
-        Returns: {
-          amount_cents: number;
-          canonical_date: string;
-          currency: string;
-          donation_id: string;
-          gift_id: string;
-          source: string;
-        }[];
-      };
       staff_giving_report_snapshot: {
         Args: {
           p_filters?: Json | null;
@@ -26038,18 +25994,9 @@ export type Database = {
         | "household"
         | "organization";
       crm_link_status:
-        | "active"
-        | "suspected_duplicate"
-        | "merged"
-        | "archived"
-        | "rejected";
+        "active" | "suspected_duplicate" | "merged" | "archived" | "rejected";
       field_sensitivity_category:
-        | "public"
-        | "contact"
-        | "internal"
-        | "financial"
-        | "care"
-        | "security";
+        "public" | "contact" | "internal" | "financial" | "care" | "security";
       imports_migration_retention_class:
         | "final_export"
         | "superseded_export"
@@ -26105,8 +26052,7 @@ export type Tables<
 
 export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
-    | keyof DefaultSchema["Tables"]
-    | { schema: keyof DatabaseWithoutInternals },
+    keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
   TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
@@ -26130,8 +26076,7 @@ export type TablesInsert<
 
 export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
-    | keyof DefaultSchema["Tables"]
-    | { schema: keyof DatabaseWithoutInternals },
+    keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
   TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }
@@ -26155,8 +26100,7 @@ export type TablesUpdate<
 
 export type Enums<
   DefaultSchemaEnumNameOrOptions extends
-    | keyof DefaultSchema["Enums"]
-    | { schema: keyof DatabaseWithoutInternals },
+    keyof DefaultSchema["Enums"] | { schema: keyof DatabaseWithoutInternals },
   EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals;
   }

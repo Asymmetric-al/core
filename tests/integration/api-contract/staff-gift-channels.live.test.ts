@@ -15,8 +15,14 @@ import type {
   StaffRoleKind,
 } from "./anonymous-giver-fixture";
 import { collectStrings } from "./fixtures";
-import { adminDatabase, dataApiClient, describeLive } from "./live-stack";
-import { PENDING_LOCK_COLUMNS } from "./pending-lock-columns";
+import {
+  adminDatabase,
+  dataApiClient,
+  describeLive,
+  serviceClient,
+} from "./live-stack";
+import type { DataApiClient } from "./live-stack";
+import { LOCKED_READ_COLUMNS } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 
 import type pg from "pg";
 
@@ -40,10 +46,11 @@ const INVOKER_FUNCTIONS_ON_THESE_TABLES = {
 
 const nullableTexts = z.record(z.string(), z.string().nullable());
 
-const RECORD_COLUMNS_OF_POSTED_GIFTS = new Map([
-  ["posted_gifts", ["donor_id"]],
-  ["gift_receipt_facts", ["donor_id", "donor_legal_name", "donor_address"]],
-]);
+const CLOSED_BY_ANOTHER_CHANGE = new Map([["audit_logs", ["details"]]]);
+
+const LOCKED_TABLES = [
+  ...new Set(LOCKED_READ_COLUMNS.map((name) => name.split(".")[0])),
+];
 
 const STAFF_WITHOUT_THE_GIVER = [
   "mobilizer",
@@ -59,10 +66,8 @@ const PROCESSOR_ID = /\b(?:pi|ch|re|sub|cus|in|evt)_(?=\w*\d)\w{8,}/;
 
 type SweptRow = { relation: string; text: string };
 
-const without =
-  (...lists: ReadonlyMap<string, readonly string[]>[]) =>
-  (relation: string, column: string) =>
-    !lists.some((list) => list.get(relation)?.includes(column));
+const stillOpen = (relation: string, column: string) =>
+  !CLOSED_BY_ANOTHER_CHANGE.get(relation)?.includes(column);
 
 const holds = ({ text }: SweptRow, needles: string[]) =>
   needles.some((needle) => text.includes(needle));
@@ -95,6 +100,7 @@ describeLive(
     let f: AnonymousGiverFixture;
     let staff: Record<StaffRoleKind, StaffReader>;
     let relations: z.infer<typeof relationRows>;
+    let everyColumn: z.infer<typeof relationRows>;
     const anonymous: { name: string; gift: string[]; giver: string[] }[] = [];
 
     async function giftStrings(gift: FixtureGift) {
@@ -116,17 +122,12 @@ describeLive(
       return [...new Set(ids)];
     }
 
-    async function rowsReadBy(
-      reader: StaffReader,
-      readable: ReturnType<typeof without>,
+    async function rowsReadThrough(
+      client: DataApiClient,
+      readable: z.infer<typeof relationRows>,
     ) {
-      const client = dataApiClient(stack, reader.token, reader.headers);
       const swept: SweptRow[] = [];
-
-      const queue = relations.map(({ relation, columns }) => ({
-        relation,
-        columns: columns.filter((column) => readable(relation, column)),
-      }));
+      const queue = [...readable];
 
       async function readNext() {
         for (let next = queue.pop(); next; next = queue.pop()) {
@@ -160,6 +161,39 @@ describeLive(
 
       return swept;
     }
+
+    const rowsReadBy = (reader: StaffReader) =>
+      rowsReadThrough(
+        dataApiClient(stack, reader.token, reader.headers),
+        relations.map(({ relation, columns }) => ({
+          relation,
+          columns: columns.filter((column) => stillOpen(relation, column)),
+        })),
+      );
+
+    const rowsOfLockedTables = () =>
+      rowsReadThrough(
+        serviceClient(stack),
+        everyColumn.filter(({ relation }) => LOCKED_TABLES.includes(relation)),
+      );
+
+    const readableColumns = async (roleName: string) =>
+      relationRows.parse(
+        (
+          await db.query(
+            `SELECT c.relname AS relation, array_agg(a.attname::text ORDER BY a.attnum) AS columns
+               FROM pg_catalog.pg_class AS c
+               JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid
+              WHERE c.relnamespace = 'public'::regnamespace
+                AND c.relkind IN ('r', 'p', 'v', 'm')
+                AND a.attnum > 0
+                AND NOT a.attisdropped
+                AND has_column_privilege($1, c.oid, a.attnum, 'SELECT')
+              GROUP BY c.relname`,
+            [roleName],
+          )
+        ).rows,
+      );
 
     async function relinkTo(gift: FixtureGift, giver: Giver) {
       const { rows } = await db.query(
@@ -225,19 +259,8 @@ describeLive(
         });
       }
 
-      const { rows } = await db.query(
-        `SELECT c.relname AS relation, array_agg(a.attname::text ORDER BY a.attnum) AS columns
-           FROM pg_catalog.pg_class AS c
-           JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid
-          WHERE c.relnamespace = 'public'::regnamespace
-            AND c.relkind IN ('r', 'p', 'v', 'm')
-            AND a.attnum > 0
-            AND NOT a.attisdropped
-            AND has_column_privilege('authenticated', c.oid, a.attnum, 'SELECT')
-          GROUP BY c.relname`,
-      );
-
-      relations = relationRows.parse(rows);
+      relations = await readableColumns("authenticated");
+      everyColumn = await readableColumns("service_role");
       assert.isAbove(relations.length, 100);
     });
 
@@ -246,15 +269,10 @@ describeLive(
     });
 
     describe("tables, views and their JSON", () => {
-      const closed = without(
-        PENDING_LOCK_COLUMNS,
-        RECORD_COLUMNS_OF_POSTED_GIFTS,
-      );
-
       it.each(STAFF_WITHOUT_THE_GIVER)(
-        "outside the columns that will close, nothing %s staff may read holds an anonymous gift beside its giver, in one row or through a key only those two share",
+        "nothing %s staff may read holds an anonymous gift beside its giver, in one row or through a key only those two share",
         async (kind) => {
-          const rows = await rowsReadBy(staff[kind], closed);
+          const rows = await rowsReadBy(staff[kind]);
 
           expect(
             anonymous.map(({ name, gift, giver }) => ({
@@ -278,62 +296,34 @@ describeLive(
         },
       );
 
-      it("the columns that will close are the ones that hold them, so the sweep above can see", async () => {
-        const rows = await rowsReadBy(staff.mobilizer, () => true);
+      it("the closed columns are the ones that hold them, so the sweep above can see", async () => {
+        const rows = await rowsOfLockedTables();
 
         for (const { name, gift, giver } of anonymous) {
-          const together = relationsOf(
-            rows.filter((row) => holds(row, gift) && holds(row, giver)),
-          );
-
-          expect(together, name).toContain("audit_logs");
-          expect(together.includes("donations"), name).toBe(
-            name !== "relinkedFrom",
-          );
           expect(
-            together.filter(
-              (relation) =>
-                !PENDING_LOCK_COLUMNS.has(relation) &&
-                !RECORD_COLUMNS_OF_POSTED_GIFTS.has(relation),
-            ),
+            relationsOf(
+              rows.filter((row) => holds(row, gift) && holds(row, giver)),
+            ).includes("donations"),
             name,
-          ).toEqual([]);
+          ).toBe(name !== "relinkedFrom");
         }
       });
 
-      it("outside those columns finance staff read no payment processor id", async () => {
-        const naming = async (readable: ReturnType<typeof without>) => {
-          const rows = await rowsReadBy(staff.finance, readable);
+      it("finance staff read no payment processor id, which the closed columns hold", async () => {
+        const naming = (rows: SweptRow[]) =>
+          relationsOf(rows.filter(({ text }) => PROCESSOR_ID.test(text)));
 
-          return relationsOf(
-            rows.filter(({ text }) => PROCESSOR_ID.test(text)),
-          );
-        };
-
-        await expect(naming(closed)).resolves.toEqual([]);
-        await expect(naming(() => true)).resolves.toContain("donations");
+        expect(naming(await rowsReadBy(staff.finance))).toEqual([]);
+        expect(naming(await rowsOfLockedTables())).toContain("donations");
       });
     });
 
-    describe("a rehearsal of closing the columns, rolled back", () => {
-      async function closeColumns() {
-        for (const [table, pending] of PENDING_LOCK_COLUMNS) {
-          const open = relations
-            .find(({ relation }) => relation === table)
-            ?.columns.filter((column) => !pending.includes(column));
-
-          if (!open) {
-            throw new Error(`${table} is not readable`);
-          }
-
-          await db.query(
-            `REVOKE SELECT ON public.${table} FROM authenticated;
-             GRANT SELECT (${open.join(", ")}) ON public.${table} TO authenticated;`,
-          );
-        }
-      }
-
-      async function asReader<T>(reader: StaffReader, read: () => Promise<T>) {
+    describe("the functions that read these tables with the caller's own rights", () => {
+      async function asReader(
+        reader: StaffReader,
+        sql: string,
+        params: string[] = [],
+      ) {
         const claims = Buffer.from(
           z.string().parse(reader.token.split(".")[1]),
           "base64url",
@@ -346,46 +336,13 @@ describeLive(
         );
         await db.query("SET LOCAL ROLE authenticated");
 
-        const value = await read();
+        const answer = await db.query(sql, params);
         await db.query("RESET ROLE");
 
-        return value;
+        return answer;
       }
 
-      async function answers(reader: StaffReader) {
-        return await asReader(reader, async () => {
-          const found = new Map<string, unknown>();
-
-          for (const [name, call] of Object.entries(
-            INVOKER_FUNCTIONS_ON_THESE_TABLES,
-          )) {
-            const { rows } = await db.query(
-              `SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) AS answer FROM public.${call} AS t
-                WHERE $1::uuid IS NOT NULL`,
-              [reader.tenant],
-            );
-
-            found.set(name, answerRow.parse(rows[0]).answer);
-          }
-
-          for (const { relation, columns } of relations) {
-            const open = columns.filter(
-              (column) => !PENDING_LOCK_COLUMNS.get(relation)?.includes(column),
-            );
-
-            const { rows } = await db.query(
-              `SELECT count(*)::text || ' ' || coalesce(md5(string_agg(md5(t::text), '' ORDER BY md5(t::text))), '') AS answer
-                 FROM (SELECT ${open.map((column) => `"${column}"`).join(", ")} FROM public."${relation}") AS t`,
-            );
-
-            found.set(relation, answerRow.parse(rows[0]).answer);
-          }
-
-          return found;
-        });
-      }
-
-      it("lists every function that reads these tables with the caller's own rights", async () => {
+      it("are the ones listed here", async () => {
         const { rows } = await db.query(
           `SELECT p.proname::text AS name
              FROM pg_catalog.pg_proc AS p
@@ -395,7 +352,7 @@ describeLive(
               AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
               AND p.prosrc ~ $1
             ORDER BY p.proname`,
-          [`\\m(${[...PENDING_LOCK_COLUMNS.keys()].join("|")})\\M`],
+          [`\\m(${LOCKED_TABLES.join("|")})\\M`],
         );
 
         expect(functionNames.parse(rows).map(({ name }) => name)).toEqual(
@@ -420,43 +377,37 @@ describeLive(
         ]);
       });
 
-      async function readColumn(
-        reader: StaffReader,
-        table: string,
-        column: string,
-      ) {
-        await db.query("SAVEPOINT one_column");
-
-        try {
-          return await asReader(reader, () =>
-            db.query(`SELECT ${column} FROM public.${table} LIMIT 1`),
-          );
-        } finally {
-          await db.query("ROLLBACK TO SAVEPOINT one_column");
-        }
-      }
-
       it.each(["mobilizer", "finance", "admin"] as const)(
-        "changes no other answer for %s staff: those functions and every remaining column read the same",
+        "answer %s staff, who may read none of the closed columns",
         async (kind) => {
+          const reader = staff[kind];
           await db.query("BEGIN");
 
           try {
-            const before = await answers(staff[kind]);
-            await closeColumns();
-            const after = await answers(staff[kind]);
+            for (const [name, call] of Object.entries(
+              INVOKER_FUNCTIONS_ON_THESE_TABLES,
+            )) {
+              const { rows } = await asReader(
+                reader,
+                `SELECT jsonb_agg(to_jsonb(t)) AS answer FROM public.${call} AS t
+                  WHERE $1::uuid IS NOT NULL`,
+                [reader.tenant],
+              );
 
-            expect(before.get("staff_home_counts")).not.toBeNull();
-            expect(before.get("crm_donors_list")).not.toBeNull();
-            expect(after).toEqual(before);
+              expect(answerRow.parse(rows[0]).answer, name).not.toBeNull();
+            }
 
-            for (const [table, columns] of PENDING_LOCK_COLUMNS) {
-              for (const column of columns) {
-                await expect(
-                  readColumn(staff[kind], table, column),
-                  `${table}.${column}`,
-                ).rejects.toMatchObject({ code: "42501" });
-              }
+            for (const name of LOCKED_READ_COLUMNS) {
+              const [table, column] = name.split(".");
+              await db.query("SAVEPOINT one_column");
+              await expect(
+                asReader(
+                  reader,
+                  `SELECT ${column} FROM public.${table} LIMIT 1`,
+                ),
+                name,
+              ).rejects.toMatchObject({ code: "42501" });
+              await db.query("ROLLBACK TO SAVEPOINT one_column");
             }
           } finally {
             await db.query("ROLLBACK");
