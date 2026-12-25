@@ -18,6 +18,16 @@ const FLAG_KINDS: ReadonlySet<PeopleFieldKind> = new Set([
 const YES = new Set(["yes", "y", "true", "1", "x"]);
 const NO = new Set(["no", "n", "false", "0"]);
 
+const READ_AS: Partial<Record<PeopleFieldKind, PeopleFieldKind>> = {
+  makes_current: "yes_no",
+  makes_primary: "yes_no",
+  opt_in_date: "date",
+  restriction: "yes_no",
+};
+
+export const readAs = (kind: PeopleFieldKind): PeopleFieldKind =>
+  READ_AS[kind] ?? kind;
+
 export const DEFAULT_ADDRESS = "address";
 
 export const isAddressKind = (kind: PeopleFieldKind): boolean =>

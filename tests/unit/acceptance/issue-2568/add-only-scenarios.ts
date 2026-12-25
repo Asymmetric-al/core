@@ -1801,8 +1801,8 @@ export function describeAddOnly(
             port === "keepOptInEvidence" ? [request.given] : [],
           ),
         ).toEqual([
-          { field: "opted_in", value: "2021-04-01" },
-          { field: "opted_in", value: "2022-05-02" },
+          { field: "opted_in", value: "2021-04-01", date: "2021-04-01" },
+          { field: "opted_in", value: "2022-05-02", date: "2022-05-02" },
         ]);
         expect(JSON.stringify(s.asked)).not.toContain("opted_in");
         expect(
@@ -2012,6 +2012,139 @@ export function describeAddOnly(
 
         await run(id, work);
         await expect(stored(id)).resolves.toEqual([[2, "filled_in", null]]);
+      });
+    });
+
+    describe("a date and a yes or no", () => {
+      const CARD = "4111 1111 1111 1111";
+
+      const columnsWith = async (
+        rows: readonly Row[],
+        rules: Readonly<Record<string, JsonObject>> = {},
+      ) => {
+        const { file, columns } = csv(rows);
+        const mapped = await toColumns(s, file, 1);
+
+        const answer = await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: columns.map(({ column, field }) => ({
+            column,
+            field,
+            ...(field in rules && { rules: rules[field] ?? {} }),
+          })),
+        });
+
+        return { mapped, answer };
+      };
+
+      const BOTH_WAYS = [
+        { first_name: "Ana", opted_in: "03/04/2021" },
+        { first_name: "New", opted_in: "05/04/2021" },
+      ];
+
+      it("an opt-in date that can be read both ways waits for one format", async () => {
+        const { mapped, answer } = await columnsWith(BOTH_WAYS);
+
+        expect(answer).toMatchObject(refused("date_format_needed"));
+
+        const { prepared } = await view(mapped.id);
+
+        expect(prepared?.mapping?.columns[1]?.dates).toMatchObject({
+          choices: [{ format: "day_first" }, { format: "month_first" }],
+        });
+      });
+
+      it("the evidence says the day in the format of the column", async () => {
+        const ana = people.know("Ana");
+
+        const { answer } = await columnsWith(BOTH_WAYS, {
+          opted_in: { dateFormat: "day_first" },
+        });
+
+        const { id } = await checkRows(s, target(saved(answer)));
+        await run(id);
+
+        expect(s.crm.personOf(ana).evidence).toEqual([
+          { field: "opted_in", value: "03/04/2021", date: "2021-04-03" },
+        ]);
+      });
+
+      it("an opt-in date in another format needs fixing", async () => {
+        const { answer } = await columnsWith(
+          [...BOTH_WAYS, { first_name: "Bo", opted_in: "04/25/2021" }],
+          { opted_in: { dateFormat: "day_first" } },
+        );
+
+        const { plan: counted } = await checkRows(s, target(saved(answer)));
+
+        expect(counted).toMatchObject({ rows: 3, new: 2, needsFixing: 1 });
+      });
+
+      it.each(["no_mail", "phone_first", "current"])(
+        "a yes or no column that holds a card number stops the check: %s",
+        async (field) => {
+          const { answer } = await columnsWith([
+            { first_name: "Ana", [field]: "yes" },
+            { first_name: "Bo", [field]: CARD },
+          ]);
+
+          expect(answer).toMatchObject(refused("column_doubtful"));
+        },
+      );
+
+      it("a No can be told to mean blank, and then nothing is said about it", async () => {
+        const rows = [
+          { first_name: "Ana", no_mail: "No" },
+          { first_name: "Bo", no_mail: "yes" },
+        ];
+
+        const { mapped, answer } = await columnsWith(rows, {
+          no_mail: { blankTokens: ["No"] },
+        });
+
+        const { prepared } = await view(mapped.id);
+
+        expect(prepared?.mapping?.columns[1]?.blankTokens).toContain("No");
+
+        const { id } = await checkRows(s, target(saved(answer)));
+        await run(id);
+        expect(s.asked.map(({ restrictions }) => restrictions)).toEqual([
+          [],
+          ["no_mail"],
+        ]);
+      });
+
+      it("a number that moved into a yes or no column needs fixing beside a protected column", async () => {
+        const mapped = await toColumns(
+          s,
+          `First name,SSN,No mail\nAna,x,yes\nBo,,900456789`,
+          1,
+        );
+
+        const answer = await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: [
+            { column: 1, field: "first_name" },
+            { column: 2, field: null },
+            {
+              column: 3,
+              field: "no_mail",
+              rules: {
+                override: { reason: "Somebody typed one cell too far" },
+              },
+            },
+          ],
+        });
+
+        const checked = await checkRows(s, target(saved(answer)));
+        expect(checked.plan).toMatchObject({ new: 1, needsFixing: 1 });
+
+        const problems = await s.queries.readProblems(s.caller(), {
+          importId: checked.id,
+        });
+
+        expect(JSON.stringify(problems)).not.toContain("900456789");
+        expect(problems).toMatchObject({ rows: [{ row: 3 }] });
       });
     });
 

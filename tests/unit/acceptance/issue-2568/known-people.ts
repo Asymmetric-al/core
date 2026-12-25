@@ -169,6 +169,8 @@ export function knownPeople(s: Pick<Stage, "answers" | "crm" | "offer">) {
   };
 }
 
+const DATE_RULES = { rules: { dateFormat: "year_first" } } as const;
+
 export const PHONE_RULES = { rules: { country: "US" } } as const;
 
 export const csv = (rows: readonly Readonly<Record<string, string>>[]) => {
@@ -183,6 +185,7 @@ export const csv = (rows: readonly Readonly<Record<string, string>>[]) => {
       column: index + 1,
       field: key,
       ...(kind === "phone" && PHONE_RULES),
+      ...(kind === "opt_in_date" && DATE_RULES),
     })),
   };
 };
