@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import type { Json } from "@asym/database/types";
@@ -63,6 +64,18 @@ const batch = (file: string) =>
     /^(?:BEGIN|COMMIT);$/gm,
     "",
   );
+
+const earlierFunction = () => {
+  const text = batch("20270357313500_al2557_import_records.sql");
+
+  const from = text.indexOf(
+    "CREATE FUNCTION tenant_guard.record_data_import_columns(",
+  );
+
+  const end = "TO authenticated;";
+
+  return text.slice(from, text.indexOf(end, from) + end.length);
+};
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "#2559: the migrate job supplies the admin database URL",
@@ -272,10 +285,32 @@ describe.skipIf(!ADMIN_URL)("#2559 overrides on a real database", () => {
 
     await expect(overrideOf(record.id, 2)).resolves.toBeUndefined();
   });
+});
+
+describe.skipIf(!ADMIN_URL)("#2559 taking the migration back", () => {
+  const database = `acc2559_${randomUUID().replaceAll("-", "")}`;
+  let admin: pg.Client;
+  let own: pg.Client;
+
+  beforeAll(async () => {
+    const url = new URL(ADMIN_URL);
+    url.pathname = `/${database}`;
+    admin = new pg.Client({ connectionString: ADMIN_URL });
+    own = new pg.Client({ connectionString: url.toString() });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${database} TEMPLATE template0`);
+    await own.connect();
+  });
+
+  afterAll(async () => {
+    await own.end();
+    await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    await admin.end();
+  });
 
   it("goes back to the earlier function and forward again, twice", async () => {
     const body = async () => {
-      const { rows } = await db.query(
+      const { rows } = await own.query(
         "select prosrc, proacl::text as grants, pg_get_userbyid(proowner) as owner from pg_proc where oid = 'tenant_guard.record_data_import_columns(uuid, uuid, uuid, integer, integer, text, text, jsonb, boolean)'::regprocedure",
       );
 
@@ -284,16 +319,31 @@ describe.skipIf(!ADMIN_URL)("#2559 overrides on a real database", () => {
         .parse(rows[0]);
     };
 
-    const now = await body();
+    await own.query(`begin;
+      create schema tenant_guard;
+      grant usage on schema tenant_guard to tenant_guard;
+      create type tenant_guard.command_context as (tenant_id uuid);
+      create table public.imports_migration_imports (id uuid);
+      create table public.imports_migration_import_steps (id uuid);
+      grant create on schema tenant_guard to tenant_guard;
+      set local role tenant_guard;`);
+    await own.query(earlierFunction());
+    await own.query(`reset role;
+      revoke create on schema tenant_guard from tenant_guard;`);
 
-    await db.query(batch(`rollback_${NAME}`));
     const earlier = await body();
 
-    await db.query(batch(NAME));
-    await db.query(batch(NAME));
+    await own.query(batch(NAME));
+    const later = await body();
 
-    expect(earlier.prosrc).not.toContain("override");
-    expect({ ...earlier, prosrc: "" }).toEqual({ ...now, prosrc: "" });
-    await expect(body()).resolves.toEqual(now);
+    await own.query(batch(`rollback_${NAME}`));
+    await expect(body()).resolves.toEqual(earlier);
+
+    await own.query(batch(NAME));
+    await own.query(batch(NAME));
+    await expect(body()).resolves.toEqual(later);
+    expect(later.prosrc).toContain("override");
+    expect({ ...later, prosrc: "" }).toEqual({ ...earlier, prosrc: "" });
+    await own.query("rollback");
   });
 });
