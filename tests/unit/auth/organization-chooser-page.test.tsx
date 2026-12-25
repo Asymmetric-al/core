@@ -342,6 +342,42 @@ describe("the chooser's choices", () => {
         .map((link) => link.textContent?.replaceAll(/\s+/g, " ").trim()),
     ).toEqual(["Open Acme", "Beta: Finance", "Beta: HR"]);
   });
+
+  it("head an organization only where its choices show roles alone", async () => {
+    const { OrganizationChooser } =
+      await import("../../../packages/ui/components/auth/organization-chooser");
+
+    render(
+      <OrganizationChooser
+        organizations={[
+          {
+            tenantId: DEMO,
+            name: "Acme",
+            options: [{ subRole: null, href: `/${DEMO}` }],
+          },
+          {
+            tenantId: "00000000-0000-0000-0000-000000000002",
+            name: "Beta",
+            options: [{ subRole: null, href: "/b" }],
+          },
+          {
+            tenantId: "00000000-0000-0000-0000-000000000003",
+            name: "Gamma",
+            options: [{ subRole: "finance", href: "/g~finance" }],
+          },
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+    ).toEqual(["Gamma"]);
+    expect(
+      screen
+        .getAllByRole("link")
+        .map((link) => link.textContent?.replaceAll(/\s+/g, " ").trim()),
+    ).toEqual(["Open Acme", "Open Beta", "Gamma: Finance"]);
+  });
 });
 
 describe("when the person's organizations cannot be read", () => {

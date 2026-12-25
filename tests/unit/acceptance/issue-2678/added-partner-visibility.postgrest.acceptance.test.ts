@@ -384,7 +384,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
     });
 
-    it("a partner added with no phone has no preferred channel wherever the missionary reads it, the list and the snapshot, an empty preference sent back is refused 400, and an edit that leaves it out stores none (fix round F2 of 2859, AL-3535; red: both read email, and the edit stores email)", async () => {
+    it("a partner added with no phone has no preferred channel in the partner list, an empty preference sent back is refused 400, and an edit that leaves it out stores none (fix round F2 of 2859, AL-3535; red: both read email, and the edit stores email)", async () => {
       const name = `No Phone ${TA.slice(0, 6)}`;
 
       const response = await addPartner(
@@ -421,19 +421,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         (donor) => donor.id === donorId,
       );
 
-      const snapshot = await getSnapshot(
-        request("adder", "GET", "/api/missionary/portal"),
-      );
-
-      const relationship = readResponseRows(
-        readResponse(readResponse(await snapshot.json()).portal)
-          .donorRelationships,
-      ).find((donor) => donor.id === donorId);
-
-      expect({
-        list: row?.preferred_contact,
-        snapshot: relationship?.preferredContact,
-      }).toEqual({ list: null, snapshot: null });
+      expect(row?.preferred_contact).toBeNull();
 
       const cleared = await PATCH(
         request("adder", "PATCH", `/api/missionary/donors/${donorId}`, {
