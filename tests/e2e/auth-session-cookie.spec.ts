@@ -615,7 +615,6 @@ const unconfirmedToast = (page: Page) =>
 
 const ACTIVITY = "**/api/auth/activity";
 const ASSIGNMENT = "**/api/assignment";
-const DAY_COUNTS = "**/api/missionary/tasks/counts?*";
 
 const stopActivitySignals = (page: Page) =>
   page.route(ACTIVITY, (route) => route.abort());
@@ -632,9 +631,6 @@ async function stopAssignmentReads(page: Page) {
     (request) => new URL(request.url()).pathname === "/api/assignment",
   );
 }
-
-const stopDayCounts = (page: Page) =>
-  page.route(DAY_COUNTS, (route) => route.abort());
 
 async function allowSessionReads(page: Page) {
   await page.unroute(ASSIGNMENT);
@@ -1838,7 +1834,6 @@ test("an update's autosave that met the expiry is not sent again until the missi
       }
     });
     await editor.pressSequentially("before ");
-    await stopDayCounts(page);
     await stopAssignmentReads(page);
     await expireStaffSessions(userId);
     await expect.poll(() => answers, ANSWERED).toEqual([401]);
