@@ -125,7 +125,7 @@ export const tiles: Tile[] = [
     icon: "Rocket",
     // /mobilize says the applicant pipeline is not connected; Locations is.
     purpose:
-      "Manage the locations on the public map. The applicant pipeline is not set up yet.",
+      "Manage where missionaries serve and projects run. The applicant pipeline is not set up yet.",
     inside: "Locations map",
     quickActions: [
       {
