@@ -164,7 +164,7 @@ authority, owned code and limits; `bun run verify:oracles -- --changed-since
 requirement an active change modifies, so that someone reads the law again
 (CI prints the same lines as notices on a pull request);
 `bun run test:oracles <workspace> -- -t
-'<pattern>'` passes arguments to Vitest; `bun run oracles:gaps <workspace> --
+'<pattern>'` passes arguments to Vitest and fails when no law ran with them; `bun run oracles:gaps <workspace> --
 --only <id>` reruns single changes and is not a gate result.
 
 A failing law prints the shrunk history and a `Replay:` or `Rerun:` line. Run
@@ -232,12 +232,39 @@ The capability oracle runs 40 histories for this reason. Constructed and
 fixed histories stay.
 
 Each change also has ten seconds to run. One that uses them without failing a
-law is an open gap with the outcome `timeout`. On a busy machine that says
-nothing about the oracle: rerun the change with `-- --only <id>` when the
-machine is quiet, or read the CI run.
+law is an open gap with the outcome `timeout`. A stalled machine can cause
+that, so a full gate run runs each such change once more, alone, and judges
+the second result by the same rules: the outcome must match the ledger, and
+a kill closes the gap. As in the full run, a copy the tool stops for looping
+or idling counts as a kill. The gate prints a line for each
+change it ran again, also when it passes. A second timeout stays a timeout,
+and so does a change whose own run was not sound. When more than ten changes
+run out of time, the gate runs none of them again and fails on each. A change
+listed as `timeout` is not run again. With `-- --only <id>` nothing is run
+again: on a busy machine a timeout there says nothing about the oracle, so
+rerun it when the machine is quiet, or read the CI run.
 
 Do not shrink `owns`, lower `runs` to one, or drop a history to make a gap
 disappear.
+
+### After you edit owned code
+
+An entry's key holds the whole statement it changes. Edit that statement, and
+its entries no longer match. The gate then reports each old one as a `stale
+ledger entry` and the same change as an `unlisted gap`, even when the behavior
+is the same. To settle that:
+
+1. Take the new entries from `unlisted-gaps.json`. The pull request's `gaps`
+   job uploads it in the `oracle-gaps-<sha>` artifact, so no local run is
+   needed: `gh run download <run id> --dir "$(mktemp -d)"`.
+2. Pair each with the old entry of the same function and `operator`. When
+   several share both, the `original` text and the `outcome` must match too;
+   a gap that has no such entry is new. Read the
+   old reason against the new code before you carry the law, class, reason and
+   reference over. When the reference is a test, make the change by hand and
+   see that test fail.
+3. Answer a new gap in the order above.
+4. Delete the old entries.
 
 ## Before you trust a green oracle
 
