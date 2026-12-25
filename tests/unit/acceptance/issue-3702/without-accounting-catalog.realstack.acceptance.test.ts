@@ -3,11 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ADMIN_URL } from "../issue-2681/wp8a-rest2a-harness";
 import {
+  accountingLocks,
   accountingObjects,
   booksTablesWithoutAnAccountingName,
   definitionsIn,
+  dependingOnAccounting,
   plantTrigger,
   reachingAccounting,
+  unusedName,
 } from "./accounting-catalog";
 import { WHAT_TO_DO } from "./accounting-names";
 
@@ -19,13 +22,78 @@ const OUTSIDE_BOOKS =
 const OWN_BOOKS =
   /accounting_(?:account|board|books|chart|designations|entr|native|period|report)|(?:^|_)native_|board_designation/u;
 
+const MAY_DEPEND = {};
+
+const PLANTS = [
+  [
+    "a column with the type of an accounting table",
+    (name: string) =>
+      `CREATE TABLE private.${name} (kept public.accounting_roots)`,
+    (name: string) =>
+      `column kept of table private.${name} uses type accounting_roots`,
+  ],
+  [
+    "a column with an accounting type",
+    (name: string) => `
+      CREATE TYPE private.accounting_planted_state AS ENUM ('open');
+      CREATE TABLE private.${name} (kept private.accounting_planted_state[])`,
+    (name: string) =>
+      `column kept of table private.${name} uses type private.accounting_planted_state[]`,
+  ],
+  [
+    "a check on a domain",
+    (name: string) => `
+      CREATE FUNCTION private.accounting_planted(integer) RETURNS boolean LANGUAGE sql AS 'SELECT true';
+      CREATE DOMAIN private.${name} AS integer CONSTRAINT ${name} CHECK (private.accounting_planted(VALUE))`,
+    (name: string) =>
+      `constraint ${name} uses function private.accounting_planted(integer)`,
+  ],
+  [
+    "a rule on a table",
+    (name: string) =>
+      `CREATE RULE ${name} AS ON INSERT TO public.posted_gifts DO ALSO SELECT 1 FROM public.accounting_roots`,
+    (name: string) =>
+      `rule ${name} on table posted_gifts uses table accounting_roots`,
+  ],
+  [
+    "an event trigger",
+    (name: string) => `
+      CREATE FUNCTION private.accounting_planted() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN END';
+      CREATE EVENT TRIGGER ${name} ON ddl_command_start EXECUTE FUNCTION private.accounting_planted()`,
+    (name: string) =>
+      `event trigger ${name} uses function private.accounting_planted()`,
+  ],
+  [
+    "an aggregate",
+    (name: string) => `
+      CREATE FUNCTION private.accounting_planted(integer, integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+      CREATE AGGREGATE private.${name}(integer) (SFUNC = private.accounting_planted, STYPE = integer)`,
+    (name: string) =>
+      `function private.${name}(integer) uses function private.accounting_planted(integer,integer)`,
+  ],
+  [
+    "a table that inherits",
+    (name: string) =>
+      `CREATE TABLE private.${name} () INHERITS (public.accounting_roots)`,
+    (name: string) => `table private.${name} uses table accounting_roots`,
+  ],
+  [
+    "a default that takes the next number",
+    (name: string) => `
+      CREATE SEQUENCE private.accounting_planted_numbers;
+      CREATE TABLE private.${name} (number bigint DEFAULT nextval('private.accounting_planted_numbers'))`,
+    (name: string) =>
+      `default value for column number of table private.${name} uses sequence private.accounting_planted_numbers`,
+  ],
+] as const;
+
 const OUTSIDE_BOOKS_MAY_NAME = {
   "function private.outside_books_refusal(uuid,uuid)":
     "Books at QuickBooks or Xero can't start beside books that this entity keeps or prepares in Asym, so it reads that state and nothing in the books.",
 };
 
 describe.runIf(enabled)(
-  "AL-3702: nothing outside accounting names accounting in the database",
+  "AL-3702: nothing outside accounting names accounting in the database (a name put together at run time is not seen here; the journeys without accounting find it)",
   () => {
     let db: Client;
 
@@ -65,6 +133,53 @@ describe.runIf(enabled)(
 
         await expect(reachingAccounting(db)).resolves.toStrictEqual([
           `function private.${name}() names accounting_roots`,
+        ]);
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
+
+    it("finds nothing outside accounting that the database itself ties to accounting, besides what is listed with its reason", async () => {
+      await expect(
+        dependingOnAccounting(db),
+        WHAT_TO_DO,
+      ).resolves.toStrictEqual(Object.keys(MAY_DEPEND));
+    });
+
+    it.each(PLANTS)("finds a planted tie: %s", async (_title, plant, found) => {
+      await db.query("BEGIN");
+
+      try {
+        const name = unusedName();
+        await db.query(plant(name));
+
+        await expect(dependingOnAccounting(db)).resolves.toContain(found(name));
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    });
+
+    it("finds a planted function that waits for a lock of accounting", async () => {
+      expect([...(await accountingLocks(db))].toSorted()).toStrictEqual([
+        "accounting_bank_evidence",
+        "accounting_books",
+        "accounting_intent",
+        "accounting_mapping",
+        "accounting_policy",
+        "accounting_setup",
+        "accounting_source",
+      ]);
+      await db.query("BEGIN");
+
+      try {
+        const name = unusedName();
+        await db.query(`
+          CREATE FUNCTION private.${name}(p_tenant uuid) RETURNS void LANGUAGE sql AS $planted$
+            SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('accounting_books:' || p_tenant::text, 0))
+          $planted$`);
+
+        await expect(reachingAccounting(db)).resolves.toStrictEqual([
+          `function private.${name}(uuid) names accounting_books`,
         ]);
       } finally {
         await db.query("ROLLBACK");

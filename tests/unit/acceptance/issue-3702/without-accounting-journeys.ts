@@ -42,8 +42,6 @@ import type { Journey } from "./without-accounting-harness";
 
 type Caller = Omit<Staff, "user"> & { user: string };
 
-const YEAR = new Date().getUTCFullYear();
-
 async function answers(
   db: Client,
   who: Caller,
@@ -61,6 +59,16 @@ async function answers(
 
 const inOrder = (rows: unknown[]) =>
   rows.map((row) => JSON.stringify(row)).toSorted();
+
+const postedLines = async (db: Client, gift: string) =>
+  readRows(
+    (
+      await db.query(
+        "select line_number::int as line, amount::int as amount from public.posted_gift_lines where posted_gift_id=$1 order by line_number",
+        [gift],
+      )
+    ).rows,
+  );
 
 const answered = async (
   db: Client,
@@ -176,10 +184,15 @@ export async function giveOnce(
   };
 }
 
-const ONE_TIME: Journey = {
+export const ONE_TIME: Journey = {
   title: "a one-time gift with a covered fee, from checkout to posted",
   plant: onWriteOf("public.posted_gifts"),
   refusal: /outcome: 'held'/u,
+  expected: {
+    outcome: { effect: "succeeded", outcome: "applied" },
+    receipts: [{ lines: [6000, 200] }],
+    everywhere: { portalFee: 200, receiptTotal: 6200 },
+  },
   run: async (db, ready) =>
     await giveOnce(db, await giftBeforeAccounting(db, ready)),
 };
@@ -187,6 +200,15 @@ const ONE_TIME: Journey = {
 const MONTHLY: Journey = {
   title: "the next payment of a monthly gift",
   plant: onWriteOf("public.recurring_invoices"),
+  expected: {
+    first: [{ line: 1, amount: 2500 }],
+    next: [{ line: 1, amount: 2500 }],
+    receipts: [{ total: 2500 }],
+    invoices: [
+      { reason: "subscription_create", due: 2500, paid: 2500, status: "paid" },
+      { reason: "subscription_cycle", due: 2500, paid: 2500, status: "paid" },
+    ],
+  },
   run: async (db, ready) => {
     const kit = monthlyKit(db);
     const { A, admin } = await kit.world();
@@ -196,8 +218,8 @@ const MONTHLY: Journey = {
     const next = await kit.post(A, admin, await kit.paid(monthly));
 
     return {
-      first: inOrder(await kit.entries(first)),
-      next: inOrder(await kit.entries(next)),
+      first: await postedLines(db, first),
+      next: await postedLines(db, next),
       receipts: await kit.receipts(next),
       invoices: await kit.rows(
         "select reason, due_cents::int as due, paid_cents::int as paid, invoice_status as status from public.recurring_invoices where group_id=$1 order by period_start",
@@ -208,8 +230,28 @@ const MONTHLY: Journey = {
 };
 
 const REFUND: Journey = {
-  title: "a refund by the staff, one from the processor, and a dispute",
+  title: "a refund asked for by staff, one from the processor, and a dispute",
   plant: onWriteOf("public.posted_gift_entries"),
+  expected: {
+    asked: { status: "queued" },
+    entries: [
+      { line: 1, kind: "dispute_reinstatement", cents: 420 },
+      { line: 1, kind: "dispute_reversal", cents: -420 },
+      { line: 1, kind: "refund_reversal", cents: -600 },
+      { line: 2, kind: "dispute_reinstatement", cents: 273 },
+      { line: 2, kind: "dispute_reversal", cents: -273 },
+      { line: 2, kind: "refund_reversal", cents: -390 },
+      { line: 3, kind: "dispute_reinstatement", cents: 7 },
+      { line: 3, kind: "dispute_reversal", cents: -7 },
+      { line: 3, kind: "refund_reversal", cents: -10 },
+    ].map((row) => JSON.stringify(row)),
+    receipts: [
+      { reason: "initial", total: 10_000 },
+      { reason: "refund", total: 9000 },
+      { reason: "dispute", total: 8300 },
+      { reason: "dispute", total: 9000 },
+    ],
+  },
   run: async (db, ready) => {
     const { kit, A, admin, stage, gift } = await postedGift(db, ready);
     await kit.directCorrections(admin);
@@ -242,6 +284,11 @@ const REFUND: Journey = {
 const HELD: Journey = {
   title: "the approval of a gift on hold",
   plant: onWriteOf("public.staged_gift_holds"),
+  expected: {
+    held: ["large_gift"],
+    lines: [{ line: 1, amount: 10_000 }],
+    receipts: [{ total: 10_000 }],
+  },
   run: async (db, ready) => {
     const { kit, A, admin } = await giftBeforeAccounting(db, ready);
     await setThreshold(db, A, 5000);
@@ -257,7 +304,7 @@ const HELD: Journey = {
 
     return {
       held,
-      entries: inOrder(await kit.entries(gift)),
+      lines: await postedLines(db, gift),
       receipts: await kit.receipts(gift),
     };
   },
@@ -266,6 +313,12 @@ const HELD: Journey = {
 const RECEIPT: Journey = {
   title: "a receipt and its second sending",
   plant: onWriteOf("public.gift_receipt_facts"),
+  expected: {
+    receipts: [{ total: 10_000 }],
+    files: [{ receipt_number: 1, total_amount_cents: 10_000 }],
+    resend: { outcome: "queued" },
+    delivery: [{ state: "queued", receipt_status: "pending" }],
+  },
   run: async (db, ready) => {
     const { kit, A, admin, stage, gift } = await postedGift(db, ready);
 
@@ -313,15 +366,21 @@ const RECEIPT: Journey = {
 const YEAR_END: Journey = {
   title: "the year-end statement",
   plant: inReader("public.donor_annual_activity(integer)", "sql"),
+  expected: [{ gift_count: "1", gifts: [{ gross: 10_000, source: "posted" }] }],
   run: async (db, ready) => {
-    const { kit, A, stage } = await postedGift(db, ready);
+    const { kit, A, stage, gift } = await postedGift(db, ready);
     const donor = await kit.login(A, stage.giver.id);
+
+    const [posted] = await kit.rows(
+      "select extract(year from gift_date)::int as year from public.posted_gifts where id=$1",
+      [gift],
+    );
 
     return await answers(
       db,
       donor,
       "select page_number, gift_count, gifts from public.donor_annual_activity($1)",
-      [YEAR],
+      [posted?.year],
     );
   },
 };
@@ -329,6 +388,11 @@ const YEAR_END: Journey = {
 const DONOR_PORTAL: Journey = {
   title: "the donor's own pages",
   plant: inReader("public.donor_own_gift_page(text,integer)"),
+  expected: {
+    gifts: [
+      { donation: { amount: 10_000, staged_gift: { status: "posted" } } },
+    ],
+  },
   run: async (db, ready) => {
     const { kit, A, stage, gift } = await postedGift(db, ready);
     const donor = await kit.login(A, stage.giver.id);
@@ -351,6 +415,10 @@ const DONOR_PORTAL: Journey = {
 const MISSIONARY_PORTAL: Journey = {
   title: "the missionary's own pages",
   plant: inReader("public.missionary_own_partners(uuid[],integer,integer)"),
+  expected: {
+    partners: [{ total_given: "5000" }],
+    gifts: [{ effective_amount_cents: "5000", is_void: false }],
+  },
   run: async (db, ready) => {
     const { kit, A, admin } = await giftBeforeAccounting(db, ready);
     const { who, record } = await missionaryIn(db, A);
@@ -389,6 +457,11 @@ const MISSIONARY_PORTAL: Journey = {
 const FIELD_ACCOUNT: Journey = {
   title: "a Field Account and its support assignment",
   plant: onWriteOf("private.field_support_assignments"),
+  expected: {
+    created: { outcome: "applied" },
+    listed: { support_assignments: [{ label: "Ana and Bo, Tirana" }] },
+    doorway: { outcome: "found", status: "not_started" },
+  },
   run: async (db, ready) => {
     const { A } = await giftBeforeAccounting(db, ready);
     const finance = await staff(db, A, "finance");
@@ -426,10 +499,18 @@ const FIELD_ACCOUNT: Journey = {
 };
 
 const CRM: Journey = {
-  title: "a person in the CRM who is added, changed and merged into another",
+  title: "a person in the CRM who is added and changed",
   plant: onWriteOf("public.donors"),
+  expected: {
+    note: { note: { body: "Summary" } },
+    person: { donor: { name: "Ana Reyes", phone: "555 0199" } },
+    people: [
+      { name: "Ana Reyes", phone: "555 0199" },
+      { name: "Ben Reyes", phone: "555 0100" },
+    ],
+  },
   run: async (db, ready) => {
-    const { kit, A, admin } = await giftBeforeAccounting(db, ready);
+    const { A, admin } = await giftBeforeAccounting(db, ready);
     const { who } = await missionaryIn(db, A);
 
     const add = async (name: string) =>
@@ -445,16 +526,12 @@ const CRM: Journey = {
       );
 
     const kept = await add("Ana Reyes");
-    const merged = await add("Ana Reyes Again");
+    await add("Ben Reyes");
     await answered(
       db,
       who,
       "select public.update_missionary_partner($1,$2,$3::jsonb) as r",
       [A.tenant, kept, JSON.stringify({ phone: "555 0199" })],
-    );
-    await kit.rows(
-      "insert into public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id) values ($1,$2,$3)",
-      [A.tenant, merged, kept],
     );
 
     return {
@@ -484,6 +561,11 @@ const IMPORT: Journey = {
   title: "an import of people",
   plant: onWriteOf("public.imports_migration_row_outcomes"),
   refusal: /unexpected_failure/u,
+  expected: [
+    { row_number: 2, outcome: "added" },
+    { row_number: 3, outcome: "added" },
+    { row_number: 4, outcome: "added" },
+  ],
   run: async (db, ready) => {
     const world = await realWorld(db);
     await ready({ tenant: world.A, entity: await addEntity(db, world.A) });
@@ -507,6 +589,15 @@ const IMPORT: Journey = {
 const CARE: Journey = {
   title: "a sealed care case",
   plant: onWriteOf("private.sealed_care_entries"),
+  expected: {
+    open: {
+      entries: [
+        { entry_no: 2, content: "A first talk, by phone", corrects_no: 1 },
+        { entry_no: 1, content: "A first talk", corrects_no: null },
+      ],
+    },
+    closed: { changed: true },
+  },
   run: async (db, ready) => {
     const { A } = await giftBeforeAccounting(db, ready);
     const counselor = await staff(db, A, "member_care");

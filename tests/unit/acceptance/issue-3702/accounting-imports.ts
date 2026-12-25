@@ -4,8 +4,15 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
+export const ACCOUNTING_SCHEDULES = {
+  "packages/api/src/workflows/functions/settlement-schedule.ts":
+    "It reads the processor's settlements for accounting on a timer. A schedule has its place among the workflow functions, and nothing in giving waits for it.",
+} as const;
+
 const IMPORTED =
-  /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?<module>[^"']+)["']/gu;
+  /\b(?:from|import|require)(?:\s|\(|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*["'`](?<module>[^"'`]+)["'`]/gu;
+
+const ASKED = /["'`](?!@asym\/)[^"'`\s]*\/api\/admin\/accounting(?=[/?"'`$])/u;
 
 const IN_ACCOUNTING = /(?:^|\/)accounting(?:\/|\.|$)/u;
 
@@ -30,13 +37,13 @@ export function appSources() {
 }
 
 export function accountingImportsOf(file: string, source: string) {
-  if (IN_ACCOUNTING.test(file)) {
+  if (IN_ACCOUNTING.test(file) || Object.hasOwn(ACCOUNTING_SCHEDULES, file)) {
     return [];
   }
 
   const from = path.posix.dirname(file);
 
-  return [...source.matchAll(IMPORTED)].flatMap(({ groups }) => {
+  const imports = [...source.matchAll(IMPORTED)].flatMap(({ groups }) => {
     const module = groups?.module ?? "";
 
     const target = module.startsWith(".")
@@ -45,6 +52,10 @@ export function accountingImportsOf(file: string, source: string) {
 
     return IN_ACCOUNTING.test(target) ? [`${file} imports ${module}`] : [];
   });
+
+  return ASKED.test(source)
+    ? [...imports, `${file} asks /api/admin/accounting`]
+    : imports;
 }
 
 export const accountingImports = () =>

@@ -12,12 +12,15 @@ import {
 import {
   catalogOf,
   comparable,
+  emptyAnswers,
+  endOfTransaction,
+  onWriteOf,
   openBooks,
   rolledBack,
   takeAccountingAway,
 } from "./without-accounting-harness";
 import type { Entity, Journey, Plant } from "./without-accounting-harness";
-import { JOURNEYS, giveOnce } from "./without-accounting-journeys";
+import { JOURNEYS, ONE_TIME, giveOnce } from "./without-accounting-journeys";
 
 const enabled = Boolean(process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL);
 
@@ -65,27 +68,62 @@ describe.runIf(enabled)(
           }
         });
 
-        return comparable(JSON.stringify(answers, null, 1));
+        await endOfTransaction(db);
+
+        return answers;
       });
+
+    const told = async (...walked: Parameters<typeof walk>) =>
+      comparable(JSON.stringify(await walk(...walked), null, 1));
 
     describe.each(JOURNEYS)("$title", (journey) => {
       it("gives the same answers with accounting, without it, with the entity's books open, and with open books that nobody can reach", async () => {
-        const usual = await walk(journey, []);
+        const answers = await walk(journey, []);
 
-        await expect(walk(journey, [gone])).resolves.toBe(usual);
-        await expect(walk(journey, [withBooks])).resolves.toBe(usual);
-        await expect(walk(journey, [withBooks, gone])).resolves.toStrictEqual(
-          usual,
-        );
+        expect(answers).toMatchObject(journey.expected);
+
+        const usual = comparable(JSON.stringify(answers, null, 1));
+
+        expect(emptyAnswers(usual)).toStrictEqual([]);
+
+        await expect(told(journey, [gone])).resolves.toBe(usual);
+        await expect(told(journey, [withBooks])).resolves.toBe(usual);
+        await expect(told(journey, [withBooks, gone])).resolves.toBe(usual);
       });
 
       it("fails without accounting once a step on its way reads accounting", async () => {
-        await expect(walk(journey, [], journey.plant)).resolves.not.toBe("");
+        await expect(walk(journey, [], journey.plant)).resolves.toMatchObject(
+          journey.expected,
+        );
         await expect(walk(journey, [gone], journey.plant)).rejects.toThrow(
           journey.refusal ?? /accounting_roots/u,
         );
       });
     });
+
+    describe.each([
+      ["at once", ONE_TIME.refusal],
+      ["at the end of the transaction", /accounting_roots/u],
+    ] as const)(
+      "a trigger on posted gifts that reads accounting %s, by a name built at run time",
+      (running, refusal) => {
+        const plant = onWriteOf(
+          "public.posted_gifts",
+          "by a name built at run time",
+          running,
+        );
+
+        it("lets the gift through with accounting, and fails it without accounting and with open books that nobody can reach", async () => {
+          await expect(walk(ONE_TIME, [], plant)).resolves.toMatchObject(
+            ONE_TIME.expected,
+          );
+          await expect(walk(ONE_TIME, [gone], plant)).rejects.toThrow(refusal);
+          await expect(
+            walk(ONE_TIME, [withBooks, gone], plant),
+          ).rejects.toThrow(refusal);
+        });
+      },
+    );
 
     it("posts a gift without waiting while an entry for the same entity is being posted", async () => {
       const giving = new Client({ connectionString: copy.url });
@@ -113,6 +151,7 @@ describe.runIf(enabled)(
         await expect(giveOnce(giving, { A, admin })).resolves.toMatchObject({
           everywhere: { receiptTotal: 6200 },
         });
+        await endOfTransaction(giving);
       } finally {
         await giving.query("ROLLBACK");
         await db.query("ROLLBACK");

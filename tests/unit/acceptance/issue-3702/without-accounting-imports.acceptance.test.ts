@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { accountingImports, accountingImportsOf } from "./accounting-imports";
+import {
+  ACCOUNTING_SCHEDULES,
+  accountingImports,
+  accountingImportsOf,
+} from "./accounting-imports";
 import { WHAT_TO_DO_ABOUT_AN_IMPORT } from "./accounting-names";
 
 const ALLOWED = {
@@ -8,7 +12,7 @@ const ALLOWED = {
     "The proxy sends a person who comes back from QuickBooks or Xero without a session to the Accounting page. It compares one address and reads no data.",
 };
 
-describe("AL-3702: no other part of Core imports the Accounting area", () => {
+describe("AL-3702: no other part of Core imports the Accounting area or asks its address (an address or a function name put together at run time is not seen here)", () => {
   it("finds no import but the ones listed with their reason", () => {
     expect(accountingImports(), WHAT_TO_DO_ABOUT_AN_IMPORT).toStrictEqual(
       Object.keys(ALLOWED),
@@ -31,10 +35,57 @@ describe("AL-3702: no other part of Core imports the Accounting area", () => {
       'export type { Books } from "@asym/api/admin/accounting/books";',
       "@asym/api/admin/accounting/books",
     ],
+    [
+      "packages/api/src/donate/checkout.ts",
+      "const books = await import(`../admin/accounting/service`);",
+      "../admin/accounting/service",
+    ],
+    [
+      "packages/api/src/donate/checkout.ts",
+      'const books = await import(/* webpackChunkName: "books" */ "../admin/accounting/service");',
+      "../admin/accounting/service",
+    ],
+    [
+      "packages/api/src/donate/checkout.ts",
+      'const books = await import(\n  // the books\n  "../admin/accounting/service"\n);',
+      "../admin/accounting/service",
+    ],
+    [
+      "packages/api/src/workflows/functions/money-schedule.ts",
+      'import { runBooks } from "../../admin/accounting/books";',
+      "../../admin/accounting/books",
+    ],
   ])("finds a planted import in %s: %s", (file, source, module) => {
     expect(accountingImportsOf(file, source)).toStrictEqual([
       `${file} imports ${module}`,
     ]);
+  });
+
+  it.each([
+    'await fetch("/api/admin/accounting/books");',
+    `await fetch(\`/api/admin/accounting?entity=\${entity}\`);`,
+    `await fetch(\`\${origin}/api/admin/accounting/\${page}\`);`,
+    'const address = "/api/admin/accounting";',
+  ])("finds a page outside Accounting that asks its address: %s", (source) => {
+    const file = "apps/admin/app/(app)/contributions/page-client.tsx";
+
+    expect(accountingImportsOf(file, source)).toStrictEqual([
+      `${file} asks /api/admin/accounting`,
+    ]);
+  });
+
+  it("lets a schedule that belongs to accounting, listed with its reason, import what it runs", () => {
+    expect(
+      Object.keys(ACCOUNTING_SCHEDULES).filter(
+        (file) => !file.startsWith("packages/api/src/workflows/functions/"),
+      ),
+    ).toStrictEqual([]);
+    expect(
+      accountingImportsOf(
+        "packages/api/src/workflows/functions/settlement-schedule.ts",
+        'import { runSettlementSchedule } from "../../admin/accounting/settlement-schedule";',
+      ),
+    ).toStrictEqual([]);
   });
 
   it("lets the Accounting area import its own files and the rest of Core", () => {

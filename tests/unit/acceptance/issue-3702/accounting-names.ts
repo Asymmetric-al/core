@@ -12,7 +12,10 @@ const ACCOUNTING_NAME = new RegExp(
     "board_designation",
     "correction_(?:answer|causes|policy|preview)",
     "opening_(?:file|package)",
+    "processor_payout",
     "reconciled_(?:balance|through)",
+    "restriction_(?:release|evidence)",
+    "(?:^|_)settlement_(?!(?:at|currency|required)(?:_|$))",
     "quickbooks",
     "xero",
   ].join("|"),
@@ -28,7 +31,7 @@ export const WHAT_TO_DO =
   "Giving, receipts, Field Accounts, the CRM, the portals, imports and care never ask accounting: take the call out, or, if the new thing is itself part of accounting, give it a name that ACCOUNTING_NAME in tests/unit/acceptance/issue-3702/accounting-names.ts finds, such as one that starts with accounting_.";
 
 export const WHAT_TO_DO_ABOUT_AN_IMPORT =
-  "No other part of Core imports the Accounting area: move what both need to a shared folder, such as apps/admin/app/(app)/_lib, and import it from there.";
+  "No other part of Core imports the Accounting area: move what both need to a shared folder, such as apps/admin/app/(app)/_lib, and import it from there. A schedule in packages/api/src/workflows/functions that belongs to accounting may import it: name the file with its reason in ACCOUNTING_SCHEDULES in tests/unit/acceptance/issue-3702/accounting-imports.ts.";
 
 export const isAccountingName = (name: string) => ACCOUNTING_NAME.test(name);
 

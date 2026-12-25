@@ -20,8 +20,14 @@ export interface Journey {
   title: string;
   plant: Plant;
   refusal?: RegExp;
+  expected: object;
   run: (db: Client, ready: Ready) => Promise<object>;
 }
+
+type PlantedTrigger =
+  Parameters<typeof plantTrigger> extends [Client, ...infer Rest]
+    ? Rest
+    : never;
 
 const ROLES = "PUBLIC, anon, authenticated, service_role, tenant_guard";
 
@@ -76,6 +82,11 @@ export async function takeAccountingAway(db: Client) {
   }
 }
 
+export async function endOfTransaction(db: Client) {
+  await role(db, null);
+  await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+}
+
 export async function openBooks(db: Client, { tenant, entity }: Entity) {
   const finance = await staff(db, { tenant }, "finance");
   await grantAllEntities(db, finance);
@@ -97,6 +108,11 @@ export async function rolledBack<Answer>(
     await db.query("ROLLBACK");
   }
 }
+
+export const emptyAnswers = (answers: string) =>
+  [...answers.matchAll(/^ "(\w+)": (?:\[\]|\{\}|null|""),?$/gmu)].map(
+    ([, name]) => name,
+  );
 
 const CHANGING: readonly (readonly [RegExp, string])[] = [
   [/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu, "<id>"],
@@ -120,9 +136,9 @@ export function comparable(answers: string) {
 }
 
 export const onWriteOf =
-  (table: string): Plant =>
+  (...trigger: PlantedTrigger): Plant =>
   async (db) => {
-    await plantTrigger(db, table);
+    await plantTrigger(db, ...trigger);
   };
 
 const FIRST_STEP = {
