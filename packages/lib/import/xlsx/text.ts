@@ -15,15 +15,14 @@ export const longestRawText = ({ maxCellBytes }: WorkbookBounds) =>
 export const detached = (text: string) =>
   text.length < SHORTEST_SHARED_SLICE ? text : Buffer.from(text).toString();
 
-export function unescapeText(raw: string): string {
-  if (!raw.includes("_x")) {
-    return raw;
-  }
+const decodeEscapes = (raw: string): string =>
+  raw.includes("_x")
+    ? raw.replaceAll(ESCAPE, (_escape, digits: string) =>
+        String.fromCodePoint(Number.parseInt(digits, 16)),
+      )
+    : raw;
 
-  const text = raw.replaceAll(ESCAPE, (_escape, digits: string) =>
-    String.fromCodePoint(Number.parseInt(digits, 16)),
-  );
-
+function storable(text: string): string {
   if (text.includes("\0") || HALF_CHARACTER.test(text)) {
     throw new WorkbookStopError("encoding_unknown");
   }
@@ -31,30 +30,49 @@ export function unescapeText(raw: string): string {
   return text;
 }
 
+export const unescapeText = (raw: string): string =>
+  storable(decodeEscapes(raw));
+
 export function createTextReader(bounds: WorkbookBounds) {
   const longest = longestRawText(bounds);
   let raw = "";
+  let rawLength = 0;
+  let decoded = "";
   let started = false;
+
+  const reset = (starts: boolean) => {
+    raw = "";
+    rawLength = 0;
+    decoded = "";
+    started = starts;
+  };
+
+  const endElement = () => {
+    decoded += decodeEscapes(raw);
+    raw = "";
+  };
 
   return {
     start: () => {
-      raw = "";
-      started = true;
+      reset(true);
     },
     clear: () => {
-      raw = "";
-      started = false;
+      reset(false);
     },
+    endElement,
     started: () => started,
     add: (piece: string) => {
       raw += piece;
+      rawLength += piece.length;
 
-      if (raw.length > longest) {
+      if (rawLength > longest) {
         throw new WorkbookStopError("cell_exceeded");
       }
     },
     take: (): string => {
-      const text = unescapeText(raw);
+      endElement();
+
+      const text = storable(decoded);
 
       if (Buffer.byteLength(text) > bounds.maxCellBytes) {
         throw new WorkbookStopError("cell_exceeded");

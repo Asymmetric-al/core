@@ -64,6 +64,14 @@ function damaged(): never {
   throw new WorkbookStopError("workbook_damaged");
 }
 
+const markBytes = (mark: ImportWorkbookMark): number => {
+  if (mark.kind === "date") {
+    return Buffer.byteLength(mark.stored);
+  }
+
+  return mark.kind === "precision" ? Buffer.byteLength(mark.short) : 0;
+};
+
 function createCellReader(
   { strings, styles, from1904 }: SheetTables,
   bounds: WorkbookBounds,
@@ -72,6 +80,7 @@ function createCellReader(
   const saved = createTextReader(bounds);
   const formula = createTextReader(bounds);
   const inline = createTextReader(bounds);
+  const inlinePiece = { text: inline.add, close: inline.endElement };
   let type = "n";
   let style = PLAIN_STYLE;
 
@@ -209,8 +218,8 @@ function createCellReader(
       is: {
         open: startOnce(inline),
         children: {
-          t: { text: inline.add },
-          r: { children: { t: { text: inline.add } } },
+          t: inlinePiece,
+          r: { children: { t: inlinePiece } },
         },
       },
     },
@@ -289,7 +298,7 @@ function createRowReader(
 
   const closeCell = () => {
     const found = cell.close(column);
-    const { text, shared, formula } = found;
+    const { text, shared, formula, marks } = found;
 
     if (merged.covers({ row: ordinal, column })) {
       return;
@@ -301,6 +310,11 @@ function createRowReader(
         : (tables.strings.bytesOf(shared) ?? 0)) +
         (formula === null ? 0 : Buffer.byteLength(formula) + 1),
     );
+
+    for (const mark of marks) {
+      addBytes(markBytes(mark));
+    }
+
     cells.push(found);
   };
 

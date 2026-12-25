@@ -1,5 +1,7 @@
 type DateStyle = "none" | "day" | "part of a day" | "clock";
 
+type SectionStyle = DateStyle | "number";
+
 const LITERAL_TEXT = /"[^"]*"|\\.|[_*]./gsu;
 const BRACKETS = /\[([^[\]]*)\]/gu;
 const ELAPSED = /^(?:h+|m+|s+)$/iu;
@@ -75,9 +77,9 @@ function builtInDateStyle(format: number): DateStyle {
   return holds(CLOCK_FORMATS, format) ? "clock" : "none";
 }
 
-function sectionDateStyle(section: string): DateStyle {
+function sectionStyle(section: string): SectionStyle {
   if (/general/iu.test(section)) {
-    return "none";
+    return "number";
   }
 
   const letters = section.toLowerCase().match(DATE_LETTERS) ?? [];
@@ -102,7 +104,11 @@ function sectionDateStyle(section: string): DateStyle {
       : "part of a day";
   }
 
-  return starts("h") || starts("s") || starts("m") ? "clock" : "none";
+  if (starts("h") || starts("s") || starts("m")) {
+    return "clock";
+  }
+
+  return DIGITS.test(section) ? "number" : "none";
 }
 
 function dateStyleOf(code: string): DateStyle {
@@ -114,14 +120,20 @@ function dateStyleOf(code: string): DateStyle {
       )
       .replaceAll(HALF_OF_DAY, "")
       .split(";")
-      .map(sectionDateStyle),
+      .map(sectionStyle),
   );
 
-  return (
-    (["part of a day", "day", "clock"] as const).find((style) =>
-      styles.has(style),
-    ) ?? "none"
-  );
+  if (styles.has("part of a day")) {
+    return "part of a day";
+  }
+
+  if (styles.has("day")) {
+    return styles.has("clock") || styles.has("number")
+      ? "part of a day"
+      : "day";
+  }
+
+  return styles.has("clock") ? "clock" : "none";
 }
 
 function literalShown(literal: string): string {

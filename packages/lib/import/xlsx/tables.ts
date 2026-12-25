@@ -100,7 +100,7 @@ export async function readSharedStrings(
 
   if (member !== undefined) {
     const text = createTextReader(bounds);
-    const piece = { text: text.add };
+    const piece = { text: text.add, close: text.endElement };
 
     await readXml(
       member,

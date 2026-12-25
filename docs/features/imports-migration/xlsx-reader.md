@@ -70,7 +70,8 @@ Nothing is trimmed, rounded or calculated.
   cell of that area that the file writes is marked as a formula**, also an empty one, and
   counts in `formulaCells`. An area without a valid range, or one that does not hold its
   own cell, is refused.
-- `_xHHHH_` escapes are read back to their character.
+- `_xHHHH_` escapes are read back to their character, in each text element by itself. When
+  `_x00` ends one run of rich text and `41_` starts the next, they stay as they are.
 - Where a file offers a choice of forms (`mc:AlternateContent`), the reader takes the form
   for programs that know no extension (`mc:Fallback`) and leaves the others out.
 
@@ -79,8 +80,11 @@ Nothing is trimmed, rounded or calculated.
 `partial` is `true` when the number format does not show a day, a month and a year. With
 `mmm yyyy` a person sees "Mar 2024", and the value is `2024-03-01`, because the file has a
 whole day. **A partial date is never made into a whole one** (#2559), so whoever uses the
-value must look at `partial`. If one section of a format shows less than a whole date, the
-mark is partial.
+value must look at `partial`.
+
+A format can have sections for different values. If one of them shows a part of a date, only
+a time, or a number, the mark is partial: `hh:mm:ss;yyyy-mm-dd` and `0;yyyy-mm-dd`. A section
+that shows only text or nothing does not count, so `yyyy-mm-dd;@` is a whole date.
 
 The built-in formats 27 to 36 and 50 to 58 belong to East Asian Excel, and 71 to 81 to Thai
 Excel. What some of them show depends on the language of the program, and the file does not
@@ -156,7 +160,7 @@ that is not a positive whole number, the reader throws a `TypeError`.
 | `workbook.maxExpandedBytes`                | The bytes that really come out, over all members                                                                                                             | `expansion_exceeded` |
 | `workbook.maxExpansionRatio`               | Those bytes divided by the size of the file                                                                                                                  | `ratio_exceeded`     |
 | `workbook.maxHeldBytes`                    | What stays in memory: shared strings, styles, merged ranges and the lists of parts                                                                           | `tables_exceeded`    |
-| `workbook.maxRowBytes`                     | The text of one row, with repeated shared strings counted each time                                                                                          | `row_exceeded`       |
+| `workbook.maxRowBytes`                     | The text of one row, with repeated shared strings counted each time. The text in its marks counts too, such as the stored number of a date                   | `row_exceeded`       |
 | `workbook.maxXmlDepth`, `maxXmlAttributes` | Elements inside each other, attributes of one element                                                                                                        | `xml_unsafe`         |
 | `workbook.maxXmlPrefixes`                  | Namespace prefixes that are known at one place                                                                                                               | `xml_unsafe`         |
 | `workbook.maxNameLength`                   | The length of a content type, a relationship, the name of a part, an attribute or a namespace. A longer name of a file in the archive gives `archive_unsafe` | `xml_unsafe`         |
@@ -164,7 +168,7 @@ that is not a positive whole number, the reader throws a `TypeError`.
 | `workbook.maxMergedAreas`                  | Merged ranges of the chosen sheet                                                                                                                            | `tables_exceeded`    |
 | `workbook.maxFormulaAreas`                 | Areas of array formulas and data tables of more than one cell, in all worksheets                                                                             | `tables_exceeded`    |
 | `workbook.maxFilledSlots`                  | Empty cells that the reader adds in the gaps before the last cell of a row                                                                                   | `slots_exceeded`     |
-| `workbook.maxTextBytes`                    | All text of the chosen sheet, with repeated shared strings counted each time, also in blank rows                                                             | `text_exceeded`      |
+| `workbook.maxTextBytes`                    | All text of the chosen sheet and of its marks, with repeated shared strings counted each time, also in blank rows                                            | `text_exceeded`      |
 | `maxRows`                                  | Nonblank rows below the header row                                                                                                                           | `rows_exceeded`      |
 | `maxSlots`                                 | Every cell that the file writes, **in all worksheets**, also an empty one                                                                                    | `slots_exceeded`     |
 | `maxCellBytes`                             | One cell, shared string or formula in UTF-8 bytes                                                                                                            | `cell_exceeded`      |

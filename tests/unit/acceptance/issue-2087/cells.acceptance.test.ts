@@ -96,6 +96,60 @@ describe("#2087 A8 what a cell means", () => {
     await expect(codeOf(oneCell(shared(0)))).resolves.toBe("workbook_damaged");
   });
 
+  const inline = (content: string) =>
+    [
+      oneCell(`<c r="A2" t="inlineStr"><is>${content}</is></c>`),
+      oneCell('<c r="A2" t="s"><v>0</v></c>', {
+        strings: `<si>${content}</si>`,
+      }),
+    ] as const;
+
+  const runs = (...pieces: readonly string[]) =>
+    pieces.map((piece) => `<r><t>${piece}</t></r>`).join("");
+
+  it.each([
+    ["an escape over two runs", runs("_x00", "41_"), "_x0041_"],
+    ["an escape that would be a null", runs("_x00", "00_"), "_x0000_"],
+    ["an escaped escape over two runs", runs("_x005F_x00", "41_"), "_x0041_"],
+    ["a whole escape in each run", runs("a_x0041_", "_x0042_b"), "aABb"],
+    ["half characters in two runs", runs("_xD83D_", "_xDE00_"), "😀"],
+    ["an escape around CDATA", "<t>_x00<![CDATA[41_]]></t>", "A"],
+    ["an escape around a comment", "<t>_x00<!--x-->41_</t>", "A"],
+  ])("reads %s, inline and shared", async (_name, content, value) => {
+    for (const bytes of inline(content)) {
+      const [found] = await rowsOf(bytes);
+
+      expect(found?.cells).toEqual([value]);
+    }
+  });
+
+  it("reads an escape that lies across two blocks of XML", async () => {
+    const block = 65_536;
+    const values: (string | undefined)[] = [];
+
+    for (const length of [block - 3, block * 2 - 3]) {
+      const before = sheetXml({
+        rows: `${row(1, text("A1", "H"))}${row(2, text("A2", "@"))}`,
+      }).indexOf("@");
+
+      const filler = " ".repeat(length - before);
+
+      const [found] = await rowsOf(
+        workbook({
+          sheets: [
+            {
+              rows: `${row(1, text("A1", "H"))}${filler}${row(2, text("A2", "_x0041_"))}`,
+            },
+          ],
+        }),
+      );
+
+      values.push(found?.cells[0]);
+    }
+
+    expect(values).toEqual(["A", "A"]);
+  });
+
   it("keeps shared strings whole across the pages that hold them", async () => {
     const values = Array.from({ length: 40 }, (_none, index) =>
       `${index}é`.repeat(2000 + index),
@@ -218,6 +272,10 @@ describe("#2087 A8 what a cell means", () => {
     "id 77",
     "id 81",
     "m/d/yyyy;@",
+    "yyyy-mm-dd;@",
+    "[$-409]d-mmm-yy;@",
+    "yyyy-mm-dd;;",
+    "yyyy-mm-dd;d/m/yyyy",
     '[=0]"";m/d/yyyy',
     "[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy",
     "d/m/yy h:mm AM/PM",
@@ -247,6 +305,12 @@ describe("#2087 A8 what a cell means", () => {
     "dddd, mmmm yyyy",
     "yyyy-dd hh:mm:ss",
     "m/d/yyyy;m/d",
+    "hh:mm:ss;yyyy-mm-dd",
+    "yyyy-mm-dd;hh:mm:ss",
+    "[h]:mm;yyyy-mm-dd",
+    "0;yyyy-mm-dd",
+    "#,##0.00;yyyy-mm-dd",
+    "General;yyyy-mm-dd",
   ])("says that %s leaves a part of the date out", async (format) => {
     await expect(shownAs(format)).resolves.toEqual(
       date("45322", "2024-01-31", true),

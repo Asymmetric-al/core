@@ -563,4 +563,50 @@ describe("#2087 the cost of a hostile file", () => {
     await expect(codeOf(cells(1, 32_768))).resolves.toBe("read");
     await expect(codeOf(cells(1, 32_769))).resolves.toBe("cell_exceeded");
   });
+
+  const longDate = `${"0".repeat(1000)}1`;
+
+  it.each([
+    [
+      "the stored number of a date",
+      `<c s="1"><v>${longDate}</v></c>`,
+      longDate.length + "1900-01-01".length,
+    ],
+    [
+      "the stored number of a calculated date",
+      `<c s="1"><f>A1</f><v>${longDate}</v></c>`,
+      longDate.length + "1900-01-01".length + "=A1".length,
+    ],
+    [
+      "the stored number of a time",
+      '<c s="2"><v>0.75</v></c>',
+      "0.75".length * 2,
+    ],
+    [
+      "the short text of a long number",
+      "<c><v>19.989999999999998</v></c>",
+      "19.989999999999998".length + "19.99".length,
+    ],
+  ])("counts %s towards the row and all text", async (_name, cell, size) => {
+    const bytes = oneCell(cell, {
+      styles:
+        '<cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="20"/></cellXfs>',
+    });
+
+    const header = "Header".length;
+
+    const codes = [
+      { maxRowBytes: size },
+      { maxRowBytes: size - 1 },
+      { maxTextBytes: header + size },
+      { maxTextBytes: header + size - 1 },
+    ].map(async (limits) => await codeOf(bytes, profileWith({}, limits)));
+
+    await expect(Promise.all(codes)).resolves.toEqual([
+      "read",
+      "row_exceeded",
+      "read",
+      "text_exceeded",
+    ]);
+  });
 });
