@@ -522,17 +522,24 @@ describe("#2558 sending a file", () => {
     ).toBeNull();
   });
 
-  it("begins again when the server gave the upload up", async () => {
-    await open();
-    once("PUT file", () => refuse("file_incomplete"));
-    await give();
-    expect(
-      screen.queryByRole("button", { name: "Continue sending" }),
-    ).toBeNull();
-    await press("Send it again from the start");
+  it.each([
+    "file_incomplete",
+    "changed_elsewhere",
+    "upload_out_of_date",
+  ] as const)(
+    "begins again when the server gave the upload up with %s",
+    async (code) => {
+      await open();
+      once("PUT file", () => refuse(code));
+      await give();
+      expect(
+        screen.queryByRole("button", { name: "Continue sending" }),
+      ).toBeNull();
+      await press("Send it again from the start");
 
-    expect(new Set(operations()).size).toBe(2);
-  });
+      expect(new Set(operations()).size).toBe(2);
+    },
+  );
 
   it("offers no second try for a file that is too large", async () => {
     await open();

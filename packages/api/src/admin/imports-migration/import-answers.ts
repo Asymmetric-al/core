@@ -8,6 +8,7 @@ export const ENDS_THE_UPLOAD = [
   "changed_elsewhere",
   "file_incomplete",
   "file_too_large",
+  "upload_out_of_date",
 ] as const;
 
 export const FILE_EXTENSIONS = [".csv", ".tsv", ".txt"] as const;

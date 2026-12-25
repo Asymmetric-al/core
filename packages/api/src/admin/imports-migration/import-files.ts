@@ -4,6 +4,7 @@ import { checkImportFile, importProfiles } from "@asym/lib/import/profiles";
 import type {
   ImportFileAccepted,
   ImportFileType,
+  ImportProfiles,
 } from "@asym/lib/import/profiles";
 import {
   planInParts,
@@ -69,11 +70,21 @@ export function acceptFile(
   sizeBytes: number,
   fields: readonly PeopleField[],
   under?: AcceptedUnder,
+  profiles = importProfiles,
 ): ImportFileAccepted | Refused {
+  const { id, version } = under ?? profiles.current(PROFILE);
+
+  const profile = profiles.versions.find(
+    (known) =>
+      known.id === PROFILE && known.id === id && known.version === version,
+  );
+
+  if (profile?.bounds.maxRowBytes === undefined) {
+    return refuse("upload_out_of_date");
+  }
+
   const check = checkImportFile(
-    under === undefined
-      ? importProfiles.current(PROFILE)
-      : importProfiles.exact(under.id, under.version),
+    profile,
     { type, sizeBytes },
     targetFields(fields),
   );
@@ -87,6 +98,19 @@ export function acceptFile(
       ? "file_too_large"
       : "file_type_not_readable",
   );
+}
+
+export function brokenRule(
+  { type, sizeBytes, profile }: StoredFile,
+  profiles: ImportProfiles,
+): Refused | undefined {
+  if (profile.version !== profiles.current(PROFILE).version) {
+    return refuse("upload_out_of_date");
+  }
+
+  const taken = acceptFile(type, sizeBytes, [], profile, profiles);
+
+  return "outcome" in taken ? taken : undefined;
 }
 
 const UNSAFE_CODES = {

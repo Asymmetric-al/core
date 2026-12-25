@@ -18,13 +18,13 @@ const sealed = {
   generation: "1",
 };
 
-const storedUnder = (version: string): StoredFile => ({
+const storedUnder = (id: string, version: string): StoredFile => ({
   tenantId: "tenant-1",
   id: "file-1",
   state: "clean",
   type: "csv",
   receivedBytes: bytes.length,
-  profile: { id: "staff-import", version },
+  profile: { id, version },
   readRevision: 1,
   readFor: "person-1",
   stopped: undefined,
@@ -37,7 +37,7 @@ const storedUnder = (version: string): StoredFile => ({
   ...sealed,
 });
 
-const opened = async (version: string) => {
+const opened = async (id: string, version: string) => {
   const file = await openCleanFile(
     {
       custody: {
@@ -51,7 +51,7 @@ const opened = async (version: string) => {
         read: () => partsOf(bytes),
       },
     },
-    storedUnder(version),
+    storedUnder(id, version),
     [],
   );
 
@@ -62,23 +62,19 @@ const opened = async (version: string) => {
   return file;
 };
 
-test("reads a file under the profile version it was accepted with, not under the newest", async () => {
-  const first = await opened("1");
-  const second = await opened("2");
+test("reads a file under the profile it was accepted with", async () => {
+  const file = await opened("staff-import", "2");
 
-  expect(first.accepted.target).toMatchObject({
-    id: "staff-import",
-    version: "1",
-  });
-  await expect(readFacts(first)).resolves.toMatchObject({ rowCount: 2 });
-  await expect(readFacts(second)).resolves.toEqual({
+  await expect(readFacts(file)).resolves.toEqual({
     outcome: "refused",
     code: "file_over_limits",
   });
 });
 
-test("reads no file under a profile version nobody registered", async () => {
-  await expect(opened("9")).rejects.toThrow(
-    "This import profile version is not registered",
-  );
+test.each([
+  ["nobody registered", "staff-import", "9"],
+  ["has no limit for a row", "staff-import", "1"],
+  ["belongs to another import", "bank-statement", "1"],
+])("reads no file under a profile that %s", async (_, id, version) => {
+  await expect(opened(id, version)).rejects.toThrow("upload_out_of_date");
 });

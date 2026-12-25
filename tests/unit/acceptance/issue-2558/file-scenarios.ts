@@ -8,6 +8,7 @@ import { createImportCommands } from "../../../../packages/api/src/admin/imports
 import type { UploadResult } from "../../../../packages/api/src/admin/imports-migration/import-file-commands";
 import { createImportFileJob } from "../../../../packages/api/src/admin/imports-migration/import-file-job";
 import type { JobResult } from "../../../../packages/api/src/admin/imports-migration/import-job-request";
+import { createFileRecords } from "../../../../packages/api/src/admin/imports-migration/import-file-records";
 import type { ImportOwners } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { FileView } from "../../../../packages/api/src/admin/imports-migration/import-queries";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
@@ -369,6 +370,106 @@ export function describeFileStep(
           ).resolves.toEqual(refused("changed_elsewhere"));
         },
       );
+
+      it.each([
+        [
+          "an unknown profile version",
+          { version: "none" },
+          "upload_out_of_date",
+        ],
+        ["a former profile version", { version: "1" }, "upload_out_of_date"],
+        [
+          "a profile of another import",
+          { id: "bank-statement", version: "1" },
+          "upload_out_of_date",
+        ],
+        [
+          "a size over the limit",
+          { sizeBytes: 9_000_000_000_000_000 },
+          "file_too_large",
+        ],
+        [
+          "no byte and an unknown profile",
+          { version: "none", sizeBytes: 0 },
+          "upload_out_of_date",
+        ],
+      ] as const)(
+        "stores no part of an upload that was started past us with %s",
+        async (_, changes, code) => {
+          const s = stage(world);
+          const draft = await start(s);
+          const { client, subject } = s.caller();
+
+          const given: {
+            id?: string;
+            version?: string;
+            sizeBytes?: number;
+          } = changes;
+
+          const begun = await createFileRecords(client, subject.tenantId).start(
+            target(draft),
+            {
+              name: "people.csv",
+              type: "csv",
+              sizeBytes: given.sizeBytes ?? FILE.length,
+              profile: {
+                id: given.id ?? "staff-import",
+                version: given.version ?? "2",
+              },
+            },
+          );
+
+          if (begun.outcome === "refused") {
+            throw new Error(begun.code);
+          }
+
+          const send = async () =>
+            await s.commands.sendPart(
+              s.caller(),
+              { importId: draft.id, uploadId: begun.upload.id, from: 0 },
+              bodyOf(FILE),
+            );
+
+          await expect(send()).resolves.toEqual(refused(code));
+          expect(s.calls).toEqual(["discard"]);
+          await expect(send()).resolves.toEqual(refused("changed_elsewhere"));
+          expect(s.files.size).toBe(0);
+          await expect(viewOf(s, draft.id)).resolves.toMatchObject({
+            revision: draft.revision,
+            prepared: { file: undefined },
+          });
+        },
+      );
+
+      it("keeps no byte of a part that was still being stored on Cancel", async () => {
+        const s = stage(world);
+        const { store } = s.owners.custody;
+        const { draft, begun } = await begin(s, FILE);
+        const place = { importId: draft.id, uploadId: begun.upload.id };
+
+        const commands = createImportCommands({
+          ...s.ports,
+          owners: {
+            ...s.owners,
+            custody: {
+              ...s.owners.custody,
+              store: async (part) =>
+                await store({
+                  ...part,
+                  body: (async function* cancelled() {
+                    yield* part.body;
+                    await s.commands.cancelUpload(s.caller(), place);
+                  })(),
+                }),
+            },
+          },
+        });
+
+        await expect(
+          commands.sendPart(s.caller(), { ...place, from: 0 }, bodyOf(FILE)),
+        ).resolves.toEqual(refused("changed_elsewhere"));
+        expect(s.files.size).toBe(0);
+      });
 
       it("answers a repeated request like the first, and asks for one read", async () => {
         const s = stage(world);

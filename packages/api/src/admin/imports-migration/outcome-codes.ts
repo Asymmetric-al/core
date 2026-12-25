@@ -124,6 +124,11 @@ export const OUTCOMES = {
     reason: "We didn't receive the whole file.",
     nextStep: "Choose the file again.",
   },
+  upload_out_of_date: {
+    status: 409,
+    reason: "The rules for files changed after you started sending this file.",
+    nextStep: "Choose the file again.",
+  },
   file_type_not_readable: {
     status: 415,
     reason: "We can't read this type of file yet.",

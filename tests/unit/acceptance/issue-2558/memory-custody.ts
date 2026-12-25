@@ -36,7 +36,6 @@ export function memoryCustody() {
         throw new Error("The bytes of this file never change");
       }
 
-      files.set(key, file);
       const parts: Uint8Array[] = [];
 
       try {
@@ -53,6 +52,7 @@ export function memoryCustody() {
             file.bytes.slice(from + written.length),
           ]),
         );
+        files.set(key, file);
       }
 
       return { receivedBytes: from + Buffer.concat(parts).length };

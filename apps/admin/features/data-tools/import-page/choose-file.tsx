@@ -21,7 +21,7 @@ import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { useEffect, useState } from "react";
 
 import { createFileUploads, FileNotReadAnyMoreError } from "./file-uploads";
-import { refusalOf } from "./import-api";
+import { endsTheUpload, refusalOf } from "./import-api";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import type { StepProps } from "./step-props";
@@ -98,7 +98,7 @@ function resumeText(cause: unknown): string | null {
     return null;
   }
 
-  return code === "changed_elsewhere" || code === "file_incomplete"
+  return cause instanceof Error && endsTheUpload(cause)
     ? FILE_WORDS.sendAgain
     : FILE_WORDS.continue;
 }

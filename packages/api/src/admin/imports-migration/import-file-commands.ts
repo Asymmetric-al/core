@@ -1,4 +1,5 @@
 import type { Json } from "@asym/database/types";
+import type { ImportProfiles } from "@asym/lib/import/profiles";
 import { z } from "zod";
 
 import { ENDS_THE_UPLOAD, PART_BYTES } from "./import-answers";
@@ -9,7 +10,7 @@ import type {
 } from "./import-commands";
 import { createFileRecords } from "./import-file-records";
 import type { StoredFile } from "./import-file-records";
-import { acceptFile } from "./import-files";
+import { acceptFile, brokenRule } from "./import-files";
 import { withJob } from "./import-job-request";
 import type { JobResult, JobSubject } from "./import-job-request";
 import { SEPARATORS } from "./import-records";
@@ -91,7 +92,10 @@ const readOf = ({
         personId: readFor,
       };
 
-export function createFileCommands(openImport: OpenImport) {
+export function createFileCommands(
+  openImport: OpenImport,
+  profiles: ImportProfiles,
+) {
   const filesOf = ({ client, subject }: ImportCaller) =>
     createFileRecords(client, subject.tenantId);
 
@@ -112,7 +116,7 @@ export function createFileCommands(openImport: OpenImport) {
       }
 
       const { fileName, fileType, sizeBytes, ...target } = opened.request;
-      const accepted = acceptFile(fileType, sizeBytes, []);
+      const accepted = acceptFile(fileType, sizeBytes, [], undefined, profiles);
 
       if ("outcome" in accepted) {
         return accepted;
@@ -160,6 +164,16 @@ export function createFileCommands(openImport: OpenImport) {
       const files = filesOf(caller);
       const held = { tenantId: caller.subject.tenantId, fileId: uploadId };
 
+      const giveUp = async (refused: Refused): Promise<Refused> => {
+        const cancelled = await files.cancel(importId, uploadId);
+
+        if (cancelled.outcome !== "refused") {
+          await custody.discard(held);
+        }
+
+        return refused;
+      };
+
       let sent = await files.recordPart(importId, uploadId, from, from);
 
       if (sent.outcome === "refused") {
@@ -167,6 +181,13 @@ export function createFileCommands(openImport: OpenImport) {
       }
 
       const { sizeBytes, state } = sent.upload;
+
+      const broken =
+        state === "receiving" ? brokenRule(sent.upload, profiles) : undefined;
+
+      if (broken !== undefined) {
+        return await giveUp(broken);
+      }
 
       if (
         state === "receiving" &&
@@ -189,7 +210,7 @@ export function createFileCommands(openImport: OpenImport) {
         sent = await files.recordPart(importId, uploadId, from, receivedBytes);
 
         if (sent.outcome === "refused") {
-          return sent;
+          return ENDING.has(sent.code) ? await giveUp(sent) : sent;
         }
       }
 
@@ -211,6 +232,7 @@ export function createFileCommands(openImport: OpenImport) {
         sealed.sizeBytes,
         [],
         upload.profile,
+        profiles,
       );
 
       const wrong =
@@ -228,15 +250,7 @@ export function createFileCommands(openImport: OpenImport) {
         };
       }
 
-      if (ENDING.has(finished.code)) {
-        const cancelled = await files.cancel(importId, uploadId);
-
-        if (cancelled.outcome !== "refused") {
-          await custody.discard(held);
-        }
-      }
-
-      return finished;
+      return ENDING.has(finished.code) ? await giveUp(finished) : finished;
     },
 
     async cancelUpload(

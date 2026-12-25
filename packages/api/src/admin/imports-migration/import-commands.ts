@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 
 import type { Json, RpcClient } from "@asym/database/types";
+import { importProfiles } from "@asym/lib/import/profiles";
+import type { ImportProfiles } from "@asym/lib/import/profiles";
 import { assertPlanCurrent } from "@asym/lib/import/text";
 import { z } from "zod";
 
@@ -51,6 +53,7 @@ export interface ImportCommandPorts {
   readonly owners?: ImportOwners | undefined;
   readonly access?: AccessPorts;
   readonly registry?: ActivationRegistry;
+  readonly profiles?: ImportProfiles;
   readonly openReview?: typeof openImportReview;
 }
 
@@ -208,6 +211,7 @@ export function createImportCommands({
   owners = LIVE_IMPORT_OWNERS,
   access,
   registry,
+  profiles = importProfiles,
   openReview = openImportReview,
 }: ImportCommandPorts = {}) {
   const dataTools = createDataToolsAccess(access);
@@ -348,7 +352,7 @@ export function createImportCommands({
       return await opened.records.start(operationId, kind);
     },
 
-    ...createFileCommands(openImport),
+    ...createFileCommands(openImport, profiles),
 
     async confirmHeader(
       caller: ImportCaller,
