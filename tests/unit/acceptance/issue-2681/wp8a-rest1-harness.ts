@@ -176,7 +176,10 @@ export async function giftIntake(
   return { side, donationId, amount, lines, contact };
 }
 
-export type GiftIntake = Awaited<ReturnType<typeof giftIntake>>;
+export type GiftIntake = Omit<
+  Awaited<ReturnType<typeof giftIntake>>,
+  "donationId"
+> & { donationId: string };
 
 export async function pay(
   db: pg.Client,
