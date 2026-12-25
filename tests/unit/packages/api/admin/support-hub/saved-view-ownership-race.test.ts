@@ -74,7 +74,7 @@ const sessionClient = createFakeSupabaseClient(async (input, init) => {
       transfer();
     }
 
-    return read;
+    return read.slice(Number(searchParams.get("offset") ?? 0));
   };
 
   if (init?.method === "POST") {

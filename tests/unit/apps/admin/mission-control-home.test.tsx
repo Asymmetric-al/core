@@ -92,6 +92,7 @@ interface AttentionState {
       items: unknown[];
     }[];
     items: unknown[];
+    hasMore?: boolean;
   };
 }
 
@@ -778,9 +779,6 @@ describe("Mission Control overview", () => {
       items: [],
     };
     mountHome(<MissionControlHome />);
-    expect(
-      screen.getByText(/Based on up to 100 most recently seen open items/),
-    ).toBeTruthy();
     // Solid, so Critical reads stronger than High's amber, not weaker.
     expect(screen.getByText("Critical").getAttribute("data-variant")).toBe(
       "destructive",
@@ -909,6 +907,37 @@ describe("Mission Control overview", () => {
         .getByRole("link", { name: /Open Contributions/ })
         .getAttribute("href"),
     ).toBe("/contributions");
+  });
+
+  it.each([
+    [true, "More than 3 items in Contributions."],
+    [false, "3 items in Contributions."],
+    [undefined, "3 items in Contributions."],
+  ])("says when more is open than it counts: %s", (hasMore, counted) => {
+    attention.data = {
+      groups: [
+        {
+          key: "receipt",
+          title: "Receipt",
+          urgency: "critical",
+          count: 3,
+          items: [],
+        },
+      ],
+      items: [],
+      hasMore,
+    };
+    mountHome(<MissionControlHome />);
+    const section = screen.getByRole("region", { name: "Needs attention" });
+
+    expect(
+      within(section).getByText(`${counted} Most urgent first.`),
+    ).toBeTruthy();
+    expect(
+      within(section).queryAllByText(
+        "More follow-ups are open than are counted here. The most urgent and the oldest waiting receipts are counted first.",
+      ),
+    ).toHaveLength(hasMore ? 1 : 0);
   });
 
   it("links each needs-attention kind to Contributions filtered to it", () => {

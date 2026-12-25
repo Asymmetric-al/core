@@ -1,9 +1,14 @@
 import { describe, expect, it, test } from "vitest";
 import {
   createFakeSupabaseClient,
+  parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import {
+  namedPartnerRows,
+  recentGiftRows,
+} from "../../../../../packages/api/tests/fixtures/home-gifts";
 import { z } from "zod";
 import { jsonObjectSchema } from "../../../../../packages/database/types/json";
 
@@ -224,6 +229,19 @@ function fakeClient(
 
     if (rpc && name === "missionary_posted_gift_history") {
       return Response.json(posted);
+    }
+
+    if (rpc && name === "missionary_recent_gifts") {
+      return Response.json(recentGiftRows(posted));
+    }
+
+    if (rpc && name === "missionary_named_partners") {
+      const { p_donor_ids } = await parsePostgrestJsonBody(
+        init,
+        z.object({ p_donor_ids: z.array(z.string()) }),
+      );
+
+      return Response.json(namedPartnerRows(tables.donors, p_donor_ids));
     }
 
     if (rpc && name !== "crm_missionary_labels") {

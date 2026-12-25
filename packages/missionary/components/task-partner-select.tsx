@@ -33,6 +33,7 @@ export interface TaskPartnerSelectProps {
   selectedPartner?: TaskPartner | null;
   value: string;
   loading: boolean;
+  failed?: boolean;
   onChange: (value: string) => void;
   onBlur?: () => void;
   open: boolean;
@@ -60,11 +61,16 @@ function PartnerAvatar({
   );
 }
 
+function PartnersEmptyText({ failed }: { failed: boolean }) {
+  return failed ? "Couldn’t load your partners." : "No partners found.";
+}
+
 export function TaskPartnerSelect({
   donors,
   selectedPartner,
   value,
   loading,
+  failed = false,
   onChange,
   onBlur,
   open,
@@ -174,7 +180,7 @@ export function TaskPartnerSelect({
                 Loading partners...
               </span>
             ) : (
-              "No partners found."
+              <PartnersEmptyText failed={failed} />
             )}
           </ComboboxEmpty>
           <ComboboxList>

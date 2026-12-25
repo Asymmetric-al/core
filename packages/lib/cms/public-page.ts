@@ -112,6 +112,14 @@ const reservedPublicPageSegments = new Set<string>(
   PERMANENT_PUBLIC_PAGE_SEGMENTS,
 );
 
+const PUBLIC_SITE_SCREENS: ReadonlySet<string> = new Set([
+  "/checkout",
+  "/cookies",
+  "/help/about",
+  "/privacy",
+  "/terms",
+]);
+
 const PUBLIC_CMS_REVALIDATE_SECONDS = 60;
 
 const SAFE_PUBLIC_CMS_HREF_PROTOCOLS = new Set([
@@ -230,6 +238,10 @@ export function isReservedPublicPageSlug(slug: string): boolean {
     reservedPublicPageSegments.has(first) ||
     ((first === "give" || first === "missionaries") && deeper)
   );
+}
+
+export function isPublicSiteScreen(address: string): boolean {
+  return PUBLIC_SITE_SCREENS.has(address);
 }
 
 export function buildPublicCmsReadPath(descriptor: PublicCmsPageDescriptor) {
@@ -375,7 +387,7 @@ export function resolvePublicCmsCtaHref({
 }) {
   const href = sanitizePublicCmsHref(rawHref);
 
-  if (label !== "Give" || href !== "/give") {
+  if (label?.trim() !== "Give" || (href !== "/give" && href !== "/give/")) {
     return href;
   }
 

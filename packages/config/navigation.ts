@@ -195,7 +195,11 @@ export const navigation: NavItem[] = [
         id: "feed-org-updates",
         title: "Org updates",
         href: "/feed/org-updates",
-        keywords: ["organization news", "announcements"],
+        keywords: [
+          "organization news",
+          "announcements",
+          "organization updates",
+        ],
       },
     ],
   },

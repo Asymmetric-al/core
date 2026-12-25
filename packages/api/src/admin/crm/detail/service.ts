@@ -346,6 +346,15 @@ export async function getAdminCrmDonorDetail(input: {
 
   const giftDonor = { id: donor.id, name: donor.name, email: donor.email };
 
+  const importedRowsById =
+    record.imported_rows &&
+    parseStaffPostedContributionRows(
+      record.gifts.flatMap((gift) =>
+        gift.donation_id === null ? [gift.id] : [],
+      ),
+      record.imported_rows,
+    );
+
   const buildIntakeRow = (donation: CrmPersonDonation) => {
     const stagedGift = stagedByDonationId.get(donation.id) ?? null;
     const effectiveResult = effectiveByDonationId.get(donation.id);
@@ -427,9 +436,9 @@ export async function getAdminCrmDonorDetail(input: {
     if (gift.donation_id === null) {
       return buildCrmPostedGiftHistoryRow({
         gift,
+        posted: importedRowsById?.get(gift.id),
         donor: giftDonor,
         funds: designationFundsById,
-        fundNames: fundsById,
         missionaries: missionariesById,
       });
     }

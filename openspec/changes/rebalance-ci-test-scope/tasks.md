@@ -231,3 +231,59 @@
 - [x] 14.7 Red first: leave `schema-fingerprint.realstack`, which took 12 of
       the longest run's 24 minutes, to the merge queue, so a change that edits
       it stays clear of the job's 30-minute limit.
+- [x] 14.8 Red first: from 24 to 25 December 2026 twelve changes broke the
+      queue themselves, and none had run the failing test on its pull request.
+      Add the seven tests that scan the source, the browser specs or the schema
+      and that would have stopped seven of the twelve.
+
+## 15. The slow mail job split (AL-3450)
+
+- [x] 15.1 Measure the minutes of each auth-mail spec over 16 spread and 6 slow
+      queue runs per job and record them in `design.md` §11.
+- [x] 15.2 Red first: each configured spec in exactly one mail job; the gate's
+      condition, needs and answer for each result; and the new jobs in the pins
+      of the setup steps, the runtime order and the queue rule. (13 failed
+      before the split.) Then split `local-supabase-auth-mail-b` into two jobs
+      and make the required name their gate.
+- [x] 15.3 Update `docs/ci.md` and `docs/ai/rules/testing.md`.
+- [x] 15.4 After the merge, confirm on GitHub that a pull request skips the two
+      jobs and the gate, that a queue run starts both and the gate reads them,
+      and record their times. Seen on 25 December 2026: normal pull requests
+      skipped all five jobs (runs 51756636362 and 51758929748); across 15
+      passing merge-queue runs after #3802, `local-supabase-auth-mail-b-1` took
+      a median of 18.8 minutes (max 21.3), `-b-2` 20.1 (max 21.8), `-a` 19.0
+      (max 19.9), and the gate passed after both halves.
+
+## 16. The program database jobs split into four shards (AL-3450)
+
+- [x] 16.1 Measure per-file medians across six passing merge-queue runs and
+      whole-job durations across 15 passing merge-queue runs, and record them
+      in `design.md` §12.
+- [x] 16.2 Red first: update `PROGRAM_SHARDS`, `realstack-step.test.ts`,
+      `migrate-every-failure.test.ts`, `tests-once-in-merge-queue.test.ts` and
+      `required-ci-checks.test.ts` for four balanced shards (all four workflow
+      test suites failed before editing `ci-integration.yml`), verify exact
+      494-file parity, then add `migrate-program-4` and wire it into
+      `e2e-smoke-gate`.
+- [x] 16.3 Update `docs/ci.md` and
+      `docs/guides/development/code-review-and-ownership.md`.
+- [ ] 16.4 After the merge, confirm on GitHub that a pull request skips all
+      four program jobs and `e2e-smoke-gate`, that a queue run starts all four
+      and `e2e-smoke-gate` reads them, and record their times.
+
+## 17. Web Studio's browser tests before the queue (AL-3618)
+
+- [x] 17.1 Red first: which pull requests ask for `affected-cms`, that its steps,
+      services and environment equal those of `test-e2e`, its result for each
+      failed step, and the gate's answer for each result. Then add the list, the
+      plan's answer and the job, and amend the pinned lists of `ci-gate`'s jobs
+      and of the jobs with permissions (#2153, #2158, #2201, #2221).
+- [x] 17.2 Run the decision on the files of #3371 and #3731 (both ask for the
+      job) and on the last 200 merges (32 ask), and record it in `design.md` §13.
+- [x] 17.3 Red first: a late list, one failed read and only failed reads in
+      `queue-proof`, and the imports that `windows-toolchain.yml` must start for.
+- [x] 17.4 Update `docs/ci.md`, `docs/ai/rules/testing.md` and
+      `docs/ai/rules/general.md`.
+- [ ] 17.5 After the merge, confirm on GitHub that a pull request without a Web
+      Studio change skips `affected-cms`, that the queue skips it, and record the
+      job's median time.

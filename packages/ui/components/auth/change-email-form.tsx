@@ -97,6 +97,7 @@ export function ChangeEmailForm({ className }: { className?: string }) {
   const [formError, setFormError] = React.useState<string | null>(null);
   const [sent, setSent] = React.useState("");
   const [isSending, setIsSending] = React.useState(false);
+  const submissionInFlight = React.useRef(false);
   const formRef = React.useRef<HTMLFormElement>(null);
   const submitRef = React.useRef<HTMLButtonElement>(null);
 
@@ -130,7 +131,7 @@ export function ChangeEmailForm({ className }: { className?: string }) {
   const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (isSending) {
+    if (submissionInFlight.current) {
       return;
     }
 
@@ -153,6 +154,7 @@ export function ChangeEmailForm({ className }: { className?: string }) {
       formRef.current?.focus({ preventScroll: true });
     }
 
+    submissionInFlight.current = true;
     setIsSending(true);
 
     try {
@@ -174,6 +176,7 @@ export function ChangeEmailForm({ className }: { className?: string }) {
       setValues({ email: "", current: "" });
       setSent(outcome.message);
     } finally {
+      submissionInFlight.current = false;
       setIsSending(false);
     }
   };

@@ -113,7 +113,11 @@ test.describe("Support Hub smoke", () => {
     }
 
     await page.goto(adminPath("/support?layout=board"));
-    const boardRegion = page.getByRole("region", { name: /board view/i });
+
+    const boardRegion = page.getByRole("region", {
+      name: "Conversation board",
+    });
+
     await expect(
       boardRegion.getByText(conversation.subject, { exact: true }),
     ).toBeVisible();

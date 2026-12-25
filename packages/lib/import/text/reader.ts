@@ -177,11 +177,15 @@ export function* readRowsInOrder(
   }
 }
 
-function createRowReader(
-  { separator, headerRow }: ImportTextOptions,
+type CollectedRows = Omit<
+  ImportTextSummary,
+  "parserVersion" | "encoding" | "separator"
+>;
+
+export function createRowCollector<Row extends ImportTextRow>(
+  headerRow: number,
   target: ImportTargetProfile,
 ) {
-  const readRecords = createRecordReader(separator, target.bounds);
   const filled = new Set<number>();
   let header: ImportTextRow | undefined;
   let rowCount = 0;
@@ -195,10 +199,10 @@ function createRowReader(
 
   return {
     headerFails,
-    read(content: string, last: boolean): ImportTextResult<ImportTextRow[]> {
-      const rows: ImportTextRow[] = [];
+    read(records: Iterable<ImportTextResult<Row>>): ImportTextResult<Row[]> {
+      const rows: Row[] = [];
 
-      for (const result of readRecords(content, last)) {
+      for (const result of records) {
         if (!result.ok) {
           return result;
         }
@@ -235,10 +239,10 @@ function createRowReader(
 
       return { ok: true, value: rows };
     },
-    finish(
+    finish<Facts>(
       { sourceRef, sourceDigest }: Omit<ImportTextSource, "bytes">,
-      encoding: ImportTextEncoding,
-    ): ImportTextResult<ImportTextSummary> {
+      facts: Facts,
+    ): ImportTextResult<Facts & CollectedRows> {
       if (header === undefined || headerFails()) {
         return { ok: false, code: "columns_unresolved" };
       }
@@ -251,11 +255,9 @@ function createRowReader(
       return {
         ok: true,
         value: {
-          parserVersion: IMPORT_TEXT_PARSER_VERSION,
+          ...facts,
           sourceRef,
           sourceDigest,
-          encoding,
-          separator,
           headerRow,
           target,
           columns: names.map((cell, index) => ({
@@ -267,6 +269,29 @@ function createRowReader(
         },
       };
     },
+  };
+}
+
+function createRowReader(
+  { separator, headerRow }: ImportTextOptions,
+  target: ImportTargetProfile,
+) {
+  const readRecords = createRecordReader(separator, target.bounds);
+  const collector = createRowCollector(headerRow, target);
+
+  return {
+    headerFails: collector.headerFails,
+    read: (content: string, last: boolean) =>
+      collector.read(readRecords(content, last)),
+    finish: (
+      source: Omit<ImportTextSource, "bytes">,
+      encoding: ImportTextEncoding,
+    ): ImportTextResult<ImportTextSummary> =>
+      collector.finish(source, {
+        parserVersion: IMPORT_TEXT_PARSER_VERSION,
+        encoding,
+        separator,
+      }),
   };
 }
 

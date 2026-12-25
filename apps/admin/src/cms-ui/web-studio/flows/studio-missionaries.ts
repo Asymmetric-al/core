@@ -75,11 +75,15 @@ const studioMissionariesPageSchema = z.object({
 
 export async function fetchStudioMissionaries(
   signal?: AbortSignal,
+  fetcher: (
+    path: string,
+    init?: RequestInit,
+  ) => Promise<Response> = ownApiFetch,
 ): Promise<StudioMissionaryRow[]> {
   const missionaries: StudioMissionaryRow[] = [];
 
   for (let offset = 0; ; offset += PAGE_SIZE) {
-    const response = await ownApiFetch(
+    const response = await fetcher(
       `/api/admin/missionaries?limit=${PAGE_SIZE}&offset=${offset}`,
       { credentials: "include", signal },
     );
