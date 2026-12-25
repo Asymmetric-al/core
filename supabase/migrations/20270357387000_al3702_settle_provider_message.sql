@@ -19,7 +19,7 @@
 --   Giving had left them, and reopens their case. Giving's own work then takes them up as
 --   it takes up any message that waited for its payment.
 --   An older message about the same refund or dispute arrives. private.settled_final_message
---   finds the settled one, and private.claim_deferred_event ends the older one without a
+--   finds the settled one, and private.check_settled_message, which Giving's work asks first, ends the older one without a
 --   change, or puts it on the list when it speaks of other refunds as well.
 --
 -- Names of a payment. private.payment_known_to_core reads those marked "in". Begin list
@@ -245,6 +245,29 @@ BEGIN
    UPDATE public.mission_control_tasks t SET status='completed',completed_at=now(),updated_at=now(),description=p_description
     WHERE t.tenant_id=p_tenant_id AND t.id=v_task.id;
  END LOOP;
+END $$;
+
+-- What becomes of an older message when a person settled a later one that already told how
+-- its refund or dispute ended: it ends without a change, or, when it speaks of other refunds
+-- as well, goes to the list. NULL when no such settled message exists.
+CREATE FUNCTION private.check_settled_message(e public.stripe_connect_events)
+RETURNS jsonb
+LANGUAGE plpgsql SET search_path = ''
+AS $$
+DECLARE later uuid;
+BEGIN
+ SELECT private.settled_final_message(e.tenant_id,e.provider_account_id,e.livemode,m->>'id',e.event_created_at) AS id INTO later
+   FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.raw_payload#>'{data,object,refunds,data}')='array'
+     THEN e.raw_payload#>'{data,object,refunds,data}' ELSE jsonb_build_array(e.raw_payload#>'{data,object}') END) m
+  WHERE coalesce(m->>'status','') NOT IN ('failed','canceled') ORDER BY 1 NULLS LAST LIMIT 1;
+ IF later IS NULL THEN RETURN NULL; END IF;
+ IF e.event_type='charge.refunded' THEN RETURN private.stop_deferred_event(e.tenant_id,e.id,false); END IF;
+ UPDATE public.stripe_connect_events v SET processing_status='ignored',processed_at=clock_timestamp(),updated_at=clock_timestamp(),
+   processing_outcome=v.processing_outcome||jsonb_build_object('outcome','settled_by_later_message','awaiting_stage',false,'reconciled_by',later)
+  WHERE v.tenant_id=e.tenant_id AND v.id=e.id;
+ PERFORM private.finish_message_tasks(e.tenant_id,e.id,(e.processing_outcome->>'donation_id')::uuid,
+   'A later message, settled by a person, already told how this ended. Nothing changed on a gift.');
+ RETURN '{}'::jsonb;
 END $$;
 
 -- What a person may see of a stopped refund or dispute message, and what the database lets
@@ -644,6 +667,7 @@ CREATE TRIGGER finish_dead_letter_task AFTER UPDATE OF processing_status ON publ
  EXECUTE FUNCTION private.finish_dead_letter_task();
 
 REVOKE ALL ON FUNCTION private.settled_final_message(uuid,text,boolean,text,timestamptz) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.check_settled_message(public.stripe_connect_events) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.finish_message_tasks(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.finish_dead_letter_task() FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.return_settled_messages() FROM PUBLIC,anon,authenticated,service_role;
@@ -654,6 +678,7 @@ REVOKE ALL ON FUNCTION private.payment_known_to_core(uuid,text,boolean,text,text
 REVOKE ALL ON FUNCTION private.stopped_provider_message(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION private.decide_provider_message(tenant_guard.command_context,uuid,integer,text,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.settled_final_message(uuid,text,boolean,text,timestamptz) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.check_settled_message(public.stripe_connect_events) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.finish_message_tasks(uuid,uuid,uuid,text) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.provider_message_stopped(public.stripe_connect_events) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.stopped_provider_messages(uuid,timestamptz,uuid,integer) TO tenant_guard;
@@ -706,20 +731,10 @@ BEGIN
   ('private.claim_deferred_event(uuid,uuid,text)',
    $old$ pi:=e.raw_payload#>>'{data,object,payment_intent}';
  IF recovery$old$,
-   $new$ -- A person settled a later message that already told how this refund or dispute ended.
- IF EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.raw_payload#>'{data,object,refunds,data}')='array'
-      THEN e.raw_payload#>'{data,object,refunds,data}' ELSE jsonb_build_array(e.raw_payload#>'{data,object}') END) m
-     WHERE coalesce(m->>'status','') NOT IN ('failed','canceled')
-       AND private.settled_final_message(p_tenant,e.provider_account_id,e.livemode,m->>'id',e.event_created_at) IS NOT NULL) THEN
-   IF e.event_type='charge.refunded' THEN RETURN terminal||private.stop_deferred_event(p_tenant,p_event,false); END IF;
-   UPDATE public.stripe_connect_events v SET processing_status='ignored',processed_at=clock_timestamp(),updated_at=clock_timestamp(),
-     processing_outcome=v.processing_outcome||jsonb_build_object('outcome','settled_by_later_message','awaiting_stage',false,
-       'reconciled_by',private.settled_final_message(p_tenant,e.provider_account_id,e.livemode,e.raw_payload#>>'{data,object,id}',e.event_created_at))
-    WHERE v.tenant_id=p_tenant AND v.id=p_event;
-   PERFORM private.finish_message_tasks(p_tenant,p_event,(e.processing_outcome->>'donation_id')::uuid,
-     'A later message, settled by a person, already told how this ended. Nothing changed on a gift.');
-   RETURN terminal;
- END IF;
+   $new$ -- A person may have settled a later message that already told how this ended.
+ details:=private.check_settled_message(e);
+ IF details IS NOT NULL THEN RETURN terminal||details; END IF;
+ details:=e.processing_outcome;
 
  pi:=e.raw_payload#>>'{data,object,payment_intent}';
  IF recovery$new$),

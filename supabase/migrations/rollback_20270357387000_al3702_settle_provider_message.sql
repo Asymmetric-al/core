@@ -21,20 +21,10 @@ BEGIN
    $old$   AND (e.processing_outcome->>'outcome'='needs_review' OR e.processing_outcome ? 'review_retry') AND e.event_type LIKE 'charge.dispute.%'$old$,
    $new$   AND e.processing_outcome->>'outcome'='needs_review' AND e.event_type LIKE 'charge.dispute.%'$new$),
   ('private.claim_deferred_event(uuid,uuid,text)',
-   $old$ -- A person settled a later message that already told how this refund or dispute ended.
- IF EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.raw_payload#>'{data,object,refunds,data}')='array'
-      THEN e.raw_payload#>'{data,object,refunds,data}' ELSE jsonb_build_array(e.raw_payload#>'{data,object}') END) m
-     WHERE coalesce(m->>'status','') NOT IN ('failed','canceled')
-       AND private.settled_final_message(p_tenant,e.provider_account_id,e.livemode,m->>'id',e.event_created_at) IS NOT NULL) THEN
-   IF e.event_type='charge.refunded' THEN RETURN terminal||private.stop_deferred_event(p_tenant,p_event,false); END IF;
-   UPDATE public.stripe_connect_events v SET processing_status='ignored',processed_at=clock_timestamp(),updated_at=clock_timestamp(),
-     processing_outcome=v.processing_outcome||jsonb_build_object('outcome','settled_by_later_message','awaiting_stage',false,
-       'reconciled_by',private.settled_final_message(p_tenant,e.provider_account_id,e.livemode,e.raw_payload#>>'{data,object,id}',e.event_created_at))
-    WHERE v.tenant_id=p_tenant AND v.id=p_event;
-   PERFORM private.finish_message_tasks(p_tenant,p_event,(e.processing_outcome->>'donation_id')::uuid,
-     'A later message, settled by a person, already told how this ended. Nothing changed on a gift.');
-   RETURN terminal;
- END IF;
+   $old$ -- A person may have settled a later message that already told how this ended.
+ details:=private.check_settled_message(e);
+ IF details IS NOT NULL THEN RETURN terminal||details; END IF;
+ details:=e.processing_outcome;
 
  pi:=e.raw_payload#>>'{data,object,payment_intent}';
  IF recovery$old$,
@@ -98,6 +88,7 @@ DROP FUNCTION IF EXISTS private.provider_message_stopped(public.stripe_connect_e
 DROP FUNCTION IF EXISTS private.return_settled_messages();
 DROP FUNCTION IF EXISTS private.finish_dead_letter_task();
 DROP FUNCTION IF EXISTS private.finish_message_tasks(uuid,uuid,uuid,text);
+DROP FUNCTION IF EXISTS private.check_settled_message(public.stripe_connect_events);
 DROP FUNCTION IF EXISTS private.settled_final_message(uuid,text,boolean,text,timestamptz);
 
 COMMIT;

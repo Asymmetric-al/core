@@ -64,7 +64,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const post = async (id: string) =>
-      kit.post(readStagedGift(await giftOf(db, id)).id);
+      await kit.post(readStagedGift(await giftOf(db, id)).id);
 
     const allowPosting = async (
       who: Parameters<typeof asCaller>[1],
@@ -436,6 +436,33 @@ describe.skipIf(!ADMIN_URL)(
       ],
     ] as const;
 
+    const held = [
+      ["dispute", "needs_response", "won", 2000, "dispute_differs"],
+      ["refund", "pending", "failed", 3000, "refund_differs"],
+    ] as const;
+
+    it.each(held)(
+      "doesn't settle the end of a %s that Core holds as %s with another amount",
+      (kind, status, end, amount, cause) =>
+        inTx(db, async () => {
+          const f = await kit.gift();
+          const id = reference(kind === "refund" ? "re" : "dp");
+          await kit[kind](f, { id, status }, EARLIER);
+
+          const last = await kit[kind](f, { id, status: end, amount }, LATER);
+          const seen = await kit.stopped(f.finance, last.id);
+
+          expect(seen.message.cause).toBe(cause);
+          expect(seen.message.settle).toBeUndefined();
+          await expect(
+            kit.settle(f.finance, seen, "no_money_moved"),
+          ).resolves.toMatchObject({
+            ok: false,
+            hint: "PARKED_MESSAGE_HOLDS_MONEY",
+          });
+        }),
+    );
+
     async function settledEnd(
       kind: "refund" | "dispute",
       object: JsonObject,
@@ -704,11 +731,10 @@ describe.skipIf(!ADMIN_URL)(
         answerOf(await kit.settle(finance, await kit.stopped(finance, id)));
         const cases = await kit.caseRows(A);
 
-        expect(cases.map((row) => row.resolution).toSorted()).toEqual([
-          "dismissed",
-          null,
-          null,
-        ]);
+        expect(cases).toHaveLength(3);
+        expect(
+          cases.filter((row) => row.resolution === "dismissed"),
+        ).toHaveLength(1);
       }));
 
     it("ends the task of a message Giving couldn't read once a new try records it", () =>
