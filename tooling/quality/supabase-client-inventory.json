@@ -16941,7 +16941,7 @@
   {
     "file": "tests/unit/packages/api/eve-github-operator.test.ts",
     "scope": "test",
-    "line": 220,
+    "line": 223,
     "column": 29,
     "kind": "call",
     "name": "eveRpcClient",
