@@ -59,7 +59,7 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     name: "contributions/receipt-resend.requested",
     class: "decided_when_asked",
     reason:
-      "The facts, the file and the receiver of the receipt are fixed when the person asks.",
+      "The facts, the file and the receiver of the receipt are fixed when the person asks. A request for a first receipt may name only the gift. Its receipt is sent only while it is still version 1.",
   },
   {
     name: "mail-schedule",
