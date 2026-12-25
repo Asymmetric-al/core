@@ -418,7 +418,7 @@ describe("#2559 Hide values while somebody chooses", () => {
       "utf-8",
     );
 
-    expect(source.match(/<ImportSteps[^>]*>/)?.[0]).toBe(
+    expect(/<ImportSteps[^>]*>/.exec(source)?.[0]).toBe(
       "<ImportSteps importId={found.id} hidden={hidden} />",
     );
   });
