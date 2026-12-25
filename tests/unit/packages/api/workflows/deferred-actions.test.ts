@@ -2,6 +2,7 @@ import { globSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { CHUNK_JOBS } from "../../../../../packages/api/src/workflows/chunk-jobs";
 import { DEFERRED_ACTIONS } from "../../../../../packages/api/src/workflows/deferred-actions";
@@ -15,6 +16,8 @@ import {
 } from "../../../helpers/newest-function-bodies";
 
 const LOCK = "tenant_guard.lock_live_assignment";
+
+const eventName = z.string();
 
 const EVE_SCHEDULES = "packages/eve-runtime/agent/schedules";
 
@@ -32,7 +35,7 @@ const PUBLISH_PROOF = [
 ];
 
 const eventNames = Object.entries(events).flatMap(([name, value]) =>
-  name.endsWith("_EVENT") ? [String(value)] : [],
+  name.endsWith("_EVENT") ? [eventName.parse(value)] : [],
 );
 
 function actionsOfEvent(event: string) {
@@ -57,7 +60,7 @@ function actionsOfFunction({ opts: { id, triggers = [] } }: Served) {
     : triggers.flatMap((trigger) =>
         trigger.event === undefined
           ? [id]
-          : actionsOfEvent(String(trigger.event)),
+          : actionsOfEvent(eventName.parse(trigger.event)),
       );
 }
 
