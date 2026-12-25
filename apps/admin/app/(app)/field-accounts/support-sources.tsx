@@ -215,15 +215,19 @@ export function SupportSources({
       onOpenChange={setOpen}
       className="min-w-0 basis-full"
     >
-      <CollapsibleTrigger render={<Button variant="outline" size="sm" />}>
-        Gifts that count here
-        <span className="sr-only">, {assignment.label}</span>
-        {open ? (
-          <ChevronUp aria-hidden="true" />
-        ) : (
-          <ChevronDown aria-hidden="true" />
-        )}
-      </CollapsibleTrigger>
+      <CollapsibleTrigger
+        render={
+          <Button variant="outline" size="sm">
+            Gifts that count here
+            <span className="sr-only">, {assignment.label}</span>
+            {open ? (
+              <ChevronUp aria-hidden="true" />
+            ) : (
+              <ChevronDown aria-hidden="true" />
+            )}
+          </Button>
+        }
+      />
       <CollapsibleContent>
         <CountedHere assignment={assignment} canChange={canChange} />
       </CollapsibleContent>
