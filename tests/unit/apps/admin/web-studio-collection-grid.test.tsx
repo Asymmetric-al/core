@@ -1122,7 +1122,7 @@ describe("NativeCollectionGrid", () => {
     const names = Promise.withResolvers<Response>();
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => names.promise),
+      vi.fn(async () => await names.promise),
     );
 
     try {
