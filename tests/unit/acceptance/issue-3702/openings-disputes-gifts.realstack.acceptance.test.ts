@@ -531,6 +531,46 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("asks for what the opening day knew: a refund or a lost dispute since then changes nothing (the refund raised by hand)", async () => {
+        await inTx(db, async () => {
+          const org = await ready();
+          const { stage } = await given(org, false);
+          await giving.refund(org, stage, {
+            status: "succeeded",
+            cents: 2000,
+            at: LATER,
+          });
+          await giving.dispute(org, stage, disputed(7500));
+          await byHand(
+            "UPDATE private.gift_refunds SET amount = 4000 WHERE donation_id = $1",
+            [stage.donation],
+          );
+          await expect(disputesOf(org, [])).resolves.toEqual([
+            missing(stage.donation, 7500, org.fund),
+          ]);
+
+          const { lines } = await threeFunds(org);
+          const other = await giving.given(org, GIVEN, lines);
+          await giving.dispute(org, other, disputed(566));
+
+          const alone = (await disputesOf(org, [])).filter(
+            ({ reference }) => reference === other.donation,
+          );
+
+          expect(alone).toHaveLength(3);
+          await giving.dispute(org, other, {
+            ...disputed(1111, "lost"),
+            at: LATER,
+          });
+
+          const since = (await disputesOf(org, [])).filter(
+            ({ reference }) => reference === other.donation,
+          );
+
+          expect(sorted(since)).toEqual(sorted(alone));
+        });
+      });
+
       it("can't open with the share of a worker, by Fund or directly, and still asks for the other Fund's share", async () => {
         await inTx(db, async () => {
           const org = await ready();

@@ -7,6 +7,7 @@ import type { ReactNode, SubmitEvent } from "react";
 
 import { useProblems } from "./bank-forms";
 import { RadioQuestion, TickBox } from "./books-form";
+import { LockedFields } from "./locked-fields";
 import { Between, useBetween } from "./opening-between";
 import { findingWords } from "./opening-words";
 
@@ -80,21 +81,23 @@ function OldBooksForm({
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-3">
       {missing}
-      <RadioQuestion
-        id={`${id}-old-books-answer`}
-        question="Do the old books hold anything dated on or after the opening?"
-        description="Look for entries, deposits and payments in them from that day on."
-        options={OLD_BOOKS_ANSWERS}
-        value={answer ?? undefined}
-        onChange={(value) =>
-          setChosen({
-            answer: value === "exist" ? "exist" : "none",
-            before: now,
-            preparation: review.preparation,
-          })
-        }
-        problem={problems.problemOf(`${id}-old-books-answer`)}
-      />
+      <LockedFields locked={pending}>
+        <RadioQuestion
+          id={`${id}-old-books-answer`}
+          question="Do the old books hold anything dated on or after the opening?"
+          description="Look for entries, deposits and payments in them from that day on."
+          options={OLD_BOOKS_ANSWERS}
+          value={answer ?? undefined}
+          onChange={(value) =>
+            setChosen({
+              answer: value === "exist" ? "exist" : "none",
+              before: now,
+              preparation: review.preparation,
+            })
+          }
+          problem={problems.problemOf(`${id}-old-books-answer`)}
+        />
+      </LockedFields>
       {missing ? null : children}
       {changed ? (
         <Between
@@ -216,14 +219,16 @@ export function Statement({
       </h3>
       <form noValidate onSubmit={submit} className="flex flex-col gap-3">
         {missing}
-        <TickBox
-          id={`${id}-attested`}
-          checked={ticked}
-          onChange={setTicked}
-          problem={problems.problemOf(`${id}-attested`)}
-        >
-          {statement.text}
-        </TickBox>
+        <LockedFields locked={pending}>
+          <TickBox
+            id={`${id}-attested`}
+            checked={ticked}
+            onChange={setTicked}
+            problem={problems.problemOf(`${id}-attested`)}
+          >
+            {statement.text}
+          </TickBox>
+        </LockedFields>
         {missing ? null : children}
         <Button
           type="submit"

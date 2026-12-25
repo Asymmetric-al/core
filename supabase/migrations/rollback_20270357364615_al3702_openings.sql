@@ -1,4 +1,4 @@
--- Rollback of 20270357364361_al3702_openings.sql. Operator use only; the migration
+-- Rollback of 20270357364615_al3702_openings.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied and
 -- after the application that prepares an opening package is rolled back. It refuses
 -- while an opening package, an evidence file (kept or being uploaded) or an entry
@@ -1423,7 +1423,7 @@ DROP FUNCTION private.native_package_problem(JSONB);
 DROP FUNCTION private.native_package_attestation(TEXT);
 DROP FUNCTION private.native_books_path_refusal(UUID, UUID, BOOLEAN);
 DROP FUNCTION private.native_entry_request_within(JSONB, INTEGER);
-DROP FUNCTION private.accounting_staged_gifts_left(UUID, UUID, UUID[]);
+DROP FUNCTION private.accounting_staged_gifts_left(UUID, UUID, DATE, UUID[]);
 DROP FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[]);
 DROP FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID);
 DROP FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE);

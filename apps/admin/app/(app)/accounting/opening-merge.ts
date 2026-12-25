@@ -67,10 +67,11 @@ export function lineNow(
   const lines = linesOf(now).map((one) => lineContent(one));
   const wanted = before[line - 1];
   const content = wanted ? lineContent(wanted) : "";
-
+  const alike = before.filter((one) => lineContent(one) === content).length;
+  const left = lines.filter((one) => one === content).length;
   const place = lines[line - 1] === content ? line : lines.indexOf(content) + 1;
 
-  if (place > 0) {
+  if (place > 0 && left >= alike) {
     return { place, instead: null };
   }
 

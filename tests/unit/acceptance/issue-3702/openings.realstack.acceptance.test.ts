@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
+import type { QueryResult } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
@@ -533,7 +534,7 @@ describe.skipIf(!ADMIN_URL)(
         ["accounting_gift_disputes", "$1, $2"],
         ["accounting_gift_changes_since", "$1, $2, DATE '2026-01-01'"],
         ["accounting_gift_changes_unfinished", "$1, $2"],
-        ["accounting_staged_gifts_left", "$1, $2, NULL"],
+        ["accounting_staged_gifts_left", "$1, $2, DATE '2026-01-01', NULL"],
         ["accounting_gifts_left", "$1, $2, DATE '2026-01-01', NULL"],
       ])(
         "answers %s only for the organization that is entered",
@@ -1180,6 +1181,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: work on top of an opening", () => {
     async (_name, first, second, expected) => {
       const reader = new Client({ connectionString: copy.url });
       await reader.connect();
+      let reading: Promise<QueryResult> | undefined;
 
       try {
         await db.query("BEGIN");
@@ -1204,7 +1206,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: work on top of an opening", () => {
           [org.tenant],
         );
 
-        const reading = reader.query(
+        reading = reader.query(
           `SELECT ARRAY[${first}, pg_advisory_xact_lock(3702)::text, ${second}] AS seen`,
           [org.tenant, org.entity],
         );
@@ -1228,6 +1230,10 @@ describe.skipIf(!ADMIN_URL)("AL-3702: work on top of an opening", () => {
         ]);
         await reader.query("COMMIT");
       } finally {
+        await db.query("ROLLBACK");
+        await role(db, null);
+        await db.query("SELECT pg_advisory_unlock_all()");
+        await Promise.allSettled([reading]);
         await reader.end();
       }
     },

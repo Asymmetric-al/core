@@ -57,6 +57,8 @@
 --    line: it is shown and stops nothing. A gift that isn't posted is shared by its planned
 --    split, in the order in which Giving books when it posts the gift
 --    (private.accounting_staged_gifts_left). Only without a complete split its total counts.
+--    Two open disputes of one gift can differ by a cent in a Fund from what Giving books:
+--    its shares depend on which of them is lost first, and nobody knows that yet.
 --    A line that names two such gifts counts for none. A dispute from before the opening
 --    that Giving hasn't finished recording stops the opening until it has. The share of a
 --    Fund that serves one worker, or of a line given directly to a missionary, can't be
@@ -98,7 +100,7 @@
 -- ADD COLUMN attested with SQLSTATE 42701 (duplicate_column) and changes nothing.
 -- Whether the file has committed:
 -- SELECT to_regclass('private.accounting_opening_files') IS NOT NULL;
--- Down: rollback_20270357364361_al3702_openings.sql, which refuses while a package,
+-- Down: rollback_20270357364615_al3702_openings.sql, which refuses while a package,
 -- an evidence file or an entry exists.
 
 BEGIN;
@@ -805,6 +807,7 @@ COMMENT ON FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[]) IS
 CREATE FUNCTION private.accounting_staged_gifts_left(
   p_tenant_id UUID,
   p_legal_entity_id UUID,
+  p_before DATE,
   p_donation_ids UUID[]
 )
 RETURNS TABLE (
@@ -820,6 +823,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+  v_zone TEXT;
   v_gift RECORD;
   v_lost BIGINT;
   v_cents BIGINT[];
@@ -831,6 +835,11 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  SELECT le.tax_time_zone INTO v_zone
+    FROM public.legal_entities AS le
+   WHERE le.tenant_id = p_tenant_id AND le.id = p_legal_entity_id;
+  v_zone := COALESCE(v_zone, 'UTC');
+
   FOR v_gift IN
     SELECT s.donation_id AS id, a.funds, a.cents, a.total,
            COALESCE((
@@ -838,7 +847,9 @@ BEGIN
               WHERE r.tenant_id = p_tenant_id
                 AND r.donation_id = s.donation_id
                 AND r.state = 'confirmed'
-                AND NOT r.posted), 0)::BIGINT AS refunded
+                AND NOT r.posted
+                AND (COALESCE(private.gift_refund_made_at(r), pg_catalog.now())
+                      AT TIME ZONE v_zone)::DATE < p_before), 0)::BIGINT AS refunded
       FROM public.staged_gifts AS s
      CROSS JOIN LATERAL (
        SELECT pg_catalog.array_agg(l.fund_id ORDER BY l.line_number, l.id) AS funds,
@@ -866,6 +877,7 @@ BEGIN
          AND c.donation_id = v_gift.id
          AND c.status = 'lost'
          AND NOT c.loss_posted
+         AND (c.observed_at AT TIME ZONE v_zone)::DATE < p_before
        ORDER BY c.id
     LOOP
       EXIT WHEN v_total = 0;
@@ -889,13 +901,13 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION private.accounting_staged_gifts_left(UUID, UUID, UUID[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.accounting_staged_gifts_left(UUID, UUID, UUID[])
+ALTER FUNCTION private.accounting_staged_gifts_left(UUID, UUID, DATE, UUID[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_staged_gifts_left(UUID, UUID, DATE, UUID[])
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.accounting_staged_gifts_left(UUID, UUID, UUID[]) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.accounting_staged_gifts_left(UUID, UUID, DATE, UUID[]) TO tenant_guard;
 
-COMMENT ON FUNCTION private.accounting_staged_gifts_left(UUID, UUID, UUID[]) IS
-  'The planned split of gifts that are not posted, by which Giving will share a loss when it posts them: each line with its Fund (NULL when given directly to a missionary) and its amount after the disputes already lost, and what the whole gift still has after its refunds. No rows for a gift without a complete split (AL-3702).';
+COMMENT ON FUNCTION private.accounting_staged_gifts_left(UUID, UUID, DATE, UUID[]) IS
+  'The planned split of gifts that are not posted, by which Giving will share a loss when it posts them: each line with its Fund (NULL when given directly to a missionary) and its amount after the disputes lost before a day, and what the whole gift still had after its refunds until then. No rows for a gift without a complete split (AL-3702).';
 
 CREATE OR REPLACE FUNCTION private.accounting_earlier_activity(
   p_tenant_id UUID,
@@ -1204,13 +1216,14 @@ AS $$
            pg_catalog.array_agg(k.fund_id ORDER BY k.line_number),
            pg_catalog.array_agg(k.amount ORDER BY k.line_number)
       FROM (
-        SELECT pg_catalog.array_agg(d.donation_id) AS ids
+        SELECT pg_catalog.min(d.opening_date) AS opening_date,
+               pg_catalog.array_agg(d.donation_id) AS ids
           FROM dispute AS d
          WHERE d.posted_gift_id IS NULL
         HAVING pg_catalog.count(*) > 0
       ) AS n
      CROSS JOIN private.accounting_staged_gifts_left(
-       p_tenant_id, p_legal_entity_id, n.ids) AS k
+       p_tenant_id, p_legal_entity_id, n.opening_date, n.ids) AS k
      GROUP BY k.donation_id, k.gift_left
   ), owed AS MATERIALIZED (
     SELECT d.*, COALESCE(k.total, 0) AS total, k.funds, k.weights,
