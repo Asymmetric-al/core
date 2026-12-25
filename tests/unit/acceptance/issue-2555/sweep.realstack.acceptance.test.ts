@@ -251,7 +251,8 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
         outcome: "found",
         status: { code: "done" },
         outcomes: { written: 3, notWritten: 0 },
-        notice: "The rows of this import have been deleted. The counts stay.",
+        notice:
+          "The rows of this import are no longer stored. The counts stay.",
       });
 
       await sweeps.nextDay();

@@ -70,8 +70,8 @@ export const OUTCOMES = {
   report_only_run_needed: {
     status: 409,
     reason:
-      "No finished report-only run covers this class with the present rules.",
-    nextStep: "Leave the class in report-only until a run has finished.",
+      "No finished report-only sweep covers this class with the present rules.",
+    nextStep: "Leave the class in report-only until a sweep has finished.",
   },
   import_reversal_needed: {
     status: 409,
