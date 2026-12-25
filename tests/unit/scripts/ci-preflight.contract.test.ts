@@ -245,6 +245,9 @@ const STAGE_INPUT_SAMPLES = {
     "packages/database/collections/admin-locations.ts",
   ],
   "verify-message-census": [
+    ".oss-scanner/smoke.mjs",
+    "docs/examples/mail.ts",
+    "tests/helpers/mail.ts",
     "apps/admin/src/cms/payload-runtime-integrations.ts",
     "packages/api/src/email/gateway-core.ts",
     "packages/email/README.md",

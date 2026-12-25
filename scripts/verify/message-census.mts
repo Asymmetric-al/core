@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { formatSource } from "../lib/format-source.mts";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { MESSAGE_CENSUS_INPUTS } from "../lib/message-census-inputs.mjs";
 import {
   KEY_DISPOSITIONS,
   MESSAGE_CENSUS_ROWS,
@@ -162,7 +163,12 @@ function anchorProblems(
   }
 
   if (row.closure.state === "done") {
-    return present
+    const isBack =
+      present ||
+      (!anchor.file.endsWith(".sql") &&
+        scan.declares(anchor.file, anchor.symbol));
+
+    return isBack
       ? [
           `${row.id} is closed, and ${placeText(anchor)} is back. Remove the code, or give it a new row in ${LIST}.`,
         ]
@@ -310,7 +316,7 @@ export function trackedTree(): SourceTree {
     maxBuffer: 64 * 1024 * 1024,
   })
     .split("\0")
-    .filter(Boolean);
+    .filter((file) => MESSAGE_CENSUS_INPUTS.some((input) => input.test(file)));
 
   const texts = new Map<string, string>();
 

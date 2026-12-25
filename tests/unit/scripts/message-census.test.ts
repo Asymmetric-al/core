@@ -181,6 +181,17 @@ describe("a place that no row names", () => {
       "apps/admin/src/a.ts",
       `export function notify(req: any) { return req.payload.sendEmail({}); }`,
     ],
+    ...[
+      'client["sendEmail"]({})',
+      'client.emails["send"]({})',
+      'client["emails"]["send"]({})',
+      'client["emails"].send({})',
+      "client.emails?.send({})",
+    ].map((call) => [
+      `a call written as ${call}`,
+      "apps/admin/src/a.ts",
+      `export function notify(client: any) { return ${call}; }`,
+    ]),
     [
       "a new reader of the old queue",
       "packages/api/src/a.ts",
@@ -321,6 +332,43 @@ describe("a caller of a named send function", () => {
     ).toContain("`notify`");
   });
 
+  it("finds a caller in the same file, also through another name", () => {
+    const file = "packages/api/src/email/gateway-core.ts";
+
+    const text = problems({
+      [file]: `${BASE[file]}
+        const post = deliverMail;
+        export function notify() { return deliverMail(); }
+        export function remind() { return post(); }
+        export function other() { return notify(); }`,
+    });
+
+    expect(text).toContain("`notify` sends through the mail gateway");
+    expect(text).toContain("`remind` sends through the mail gateway");
+    expect(text).not.toContain("`other`");
+  });
+
+  it("follows a default export through the name of its package", () => {
+    const bridge = {
+      "packages/bridge/package.json": JSON.stringify({
+        name: "@asym/bridge",
+        exports: { ".": "./src/transport.ts", "./lane/*": "./src/*.impl.ts" },
+      }),
+      "packages/bridge/src/transport.ts": `export { deliverMail as default } from "@asym/api/email/gateway-core";`,
+      "packages/bridge/src/fast.impl.ts": `export { deliverMail as default } from "@asym/api/email/gateway-core";`,
+    };
+
+    for (const specifier of ["@asym/bridge", "@asym/bridge/lane/fast"]) {
+      const text = problems({
+        ...bridge,
+        "apps/admin/src/a.ts": `import transmit from "${specifier}"; export function notify() { return transmit(); }`,
+      });
+
+      expect(text).toContain("apps/admin/src/a.ts");
+      expect(text).toContain("`notify`");
+    }
+  });
+
   it("fails when a named function is gone", () => {
     expect(
       problems({}, ROWS, CLASSES, [
@@ -341,6 +389,8 @@ describe("mail that Supabase Auth sends itself", () => {
     "supabase.auth.reauthenticate()",
     "supabase.auth.updateUser({ email })",
     'supabase.auth["signUp"]({ email, password })',
+    'supabase.auth.updateUser({ ["email"]: email })',
+    "supabase.auth.updateUser({ [email]: password })",
   ])("counts %s as a send call", (call) => {
     const text = problems({
       "packages/api/src/a.ts": `export function notify(supabase: any, email: string, password: string) { return ${call}; }`,
@@ -353,6 +403,7 @@ describe("mail that Supabase Auth sends itself", () => {
 
   it.each([
     "supabase.auth.updateUser({ password })",
+    'supabase.auth.updateUser({ ["password"]: password })',
     "supabase.auth.signInWithPassword({ email, password })",
     "gift.signUp({ email })",
     "queue.resend(email)",
@@ -370,7 +421,8 @@ describe("a database function that asks for a mail", () => {
   const later = "supabase/migrations/20270102000000_b.sql";
   const symbol = "private.queue_mail";
 
-  const create = `CREATE FUNCTION private.queue_mail() RETURNS void LANGUAGE sql AS $$ SELECT 1; $$;`;
+  const create = `CREATE FUNCTION private.queue_mail() RETURNS void LANGUAGE sql AS $$
+    INSERT INTO public.workflow_dispatch_requests (id) VALUES (1); $$;`;
 
   const rows = rowWith({
     anchors: [...(ROWS[1]?.anchors ?? []), { file, symbol }],
@@ -396,6 +448,17 @@ describe("a database function that asks for a mail", () => {
     const text = queued({
       [file]: create,
       [later]: "DROP FUNCTION private.queue_mail();",
+    });
+
+    expect(text).toContain("SEND_FUNCTIONS names");
+    expect(text).toContain("RUN-002 names");
+  });
+
+  it("isn't misled by another function of the same name that asks for nothing", () => {
+    const text = queued({
+      [file]: create,
+      [later]: `DROP FUNCTION private.queue_mail();
+        CREATE FUNCTION private.queue_mail(note text) RETURNS void LANGUAGE sql AS $$ SELECT 1; $$;`,
     });
 
     expect(text).toContain("SEND_FUNCTIONS names");
@@ -467,6 +530,58 @@ describe("a database function that writes a mail table", () => {
     ).toBe("");
   });
 
+  it("reads table names in any case, as the database does", () => {
+    expect(
+      problems({
+        [first]: `CREATE FUNCTION public.log_mail() RETURNS void LANGUAGE sql AS $$
+          INSERT INTO public.EMAIL_SEND_LOGS DEFAULT VALUES; $$;`,
+      }),
+    ).toContain("`public.log_mail`");
+  });
+
+  it("applies create and drop in the order of the statements", () => {
+    const drop = "DROP FUNCTION public.log_mail();";
+
+    expect(problems({ [first]: `${writer} ${drop}` })).toBe("");
+
+    expect(
+      problems({ [first]: writer, [later]: `${drop} ${writer}` }),
+    ).toContain("`public.log_mail`");
+  });
+
+  it("tells functions of one name apart by their arguments", () => {
+    const wide = writer.replace(
+      "log_mail()",
+      "log_mail(p_id int4, p_at timestamptz DEFAULT now(), OUT done boolean)",
+    );
+
+    const harmless = `CREATE FUNCTION public.log_mail(note text) RETURNS void LANGUAGE sql AS $$ SELECT 1; $$;`;
+
+    expect(
+      problems({
+        [first]: wide,
+        [later]: `${harmless} DROP FUNCTION public.log_mail(integer, timestamp with time zone);`,
+      }),
+    ).toBe("");
+
+    expect(
+      problems({
+        [first]: `${wide} ${harmless}`,
+        [later]: "DROP FUNCTION public.log_mail(text);",
+      }),
+    ).toContain("`public.log_mail`");
+  });
+
+  it("reads every function that one drop names", () => {
+    expect(
+      problems({
+        [first]: writer,
+        [later]:
+          "DROP FUNCTION IF EXISTS public.other(text, int), public.log_mail() CASCADE;",
+      }),
+    ).toBe("");
+  });
+
   it("leaves readers, comments and rollbacks alone", () => {
     expect(
       problems({
@@ -528,6 +643,52 @@ describe("a row that no longer matches the code", () => {
         [...ROWS, gone],
       ),
     ).toContain("RUN-003 is closed");
+  });
+
+  it("fails when closed code comes back, even if it sends nothing by itself", () => {
+    const gone: CensusRow = {
+      id: "RUN-003",
+      place: "Old notices",
+      anchors: [{ file: "packages/api/src/old.ts", symbol: "planOld" }],
+      owner: "Finance",
+      disposition: "remove_or_retire",
+      closure: { state: "done", action: "Removed.", commit: "a".repeat(40) },
+    };
+
+    expect(
+      problems(
+        {
+          "packages/api/src/old.ts": "export function planOld() { return []; }",
+        },
+        [...ROWS, gone],
+      ),
+    ).toContain("RUN-003 is closed");
+  });
+
+  it("lets a row for a removed table close, although its old migration stays", () => {
+    const gone: CensusRow = {
+      id: "RUN-003",
+      place: "The old queue",
+      anchors: [
+        {
+          file: "supabase/migrations/20270101000000_a.sql",
+          symbol: "notification_queue",
+        },
+      ],
+      owner: "Platform",
+      disposition: "remove_or_retire",
+      closure: { state: "done", action: "Dropped.", commit: "a".repeat(40) },
+    };
+
+    expect(
+      problems(
+        {
+          "supabase/migrations/20270101000000_a.sql":
+            "CREATE TABLE public.notification_queue (id int);",
+        },
+        [...ROWS, gone],
+      ),
+    ).toBe("");
   });
 
   it("fails when something a row calls absent appears", () => {
@@ -655,6 +816,30 @@ describe("tests and examples", () => {
       expect(text).toContain(
         `packages/api/src/a.ts is production code and imports \`post\` from ${folder}/examples/mail.ts`,
       );
+    },
+  );
+
+  it.each([
+    `import { post } from "@asym/bridge/mail"; export const x = post;`,
+    `export const x = async () => await import("@asym/bridge/mail");`,
+    `export { post } from "@asym/bridge/mail";`,
+  ])(
+    "fails when a package exports a test helper under a plain name: %s",
+    (source) => {
+      expect(
+        problems(
+          {
+            "packages/bridge/package.json": JSON.stringify({
+              name: "@asym/bridge",
+              exports: { "./mail": "./tests/helper.ts" },
+            }),
+            "packages/bridge/tests/helper.ts": helper["tests/helpers/mail.ts"],
+            "packages/api/src/a.ts": source,
+          },
+          ROWS,
+          NONPRODUCTION_CLASSES,
+        ),
+      ).toContain("from packages/bridge/tests/helper.ts, a test or an example");
     },
   );
 

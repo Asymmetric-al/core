@@ -416,7 +416,9 @@ without the network:
 
 The scoped verifiers' input lists are in `scripts/verify/ci-preflight.mjs`
 (`STAGE_INPUTS`, taken from a trace of the files each one reads, plus shared
-inputs such as `bun.lock` and any `package.json`). Each also runs in the
+inputs such as `bun.lock` and any `package.json`). The message inventory takes
+its list from `scripts/lib/message-census-inputs.mjs`, which the check itself
+uses to choose the files it reads. Each also runs in the
 required `integrity` or `lint` job. `tests/unit/scripts/ci-preflight.contract.test.ts`
 fails unless the list above names each fast stage by its script, in the
 profile's order.

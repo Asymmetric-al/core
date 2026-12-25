@@ -177,6 +177,16 @@ function memberName(node: ts.Expression) {
     : null;
 }
 
+function propertyText(name: ts.PropertyName) {
+  if (ts.isComputedPropertyName(name)) {
+    return ts.isStringLiteralLike(name.expression)
+      ? name.expression.text
+      : null;
+  }
+
+  return name.text;
+}
+
 function changesAddress(node: ts.CallExpression) {
   const [attributes] = node.arguments;
 
@@ -184,10 +194,7 @@ function changesAddress(node: ts.CallExpression) {
     !attributes ||
     !ts.isObjectLiteralExpression(attributes) ||
     attributes.properties.some(
-      ({ name }) =>
-        !name ||
-        ((ts.isIdentifier(name) || ts.isStringLiteralLike(name)) &&
-          name.text === "email"),
+      ({ name }) => !name || [null, "email"].includes(propertyText(name)),
     )
   );
 }
@@ -240,16 +247,14 @@ function takesByName(node: ts.Node, names: ReadonlySet<string>) {
 
 function isSendCall(node: ts.CallExpression) {
   const callee = unwrap(node.expression);
-
-  if (!ts.isPropertyAccessExpression(callee)) {
-    return false;
-  }
+  const method = memberName(callee);
 
   return (
-    callee.name.text === SEND_METHOD ||
-    (callee.name.text === "send" &&
-      ts.isPropertyAccessExpression(callee.expression) &&
-      callee.expression.name.text === "emails")
+    method === SEND_METHOD ||
+    (method === "send" &&
+      (ts.isPropertyAccessExpression(callee) ||
+        ts.isElementAccessExpression(callee)) &&
+      memberName(unwrap(callee.expression)) === "emails")
   );
 }
 

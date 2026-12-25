@@ -37,7 +37,7 @@ const FIRST_WORDS = [
   PROVIDER_ADDRESS.source,
   String.raw`\b${SEND_METHOD}\b`,
   AUTH_MAIL_WORD,
-  String.raw`\bemails\s*\.\s*send\b`,
+  String.raw`\bemails\b[^\w;]{0,20}\bsend\b`,
   String.raw`["'][\w@./-]*(?:resend|nodemailer|postmark|mailgun|sendgrid|client-ses|payloadcms/email-)[\w./-]*["']`,
   String.raw`["']@asym/email["'/]`,
   String.raw`["'\u0060](?:svix-|email\.[a-z_]+["'\u0060])`,
@@ -93,6 +93,27 @@ function targetsOf(value: unknown): string[] {
   return Object.values(tableSchema.safeParse(value).data ?? {}).flatMap(
     targetsOf,
   );
+}
+
+function withoutIndex(file: string) {
+  return file.replace(/(?:\/index)?\.[cm]?[jt]sx?$/, "");
+}
+
+function starIn(target: string, file: string) {
+  const [head = "", tail] = target.split("*");
+
+  if (tail === undefined) {
+    return withoutIndex(target) === withoutIndex(file) ? "" : null;
+  }
+
+  const match = [file, file.replace(CODE, ""), withoutIndex(file)].find(
+    (candidate) =>
+      candidate.startsWith(head) &&
+      candidate.endsWith(tail) &&
+      candidate.length >= head.length + tail.length,
+  );
+
+  return match?.slice(head.length, match.length - tail.length) ?? null;
 }
 
 function createResolver(tree: SourceTree) {
@@ -185,8 +206,31 @@ function createResolver(tree: SourceTree) {
 
   const answers = new Map<string, string | null>();
 
+  const namesOf = (file: string) =>
+    packages.flatMap(({ directory, name, table }) => {
+      if (!file.startsWith(`${directory}/`)) {
+        return [];
+      }
+
+      const inner = `.${file.slice(directory.length)}`;
+
+      return [
+        ...(withoutIndex(inner) === "." ? [name] : []),
+        ...Object.entries(table).flatMap(([key, value]) =>
+          targetsOf(value).flatMap((target) => {
+            const star = starIn(target, inner);
+
+            return star === null
+              ? []
+              : [`${name}${key.replaceAll("*", star).slice(1)}`];
+          }),
+        ),
+      ];
+    });
+
   return {
     locate,
+    namesOf,
     resolve: (from: string, specifier: string) => {
       const target = locate(from, specifier);
       const key = target ?? specifier;
@@ -207,6 +251,10 @@ function createResolver(tree: SourceTree) {
 }
 
 type Resolver = ReturnType<typeof createResolver>;
+
+function quoted(specifier: string) {
+  return String.raw`["'\u0060]${escaped(specifier)}["'\u0060]`;
+}
 
 function createReach(
   modules: Map<string, Module>,
@@ -267,6 +315,9 @@ function createReach(
   const passedOn = new Map<Unit, Kinds>();
   const constants = new Map<Unit, Kinds>();
 
+  const gatewayKind = (unit: Unit | undefined): FindKind[] =>
+    unit && passedOn.get(unit)?.has("gateway") ? ["gateway"] : [];
+
   const advanceUnit = (module: Module, unit: Unit) => {
     const own = constants.get(unit) ?? new Set(unit.constantKinds);
     const passed = passedOn.get(unit) ?? new Set();
@@ -296,7 +347,7 @@ function createReach(
         own,
         binding
           ? kindsAt(module.file, binding)
-          : ((local && constants.get(local)) ?? []),
+          : [...((local && constants.get(local)) ?? []), ...gatewayKind(local)],
       );
     }
 
@@ -393,13 +444,12 @@ function createReach(
       give(symbol, unit.direct);
       give(symbol, importedKinds(module, unit));
 
-      if (passedOn.get(unit)?.has("gateway")) {
-        give(symbol, ["gateway"]);
-      }
+      give(symbol, gatewayKind(unit));
 
       for (const name of unit.references) {
         const local = module.locals.get(name);
         give(symbol, (local && constants.get(local)) ?? []);
+        give(symbol, local === unit ? [] : gatewayKind(local));
       }
     }
 
@@ -447,13 +497,14 @@ function createReach(
 
   const wordsAfter = () =>
     [...reach].flatMap(([file, names]) =>
-      [...(ROUTE.test(file) ? [] : names.keys())].map((name) => {
-        const stem = file.replace(/(?:\/index)?\.[cm]?[jt]sx?$/, "");
-
-        return COMMON_EXPORTS.has(name)
-          ? String.raw`\b${escaped(path.posix.basename(stem))}(?:\.[cm]?[jt]sx?)?["']`
-          : String.raw`\b${escaped(name)}\b`;
-      }),
+      [...(ROUTE.test(file) ? [] : names.keys())].flatMap((name) =>
+        COMMON_EXPORTS.has(name)
+          ? [
+              String.raw`\b${escaped(path.posix.basename(withoutIndex(file)))}(?:\.[cm]?[jt]sx?)?["']`,
+              ...resolver.namesOf(file).map(quoted),
+            ]
+          : [String.raw`\b${escaped(name)}\b`],
+      ),
     );
 
   return { settle, findsIn, wordsAfter };
@@ -502,10 +553,24 @@ function scanTestImports(
 ): TestImport[] {
   const resolver = createResolver(tree);
 
+  const packageNames = new Set(
+    tree.files.flatMap((file) =>
+      CODE.test(file) && !isProduction(file)
+        ? resolver
+            .namesOf(file)
+            .filter((name) => !NONPRODUCTION_WORD.test(`from "${name}"`))
+        : [],
+    ),
+  );
+
+  const word = new RegExp(
+    [NONPRODUCTION_WORD.source, ...[...packageNames].map(quoted)].join("|"),
+  );
+
   return files.flatMap((file) => {
     const text = tree.read(file);
 
-    if (!NONPRODUCTION_WORD.test(text)) {
+    if (!word.test(text)) {
       return [];
     }
 

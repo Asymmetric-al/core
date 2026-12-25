@@ -7,7 +7,7 @@
 - `bun run verify:message-census` checks the code, the list and the report.
 - `bun run verify:message-census -- --write` writes the report, `tooling/quality/message-census.json`. Commit it with your change.
 
-The check reads tracked files only, so `git add` a new file first.
+The check reads tracked files only, so `git add` a new file first. `scripts/lib/message-census-inputs.mjs` says which kinds of files it reads. The fast preflight uses the same list to decide whether to run it.
 
 ## When it names your code
 
@@ -41,8 +41,8 @@ New mail goes through `deliverMail` in `packages/api/src/email/gateway-core.ts` 
 ## When code moves or goes
 
 - **Moved or renamed:** correct the anchor. An anchor is a file and a symbol, never a line number.
-- **Removed:** keep the row and its anchors. Set `remove_or_retire` (a `history_only_alias` stays one) and `closure: { state: "done", action, commit }` with the full commit that removed it. If the code comes back, the check fails.
-- **A database function:** its anchor is the first migration in which it writes a mail table, or, for one in `SEND_FUNCTIONS`, the migration that creates it. A later migration that replaces the function doesn't change the anchor. One that drops it fails the check.
+- **Removed:** keep the row and its anchors. Set `remove_or_retire` (a `history_only_alias` stays one) and `closure: { state: "done", action, commit }` with the full commit that removed it. If the code comes back under that name, the check fails, also when it sends nothing yet. For a table, only code that uses it is noticed, because the old migration keeps its name.
+- **A database function:** its anchor is the first migration in which it writes a mail table, or, for one in `SEND_FUNCTIONS`, the migration that creates it. A later migration that replaces the function doesn't change the anchor. One that drops it fails the check. Functions with the same name and other arguments count as different functions.
 
 Some open rows show no `places` in the report. The check doesn't find their code by itself, so only the name in the file holds them: `RUN-013` to `RUN-015` (tables), `RUN-017` and `RUN-021` (received mail), `RUN-018` and `RUN-019` (an example and tests) and `RUN-020` (Support Hub replies). It notices when the name goes, not when the code behind it changes. `RUN-016` is the opposite: it names two settings that must stay absent.
 

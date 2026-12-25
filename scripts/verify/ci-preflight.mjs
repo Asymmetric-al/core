@@ -11,6 +11,7 @@ import {
 } from "./ci-build-policy.mjs";
 import { reportTypecheckPilot } from "./ci-typecheck-pilot.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { MESSAGE_CENSUS_INPUTS } from "../lib/message-census-inputs.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -319,17 +320,7 @@ const STAGE_INPUTS = {
     "packages/",
     "scripts/verify/cms-public-sole-entry.mjs",
   ],
-  "verify-message-census": [
-    "apps/",
-    "packages/",
-    "scripts/",
-    "tooling/",
-    "vendor/",
-    "supabase/migrations/",
-    "supabase/config.toml",
-    "tests/unit/packages/email/",
-    /^[^/]+\.[cm]?[jt]sx?$/,
-  ],
+  "verify-message-census": MESSAGE_CENSUS_INPUTS,
   "verify-cms-override-inventory": [
     "apps/",
     "packages/",
