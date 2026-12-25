@@ -237,7 +237,8 @@ export function createImportFileJob({
               [],
             );
 
-            const facts = "outcome" in file ? file : await readFacts(file);
+            const facts =
+              "outcome" in file ? file : await readFacts(file, keep);
 
             if ("outcome" in facts) {
               await usable(work, await records.stop(facts.code));

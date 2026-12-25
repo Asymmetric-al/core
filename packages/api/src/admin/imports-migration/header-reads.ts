@@ -200,10 +200,11 @@ export function createHeaderReads() {
     offered: (): readonly (readonly string[])[] =>
       offered.map(({ cells }) => cells),
 
-    found(
+    async found(
       rowCount: number,
       columnEnds: readonly number[],
-    ): readonly HeaderRead[] {
+      keep?: () => Promise<void>,
+    ): Promise<readonly HeaderRead[]> {
       const reads: HeaderRead[] = [];
 
       for (const [index, header] of [...offered].reverse().entries()) {
@@ -211,6 +212,7 @@ export function createHeaderReads() {
           readBelow(header, offered.length - index - 1, rowCount, columnEnds),
         );
         addBelow([header]);
+        await keep?.();
       }
 
       return reads;

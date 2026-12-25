@@ -17,6 +17,7 @@ const file = { tenantId: "tenant-1", fileId: "file-1" };
 async function readInBackground(
   content: string | Uint8Array,
   encoding?: "windows-1252",
+  keep?: () => Promise<void>,
 ) {
   const bytes = Buffer.from(content);
   const { custody } = memoryCustody();
@@ -57,7 +58,7 @@ async function readInBackground(
     throw new Error(opened.code);
   }
 
-  const facts = await readFacts(opened);
+  const facts = await readFacts(opened, keep);
 
   if ("outcome" in facts) {
     throw new Error(facts.code);
@@ -193,6 +194,21 @@ describe("#2558 what the background read finds below each possible row of names"
       ),
       { numRuns: 400 },
     );
+  });
+
+  it("keeps its lease while it judges the rows, after the last byte is read", async () => {
+    let kept = 0;
+
+    await readInBackground(
+      [...PEOPLE, ...rows(3)].join("\n"),
+      undefined,
+      async () => {
+        kept += 1;
+        await Promise.resolve();
+      },
+    );
+
+    expect(kept).toBe(5);
   });
 
   it("says that a file without a byte has no rows", async () => {

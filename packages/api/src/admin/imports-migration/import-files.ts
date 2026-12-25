@@ -262,6 +262,7 @@ async function readAll(
   { accepted, source }: CleanFile,
   separator: ImportTextSeparator,
   encoding: ImportTextOptions["encoding"],
+  keep?: () => Promise<void>,
 ): Promise<ImportTextResult<FileFacts>> {
   const columnEnds: number[] = [];
   const headers = createHeaderReads();
@@ -286,7 +287,7 @@ async function readAll(
           encoding: read,
           rowCount,
           columnEnds,
-          headerReads: headers.found(rowCount, columnEnds),
+          headerReads: await headers.found(rowCount, columnEnds, keep),
           samples: hideLongNumbers([
             ...headers.offered(),
             [...samples.values()],
@@ -328,6 +329,7 @@ async function readAll(
 async function readWith(
   file: CleanFile,
   encoding: ImportTextOptions["encoding"],
+  keep?: () => Promise<void>,
 ): Promise<ImportTextResult<FileFacts | null>> {
   const { accepted, source, stored } = file;
 
@@ -342,13 +344,16 @@ async function readWith(
 
   return separator.value === null
     ? { ok: true, value: null }
-    : await readAll(file, separator.value, encoding);
+    : await readAll(file, separator.value, encoding, keep);
 }
 
-export async function readFacts(file: CleanFile): Promise<FileFacts | Refused> {
+export async function readFacts(
+  file: CleanFile,
+  keep?: () => Promise<void>,
+): Promise<FileFacts | Refused> {
   const read = await inItsEncoding(
     file,
-    async (encoding) => await readWith(file, encoding),
+    async (encoding) => await readWith(file, encoding, keep),
   );
 
   if (file.isChanged()) {
