@@ -453,6 +453,31 @@ describe("AL-1062: the review of the gifts to release", () => {
     expect(view.queryByRole("button", { name: /^Release/u })).toBeNull();
   });
 
+  it.each([
+    [
+      "not_recorded",
+      "Asym checks new organizations within a few hours. There’s nothing for your team to do. Contact Asym if you still see this tomorrow.",
+    ],
+    [
+      "evidence_stale",
+      "Asym’s check of your gifts is out of date. Asym runs it again by itself. Contact Asym if you still see this tomorrow.",
+    ],
+    [
+      "disabled",
+      "Asym found a fault in how your gifts are recorded and stopped here, so that your books stay right. Asym has to repair it. Your gifts and receipts go on as usual. Contact Asym if you still see this tomorrow.",
+    ],
+  ] as const)(
+    "says who acts and when while the gifts are %s",
+    async (reason, words) => {
+      answers.review = reviewed({
+        reviewSha256: null,
+        blocks: [{ cause: "source", reason, accountRole: null }],
+      });
+      const view = await toRecorded();
+      expect(says(view)).toContain(words);
+    },
+  );
+
   it("has plain words for every reason a gift is left out", async () => {
     answers.review = reviewed({
       gifts: LEFT_OUT_REASONS.map((reason, place) =>

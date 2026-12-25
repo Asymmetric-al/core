@@ -102,14 +102,15 @@ export const RELEASE_BLOCKED: Record<ReleaseBlock, string> = {
   source_family_unknown: NOT_CONNECTED,
   occurrence_unknown: NOT_CONNECTED,
   occurrence_not_offered: NOT_CONNECTED,
-  not_recorded: NOT_CONNECTED,
+  not_recorded:
+    "Asym checks new organizations within a few hours. There’s nothing for your team to do. Contact Asym if you still see this tomorrow.",
   disabled:
-    "Asym turned off gifts for accounting. Asym has to turn it back on.",
+    "Asym found a fault in how your gifts are recorded and stopped here, so that your books stay right. Asym has to repair it. Your gifts and receipts go on as usual. Contact Asym if you still see this tomorrow.",
   contract_unsupported: NOT_CONNECTED,
   entity_not_attributed:
     "Your gifts don’t name your legal entity yet. Asym has to add it.",
   evidence_stale:
-    "Asym’s last check of your gifts is out of date. Asym has to check them again.",
+    "Asym’s check of your gifts is out of date. Asym runs it again by itself. Contact Asym if you still see this tomorrow.",
   books_not_native: "Asym doesn’t keep the books of this legal entity.",
   before_opening: "This month is before your books opened.",
   period_hard_closed:
