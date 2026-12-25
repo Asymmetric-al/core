@@ -111,6 +111,29 @@ describe("saves leave one Payload connection free for the reads they wait on", (
     await expect(db.beginTransaction()).resolves.toBe("save-2");
   });
 
+  it("keeps the saves still waiting when the time limit of a save that got its turn passes", async () => {
+    const driver = adapter();
+
+    const db = keepOneConnectionForReads(
+      { ...driver },
+      { max: 2, connectionTimeoutMillis: 5000 },
+    );
+
+    const first = String(await db.beginTransaction());
+    const second = db.beginTransaction();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await db.commitTransaction(first);
+    const third = db.beginTransaction();
+
+    await vi.advanceTimersByTimeAsync(4500);
+    await db.commitTransaction(String(await second));
+    await settled();
+
+    expect(driver.beginTransaction).toHaveBeenCalledTimes(3);
+    await expect(third).resolves.toBe("save-3");
+  });
+
   it("refuses a save that waited as long as the pool lets a request wait, and forgets it", async () => {
     const driver = adapter();
 

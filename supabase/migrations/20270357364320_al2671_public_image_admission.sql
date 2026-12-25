@@ -13,9 +13,13 @@
 --    The check takes the organization from the page, not from the release, so
 --    that no plan can run it on a release that is not one of those pages.
 --
--- Before, one image read 970 buffers on a Site with 24 live pages and 72,000
--- with 2,000. Now it reads about 150 on either. An image that very many pages
--- use still costs in proportion to its own uses, always less than before.
+-- Measured on analyzed tables: before, an image used on one page read 970
+-- buffers on a Site with 24 live pages and 72,000 with 2,000; now it reads
+-- about 150 on either. An image that very many pages use costs in proportion to
+-- its own uses: a logo on all 2,000 pages reads 5,013. On tables without
+-- statistics, as after a restore until the first ANALYZE, an unknown image and
+-- a logo read more than before (0.7 to 1.4 s with 2,000 pages): run ANALYZE
+-- after a restore.
 --
 -- No row is written and nothing needs a backfill. The running release calls the
 -- same function with the same arguments and reads the same column.
