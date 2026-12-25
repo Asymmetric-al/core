@@ -43,7 +43,7 @@
 -- the lists only gain keys. No row is rewritten. CREATE TRIGGER holds
 -- recurring_groups against writers for a moment, not while it reads rows. The
 -- index for the way from a gift to its successors is
--- 20270357375100_al813_restarted_gifts_index.sql.
+-- 20270357364210_al813_restarted_gifts_index.sql.
 --
 -- Recovery. This file runs in one transaction. A second run fails at its first
 -- check ("Unexpected definition of ...", P0001) and changes nothing. This file
