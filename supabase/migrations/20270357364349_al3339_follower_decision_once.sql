@@ -1,6 +1,29 @@
--- Down for 20270357369000_al3339_follower_decision_once.sql.
--- Restores the body of 20270148010000, which decides a request whatever its
--- status. Requests keep the answers they have.
+-- AL-3339, ISM-11: a follower request is decided once.
+--
+-- tenant_guard.decide_follower_request (20270148010000) updated a request
+-- whatever its status. A second decision turned an approved request into a
+-- rejected one, or the reverse, could change its access level, and moved
+-- resolved_at. The update now matches only a pending request. A request that was
+-- already answered returns no row, as a missing one does, and the route answers
+-- 404. Deleting a request is unchanged.
+--
+-- CREATE OR REPLACE keeps the signature, owner and grants. The public wrapper is
+-- not replaced. The running release reads the same columns, and shows its error
+-- for a second decision.
+--
+-- Locks: the file reads and changes no table.
+--
+-- Recovery. This file runs in one transaction. A second run fails at its first
+-- check ("Unexpected definition of ...") and changes nothing. The check is true
+-- only once this file has committed. Then follow docs/ops/release-job.md, "If the
+-- migration committed but its ledger row is missing".
+-- Check begins
+-- SELECT pg_catalog.md5(p.prosrc) = '55db83f29d5867b68dd3cae6409533e8' AS committed FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.decide_follower_request(uuid,text,uuid,text,text)');
+-- Check ends
+-- Version: 20270357364349.
+--
+-- Grants: docs/security/function-execute-grants/al-3339-follower-decision-once.md.
+-- Down: rollback_20270357364349_al3339_follower_decision_once.sql.
 
 BEGIN;
 
@@ -11,7 +34,7 @@ BEGIN
   IF (SELECT pg_catalog.md5(p.prosrc)
         FROM pg_catalog.pg_proc AS p
        WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.decide_follower_request(uuid,text,uuid,text,text)'))
-     IS DISTINCT FROM '55db83f29d5867b68dd3cae6409533e8' THEN
+     IS DISTINCT FROM '1c5f107441a0d1de1e6e372fcdb15a3b' THEN
     RAISE EXCEPTION 'Unexpected definition of tenant_guard.decide_follower_request(uuid,text,uuid,text,text)';
   END IF;
 END
@@ -72,6 +95,7 @@ BEGIN
      WHERE request.id = p_request_id
        AND request.tenant_id = p_tenant_id
        AND request.ministry_assignment_id = v_worker
+       AND request.status = 'pending'
        AND EXISTS (
          SELECT 1
            FROM public.donors AS donor
