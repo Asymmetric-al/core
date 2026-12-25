@@ -966,12 +966,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The specs' production blocks (a revoked person's prefetched links, the
-  # guard's 500, Web Studio's session refresh) skip on the development servers
-  # of test-e2e. No gate needs this job, so a failure on develop blocks nothing,
-  # but it fails this workflow and so reaches a person (AL-3618).
+  # The production cases that need more than instant-nav's Mission Control
+  # build: a missionary build, the testing API or a Payload database (AL-3618).
+  # Never on develop's pull requests or pushes: it compiles two apps
+  # (openspec/changes/reduce-development-builds).
   tenant-address-production:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/production') ||
+      (github.event_name == 'pull_request' &&
+        github.base_ref == 'production' &&
+        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

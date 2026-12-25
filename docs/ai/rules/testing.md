@@ -170,7 +170,8 @@ A skipped test looks like a passed one, so `bun run verify:typescript-programs`
 (CI's `integrity` job) reports a test that no CI run ever runs. For each test it
 reads the conditions of its skips (`skip`, `fixme`, `skipIf`, `runIf`, a skip in
 the body or in a hook, a test added under an `if`) and the settings that each CI
-step which picks up the file has. When a skip holds in every one of those runs:
+step which picks up the file has. A job that only starts by hand does not count.
+When a skip holds in every one of those runs:
 
 - let a CI job run the test, if one can at a fair cost; or
 - put `@manual` in the title of the test or its group, and add an entry to
@@ -287,10 +288,18 @@ server bound to `127.0.0.1`) runs only on production builds:
 (`scripts/e2e/tenant-address-production.sh`). It builds each app against the
 Supabase stub and needs `PAYLOAD_DATABASE_URI` naming a Payload database on
 this machine, migrated with `bun run cms:migrate`. The Mission Control run also
-takes the "stub only" case of `tests/e2e/cms-web-studio-tenant.spec.ts`. CI runs
-both apps after each merge to `develop`, in the job `tenant-address-production`,
-never on a pull request: run the command yourself, or start `ci-integration.yml`
-by hand on your branch, when you change one of these cases or what it guards.
+takes the "stub only" case of `tests/e2e/cms-web-studio-tenant.spec.ts`.
+
+CI runs them in two places:
+
+- `instant-nav`, on a `develop` pull request that can affect Mission Control:
+  Mission Control's spec, on the build that the staff idle limit spec already
+  makes. Two cases skip there: Web Studio needs a Payload database, and
+  `instant()` needs the testing API in the build.
+- `tenant-address-production`, for a production release: everything, both apps.
+  Pushes to `develop` compile nothing, so it does not run there. When you change
+  the missionary cases or what they guard, run the command yourself or start
+  `ci-integration.yml` by hand on your branch.
 
 The runner sets `VERCEL_ENV=preview` for the build alone, where each app's
 `next.config.ts` needs it to compile the instant-navigation testing API in. It

@@ -7,7 +7,10 @@
 # started on the loopback name and its spec run; the specs' production block
 # (prerendered shells, form sign-in, the D-19 guard) runs only this way, and so
 # does the one Web Studio case that needs the stub's session refresh. CI runs
-# it on each push to develop (tenant-address-production in ci-integration.yml).
+# it for a production release (tenant-address-production in ci-integration.yml);
+# on a develop pull request scripts/e2e/run-staff-idle-limit.mjs runs Mission
+# Control's spec, without the cases that need a Payload database or the testing
+# API.
 #
 # Needs: a Payload database on this machine for Mission Control's Web Studio
 # case, migrated with `bun run cms:migrate`, in PAYLOAD_DATABASE_URI. Ports below 49152, all

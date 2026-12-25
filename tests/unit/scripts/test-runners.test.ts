@@ -305,6 +305,63 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     ).toEqual([]);
   });
 
+  const RUN = `node cli.js test ${SPEC}`;
+
+  const HAND_JOB = workflow(
+    RUN,
+    "    if: github.event_name == 'workflow_dispatch'\n",
+  );
+
+  it.each([
+    ["a job for hand starts", HAND_JOB],
+    [
+      "a job whose hand start also asks for an input",
+      workflow(
+        RUN,
+        "    if: >-\n      github.event_name == 'workflow_dispatch' &&\n      inputs.browser == 'yes'\n",
+      ),
+    ],
+    [
+      "a workflow with no other trigger",
+      `on:\n  workflow_dispatch:\n    inputs:\n      push:\n        type: string\n\n${workflow(RUN)}`,
+    ],
+    ["the short form of that", `on: workflow_dispatch\n${workflow(RUN)}`],
+    ["its list form", `on: [workflow_dispatch]\n${workflow(RUN)}`],
+  ])("does not count %s, which nobody may ever start", (_label, file) => {
+    expect(
+      problemsOf({ ".github/workflows/ci.yml": file, [SPEC]: "" }),
+    ).toEqual([UNRUN]);
+  });
+
+  it.each([
+    [
+      "a push",
+      workflow(
+        RUN,
+        "    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'\n",
+      ),
+    ],
+    [
+      "a pull request into production",
+      workflow(
+        RUN,
+        "    if: >-\n      github.event_name == 'workflow_dispatch' ||\n      (github.event_name == 'pull_request' && github.base_ref == 'production')\n",
+      ),
+    ],
+    [
+      "every event but one",
+      workflow(RUN, "    if: github.event_name != 'merge_group'\n"),
+    ],
+    [
+      "a schedule beside the hand start",
+      `on:\n  workflow_dispatch:\n  schedule:\n    - cron: "0 5 * * *"\n\n${workflow(RUN)}`,
+    ],
+  ])("counts a job that %s also starts", (_label, file) => {
+    expect(
+      problemsOf({ ".github/workflows/ci.yml": file, [SPEC]: "" }),
+    ).toEqual([]);
+  });
+
   it("keeps the manual list true: a gone test and one CI runs are both reported", () => {
     const listed = {
       [manualTestsFile]: JSON.stringify({
@@ -535,6 +592,25 @@ describe("a test that every CI run skips is reported (AL-3618)", () => {
         ...proof,
         ...withSpec(optIn, STEP + other.replace("refund", "checkout")),
       }),
+    ).toEqual([]);
+  });
+
+  it("does not count a run that only starts by hand", () => {
+    const guarded =
+      'test.skip(!process.env.PROOF, "opt-in");\ntest("pays", run);';
+
+    const proofJob = (gate: string) =>
+      `${STEP}  proof:\n    if: ${gate}\n    steps:\n      - run: PROOF=1 node cli.js test ${SPEC}\n`;
+
+    expect(
+      skipsOf(
+        withSpec(guarded, proofJob("github.event_name == 'workflow_dispatch'")),
+      ),
+    ).toEqual([skipped(SPEC, 1, 1, "PROOF")]);
+    expect(
+      skipsOf(
+        withSpec(guarded, proofJob("github.ref == 'refs/heads/production'")),
+      ),
     ).toEqual([]);
   });
 

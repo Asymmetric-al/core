@@ -158,17 +158,21 @@ describe("each change runs the long tests once, in the merge queue (AL-3450)", (
   });
 });
 
-describe("the browser cases that need a production build run after the merge (AL-3618)", () => {
-  it("runs them on a push or by hand, never on a pull request or in the queue", () => {
-    const job = loadWorkflowJobs(CI_INTEGRATION)["tenant-address-production"];
-    assert(job, `${CI_INTEGRATION} has no job tenant-address-production`);
+describe("the browser cases that need production builds of their own (AL-3618)", () => {
+  const job = loadWorkflowJobs(CI_INTEGRATION)["tenant-address-production"];
+  assert(job, `${CI_INTEGRATION} has no job tenant-address-production`);
 
+  it("run for a production release or by hand, and compile nothing for develop", () => {
     for (const scenario of [...EVENT_SCENARIOS, ...stacked]) {
       expect(runs(job, scenario), scenario.label).toBe(
-        /^(?:push|workflow_dispatch)/.test(scenario.label),
+        /^(?:push production|pull_request same-repo -> production|workflow_dispatch)\b/.test(
+          scenario.label,
+        ),
       );
     }
+  });
 
+  it("fail the run when a case fails", () => {
     for (const step of job.steps ?? []) {
       expect(step["continue-on-error"], step.name).toBeUndefined();
     }

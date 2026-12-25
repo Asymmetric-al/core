@@ -65,6 +65,14 @@ const START_OF_A_STEP = /^(?= {6}- )/m;
 const JOB_THAT_MAY_NEVER_RUN =
   /^ {4}if: (?:>-?\n(?: {6,}.*\n)*? {6,})?(?:.*\bvars\.|(?:\$\{\{ *)?false\b)/m;
 
+const CONDITION_OF_A_JOB = /^ {4}if: (.*(?:\n {6,}.*)*)/m;
+
+const STARTED_BY_HAND = /\bevent_name == 'workflow_dispatch'/;
+
+const TRIGGERS = /^on:(.*(?:\n(?: .*)?)*)/m;
+
+const TRIGGER = /^(?: {2}| ?\[?|.*, *)(\w+)/gm;
+
 const RUN_STEP = /^( *)(?:- )?run: *(?:[|>][-+]?\n((?:\1 .*\n| *\n)+)|(.+))/gm;
 
 const COMMENT_LINE = /^\s*(?:#|\/\/|\/?\*).*$/gm;
@@ -132,6 +140,20 @@ const reasonsSchema = z.record(
 
 const found = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].map((match) => match[1] ?? match[0]);
+
+const startsOnlyByHand = (job: string) =>
+  CONDITION_OF_A_JOB.exec(job)?.[1]
+    ?.split("||")
+    .every((way) => STARTED_BY_HAND.test(way)) ?? false;
+
+function hasOnlyHandStarts(shared: string) {
+  const triggers = found(TRIGGERS.exec(shared)?.[1] ?? "", TRIGGER);
+
+  return (
+    triggers.length > 0 &&
+    triggers.every((trigger) => trigger === "workflow_dispatch")
+  );
+}
 
 const option = (command: string, pattern: RegExp) =>
   pattern.exec(command)?.slice(1).find(Boolean);
@@ -304,8 +326,10 @@ function ciCollectors(
     const text = file.startsWith(".github/workflows/") ? read(file) : "";
     const [shared = ""] = text.split(/^jobs:/m);
 
-    for (const job of text.split(START_OF_A_JOB)) {
-      if (!JOB_THAT_MAY_NEVER_RUN.test(job)) {
+    for (const job of hasOnlyHandStarts(shared)
+      ? []
+      : text.split(START_OF_A_JOB)) {
+      if (!JOB_THAT_MAY_NEVER_RUN.test(job) && !startsOnlyByHand(job)) {
         const [header = "", ...steps] = job.split(START_OF_A_STEP);
 
         const inJob = [
