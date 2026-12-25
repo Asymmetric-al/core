@@ -26,7 +26,7 @@ Follow root AGENTS.md, docs/ai/rules/frontend.md, and packages/ui/AGENTS.md. Pre
 1. Write a short brief from the specs above to `.tmp/impeccable/PRODUCT.md` (gitignored). The engine will not deal without one.
 2. Add `IMPECCABLE_CONTEXT_DIR=.tmp/impeccable` to the prefix and run `concept-seed --scope direction --mode <mode>`. This is free and needs no account. Then follow [new-work-world.md](reference/new-work-world.md). Each deal replaces the last one, so let only one agent per checkout use Worlds at a time.
 3. `world <id> --print` returns one world's full design system. Always pass `--print`; without it the command writes DESIGN.md. If it asks for an account, do not sign in: continue from the details the deal printed, and tell the user the full version needs Impeccable Pro or Team. They can sign in themselves by running `<skill folder>/scripts/impeccable login --auth-only` (`impeccable.cmd` on Windows).
-4. Stop when the user has picked a direction. Never write DESIGN.md, even where a playbook requires it.
+4. A pick is not approval to build. Stop there unless the user asked for the build and approves the direction; then continue with [new-work.md](reference/new-work.md) step 4. Never write DESIGN.md, even where a playbook requires it.
 
 <!-- CORE-OVERLAY-END -->
 

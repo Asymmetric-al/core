@@ -64,7 +64,9 @@ export function GivingBars({
         <ChartTooltip
           content={
             <ChartTooltipContent
-              formatter={(value) => formatAmount(Number(value))}
+              formatter={(value) =>
+                `${config.amount.label}: ${formatAmount(Number(value))}`
+              }
             />
           }
         />
