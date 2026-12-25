@@ -13,7 +13,7 @@ import {
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Item, ItemContent, ItemGroup } from "@asym/ui/components/shadcn/item";
 import { useEffect, useId, useRef, useState } from "react";
-import type { SubmitEvent } from "react";
+import type { KeyboardEvent, SubmitEvent } from "react";
 
 import { tellApart } from "../accounting/fund-mapping-words";
 import { SaveProblem } from "./save-problem";
@@ -31,6 +31,12 @@ import type { SupportAssignment } from "@asym/api/field-accounts/answer";
 import type { SupportSource } from "@asym/api/field-accounts/support-source-answer";
 
 const SEARCH_DELAY = 300;
+
+const neverSaveOnEnter = (event: KeyboardEvent) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+  }
+};
 
 type Chosen = ReadonlyMap<string, SupportSource>;
 
@@ -263,6 +269,7 @@ export function AddSupportSourcesForm({
             maxLength={200}
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
+            onKeyDown={neverSaveOnEnter}
           />
         </Field>
       </div>
@@ -278,6 +285,7 @@ export function AddSupportSourcesForm({
           ref={reading.items}
           aria-label="Missionaries and funds"
           className="gap-2"
+          onKeyDown={neverSaveOnEnter}
         >
           {reading.sources.map((source) => (
             <Item key={source.id} variant="outline" size="sm" tabIndex={-1}>

@@ -476,6 +476,26 @@ describe("AL-1144: what counts for a support assignment", () => {
     expect(sent).toEqual([]);
   });
 
+  it.each([
+    ["the search field", "searchbox", "Find a missionary or fund"],
+    ["a box", "checkbox", "Water project"],
+  ])("saves nothing when Enter is pressed in %s", async (_at, role, name) => {
+    const view = show();
+    const form = await openPicker(view);
+    tick(form, "Ana Field");
+    const control = form.getByRole(role, { name });
+
+    if (fireEvent.keyDown(control, { key: "Enter" })) {
+      fireEvent.submit(view.getByRole("form", { name: "Add to East field" }));
+    }
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    expect(sent).toEqual([]);
+    expect(isTicked(form, "Ana Field")).toBe("true");
+  });
+
   it("says why the server refused, reads again and lets the person choose anew", async () => {
     const view = show();
     const form = await openPicker(view);
