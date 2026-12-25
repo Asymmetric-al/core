@@ -2,6 +2,11 @@ import path from "node:path";
 
 import { z } from "zod";
 
+import type { ReadFile } from "./source-tree.mts";
+import { known, truthOf, UNKNOWN } from "./static-values.mts";
+import type { ReadSetting } from "./static-values.mts";
+import { testCaseReader } from "./test-cases.mts";
+import type { TestCase } from "./test-cases.mts";
 import { inRootVitest, isTestFile } from "./tests-naming-changes.mjs";
 import {
   ROOT as LOCAL_STACK_ROOT,
@@ -29,15 +34,13 @@ const ORACLES = WORKSPACE_PARENTS.map(
   (parent) => `${parent}/*/${ORACLE_DIRECTORY}/**/*${ORACLE_SUFFIX}`,
 );
 
-type ReadFile = (file: string) => string;
-
 type Filter = {
   tag?: string | undefined;
   leftOut?: string | undefined;
   project?: string | undefined;
 };
 
-type Collector = Filter & { glob: string };
+type Collector = Filter & { glob: string; given: ReadonlySet<string> };
 
 const SHARED_SPECS = "tests/e2e";
 
@@ -57,8 +60,26 @@ const IGNORED_BY_DEFAULT_PROJECTS =
 
 const START_OF_A_JOB = /^(?= {2}[\w-]+:)/m;
 
+const START_OF_A_STEP = /^(?= {6}- )/m;
+
 const JOB_THAT_MAY_NEVER_RUN =
   /^ {4}if: (?:>-?\n(?: {6,}.*\n)*? {6,})?(?:.*\bvars\.|(?:\$\{\{ *)?false\b)/m;
+
+const CONDITION_OF_A_JOB = /^ {4}if: (?:[|>]-?\n)?(.*(?:\n {6,}.*)*)/m;
+
+const QUOTED_CONDITION = /^(["']?)(?:\$\{\{)?(.*?)(?:\}\})?\1\s*$/s;
+
+const LABELS = /\.\*(?=\.)/g;
+
+const NOTHING = /\bnull\b/g;
+
+const STARTED_BY_HAND = /\bgithub\.event_name == 'workflow_dispatch'/g;
+
+const STARTED_OTHERWISE = /\bgithub\.event_name != 'workflow_dispatch'/g;
+
+const TRIGGERS = /^on:.*(?:\n(?: .*)?)*/m;
+
+const TRIGGER = /^ {2}(?:- )?(\w+)|(?<=^(?:on:| {2}\[)[^#\n]*)\b\w+/gm;
 
 const RUN_STEP = /^( *)(?:- )?run: *(?:[|>][-+]?\n((?:\1 .*\n| *\n)+)|(.+))/gm;
 
@@ -83,8 +104,37 @@ const TAG = new RegExp(`--grep${OPTION_VALUE}`);
 const LEFT_OUT = new RegExp(`--grep-invert${OPTION_VALUE}`);
 const PROJECT = new RegExp(`--project${OPTION_VALUE}`);
 
-const CASE_OR_SUITE =
-  /^( *)(?:(?:test|it)(\.describe(?:\.\w+)*)?|(describe)(?:\.\w+)*)\((.*?)(?==>|\n *(?:test|it|describe)\b|$(?![^]))/gms;
+const MANUAL = "@manual";
+
+const ONLY_MANUAL = ` ${MANUAL}`;
+
+const WHOLE_ROOT_SUITE = "the suite of vitest.config.mts";
+
+const ROOT_SUITE_SCRIPTS = new Set(["test:unit", "test:acceptance"]);
+
+const ROOT_SUITE_SETTINGS = [
+  "vitest.config.mts",
+  "tests/setup/unit-env.ts",
+  "scripts/verify/unit-tests.mjs",
+  "scripts/verify/acceptance-tests.mjs",
+];
+
+const LOCAL_STACK_RUNNER = "scripts/github/run-local-stack-suites.mjs";
+
+const SETTING =
+  /(?<![\w.$]|\$\{)[A-Z][A-Z0-9_]+\b|(?<=\.)[A-Z][A-Z0-9_]+(?= *(?:\?\?|\|\|)?=(?!=))/g;
+
+const SET_BY_THE_RUNNER =
+  /^(?:GITHUB|RUNNER|NODE|VITEST)(?:_|$)|^(?:HOME|PATH)$/;
+
+const SETS_A_SETTING =
+  /\b[A-Z][A-Z0-9_]+(?=["'\]]*:)|(?<=[."'])[A-Z][A-Z0-9_]+(?=["'\]]* (?:\?\?|\|\|)?= )|(?<=\bstubEnv\(\s*["'])[A-Z][A-Z0-9_]+/g;
+
+const NAMES_A_SETTING = /\bconst ([A-Z][A-Z0-9_]+) = "([A-Z][A-Z0-9_]+)"/g;
+
+const IMPORTED_FILE = /\b(?:from|import)\s*\(?\s*"(\.{1,2}\/[^"]+)"/g;
+
+const ACTION = /\buses: \.\/(\.github\/actions\/[\w-]+)/g;
 
 const scriptsSchema = z.object({ scripts: z.record(z.string(), z.string()) });
 
@@ -96,37 +146,102 @@ const reasonsSchema = z.record(
 const found = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].map((match) => match[1] ?? match[0]);
 
+const startsOnlyByHand = (job: string) =>
+  truthOf(
+    (CONDITION_OF_A_JOB.exec(job)?.[1] ?? "")
+      .replace(QUOTED_CONDITION, "$2")
+      .replaceAll(LABELS, "")
+      .replaceAll(NOTHING, "unknown")
+      .replaceAll(STARTED_BY_HAND, "false")
+      .replaceAll(STARTED_OTHERWISE, "true"),
+  ) === false;
+
+function hasOnlyHandStarts(shared: string) {
+  const triggers = found(TRIGGERS.exec(shared)?.[0] ?? "", TRIGGER);
+
+  return (
+    triggers.length > 0 &&
+    triggers.every((trigger) => trigger === "workflow_dispatch")
+  );
+}
+
 const option = (command: string, pattern: RegExp) =>
   pattern.exec(command)?.slice(1).find(Boolean);
 
-function fullTitles(text: string) {
-  const suites: { indent: number; title: string }[] = [];
-  const titles: string[] = [];
+function settingsReader(files: ReadonlySet<string>, read: ReadFile) {
+  const perFile = new Map<string, ReadonlySet<string>>();
 
-  for (const [, space = "", testSuite, suite, title = ""] of text.matchAll(
-    CASE_OR_SUITE,
-  )) {
-    while ((suites.at(-1)?.indent ?? -1) >= space.length) {
-      suites.pop();
+  const named = (text: string) =>
+    found(text.replaceAll(COMMENT_LINE, ""), SETTING);
+
+  function inFile(file: string): ReadonlySet<string> {
+    const earlier = perFile.get(file);
+
+    if (earlier) {
+      return earlier;
     }
 
-    if (testSuite ?? suite) {
-      suites.push({ indent: space.length, title });
-    } else {
-      titles.push([...suites.map((outer) => outer.title), title].join(" "));
+    const names = new Set<string>();
+
+    perFile.set(file, names);
+
+    if (files.has(file)) {
+      const text = read(file);
+
+      for (const name of [
+        ...named(text),
+        ...found(text, IMPORTED_FILE).flatMap((specifier) => [
+          ...inFile(path.posix.join(file, "..", specifier)),
+        ]),
+      ]) {
+        names.add(name);
+      }
     }
+
+    return names;
   }
 
-  return titles;
+  const passedOn = (step: string) =>
+    [
+      step,
+      ...[
+        ...found(step, SCRIPT_FILE),
+        ...found(step, ACTION).map((action) => `${action}/action.yml`),
+      ].flatMap((file) => (files.has(file) ? [read(file)] : [])),
+    ].flatMap((text) => (text.includes("GITHUB_ENV") ? named(text) : []));
+
+  return { named, inFile, passedOn };
 }
 
-function ciCollectors(files: readonly string[], read: ReadFile) {
+const NO_SETTINGS: ReturnType<typeof settingsReader> = {
+  named: () => [],
+  inFile: () => new Set(),
+  passedOn: () => [],
+};
+
+function ciCollectors(
+  files: readonly string[],
+  read: ReadFile,
+  settings: typeof NO_SETTINGS,
+) {
   const { scripts } = scriptsSchema.parse(JSON.parse(read("package.json")));
+  const tree = new Set(files);
   const collectors: Collector[] = [];
   const visited = new Set<string>();
 
-  const visit = (source: string, text: string, inherited: Filter = {}) => {
-    const visitKey = JSON.stringify([source, inherited]);
+  const visit = (
+    source: string,
+    text: string,
+    before: ReadonlySet<string>,
+    inherited: Filter = {},
+  ) => {
+    const given = new Set([
+      ...before,
+      ...settings.named(text),
+      ...settings.inFile(source),
+    ]);
+
+    const visitKey = JSON.stringify([source, inherited, ...given]);
 
     if (visited.has(visitKey)) {
       return;
@@ -146,6 +261,17 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
         project: option(command, PROJECT) ?? inherited.project,
       };
 
+      const collect = (
+        globs: readonly string[],
+        added: Iterable<string> = [],
+      ) => {
+        const settingsThere = new Set([...given, ...added]);
+
+        collectors.push(
+          ...globs.map((glob) => ({ glob, given: settingsThere, ...filter })),
+        );
+      };
+
       const globs = found(command, TEST_GLOB);
 
       if (own && command.includes("cli.js test") && globs.length === 0) {
@@ -153,7 +279,14 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
       }
 
       for (const name of found(command, PACKAGE_SCRIPT)) {
-        visit(name, scripts[name] ?? "", filter);
+        if (ROOT_SUITE_SCRIPTS.has(name) && globs.length === 0) {
+          collect(
+            [WHOLE_ROOT_SUITE],
+            ROOT_SUITE_SETTINGS.flatMap((file) => [...settings.inFile(file)]),
+          );
+        }
+
+        visit(name, scripts[name] ?? "", given, filter);
       }
 
       for (const file of [
@@ -161,7 +294,7 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
         ...found(command, RUNNER_CONFIG),
       ]) {
         if (
-          files.includes(file) &&
+          tree.has(file) &&
           !DEFAULT_CONFIGS.has(file) &&
           !file.startsWith(CHECKS_THAT_ONLY_NAME_TESTS)
         ) {
@@ -178,29 +311,49 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
               TEST_GLOB,
             );
 
-            globs.push(
-              ...(testMatch.length > 0 ? testMatch : ["**"]).map((glob) =>
+            collect(
+              (testMatch.length > 0 ? testMatch : ["**"]).map((glob) =>
                 path.posix.join(directory, glob),
               ),
+              settings.inFile(file),
             );
-            visit(file, config.replaceAll(TEST_GLOB, ""), filter);
+            visit(file, config.replaceAll(TEST_GLOB, ""), given, filter);
           } else {
-            visit(file, config, filter);
+            visit(file, config, given, filter);
+          }
+
+          if (file === LOCAL_STACK_RUNNER) {
+            collect(localStackFiles(files, read), settings.inFile(file));
           }
         }
       }
 
-      collectors.push(...globs.map((glob) => ({ glob, ...filter })));
+      collect(globs);
     }
   };
 
   for (const file of files) {
     const text = file.startsWith(".github/workflows/") ? read(file) : "";
+    const [shared = ""] = text.split(/^jobs:/m);
 
-    for (const job of text.split(START_OF_A_JOB)) {
-      if (!JOB_THAT_MAY_NEVER_RUN.test(job)) {
-        for (const [step, , block, line] of job.matchAll(RUN_STEP)) {
-          visit(step, block ?? line ?? "");
+    for (const job of hasOnlyHandStarts(shared)
+      ? []
+      : text.split(START_OF_A_JOB)) {
+      if (!JOB_THAT_MAY_NEVER_RUN.test(job) && !startsOnlyByHand(job)) {
+        const [header = "", ...steps] = job.split(START_OF_A_STEP);
+
+        const inJob = new Set(settings.named(shared + header));
+
+        for (const step of steps) {
+          const given = new Set([...inJob, ...settings.named(step)]);
+
+          for (const [source, , block, line] of step.matchAll(RUN_STEP)) {
+            visit(source, block ?? line ?? "", given);
+          }
+
+          for (const name of settings.passedOn(step)) {
+            inJob.add(name);
+          }
         }
       }
     }
@@ -209,12 +362,43 @@ function ciCollectors(files: readonly string[], read: ReadFile) {
   return collectors;
 }
 
-export function testRunnerProblems(files: readonly string[], read: ReadFile) {
-  const tests = files.filter(
-    (file) => isTestFile(file) || file.endsWith(ORACLE_SUFFIX),
-  );
+const waitsForAService = (file: string) =>
+  inRootVitest(file) &&
+  SKIPS_WITHOUT_A_SERVICE.test(file) &&
+  !REAL_DATABASE_TEST.test(file) &&
+  !LOCAL_STACK_TESTS.some((glob) => path.matchesGlob(file, glob));
 
-  const collectors = ciCollectors(files, read);
+const localStackSchema = z.object({
+  files: z.record(z.string(), z.string()).optional(),
+});
+
+const localStackFiles = (files: readonly string[], read: ReadFile) =>
+  files
+    .filter((file) => file.endsWith("/local-stack.json"))
+    .flatMap((file) =>
+      Object.keys(
+        localStackSchema.parse(JSON.parse(read(file))).files ?? {},
+      ).map((name) => path.posix.join(file, "..", name)),
+    );
+
+const titlesByText = new Map<string, readonly string[]>();
+
+const asksFor = ({ tag = "" }: Filter, word: string) => tag.includes(word);
+
+const reaches = ({ tag = "", leftOut }: Filter, title: string) =>
+  new RegExp(tag).test(title) && !(leftOut && new RegExp(leftOut).test(title));
+
+const chooses = (filter: Filter, title: string) =>
+  reaches(filter, title) &&
+  (!title.includes(MANUAL) || asksFor(filter, MANUAL));
+
+function readRunners(
+  files: readonly string[],
+  read: ReadFile,
+  settings = NO_SETTINGS,
+) {
+  const collectors = ciCollectors(files, read, settings);
+  const casesIn = testCaseReader(new Set(files), read);
 
   const ignoredByDefault = found(
     IGNORED_BY_DEFAULT_PROJECTS.exec(read(DEFAULT_PLAYWRIGHT_CONFIG))?.[1] ??
@@ -222,58 +406,80 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
     TEST_GLOB,
   );
 
-  const manual = Object.keys(
+  const runsOf = (file: string) =>
+    collectors.filter(({ glob, project }) =>
+      glob === WHOLE_ROOT_SUITE
+        ? inRootVitest(file)
+        : path.matchesGlob(file, path.posix.join("**", glob)) &&
+          !(
+            DEFAULT_PROJECTS.has(project ?? "") &&
+            ignoredByDefault.some((ignored) => path.matchesGlob(file, ignored))
+          ),
+    );
+
+  return { runsOf, casesIn };
+}
+
+export function testRunnerProblems(files: readonly string[], read: ReadFile) {
+  const tests = files.filter(
+    (file) => isTestFile(file) || file.endsWith(ORACLE_SUFFIX),
+  );
+
+  const { runsOf, casesIn } = readRunners(files, read);
+
+  const entries = Object.keys(
     reasonsSchema.parse(JSON.parse(read(manualTestsFile))),
   );
 
+  const manual = entries.filter((entry) => !entry.endsWith(ONLY_MANUAL));
+  const partly = entries.filter((entry) => entry.endsWith(ONLY_MANUAL));
+
+  const titlesIn = (file: string) => {
+    const text = read(file);
+
+    const titles =
+      titlesByText.get(text) ?? casesIn(file).map(({ title }) => title);
+
+    titlesByText.set(text, titles);
+
+    return titles;
+  };
+
+  const isManual = (title: string) => title.includes(MANUAL);
+
   const selected = (file: string, filters: readonly Filter[]) => {
-    if (filters.some(({ tag, leftOut }) => !(tag ?? leftOut))) {
+    const unfiltered = filters.some(({ tag, leftOut }) => !(tag ?? leftOut));
+
+    if (
+      unfiltered &&
+      !(read(file).includes(MANUAL) && titlesIn(file).some(isManual))
+    ) {
       return "all";
     }
 
-    const cases = fullTitles(read(file).replaceAll(COMMENT_LINE, "")).map(
-      (title) => `${file} ${title}`,
+    const titles = titlesIn(file).filter(
+      (title) => !(isManual(title) && partly.includes(`${file}${ONLY_MANUAL}`)),
     );
 
-    const chosen = cases.filter((title) =>
-      filters.some(
-        ({ tag = "", leftOut }) =>
-          new RegExp(tag).test(title) &&
-          !(leftOut && new RegExp(leftOut).test(title)),
-      ),
+    const chosen = titles.filter((title) =>
+      filters.some((filter) => chooses(filter, `${file} ${title}`)),
     );
 
     if (chosen.length === 0) {
       return "none";
     }
 
-    return chosen.length === cases.length ? "all" : "some";
+    return chosen.length === titles.length ? "all" : "some";
   };
 
   const inCi = (file: string) => {
     if (inRootVitest(file)) {
-      return !SKIPS_WITHOUT_A_SERVICE.test(file) ||
-        REAL_DATABASE_TEST.test(file) ||
-        LOCAL_STACK_TESTS.some((glob) => path.matchesGlob(file, glob))
-        ? "all"
-        : "none";
+      return waitsForAService(file) ? "none" : selected(file, [{}]);
     }
 
-    if (ORACLES.some((glob) => path.matchesGlob(file, glob))) {
-      return "all";
-    }
-
-    return selected(
-      file,
-      collectors.filter(
-        ({ glob, project }) =>
-          path.matchesGlob(file, path.posix.join("**", glob)) &&
-          !(
-            DEFAULT_PROJECTS.has(project ?? "") &&
-            ignoredByDefault.some((ignored) => path.matchesGlob(file, ignored))
-          ),
-      ),
-    );
+    return ORACLES.some((glob) => path.matchesGlob(file, glob))
+      ? "all"
+      : selected(file, runsOf(file));
   };
 
   const unlisted = tests.filter(
@@ -294,6 +500,13 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
           : `${file}: no CI job runs this test. Move a unit test to a folder that vitest.config.mts collects, such as tests/unit. Name any other test in full in the command, script or Playwright config its CI step uses, or list it with a reason in ${manualTestsFile}`,
       ];
     }),
+    ...partly.flatMap((entry) => {
+      const file = entry.slice(0, -ONLY_MANUAL.length);
+
+      return tests.includes(file) && titlesIn(file).some(isManual)
+        ? []
+        : [`${entry}: ${manualTestsFile} lists it, but no such test exists`];
+    }),
     ...manual.flatMap((glob) => {
       const listed = tests.filter((file) => path.matchesGlob(file, glob));
 
@@ -310,4 +523,140 @@ export function testRunnerProblems(files: readonly string[], read: ReadFile) {
       );
     }),
   ];
+}
+
+function skipsInFile(
+  file: string,
+  cases: readonly TestCase[],
+  runs: readonly Collector[],
+  passed: ReadonlySet<string>,
+) {
+  const settingIn =
+    ({ given }: Collector, unset: Set<string>): ReadSetting =>
+    (name) => {
+      if (name === "CI" || name === "GITHUB_ACTIONS") {
+        return known("true");
+      }
+
+      if (given.has(name) || passed.has(name) || SET_BY_THE_RUNNER.test(name)) {
+        return UNKNOWN;
+      }
+
+      unset.add(name);
+
+      return known(undefined);
+    };
+
+  const skipped = new Map<number, { count: number; unset: Set<string> }>();
+  let runsManual = false;
+
+  for (const { title, skips } of cases) {
+    const unset = new Set<string>();
+
+    const stopsIn = (run: Collector) =>
+      skips.filter(({ applies }) => {
+        const names = new Set<string>();
+        const stops = applies(settingIn(run, names)) === true;
+
+        for (const name of stops ? names : []) {
+          unset.add(name);
+        }
+
+        return stops;
+      });
+
+    const outcomes = runs.flatMap((run) =>
+      reaches(run, `${file} ${title}`)
+        ? [{ asked: asksFor(run, MANUAL), stops: stopsIn(run) }]
+        : [],
+    );
+
+    const [first] = outcomes;
+
+    if (title.includes(MANUAL)) {
+      runsManual ||= outcomes.some(
+        ({ asked, stops }) => !asked && stops.length === 0,
+      );
+    } else if (first && outcomes.every(({ stops }) => stops.length > 0)) {
+      const common = first.stops.find((stop) =>
+        outcomes.every(({ stops }) => stops.includes(stop)),
+      );
+
+      const line = (common ?? first.stops[0])?.line ?? 1;
+      const entry = skipped.get(line) ?? { count: 0, unset: new Set() };
+
+      entry.count += 1;
+
+      for (const name of unset) {
+        if (!runs.some(({ given }) => given.has(name))) {
+          entry.unset.add(name);
+        }
+      }
+
+      skipped.set(line, entry);
+    }
+  }
+
+  return [
+    ...[...skipped].map(([line, { count, unset }]) => {
+      const cause =
+        unset.size > 0
+          ? `, because no CI run that picks the file up sets ${[...unset].join(" or ")}`
+          : "";
+
+      return `${file}:${line}: every CI run skips ${count === 1 ? "a test" : `${count} tests`} here${cause}. Let a CI job run it, or put ${MANUAL} in its title and say in ${manualTestsFile} how to run it`;
+    }),
+    ...(runsManual
+      ? [
+          `${file}: CI runs a test whose title says ${MANUAL}. Take ${MANUAL} off the title, or let CI's command leave it out`,
+        ]
+      : []),
+  ];
+}
+
+export function skippedTestProblems(files: readonly string[], read: ReadFile) {
+  const { runsOf, casesIn } = readRunners(
+    files,
+    read,
+    settingsReader(new Set(files), read),
+  );
+
+  const tests = files.filter(isTestFile);
+
+  const setIn = (...sources: string[]) =>
+    new Set(
+      sources.flatMap((source) => {
+        const text = read(source);
+        const names = found(text, SETS_A_SETTING);
+
+        return [
+          ...names,
+          ...[...text.matchAll(NAMES_A_SETTING)].flatMap(([, name, setting]) =>
+            setting && names.includes(name ?? "") ? [setting] : [],
+          ),
+        ];
+      }),
+    );
+
+  return tests.flatMap((file) => {
+    const runs = waitsForAService(file) ? [] : runsOf(file);
+
+    if (runs.length === 0) {
+      return [];
+    }
+
+    const cases = casesIn(file);
+    const problems = skipsInFile(file, cases, runs, setIn(file));
+
+    if (problems.length === 0 || !inRootVitest(file)) {
+      return problems;
+    }
+
+    const starters = tests.filter(
+      (other) =>
+        inRootVitest(other) && read(other).includes(path.posix.basename(file)),
+    );
+
+    return skipsInFile(file, cases, runs, setIn(file, ...starters));
+  });
 }

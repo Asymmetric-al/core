@@ -23,6 +23,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -220,6 +221,22 @@ afterEach(() => {
   if (unexpected.length > 0) {
     throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
   }
+});
+
+test("Partners includes organizations alongside people and churches on the roster and the setup notice", async () => {
+  render(page(<DonorsPageContent />));
+  await waitFor(() =>
+    expect(currentView().profile?.id).toBe("unset-missionary"),
+  );
+
+  const header = () =>
+    screen.getByRole("heading", { level: 1, name: "Partners" }).parentElement;
+
+  const types = /people.*churches.*organizations/i;
+  expect(header()?.textContent).toMatch(types);
+  await act(() => currentView().actions.refreshDonors());
+  await screen.findByTestId("worker-record-not-set-up");
+  expect(header()?.textContent).toMatch(types);
 });
 
 describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 2835 items 2 and 4)", () => {

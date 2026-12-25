@@ -95,15 +95,16 @@ describe("api/pdf-templates", () => {
       category: "annual_statement",
     });
 
-    respondToRead(
-      {
-        tenant_id: `eq.${tenant}`,
-        category: "eq.annual_statement",
-        status: "eq.draft",
-        order: "updated_at.desc",
-      },
-      [annual],
-    );
+    const filtered = {
+      tenant_id: `eq.${tenant}`,
+      category: "eq.annual_statement",
+      status: "eq.draft",
+      order: "id.asc",
+      limit: "500",
+    };
+
+    respondToRead(filtered, [annual]);
+    respondToRead({ ...filtered, id: `gt.${TEMPLATE_ID}` }, []);
 
     const response = await GET(
       request(
@@ -116,16 +117,19 @@ describe("api/pdf-templates", () => {
       success: true,
       templates: [annual],
     });
-    expect(reads.mock.calls).toEqual([["pdf_templates"]]);
-    expect(database).toHaveBeenCalledOnce();
-    respondToRead({ tenant_id: `eq.${tenant}`, order: "updated_at.desc" }, []);
+    expect(reads.mock.calls).toEqual([["pdf_templates"], ["pdf_templates"]]);
+    expect(database).toHaveBeenCalledTimes(2);
+    respondToRead(
+      { tenant_id: `eq.${tenant}`, order: "id.asc", limit: "500" },
+      [],
+    );
 
     const archived = await GET(
       request("/api/pdf-templates?includeArchived=true"),
     );
 
     expect(archived.status).toBe(200);
-    expect(database).toHaveBeenCalledTimes(2);
+    expect(database).toHaveBeenCalledTimes(3);
   });
 
   it("creates tenant-scoped document templates without provider calls (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {

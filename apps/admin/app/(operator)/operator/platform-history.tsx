@@ -27,12 +27,12 @@ import type {
 
 import { runDetached } from "@/lib/detached";
 
-const TITLE = "Changes with no organization";
+const TITLE = "Assistant changes for every organization";
 
 const DESCRIPTION =
-  "Changes to the assistant that apply to every organization, such as the global kill switch, newest first. Changes made in an organization are not listed here.";
+  "Changes such as the global kill switch, newest first. Changes made in one organization are not listed here.";
 
-const EMPTY_TEXT = "No change has been recorded with no organization.";
+const EMPTY_TEXT = "No changes have been recorded.";
 
 const REFUSED_TEXT =
   "The database refused this history. Sign out and sign in again.";

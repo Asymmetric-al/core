@@ -97,7 +97,7 @@ export function SavedViewsBar() {
       {savedViews.length === 0 ? (
         // A third line on a phone, where Save filter says enough.
         <span className="hidden text-xs text-muted-foreground sm:inline">
-          No saved views yet, save a filter to find it again.
+          No saved views yet. Save a filter to find it again.
         </span>
       ) : (
         // The vertical padding keeps focus rings clear of the scroll edge.

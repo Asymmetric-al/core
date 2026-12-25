@@ -2,7 +2,11 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
 export default function Loading() {
   return (
-    <div className="mx-auto max-w-7xl space-y-8 pb-20">
+    <div
+      role="status"
+      aria-label="Loading recurring gifts"
+      className="mx-auto max-w-7xl space-y-8 pb-20"
+    >
       <div className="space-y-3">
         <Skeleton className="h-9 w-56" />
         <Skeleton className="h-4 w-80 max-w-full" />

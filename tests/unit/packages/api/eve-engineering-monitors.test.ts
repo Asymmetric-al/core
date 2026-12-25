@@ -349,6 +349,24 @@ describe("Eve engineering health monitors", () => {
     expect(reopened.observationCount).toBe(2);
   });
 
+  const monitorComment = {
+    accountableTrigger: "schedule:ci",
+    body: "CI is failing for the current revision.",
+    dedupeKey: "a".repeat(64),
+    headSha: "abc123",
+    identity: createServiceEveAuditIdentity({
+      initiatorId: "schedule:ci",
+      initiatorType: "schedule",
+      serviceId: "eve-monitor-scheduler",
+      tenantId: TENANT_ID,
+    }),
+    installationId: 42,
+    owner: "Asymmetric-al",
+    pullRequestNumber: 42,
+    repo: "core",
+    runId: "33333333-3333-4333-8333-333333333333",
+  } as const;
+
   it("publishes comments only after both governance and policy allow", async () => {
     const append = vi
       .fn<(record: EveAuditEventRecord) => Promise<void>>()
@@ -356,40 +374,21 @@ describe("Eve engineering health monitors", () => {
 
     const postComment = vi.fn().mockResolvedValue({ resourceId: "99" });
 
-    const result = await publishEveGithubMonitorComment(
-      {
-        accountableTrigger: "schedule:ci",
-        body: "CI is failing for the current revision.",
-        dedupeKey: "a".repeat(64),
-        headSha: "abc123",
-        identity: createServiceEveAuditIdentity({
-          initiatorId: "schedule:ci",
-          initiatorType: "schedule",
-          serviceId: "eve-monitor-scheduler",
-          tenantId: TENANT_ID,
-        }),
-        installationId: 42,
-        owner: "Asymmetric-al",
-        pullRequestNumber: 42,
-        repo: "core",
-        runId: "33333333-3333-4333-8333-333333333333",
+    const result = await publishEveGithubMonitorComment(monitorComment, {
+      auditStore: { append },
+      consultPolicy: vi.fn().mockResolvedValue({
+        actionId: "engineering.github_operation.write",
+        decision: "allow",
+        reason: "operational_policy_allowed",
+        trustZone: "engineering",
+        writeClass: "operational",
+      }),
+      governanceStore: {
+        loadSnapshot: vi.fn().mockResolvedValue(governance),
+        recordDecision: vi.fn().mockResolvedValue(undefined),
       },
-      {
-        auditStore: { append },
-        consultPolicy: vi.fn().mockResolvedValue({
-          actionId: "engineering.github_operation.write",
-          decision: "allow",
-          reason: "operational_policy_allowed",
-          trustZone: "engineering",
-          writeClass: "operational",
-        }),
-        governanceStore: {
-          loadSnapshot: vi.fn().mockResolvedValue(governance),
-          recordDecision: vi.fn().mockResolvedValue(undefined),
-        },
-        postComment,
-      },
-    );
+      postComment,
+    });
 
     expect(result).toMatchObject({ published: true, resourceId: "99" });
     expect(postComment).toHaveBeenCalledOnce();
@@ -401,4 +400,60 @@ describe("Eve engineering health monitors", () => {
       );
     }
   });
+
+  it.each([
+    ["is stored", async () => undefined],
+    [
+      "cannot be stored",
+      async () => {
+        throw new Error("audit store unavailable");
+      },
+    ],
+  ])(
+    "returns a kernel refusal unchanged when its audit event %s",
+    async (_, write) => {
+      const append =
+        vi.fn<(record: EveAuditEventRecord) => Promise<void>>(write);
+
+      const consultPolicy = vi.fn();
+      const postComment = vi.fn();
+
+      const result = await publishEveGithubMonitorComment(monitorComment, {
+        auditStore: { append },
+        consultPolicy,
+        governanceStore: {
+          loadSnapshot: async () => ({
+            ...governance,
+            killSwitchState: {
+              ...governance.killSwitchState,
+              active_runs: true,
+            },
+          }),
+          recordDecision: async () => undefined,
+        },
+        postComment,
+      });
+
+      expect(result).toEqual({
+        published: false,
+        reason: "kill_switch_active",
+      });
+      expect(consultPolicy).not.toHaveBeenCalled();
+      expect(postComment).not.toHaveBeenCalled();
+      expect(append.mock.calls).toMatchObject([
+        [
+          {
+            action: "github.review.monitor_comment",
+            policyId: "eve-governance-kernel",
+            policyStatus: "blocked",
+            result: "blocked",
+            tenantId: TENANT_ID,
+          },
+        ],
+      ]);
+      expect(append.mock.calls[0]?.[0].decisionSummary).toContain(
+        "kill_switch_active",
+      );
+    },
+  );
 });
