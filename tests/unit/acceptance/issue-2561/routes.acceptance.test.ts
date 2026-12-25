@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { JsonObject } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -11,6 +11,7 @@ import {
   rowsAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
+import { HELD_ROW_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
   assignmentId,
   callerHeaders,
@@ -35,10 +36,23 @@ describe("#2561 the routes of the review", () => {
   let s: Stage;
   let id: string;
   let hidden: boolean;
+  let searched: Json[];
 
   beforeEach(async () => {
-    s = stage(memoryWorld(tenantId, PROFILE, { assignmentId, userId }));
+    const world = memoryWorld(tenantId, PROFILE, { assignmentId, userId });
     hidden = false;
+    searched = [];
+    s = stage({
+      ...world,
+      work: {
+        ...world.work,
+        rpc: async (name, args) => {
+          searched.push(args.p_search ?? null);
+
+          return await world.work.rpc(name, args);
+        },
+      },
+    });
     await turnOn(s.world);
     knownPeople(s);
     ({ id } = await toReview(s, fileOf(KIND_NAMES), 1));
@@ -62,13 +76,18 @@ describe("#2561 the routes of the review", () => {
       async () => await route(request),
     );
 
-  const rows = async (query: string, importId = id) =>
-    await ask(
+  const rows = async (query: string, importId = id, encoded?: string) => {
+    const headers = new Headers(callerHeaders());
+
+    if (encoded !== undefined) {
+      headers.set("x-import-search", encoded);
+    }
+
+    return await ask(
       readRows,
-      new NextRequest(`${base}/${importId}/rows?${query}`, {
-        headers: callerHeaders(),
-      }),
+      new NextRequest(`${base}/${importId}/rows?${query}`, { headers }),
     );
+  };
 
   const sendDecision = async (body: JsonObject, importId = id) =>
     await ask(
@@ -147,6 +166,34 @@ describe("#2561 the routes of the review", () => {
     ]);
   });
 
+  it.each([false, true])(
+    "answers a held row with the sentence of #2570 alone, values hidden: %s",
+    async (hides) => {
+      hidden = hides;
+      const response = await rows("planRevision=1&group=held");
+
+      const shown = rowsAnswer
+        .parse(await response.json())
+        .rows.map(({ cells, ...row }) => ({ ...row, hides: cells === null }));
+
+      expect(shown).toEqual([
+        {
+          row: 13,
+          group: "held",
+          hides,
+          problems: [],
+          reason: null,
+          notice: HELD_ROW_WORDS,
+          match: null,
+          changes: null,
+          decision: null,
+          choices: null,
+          notPossible: null,
+        },
+      ]);
+    },
+  );
+
   it("decides one row, or every row of one reason, and nothing wider", async () => {
     expect(
       decidedAnswer.parse(
@@ -214,8 +261,52 @@ describe("#2561 the routes of the review", () => {
         id: expect.any(Number) as unknown,
         choice: "leave_out",
         label: "Leave out",
+        yours: true,
       },
     });
+  });
+
+  it("finds rows by the word in the header, and hands every character on unchanged", async () => {
+    const found = await rows(
+      "planRevision=1&group=new",
+      id,
+      encodeURIComponent("Reyes"),
+    );
+
+    const all = await rows("planRevision=1&group=new");
+    const none = { rows: [], nextAfterRow: null };
+
+    expect(rowsAnswer.parse(await found.json()).rows.length).toBeGreaterThan(0);
+    expect(rowsAnswer.parse(await all.json()).rows.length).toBeGreaterThan(0);
+
+    for (const word of ["Zoë Müller-Åß", "50 % of", "ü".repeat(200), "%41"]) {
+      const response = await rows(
+        "planRevision=1&group=new",
+        id,
+        encodeURIComponent(word),
+      );
+
+      expect(response.status, word).toBe(200);
+      expect(rowsAnswer.parse(await response.json())).toMatchObject(none);
+      expect(searched, word).toContain(word);
+    }
+  });
+
+  it("refuses a word that can't be read, is too long or stands in the address", async () => {
+    const wanted = "planRevision=1&group=new";
+
+    for (const encoded of ["%", "%E0%A4%A", "", "%20", "x".repeat(201)]) {
+      await expect(
+        codeIn(await rows(wanted, id, encoded)),
+        encoded,
+      ).resolves.toEqual([400, "request_refused"]);
+    }
+
+    for (const encoded of [undefined, "Reyes"]) {
+      await expect(
+        codeIn(await rows(`${wanted}&search=Reyes`, id, encoded)),
+      ).resolves.toEqual([400, "request_refused"]);
+    }
   });
 
   it("gives no value while values are hidden, and takes no search then", async () => {
@@ -237,7 +328,7 @@ describe("#2561 the routes of the review", () => {
 
     expect(texts.join("\n")).toContain("More than one person uses");
     await expect(
-      codeIn(await rows("planRevision=1&group=new&search=Reyes")),
+      codeIn(await rows("planRevision=1&group=new", id, "Reyes")),
     ).resolves.toMatchObject([expect.any(Number), "search_hidden"]);
   });
 

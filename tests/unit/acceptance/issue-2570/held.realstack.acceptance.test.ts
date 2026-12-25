@@ -292,45 +292,6 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
     }
   });
 
-  const takeBack = async () => {
-    const rollback = readFileSync(
-      "supabase/migrations/rollback_20270357363180_al2570_held_rows.sql",
-      "utf-8",
-    );
-
-    await db.query("begin");
-
-    try {
-      await db.query(
-        rollback.slice(
-          rollback.indexOf("LOCK TABLE"),
-          rollback.indexOf("GRANT CREATE"),
-        ),
-      );
-
-      return "may be taken back";
-    } catch (error) {
-      return error instanceof Error ? error.message : "";
-    } finally {
-      await db.query("rollback");
-    }
-  };
-
-  it("is not taken back while rows are being checked", async () => {
-    const { s, confirmed: record } = await mapped(["Fresh"]);
-    await expect(takeBack()).resolves.toBe("may be taken back");
-
-    await startCheck(s, target(record));
-
-    await expect(takeBack()).resolves.toContain("being checked");
-  });
-
-  it("is not taken back over a held row", async () => {
-    await heldImport();
-
-    await expect(takeBack()).resolves.toContain("held for review");
-  });
-
   it("shows another ministry's guard nothing", async () => {
     const { world, id } = await heldImport();
 
@@ -472,3 +433,84 @@ const withList = ([sql, values]: readonly [string, readonly unknown[]]): [
   string,
   unknown[],
 ] => [sql, [...values]];
+
+describe.skipIf(!ADMIN_URL)("#2570 taking the held rows back", () => {
+  const database = `acc2570_${randomUUID().replaceAll("-", "")}`;
+  let admin: pg.Client;
+  let own: pg.Client;
+
+  beforeAll(async () => {
+    const url = new URL(ADMIN_URL);
+    url.pathname = `/${database}`;
+    admin = new pg.Client({ connectionString: ADMIN_URL });
+    own = new pg.Client({ connectionString: url.toString() });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${database} TEMPLATE template0`);
+    await own.connect();
+  });
+
+  beforeEach(async () => {
+    await own.query(`begin;
+      create table public.imports_migration_imports (
+        checking_revision integer, checking_stopped text
+      );
+      create table public.imports_migration_held_rows (row_number integer);`);
+  });
+
+  afterEach(async () => {
+    await own.query("rollback");
+  });
+
+  afterAll(async () => {
+    await own.end();
+    await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    await admin.end();
+  });
+
+  const body = () => {
+    const rollback = readFileSync(
+      "supabase/migrations/rollback_20270357363180_al2570_held_rows.sql",
+      "utf-8",
+    );
+
+    return rollback.slice(
+      rollback.indexOf("LOCK TABLE"),
+      rollback.indexOf("GRANT CREATE"),
+    );
+  };
+
+  const refusal = async () => {
+    try {
+      await own.query(body());
+
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : "";
+    }
+  };
+
+  it("may happen before the first check and between two", async () => {
+    await expect(refusal()).resolves.toBeNull();
+
+    await own.query(`insert into public.imports_migration_imports
+      values (null, null), (3, 'temporarily_unavailable')`);
+
+    await expect(refusal()).resolves.toBeNull();
+  });
+
+  it("is refused while rows are being checked", async () => {
+    await own.query(
+      "insert into public.imports_migration_imports values (3, null)",
+    );
+
+    await expect(refusal()).resolves.toContain("being checked");
+  });
+
+  it("is refused over a held row", async () => {
+    await own.query(
+      "insert into public.imports_migration_held_rows values (2)",
+    );
+
+    await expect(refusal()).resolves.toContain("held for review");
+  });
+});

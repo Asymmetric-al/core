@@ -33,10 +33,12 @@ export function Notice({
 export function Problem({
   error,
   otherwise,
+  nextStep,
   children,
 }: {
   error: Error | null;
   otherwise: string;
+  nextStep?: string;
   children?: ReactNode;
 }) {
   if (error === null) {
@@ -46,7 +48,10 @@ export function Problem({
   const refused = refusalOf(error);
 
   return (
-    <Notice title={refused?.error ?? otherwise} nextStep={refused?.nextStep}>
+    <Notice
+      title={refused?.error ?? otherwise}
+      nextStep={nextStep ?? refused?.nextStep}
+    >
       {children}
     </Notice>
   );
@@ -55,7 +60,7 @@ export function Problem({
 export function TryAgain({
   query,
 }: {
-  query: { refetch: () => Promise<object> };
+  query: { refetch: () => Promise<object> | Promise<void> };
 }) {
   return (
     <Button

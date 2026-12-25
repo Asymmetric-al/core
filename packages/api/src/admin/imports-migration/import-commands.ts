@@ -74,7 +74,9 @@ export type DecidedResult =
       readonly others: number;
       readonly notPossible: number;
     })
-  | (Refused & { readonly present?: MadeDecision });
+  | (Refused & {
+      readonly present?: MadeDecision & { readonly yours: boolean };
+    });
 
 export type JobResult =
   | (Saved & { readonly job: Parameters<typeof sendJob>[0] | undefined })
@@ -668,6 +670,7 @@ export function createImportCommands({
               id: now.decision_id,
               choice: now.decision,
               label: CHOICE_WORDS[now.decision],
+              yours: now.decided_by_viewer === true,
             },
           };
     },

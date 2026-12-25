@@ -3,6 +3,7 @@ import { expect as baseExpect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { FILE } from "../unit/acceptance/issue-2557/harness";
+import { fileOf, knownPeople } from "../unit/acceptance/issue-2561/people";
 import { openAs } from "./helpers/data-tools";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { csv, manyPeople, serveImports } from "./helpers/people-import";
@@ -63,6 +64,19 @@ const step = (page: Page, name: string) =>
       has: page.getByRole("button", { name: new RegExp(`^${name}`) }),
     });
 
+const REVIEWED = [
+  "Fresh",
+  "Same",
+  "Filled",
+  "Edited",
+  "Mailbox",
+  "Taken",
+  "Taken",
+  "Loose",
+  "Held",
+  "Gone",
+] as const;
+
 const FLAGGED_ONE = "1Needs attention";
 
 const counted = (page: Page, name: string) =>
@@ -71,7 +85,13 @@ const counted = (page: Page, name: string) =>
     .filter({ has: page.getByText(name, { exact: true }) })
     .locator('[data-slot="card-title"]');
 
-async function tabTo(page: Page, target: Locator, steps = 40) {
+const groupCount = (page: Page, name: string) =>
+  page
+    .getByRole("region", { name: "What this import will do" })
+    .getByRole("listitem")
+    .filter({ has: page.getByText(name, { exact: true }) });
+
+async function tabTo(page: Page, target: Locator, steps = 90) {
   await expect(target).toBeVisible();
 
   for (let pressed = 0; pressed < steps; pressed += 1) {
@@ -110,6 +130,25 @@ async function check(page: Page) {
   ).toEqual([]);
 }
 
+async function checkEachWidth(page: Page, given: number) {
+  for (const width of [1280, 768, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await check(page);
+  }
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  const root = page.locator("html");
+  await root.evaluate((html) => {
+    html.style.fontSize = "200%";
+  });
+  await check(page);
+  await root.evaluate((html) => {
+    html.style.fontSize = "";
+  });
+  await page.setViewportSize({ width: given, height: 800 });
+}
+
 async function startImport(page: Page) {
   await page.goto(IMPORTS);
   await page.getByRole("link", { name: "New import" }).click();
@@ -124,7 +163,7 @@ async function giveFile(page: Page, name: string, content: string) {
   await expect(heading(page, "Which row names your columns?")).toBeVisible();
 }
 
-async function confirmEach(page: Page, row = "Row 1") {
+async function chooseColumns(page: Page, row = "Row 1") {
   await page.getByRole("radio", { name: row, exact: true }).click();
   await button(page, "Use this row").click();
   await expect(heading(page, "Confirm your columns")).toBeFocused();
@@ -132,7 +171,10 @@ async function confirmEach(page: Page, row = "Row 1") {
   for (const use of await page.getByRole("radio", { name: /^Use as/ }).all()) {
     await use.click();
   }
+}
 
+async function confirmEach(page: Page, row = "Row 1") {
+  await chooseColumns(page, row);
   await button(page, "Check the rows").click();
   await expect(heading(page, "Review and import")).toBeFocused();
 }
@@ -202,8 +244,13 @@ for (const width of [1280, 320]) {
     await press(page, button(page, "Check the rows"));
 
     await expect(heading(page, "Review and import")).toBeFocused();
-    await expect(counted(page, "People to add")).toHaveText("3");
-    await expect(counted(page, "Rows to fix")).toHaveText("0");
+    await expect(groupCount(page, "New")).toHaveText("New3");
+    await expect(groupCount(page, "Needs fixing")).toHaveText("Needs fixing0");
+    await expect(
+      page
+        .getByRole("region", { name: "What this import will do" })
+        .getByRole("paragraph"),
+    ).toHaveText("Rows in your file3");
     await check(page);
     await press(page, button(page, "Add 3 people"));
 
@@ -242,6 +289,207 @@ for (const width of [1280, 320]) {
   });
 }
 
+for (const width of [1280, 320]) {
+  test(`decides the rows of a review with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await page.setViewportSize({ width, height: 800 });
+    const addresses: string[] = [];
+    page.on("request", (request) => {
+      addresses.push(request.url());
+    });
+    knownPeople(imports());
+    imports().holdChecks();
+    await startImport(page);
+    await giveFile(page, "people.csv", fileOf(REVIEWED));
+    await chooseColumns(page);
+    await press(page, button(page, "Check the rows"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(
+      page.getByText(/^This check hasn't started yet\./),
+    ).toBeVisible();
+    await check(page);
+    await page.reload();
+    await expect(
+      page.getByText(/^This check hasn't started yet\./),
+    ).toBeVisible();
+    await imports().finishChecks();
+
+    await expect(groupCount(page, "Needs your decision")).toHaveText(
+      "Needs your decision4",
+    );
+    await expect(page.getByRole("button", { name: /^Add / })).toHaveCount(0);
+    await check(page);
+    await press(page, page.getByRole("link", { name: /^Will be filled in/ }));
+    await expect(heading(page, "Will be filled in")).toBeFocused();
+    await expect(page.getByText("result@asym.example.org")).toBeVisible();
+    await checkEachWidth(page, width);
+
+    await press(page, page.getByRole("link", { name: /^Held for review/ }));
+    await expect(heading(page, "Held for review")).toBeFocused();
+
+    const held = page
+      .getByRole("list", { name: "Held for review" })
+      .getByRole("listitem");
+
+    await expect(held).toHaveCount(1);
+    await expect(held).toContainText("held10x@file.example.org");
+    await expect(
+      held.getByText(
+        "Held for review: someone who can see the matching records will review these rows. Nothing has changed for them.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(held).not.toContainText("In Asym");
+    await expect(held.getByRole("button")).toHaveCount(0);
+    await checkEachWidth(page, width);
+
+    await press(
+      page,
+      page.getByRole("link", { name: "4 rows need your decision" }),
+    );
+    await expect(heading(page, "Needs your decision")).toBeFocused();
+    await expect(page.getByText("4 rows shown.").first()).toBeVisible();
+    await checkEachWidth(page, width);
+    await page.goBack();
+    await expect(heading(page, "Held for review")).toBeVisible();
+    await page.goForward();
+    await expect(heading(page, "Needs your decision")).toBeVisible();
+    expect(page.url()).toContain("group=needs_decision");
+    await page.reload();
+    await expect(heading(page, "Needs your decision")).toBeVisible();
+
+    await press(
+      page,
+      page.getByRole("button", { name: "Add as a new person: 2 rows" }),
+    );
+    const question = page.getByRole("alertdialog", { name: "Decide 2 rows?" });
+    await expect(question).toBeVisible();
+    await press(
+      page,
+      question.getByRole("button", { name: "Add as a new person" }),
+    );
+    await expect(page.getByText("2 rows decided.").first()).toBeVisible();
+    await expect(heading(page, "Row 6")).toBeFocused();
+
+    const choice = (row: number, name: string) =>
+      page
+        .getByRole("group", { name: `Your decision: Row ${row}` })
+        .getByRole("button", { name });
+
+    await press(page, choice(6, "Use the person in Asym"));
+    await expect(heading(page, "Row 9")).toBeFocused();
+    await press(page, choice(9, "Leave out"));
+    await expect(heading(page, "Needs your decision")).toBeFocused();
+    await expect(groupCount(page, "New")).toHaveText("New3");
+    await expect(button(page, "Add 3 people")).toBeVisible();
+
+    await tabTo(page, page.getByRole("link", { name: /^New/ }));
+    await page.keyboard.press("Enter");
+    await expect(heading(page, "New")).toBeFocused();
+    await tabTo(page, page.getByRole("textbox", { name: "Search these rows" }));
+    await page.keyboard.type("Taken7");
+    await expect(page.getByText("1 row shown.").first()).toBeVisible();
+    expect([page.url(), ...addresses].join("\n")).not.toMatch(/taken7/iu);
+    expect(addresses.some((address) => address.includes("/rows?"))).toBe(true);
+    await expect(heading(page, "Row 7")).toBeVisible();
+    await check(page);
+    await tabTo(page, button(page, "Add 3 people"));
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finish();
+    await expect(counted(page, "Added")).toHaveText("3");
+    await expect(
+      page.getByText("3 of 3 rows finished", { exact: true }),
+    ).toBeVisible();
+    await expect(counted(page, "Still to do")).toHaveText("0");
+
+    const others = page.getByRole("region", {
+      name: "Rows this import didn't add",
+    });
+
+    await expect(others.getByRole("listitem")).toHaveText([
+      "Will be filled in2",
+      "No change1",
+      "Changed in Asym since: kept1",
+      "Left out2",
+      "Held for review1",
+    ]);
+    await others.scrollIntoViewIfNeeded();
+    await check(page);
+    expect(imports().failures).toEqual([]);
+  });
+}
+
+test("reviews with values hidden, beside a person nobody may open, and after a colleague's new check", async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  const people = knownPeople(imports());
+  await startImport(page);
+  await giveFile(page, "people.csv", fileOf(REVIEWED));
+  await confirmEach(page);
+  await page.getByRole("switch", { name: "Hide values" }).click();
+  await expect(heading(page, "Import name hidden")).toBeVisible();
+  await expect(groupCount(page, "Held for review")).toHaveText(
+    "Held for review1",
+  );
+  people.hide("Taken8x");
+  await page.getByRole("link", { name: "4 rows need your decision" }).click();
+  await expect(heading(page, "Needs your decision")).toBeFocused();
+  await expect(heading(page, "Row 7")).toBeVisible();
+  await expect(heading(page, "Row 8")).toHaveCount(0);
+  await expect(
+    page.getByText("1 more row needs somebody who can open this person."),
+  ).toBeVisible();
+  await expect(page.getByText(/^You can't search while/)).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+
+  const shown = await page.content();
+
+  for (const value of [
+    "file.example.org",
+    "asym.example.org",
+    "Taken",
+    "Reyes",
+  ]) {
+    expect(shown).not.toContain(value);
+  }
+
+  await check(page);
+  await press(
+    page,
+    page
+      .getByRole("group", { name: "Your decision: Row 6" })
+      .getByRole("button", { name: "Leave out" }),
+  );
+  await expect(heading(page, "Row 7")).toBeFocused();
+  await expect(groupCount(page, "Left out")).toHaveText("Left out2");
+
+  const importId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+  await imports().checkAgain(importId);
+  await press(
+    page,
+    page
+      .getByRole("group", { name: "Your decision: Row 7" })
+      .getByRole("button", { name: "Leave out" }),
+  );
+  await expect(heading(page, "Review and import")).toBeFocused();
+  await expect(
+    page
+      .getByText("Your file was checked again. Look at the new numbers first.")
+      .first(),
+  ).toBeVisible();
+  await expect(heading(page, "Needs your decision")).toHaveCount(0);
+  await expect(groupCount(page, "Held for review")).toHaveText(
+    "Held for review2",
+  );
+  expect(new URL(page.url()).search).toBe("");
+  await check(page);
+  expect(imports().failures).toEqual([]);
+});
+
 test("repeats a Confirm whose answer was lost, and shows each finished part", async ({
   page,
 }) => {
@@ -279,9 +527,10 @@ test("offers no Confirm while a row needs fixing, and takes another file", async
     "First name,Last name,Email\nAna,,ana@example.org\nBen,Okoro,",
   );
   await confirmEach(page);
-  await expect(counted(page, "Rows to fix")).toHaveText(FLAGGED_ONE);
+  await page.getByRole("link", { name: "1 row needs fixing" }).click();
+  await expect(heading(page, "Needs fixing")).toBeFocused();
   await expect(
-    page.getByRole("list", { name: "Rows to fix" }).getByRole("listitem"),
+    page.getByRole("list", { name: "Needs fixing" }).getByRole("listitem"),
   ).toContainText("Last name: A required value is missing.");
   await expect(page.getByRole("button", { name: /^Add / })).toHaveCount(0);
   await check(page);

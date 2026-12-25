@@ -31,7 +31,13 @@ import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migr
 import { createPeopleImportJob } from "../../../packages/api/src/admin/imports-migration/people-import-job";
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
 import { answerRpc, REGISTRY } from "../../unit/acceptance/issue-2552/harness";
-import { stage, turnOn } from "../../unit/acceptance/issue-2557/harness";
+import {
+  checkRows as checkAgain,
+  readImport as stored,
+  stage,
+  target,
+  turnOn,
+} from "../../unit/acceptance/issue-2557/harness";
 import { memoryWorld } from "../../unit/acceptance/issue-2557/memory-world";
 import { setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
@@ -307,6 +313,9 @@ export async function serveImports(
       holding.checks = true;
     },
     finishChecks,
+    checkAgain: async (importId: string) => {
+      await checkAgain(s, target(await stored(s, importId)));
+    },
     askedWithin: async (milliseconds: number) => {
       const before = asked.length;
 
