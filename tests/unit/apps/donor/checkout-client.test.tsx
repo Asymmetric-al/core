@@ -1196,6 +1196,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         });
         const card = screen.getByTestId("payment-element");
         const loads = stripe.loads.length;
+        const challengeArrives = nextChallenge();
         await giveNow(monthly);
         const notice = await alerted();
         expect(notice.textContent).toContain(CHECKOUT_WORDS.termsChanged);
@@ -1223,6 +1224,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         );
         expect(screen.getByTestId("payment-element")).toBe(card);
         expect(stripe.loads).toHaveLength(loads);
+        await challengeArrives();
         await giveNow(monthly);
         await screen.findByText("Your gift was received.");
         const [first, second] = sent();
@@ -7814,12 +7816,11 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     expect(
       hrefOf(screen.getByRole("link", { name: "See your monthly gifts" })),
     ).toBe("/donor-dashboard/pledges");
-    await waitFor(() =>
-      expect(
-        getQueryClient().getQueryState(["donor", "recurring", "d-1"])
-          ?.isInvalidated,
-      ).toBe(true),
-    );
+    render(<p>the next screen</p>);
+    expect(
+      getQueryClient().getQueryState(["donor", "recurring", "d-1"])
+        ?.isInvalidated,
+    ).toBe(true);
   });
 
   it("lets the donor change the amount and the fee, and says what was not carried over", async () => {

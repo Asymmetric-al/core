@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import {
-  act,
   cleanup,
   fireEvent,
   render,
@@ -130,14 +129,9 @@ async function renderRoster() {
   );
   const list = client.getQueryCache().find({ queryKey: PARTNERS });
 
-  while (!list?.isActive()) {
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-  }
-
+  await waitFor(() => expect(list?.isActive()).toBe(true), {
+    timeout: 30_000,
+  });
   await screen.findByText("Avery Stone");
 }
 
