@@ -114,7 +114,7 @@ const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
 
 type Ended = "authority_lost" | "replaced";
 
-const hasEnded = <Answer>(answer: Answer | Ended): answer is Ended =>
+const isOver = <Answer>(answer: Answer | Ended): answer is Ended =>
   answer === "authority_lost" || answer === "replaced";
 
 async function usable<Answer>(
@@ -294,7 +294,7 @@ async function stageFile(
 > {
   const source = await usable(work, await records.readSource());
 
-  if (hasEnded(source)) {
+  if (isOver(source)) {
     return source;
   }
 
@@ -336,7 +336,7 @@ async function stageFile(
     await records.open(storedPlan(plan, source.decisions_from)),
   );
 
-  if (hasEnded(opened)) {
+  if (isOver(opened)) {
     return opened;
   }
 
@@ -374,7 +374,7 @@ async function stageFile(
         await records.stage(position, part.map(fileRow)),
       );
 
-      if (hasEnded(staged)) {
+      if (isOver(staged)) {
         return staged;
       }
 
@@ -496,7 +496,7 @@ export function createImportPlanJob({
           const finish = async (rows: number) => {
             const finished = await usable(work, await records.finish());
 
-            if (hasEnded(finished)) {
+            if (isOver(finished)) {
               return endedPart(finished);
             }
 
@@ -519,7 +519,7 @@ export function createImportPlanJob({
               keep,
             );
 
-            if (hasEnded(staged)) {
+            if (isOver(staged)) {
               return endedPart(staged);
             }
 
@@ -529,7 +529,7 @@ export function createImportPlanJob({
                 await records.stop(staged.stopped),
               );
 
-              return hasEnded(recorded) ? endedPart(recorded) : NOTHING_LEFT;
+              return isOver(recorded) ? endedPart(recorded) : NOTHING_LEFT;
             }
 
             return staged.rows === 0
@@ -539,7 +539,7 @@ export function createImportPlanJob({
 
           const chunk = await usable(work, await records.readRows());
 
-          if (hasEnded(chunk)) {
+          if (isOver(chunk)) {
             return endedPart(chunk);
           }
 
@@ -553,7 +553,7 @@ export function createImportPlanJob({
           if (grouped.length > 0) {
             const recorded = await usable(work, await records.record(grouped));
 
-            if (hasEnded(recorded)) {
+            if (isOver(recorded)) {
               return endedPart(recorded);
             }
           }
