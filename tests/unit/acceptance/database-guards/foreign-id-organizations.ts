@@ -1945,6 +1945,18 @@ async function seedOrganization(
     "UPDATE public.parties SET security_level = 'restricted', security_level_source = 'manual', public_alias = display_name WHERE id = $1",
     [guarded.party],
   );
+  await db.query(
+    `INSERT INTO private.party_restricted (tenant_id, party_id, legal_name)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (party_id) DO UPDATE SET legal_name = EXCLUDED.legal_name`,
+    [side.tenant, guarded.party, `${marker} Withheld`],
+  );
+  await db.query(
+    `INSERT INTO public.funds
+       (tenant_id, legal_entity_id, name, fund_kind, public_visibility)
+     VALUES ($1, $2, $3, 'organization', 'hidden')`,
+    [side.tenant, side.entity, `${marker} Withheld wells`],
+  );
 
   const refusedRows = new Map<string, string>();
 
