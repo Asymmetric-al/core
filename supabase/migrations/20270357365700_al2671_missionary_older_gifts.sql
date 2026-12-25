@@ -13,10 +13,11 @@
 --     rule in PL/pgSQL, which keeps the plan of the rule it calls. All its
 --     readers gain.
 --
--- A moved gift and a partner are looked up by their key alone, and the
--- organization is checked on the row found. OFFSET 0 keeps the two steps apart.
--- With the organization in the lookup, statistics from before the gifts led to a
--- plan that read every gift of the organization again for each moved gift.
+-- The moved gifts and the partners are looked up by their keys alone, all keys
+-- in one array, and the organization is checked on each row found. OFFSET 0
+-- keeps the two steps apart. The table is so read once, whatever its statistics
+-- say. Looked up one by one, statistics from before the gifts, or that counted
+-- no live gift, led to plans that read a whole index again for each moved gift.
 --
 -- private.legacy_gift_worker_view stays: public.missionary_own_legacy_gifts was
 -- one of its callers, and the tests hold the two answers against each other.
@@ -134,21 +135,20 @@ BEGIN
            moved.missionary_id, moved.status, moved.currency, moved.is_anonymous,
            moved.donation_type, moved.is_recurring, moved.gift_date, moved.created_at
       FROM (
-        SELECT DISTINCT adj.donation_id
-          FROM public.contribution_adjustments AS adj
-         WHERE adj.tenant_id = v_scope.tenant_id
-           AND adj.status = 'applied'
-           AND (
-             adj.effective_values -> 'missionaryId' = pg_catalog.to_jsonb(v_scope.worker_id::TEXT)
-             OR adj.effective_values -> 'designationLines' @> pg_catalog.jsonb_build_array(
-               pg_catalog.jsonb_build_object('missionaryId', v_scope.worker_id::TEXT)
-             )
-           )
-      ) AS asked
-      CROSS JOIN LATERAL (
         SELECT g.*
           FROM public.donations AS g
-         WHERE g.id = asked.donation_id
+         WHERE g.id = ANY (ARRAY(
+           SELECT DISTINCT adj.donation_id
+             FROM public.contribution_adjustments AS adj
+            WHERE adj.tenant_id = v_scope.tenant_id
+              AND adj.status = 'applied'
+              AND (
+                adj.effective_values -> 'missionaryId' = pg_catalog.to_jsonb(v_scope.worker_id::TEXT)
+                OR adj.effective_values -> 'designationLines' @> pg_catalog.jsonb_build_array(
+                  pg_catalog.jsonb_build_object('missionaryId', v_scope.worker_id::TEXT)
+                )
+              )
+         ))
         OFFSET 0
       ) AS moved
      WHERE moved.tenant_id = v_scope.tenant_id
@@ -300,15 +300,14 @@ BEGIN
   partner AS MATERIALIZED (
     SELECT giver.record
       FROM (
-        SELECT DISTINCT o.donor_id
-          FROM own AS o
-         WHERE o.missionary_id = v_scope.worker_id
-           AND o.is_anonymous IS NOT TRUE
-      ) AS asked
-      CROSS JOIN LATERAL (
         SELECT donor AS record
           FROM public.donors AS donor
-         WHERE donor.id = asked.donor_id
+         WHERE donor.id = ANY (ARRAY(
+           SELECT DISTINCT o.donor_id
+             FROM own AS o
+            WHERE o.missionary_id = v_scope.worker_id
+              AND o.is_anonymous IS NOT TRUE
+         ))
         OFFSET 0
       ) AS giver
      WHERE (giver.record).tenant_id = v_scope.tenant_id

@@ -2,13 +2,22 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 import { z } from "zod";
 
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
+  giftIntake,
   inTx,
   person,
   role,
@@ -29,16 +38,16 @@ const NAMING = "private.donor_named_to_worker(public.donors,uuid)";
 const ASK = `SELECT * FROM ${READER} ORDER BY id`;
 
 const ONE_BY_ONE = `
-  SELECT g.id, g.tenant_id,
+  SELECT g.id, $1::uuid AS tenant_id,
          CASE WHEN g.missionary_id = $2 AND g.is_anonymous IS NOT TRUE
                    AND private.donor_named_to_worker(d, $2) THEN g.donor_id END AS donor_id,
          own.amount, own.refund_amount, own.fund_id,
          CASE WHEN g.missionary_id = $2 THEN g.missionary_id END AS missionary_id,
          own.currency, own.status, g.donation_type, g.is_recurring, g.gift_date, g.created_at
     FROM public.donations AS g
-    CROSS JOIN LATERAL private.legacy_gift_worker_view(g.tenant_id, g.id, $2) AS own
+    CROSS JOIN LATERAL private.legacy_gift_worker_view($1, g.id, $2) AS own
     LEFT JOIN public.donors AS d ON d.tenant_id = g.tenant_id AND d.id = g.donor_id
-   WHERE g.tenant_id = $1 AND g.intake_format = 'legacy_header' AND own.holds
+   WHERE g.tenant_id = ANY ($3) AND own.holds
    ORDER BY g.id`;
 
 type Worker = {
@@ -50,7 +59,13 @@ type Worker = {
 
 type Columns = Record<string, string | number | boolean | null | undefined>;
 
-type Change = { values: unknown; status?: string; day?: number };
+type Change = {
+  values: unknown;
+  status?: string;
+  day?: number;
+  place?: number;
+  tenant?: string;
+};
 
 const buffers = z.object({
   "Shared Hit Blocks": z.number(),
@@ -68,6 +83,10 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       await db.connect();
+    });
+
+    beforeEach(async () => {
+      await db.query("SELECT pg_stat_force_next_flush()");
     });
 
     afterAll(async () => {
@@ -150,6 +169,25 @@ describe.skipIf(!ADMIN_URL)(
         public_visibility: "direct_link_only",
       });
 
+    async function correct(tenant: string, gift: string, changes: Change[]) {
+      const ids = changes.map(() => randomUUID()).toSorted();
+
+      for (const [turn, change] of changes.entries()) {
+        const { values, status = "applied", day = 1, place = turn } = change;
+        await insert("contribution_adjustments", {
+          id: ids[place],
+          tenant_id: change.tenant ?? tenant,
+          donation_id: gift,
+          adjustment_type: "correction",
+          effective_values: JSON.stringify(values),
+          reason: "Older gifts test fixture",
+          source_surface: "api",
+          status,
+          created_at: `2026-02-${String(day).padStart(2, "0")}T00:00:00Z`,
+        });
+      }
+    }
+
     async function give(
       gift: Columns & { tenant_id: string },
       changes: Change[] = [],
@@ -161,20 +199,24 @@ describe.skipIf(!ADMIN_URL)(
         ...gift,
       });
 
-      for (const { values, status = "applied", day = 1 } of changes) {
-        await insert("contribution_adjustments", {
-          tenant_id: gift.tenant_id,
-          donation_id: id,
-          adjustment_type: "correction",
-          effective_values: JSON.stringify(values),
-          reason: "Older gifts test fixture",
-          source_surface: "api",
-          status,
-          created_at: `2026-02-${String(day).padStart(2, "0")}T00:00:00Z`,
-        });
-      }
+      await correct(gift.tenant_id, id, changes);
 
       return id;
+    }
+
+    async function takeInNewer(
+      side: Side,
+      worker: string | null,
+      changes: Change[],
+    ) {
+      const { donationId } = await giftIntake(db, side, { contact: null });
+      await db.query("SET LOCAL session_replication_role = replica");
+      await db.query(
+        "UPDATE public.donations SET missionary_id = $2 WHERE id = $1",
+        [donationId, worker],
+      );
+      await db.query("SET LOCAL session_replication_role = origin");
+      await correct(side.tenant, donationId, changes);
     }
 
     async function answers(who: Worker, sql: string) {
@@ -184,15 +226,15 @@ describe.skipIf(!ADMIN_URL)(
       return answer.rows;
     }
 
-    async function rulesOneByOne(who: Worker) {
+    async function rulesOneByOne(who: Worker, tenants: string[]) {
       await role(db, null);
 
       return readRows(
-        (await db.query(ONE_BY_ONE, [who.tenant, who.worker])).rows,
+        (await db.query(ONE_BY_ONE, [who.tenant, who.worker, tenants])).rows,
       );
     }
 
-    async function history(side: Side, foreign: { worker: string }) {
+    async function history(side: Side, foreign: Worker) {
       const owner = await missionaryIn(side);
       const other = await missionaryIn(side);
       const named = { defaultAnonymousToRecipient: false };
@@ -205,6 +247,9 @@ describe.skipIf(!ADMIN_URL)(
         await partnerOf(side.tenant, other.worker, named),
         await partnerOf(side.tenant, owner.worker, named, true),
         await partnerOf(side.tenant, owner.worker, []),
+        await partnerOf(side.tenant, owner.worker, {
+          defaultAnonymousToRecipient: "false",
+        }),
         null,
       ];
 
@@ -224,8 +269,43 @@ describe.skipIf(!ADMIN_URL)(
         values: { designationLines },
       });
 
+      const last = {
+        amountCents: 71,
+        fundId: own,
+        missionaryId: owner.worker,
+        paymentStatus: "completed",
+        currency: "eur",
+      };
+
+      const first = {
+        amountCents: 72,
+        fundId: general,
+        missionaryId: other.worker,
+        paymentStatus: "pending",
+        currency: "usd",
+      };
+
+      const lastSplit = lines(line(owner.worker, 300), line(other.worker, 100));
+
+      const firstSplit = lines(
+        line(owner.worker, 100),
+        line(other.worker, 300),
+      );
+
       const recipes: Change[][] = [
         [],
+        [{ values: last, day: 2 }, { values: first }],
+        [
+          { values: last, place: 1 },
+          { values: first, place: 0 },
+        ],
+        [{ ...lastSplit, day: 2 }, firstSplit],
+        [
+          { ...lastSplit, place: 1 },
+          { ...firstSplit, place: 0 },
+        ],
+        [{ values: { amountCents: 73 }, tenant: foreign.tenant }],
+        [{ values: { missionaryId: foreign.worker }, tenant: foreign.tenant }],
         [{ values: { amountCents: 777 } }],
         [{ values: { amountCents: 99.5 } }],
         [{ values: { amountCents: "777" } }],
@@ -345,13 +425,20 @@ describe.skipIf(!ADMIN_URL)(
     it("answers every gift as the rules answer it one by one: states, refunds, splits, moves, unnamed partners, currencies, workers and organizations", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
+        await db.query(
+          "ALTER TABLE public.donations DROP CONSTRAINT donations_line_based_check",
+        );
         const abroad = await missionaryIn(B);
         const home = await history(A, abroad);
         const away = await history(B, home.owner);
+        await takeInNewer(A, null, [
+          { values: { missionaryId: home.owner.worker } },
+        ]);
+        await takeInNewer(A, home.owner.worker, []);
 
         for (const who of [home.owner, home.other, away.owner, away.other]) {
           const rows = await answers(who, ASK);
-          expect(rows).toEqual(await rulesOneByOne(who));
+          expect(rows).toEqual(await rulesOneByOne(who, [A.tenant, B.tenant]));
           expect(rows.length).toBeGreaterThan(40);
           expect(rows.every((row) => row.tenant_id === who.tenant)).toBe(true);
 
@@ -369,23 +456,28 @@ describe.skipIf(!ADMIN_URL)(
         await expect(answers(abroad, ASK)).resolves.toEqual([]);
       }));
 
-    it("reads a long history in one pass: the rules run once for each partner and fund, and a gift costs a few pages", () =>
-      inTx(db, async () => {
-        const { A } = await seedTwoTenants(db);
-        const owner = await missionaryIn(A);
-        const other = await missionaryIn(A);
-        const fund = await fundOf(A, owner.worker);
+    it.each([
+      ["as the last count left them", false],
+      ["that counted no live row", true],
+    ])(
+      "reads a long history in one pass, with statistics %s: the rules run once for each partner and fund, and a gift costs a few pages",
+      (_name, noLiveRow) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const owner = await missionaryIn(A);
+          const other = await missionaryIn(A);
+          const fund = await fundOf(A, owner.worker);
 
-        for (let n = 0; n < 5; n += 1) {
-          await partnerOf(A.tenant, owner.worker, {
-            defaultAnonymousToRecipient: false,
-          });
-        }
+          for (let n = 0; n < 5; n += 1) {
+            await partnerOf(A.tenant, owner.worker, {
+              defaultAnonymousToRecipient: false,
+            });
+          }
 
-        const grow = async (gifts: number) => {
-          await role(db, null);
-          await db.query(
-            `WITH partner AS (
+          const grow = async (gifts: number) => {
+            await role(db, null);
+            await db.query(
+              `WITH partner AS (
                SELECT id, row_number() OVER (ORDER BY id) - 1 AS k
                  FROM public.donors WHERE tenant_id = $1 AND ministry_assignment_id = $2
              ), gift AS (
@@ -403,66 +495,77 @@ describe.skipIf(!ADMIN_URL)(
                       jsonb_build_object('missionaryId', $4::text, 'amountCents', 500))),
                     'Older gifts test fixture', 'api', 'applied'
                FROM gift WHERE amount % 4 = 0`,
-            [A.tenant, owner.worker, fund, other.worker, gifts],
-          );
-        };
+              [A.tenant, owner.worker, fund, other.worker, gifts],
+            );
+          };
 
-        const calls = async () =>
-          Object.fromEntries(
-            readRows(
-              (
-                await db.query(
-                  `SELECT funcname, calls::int AS calls FROM pg_stat_xact_user_functions
+          const calls = async () =>
+            Object.fromEntries(
+              readRows(
+                (
+                  await db.query(
+                    `SELECT funcname, calls::int AS calls FROM pg_stat_xact_user_functions
                     WHERE funcname = ANY ($1)`,
-                  [
                     [
-                      "legacy_gift_worker_view",
-                      "donor_named_to_worker",
-                      "legacy_visible_fund_id",
-                      "legacy_split_share",
+                      [
+                        "legacy_gift_worker_view",
+                        "donor_named_to_worker",
+                        "legacy_visible_fund_id",
+                        "legacy_split_share",
+                      ],
                     ],
-                  ],
-                )
-              ).rows,
-            ).map((row) => [readText(row.funcname), Number(row.calls)]),
+                  )
+                ).rows,
+              ).map((row) => [readText(row.funcname), Number(row.calls)]),
+            );
+
+          const pages = async (who: Worker) => {
+            const explained = await answers(
+              who,
+              `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ${ASK}`,
+            );
+
+            const [plan] = z
+              .array(z.object({ Plan: buffers }))
+              .parse(readRow(explained[0])["QUERY PLAN"]);
+
+            return (
+              (plan?.Plan["Shared Hit Blocks"] ?? Number.NaN) +
+              (plan?.Plan["Shared Read Blocks"] ?? Number.NaN)
+            );
+          };
+
+          await role(db, null);
+          await db.query(
+            "ANALYZE public.donations, public.donors, public.contribution_adjustments",
           );
 
-        const pages = async (who: Worker) => {
-          const explained = await answers(
-            who,
-            `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ${ASK}`,
-          );
+          if (noLiveRow) {
+            await db.query(
+              `UPDATE pg_class SET reltuples = 0, relpages = GREATEST(relpages, 2)
+              WHERE oid IN (SELECT unnest(ARRAY[i.indrelid, i.indexrelid]) FROM pg_index AS i
+                             WHERE i.indrelid = ANY (ARRAY['public.donations', 'public.donors',
+                                                           'public.contribution_adjustments']::regclass[]))`,
+            );
+          }
 
-          const [plan] = z
-            .array(z.object({ Plan: buffers }))
-            .parse(readRow(explained[0])["QUERY PLAN"]);
+          await grow(100);
+          await pages(owner);
+          const few = { own: await pages(owner), moved: await pages(other) };
+          await grow(900);
+          const many = { own: await pages(owner), moved: await pages(other) };
+          expect((many.own - few.own) / 900).toBeLessThan(12);
+          expect((many.moved - few.moved) / 225).toBeLessThan(12);
 
-          return (
-            (plan?.Plan["Shared Hit Blocks"] ?? Number.NaN) +
-            (plan?.Plan["Shared Read Blocks"] ?? Number.NaN)
-          );
-        };
-
-        await role(db, null);
-        await db.query(
-          "ANALYZE public.donations, public.donors, public.contribution_adjustments",
-        );
-        await grow(100);
-        await pages(owner);
-        const few = { own: await pages(owner), moved: await pages(other) };
-        await grow(900);
-        const many = { own: await pages(owner), moved: await pages(other) };
-        expect((many.own - few.own) / 900).toBeLessThan(12);
-        expect((many.moved - few.moved) / 225).toBeLessThan(12);
-
-        await db.query("SET LOCAL track_functions = 'all'");
-        await expect(answers(owner, ASK)).resolves.toHaveLength(1000);
-        await expect(calls()).resolves.toEqual({
-          donor_named_to_worker: 5,
-          legacy_visible_fund_id: 1,
-          legacy_split_share: 250,
-        });
-      }));
+          await db.query("SET LOCAL track_functions = 'all'");
+          await expect(answers(owner, ASK)).resolves.toHaveLength(1000);
+          await expect(calls()).resolves.toEqual({
+            donor_named_to_worker: 5,
+            legacy_visible_fund_id: 1,
+            legacy_split_share: 250,
+          });
+        }),
+    );
 
     it("refuses anyone but a missionary", () =>
       inTx(db, async () => {
