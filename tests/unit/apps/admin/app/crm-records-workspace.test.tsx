@@ -2,6 +2,7 @@
 // @vitest-environment-options {"url": "http://localhost/crm"}
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { hasUnsavedWork } from "@asym/database/unsaved-work";
 import {
   act,
   cleanup,
@@ -24,7 +25,7 @@ import {
   vi,
 } from "vitest";
 
-import type { CrmGridRow } from "@asym/database/types";
+import type { CrmDonorDetailResponse, CrmGridRow } from "@asym/database/types";
 import type { ComponentType } from "react";
 
 /**
@@ -195,7 +196,13 @@ async function expectDonorReportDownload(control: HTMLElement) {
   }
 }
 
+const saveNote = vi.fn<() => Promise<Response>>();
+
 const transport = vi.fn(async (path: string, init: RequestInit) => {
+  if (path === "/api/admin/crm/notes" && init.method === "POST") {
+    return await saveNote();
+  }
+
   if ((init.method ?? "GET") !== "GET") {
     throw new Error("Unexpected CRM write");
   }
@@ -351,6 +358,52 @@ function makeRow(index: number, overrides: Partial<CrmGridRow> = {}) {
     updatedAt: "2026-10-02T12:00:00.000Z",
     ...overrides,
   } satisfies CrmGridRow;
+}
+
+function recordDetail(id: string): CrmDonorDetailResponse {
+  return {
+    donor: {
+      id,
+      name: "Record person 01",
+      title: null,
+      email: null,
+      phone: null,
+      organization: null,
+      location: null,
+      status: "active",
+      type: "individual",
+      profileId: null,
+      ownerAssignmentId: null,
+      notesPreview: null,
+      tags: [],
+      avatarUrl: null,
+      createdAt: null,
+      updatedAt: null,
+    },
+    giftHistory: [],
+    giftHistoryTruncated: false,
+    timelineActivityTruncated: false,
+    timeline: [],
+    duplicateWarnings: [],
+    support: {
+      lifetimeGivingCents: 0,
+      lastGiftAt: null,
+      activeRecurringCommitments: 0,
+      lapsedCommitments: 0,
+      atRiskCommitments: 0,
+      byFund: [],
+      byMissionary: [],
+    },
+    privacy: {
+      roleGate: "staff",
+      restrictedNotesVisible: false,
+      missionaryContactDataExposed: false,
+    },
+    reconciliation: {
+      crmWriteMode: "disabled",
+      platformPaymentTruth: true,
+    },
+  };
 }
 
 const SIXTY_ROWS = Array.from({ length: 60 }, (_, index) => makeRow(index));
@@ -1046,6 +1099,157 @@ describe("CRM records workspace", () => {
       expect(screen.getByText("Couldn't open that record")).toBeTruthy();
     },
   );
+
+  describe("a note being typed when the record is refused (AL-2671, FR-197)", () => {
+    const NOTE = "Rang her on Tuesday; she asked for";
+    const KEPT = "Your unsaved text";
+    const detailKey = ["admin", "crm", "records", "detail", "record-01"];
+
+    async function openAndType(note = NOTE) {
+      route.search = "donor=record-01";
+      seed(gridState({ rows: [makeRow(0)] }));
+      renderWorkspace();
+
+      const drawer = await screen.findByRole("dialog", {
+        name: /^Record person/,
+      });
+
+      fireEvent.change(within(drawer).getByLabelText("Add a note"), {
+        target: { value: note },
+      });
+
+      return drawer;
+    }
+
+    async function refuseTheRecord(drawer: HTMLElement, status = 403) {
+      await act(async () => {
+        pending.resolve(
+          Response.json({ error: "Cannot read record" }, { status }),
+        );
+      });
+      await waitFor(() => expect(drawer.isConnected).toBe(false));
+    }
+
+    const press = (name: string) =>
+      fireEvent.click(screen.getByRole("button", { name }));
+
+    it.each([401, 403, 404, 410])(
+      "keeps the note, and nothing of the record, when the detail read returns %i",
+      async (status) => {
+        await refuseTheRecord(await openAndType(), status);
+
+        const kept = screen.getByLabelText<HTMLTextAreaElement>(KEPT);
+        expect(kept.value).toBe(NOTE);
+        expect(kept.readOnly).toBe(true);
+        expect(kept.closest('[role="alert"]')?.textContent).not.toContain(
+          "Record person",
+        );
+        expect(hasUnsavedWork()).toBe(true);
+
+        press("Dismiss");
+        await waitFor(() =>
+          expect(screen.queryByText("Couldn't open that record")).toBeNull(),
+        );
+        expect(screen.getByLabelText<HTMLTextAreaElement>(KEPT).value).toBe(
+          NOTE,
+        );
+
+        press("Dismiss my text");
+        expect(screen.queryByLabelText(KEPT)).toBeNull();
+        expect(hasUnsavedWork()).toBe(false);
+      },
+    );
+
+    it("keeps the note when the whole list is refused", async () => {
+      const drawer = await openAndType();
+
+      act(() =>
+        seed(
+          gridState({
+            rows: [],
+            tableError: Object.assign(new Error("Forbidden"), { status: 403 }),
+          }),
+        ),
+      );
+      await screen.findByText("Access required");
+
+      expect(drawer.isConnected).toBe(false);
+      expect(screen.queryByText(/Record person/)).toBeNull();
+      expect(screen.getByLabelText<HTMLTextAreaElement>(KEPT).value).toBe(NOTE);
+    });
+
+    it("puts the note back in the drawer when the record can be read again", async () => {
+      await refuseTheRecord(await openAndType());
+
+      act(() => {
+        client.setQueryData(detailKey, recordDetail("record-01"));
+      });
+
+      const drawer = await screen.findByRole("dialog", {
+        name: /^Record person/,
+      });
+
+      const field =
+        within(drawer).getByLabelText<HTMLTextAreaElement>("Add a note");
+
+      expect(field.value).toBe(NOTE);
+      expect(screen.queryByLabelText(KEPT)).toBeNull();
+
+      fireEvent.change(field, { target: { value: "" } });
+      fireEvent.click(
+        within(drawer).getByRole("button", {
+          name: "Close CRM record details",
+        }),
+      );
+      await act(async () => {
+        fireEvent.transitionEnd(drawer);
+      });
+      await waitFor(() => expect(drawer.isConnected).toBe(false));
+      expect(screen.queryByLabelText(KEPT)).toBeNull();
+    });
+
+    it("drops the kept note once a save that was still running succeeds", async () => {
+      const saved = Promise.withResolvers<Response>();
+      const drawer = await openAndType();
+      saveNote.mockReturnValueOnce(saved.promise);
+      fireEvent.click(
+        within(drawer).getByRole("button", { name: "Save note" }),
+      );
+      await waitFor(() => expect(saveNote).toHaveBeenCalledOnce());
+      await refuseTheRecord(drawer);
+      expect(screen.getByLabelText<HTMLTextAreaElement>(KEPT).value).toBe(NOTE);
+
+      await act(async () => {
+        saved.resolve(
+          Response.json({ note: { id: "note-1" } }, { status: 201 }),
+        );
+      });
+
+      await waitFor(() => expect(screen.queryByLabelText(KEPT)).toBeNull());
+    });
+
+    it("shows no note when only spaces were typed", async () => {
+      await refuseTheRecord(await openAndType("   "));
+
+      expect(screen.getByText("Couldn't open that record")).toBeTruthy();
+      expect(screen.queryByLabelText(KEPT)).toBeNull();
+    });
+
+    it("drops the note, as before, when the person closes the record", async () => {
+      const drawer = await openAndType();
+
+      fireEvent.click(
+        within(drawer).getByRole("button", {
+          name: "Close CRM record details",
+        }),
+      );
+      await act(async () => {
+        fireEvent.transitionEnd(drawer);
+      });
+      await waitFor(() => expect(drawer.isConnected).toBe(false));
+      expect(screen.queryByLabelText(KEPT)).toBeNull();
+    });
+  });
 
   it("keeps the donor report when only a search or filter is empty", async () => {
     // The report ignores search and filters, so it still has rows to export.
