@@ -1,12 +1,15 @@
 # Tells a person when a run on develop fails. GitHub emails only whoever
 # started a run, and the merge queue's bot starts these (AL-3537, docs/ci.md).
 #
-# One issue holds every failure. Each start adds one comment with the failed runs
-# that the issue does not list yet, so a late or missed start loses none of the
-# last three days. GitHub starts timers here hours late or not at all, so each
+# One issue holds every failure. Each start looks at the last three days and
+# reports the failed runs that the issue does not list yet, so a late or missed
+# start loses none. GitHub starts timers here hours late or not at all, so each
 # landing starts it too. It cannot start when a run ends: the runner guard (rule
-# R3) lets no workflow_run workflow write. It checks out nothing and runs no
-# repository code.
+# R3) lets no workflow_run workflow write.
+#
+# scripts/ci/develop-alert.mjs decides what is new (AL-3618). A new failed job
+# or step gets a comment that notifies; a repeat is only counted in the comment
+# that reported it. Whatever the script cannot read or tell, it reports as new.
 name: Develop alert
 
 on:
@@ -17,6 +20,9 @@ on:
   workflow_dispatch:
 
 permissions: {}
+
+env:
+  NODE_VERSION: "24.22.3"
 
 # Two at once could both open the issue.
 concurrency:
@@ -30,47 +36,24 @@ jobs:
     permissions:
       actions: read
       checks: read
+      contents: read
       issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
+      # The workflows tell the script which steps only judge other jobs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows
+            scripts/ci
+      # The script also runs on the Node.js of the runner image, so a failed
+      # download does not stop the alert.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        continue-on-error: true
+        with:
+          node-version: ${{ env.NODE_VERSION }}
       - name: Report new failures in the one issue
-        run: |
-          # GitHub lists 1,000 runs at most and does not say that it left some out,
-          # so this asks for each bad outcome instead of for every run. It counts
-          # only what this repository runs on develop itself. A pull request whose
-          # branch is named develop, a fork's too, is also listed there.
-          since=$(date -u -d '3 days ago' +%F)
-          ours='.workflow_runs[]
-            | select(.event | IN("push", "schedule", "workflow_dispatch"))
-            | select(.head_repository.full_name == .repository.full_name)'
-          line='"- \(.name) at \(.head_sha): \(.html_url)" + if .run_attempt > 1 then "/attempts/\(.run_attempt)" else "" end'
-          runs() {
-            gh api --paginate "repos/$GH_REPO/actions/runs?branch=develop&created=%3E%3D$since&status=$1&per_page=100" --jq "$ours | $2"
-          }
-          failed=''
-          for status in failure startup_failure timed_out; do
-            failed+=$(runs "$status" "$line")$'\n'
-          done
-          # GitHub also says "cancelled" when a job reached its time limit, and
-          # when a newer run replaced one that waited. Only the first had a job.
-          cancelled=$(runs cancelled "\"\(.check_suite_node_id) \" + $line")
-          while read -ra suites; do
-            [ "${#suites[@]}" -gt 0 ] || continue
-            started=$(gh api graphql -f query='query($suites: [ID!]!) { nodes(ids: $suites) { ... on CheckSuite { id checkRuns { totalCount } } } }' "${suites[@]/#/-fsuites[]=}" --jq '.data.nodes[] | select(.checkRuns.totalCount > 0) | "^\(.id) "')
-            [ -z "$started" ] || failed+=$(grep -f <(echo "$started") <<< "$cancelled" | cut -d ' ' -f 2-)$'\n'
-          done <<< "$(cut -d ' ' -f 1 <<< "$cancelled" | xargs -n 100)"
-          failed=$(grep . <<< "$failed") || exit 0
-          marker='<!-- develop-alert -->'
-          issues=$(gh api --paginate "repos/$GH_REPO/issues?creator=github-actions%5Bbot%5D&state=all&per_page=100" --jq ".[] | select(.body // \"\" | contains(\"$marker\")) | .number")
-          issue=${issues%%$'\n'*}
-          if [ -z "$issue" ]; then
-            body=$(printf '%s\nEach comment lists runs that failed on develop. Close this issue when develop is green. The next failure reopens it.' "$marker")
-            issue=$(gh api "repos/$GH_REPO/issues" -f title='Checks failing on develop' -f body="$body" -f 'labels[]=type:bug' -f 'labels[]=complexity:medium' --jq .number)
-          fi
-          # Anyone may comment on the issue, so only the bot's own comments count.
-          known=$(gh api --paginate "repos/$GH_REPO/issues/$issue/comments?per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]") | .body | scan("/runs/[0-9]+(?:/attempts/[0-9]+)?") + "$"')
-          new=$(grep -vf <(printf '%s' "$known") <<< "$failed") || exit 0
-          gh api -X PATCH "repos/$GH_REPO/issues/$issue" -f state=open -f title="AL-$issue: Checks failing on develop" --silent
-          gh api "repos/$GH_REPO/issues/$issue/comments" -f body="@cobmojo these runs failed on develop:"$'\n\n'"$new" --silent
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/ci/develop-alert.mjs

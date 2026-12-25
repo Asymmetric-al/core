@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -9,13 +11,14 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { assert, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { workflowTriggers } from "../helpers/local-supabase-trigger";
 import {
   REPOSITORY,
   allSteps,
+  checkoutSteps,
   loadWorkflowDocument,
   loadWorkflowJobs,
   runStepShellArgv,
@@ -49,7 +52,8 @@ while [ $# -gt 0 ]; do
 done
 route=${"$"}{url#repos/${REPOSITORY}/}
 query=$(jq -n --arg url "$url" '$url | split("?")[1] // "" | split("&") | map(split("=") | { (.[0]): .[1] }) | add // {}')
-number=$(grep -oE '[0-9]+' <<< "${"$"}{route%%\?*}" || true)
+read -ra numbers <<< "$(tr -c '0-9\n' ' ' <<< "${"$"}{route%%\?*}")"
+number=${"$"}{numbers[0]}
 down=$(jq -r .down "$STATE")
 case "$down" in
   "${"$"}{route%%\?*}" | "${"$"}{route%%\?*} $(jq -r .status <<< "$query")") echo 'HTTP 502' >&2; exit 1 ;;
@@ -59,25 +63,29 @@ change() {
   mv "$STATE.new" "$STATE"
 }
 case "$method $route" in
-  "GET actions/runs?"*) answer=$(jq --argjson q "$query" --argjson page "$page" '{ workflow_runs: [.runs[]
+  "GET actions/runs/"*"/jobs?"*) answer=$(jq --argjson id "$number" --argjson attempt "${"$"}{numbers[1]}" --argjson page "$page" '{ jobs: [.runs[]
+    | select(.id == $id and .run_attempt == $attempt) | .jobs[]][:$page] }' "$STATE") ;;
+  "GET actions/runs?"* | "GET actions/workflows/"*"/runs?"*) answer=$(jq --argjson q "$query" --argjson page "$page" --argjson workflow "${"$"}{number:-null}" '{ workflow_runs: [.runs[]
+    | select($workflow == null or .workflow_id == $workflow)
     | select(.head_branch == $q.branch and ($q.status == null or .conclusion == $q.status))
     | select(.created_at >= ($q.created | ltrimstr("%3E%3D")))][:$page // 1000] }' "$STATE") ;;
   "POST graphql")
     [ "$(jq '.suites | length' <<< "$fields")" -le 100 ] || { echo 'too many nodes' >&2; exit 1; }
     answer=$(jq --argjson fields "$fields" '.runs as $runs | { data: { nodes: [$fields.suites[] as $id | $runs[]
-      | select(.check_suite_node_id == $id) | { id: $id, checkRuns: { totalCount: .jobs } }] } }' "$STATE") ;;
+      | select(.check_suite_node_id == $id) | { id: $id, checkRuns: { totalCount: (.jobs | length) } }] } }' "$STATE") ;;
   "GET issues?"*) answer=$(jq --argjson q "$query" --argjson page "$page" '[.issues[]
     | select(($q.state == "all" or .state == "open") and ($q.creator == null or .creator == ($q.creator | sub("%5B"; "[") | sub("%5D"; "]"))))][:$page]' "$STATE") ;;
   "GET issues/"*"/comments?"*) answer=$(jq --argjson number "$number" --argjson page "$page" '[.issues[]
-    | select(.number == $number) | .comments[] | { user: { login: .author }, body }][:$page]' "$STATE") ;;
+    | select(.number == $number) | .comments | to_entries[] | { id: ($number * 1000 + .key), user: { login: .value.author }, body: .value.body }][:$page]' "$STATE") ;;
   "POST issues")
     change '.issues = [{ number: ${NEW_ISSUE}, state: "open", creator: "github-actions[bot]", comments: [] } + $fields] + .issues'
     answer='{"number":${NEW_ISSUE}}' ;;
   "POST issues/"*"/comments") change '(.issues[] | select(.number == $number) | .comments) += [{ author: "github-actions[bot]", body: $fields.body }]' ;;
+  "PATCH issues/comments/"*) change '(.issues[] | select(.number == ($number / 1000 | floor)) | .comments[$number % 1000]) += $fields' ;;
   "PATCH issues/"*) change '(.issues[] | select(.number == $number)) += $fields' ;;
   *) echo "not modelled: $method $url" >&2; exit 1 ;;
 esac
-[ -z "$filter" ] || jq -r "$filter" <<< "$answer"
+[ -z "$filter" ] || jq -rc "$filter" <<< "$answer"
 `;
 
 const issueSchema = z.object({
@@ -97,21 +105,47 @@ const stateSchema = z.object({
 
 type Issue = z.infer<typeof issueSchema>;
 
+type Step = { name: string; conclusion: string | null };
+
+type Job = { name: string; conclusion: string; steps: Step[] };
+
 type WorkflowRun = {
   id: number;
   run_attempt: number;
   check_suite_node_id: string;
-  jobs: number;
+  jobs: Job[];
+  workflow_id: number;
+  path: string;
   name: string;
   event: string;
   head_branch: string;
   head_sha: string;
   conclusion: string;
   created_at: string;
+  run_started_at: string;
   html_url: string;
   repository: { full_name: string };
   head_repository: { full_name: string } | null;
 };
+
+const failedJob = (name: string, ...steps: string[]): Job => ({
+  name,
+  conclusion: "failure",
+  steps: [
+    { name: "Set up job", conclusion: "success" },
+    ...steps.map((step) => ({ name: step, conclusion: "failure" })),
+    { name: "Upload artifact", conclusion: "skipped" },
+  ],
+});
+
+const passedJob = (name: string, ...steps: string[]): Job => ({
+  name,
+  conclusion: "success",
+  steps: steps.map((step) => ({ name: step, conclusion: "success" })),
+});
+
+const minutesAgo = (minutes: number) =>
+  new Date(Date.now() - minutes * 60_000).toISOString();
 
 const failedRun = (
   id: number,
@@ -120,13 +154,16 @@ const failedRun = (
   id,
   run_attempt: 1,
   check_suite_node_id: `CS_${id}`,
-  jobs: 1,
+  jobs: [failedJob(`job-${id}`, "Run tests")],
+  workflow_id: 7,
+  path: ".github/workflows/ci-integration.yml",
   name: "CI Integration",
   event: "push",
   head_branch: "develop",
   head_sha: `sha${id}`,
   conclusion: "failure",
-  created_at: new Date().toISOString(),
+  created_at: minutesAgo(0),
+  run_started_at: minutesAgo(0),
   html_url: `https://github.example/runs/${id}`,
   repository: { full_name: REPOSITORY },
   head_repository: { full_name: REPOSITORY },
@@ -139,6 +176,42 @@ const line = (id: number) =>
 const comment = (...ids: number[]) => ({
   author: "github-actions[bot]",
   body: `@cobmojo these runs failed on develop:\n\n${ids.map(line).join("\n")}`,
+});
+
+const BOT = "github-actions[bot]";
+
+const named = (id: number, ...failures: string[]) =>
+  [
+    `- \`CI Integration\` at sha${id}: https://github.example/runs/${id}`,
+    ...failures.map((failure) => `  - ${failure}`),
+  ].join("\n");
+
+const literal = (text: string) =>
+  text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+
+const HIDDEN = "\n\n<!-- develop-alert-failures [^\n]+ -->";
+
+const said = (lines: string[], again: string[] = []) => {
+  const listed = `@cobmojo these runs failed on develop:\n\n${lines.join("\n")}`;
+
+  const counted =
+    again.length > 0
+      ? `\nFailed again the same way, so nobody was notified again:\n\n${again.join("\n")}`
+      : "";
+
+  const body: unknown = expect.stringMatching(
+    new RegExp(`^${literal(listed)}${HIDDEN}${literal(counted)}$`),
+  );
+
+  return { author: BOT, body };
+};
+
+const posted = (...ids: number[]) =>
+  said(ids.map((id) => named(id, `\`job-${id}\`: \`Run tests\``)));
+
+const plain = (...ids: number[]) => ({
+  author: BOT,
+  body: `@cobmojo these runs failed on develop:\n\n${ids.map((id) => named(id)).join("\n")}`,
 });
 
 const alertIssue = (change: Partial<Issue> = {}): Issue => ({
@@ -157,15 +230,38 @@ const shadscanIssue = alertIssue({
   body: "<!-- shadscan-audit -->",
 });
 
+const checkoutSchema = z.object({ "sparse-checkout": z.string() });
+
 function alertJob() {
   const jobs = loadWorkflowJobs(WORKFLOW);
   const { alert: job } = jobs;
   assert(job && Object.keys(jobs).length === 1, "one job, alert");
-  const [step, ...others] = allSteps(job);
-  assert(step?.run !== undefined && others.length === 0, "one run step");
+  const steps = allSteps(job);
+  const [checkout, ...moreCheckouts] = checkoutSteps(job);
+  assert(checkout && moreCheckouts.length === 0, "one checkout");
+  const scripts = steps.filter((step) => step.run !== undefined);
+  const [step] = scripts;
+  assert(step?.run !== undefined && scripts.length === 1, "one run step");
 
-  return { job, step, script: step.run };
+  const { "sparse-checkout": sparse } = checkoutSchema.parse(checkout.with);
+  const folders = sparse.trim().split("\n");
+
+  return { job, steps, checkout, folders, step, script: step.run };
 }
+
+let checkedOut: string;
+
+beforeAll(() => {
+  checkedOut = mkdtempSync(path.join(tmpdir(), "develop-alert-checkout-"));
+
+  for (const folder of alertJob().folders) {
+    cpSync(folder, path.join(checkedOut, folder), { recursive: true });
+  }
+});
+
+afterAll(() => {
+  rmSync(checkedOut, { recursive: true, force: true });
+});
 
 function runAlert(state: {
   runs: WorkflowRun[];
@@ -183,6 +279,7 @@ function runAlert(state: {
     writeFileSync(stateFile, JSON.stringify({ ...state, writes: 0 }));
 
     const { status } = spawnSync(shell, [...args, "-c", script], {
+      cwd: checkedOut,
       encoding: "utf-8",
       env: {
         ...scriptSpawnEnv({ GH_TOKEN: "not-a-token", GH_REPO: REPOSITORY }),
@@ -201,8 +298,8 @@ function runAlert(state: {
 }
 
 describe("a failed run on develop reaches a person (AL-3537)", () => {
-  it("runs every hour, after every landing and one at a time, may read runs and their jobs, write issues and nothing else, and runs no action or repository code", () => {
-    const { job, step } = alertJob();
+  it("runs every hour, after every landing and one at a time, may read the repository, runs and their jobs, write issues and nothing else", () => {
+    const { job, steps, checkout, folders, step } = alertJob();
     const document = loadWorkflowDocument(WORKFLOW);
     expect(workflowTriggers(WORKFLOW)).toEqual({
       schedule: [{ cron: "41 * * * *" }],
@@ -217,14 +314,31 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
     expect(job.permissions).toEqual({
       actions: "read",
       checks: "read",
+      contents: "read",
       issues: "write",
     });
-    expect(job.env).toEqual({
-      GH_TOKEN: `\${{ github.token }}`,
-      GH_REPO: `\${{ github.repository }}`,
+    expect(job.env).toBeUndefined();
+    expect(checkout.with).toMatchObject({ "persist-credentials": false });
+    expect(folders).toEqual([".github/workflows", "scripts/ci"]);
+    expect(step).toEqual({
+      name: "Report new failures in the one issue",
+      env: {
+        GH_TOKEN: `\${{ github.token }}`,
+        GH_REPO: `\${{ github.repository }}`,
+      },
+      run: "node scripts/ci/develop-alert.mjs",
     });
-    expect(Object.keys(step).sort()).toEqual(["name", "run"]);
-    expect(step.run).not.toMatch(/\$\{\{|scripts\/|\bgit\b|\bnode\b|\bbun\b/);
+    expect(steps.indexOf(step)).toBe(steps.length - 1);
+  });
+
+  it("still starts when Node.js could not be set up, on the one the runner has", () => {
+    const { steps } = alertJob();
+
+    expect(
+      steps
+        .filter(({ uses }) => uses?.startsWith("actions/setup-node@"))
+        .map((step) => step["continue-on-error"]),
+    ).toEqual([true]);
   });
 
   it("opens one issue on the first failure and names the person, the workflow, the commit and the run, and the next hour finds it again", () => {
@@ -244,7 +358,7 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
           state: "open",
           title: `AL-${NEW_ISSUE}: Checks failing on develop`,
           labels: ["type:bug", "complexity:medium"],
-          comments: [comment(1)],
+          comments: [posted(1)],
         },
         ...others,
       ],
@@ -269,7 +383,7 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
         status: 0,
         issues: [
           shadscanIssue,
-          { ...issue, state: "open", comments: [comment(1), comment(12, 2)] },
+          { ...issue, state: "open", comments: [comment(1), posted(12, 2)] },
         ],
       });
     },
@@ -301,7 +415,7 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
     expect(
       runAlert({ runs, issues: [...newer, alertIssue({ comments })] }),
     ).toMatchObject({
-      issues: [...newer, { comments: [...comments, comment(2)] }],
+      issues: [...newer, { comments: [...comments, posted(2)] }],
     });
   });
 
@@ -312,29 +426,28 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
 
     expect(
       runAlert({ runs: [...green, failedRun(1)], issues: [alertIssue()] }),
-    ).toMatchObject({ issues: [{ comments: [comment(1)] }] });
+    ).toMatchObject({ issues: [{ comments: [posted(1)] }] });
   });
 
   it("finds the one run that a time limit stopped among hundreds that newer runs replaced", () => {
     const replaced = Array.from({ length: 250 }, (_, index) =>
-      failedRun(index + 1000, { conclusion: "cancelled", jobs: 0 }),
+      failedRun(index + 1000, { conclusion: "cancelled", jobs: [] }),
     );
 
     const stopped = failedRun(1, { conclusion: "cancelled" });
 
     expect(
       runAlert({ runs: [...replaced, stopped], issues: [alertIssue()] }),
-    ).toMatchObject({ status: 0, issues: [{ comments: [comment(1)] }] });
+    ).toMatchObject({ status: 0, issues: [{ comments: [posted(1)] }] });
   });
 
   it("reports a listed run once more when someone reran it and it failed again", () => {
     const runs = [failedRun(1, { run_attempt: 2 }), failedRun(12)];
     const issue = alertIssue({ state: "closed", comments: [comment(12, 1)] });
 
-    const again = {
-      author: "github-actions[bot]",
-      body: `@cobmojo these runs failed on develop:\n\n${line(1)}/attempts/2`,
-    };
+    const again = said([
+      `- \`CI Integration\` at sha1: https://github.example/runs/1/attempts/2\n  - \`job-1\`: \`Run tests\``,
+    ]);
 
     const second = runAlert({ runs, issues: [issue] });
 
@@ -356,12 +469,11 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
     expect(
       runAlert({ runs: [failedRun(2), failedRun(1)], issues: [issue] }),
     ).toMatchObject({
-      issues: [{ comments: [edited, stranger, comment(2)] }],
+      issues: [{ comments: [edited, stranger, posted(2)] }],
     });
   });
 
   it.each([
-    ["could not start", { conclusion: "startup_failure" }],
     ["ran out of time", { conclusion: "timed_out" }],
     [
       "GitHub calls cancelled because a job reached its time limit",
@@ -376,13 +488,13 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
   ])("reports a run that %s", (_, change) => {
     expect(
       runAlert({ runs: [failedRun(1, change)], issues: [alertIssue()] }),
-    ).toMatchObject({ issues: [{ comments: [comment(1)] }] });
+    ).toMatchObject({ issues: [{ comments: [posted(1)] }] });
   });
 
   it.each([
     [
       "replaced by a newer one before any job started",
-      { conclusion: "cancelled", jobs: 0 },
+      { conclusion: "cancelled", jobs: [] },
     ],
     ["green", { conclusion: "success" }],
     ["on a pull request from develop", { event: "pull_request" }],
@@ -397,6 +509,15 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
       status: 0,
       issues: [],
       writes: 0,
+    });
+  });
+
+  it("reports a run that could not start, which has no job to name", () => {
+    const run = failedRun(1, { conclusion: "startup_failure", jobs: [] });
+
+    expect(runAlert({ runs: [run], issues: [alertIssue()] })).toMatchObject({
+      status: 0,
+      issues: [{ comments: [plain(1)] }],
     });
   });
 
@@ -423,5 +544,586 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
 
     expect(result.status).not.toBe(0);
     expect(result).toMatchObject({ issues, writes: 0 });
+  });
+});
+
+const CMS_STEP = "Run Playwright CMS E2E";
+const CMS = `\`test-e2e\`: \`${CMS_STEP}\``;
+const SHARD_STEP = "Verify AL-2671 program suites, shard 1 (real stack)";
+const SHARD = `\`migrate-program-1\`: \`${SHARD_STEP}\``;
+const cmsFails = failedJob("test-e2e", CMS_STEP);
+const shardFails = failedJob("migrate-program-1", SHARD_STEP);
+const smokeGateFails = failedJob("e2e-smoke-gate", "Fail if E2E smoke failed");
+
+const gateFails = failedJob(
+  "integration-gate",
+  "Fail if integration prerequisites failed",
+);
+
+const NEED_USE = /\bneeds\b(?:\.[\w-]+|\['[\w-]+'\])?(?:\.\w+)?/g;
+const NEED_RESULT = /^needs(?:\.([\w-]+)|\['([\w-]+)'\])\.result$/;
+
+function judgedIn(text: string) {
+  const uses = [...text.matchAll(/\$\{\{.*?\}\}/gs)]
+    .flatMap(([expression]) => expression.match(NEED_USE) ?? [])
+    .filter((use) => !use.endsWith(".outputs"));
+
+  const judged = uses.map((use) => {
+    const [, dotted, quoted] = NEED_RESULT.exec(use) ?? [];
+    const need = dotted ?? quoted;
+    assert(need, `the alert cannot follow ${use}: write needs.<job>.result`);
+
+    return need;
+  });
+
+  return [...new Set(judged)];
+}
+
+const startedAgo = (minutes: number) => ({
+  created_at: minutesAgo(minutes),
+  run_started_at: minutesAgo(minutes),
+});
+
+const ran = (id: number, minutes: number, ...jobs: Job[]) =>
+  failedRun(id, { jobs, ...startedAgo(minutes) });
+
+const greenRun = (id: number, minutes: number, ...jobs: Job[]) => ({
+  ...ran(id, minutes, ...jobs),
+  conclusion: "success",
+});
+
+const more = (failure: string, times: string, id: number) =>
+  `- ${failure} in \`CI Integration\`: ${times}, last in https://github.example/runs/${id}`;
+
+function commentsAfter(...starts: Parameters<typeof runAlert>[0]["runs"][]) {
+  let issues = [alertIssue()];
+
+  for (const runs of starts) {
+    const result = runAlert({ runs, issues });
+    expect(result.status).toBe(0);
+    ({ issues } = result);
+  }
+
+  expect(issues).toMatchObject([{ state: "open" }]);
+
+  return issues[0]?.comments;
+}
+
+describe("the alert names what failed (AL-3618)", () => {
+  it("names each failed job and step, and leaves out the gates that only report another job", () => {
+    const run = ran(1, 9, shardFails, smokeGateFails, cmsFails, gateFails);
+
+    expect(commentsAfter([run])).toEqual([said([named(1, SHARD, CMS)])]);
+  });
+
+  it("names a gate when no failed job explains it", () => {
+    expect(commentsAfter([ran(1, 9, cmsFails, smokeGateFails)])).toEqual([
+      said([named(1, CMS, "`e2e-smoke-gate`: `Fail if E2E smoke failed`")]),
+    ]);
+  });
+
+  it("recognises every step of every workflow that reads the result of another job", () => {
+    const gates = readdirSync(".github/workflows").flatMap((file) => {
+      const jobs = loadWorkflowJobs(`.github/workflows/${file}`);
+      const apiName = (id: string) => jobs[id]?.name ?? id;
+
+      return Object.entries(jobs).flatMap(([id, job]) => {
+        expect(judgedIn(JSON.stringify(job.env ?? {}))).toEqual([]);
+
+        return allSteps(job).flatMap(({ name = "", run = "", env = {} }) =>
+          judgedIn([run, ...Object.values(env).map(String)].join("\n")).map(
+            (need) => ({
+              file,
+              gate: apiName(id),
+              step: name,
+              need: apiName(need),
+            }),
+          ),
+        );
+      });
+    });
+
+    expect(gates.map(({ gate }) => gate)).toEqual(
+      expect.arrayContaining(["ci-gate", "e2e-smoke-gate", "integration-gate"]),
+    );
+
+    const runs = gates.map(({ file, gate, step, need }, index) =>
+      failedRun(index + 1, {
+        path: `.github/workflows/${file}`,
+        jobs: [failedJob(need, `Work ${index}`), failedJob(gate, step)],
+      }),
+    );
+
+    expect(commentsAfter(runs)).toEqual([
+      said(
+        gates.map(({ need }, index) =>
+          named(index + 1, `\`${need}\`: \`Work ${index}\``),
+        ),
+      ),
+    ]);
+  });
+
+  it("names a step that runs because another job failed, and then fails itself", () => {
+    const step = "Publish unavailable evidence";
+
+    expect(
+      allSteps(
+        loadWorkflowJobs(".github/workflows/shadscan.yml").publish ?? {},
+      ).find(({ name }) => name === step)?.if,
+    ).toContain("needs.report.result");
+
+    const run = failedRun(1, {
+      path: ".github/workflows/shadscan.yml",
+      jobs: [failedJob("report", "Audit"), failedJob("publish", step)],
+    });
+
+    expect(commentsAfter([run])).toEqual([
+      said([named(1, "`report`: `Audit`", `\`publish\`: \`${step}\``)]),
+    ]);
+  });
+
+  it("matches a gate to one shard of a matrix", () => {
+    const step = "Validate correctness checks and requested compilation";
+
+    const run = failedRun(1, {
+      path: ".github/workflows/ci.yml",
+      jobs: [
+        failedJob("test-unit (2)", "Run unit tests"),
+        failedJob("ci-gate", step),
+      ],
+    });
+
+    expect(commentsAfter([run])).toEqual([
+      said([named(1, "`test-unit (2)`: `Run unit tests`")]),
+    ]);
+  });
+
+  it("says how a job ended when it did not simply fail, and leaves out one that never started", () => {
+    const stopped = (name: string, conclusion: string, steps: Step[]): Job => ({
+      name,
+      conclusion,
+      steps,
+    });
+
+    const run = failedRun(1, {
+      conclusion: "cancelled",
+      jobs: [
+        stopped("migrate", "cancelled", [
+          { name: "Apply migrations", conclusion: "cancelled" },
+          { name: "Apply demo seed", conclusion: null },
+        ]),
+        stopped("smoke", "timed_out", [
+          { name: "Start donor app", conclusion: "timed_out" },
+        ]),
+        stopped("test-e2e", "cancelled", []),
+        stopped("instant-nav", "failure", []),
+      ],
+    });
+
+    expect(commentsAfter([run])).toEqual([
+      said([
+        named(
+          1,
+          "`migrate`: `Apply migrations` (cancelled)",
+          "`smoke`: `Start donor app` (timed out)",
+          "`instant-nav`: no failed step",
+        ),
+      ]),
+    ]);
+  });
+
+  it("shows a name from the API as text, whatever it holds, and still knows it again", () => {
+    const hostile =
+      "x`\n@everyone --> <img src=x> $(touch pwned) [a](https://evil.example) \u2028é";
+
+    const shown =
+      "x' @everyone --> <img src=x> $(touch pwned) [a](https://evil.example) é";
+
+    const job = failedJob(hostile, hostile);
+
+    const first = { ...ran(1, 9, job), name: hostile };
+    const second = { ...ran(2, 5, job), name: hostile };
+    const comments = commentsAfter([first], [second, first]);
+
+    expect(comments).toEqual([
+      said(
+        [
+          `- \`${shown}\` at sha1: https://github.example/runs/1\n  - \`${shown}\`: \`${shown}\``,
+        ],
+        [
+          `- \`${shown}\`: \`${shown}\` in \`${shown}\`: 1 more time, last in https://github.example/runs/2`,
+        ],
+      ),
+    ]);
+    expect(comments?.[0]?.body.match(/<!--.*-->/)?.[0]).not.toMatch(
+      /-->.|<img|@/,
+    );
+  });
+});
+
+describe("a failure that keeps coming back notifies once (AL-3618)", () => {
+  const first = ran(1, 90, cmsFails);
+  const second = ran(2, 80, cmsFails);
+  const third = ran(3, 70, cmsFails);
+
+  it("counts a repeat in the comment that reported it, once, and touches nothing else", () => {
+    const { issues } = runAlert({ runs: [first], issues: [alertIssue()] });
+    const again = runAlert({ runs: [second, first], issues });
+
+    expect(again).toMatchObject({ status: 0, writes: 1 });
+    expect(again.issues[0]?.comments).toEqual([
+      said([named(1, CMS)], [more(CMS, "1 more time", 2)]),
+    ]);
+
+    const runs = [third, second, first];
+    const later = runAlert({ runs, issues: again.issues });
+
+    expect(later).toMatchObject({ status: 0, writes: 1 });
+    expect(later.issues[0]?.comments).toEqual([
+      said([named(1, CMS)], [more(CMS, "2 more times", 3)]),
+    ]);
+    expect(runAlert({ runs, issues: later.issues })).toEqual({
+      status: 0,
+      issues: later.issues,
+      writes: 0,
+    });
+  });
+
+  it("names a failure once when it repeats within one start", () => {
+    expect(commentsAfter([third, second, first])).toEqual([
+      said([named(1, CMS)], [more(CMS, "2 more times", 3)]),
+    ]);
+  });
+
+  it.each([
+    [
+      "a new job",
+      [ran(3, 70, shardFails, cmsFails)],
+      [SHARD, `${CMS} (reported before)`],
+    ],
+    [
+      "a pass",
+      [third, greenRun(5, 75, passedJob("test-e2e", CMS_STEP))],
+      [CMS],
+    ],
+  ])(
+    "loses no repeat when %s follows it within one start",
+    (_, then, failures) => {
+      const runs = [ran(4, 60, cmsFails), ...then, second, first];
+      const { issues } = runAlert({ runs, issues: [alertIssue()] });
+
+      expect(issues[0]?.comments).toEqual([
+        said(
+          [named(3, ...failures), named(1, CMS)],
+          [more(CMS, "2 more times", 4)],
+        ),
+      ]);
+      expect(runAlert({ runs, issues })).toMatchObject({ writes: 0 });
+    },
+  );
+
+  it("counts a rerun that fails the same way", () => {
+    const rerun = { ...first, run_attempt: 2, ...startedAgo(60) };
+
+    expect(commentsAfter([first], [rerun])).toEqual([
+      said([named(1, CMS)], [`${more(CMS, "1 more time", 1)}/attempts/2`]),
+    ]);
+  });
+
+  it("notifies about a new job beside an old failure, and counts the old one there from then on", () => {
+    const both = ran(2, 80, shardFails, smokeGateFails, cmsFails, gateFails);
+
+    expect(commentsAfter([first], [both, first], [third, both, first])).toEqual(
+      [
+        said([named(1, CMS)]),
+        said(
+          [named(2, SHARD, `${CMS} (reported before)`)],
+          [more(CMS, "1 more time", 3)],
+        ),
+      ],
+    );
+  });
+
+  it("notifies about a new step in a job that already failed", () => {
+    const tenant = failedJob("test-e2e", "Web Studio tenant (admin app)");
+
+    expect(commentsAfter([first], [ran(2, 80, tenant), first])).toEqual([
+      said([named(1, CMS)]),
+      said([named(2, "`test-e2e`: `Web Studio tenant (admin app)`")]),
+    ]);
+  });
+
+  it("notifies about the same job and step in another workflow", () => {
+    const other = { ...second, name: "CI", workflow_id: 8 };
+
+    expect(commentsAfter([first], [other, first])).toHaveLength(2);
+  });
+
+  it.each([
+    ["a green run", greenRun(2, 80, passedJob("test-e2e", CMS_STEP))],
+    [
+      "a run that failed elsewhere",
+      ran(2, 80, shardFails, passedJob("test-e2e", CMS_STEP)),
+    ],
+    [
+      "a run where a later step of the job failed",
+      ran(2, 80, {
+        ...failedJob("test-e2e", "Tenant address"),
+        steps: [
+          { name: CMS_STEP, conclusion: "success" },
+          { name: "Tenant address", conclusion: "failure" },
+        ],
+      }),
+    ],
+  ])("notifies again when it passed in between, in %s", (_, passed) => {
+    const comments = commentsAfter([first], [third, passed, first]);
+
+    expect(comments?.[0]).toEqual(said([named(1, CMS)]));
+    expect(comments).toHaveLength(2);
+    expect(comments?.[1]?.body).toContain(`${named(3, CMS)}\n`);
+  });
+
+  it("notifies about the next one when the pass between two failures ended after both", () => {
+    const passed = greenRun(4, 85, passedJob("test-e2e", CMS_STEP));
+
+    expect(
+      commentsAfter([first], [second, first], [third, passed, second, first]),
+    ).toEqual([
+      said([named(1, CMS)], [more(CMS, "1 more time", 2)]),
+      said([named(3, CMS)]),
+    ]);
+  });
+
+  it("keeps the count of a repeat when the failure also passed and came back before the next start", () => {
+    const passed = greenRun(4, 75, passedJob("test-e2e", CMS_STEP));
+
+    expect(commentsAfter([first], [third, passed, second, first])).toEqual([
+      said([named(1, CMS)], [more(CMS, "1 more time", 2)]),
+      said([named(3, CMS)]),
+    ]);
+  });
+
+  it("counts a run in both comments when it repeats a failure of each", () => {
+    const shard = ran(2, 80, shardFails);
+    const both = ran(3, 70, shardFails, cmsFails);
+
+    expect(
+      commentsAfter([first], [shard, first], [both, shard, first]),
+    ).toEqual([
+      said([named(1, CMS)], [more(CMS, "1 more time", 3)]),
+      said([named(2, SHARD)], [more(SHARD, "1 more time", 3)]),
+    ]);
+  });
+
+  it.each([
+    ["was skipped", { ...passedJob("test-e2e"), conclusion: "skipped" }],
+    [
+      "skipped the step",
+      {
+        ...passedJob("test-e2e"),
+        steps: [{ name: CMS_STEP, conclusion: "skipped" }],
+      },
+    ],
+  ])("does not take a green run whose job %s for a pass", (_, job) => {
+    expect(
+      commentsAfter([first], [third, greenRun(2, 80, job), first]),
+    ).toEqual([said([named(1, CMS)], [more(CMS, "1 more time", 3)])]);
+  });
+
+  it("counts an older run that ended later, and still links the latest", () => {
+    expect(
+      commentsAfter([first], [third, first], [third, second, first]),
+    ).toEqual([said([named(1, CMS)], [more(CMS, "2 more times", 3)])]);
+  });
+
+  it("ignores a pass in another workflow", () => {
+    const other = {
+      ...ran(2, 80, shardFails, passedJob("test-e2e", CMS_STEP)),
+      workflow_id: 8,
+    };
+
+    expect(commentsAfter([other, first], [third, other, first])).toEqual([
+      said([named(2, SHARD), named(1, CMS)], [more(CMS, "1 more time", 3)]),
+    ]);
+  });
+
+  it("ignores a pass on another branch, on a pull request, before the first failure and after the last", () => {
+    const passed = passedJob("test-e2e", CMS_STEP);
+
+    expect(
+      commentsAfter(
+        [first],
+        [
+          third,
+          { ...greenRun(4, 80, passed), head_branch: "production" },
+          { ...greenRun(5, 80, passed), event: "pull_request" },
+          greenRun(6, 95, passed),
+          greenRun(7, 60, passed),
+          first,
+        ],
+      ),
+    ).toEqual([said([named(1, CMS)], [more(CMS, "1 more time", 3)])]);
+  });
+
+  it("notifies again after a person closed the issue, about every failure from before", () => {
+    const { issues } = runAlert({
+      runs: [first, ran(4, 95, shardFails)],
+      issues: [alertIssue()],
+    });
+
+    const closed = issues.map((issue) => ({
+      ...issue,
+      state: "closed" as const,
+    }));
+
+    const reopened = runAlert({ runs: [second], issues: closed });
+
+    expect(reopened.issues).toMatchObject([
+      { state: "open", comments: [{}, said([named(2, CMS)])] },
+    ]);
+
+    const later = [ran(6, 60, shardFails), ran(5, 65, cmsFails)];
+
+    expect(
+      runAlert({ runs: later, issues: reopened.issues }).issues[0]?.comments,
+    ).toEqual([
+      issues[0]?.comments[0],
+      said([named(2, CMS)], [more(CMS, "1 more time", 5)]),
+      said([named(6, SHARD)]),
+    ]);
+  });
+
+  it("notifies again about a failure it last saw more than three days ago", () => {
+    const old = ran(1, 2 * 24 * 60, cmsFails);
+    const { issues } = runAlert({ runs: [old], issues: [alertIssue()] });
+
+    const aged = issues.map((issue) => ({
+      ...issue,
+      comments: issue.comments.map(({ author, body }) => ({
+        author,
+        body: body.replaceAll(old.run_started_at, minutesAgo(5 * 24 * 60)),
+      })),
+    }));
+
+    expect(
+      runAlert({ runs: [third], issues: aged }).issues[0]?.comments,
+    ).toEqual([aged[0]?.comments[0], said([named(3, CMS)])]);
+  });
+
+  it("does not believe a stranger who says that a failure is known", () => {
+    const { issues } = runAlert({ runs: [first], issues: [alertIssue()] });
+
+    const copied = issues.map((issue) => ({
+      ...issue,
+      comments: issue.comments.map(({ body }) => ({
+        author: "stranger",
+        body,
+      })),
+    }));
+
+    expect(
+      runAlert({ runs: [second], issues: copied }).issues[0]?.comments,
+    ).toEqual([copied[0]?.comments[0], said([named(2, CMS)])]);
+  });
+});
+
+describe("an error in the new part never silences the alert (AL-3618)", () => {
+  const first = ran(1, 90, cmsFails);
+  const second = ran(2, 80, cmsFails);
+
+  const reported = () =>
+    runAlert({ runs: [first], issues: [alertIssue()] }).issues;
+
+  it("reports a run whose jobs cannot be read, as before", () => {
+    expect(
+      runAlert({
+        runs: [second, first],
+        issues: reported(),
+        down: "actions/runs/2/attempts/1/jobs",
+      }),
+    ).toMatchObject({
+      status: 0,
+      issues: [{ comments: [said([named(1, CMS)]), plain(2)] }],
+    });
+  });
+
+  it("notifies when it cannot tell whether the failure passed in between", () => {
+    expect(
+      runAlert({
+        runs: [second, first],
+        issues: reported(),
+        down: "actions/workflows/7/runs",
+      }),
+    ).toMatchObject({
+      status: 0,
+      issues: [{ comments: [said([named(1, CMS)]), said([named(2, CMS)])] }],
+    });
+  });
+
+  it("notifies when the comment cannot be edited", () => {
+    expect(
+      runAlert({
+        runs: [second, first],
+        issues: reported(),
+        down: "issues/comments/3900000",
+      }),
+    ).toMatchObject({
+      status: 0,
+      issues: [{ comments: [said([named(1, CMS)]), said([named(2, CMS)])] }],
+    });
+  });
+
+  it.each([
+    ["is not JSON", (body: string) => body.replace("{", "")],
+    ["lost a field", (body: string) => body.replace('"again"', '"gone"')],
+    ["is gone", (body: string) => body.replace(/<!--.*-->/, "")],
+  ])("notifies when what a comment remembers %s", (_, damage) => {
+    const issues = reported().map((issue) => ({
+      ...issue,
+      comments: issue.comments.map(({ author, body }) => ({
+        author,
+        body: damage(body),
+      })),
+    }));
+
+    expect(runAlert({ runs: [second, first], issues })).toMatchObject({
+      status: 0,
+      issues: [{ comments: [issues[0]?.comments[0], said([named(2, CMS)])] }],
+    });
+  });
+
+  it("names the gates too when it cannot read the workflow", () => {
+    const run = {
+      ...ran(1, 9, shardFails, smokeGateFails),
+      path: "dynamic/gone",
+    };
+
+    expect(commentsAfter([run])).toEqual([
+      said([named(1, SHARD, "`e2e-smoke-gate`: `Fail if E2E smoke failed`")]),
+    ]);
+  });
+
+  it("starts a new comment when the old one is full, and drops the names when they do not fit", () => {
+    const full = reported().map((issue) => ({
+      ...issue,
+      comments: issue.comments.map(({ author, body }) => ({
+        author,
+        body: `${"x".repeat(65_000)}\n${body}`,
+      })),
+    }));
+
+    expect(runAlert({ runs: [second, first], issues: full })).toMatchObject({
+      status: 0,
+      issues: [{ comments: [full[0]?.comments[0], said([named(2, CMS)])] }],
+    });
+
+    const steps = Array.from(
+      { length: 400 },
+      (_, index) => `${index} ${"y".repeat(190)}`,
+    );
+
+    expect(commentsAfter([ran(1, 9, failedJob("huge", ...steps))])).toEqual([
+      plain(1),
+    ]);
   });
 });
