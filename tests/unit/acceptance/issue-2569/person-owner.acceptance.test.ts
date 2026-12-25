@@ -30,8 +30,8 @@ describePersonContract("#2569 the double of the People owner", () => {
     personId: identifier(randomUUID()),
   });
 
-  const source = (sourceId: string) => ({
-    namespace,
+  const source = (sourceId: string, sourceSystem = SYSTEM) => ({
+    namespace: { ...namespace, sourceSystem },
     recordFamily: "person",
     sourceId,
   });
@@ -105,14 +105,27 @@ describePersonContract("#2569 the double of the People owner", () => {
       await Promise.resolve();
       known.share(email);
     },
-    bind: async (sourceId, personId) => {
+    bind: async (
+      sourceId,
+      personId,
+      bindingRole = "person_1",
+      sourceSystem = SYSTEM,
+    ) => {
       await bindings.owners.bindingCommand.record({
-        ...source(sourceId),
-        bindingRole: "person_1",
+        ...source(sourceId, sourceSystem),
+        bindingRole,
         target: { kind: "person", id: personId },
         actorId: randomUUID(),
         runId: randomUUID(),
       });
+    },
+    merge: async (personId, survivorId) => {
+      await Promise.resolve();
+      bindings.merge(
+        bindings.A,
+        { kind: "person", id: personId },
+        { kind: "person", id: survivorId },
+      );
     },
     eraseSource: async (sourceId) => {
       await Promise.resolve();
@@ -129,9 +142,14 @@ describePersonContract("#2569 the double of the People owner", () => {
     breakNextPerson: () => {
       doubles.breakNextPerson();
     },
+    breakNextRestriction: () => {
+      doubles.breakNextRestriction();
+    },
     endAuthority: async () => {
       await Promise.resolve();
-      doubles.answers.next = () => ({ outcome: "authority_lost" });
+      const lost = () => ({ outcome: "authority_lost" }) as const;
+      doubles.answers.next = lost;
+      doubles.crm.hooks.answer = lost;
     },
   };
 });

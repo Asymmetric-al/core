@@ -18,15 +18,35 @@ const FLAG_KINDS: ReadonlySet<PeopleFieldKind> = new Set([
 const YES = new Set(["yes", "y", "true", "1", "x"]);
 const NO = new Set(["no", "n", "false", "0"]);
 
-const READ_AS: Partial<Record<PeopleFieldKind, PeopleFieldKind>> = {
+type Reading =
+  | "date"
+  | "email"
+  | "phone"
+  | "postal_code"
+  | "source_id"
+  | "text"
+  | "yes_no";
+
+const READ_AS: Readonly<Record<PeopleFieldKind, Reading>> = {
+  address: "text",
+  date: "date",
+  email: "email",
+  household_id: "source_id",
+  household_person: "text",
+  list: "text",
   makes_current: "yes_no",
   makes_primary: "yes_no",
   opt_in_date: "date",
+  phone: "phone",
+  postal_code: "postal_code",
   restriction: "yes_no",
+  source_id: "source_id",
+  tag: "text",
+  text: "text",
+  yes_no: "yes_no",
 };
 
-export const readAs = (kind: PeopleFieldKind): PeopleFieldKind =>
-  READ_AS[kind] ?? kind;
+export const readAs = (kind: PeopleFieldKind): Reading => READ_AS[kind];
 
 export const DEFAULT_ADDRESS = "address";
 

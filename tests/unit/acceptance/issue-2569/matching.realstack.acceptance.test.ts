@@ -426,8 +426,8 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
       {
         data: expect.objectContaining({
           rows: [
-            { row: 2, source_id: "D-1", separate_from: null },
-            { row: 3, source_id: "D-2", separate_from: [other] },
+            { row: 2, source_id: "D-1", separate_from: null, chosen: false },
+            { row: 3, source_id: "D-2", separate_from: [other], chosen: false },
           ],
         }) as unknown,
       },

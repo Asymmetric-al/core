@@ -241,7 +241,9 @@ export function idReport(
   fields: readonly Pick<PeopleField, "key" | "kind">[],
 ): readonly IdReportView[] {
   const idFields = new Set(
-    fields.flatMap(({ key, kind }) => (kind === "source_id" ? [key] : [])),
+    fields.flatMap(({ key, kind }) =>
+      readAs(kind) === "source_id" ? [key] : [],
+    ),
   );
 
   return columns.flatMap((stored) => {

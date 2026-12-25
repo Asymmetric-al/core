@@ -180,6 +180,7 @@ export function ownerDoubles(bound?: OwnerPorts) {
   const people = new Map<string, string>();
   const cameFrom = new Map<string, ImportedPerson>();
   const broken: boolean[] = [];
+  const unrestricted: boolean[] = [];
   const erased = new Set<string>();
   let writing: Promise<unknown> = Promise.resolve();
   const matched: PersonToMatch[] = [];
@@ -249,6 +250,10 @@ export function ownerDoubles(bound?: OwnerPorts) {
 
     if (broken.shift() === true) {
       throw new Error("cannot write the person");
+    }
+
+    if (person.restrictions.length > 0 && unrestricted.shift() === true) {
+      return { outcome: "refused", code: "restriction_not_saved" };
     }
 
     const personId = randomUUID();
@@ -403,6 +408,9 @@ export function ownerDoubles(bound?: OwnerPorts) {
     },
     breakNextPerson() {
       broken.push(true);
+    },
+    breakNextRestriction() {
+      unrestricted.push(true);
     },
     offer(next: readonly PeopleField[]) {
       fields = next;

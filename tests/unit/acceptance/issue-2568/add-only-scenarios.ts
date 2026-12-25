@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import type { RowOutcome } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import { PEOPLE_FIELD_KINDS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type { PeopleFieldKind } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { recordedTelemetry } from "../issue-2545/harness";
@@ -55,6 +57,22 @@ const ANOTHER_REFUSAL = another(
 const ANOTHER_ANSWER = another({ did: "owner_refused" } as const, {
   did: "person_erased",
 });
+
+const SAYS_YES_OR_NO: ReadonlySet<PeopleFieldKind> = new Set([
+  "makes_current",
+  "makes_primary",
+  "restriction",
+  "yes_no",
+]);
+
+const HOLDS_NUMBERS: ReadonlySet<PeopleFieldKind> = new Set([
+  "date",
+  "household_id",
+  "opt_in_date",
+  "phone",
+  "postal_code",
+  "source_id",
+]);
 
 const refused = (code: string) => ({ outcome: "refused", code });
 
@@ -1573,10 +1591,9 @@ export function describeAddOnly(
       });
 
       it.each([
-        ["restrictPerson", { no_mail: "yes", opted_in: "2021-04-01" }],
-        ["fillInPerson", { phone: "555-0199", opted_in: "2021-04-01" }],
-        ["keepOptInEvidence", { opted_in: "2021-04-01" }],
-        ["addToHousehold", { household: "H1", second: "Bo" }],
+        ["restrictPerson", { no_mail: "yes" }],
+        ["fillInPerson", { phone: "555-0199" }],
+        ["keepOptInEvidence", {}],
       ] as const)(
         "an answer of %s we don't know reads as a change since the check, and nothing else is written",
         async (port, cells) => {
@@ -1585,7 +1602,15 @@ export function describeAddOnly(
           s.crm.hooks.answer = (asked) =>
             asked.port === port ? ANOTHER_REFUSAL : undefined;
 
-          const id = await imported([{ first_name: "Ana", ...cells }]);
+          const id = await imported([
+            {
+              first_name: "Ana",
+              opted_in: "2021-04-01",
+              household: "H1",
+              second: "Bo",
+              ...cells,
+            },
+          ]);
 
           expect(s.crm.asked.map((asked) => asked.port)).toEqual([port]);
           expect(s.crm.personOf(ana)).toMatchObject({
@@ -1600,9 +1625,111 @@ export function describeAddOnly(
         },
       );
 
-      it("an answer about one field we don't know reads as a change since the check", async () => {
+      it("an answer of addToHousehold we don't know reads as a change since the check", async () => {
         people.know("Ana");
-        const { id } = await plan([{ first_name: "Ana", phone: "555-0199" }]);
+
+        s.crm.hooks.answer = ({ port }) =>
+          port === "addToHousehold" ? ANOTHER_REFUSAL : undefined;
+
+        const id = await imported([
+          { first_name: "Ana", household: "H1", second: "Bo" },
+        ]);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", "changed_since_check"],
+        ]);
+      });
+
+      it("a new person whose opt-in evidence is refused as a change since the check gets no household", async () => {
+        s.crm.hooks.answer = ({ port }) =>
+          port === "keepOptInEvidence" ? ANOTHER_REFUSAL : undefined;
+
+        const id = await imported([
+          {
+            first_name: "New",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+        ]);
+
+        expect(s.crm.asked.map(({ port }) => port)).toEqual([
+          "keepOptInEvidence",
+        ]);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "added", "changed_since_check"],
+        ]);
+      });
+
+      it("a change since the check ends the row after a field that was refused for another reason", async () => {
+        people.know("Ana");
+
+        s.crm.hooks.answer = ({ port }) =>
+          port === "keepOptInEvidence" ? ANOTHER_REFUSAL : undefined;
+
+        const { id } = await plan([
+          {
+            first_name: "Ana",
+            phone: "555-0199",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+        ]);
+
+        await run(id, world.work, {
+          ...s.owners,
+          fillInPerson: async () =>
+            await Promise.resolve({
+              outcome: "answered",
+              fields: [{ field: "phone", did: "value_not_accepted" }],
+            }),
+        });
+
+        expect(s.crm.asked.map(({ port }) => port)).toEqual([
+          "keepOptInEvidence",
+        ]);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", "value_not_accepted"],
+        ]);
+      });
+
+      it("a field that is kept doesn't hold back the rest of the row", async () => {
+        const ana = people.know("Ana");
+
+        const { id } = await plan([
+          {
+            first_name: "Ana",
+            employer: "Northside",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+        ]);
+
+        s.crm.edit(ana, "employer", "Staff entry");
+        await run(id);
+
+        expect(s.crm.asked.map(({ port }) => port)).toEqual([
+          "fillInPerson",
+          "keepOptInEvidence",
+          "addToHousehold",
+        ]);
+        await expect(stored(id)).resolves.toEqual([[2, "kept", null]]);
+      });
+
+      it("an answer about one field we don't know reads as a change since the check, and nothing follows it", async () => {
+        people.know("Ana");
+
+        const { id } = await plan([
+          {
+            first_name: "Ana",
+            phone: "555-0199",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+        ]);
 
         await run(id, world.work, {
           ...s.owners,
@@ -1612,6 +1739,8 @@ export function describeAddOnly(
               fields: [{ field: "phone", ...ANOTHER_ANSWER }],
             }),
         });
+
+        expect(s.crm.asked).toEqual([]);
 
         await expect(stored(id)).resolves.toEqual([
           [2, "not_filled_in", "changed_since_check"],
@@ -2114,10 +2243,94 @@ export function describeAddOnly(
         ]);
       });
 
-      it("a number that moved into a yes or no column needs fixing beside a protected column", async () => {
+      const offerOne = (kind: PeopleFieldKind) => {
+        s.offer([
+          ...FIELDS.slice(0, 1),
+          {
+            key: "tested",
+            label: "Tested",
+            kind,
+            cardinality: "single",
+            required: false,
+          },
+        ]);
+      };
+
+      it.each(PEOPLE_FIELD_KINDS)(
+        "No is offered as blank for a yes or no column only: %s",
+        async (kind) => {
+          offerOne(kind);
+
+          const { id } = await toColumns(
+            s,
+            "First name,Tested\nAna,No\nBo,yes",
+            1,
+          );
+
+          const { prepared } = await view(id);
+
+          expect(
+            prepared?.mapping?.columns[1]?.blankTokens?.includes("No"),
+          ).toBe(SAYS_YES_OR_NO.has(kind));
+        },
+      );
+
+      it.each(PEOPLE_FIELD_KINDS.filter((kind) => !HOLDS_NUMBERS.has(kind)))(
+        "a number that moved out of a protected column needs fixing in a column of kind %s",
+        async (kind) => {
+          offerOne(kind);
+
+          const mapped = await toColumns(
+            s,
+            "First name,SSN,Tested\nAna,x,\nBo,,900456789",
+            1,
+          );
+
+          const confirmWith = async (rules: JsonObject = {}) =>
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(mapped),
+              columns: [
+                { column: 1, field: "first_name" },
+                { column: 2, field: null },
+                { column: 3, field: "tested", rules },
+              ],
+              ...(kind === "address" && { addressService: false }),
+            });
+
+          const first = await confirmWith();
+
+          const answer =
+            first.outcome === "refused"
+              ? await confirmWith({
+                  override: { reason: "Somebody typed one cell too far" },
+                })
+              : first;
+
+          const checked = await checkRows(s, target(saved(answer)));
+          expect(checked.plan).toMatchObject({ new: 1, needsFixing: 1 });
+
+          const problems = await s.queries.readProblems(s.caller(), {
+            importId: checked.id,
+          });
+
+          expect(JSON.stringify(problems)).not.toContain("900456789");
+          expect(problems).toMatchObject({ rows: [{ row: 3 }] });
+        },
+      );
+
+      it("two email addresses in one cell need fixing", async () => {
+        const checked = await plan([
+          { first_name: "Ana", email: "ana@example.org ana@example.com" },
+          { first_name: "Bo", email: "bo@example.org" },
+        ]);
+
+        expect(checked.plan).toMatchObject({ new: 1, needsFixing: 1 });
+      });
+
+      it("a Social Security number that moved into the tags is never written", async () => {
         const mapped = await toColumns(
           s,
-          `First name,SSN,No mail\nAna,x,yes\nBo,,900456789`,
+          "First name,SSN,Tag,Street\nKim, Na,900456789,1 Main St\nBo,,Choir,2 Main St",
           1,
         );
 
@@ -2126,26 +2339,52 @@ export function describeAddOnly(
           columns: [
             { column: 1, field: "first_name" },
             { column: 2, field: null },
-            {
-              column: 3,
-              field: "no_mail",
-              rules: {
-                override: { reason: "Somebody typed one cell too far" },
-              },
-            },
+            { column: 3, field: "tag" },
+            { column: 4, field: "street" },
           ],
+          addressService: false,
         });
 
         const checked = await checkRows(s, target(saved(answer)));
         expect(checked.plan).toMatchObject({ new: 1, needsFixing: 1 });
-
-        const problems = await s.queries.readProblems(s.caller(), {
-          importId: checked.id,
+        await expect(view(checked.id)).resolves.toMatchObject({
+          confirm: undefined,
         });
-
-        expect(JSON.stringify(problems)).not.toContain("900456789");
-        expect(problems).toMatchObject({ rows: [{ row: 3 }] });
       });
+
+      it.each([
+        ["shortened", "1.23E+05", "1.23E+05"],
+        ["without its zeros", "123", "00123"],
+        ["with a decimal", "1001.0", "1002.0"],
+      ])(
+        "a household ID %s needs fixing, and the Columns step names its row",
+        async (_, first, second) => {
+          const { file, columns } = csv([
+            { first_name: "Ana", household: first },
+            { first_name: "Bo", household: second },
+          ]);
+
+          const mapped = await toColumns(s, file, 1);
+
+          const report = async () =>
+            (await view(mapped.id)).prepared?.idReport.map(
+              ({ column }) => column,
+            );
+
+          await expect(report()).resolves.toEqual([2]);
+
+          const confirmed = saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(mapped),
+              columns,
+            }),
+          );
+
+          await expect(report()).resolves.toEqual([2]);
+          const { plan: counted } = await checkRows(s, target(confirmed));
+          expect(counted?.needsFixing).toBeGreaterThan(0);
+        },
+      );
     });
 
     it("says nothing of a person in what it reports", async () => {

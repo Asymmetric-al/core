@@ -1,5 +1,6 @@
 import type {
   AdditionAnswer,
+  BoundWrite,
   FillInAnswer,
   HouseholdAnswer,
   HouseholdMember,
@@ -14,7 +15,9 @@ import type {
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 
 import type {
+  BindingTarget,
   OwnerPorts,
+  SourceNamespace,
   UntargetedBinding,
 } from "../../../../packages/api/src/admin/imports-migration/source-binding-ports";
 
@@ -74,7 +77,77 @@ const CHANGED = {
   code: "changed_since_check",
 } as const;
 
-export function createPeopleOwner(bound?: Pick<OwnerPorts, "bindingCommand">) {
+type BindingPorts = Pick<
+  OwnerPorts,
+  "bindingCommand" | "bindingLookup" | "survivors" | "tombstones"
+>;
+
+const nameOf = (space: SourceNamespace) =>
+  JSON.stringify([
+    space.tenantId,
+    space.environment,
+    space.sourceSystem,
+    space.installation,
+    space.mode,
+  ]);
+
+const survivorOf = async (
+  { survivors }: Pick<BindingPorts, "survivors">,
+  tenantId: string,
+  target: BindingTarget,
+): Promise<string> => {
+  const { id } = await survivors.survivorOf(tenantId, target);
+
+  return id;
+};
+
+async function bindsTo(
+  owners: BindingPorts,
+  binding: UntargetedBinding,
+  id: string,
+  chosen: boolean,
+): Promise<boolean> {
+  if (await owners.tombstones.isErased(binding)) {
+    return false;
+  }
+
+  const { tenantId } = binding.namespace;
+  const person: BindingTarget = { kind: "person", id };
+
+  const own = await owners.bindingLookup.bySource(binding);
+
+  const holders = await Promise.all(
+    own.map(async ({ target }) => await survivorOf(owners, tenantId, target)),
+  );
+
+  if (holders.length > 0) {
+    return holders.includes(id);
+  }
+
+  const others = await owners.bindingLookup.byTarget(tenantId, [
+    person,
+    ...(await owners.survivors.mergedInto(tenantId, person)),
+  ]);
+
+  const isSecond = others.some(
+    ({ namespace, recordFamily }) =>
+      nameOf(namespace) === nameOf(binding.namespace) &&
+      recordFamily === binding.recordFamily,
+  );
+
+  if (isSecond && !chosen) {
+    return false;
+  }
+
+  const { outcome } = await owners.bindingCommand.record({
+    ...binding,
+    target: person,
+  });
+
+  return outcome === "recorded";
+}
+
+export function createPeopleOwner(bound?: BindingPorts) {
   const people = new Map<string, Person>();
   const asked: Asked[] = [];
   const outbox: string[] = [];
@@ -224,8 +297,10 @@ export function createPeopleOwner(bound?: Pick<OwnerPorts, "bindingCommand">) {
     }
   };
 
+  let binds: Promise<unknown> = Promise.resolve();
+
   const isBound = async (
-    binding: UntargetedBinding | undefined,
+    { binding, chosen }: Pick<BoundWrite, "binding" | "chosen">,
     id: string,
   ): Promise<boolean> => {
     if (binding === undefined) {
@@ -236,12 +311,13 @@ export function createPeopleOwner(bound?: Pick<OwnerPorts, "bindingCommand">) {
       throw new Error("No owner of bindings");
     }
 
-    const { outcome } = await bound.bindingCommand.record({
-      ...binding,
-      target: { kind: "person", id },
-    });
+    const answer = binds.then(
+      async () => await bindsTo(bound, binding, id, chosen),
+    );
 
-    return outcome === "recorded" || outcome === "existing";
+    binds = answer.catch(() => undefined);
+
+    return await answer;
   };
 
   const once = async <Answer>(
@@ -250,9 +326,19 @@ export function createPeopleOwner(bound?: Pick<OwnerPorts, "bindingCommand">) {
     write: () => Answer,
   ): Promise<Answer | Refused> => {
     asked.push(call);
-    await Promise.resolve();
 
-    const { actingPerson, identity } = call.request;
+    const { request } = call;
+    const { actingPerson, identity } = request;
+    const id = "record" in request ? request.record.id : request.personId;
+
+    const survivor =
+      bound === undefined
+        ? await Promise.resolve(id)
+        : await survivorOf(bound, actingPerson.tenantId, {
+            kind: "person",
+            id,
+          });
+
     const key = `${actingPerson.tenantId}/${identity}`;
     const known = answered.get(key);
 
@@ -264,10 +350,7 @@ export function createPeopleOwner(bound?: Pick<OwnerPorts, "bindingCommand">) {
 
     hooks.before?.(call);
 
-    const { request } = call;
-    const id = "record" in request ? request.record.id : request.personId;
-
-    if (gone.has(id)) {
+    if (gone.has(id) || survivor !== id) {
       return CHANGED;
     }
 
@@ -277,7 +360,7 @@ export function createPeopleOwner(bound?: Pick<OwnerPorts, "bindingCommand">) {
       return given;
     }
 
-    if ("binding" in request && !(await isBound(request.binding, id))) {
+    if ("binding" in request && !(await isBound(request, id))) {
       return CHANGED;
     }
 

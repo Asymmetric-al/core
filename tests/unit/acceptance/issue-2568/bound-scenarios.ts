@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { PERSON_REFUSALS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type {
   ImportOwners,
   PersonFound,
@@ -190,13 +191,7 @@ export function describeBound(
         bindings.saved().map(({ sourceId, target: { id } }) => [sourceId, id]),
       );
 
-    const bindTo = async (
-      importId: string,
-      sourceId: string,
-      personId: string,
-    ) => {
-      expect((await readImport(s, importId)).sourceNamespaceId).toBeDefined();
-
+    const bindId = async (sourceId: string, personId: string) => {
       await bindings.owners.bindingCommand.record({
         namespace: {
           tenantId: world.A,
@@ -213,6 +208,30 @@ export function describeBound(
         runId: randomUUID(),
       });
     };
+
+    const bindTo = async (
+      importId: string,
+      sourceId: string,
+      personId: string,
+    ) => {
+      expect((await readImport(s, importId)).sourceNamespaceId).toBeDefined();
+      await bindId(sourceId, personId);
+    };
+
+    const merge = (from: string, into: string) => {
+      bindings.merge(
+        world.A,
+        { kind: "person", id: from },
+        { kind: "person", id: into },
+      );
+    };
+
+    const phonesOf = (name: string) =>
+      s.crm
+        .personOf(idOf(name))
+        .details.flatMap(({ field, values }) =>
+          field === "phone" ? values : [],
+        );
 
     const nothingWritten = (name: string) => {
       const { details, evidence, fields, households, restrictions } =
@@ -376,6 +395,165 @@ export function describeBound(
           ]);
         },
       );
+    });
+
+    it.each(PERSON_REFUSALS)(
+      "nothing of a row is written when the owner refuses to fill it in: %s",
+      async (code) => {
+        people.know("Ana");
+
+        s.crm.hooks.answer = ({ port }) =>
+          port === "fillInPerson" ? { outcome: "refused", code } : undefined;
+
+        const { id } = await plan([
+          {
+            first_name: "Ana",
+            donor: "D-1",
+            phone: "555-0101",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+        ]);
+
+        await run(id);
+
+        expect(s.crm.asked.map(({ port }) => port)).toEqual(["fillInPerson"]);
+        nothingWritten("Ana");
+        expect(boundIds()).toEqual({});
+        await expect(stored(id)).resolves.toEqual([[2, "not_filled_in", code]]);
+      },
+    );
+
+    describe("two IDs of one system for one person", () => {
+      const TWICE: readonly Row[] = [
+        { first_name: "Ana", donor: "D-1", phone: "555-0101" },
+        { first_name: "Ana", donor: "D-2", phone: "555-0102", no_mail: "yes" },
+      ];
+
+      it("in one file: the second row isn't written, and the next file asks", async () => {
+        people.know("Ana");
+        const { id } = await plan(TWICE);
+        await run(id);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "not_filled_in", CHANGED],
+        ]);
+        expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
+        expect(phonesOf("Ana")).toEqual(["555-0101"]);
+        expect(s.crm.personOf(idOf("Ana")).restrictions.size).toBe(0);
+        await expect(outcomesOf(id, "not_filled_in")).resolves.toMatchObject([
+          { row: 3, notes: [NOT_SAVED] },
+        ]);
+
+        const { plan: next } = await plan(TWICE.slice(1));
+        expect(next?.groups).toMatchObject({ needs_decision: 1, fill_in: 0 });
+      });
+
+      it.each([false, true])(
+        "from another import since the check, the row isn't written (the other record was merged into them: %s)",
+        async (isMerged) => {
+          const ana = people.know("Ana");
+
+          const { id } = await plan([
+            { first_name: "Ana", donor: "D-2", phone: "555-0101" },
+          ]);
+
+          const holder = isMerged ? randomUUID() : ana;
+          await bindTo(id, "D-9", holder);
+
+          if (isMerged) {
+            merge(holder, ana);
+          }
+
+          await run(id);
+
+          nothingWritten("Ana");
+          await expect(stored(id)).resolves.toEqual([
+            [2, "not_filled_in", CHANGED],
+          ]);
+          expect(boundIds()).toEqual({ "D-9": holder });
+        },
+      );
+
+      it("that are both theirs already keep everything working", async () => {
+        const ana = people.know("Ana");
+        await bindId("D-1", ana);
+        await bindId("D-2", ana);
+        const { id } = await plan(TWICE);
+        await run(id);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "filled_in", null],
+        ]);
+        expect(phonesOf("Ana")).toEqual(["555-0101", "555-0102"]);
+      });
+
+      it("one of which came with a record that was merged into them, still fills them in", async () => {
+        const ana = people.know("Ana");
+        const old = randomUUID();
+        await bindId("D-1", old);
+        await bindId("D-2", ana);
+        merge(old, ana);
+        const { id } = await plan(TWICE);
+        await run(id);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "filled_in", null],
+        ]);
+        expect(boundIds()).toEqual({ "D-1": old, "D-2": ana });
+      });
+
+      it.each([
+        ["nothing else", undefined, {}],
+        [
+          "an address from a change-of-address service",
+          true,
+          { street: "1 Main St", postcode: "02134" },
+        ],
+      ])(
+        "are fine when somebody chose this person, with %s",
+        async (_, addressService, cells) => {
+          const ana = people.know("Ana");
+          await bindId("D-9", ana);
+
+          const { id } = await plan(
+            [{ first_name: "Ana", donor: "D-1", phone: "555-0101", ...cells }],
+            addressService,
+          );
+
+          await decide(id, 2, "use_match");
+          await run(id);
+
+          await expect(stored(id)).resolves.toEqual([[2, "filled_in", null]]);
+          expect(boundIds()).toEqual({ "D-1": ana, "D-9": ana });
+        },
+      );
+
+      it("aren't settled by a decision that was only about an address", async () => {
+        people.know("Ana");
+
+        const { id } = await plan(
+          [
+            { first_name: "Ana", donor: "D-1", street: "1 Main St" },
+            { first_name: "Ana", donor: "D-2", street: "2 Main St" },
+          ],
+          true,
+        );
+
+        await decide(id, 2, "use_match");
+        await decide(id, 3, "use_match");
+        await run(id);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "not_filled_in", CHANGED],
+        ]);
+        expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
+      });
     });
 
     describe("a person who became protected since the check", () => {
@@ -589,6 +767,38 @@ export function describeBound(
 
         const view = await s.queries.readImport(s.caller(), id);
         expect(view).toMatchObject({ filing: false });
+      });
+
+      it("files a possible duplicate for its own row, after one that waited only for its address", async () => {
+        const ana = people.know("Ana");
+        uncertain.add("Ana");
+
+        const { id } = await plan(
+          [
+            { first_name: "New", donor: "D-1", ...ADDRESS },
+            { first_name: "Ana", donor: "D-2" },
+          ],
+          true,
+        );
+
+        await decide(id, 2, "add_as_new");
+        await decide(id, 3, "add_as_new");
+        await run(id);
+
+        await expect(world.duplicates(id)).resolves.toEqual([
+          {
+            row_number: 2,
+            duplicate_id: null,
+            duplicate_kind: null,
+            other_record_id: null,
+          },
+          {
+            row_number: 3,
+            duplicate_id: expect.any(String) as unknown,
+            duplicate_kind: "possible_duplicate",
+            other_record_id: ana,
+          },
+        ]);
       });
     });
   });
