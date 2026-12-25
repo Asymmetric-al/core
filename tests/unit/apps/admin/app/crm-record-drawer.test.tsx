@@ -1312,6 +1312,59 @@ describe("CRM record drawer", () => {
     expect(within(activity).queryByText(/capped at the 100/)).toBeNull();
   });
 
+  describe("possible duplicates", () => {
+    const cutNotice = "More possible duplicates exist than are listed here.";
+
+    function renderDuplicateAlert(
+      overrides: Partial<CrmDonorDetailResponse> = {},
+    ) {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            duplicateWarnings: [
+              {
+                id: "candidate-1",
+                candidateId: "donor-2",
+                candidateLabel: "Pat Partner",
+                confidence: null,
+                score: null,
+                reason: "Possible duplicate of Pat Partner",
+              },
+            ],
+            ...overrides,
+          }),
+        ),
+      );
+
+      return within(renderDrawer()).getByRole("alert");
+    }
+
+    it("says in the warning, after the list, that more exist when the list is cut", () => {
+      const alert = renderDuplicateAlert({ duplicateWarningsTruncated: true });
+      const notice = within(alert).getByText(cutNotice);
+      const list = within(alert).getByRole("list");
+
+      expect(within(alert).getByText("Possible duplicate record")).toBeTruthy();
+      expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+      expect(list.contains(notice)).toBe(false);
+      expect(
+        list.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it.each([
+      ["the list is complete", { duplicateWarningsTruncated: false }],
+      ["an older server does not say", {}],
+    ])("lists the duplicates without the notice when %s", (_, overrides) => {
+      const alert = renderDuplicateAlert(overrides);
+
+      expect(
+        within(alert).getByText("Possible duplicate of Pat Partner"),
+      ).toBeTruthy();
+      expect(screen.queryByText(cutNotice)).toBeNull();
+    });
+  });
+
   it("marks only received gifts with a plus, not pledges or other activity", () => {
     hooks.detail.mockReturnValue(
       query(

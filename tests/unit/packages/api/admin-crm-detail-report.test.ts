@@ -198,6 +198,7 @@ function createSupabaseFixture(
 ) {
   const own = ownRows(tables, viewer.tenantId ?? "tenant-1");
   const from = vi.fn();
+  const candidateQuery = vi.fn();
 
   const rpc = vi.fn((name: string, args: z.infer<typeof parameters>) => {
     if (name === "staff_receipt_delivery_states") {
@@ -255,12 +256,14 @@ function createSupabaseFixture(
       );
     }
 
+    candidateQuery(Object.fromEntries(searchParams));
+
     return Response.json(
       readRows(new QueryBuilder(tables[route] ?? []), searchParams),
     );
   });
 
-  return { sessionClient, from, rpc, personRecord };
+  return { sessionClient, from, candidateQuery, rpc, personRecord };
 }
 
 const baseTables = {
@@ -1521,6 +1524,86 @@ describe("Phase 5 CRM donor detail and reports", () => {
       at.timeline.filter((entry) => entry.kind === "activity"),
     ).toHaveLength(50);
     expect(at.timelineActivityTruncated).toBe(false);
+  });
+
+  describe("a donor with many possible duplicates", () => {
+    const candidate = (index: number, overrides: Row = {}): Row => {
+      const suffix = String(index).padStart(2, "0");
+
+      return {
+        ...baseTables.donor_merge_candidates[0],
+        id: `candidate-${suffix}`,
+        incoming_donor_id: `other-${suffix}`,
+        incoming: { id: `other-${suffix}`, name: `Other ${suffix}` },
+        ...overrides,
+      };
+    };
+
+    const candidates = (count: number) =>
+      Array.from({ length: count }, (_, index) => candidate(index + 1));
+
+    const otherTenantAndClosed = [
+      candidate(0, { id: "candidate-00-theirs", tenant_id: "tenant-2" }),
+      candidate(0, { id: "candidate-00-closed", status: "dismissed" }),
+    ];
+
+    const read = async (rows: Row[]) => {
+      const client = createSupabaseFixture({
+        ...baseTables,
+        donor_merge_candidates: [...otherTenantAndClosed, ...rows],
+      });
+
+      const detail = await getAdminCrmDonorDetail({
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: client.sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      return { client, detail };
+    };
+
+    const ids = (rows: Row[]) => rows.map((row) => row.id);
+
+    it("lists the first ten and says the list is cut when there are eleven", async () => {
+      const { client, detail } = await read(candidates(11));
+
+      expect(detail.duplicateWarnings.map((warning) => warning.id)).toEqual(
+        ids(candidates(10)),
+      );
+      expect(detail.duplicateWarningsTruncated).toBe(true);
+      expect(client.candidateQuery.mock.calls).toEqual([
+        [
+          expect.objectContaining({
+            incoming_donor_id: "not.is.null",
+            limit: "11",
+            or: "(existing_donor_id.eq.donor-1,incoming_donor_id.eq.donor-1)",
+            order: "id.asc",
+            status: "eq.open",
+            tenant_id: "eq.tenant-1",
+          }),
+        ],
+      ]);
+    });
+
+    it.each([0, 10])("says nothing is cut when there are %i", async (count) => {
+      const { detail } = await read(candidates(count));
+
+      expect(detail.duplicateWarnings.map((warning) => warning.id)).toEqual(
+        ids(candidates(count)),
+      );
+      expect(detail.duplicateWarningsTruncated).toBe(false);
+    });
+
+    it("fills the ten from the row past the cap when one names no readable donor", async () => {
+      const rows = candidates(11).with(0, candidate(1, { incoming: null }));
+      const { detail } = await read(rows);
+
+      expect(detail.duplicateWarnings.map((warning) => warning.id)).toEqual(
+        ids(rows.slice(1)),
+      );
+      expect(detail.duplicateWarningsTruncated).toBe(true);
+    });
   });
 
   it("builds auditable report slices and CSV exports", async () => {
