@@ -278,7 +278,7 @@ type DashboardData = Omit<typeof snapshot, "support" | "recentGifts"> & {
     goalCurrency: string | null;
     recurringCurrency: string | null;
     recurringMonthlyCents: number | null;
-    monthlyPartnerCount?: number;
+    monthlyPartnerCount?: number | null;
   } & Pick<
       NonNullable<MissionaryPortalSnapshot["support"]>,
       "pausedSupport" | "uncollectedSupport"
