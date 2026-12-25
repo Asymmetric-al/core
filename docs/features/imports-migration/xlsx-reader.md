@@ -61,7 +61,7 @@ calculated.
   shares the formula of another cell can have only `=` as its text, because the file
   stores the formula once.
 - An array formula or a data table is stored in one cell and fills an area. **Every
-  filled cell of that area is marked as a formula**, wherever it lies in the area, and
+  cell of that area that the file writes is marked as a formula**, also an empty one, and
   counts in `formulaCells`. An area without a valid range, or one that does not hold its
   own cell, is refused.
 - `_xHHHH_` escapes are read back to their character.
