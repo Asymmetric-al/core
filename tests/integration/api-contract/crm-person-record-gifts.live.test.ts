@@ -6,6 +6,7 @@ import { z } from "zod";
 import { adminDatabase, describeLive, userClient } from "./live-stack";
 import { resolveSharedDesignationLabel } from "../../../packages/api/src/admin/contribution-shared";
 import { getAdminCrmDonorDetail } from "../../../packages/api/src/admin/crm/detail/service";
+import { staffAssignment } from "../../../packages/api/tests/fixtures/staff-person-communications";
 import { postingKit } from "../../unit/acceptance/issue-2681/donor-giving-posting-harness";
 import { readRowId } from "../../unit/acceptance/issue-2681/postgres-result";
 import {
@@ -295,10 +296,29 @@ describeLive(
       return await getAdminCrmDonorDetail({
         sessionClient: await session(who),
         tenantId: who.tenant,
+        assignment: staffAssignment(who.tenant),
         donorId,
         isTenantAdministrator: false,
         viewerCapabilities: [],
       });
+    }
+
+    async function mailReceipt(side: Side, donorId: string, staged: string) {
+      await role(db, null);
+      await db.query(
+        `WITH mail AS (
+           INSERT INTO public.communication_events
+             (tenant_id, recipient_kind, recipient_party_id, direction, channel, kind, status,
+              retention_class, actor_kind, idempotency_key)
+           SELECT tenant_id, 'party', party_id, 'outbound', 'email', 'receipt', 'delivered',
+                  'official', 'system', $4
+             FROM public.donors WHERE tenant_id = $1 AND id = $2
+           RETURNING id, tenant_id
+         )
+         INSERT INTO public.communication_event_relations (tenant_id, event_id, related_type, related_id)
+         SELECT tenant_id, id, 'gift', $3 FROM mail`,
+        [side.tenant, donorId, staged, randomUUID()],
+      );
     }
 
     beforeAll(async () => {
@@ -322,6 +342,7 @@ describeLive(
         });
 
         await kit.approve(online);
+        await mailReceipt(world.A, p1.id, online.stageId);
         gift.asym = online.donation;
         gift.imported = await importGift(world.A, p1.id, 250_000, "2024-03-15");
 
@@ -404,6 +425,7 @@ describeLive(
         });
 
         await kit.approve(anonymousOnline);
+        await mailReceipt(world.A, p5.id, anonymousOnline.stageId);
         gift.anonymousAsymP5 = anonymousOnline.donation;
         gift.importedP5 = await importGift(world.A, p5.id, 3000, "2024-04-01");
 
@@ -548,6 +570,21 @@ describeLive(
 
     afterAll(async () => {
       await db?.end();
+    });
+
+    test("the timeline shows a receipt mail to all CRM staff, and that of an anonymous gift to finance only", async () => {
+      const messages = async (who: Staff, donorId: string) =>
+        (await detail(who, donorId)).timeline.flatMap(
+          ({ kind, title, description }) =>
+            kind === "communication" ? [[title, description]] : [],
+        );
+
+      const receipt = [["Receipt", "Email · Delivered"]];
+
+      await expect(messages(finance, person.p1)).resolves.toEqual(receipt);
+      await expect(messages(development, person.p1)).resolves.toEqual(receipt);
+      await expect(messages(finance, person.p5)).resolves.toEqual(receipt);
+      await expect(messages(development, person.p5)).resolves.toEqual([]);
     });
 
     test("finance staff see every posted gift of P1, imported ones labelled, the voided one voided, and a lifetime figure equal to the list", async () => {

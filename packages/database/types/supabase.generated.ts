@@ -24920,6 +24920,17 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: Json;
       };
+      staff_person_communications: {
+        Args: { p_donor_id: string | null; p_limit?: number | null };
+        Returns: {
+          channel: string;
+          complained: boolean;
+          kind: string;
+          occurred_at: string;
+          outcome: string;
+          stop_reason: string;
+        }[];
+      };
       staff_pledge_givers: {
         Args: { p_donor_id?: string | null };
         Returns: {
