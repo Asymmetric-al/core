@@ -137,12 +137,18 @@ function listedPaidAt(intent: Stripe.PaymentIntent): number | null {
   return charge.data.created;
 }
 
-function namedInvoice(
+function statedInvoice(
   intent: Stripe.PaymentIntent,
 ): Pick<ProviderPayment, "invoice_reference"> {
   const named = invoiceId.safeParse(intent.payment_details?.order_reference);
 
-  return named.success ? { invoice_reference: named.data } : {};
+  if (named.success) {
+    return { invoice_reference: named.data };
+  }
+
+  return intent.customer === null && !intent.customer_account
+    ? { invoice_reference: null }
+    : {};
 }
 
 function providerPayment(intent: Stripe.PaymentIntent): ProviderPayment {
@@ -156,7 +162,7 @@ function providerPayment(intent: Stripe.PaymentIntent): ProviderPayment {
     livemode: intent.livemode,
     created: listedNumber.parse(intent.created),
     paid_at: listedPaidAt(intent),
-    ...namedInvoice(intent),
+    ...statedInvoice(intent),
   };
 }
 
@@ -171,7 +177,7 @@ function listedPayment(intent: Stripe.PaymentIntent): ProviderPayment {
     livemode: listedMode(intent),
     created: listedCreated(intent),
     paid_at: listedPaidAt(intent),
-    ...namedInvoice(intent),
+    ...statedInvoice(intent),
   };
 }
 

@@ -11,9 +11,11 @@ import {
   asCaller,
   claim,
   digest,
+  enqueue,
   enterAs,
   giftIntake,
   giftOf,
+  guardUpdate,
   inTx,
   makeDue,
   pay,
@@ -114,7 +116,12 @@ const reversalPage = (
 
 const paymentOf = (
   pi: string,
-  over: { status?: string; paid_at?: number; amount_received?: number } = {},
+  over: {
+    status?: string;
+    paid_at?: number;
+    amount_received?: number;
+    invoice_reference?: string | null;
+  } = {},
 ) => ({
   id: pi,
   object: "payment_intent",
@@ -275,6 +282,20 @@ describe.skipIf(!ADMIN_URL)(
         "select public.resolve_parked_provider_work('event_case',$1,0,$2,$3,true,null,$4::jsonb) r",
         [id, action, reason, lines === null ? null : JSON.stringify(lines)],
         headers,
+      );
+
+    const destinations = (
+      who: Staff,
+      id: unknown,
+      event: string | null,
+      candidates: string[],
+      kind = "event_case",
+    ) =>
+      asCaller(
+        db,
+        who,
+        "select public.parked_allocation_destinations($1,$2,0,$3,'fund',$4::uuid[]) r",
+        [kind, id, event, candidates],
       );
 
     it("opens one case for a refund and one for a dispute Core never recorded on a charge older than 30 days, once, without touching the ledger", () =>
@@ -930,6 +951,418 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           resolve(admin, readRowId(webhook), "abandon", "Dismiss signed case"),
         ).resolves.toMatchObject({ ok: false, code: "55000" });
+      }));
+
+    it("offers a webhook-less snapshot case for adoption in parked work with its collection and destinations, never its provider object, and keeps signed and cancel precedence", () =>
+      inTx(db, async () => {
+        const f = await postedFixture();
+        const accountRow = await accountRowOf(f.A.tenant);
+        const missing = paymentIntent();
+        const canceled = paymentIntent();
+        const signed = paymentIntent();
+
+        for (const pi of [missing, canceled, signed]) {
+          await recordReference(db, (await giftIntake(db, f.A)).donationId, pi);
+        }
+
+        const paidInCore = await paidGift(f.A, 1);
+
+        await comparePayments(accountRow, {
+          payments: [
+            paymentOf(missing, { paid_at: now() - 7200 }),
+            paymentOf(canceled, { paid_at: now() - 7200 }),
+            paymentOf(signed, { paid_at: now() - 7200 }),
+            paymentOf(paidInCore.pi, {
+              status: "requires_payment_method",
+              amount_received: 0,
+            }),
+          ],
+          complete: true,
+          next_cursor: null,
+          listed_at: Date.now() / 1000,
+        });
+        await storeEvent(db, f.A, {
+          type: "payment_intent.canceled",
+          pi: canceled,
+          amount: 10_300,
+        });
+
+        const signedEvent = await storeEvent(db, f.A, {
+          pi: signed,
+          amount: 10_300,
+        });
+
+        const cases = await casesOf(f.A.tenant);
+
+        const caseOf = (pi: string) =>
+          readRow(cases.find((c) => c.payment_object_id === pi));
+
+        const inCore = caseOf(missing);
+
+        const atProvider = readRow(
+          cases.find((c) => c.kind === "effect_missing_at_provider"),
+        );
+
+        expect(inCore).toMatchObject({ kind: "effect_missing_in_core" });
+
+        const items = await queue(f.admin);
+
+        const itemOf = (id: unknown) =>
+          readRow(items.find((item) => item.id === id));
+
+        const snapshot = itemOf(inCore.id);
+        expect(snapshot).toMatchObject({
+          kind: "event_case",
+          provenance: "reconciliation",
+          state: "effect_missing_in_core",
+          generation: 0,
+          evidenceStatus: "succeeded",
+          collectedAmount: 10_300,
+          collectedCurrency: "usd",
+          requiresLines: true,
+        });
+        expect(snapshot).not.toHaveProperty("evidenceEventId");
+        expect(snapshot).not.toHaveProperty("decisionOperationId");
+        expect(JSON.stringify(items)).not.toContain("provider_object");
+        expect(JSON.stringify(items)).not.toContain("paid_at");
+
+        for (const refused of [caseOf(canceled), atProvider]) {
+          expect(itemOf(refused.id)).not.toHaveProperty("evidenceStatus");
+          expect(itemOf(refused.id)).not.toHaveProperty("collectedAmount");
+        }
+
+        expect(itemOf(caseOf(signed).id)).not.toHaveProperty("evidenceStatus");
+
+        const offered = await destinations(f.admin, inCore.id, null, [
+          f.A.fund,
+          f.B.fund,
+        ]);
+
+        expect(offered.ok, offered.message).toBe(true);
+        expect(readRow(offered.rows[0]).r).toEqual([f.A.fund]);
+
+        for (const refused of [caseOf(canceled), atProvider, caseOf(signed)]) {
+          await expect(
+            destinations(f.admin, refused.id, null, [f.A.fund]),
+          ).resolves.toMatchObject({ ok: false, code: "P0002" });
+        }
+
+        await expect(
+          destinations(f.admin, inCore.id, signedEvent.id, [f.A.fund]),
+        ).resolves.toMatchObject({ ok: false, code: "P0002" });
+        await expect(
+          destinations(f.admin, inCore.id, null, [f.A.fund], "operation"),
+        ).resolves.toMatchObject({ ok: false, code: "22023" });
+        await expect(
+          destinations(await staff(db, f.A, "finance"), inCore.id, null, [
+            f.A.fund,
+          ]),
+        ).resolves.toMatchObject({ ok: false, code: "42501" });
+        await expect(
+          destinations(f.foreign, inCore.id, null, [f.A.fund]),
+        ).resolves.toMatchObject({ ok: false });
+
+        const adopted = await resolve(
+          f.admin,
+          readRowId(inCore),
+          "adopt",
+          "Provider listing shows the collection",
+          [{ fund_id: f.A.fund, amount: 10_300 }],
+        );
+
+        expect(adopted.ok, adopted.message).toBe(true);
+        expect(
+          (await queue(f.admin)).find((item) => item.id === inCore.id),
+        ).toBeUndefined();
+      }));
+
+    it("offers no snapshot adoption for an ended-account comparison case, whose binding the command refuses", () =>
+      inTx(db, async () => {
+        const f = await postedFixture();
+        await role(db, null);
+        await db.query(
+          "update public.payment_account_bindings set status='disconnected',disconnected_at=clock_timestamp()-interval '1 hour' where id=$1",
+          [f.A.binding],
+        );
+
+        const tail = (reply: unknown) =>
+          asService("select public.ended_payment_comparison($1,$2::jsonb) r", [
+            f.A.binding,
+            reply === null ? null : JSON.stringify(reply),
+          ]);
+
+        const read = await tail(null);
+        expect(read).toMatchObject({ outcome: "read", kind: "page" });
+
+        const unmatched = paymentIntent();
+        await expect(
+          tail({
+            ticket: read.ticket,
+            account: read.account,
+            payments: [paymentOf(unmatched)],
+            has_more: false,
+            listed_at: Date.now() / 1000,
+          }),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+
+        const opened = readRow(
+          (await casesOf(f.A.tenant)).find(
+            (c) => c.payment_object_id === unmatched,
+          ),
+        );
+
+        expect(opened).toMatchObject({
+          kind: "unmatched_payment",
+          provenance: "reconciliation",
+          donation_id: null,
+        });
+
+        const item = readRow(
+          (await queue(f.admin)).find((i) => i.id === opened.id),
+        );
+
+        expect(item).toMatchObject({
+          state: "unmatched_payment",
+          provenance: "reconciliation",
+        });
+        expect(item).not.toHaveProperty("evidenceStatus");
+        expect(item).not.toHaveProperty("collectedAmount");
+        await expect(
+          destinations(f.admin, opened.id, null, [f.A.fund]),
+        ).resolves.toMatchObject({ ok: false, code: "P0002" });
+
+        const before = await ledgerOf(f.A.tenant);
+
+        await expect(
+          resolve(f.admin, readRowId(opened), "adopt", undefined, [
+            { fund_id: f.A.fund, amount: 10_300 },
+          ]),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "55000",
+          message: "Binding unavailable",
+        });
+        await expect(ledgerOf(f.A.tenant)).resolves.toEqual(before);
+      }));
+
+    it("offers no snapshot adoption of an unmatched payment while a payment operation on the account may own it, and the command refuses it until that operation names another payment", () =>
+      inTx(db, async () => {
+        const f = await postedFixture();
+        const accountRow = await accountRowOf(f.A.tenant);
+        const intake = await giftIntake(db, f.A);
+
+        const op = readRowId(
+          (await enqueue(db, f.A, intake.donationId)).rows[0],
+        );
+
+        const lost = paymentIntent();
+
+        await comparePayments(accountRow, {
+          payments: [paymentOf(lost, { invoice_reference: null })],
+          complete: true,
+          next_cursor: null,
+          listed_at: Date.now() / 1000,
+        });
+
+        const opened = readRow(
+          (await casesOf(f.A.tenant)).find((c) => c.payment_object_id === lost),
+        );
+
+        expect(opened).toMatchObject({
+          kind: "unmatched_payment",
+          provenance: "reconciliation",
+          donation_id: null,
+        });
+
+        const offered = async () =>
+          readRow((await queue(f.admin)).find((i) => i.id === opened.id));
+
+        const adopt = () =>
+          resolve(
+            f.admin,
+            readRowId(opened),
+            "adopt",
+            "Provider listing shows the collection",
+            [{ fund_id: f.A.fund, amount: 10_300 }],
+          );
+
+        await expect(offered()).resolves.not.toHaveProperty("evidenceStatus");
+
+        const sent = await claim(db, op, 900);
+        await report(db, op, Number(sent.attempt), {
+          result: "unknown",
+          retry_delay_seconds: 30,
+          error_code: "stripe_timeout",
+        });
+        expect(
+          (
+            await guardUpdate(
+              db,
+              f.A.tenant,
+              "UPDATE public.donation_saga_outbox SET status='parked' WHERE id=$1",
+              [op],
+            )
+          ).ok,
+        ).toBe(true);
+
+        const parked = await offered();
+        expect(parked).not.toHaveProperty("evidenceStatus");
+        expect(parked).not.toHaveProperty("collectedAmount");
+        expect(parked).not.toHaveProperty("decisionOperationId");
+        expect((await queue(f.admin)).find((i) => i.id === op)).toMatchObject({
+          kind: "operation",
+          state: "parked",
+        });
+        await expect(
+          destinations(f.admin, opened.id, null, [f.A.fund]),
+        ).resolves.toMatchObject({ ok: false, code: "P0002" });
+
+        const before = await ledgerOf(f.A.tenant);
+
+        await expect(adopt()).resolves.toMatchObject({
+          ok: false,
+          code: "55000",
+          message: "Resolve the open payment operation first",
+        });
+        await expect(ledgerOf(f.A.tenant)).resolves.toEqual(before);
+
+        await recordReference(db, intake.donationId, paymentIntent());
+        await expect(offered()).resolves.toMatchObject({
+          evidenceStatus: "succeeded",
+          collectedAmount: 10_300,
+          requiresLines: true,
+        });
+        await expect(
+          destinations(f.admin, opened.id, null, [f.A.fund]),
+        ).resolves.toMatchObject({ ok: true });
+
+        const holder = await giftIntake(db, f.A);
+        await recordReference(db, holder.donationId, lost);
+        await expect(offered()).resolves.not.toHaveProperty("evidenceStatus");
+        await expect(
+          destinations(f.admin, opened.id, null, [f.A.fund]),
+        ).resolves.toMatchObject({ ok: false, code: "P0002" });
+
+        const held = await ledgerOf(f.A.tenant);
+
+        await expect(adopt()).resolves.toMatchObject({
+          ok: false,
+          code: "55000",
+          message: "Collection already has an intake",
+        });
+        await expect(ledgerOf(f.A.tenant)).resolves.toEqual(held);
+      }));
+
+    it("offers no snapshot adoption of a payment with no intake until the provider listing shows that it has no invoice", () =>
+      inTx(db, async () => {
+        const f = await postedFixture();
+        const accountRow = await accountRowOf(f.A.tenant);
+        const [unstated, renewal] = [paymentIntent(), paymentIntent()];
+
+        const list = (...payments: ReturnType<typeof paymentOf>[]) =>
+          comparePayments(accountRow, {
+            payments,
+            complete: true,
+            next_cursor: null,
+            listed_at: Date.now() / 1000,
+          });
+
+        await list(paymentOf(unstated), paymentOf(renewal));
+        const cases = await casesOf(f.A.tenant);
+
+        const caseId = (pi: string) =>
+          readRowId(cases.find((c) => c.payment_object_id === pi));
+
+        const offered = async (pi: string) =>
+          readRow((await queue(f.admin)).find((i) => i.id === caseId(pi)));
+
+        const adopt = (pi: string) =>
+          resolve(
+            f.admin,
+            caseId(pi),
+            "adopt",
+            "Provider listing shows the collection",
+            [{ fund_id: f.A.fund, amount: 10_300 }],
+          );
+
+        const before = await ledgerOf(f.A.tenant);
+
+        const refused = async (pi: string, message: string) => {
+          await expect(offered(pi)).resolves.not.toHaveProperty(
+            "evidenceStatus",
+          );
+          await expect(
+            destinations(f.admin, caseId(pi), null, [f.A.fund]),
+          ).resolves.toMatchObject({ ok: false, code: "P0002" });
+          await expect(adopt(pi)).resolves.toMatchObject({
+            ok: false,
+            code: "55000",
+            message,
+          });
+          await expect(ledgerOf(f.A.tenant)).resolves.toEqual(before);
+        };
+
+        const unknown =
+          "The provider listing has not shown whether this payment has an invoice";
+
+        await refused(unstated, unknown);
+        await refused(renewal, unknown);
+
+        await list(
+          paymentOf(unstated, { invoice_reference: null }),
+          paymentOf(renewal, { invoice_reference: null }),
+        );
+        await list(paymentOf(renewal, { invoice_reference: "in_Renewal1" }));
+        await list(paymentOf(renewal, { invoice_reference: null }));
+        await refused(renewal, "This payment belongs to an invoice");
+
+        await expect(offered(unstated)).resolves.toMatchObject({
+          evidenceStatus: "succeeded",
+          collectedAmount: 10_300,
+          requiresLines: true,
+        });
+        await expect(
+          destinations(f.admin, caseId(unstated), null, [f.A.fund]),
+        ).resolves.toMatchObject({
+          ok: true,
+          rows: [{ r: [f.A.fund] }],
+        });
+        await expect(adopt(unstated)).resolves.toMatchObject({ ok: true });
+      }));
+
+    it("offers no snapshot adoption of an intake's payment while the intake's own payment operation is still being sent", () =>
+      inTx(db, async () => {
+        const f = await postedFixture();
+        const accountRow = await accountRowOf(f.A.tenant);
+        const intake = await giftIntake(db, f.A);
+        const pi = paymentIntent();
+        await enqueue(db, f.A, intake.donationId);
+        await recordReference(db, intake.donationId, pi);
+
+        await comparePayments(accountRow, {
+          payments: [paymentOf(pi, { paid_at: now() - 7200 })],
+          complete: true,
+          next_cursor: null,
+          listed_at: Date.now() / 1000,
+        });
+
+        const [opened] = await casesOf(f.A.tenant);
+        expect(opened).toMatchObject({
+          kind: "effect_missing_in_core",
+          donation_id: intake.donationId,
+        });
+
+        const item = (await queue(f.admin)).find((i) => i.id === opened?.id);
+        expect(readRow(item)).not.toHaveProperty("evidenceStatus");
+        await expect(
+          resolve(f.admin, readRowId(opened), "adopt", undefined, [
+            { fund_id: f.A.fund, amount: 10_300 },
+          ]),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "55000",
+          message: "Resolve the open payment operation first",
+        });
       }));
 
     it("opens a structured contradiction case for a late cancel, keeps the paid gift, and resolves it through parked work", () =>

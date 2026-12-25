@@ -1,9 +1,12 @@
 -- Down for 20270357369000_al3339_parked_payment_adoption.sql. Restores the
 -- previous text of the patched functions, with the same owners and grants, and
--- drops private.payment_awaits_invoice and private.listed_payment_invoices.
+-- drops private.parked_case_snapshot_evidence, private.parked_snapshot_refusal,
+-- private.payment_awaits_invoice and private.listed_payment_invoices.
 -- Every case, decision, gift and event stays. The dropped rows are provider
 -- references that the next comparison lists again after a new apply.
--- After this, staff can again adopt a monthly payment as a one-time gift.
+-- After this, staff can again adopt a monthly payment as a one-time gift, and
+-- the screen no longer offers adoption for a payment whose event never arrived.
+-- Roll back the admin app first.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
@@ -28,6 +31,36 @@ $old$          OR EXISTS (
           )) THEN$old$,
 $new$          OR private.payment_awaits_invoice(p_tenant_id, v_event.provider_account_id,
                v_event.livemode, v_event.raw_payload #>> '{data,object,id}')) THEN$new$),
+    ('tenant_guard.parked_allocation_destinations(uuid,text,uuid,integer,uuid,text,uuid[])'::regprocedure,
+$old$  WHERE proof.event_id=p_event AND$old$,
+$new$  WHERE proof.event_id IS NOT DISTINCT FROM p_event AND$new$),
+    ('tenant_guard.parked_allocation_destinations(uuid,text,uuid,integer,uuid,text,uuid[])'::regprocedure,
+$old$   FROM private.parked_item_evidence(ctx.tenant_id,p_kind,p_id) proof$old$,
+$new$   FROM (SELECT v.event_id,v.obj,v.source_id,v.binding_id FROM private.parked_item_evidence(ctx.tenant_id,p_kind,p_id) v
+          WHERE p_event IS NOT NULL
+         UNION ALL
+         SELECT NULL::uuid,s.obj,c.donation_id,s.binding_id FROM public.payment_event_cases c
+           CROSS JOIN private.parked_case_snapshot_evidence(ctx.tenant_id,c.id) s
+          WHERE p_event IS NULL AND p_kind='event_case' AND c.tenant_id=ctx.tenant_id AND c.id=p_id) proof$new$),
+    ('tenant_guard.parked_allocation_destinations(uuid,text,uuid,integer,uuid,text,uuid[])'::regprocedure,
+$old$p_id IS NOT NULL AND p_event IS NOT NULL AND p_generation>=0$old$,
+$new$p_id IS NOT NULL AND (p_event IS NOT NULL OR p_kind='event_case') AND p_generation>=0$new$),
+    ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure,
+$old$     RAISE EXCEPTION 'Evidence does not identify this case' USING ERRCODE='55000';
+   END IF;
+ END IF;
+ IF v_proof IS NOT NULL THEN
+   obj:=$old$,
+$new$     RAISE EXCEPTION 'Evidence does not identify this case' USING ERRCODE='55000';
+   END IF;
+   v_refusal:=private.parked_snapshot_refusal(p_tenant_id,v_account,v_mode,v_source,pi);
+   IF v_refusal IS NOT NULL THEN RAISE EXCEPTION '%',v_refusal USING ERRCODE='55000'; END IF;
+ END IF;
+ IF v_proof IS NOT NULL THEN
+   obj:=$new$),
+    ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure,
+$old$v_live_binding text; v_entity uuid;$old$,
+$new$v_live_binding text; v_entity uuid; v_refusal text;$new$),
     ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure,
 $old$ v_target:=v_source;
  IF p_action IN ('retry','abandon') THEN$old$,
@@ -54,6 +87,10 @@ DECLARE
   body text;
 BEGIN
   FOR edit IN SELECT * FROM (VALUES
+    ('private.parked_work_page(uuid,timestamptz,uuid,integer)'::regprocedure,
+$old$  CROSS JOIN LATERAL (SELECT proof.obj) verified$old$,
+$new$  CROSS JOIN LATERAL (SELECT coalesce(proof.obj,CASE WHEN p.kind='event_case' AND c.provenance='reconciliation'
+    THEN (SELECT s.obj FROM private.parked_case_snapshot_evidence(p_tenant,p.id) s) END) AS obj) verified$new$),
     ('private.parked_item_evidence(uuid,text,uuid)'::regprocedure,
 $old$  WHERE (i.case_event IS NULL OR s.id=i.case_event)
 $old$,
@@ -66,9 +103,10 @@ $old$      IF NOT v_found THEN
       ELSIF$old$,
 $new$      IF NOT v_found THEN
         IF v_payment ? 'invoice_reference' THEN
-          INSERT INTO private.listed_payment_invoices (tenant_id, account_id, payment_intent, invoice_id)
+          INSERT INTO private.listed_payment_invoices AS l (tenant_id, account_id, payment_intent, invoice_id)
           VALUES (p_tenant_id, p_account_id, v_pi, v_payment ->> 'invoice_reference')
-          ON CONFLICT (account_id, payment_intent) DO NOTHING;
+          ON CONFLICT (account_id, payment_intent) DO UPDATE SET invoice_id = EXCLUDED.invoice_id
+            WHERE l.invoice_id IS NULL AND EXCLUDED.invoice_id IS NOT NULL;
         END IF;
         IF NOT private.payment_awaits_invoice(p_tenant_id, p_account, false, v_pi) THEN
           v_kind := 'unmatched_payment';
@@ -88,10 +126,11 @@ $new$      IF NOT v_found THEN
 $old$    v_pi := v_payment ->> 'id';
 $old$,
 $new$    IF v_payment ? 'invoice_reference'
-       AND (v_payment ->> 'invoice_reference' ~ '^in_[A-Za-z0-9]+$') IS NOT TRUE THEN
+       AND (v_payment -> 'invoice_reference' = 'null'::JSONB
+            OR v_payment ->> 'invoice_reference' ~ '^in_[A-Za-z0-9]+$') IS NOT TRUE THEN
       RAISE EXCEPTION 'comparison_page_malformed'
         USING ERRCODE = '22023',
-              DETAIL = 'A payment that states its invoice names an invoice.';
+              DETAIL = 'A payment that states its invoice names one, or null when it has none.';
     END IF;
 
     v_pi := v_payment ->> 'id';
@@ -105,6 +144,8 @@ $new$)
   END LOOP;
 END $patch$;
 
+DROP FUNCTION private.parked_case_snapshot_evidence(uuid, uuid);
+DROP FUNCTION private.parked_snapshot_refusal(uuid, text, boolean, uuid, text);
 DROP FUNCTION private.payment_awaits_invoice(uuid, text, boolean, text);
 DROP TABLE private.listed_payment_invoices;
 

@@ -24,17 +24,22 @@ const cursor = z
     "Supply both cursor fields.",
   );
 
-const destinationLookup = z.strictObject({
-  kind: z.enum(["operation", "event_case"]),
-  id: z.guid(),
-  generation: z.coerce.number().int().nonnegative(),
-  event: z.guid(),
-  target: z.enum(["fund", "missionary"]),
-  candidates: z
-    .string()
-    .transform((value) => value.split(","))
-    .pipe(z.array(z.guid()).min(1).max(100)),
-});
+const destinationLookup = z
+  .strictObject({
+    kind: z.enum(["operation", "event_case"]),
+    id: z.guid(),
+    generation: z.coerce.number().int().nonnegative(),
+    event: z.guid().optional(),
+    target: z.enum(["fund", "missionary"]),
+    candidates: z
+      .string()
+      .transform((value) => value.split(","))
+      .pipe(z.array(z.guid()).min(1).max(100)),
+  })
+  .refine(
+    ({ kind, event }) => kind === "event_case" || Boolean(event),
+    "An operation's destinations need its payment event.",
+  );
 
 const allocation = z.union([
   z.strictObject({ fund_id: z.guid(), amount: z.number().int().positive() }),
@@ -158,7 +163,7 @@ export const parkedGET = withOperation(
             p_kind: pick.kind,
             p_id: pick.id,
             p_generation: pick.generation,
-            p_event: pick.event,
+            p_event: pick.event ?? null,
             p_target: pick.target,
             p_candidates: pick.candidates,
           },

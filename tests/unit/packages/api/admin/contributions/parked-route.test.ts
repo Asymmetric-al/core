@@ -176,6 +176,47 @@ describe("parked provider command routes", () => {
     },
   );
 
+  it("looks up a snapshot case's destinations with no event, and still requires an event for an operation", async () => {
+    stubCommands(administrator, ["parked_allocation_destinations"], rpc);
+    const fund = "00000000-0000-4000-8000-000000000003";
+    rpc.mockResolvedValue({ data: [fund], error: null });
+
+    const lookup = (query: Record<string, string>) =>
+      parkedGET(
+        new NextRequest(`${endpoint}?${new URLSearchParams(query)}`, {
+          headers: callerHeaders(administrator),
+        }),
+      );
+
+    const snapshot = {
+      kind: "event_case",
+      id: "00000000-0000-4000-8000-000000000001",
+      generation: "0",
+      target: "fund",
+      candidates: `${fund},00000000-0000-4000-8000-000000000004`,
+    };
+
+    const res = await lookup(snapshot);
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual([fund]);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      "parked_allocation_destinations",
+      {
+        p_kind: "event_case",
+        p_id: snapshot.id,
+        p_generation: 0,
+        p_event: null,
+        p_target: "fund",
+        p_candidates: [fund, "00000000-0000-4000-8000-000000000004"],
+      },
+    );
+
+    rpc.mockClear();
+    expect((await lookup({ ...snapshot, kind: "operation" })).status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it("answers an adoption refused for a canceled payment or one that belongs to an invoice with its own 409, and any other 55000 with the generic one", async () => {
     const adopt = () =>
       parkedPOST(

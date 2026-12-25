@@ -3403,7 +3403,7 @@
   {
     "file": "packages/api/src/workflows/functions/money-schedule.ts",
     "scope": "production",
-    "line": 268,
+    "line": 274,
     "column": 18,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
@@ -23479,7 +23479,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 7555,
+    "line": 7576,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -23488,7 +23488,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 7648,
+    "line": 7669,
     "column": 7,
     "kind": "call",
     "name": "deps",
@@ -23497,7 +23497,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 7673,
+    "line": 7694,
     "column": 9,
     "kind": "call",
     "name": "deps",
@@ -23506,7 +23506,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 7708,
+    "line": 7729,
     "column": 30,
     "kind": "call",
     "name": "deps",
@@ -23515,7 +23515,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 7937,
+    "line": 7958,
     "column": 30,
     "kind": "call",
     "name": "deps",
@@ -23524,7 +23524,7 @@
   {
     "file": "tests/unit/packages/api/workflows/money-schedule.test.ts",
     "scope": "test",
-    "line": 7969,
+    "line": 7990,
     "column": 28,
     "kind": "call",
     "name": "deps",

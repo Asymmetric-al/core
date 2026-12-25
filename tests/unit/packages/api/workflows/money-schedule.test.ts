@@ -7438,9 +7438,16 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     }
   });
 
-  it("a listed and a targeted payment both state the invoice the provider names, and nothing else from its payment details", async () => {
-    const intent = (id: string, reference?: string) => ({
+  it("a listed and a targeted payment both state the invoice the provider names, state none only without a customer, and copy nothing else", async () => {
+    const intent = (
+      id: string,
+      reference?: string,
+      customer: string | null = "cus_1",
+      customerAccount: string | null = null,
+    ) => ({
       ...guardPayment(id),
+      customer,
+      customer_account: customerAccount,
       ...(reference && {
         payment_details: {
           order_reference: reference,
@@ -7456,6 +7463,9 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
             intent("pi_listed0", "in_Abc123"),
             intent("pi_listed1", "order_123"),
             intent("pi_listed2"),
+            intent("pi_listed3", undefined, null),
+            intent("pi_listed4", "order_123", null),
+            intent("pi_listed5", undefined, null, "acct_customer"),
           ],
           has_more: false,
         })),
@@ -7477,6 +7487,17 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       },
       { ...guardPayment("pi_listed1"), paid_at: null },
       { ...guardPayment("pi_listed2"), paid_at: null },
+      {
+        ...guardPayment("pi_listed3"),
+        paid_at: null,
+        invoice_reference: null,
+      },
+      {
+        ...guardPayment("pi_listed4"),
+        paid_at: null,
+        invoice_reference: null,
+      },
+      { ...guardPayment("pi_listed5"), paid_at: null },
     ]);
     await expect(
       reader.retrieve("acct_alpha1", "pi_target"),

@@ -452,8 +452,9 @@ function ParkedItem({
     item.kind !== "event" &&
     !item.decisionOperationId &&
     item.evidenceStatus === "succeeded" &&
-    item.evidenceEventId &&
-    (item.kind === "operation" || adoptableCaseKinds.has(item.state))
+    (item.kind === "operation"
+      ? Boolean(item.evidenceEventId)
+      : adoptableCaseKinds.has(item.state))
   ) {
     actions.push("adopt");
   } else if (item.kind === "operation") {
