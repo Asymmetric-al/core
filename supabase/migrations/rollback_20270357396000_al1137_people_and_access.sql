@@ -30,6 +30,7 @@ DROP FUNCTION authz.assignment_support_assignments(UUID);
 DROP TRIGGER authz_memberships_withdraw_support_access ON authz.memberships;
 DROP FUNCTION private.withdraw_support_access_with_membership();
 DROP TABLE authz.assignment_support_grants;
+DROP FUNCTION private.field_support_effective_end(UUID);
 DROP TABLE private.field_support_participant_ends;
 DROP TABLE private.field_support_participants;
 DROP FUNCTION private.check_field_support_intervals();

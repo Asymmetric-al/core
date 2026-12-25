@@ -222,13 +222,14 @@ export async function plantEnd(
   supportAssignmentId: string,
   participant: string,
   endsAt: string,
+  { reason = "no_longer_takes_part", recordedAt = "now" } = {},
 ) {
   await role(db, null);
   await db.query(
     `INSERT INTO private.field_support_participant_ends
        (participant_id, tenant_id, legal_entity_id, support_assignment_id, ends_at, reason,
         command_id, recorded_at, recorded_by, recorded_by_assignment_id)
-     VALUES ($1, $2, $3, $4, $5, 'no_longer_takes_part', gen_random_uuid(), now(), $6, $7)`,
+     VALUES ($1, $2, $3, $4, $5, $8, gen_random_uuid(), $9, $6, $7)`,
     [
       participant,
       org.tenant,
@@ -237,6 +238,8 @@ export async function plantEnd(
       endsAt,
       org.finance.user,
       org.finance.assignment,
+      reason,
+      recordedAt,
     ],
   );
 

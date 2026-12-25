@@ -184,6 +184,7 @@ describe("AL-1134, AL-1136 and AL-1137: one way in to Field Accounts", () => {
         "private.field_support_assignments",
         "private.field_support_participants",
         "private.field_support_participant_ends",
+        "private.field_support_effective_end",
         "private.field_accounts",
         "private.require_fresh_staff_proof",
         "private.caller_profile_id",

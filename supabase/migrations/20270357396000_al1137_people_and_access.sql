@@ -113,7 +113,7 @@ CREATE INDEX field_support_participants_party_idx
   ON private.field_support_participants (tenant_id, party_id);
 
 CREATE TABLE private.field_support_participant_ends (
-  participant_id UUID NOT NULL PRIMARY KEY,
+  participant_id UUID NOT NULL,
   tenant_id UUID NOT NULL
     REFERENCES public.tenants (id) ON DELETE RESTRICT,
   legal_entity_id UUID NOT NULL,
@@ -127,7 +127,7 @@ CREATE TABLE private.field_support_participant_ends (
   recorded_at TIMESTAMPTZ NOT NULL,
   recorded_by UUID NOT NULL,
   recorded_by_assignment_id UUID NOT NULL,
-  CONSTRAINT field_support_participant_ends_command_key UNIQUE (tenant_id, command_id),
+  PRIMARY KEY (tenant_id, command_id),
   CONSTRAINT field_support_participant_ends_participant_same_scope_fk
     FOREIGN KEY (tenant_id, legal_entity_id, support_assignment_id, participant_id)
     REFERENCES private.field_support_participants (tenant_id, legal_entity_id, support_assignment_id, id)
@@ -161,7 +161,32 @@ ALTER TABLE private.field_support_participant_ends
   ENABLE ALWAYS TRIGGER field_support_participant_ends_no_truncate;
 
 COMMENT ON TABLE private.field_support_participant_ends IS
-  'The end of one association with a Support Assignment, from ends_at on. The association itself is never changed (AL-1137).';
+  'When one association with a Support Assignment ends. A later row can move an end that lies ahead to an earlier time: private.field_support_effective_end says which one counts (AL-1137).';
+
+CREATE INDEX field_support_participant_ends_participant_idx
+  ON private.field_support_participant_ends (participant_id, ends_at);
+
+CREATE FUNCTION private.field_support_effective_end(p_participant_id UUID)
+RETURNS TABLE (ends_at TIMESTAMPTZ, reason TEXT)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT e.ends_at, e.reason
+    FROM private.field_support_participant_ends AS e
+   WHERE e.participant_id = p_participant_id
+   ORDER BY e.ends_at, e.recorded_at DESC, e.command_id
+   LIMIT 1;
+$$;
+
+ALTER FUNCTION private.field_support_effective_end(UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.field_support_effective_end(UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.field_support_effective_end(UUID) TO tenant_guard;
+
+COMMENT ON FUNCTION private.field_support_effective_end(UUID) IS
+  'The one end that counts for an association: the earliest, and of two at the same time the one recorded last. No row means it has no end (AL-1137).';
 
 CREATE FUNCTION private.check_field_support_intervals()
 RETURNS TRIGGER
@@ -202,13 +227,13 @@ BEGIN
   IF EXISTS (
     SELECT 1
       FROM private.field_support_participants AS a
-      LEFT JOIN private.field_support_participant_ends AS a_end ON a_end.participant_id = a.id
+      LEFT JOIN LATERAL private.field_support_effective_end(a.id) AS a_end ON TRUE
       JOIN private.field_support_participants AS b
         ON b.tenant_id = a.tenant_id
        AND b.support_assignment_id = a.support_assignment_id
        AND b.party_id = a.party_id
        AND b.id > a.id
-      LEFT JOIN private.field_support_participant_ends AS b_end ON b_end.participant_id = b.id
+      LEFT JOIN LATERAL private.field_support_effective_end(b.id) AS b_end ON TRUE
      WHERE a.tenant_id = NEW.tenant_id
        AND a.support_assignment_id = NEW.support_assignment_id
        AND a.party_id = v_party_id
@@ -454,7 +479,7 @@ BEGIN
                           '[]'::JSONB
                         )
                    FROM private.field_support_participants AS p
-                   LEFT JOIN private.field_support_participant_ends AS e ON e.participant_id = p.id
+                   LEFT JOIN LATERAL private.field_support_effective_end(p.id) AS e ON TRUE
                   WHERE p.tenant_id = v_ctx.tenant_id
                     AND p.support_assignment_id = p_support_id
                     AND p.party_id = page.party_id
@@ -715,7 +740,7 @@ BEGIN
     IF EXISTS (
       SELECT 1
         FROM private.field_support_participants AS p
-        LEFT JOIN private.field_support_participant_ends AS e ON e.participant_id = p.id
+        LEFT JOIN LATERAL private.field_support_effective_end(p.id) AS e ON TRUE
        WHERE p.tenant_id = v_ctx.tenant_id
          AND p.support_assignment_id = v_support_id
          AND p.party_id = v_party_id
@@ -752,21 +777,23 @@ BEGIN
     SELECT p.id, p.party_id, p.starts_at, e.ends_at
       INTO v_participant
       FROM private.field_support_participants AS p
-      LEFT JOIN private.field_support_participant_ends AS e ON e.participant_id = p.id
+      LEFT JOIN LATERAL private.field_support_effective_end(p.id) AS e ON TRUE
      WHERE p.tenant_id = v_ctx.tenant_id
        AND p.support_assignment_id = v_support_id
        AND p.id = (p_request ->> 'participant_id')::UUID;
 
     IF NOT FOUND THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-    ELSIF v_participant.ends_at IS NOT NULL THEN
-      RETURN pg_catalog.jsonb_build_object(
-        'outcome', 'semantic_conflict', 'reason', 'already_ended');
     ELSIF v_asked_at < v_participant.starts_at THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'invalid');
     END IF;
 
     v_ends_at := COALESCE(v_asked_at, GREATEST(v_now, v_participant.starts_at));
+
+    IF v_participant.ends_at <= v_ends_at THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'semantic_conflict', 'reason', 'already_ended');
+    END IF;
 
     INSERT INTO private.field_support_participant_ends (
       participant_id, tenant_id, legal_entity_id, support_assignment_id, ends_at, reason,

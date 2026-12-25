@@ -695,6 +695,186 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("moves a planned end to an earlier time and to now, never to a later one, and lets the person start again there", async () => {
+      await inTx(db, async () => {
+        const org = await peopleOrg(db);
+        const who = await missionary(db, org);
+
+        const start = (changes: JsonObject = {}) =>
+          save(
+            db,
+            org.finance,
+            adding(org.x, who.worker, { giveAccess: false, ...changes }),
+          );
+
+        const associations = async () =>
+          (await peopleOf(db, org.finance, org.x)).people[0]?.associations;
+
+        const ENDED = { outcome: "applied", association: "ended" };
+        const KEPT = { outcome: "semantic_conflict", reason: "already_ended" };
+
+        await start();
+        const participantId = (await associations())?.[0]?.participantId ?? "";
+
+        const end = (changes: JsonObject = {}) =>
+          save(db, org.finance, ending(org.x, participantId, changes));
+
+        await expect(
+          end({ endsAt: "2099-06-01T12:00:00Z" }),
+        ).resolves.toMatchObject(ENDED);
+
+        for (const endsAt of ["2099-07-01T12:00:00Z", "2099-06-01T12:00:00Z"]) {
+          await expect(end({ endsAt }), endsAt).resolves.toEqual(KEPT);
+        }
+
+        const moved = ending(org.x, participantId, {
+          endsAt: "2099-03-01T12:00:00Z",
+          reason: "recorded_in_error",
+        });
+
+        await expect(save(db, org.finance, moved)).resolves.toMatchObject(
+          ENDED,
+        );
+        await expect(save(db, org.finance, moved)).resolves.toMatchObject({
+          outcome: "exact_replay",
+          association: "ended",
+        });
+        await expect(end({ endsAt: "2099-05-01T12:00:00Z" })).resolves.toEqual(
+          KEPT,
+        );
+        const [planned, ...others] = (await associations()) ?? [];
+        expect(others).toEqual([]);
+        expect(planned?.reason).toBe("recorded_in_error");
+        expect(Date.parse(planned?.endsAt ?? "")).toBe(
+          Date.parse("2099-03-01T12:00:00Z"),
+        );
+
+        await db.query("SAVEPOINT planned");
+        await expect(
+          start({ startsAt: "2099-03-01T11:59:00Z" }),
+        ).resolves.toEqual({
+          outcome: "semantic_conflict",
+          reason: "already_associated",
+        });
+        await expect(
+          start({ startsAt: "2099-03-01T12:00:00Z" }),
+        ).resolves.toMatchObject({ association: "started" });
+        await role(db, null);
+        await db.query("ROLLBACK TO SAVEPOINT planned");
+
+        await expect(end()).resolves.toMatchObject(ENDED);
+        await expect(end()).resolves.toEqual(KEPT);
+        await expect(start()).resolves.toMatchObject({
+          association: "started",
+        });
+        await expect(associations()).resolves.toEqual([
+          expect.objectContaining({ endsAt: null }),
+          expect.objectContaining({
+            participantId,
+            endsAt: ANY_TIME,
+            reason: "no_longer_takes_part",
+          }),
+        ]);
+        await expect(effectsOf(db, [org.tenant])).resolves.toMatchObject({
+          associations: 2,
+          ends: 3,
+          audits: 5,
+          receipts: 5,
+        });
+      });
+    });
+
+    it("counts the earliest end for every reader and writer, and of two at one time the one recorded last", async () => {
+      await inTx(db, async () => {
+        const org = await peopleOrg(db);
+        const party = await partyOf(db, await worker(db, org, "standard"));
+
+        const first = await plantAssociation(
+          db,
+          org,
+          org.x,
+          party,
+          "2099-01-01T08:00:00Z",
+        );
+
+        for (const [endsAt, reason, recordedAt] of [
+          ["2099-06-01T12:00:00Z", "no_longer_takes_part", "2026-01-04"],
+          ["2099-03-01T12:00:00Z", "recorded_in_error", "2026-01-03"],
+          ["2099-03-01T12:00:00Z", "no_longer_takes_part", "2026-01-01"],
+          ["2099-09-01T12:00:00Z", "no_longer_takes_part", "2026-01-05"],
+        ] as const) {
+          await plantEnd(db, org, org.x, first, endsAt, { reason, recordedAt });
+        }
+
+        await db.query("SAVEPOINT direct");
+        await expect(
+          plantAssociation(db, org, org.x, party, "2099-03-01T11:59:00Z"),
+        ).rejects.toMatchObject({
+          message: "field_support_participant_overlap",
+        });
+        await db.query("ROLLBACK TO SAVEPOINT direct");
+        await plantAssociation(db, org, org.x, party, "2099-03-01T12:00:00Z");
+
+        const { people } = await peopleOf(db, org.finance, org.x);
+        expect(people).toHaveLength(1);
+        expect(people[0]?.associations).toHaveLength(2);
+        const ended = people[0]?.associations[1];
+        expect(ended).toMatchObject({
+          participantId: first,
+          reason: "recorded_in_error",
+        });
+        expect(Date.parse(ended?.endsAt ?? "")).toBe(
+          Date.parse("2099-03-01T12:00:00Z"),
+        );
+      });
+    });
+
+    it("records two ends asked for at once one after the other, and refuses the one that would come later", async () => {
+      await withTwoSessions(db, async ({ org, s1, s2, pid }) => {
+        const x = await committed(db, () =>
+          supportAssignment(db, org, "Assignment X"),
+        );
+
+        const participant = await plantAssociation(
+          db,
+          org,
+          x,
+          await partyOf(db, await worker(db, org, "standard")),
+          "2020-01-01T08:00:00Z",
+        );
+
+        const ask = (session: Database, endsAt: string) =>
+          callFieldAccounts(
+            session,
+            org.finance,
+            "save_field_support_person",
+            saveArguments(org.tenant, {
+              action: "end_association",
+              support_assignment_id: x,
+              participant_id: participant,
+              reason: "no_longer_takes_part",
+              ends_at: endsAt,
+            }),
+          );
+
+        await expect(ask(s1, "2099-03-01T12:00:00Z")).resolves.toMatchObject({
+          data: { association: "ended" },
+        });
+        const waiting = ask(s2, "2099-06-01T12:00:00Z");
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+        await launch(s1, "COMMIT");
+        expect((await waiting).data).toEqual({
+          outcome: "semantic_conflict",
+          reason: "already_ended",
+        });
+        await s2.query("COMMIT");
+        await expect(effectsOf(db, [org.tenant])).resolves.toMatchObject({
+          ends: 1,
+          audits: 1,
+        });
+      });
+    });
+
     it("refuses overlapping associations to every writer, also when triggers are set aside for a restore", async () => {
       await inTx(db, async () => {
         const org = await peopleOrg(db);
@@ -1125,15 +1305,16 @@ describe.skipIf(!ADMIN_URL)(
             }
           }
 
-          await role(db, denied);
-          expect(
-            (
-              await attempt(
-                db,
-                "SELECT authz.assignment_support_assignments(gen_random_uuid())",
-              )
-            ).code,
-          ).toBe("42501");
+          for (const internal of [
+            "authz.assignment_support_assignments",
+            "private.field_support_effective_end",
+          ]) {
+            await role(db, denied);
+            expect(
+              (await attempt(db, `SELECT ${internal}(gen_random_uuid())`)).code,
+              `${denied}: ${internal}`,
+            ).toBe("42501");
+          }
         }
 
         for (const denied of ["anon", "service_role"]) {
@@ -1696,6 +1877,7 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT p.oid::regprocedure::text AS found FROM pg_proc AS p
             WHERE p.proname IN ('read_field_support_people', 'save_field_support_person', 'read_own_support_accounts',
                                 'assignment_support_assignments', 'check_field_support_intervals',
+                                'field_support_effective_end',
                                 'withdraw_support_access_with_membership')
            UNION ALL
            SELECT to_regclass(name)::text FROM unnest($1::text[]) AS name WHERE to_regclass(name) IS NOT NULL

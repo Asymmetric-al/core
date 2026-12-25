@@ -10,6 +10,7 @@
 | `public.read_own_support_accounts(uuid)`                          | INVOKER  | `postgres` (owner), `authenticated`     |
 | `authz.assignment_support_assignments(uuid)`                      | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `authz.assignment_capabilities(uuid)`                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.field_support_effective_end(uuid)`                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.check_field_support_intervals()`                         | INVOKER  | `postgres` (owner)                      |
 | `private.withdraw_support_access_with_membership()`               | DEFINER  | `postgres` (owner)                      |
 
@@ -18,6 +19,8 @@ Migration `20270357396000_al1137_people_and_access.sql` adds three guarded human
 Staff act only on the support assignments of the Legal Entities their assignment holds. A support assignment, worker, association or membership of another organization, one that does not exist and one out of reach get the same answer. The audit rows carry IDs and times, never a name.
 
 No request role reads or writes the three tables, the service role included. Triggers that stay on in replica mode refuse every change of an association or its end for every role, and refuse two overlapping associations of one person with one support assignment, whoever writes them.
+
+An end that lies ahead can be moved to an earlier time by recording a further one; both rows stay. `private.field_support_effective_end(uuid)` answers which end counts, the earliest, and every reader and check asks it. It reads one table under the caller's own row security and writes nothing.
 
 The two trigger functions run only from their triggers. `private.withdraw_support_access_with_membership()` withdraws the grants of a membership that ends, with an audit row for each, so that a membership made live again opens nothing by itself.
 
