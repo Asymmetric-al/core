@@ -123,6 +123,7 @@ export function memoryWorld(
   const workflows = workflowWorld(switches.A, switches.B);
   const imports = new Map<string, Stored>();
   const steps = new Map<string, string>();
+  const confirmations = new Set<string>();
   const active = new Set<string>();
 
   const people = new Map([
@@ -306,7 +307,7 @@ export function memoryWorld(
     args: Arguments,
     stored: Stored,
     operation: string,
-  ): Promise<Json> => {
+  ): Promise<Json | undefined> => {
     const { row } = stored;
     const firstKey = `workflow-chunk/import/${row.id}/${row.plan_revision}/1`;
 
@@ -324,6 +325,10 @@ export function memoryWorld(
 
     if (row.revision !== args.p_expected_revision) {
       return { outcome: "changed_elsewhere" };
+    }
+
+    if (steps.has(operation)) {
+      return undefined;
     }
 
     if (Date.parse(row.plan_started_at ?? "") < Date.now() - 24 * HOUR_MS) {
@@ -348,6 +353,7 @@ export function memoryWorld(
 
     const actorId = people.get(tenant) ?? "";
 
+    confirmations.add(operation);
     change(stored, operation, {
       status: "importing",
       confirmed_at: new Date().toISOString(),
@@ -755,7 +761,10 @@ export function memoryWorld(
     };
   };
 
-  const run = async (name: string, args: Arguments): Promise<Json> => {
+  const run = async (
+    name: string,
+    args: Arguments,
+  ): Promise<Json | undefined> => {
     const tenant = text.parse(args.p_tenant_id);
     const operation = text.safeParse(args.p_operation_id).data ?? "";
 
@@ -819,8 +828,17 @@ export function memoryWorld(
       return read(name, args, stored);
     }
 
-    if (!(await isOn(tenant, stored.row.kind))) {
+    const counted =
+      name === "confirm_data_import" &&
+      stored.row.confirmed_at !== null &&
+      stored.row.plan_revision === args.p_plan_revision;
+
+    if (!counted && !(await isOn(tenant, stored.row.kind))) {
       return { outcome: "not_switched_on" };
+    }
+
+    if (name === "request_data_import_plan" && confirmations.has(operation)) {
+      return undefined;
     }
 
     if (name !== "confirm_data_import" && steps.get(operation) !== undefined) {
@@ -939,9 +957,13 @@ export function memoryWorld(
         return await switches.backend(caller, name, args);
       }
 
-      return staffTenant(caller) === args.p_tenant_id
-        ? { data: await run(name, args) }
-        : { code: "42501" };
+      if (staffTenant(caller) !== args.p_tenant_id) {
+        return { code: "42501" };
+      }
+
+      const data = await run(name, args);
+
+      return data === undefined ? { code: "22023" } : { data };
     },
   };
 }

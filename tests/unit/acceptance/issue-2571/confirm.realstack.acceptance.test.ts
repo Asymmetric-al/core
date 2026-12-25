@@ -364,6 +364,22 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
       });
       await db.query("rollback");
     });
+
+    it("is not taken from anyone who adds the row", async () => {
+      const { id } = await reviewed(["Fresh"]);
+
+      await db.query("begin");
+
+      const { rows } = await db.query(
+        `insert into ${IMPORTS} (tenant_id, environment, id, kind, name, created_by, retention_class, plan_started_at, replaced_counts)
+         select tenant_id, environment, gen_random_uuid(), kind, name, created_by, retention_class, now(), '{"new": 9}' from ${IMPORTS} where id = $1
+         returning plan_started_at, replaced_counts`,
+        [id],
+      );
+
+      expect(rows).toEqual([{ plan_started_at: null, replaced_counts: null }]);
+      await db.query("rollback");
+    });
   });
 
   it("has one Confirm, which always asks for the revision that was seen", async () => {

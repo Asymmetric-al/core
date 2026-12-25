@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import type { JsonObject } from "@asym/database/types";
+import type { JsonObject, RpcFunctionName } from "@asym/database/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { drain } from "../issue-2547/harness";
-import { REGISTRY } from "../issue-2552/harness";
+import { change as changeSwitch, REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
   MATCHES,
@@ -128,6 +129,70 @@ export function describeConfirm(
       await drain(world.work, s.planJob, s.planBox);
     };
 
+    const callerAfter = (
+      s: Stage,
+      name: RpcFunctionName,
+      event: () => Promise<void>,
+    ): ReturnType<Stage["caller"]> => {
+      const caller = s.caller();
+      let waiting = true;
+
+      const client: typeof caller.client = {
+        rpc: (called, args) => {
+          const call = async () => {
+            if (called === name && waiting) {
+              waiting = false;
+              await event();
+            }
+
+            return await caller.client.rpc(called, args);
+          };
+
+          return call();
+        },
+      };
+
+      return { ...caller, client };
+    };
+
+    const confirmDirectly = async (
+      s: Stage,
+      press: {
+        readonly operationId: string;
+        readonly importId: string;
+        readonly planRevision: number;
+        readonly expectedRevision: number;
+      },
+    ) => {
+      const { client, subject } = s.caller();
+
+      return await createImportRecords(client, subject.tenantId).confirm(
+        press,
+        press.planRevision,
+      );
+    };
+
+    const failAccess = (s: Stage, answered: number) => {
+      const { access } = s.ports;
+
+      if (access === undefined) {
+        throw new Error("The stage has no access module");
+      }
+
+      const readAccess = access.readAccess.bind(access);
+      let calls = 0;
+
+      return vi.spyOn(access, "readAccess").mockImplementation(async (who) => {
+        calls += 1;
+
+        if (calls > answered) {
+          throw new Error("The access module did not answer");
+        }
+
+        return await readAccess(who);
+      });
+    };
+
     describe("what was seen is what is confirmed", () => {
       it("starts nothing when a row was decided otherwise since the page was read", async () => {
         const { s, id } = await reviewed(["Mailbox", "Fresh"]);
@@ -245,6 +310,144 @@ export function describeConfirm(
             import: { id: first.import.id, revision: first.import.revision },
           });
         }
+      });
+    });
+
+    describe("a press that already counted", () => {
+      const pressOf = (importId: string, expectedRevision: number) => ({
+        operationId: randomUUID(),
+        importId,
+        planRevision: 1,
+        expectedRevision,
+      });
+
+      const running = {
+        outcome: "existing",
+        started: true,
+        import: { confirmed: true, status: "importing" },
+      };
+
+      it("gets the running import when it is repeated while the first one is still being saved", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+        const press = pressOf(id, record.revision);
+        s.changePolicy();
+
+        const first = async () => {
+          saved(await confirmDirectly(s, press));
+        };
+
+        await expect(
+          s.commands.confirm(
+            callerAfter(s, "request_data_import_plan", first),
+            press,
+          ),
+        ).resolves.toMatchObject(running);
+        await expect(readImport(s, id)).resolves.toMatchObject({
+          confirmed: true,
+          check: undefined,
+        });
+      });
+
+      it("gets the running import also when the person may not ask for a check", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+        const press = pressOf(id, record.revision);
+        s.changePolicy();
+        s.take("imports.prepare");
+
+        const first = async () => {
+          saved(await confirmDirectly(s, press));
+        };
+
+        await expect(
+          s.commands.confirm(
+            callerAfter(s, "read_data_import_plan", first),
+            press,
+          ),
+        ).resolves.toMatchObject(running);
+      });
+
+      it("starts nothing when its other half asked for a new check first", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+        const press = pressOf(id, record.revision);
+
+        const first = async () => {
+          const { client, subject } = s.caller();
+          saved(
+            await createImportRecords(client, subject.tenantId).requestPlan(
+              press,
+            ),
+          );
+        };
+
+        await expect(
+          s.commands.confirm(
+            callerAfter(s, "confirm_data_import", first),
+            press,
+          ),
+        ).resolves.toEqual(CHANGED);
+        await expect(readImport(s, id)).resolves.toMatchObject({
+          confirmed: false,
+          check: { revision: 2 },
+        });
+        await expect(
+          s.commands.confirm(s.caller(), press),
+        ).resolves.toMatchObject({
+          outcome: "existing",
+          started: false,
+          import: { confirmed: false, check: { revision: 2 } },
+        });
+        await expect(world.outcomes(id)).resolves.toEqual([]);
+      });
+
+      it("gets the running import after People import was switched off", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+        const press = pressOf(id, record.revision);
+        const first = saved(await s.commands.confirm(s.caller(), press));
+        await changeSwitch(world, world.A, "people_import", false);
+        const before = await world.recorded();
+
+        for (const again of [press, { ...press, operationId: randomUUID() }]) {
+          await expect(
+            s.commands.confirm(s.caller(), again),
+          ).resolves.toMatchObject({
+            ...running,
+            import: { id, revision: first.revision },
+          });
+        }
+
+        await expect(confirmDirectly(s, press)).resolves.toMatchObject({
+          outcome: "existing",
+        });
+        await expect(world.recorded()).resolves.toEqual(before);
+      });
+
+      it("is refused after the switch when it hadn't counted", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+        const press = pressOf(id, record.revision);
+        await changeSwitch(world, world.A, "people_import", false);
+        const before = await world.recorded();
+
+        await expect(s.commands.confirm(s.caller(), press)).resolves.toEqual(
+          refused("not_switched_on"),
+        );
+        await expect(confirmDirectly(s, press)).resolves.toEqual(
+          refused("not_switched_on"),
+        );
+        await expect(world.recorded()).resolves.toEqual(before);
+      });
+
+      it("doesn't make up for a right that ended or for another plan", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+        const press = pressOf(id, record.revision);
+        saved(await s.commands.confirm(s.caller(), press));
+
+        await expect(
+          s.commands.confirm(s.caller(), { ...press, planRevision: 2 }),
+        ).resolves.toEqual(CHANGED);
+        s.take("imports.run");
+        await expect(s.commands.confirm(s.caller(), press)).resolves.toEqual(
+          refused("access_refused"),
+        );
       });
     });
 
@@ -422,6 +625,19 @@ export function describeConfirm(
         await expect(world.recorded()).resolves.toEqual(before);
       });
 
+      it("isn't made again while the right to prepare can't be read", async () => {
+        const { s, id } = await reviewed(["Fresh"]);
+        await world.agePlan(id, 25);
+        const before = await world.recorded();
+        const access = failAccess(s, 1);
+
+        await expect(pressConfirm(s, id)).resolves.toEqual(
+          refused("temporarily_unavailable"),
+        );
+        expect(access).toHaveBeenCalledTimes(2);
+        await expect(world.recorded()).resolves.toEqual(before);
+      });
+
       it("is not made again for a press on another plan or an older page", async () => {
         const { s, id, record } = await reviewed(["Fresh"]);
         await world.agePlan(id, 25);
@@ -588,6 +804,28 @@ export function describeConfirm(
     });
 
     describe("who may confirm", () => {
+      it("is said to be unchecked when the right to start can't be read, not to be missing", async () => {
+        const { s, id } = await reviewed(["Fresh"]);
+
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: "Add 1 person",
+          confirmUnchecked: false,
+        });
+
+        const access = failAccess(s, 1);
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: undefined,
+          confirmUnchecked: true,
+        });
+        access.mockRestore();
+
+        s.take("imports.run");
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: undefined,
+          confirmUnchecked: false,
+        });
+      });
+
       it("needs the right to start imports, and says nothing of another ministry's import", async () => {
         const { s, id, record } = await reviewed(["Fresh"]);
         const before = await world.recorded();

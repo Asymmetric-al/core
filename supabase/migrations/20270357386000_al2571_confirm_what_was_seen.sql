@@ -4,7 +4,8 @@
 -- 1. confirm_data_import also takes the revision of the import that the page showed. Under
 --    the lock of the import it refuses when anything changed since: a decision, new
 --    columns, another file or a new check. A repeated request for an import that is
---    already confirmed still gets that import. The version with four arguments goes.
+--    already confirmed still gets that import, also after its kind was switched off. The
+--    version with four arguments goes.
 -- 2. public.imports_migration_imports.plan_started_at: when the check that made the present
 --    plan was asked for, which is before it read any fact. confirm_data_import refuses a
 --    plan whose check started more than 24 hours ago, by the clock of the database. No
@@ -77,6 +78,9 @@ BEGIN
     IF NEW.status <> 'draft' OR NEW.revision <> 1 THEN
       RAISE EXCEPTION 'imports_migration_import_starts_as_draft' USING ERRCODE = '23514';
     END IF;
+
+    NEW.plan_started_at := NULL;
+    NEW.replaced_counts := NULL;
 
     RETURN NEW;
   END IF;
@@ -260,6 +264,20 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
   END IF;
 
+  v_key := 'workflow-chunk/import/' || v_import.id::text || '/' || v_import.plan_revision::text || '/1';
+
+  IF v_import.confirmed_at IS NOT NULL AND v_import.plan_revision = p_plan_revision THEN
+    SELECT r.id
+      INTO v_request_id
+      FROM public.workflow_dispatch_requests AS r
+     WHERE r.tenant_id = v_ctx.tenant_id
+       AND r.idempotency_key = v_key
+       AND r.status = 'pending';
+
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
+  END IF;
+
   SELECT s.is_on
     INTO v_on
     FROM public.imports_migration_switch_changes AS s
@@ -274,25 +292,8 @@ BEGIN
   END IF;
 
   IF v_import.plan_revision IS NULL
-     OR v_import.plan_revision IS DISTINCT FROM p_plan_revision THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
-  END IF;
-
-  v_key := 'workflow-chunk/import/' || v_import.id::text || '/' || v_import.plan_revision::text || '/1';
-
-  IF v_import.confirmed_at IS NOT NULL THEN
-    SELECT r.id
-      INTO v_request_id
-      FROM public.workflow_dispatch_requests AS r
-     WHERE r.tenant_id = v_ctx.tenant_id
-       AND r.idempotency_key = v_key
-       AND r.status = 'pending';
-
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
-  END IF;
-
-  IF v_import.revision IS DISTINCT FROM p_expected_revision THEN
+     OR v_import.plan_revision IS DISTINCT FROM p_plan_revision
+     OR v_import.revision IS DISTINCT FROM p_expected_revision THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
